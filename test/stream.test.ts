@@ -231,6 +231,34 @@ test("what the reader may fork is read with the chrome, not per entry, and a cha
 	}
 });
 
+test("the transcript that ends a turn draws the message's edit button, so nothing moves beside it a frame later", async () => {
+	const message = {
+		id: nextId++,
+		kind: "app.message",
+		data: { text: "check the time", files: [], by: "me@localhost" },
+		model: [{ role: "user", content: "check the time", timestamp: 0 }],
+	};
+	const fixtures = fixture([message]);
+	// No edit while a turn runs, as Pi Durable's live document says; the chrome does not hear that it ended.
+	let running = true;
+	fixtures.chrome.forks = async () => ({ branch: !running, edit: !running });
+	const view = (await fixtures.conversation.watch({} as never)).value;
+	Object.assign(view, { conversation: { id: 1 }, docs: { "pi.live": { run: { id: 1 } } } });
+	const stream = await open(fixtures);
+	try {
+		await stream.until("progress", 1);
+		assert.doesNotMatch(stream.text(), /data-edit-open/, "no edit while the turn runs");
+
+		running = false;
+		Object.assign(view, { docs: {} });
+		fixtures.add({ id: nextId++, kind: "pi.assistant", model: [{ role: "assistant", content: [], timestamp: 0 }] });
+		await stream.until("entries", 2);
+		assert.match(stream.text().split("event: entries").at(-1) ?? "", /data-edit-open/);
+	} finally {
+		await stream.close();
+	}
+});
+
 test("the panel and the plan's count go with the first snapshot, then only when a new entry changes them", async () => {
 	const fixtures = fixture([user("plan my week")]);
 	const stream = await open(fixtures);
