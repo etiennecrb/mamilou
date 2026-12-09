@@ -129,8 +129,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.playwright.outputs.version }}
       # The engine's system libraries install on every fresh runner; the engine downloads only when the cache missed.
+      # Chromium's headless shell comes too: the check seeds its instance with it, whatever engine it then checks.
       - name: Install the engine
-        run: npx playwright install --with-deps "${ENGINE}"
+        run: npx playwright install --with-deps "${ENGINE}" chromium-headless-shell
       - run: npm run build
       # Every page of a seeded faux instance, at desktop and phone width and on an emulated phone.
       - name: Check the pages
