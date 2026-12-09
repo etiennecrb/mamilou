@@ -15,6 +15,7 @@ delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -327,7 +328,7 @@ test("a finished turn's group gets the model's recap, written as an entry the tr
 		// The dev model counts the steps it was asked to name: the two clock readings, without the three thoughts.
 		assert.equal(recap.text, "Dev recap: 2 steps");
 
-		const state = await conversation.viewState(context);
+		const state = await viewState(conversation, context);
 		try {
 			const out = await html(Entries({ view: state.value, language: "en" }));
 			assert.ok(out.includes(`id="${recap.group}"`));

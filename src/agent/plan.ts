@@ -3,8 +3,8 @@
 // that did not fail is the plan. Nothing is stored beside the transcript: a restart loses nothing, a fork has the plan
 // of the entry it starts from, and the panel and the header's count read the transcript like the rest of the page.
 
-import { Type } from "@earendil-works/pi-ai";
 import { defineTool, type EntryRecord } from "@earendil-works/pi-durable";
+import { arr, obj, str, unsafe } from "@earendil-works/pi-schema";
 import { firstMessage } from "./steps.ts";
 import { oneLine } from "./text.ts";
 
@@ -28,17 +28,23 @@ export const planTool = defineTool({
 		"changes. Before your final answer, mark every step you did completed. The person sees the plan, so do not repeat",
 		"it in your text.",
 	].join(" "),
-	parameters: Type.Object({
-		steps: Type.Array(
-			Type.Object({
-				step: Type.String({
-					description: "What the step does, in a few words, in the person's language: 'Compare the prices'.",
-				}),
-				status: Type.Unsafe<PlanStatus>({ type: "string", enum: [...STEP_STATUSES] }),
-			}),
-			{ minItems: 1, maxItems: PLAN_STEPS_MAX },
-		),
-	}),
+	parameters: obj(
+		{
+			steps: arr(
+				obj(
+					{
+						step: str({
+							description: "What the step does, in a few words, in the person's language: 'Compare the prices'.",
+						}),
+						status: unsafe<PlanStatus>({ type: "string", enum: [...STEP_STATUSES] }),
+					},
+					{ open: true },
+				),
+				{ minItems: 1, maxItems: PLAN_STEPS_MAX },
+			),
+		},
+		{ open: true },
+	),
 	// Only the model's calls reach the transcript, where the plan is read: a script's call would show nobody.
 	callers: ["model"],
 	// It only shows what the call holds: running it again shows the same plan.

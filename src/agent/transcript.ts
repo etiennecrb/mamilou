@@ -2,7 +2,7 @@
 // and how a turn ended. Reads only, for the sidebar's marks, the notifications and the scheduled runs. Also the whole
 // transcript the page draws, with what a compaction took out of the model's view.
 
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { type Context, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import {
 	CompactionEntry,
@@ -39,12 +39,79 @@ const EARLIER_PAGE = 500;
 const earlier = new Map<ConversationId, { marker: EntryId; entries: Promise<EntryRecord[]> }>();
 
 /**
+ * A conversation's view as the page draws it, followed: its documents, which change with every commit, and its active
+ * transcript, as `Conversation.context()` reads it: the latest compaction's or reset's entry, then the entries from
+ * where it starts. Pi Durable's own view holds a window over the whole history instead, so its entries only say when
+ * the transcript changed, and it is read again then.
+ */
+type ViewState = {
+	/** The latest value; the last one after `dispose()`. */
+	readonly value: ConversationView;
+	/** Call `listener` after each change of `value`; returns how to stop. */
+	subscribe(listener: () => void): () => void;
+	/** Stops following the conversation. Idempotent. */
+	dispose(): void;
+};
+
+/** The newest entry a view's window holds: another one means the transcript changed. */
+const newestOf = (view: ConversationView): EntryId | undefined => view.entries.at(-1)?.id;
+
+/** Follow `conversation`'s view (`ViewState`) until `dispose()`. */
+export async function viewState(conversation: Conversation, context: Context): Promise<ViewState> {
+	// The smallest window: only its newest entry is read.
+	const watch = await conversation.watch(context, { min: 1 });
+	const of = (view: ConversationView, entries: readonly EntryRecord[]): ConversationView => ({
+		conversation: view.conversation,
+		entries,
+		docs: view.docs,
+	});
+	let newest = newestOf(watch.value);
+	let value: ConversationView;
+	try {
+		value = of(watch.value, (await conversation.context(context)).entries);
+	} catch (error) {
+		void watch.stop();
+		throw error;
+	}
+	const listeners = new Set<() => void>();
+	watch.start(async (call) => {
+		if (call.kind !== "value") {
+			return;
+		}
+		let entries = value.entries;
+		if (newestOf(call.value) !== newest) {
+			newest = newestOf(call.value);
+			entries = (await conversation.context(context)).entries;
+		}
+		value = of(call.value, entries);
+		for (const listener of listeners) {
+			listener();
+		}
+	});
+	return {
+		get value() {
+			return value;
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		dispose() {
+			void watch.stop();
+		},
+	};
+}
+
+/**
  * `view` with the entries its latest compaction took out of it, as the page showed them before: Pi Durable's view
  * starts at the compaction's entry, which holds the summary the model reads, then the entries it kept. The summary's
  * divider stays where it starts, and an earlier compaction's goes back before the first entry it kept. What the model
  * reads is the view's alone.
  */
-export async function wholeView(conversation: Conversation, view: ConversationView): Promise<ConversationView> {
+export async function wholeView<View extends { readonly entries: readonly EntryRecord[] }>(
+	conversation: Conversation,
+	view: View,
+): Promise<View> {
 	const marker = view.entries[0];
 	if (!CompactionEntry.is(marker) || marker.head === undefined) {
 		return view;

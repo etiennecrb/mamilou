@@ -15,7 +15,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar.ts";

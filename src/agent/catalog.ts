@@ -17,7 +17,7 @@
 // for a review as to install it. The interface reads this module for its types and limits, so it reaches no
 // configuration: the sealer and the server come in as deps.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-works/pi-durable";
 import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";

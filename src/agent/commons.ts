@@ -8,8 +8,7 @@
 // hosts it serves pictures from, and the model names a file, never a URL. The picture is fetched here and the page
 // loads it from the app, so the page's CSP keeps `img-src 'self'`; what comes must be an image the page shows.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	defineExtension,
 	defineTool,
@@ -17,6 +16,7 @@ import {
 	section,
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
+import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import {
 	ASSETS_DIR,
 	type AssetDetails,
@@ -283,19 +283,22 @@ export function commonsExtension(
 	const findImages = defineTool({
 		name: FIND_IMAGES_TOOL,
 		description: `Searches Wikimedia Commons for pictures: photos, drawings, maps and flags. Lists each file with its size, author, license and description, best match first; show them with ${SHOW_IMAGES_TOOL}${computer ? `, or save one for a document with ${SAVE_IMAGE_TOOL}` : ""}.`,
-		parameters: Type.Object({
-			query: Type.String({
-				description:
-					"What the picture shows, in a few words, such as Pont du Gard or Kerry Blue Terrier. English finds the most.",
-			}),
-			limit: Type.Optional(
-				Type.Integer({
-					minimum: 1,
-					maximum: RESULTS_MAX,
-					description: `How many files to list, ${RESULTS_DEFAULT} by default.`,
+		parameters: obj(
+			{
+				query: str({
+					description:
+						"What the picture shows, in a few words, such as Pont du Gard or Kerry Blue Terrier. English finds the most.",
 				}),
-			),
-		}),
+				limit: opt(
+					int({
+						minimum: 1,
+						maximum: RESULTS_MAX,
+						description: `How many files to list, ${RESULTS_DEFAULT} by default.`,
+					}),
+				),
+			},
+			{ open: true },
+		),
 		// A search changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args) => {
@@ -369,26 +372,31 @@ export function commonsExtension(
 		return { asset, source, ...size };
 	}
 
-	const FILE = Type.Object({
-		file: Type.String({
-			description: `The file as ${FIND_IMAGES_TOOL} lists it, such as File:Pont du Gard BLS.jpg, or its page on commons.wikimedia.org.`,
-		}),
+	const FILE_NAME = str({
+		description: `The file as ${FIND_IMAGES_TOOL} lists it, such as File:Pont du Gard BLS.jpg, or its page on commons.wikimedia.org.`,
 	});
+	const FILE = obj({ file: FILE_NAME }, { open: true });
 
 	const showImages = defineTool({
 		name: SHOW_IMAGES_TOOL,
 		description: `Shows pictures from Wikimedia Commons in the conversation where you call it, under what you wrote before the call, together as a gallery, each with your caption, its author and its license. Up to ${SHOWN_MAX} in one call.`,
-		parameters: Type.Object({
-			images: Type.Array(
-				Type.Object({
-					file: FILE.properties.file,
-					caption: Type.String({
-						description: `What the picture shows, in a few words and in the conversation's language, such as "The Alhambra from the Mirador de San Nicolás". At most ${CAPTION_MAX} characters, with no Markdown.`,
-					}),
-				}),
-				{ minItems: 1, maxItems: SHOWN_MAX, description: "The pictures, in the order to show them." },
-			),
-		}),
+		parameters: obj(
+			{
+				images: arr(
+					obj(
+						{
+							file: FILE_NAME,
+							caption: str({
+								description: `What the picture shows, in a few words and in the conversation's language, such as "The Alhambra from the Mirador de San Nicolás". At most ${CAPTION_MAX} characters, with no Markdown.`,
+							}),
+						},
+						{ open: true },
+					),
+					{ minItems: 1, maxItems: SHOWN_MAX, description: "The pictures, in the order to show them." },
+				),
+			},
+			{ open: true },
+		),
 		// The pictures are stored by their content and listed once: running again after a crash changes nothing.
 		replay: "safe",
 		execute: async (args, api, context) => {

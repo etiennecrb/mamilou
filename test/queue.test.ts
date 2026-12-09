@@ -15,13 +15,14 @@ delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 const { isMessageEntry } = await import("../src/agent/files.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
 async function inboxOf(conversation: Conversation): Promise<InboxState["items"]> {
-	const view = await conversation.viewState(context);
+	const view = await viewState(conversation, context);
 	try {
 		return (view.value.docs["pi.inbox"] as InboxState | undefined)?.items ?? [];
 	} finally {

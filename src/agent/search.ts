@@ -366,12 +366,15 @@ export async function find(sources: SearchSources, query: string, language: Lang
 export function conversationTexts(harness: Harness) {
 	const context = BACKGROUND_CONTEXT;
 	const texts = new Map<ConversationId, Promise<Text>>();
-	harness.subscribeCommits((publication) => {
-		for (const change of publication.changes) {
-			if (change.type === "entry") {
-				texts.delete(change.value.conversationId);
+	harness.observeCommits({
+		advance: (publication) => {
+			for (const change of publication.changes) {
+				if (change.type === "entry") {
+					texts.delete(change.value.conversationId);
+				}
 			}
-		}
+		},
+		end: () => {},
 	});
 
 	function partsOf(entry: EntryRecord): string {

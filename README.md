@@ -112,7 +112,7 @@ Files attached to a message (picked, dropped or pasted, up to 25 MB each) go to 
 ## Design choices
 
 - **One family, people from Cloudflare Access.** No login, password or user table: whoever Access lets in is family, known by the address they signed in with, which the app checks on every request. Locally, without Access, every request is the owner's.
-- **Durable by construction.** Every message, model turn and tool call is written to SQLite before it is shown, so a restart or a crash resumes a run instead of losing it.
+- **Durable by construction.** Every message, model turn and tool call is written to SQLite, so a restart or a crash resumes a run instead of losing it. A crash loses at most the last second of an answer still streaming.
 - **Commands run off-box.** The app's process holds the API keys and the database, so `bash`, `read`, `write` and `edit` run in a Fly Sprite instead: a separate VM with no key, no database and no network. Each conversation has its own Unix user and directory there.
 - **Server-rendered.** The server sends HTML, and a live answer arrives as HTML snapshots over one stream. No frontend framework, no client state to lose.
 

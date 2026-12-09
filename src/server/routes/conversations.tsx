@@ -8,7 +8,7 @@ import { FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
 import type { OutgoingMessage } from "../../agent/messaging.ts";
 import { THREAD_CHANGES } from "../../agent/threads.ts";
-import { wholeView } from "../../agent/transcript.ts";
+import { viewState, wholeView } from "../../agent/transcript.ts";
 import { RefusedChip, UploadChip } from "../../ui/files.tsx";
 import {
 	badFile,
@@ -130,7 +130,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.get(
 		"/c/:id",
 		onConversation(async (c, conversation) => {
-			const view = await conversation.viewState(context);
+			const view = await viewState(conversation, context);
 			try {
 				const whole = await wholeView(conversation, view.value);
 				const forks = await me(c).forkMarks(conversation.id);

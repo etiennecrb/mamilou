@@ -3,8 +3,7 @@
 // text the model reads of them are library.ts's, which the interface reads without reaching the notes' or threads'
 // storage.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineExtension,
@@ -13,6 +12,7 @@ import {
 	section,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Language } from "../i18n.ts";
 import { showCard } from "./ask.ts";
 import { cleanName, Files, type StoredFile } from "./files.ts";
@@ -82,9 +82,12 @@ const openFiles = defineTool({
 		"With paths, open files this conversation may read, its project's and the family's ones the person allowed here: each is copied into library/ or project/ in your directory before your next command, at its latest version.",
 		`A family file not allowed yet is not opened: ask for it with ${LIBRARY_REQUEST_TOOL}.`,
 	].join(" "),
-	parameters: Type.Object({
-		paths: Type.Optional(Type.Array(Type.String(), { description: PATHS_DESCRIPTION, maxItems: 50 })),
-	}),
+	parameters: obj(
+		{
+			paths: opt(arr(str(), { description: PATHS_DESCRIPTION, maxItems: 50 })),
+		},
+		{ open: true },
+	),
 	// Listing a granted file again is idempotent: running it twice lists nothing twice.
 	replay: "safe",
 	execute: async (args, api, context) => {
@@ -164,9 +167,12 @@ const requestFiles = defineTool({
 		"Say in a sentence why you need them before you call it. This ends your turn: their answer comes as their next message, and the files they allowed are then in library/ in your directory.",
 		`A project's files need no request: open them with ${LIBRARY_OPEN_TOOL}.`,
 	].join(" "),
-	parameters: Type.Object({
-		paths: Type.Array(Type.String(), { description: PATHS_DESCRIPTION, minItems: 1, maxItems: REQUEST_MAX }),
-	}),
+	parameters: obj(
+		{
+			paths: arr(str(), { description: PATHS_DESCRIPTION, minItems: 1, maxItems: REQUEST_MAX }),
+		},
+		{ open: true },
+	),
 	// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
 	callers: ["model"],
 	// It only shows what the call holds: running it again shows the same card.

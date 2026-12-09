@@ -18,7 +18,7 @@
 // The owner's own sign-in, made to read a server at its review, is kept as theirs from the start; the client Mamilou
 // registered then is handed to the review (`registeredOf`), and is the connector's once they confirm it.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { AuthProvider, McpFetch } from "@earendil-works/pi-mcp";
 import {

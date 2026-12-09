@@ -8,7 +8,7 @@ import type { PanelContext } from "../agent/librarian.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import { editsIn } from "../agent/notes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { wholeView } from "../agent/transcript.ts";
+import { viewState, wholeView } from "../agent/transcript.ts";
 import { config } from "../config.ts";
 import type { Language } from "../i18n.ts";
 import { type Authors, Entries, entriesKey, isBusy, Live, type NoteVersions } from "../ui/chat.tsx";
@@ -153,7 +153,7 @@ export function streamConversation(
 	chrome: ChromeSource,
 ) {
 	return runStream(c, `conversation ${conversation.id}`, async (stream, frames) => {
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		frames.cleanup(() => view.dispose());
 		if (stream.aborted) {
 			return;

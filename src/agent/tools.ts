@@ -1,5 +1,5 @@
-import { Type } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
+import { obj } from "@earendil-works/pi-schema";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
 import { APPS_EXTENSION } from "./apps-model.ts";
 import { ASK_TOOL, askTool } from "./ask.ts";
@@ -51,7 +51,7 @@ function currentTimeTool(timeZone: string) {
 	return defineTool({
 		name: CURRENT_TIME_TOOL,
 		description: "The current date and time in the configured time zone.",
-		parameters: Type.Object({}),
+		parameters: obj({}, { open: true }),
 		replay: "safe",
 		// The Harness's clock, which a test can set, rather than the process's.
 		execute: async (_args, api) => ({ output: [{ type: "text", text: timeText(api.now(), timeZone) }] }),

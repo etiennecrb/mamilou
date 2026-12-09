@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { type Api, type Model, type Models, Type } from "@earendil-works/pi-ai";
+import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	createRegistry,
@@ -15,6 +15,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { obj, str } from "@earendil-works/pi-schema";
 import type { Agent } from "../src/agent/agent.ts";
 import { type ApprovalDetails, Asking, isApprovalRequest } from "../src/agent/ask.ts";
 import type { Guard, GuardCall, Verdict } from "../src/agent/guard.ts";
@@ -39,7 +40,7 @@ const fetches: string[] = [];
 const fetchTool = defineTool({
 	name: FETCH,
 	description: "Fetch a page.",
-	parameters: Type.Object({ url: Type.String() }),
+	parameters: obj({ url: str() }, { open: true }),
 	execute: async (args) => {
 		fetches.push(args.url);
 		return { output: [{ type: "text", text: `fetched ${args.url}` }] };
@@ -48,7 +49,7 @@ const fetchTool = defineTool({
 const search = defineTool({
 	name: "mcp__exa__web_search_exa",
 	description: "Search.",
-	parameters: Type.Object({ query: Type.String() }),
+	parameters: obj({ query: str() }, { open: true }),
 	execute: async () => ({ output: [{ type: "text", text: "found" }] }),
 });
 

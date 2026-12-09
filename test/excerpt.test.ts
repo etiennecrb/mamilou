@@ -17,6 +17,7 @@ delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 const { excerptOf, excerptText, shownNotes } = await import("../src/agent/excerpt.ts");
 const { applyEdit } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
@@ -143,7 +144,7 @@ test("the assistant shows a list in its answer, where a box ticked shows ticked,
 
 		const conversation = await me.get(id);
 		assert.ok(conversation);
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		try {
 			assert.deepEqual(shownNotes(view.value.entries), [films.id]);
 			const draw = async () =>

@@ -3,9 +3,9 @@
 // the conversation is idle while a question is open, a restart loses nothing, and writing back in one's own words
 // answers it too.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, defineTool, type ToolExecutionApi, type Tx } from "@earendil-works/pi-durable";
+import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { MessageKey } from "../i18n.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
@@ -118,26 +118,33 @@ export const askTool = defineTool({
 		"words instead. Put every question in one call, after any text you write first, and do not repeat the options in",
 		"your text.",
 	].join(" "),
-	parameters: Type.Object({
-		questions: Type.Array(
-			Type.Object({
-				question: Type.String({ description: "The question, complete, ending with a question mark." }),
-				options: Type.Array(
-					Type.Object({
-						label: Type.String({ description: "What the person taps: a few words." }),
-						description: Type.Optional(
-							Type.String({ description: "One short line on what this choice means, when the label is not enough." }),
+	parameters: obj(
+		{
+			questions: arr(
+				obj(
+					{
+						question: str({ description: "The question, complete, ending with a question mark." }),
+						options: arr(
+							obj(
+								{
+									label: str({ description: "What the person taps: a few words." }),
+									description: opt(
+										str({ description: "One short line on what this choice means, when the label is not enough." }),
+									),
+								},
+								{ open: true },
+							),
+							{ minItems: OPTIONS_MIN, maxItems: OPTIONS_MAX },
 						),
-					}),
-					{ minItems: OPTIONS_MIN, maxItems: OPTIONS_MAX },
+						multiSelect: opt(bool({ description: "Let the person pick several options. One only when absent." })),
+					},
+					{ open: true },
 				),
-				multiSelect: Type.Optional(
-					Type.Boolean({ description: "Let the person pick several options. One only when absent." }),
-				),
-			}),
-			{ minItems: 1, maxItems: QUESTIONS_MAX },
-		),
-	}),
+				{ minItems: 1, maxItems: QUESTIONS_MAX },
+			),
+		},
+		{ open: true },
+	),
 	// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
 	callers: ["model"],
 	// It only shows what the call holds: running it again shows the same card.

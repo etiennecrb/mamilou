@@ -13,7 +13,7 @@
 // is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). This is the only
 // module that opens a sealed key.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Extension, Harness, Registry } from "@earendil-works/pi-durable";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { publicFetch } from "./address.ts";

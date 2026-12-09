@@ -5,7 +5,6 @@
 // reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is offered.
 
 import { createHash } from "node:crypto";
-import { Type } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	defineExtension,
@@ -28,6 +27,7 @@ import {
 	toLlmContent,
 } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { unsafe } from "@earendil-works/pi-schema";
 import { mcpExtensionName } from "./connectors.ts";
 
 const CLIENT = { name: "mamilou", version: "1.0.0" };
@@ -188,7 +188,7 @@ function inlineRefs(node: unknown, definitions: Readonly<Record<string, unknown>
 function parametersOf(tool: Tool) {
 	const { $defs, definitions, ...schema } = tool.inputSchema ?? {};
 	const inlined = recordOf(inlineRefs(schema, { ...recordOf(definitions), ...recordOf($defs) }, []));
-	return Type.Unsafe<Record<string, unknown>>({
+	return unsafe<Record<string, unknown>>({
 		...inlined,
 		type: inlined.type ?? "object",
 		...(inlined.properties === undefined ? { properties: {} } : {}),

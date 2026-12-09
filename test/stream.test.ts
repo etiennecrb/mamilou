@@ -16,21 +16,25 @@ const user = (text: string) => ({
 	model: [{ role: "user", content: text, timestamp: 0 }],
 });
 
-/** A conversation whose view the test changes by hand, and a sidebar source that counts how often it lists. */
+/**
+ * A conversation whose transcript the test changes by hand, as Pi Durable shows it: a watch of its view, whose window
+ * holds the newest entries, and its active transcript, read from its context. And a sidebar source that counts how
+ * often it lists.
+ */
 function fixture(entries: unknown[]) {
 	let value = { conversation: {}, entries, docs: {} };
-	const listeners = new Set<() => void>();
+	const listeners = new Set<(call: { kind: "value"; value: typeof value; ops: []; retired: false }) => Promise<void>>();
 	const conversation = {
 		id: 1,
-		viewState: async () => ({
+		context: async () => ({ entries: value.entries }),
+		watch: async () => ({
 			get value() {
 				return value;
 			},
-			subscribe(listener: () => void) {
+			start(listener: (call: { kind: "value"; value: typeof value; ops: []; retired: false }) => Promise<void>) {
 				listeners.add(listener);
-				return () => listeners.delete(listener);
 			},
-			dispose() {},
+			stop: async () => ({ kind: "stopped" }),
 		}),
 	} as unknown as Conversation;
 	let listings = 0;
@@ -56,7 +60,7 @@ function fixture(entries: unknown[]) {
 	const add = (entry: unknown) => {
 		value = { ...value, entries: [...value.entries, entry] };
 		for (const listener of listeners) {
-			listener();
+			void listener({ kind: "value", value, ops: [], retired: false });
 		}
 	};
 	return { conversation, chrome, add, listings: () => listings };

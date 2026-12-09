@@ -15,7 +15,7 @@ const app = createApp(agent);
 // A storage error closes the Harness for good. Exit, so the process stops (and Fly restarts it) instead of staying
 // up and failing every request.
 void agent.closed.then((end) => {
-	if (end.reason !== "failed") {
+	if (end.kind !== "failed") {
 		return;
 	}
 	console.error("Pi Durable session failed, exiting", end.error);

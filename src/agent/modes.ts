@@ -16,7 +16,7 @@
 // held: this call once, the tool for the rest of the conversation (not when auto mode asked, about that call alone),
 // or neither. Their answer is their next message; the model then calls again, and an allowed call goes through.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type Conversation,
 	type ConversationId,

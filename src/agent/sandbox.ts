@@ -12,9 +12,9 @@
 // the model gets none of them (no `createSpritesExtension()`).
 
 import { createHash, randomUUID } from "node:crypto";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, defineDoc, type EnvTarget, type Harness } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-works/pi-durable/env";
 import { APIError, ExecError, type Sprite, type SpriteCommand, SpritesClient } from "@fly/sprites";
 import { DaemonConnection, type DaemonProcess, deployDaemon, SpritesExecutionEnv } from "@flydotio/pi-durable-sprites";
 
@@ -36,6 +36,71 @@ const NO_PYTHON = "mamilou: no Python environment";
  * setup, NUL-separated, and covered by the launcher (`ENTER_SCRIPT`).
  */
 const SHARED_FOLDERS = "/opt/mamilou/shared";
+
+/**
+ * Opens the directory at argv[1] read-only, as a directory, and fsyncs it, as Pi Durable's Node environment does; on
+ * failure, prints the error's name (ENOTDIR, ENOENT, ...) to stderr and exits 1.
+ */
+const FLUSH_DIR_SCRIPT = `
+import errno, os, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+except OSError as error:
+    print(errno.errorcode.get(error.errno, "EIO"), file=sys.stderr)
+    sys.exit(1)
+`;
+
+/** What `flushDir` fails with for the error `FLUSH_DIR_SCRIPT` names. */
+const FLUSH_DIR_ERRORS: Record<string, FileError["code"]> = {
+	ENOTDIR: "not_directory",
+	ENOENT: "not_found",
+	EACCES: "permission_denied",
+	EPERM: "permission_denied",
+};
+
+/**
+ * A conversation's environment in the Sprite. Pi Durable asks every environment to flush a directory's list of names
+ * (`flushDir`), which the daemon `@flydotio/pi-durable-sprites` 0.1.0 runs cannot do: its `fsync` opens for writing,
+ * which a directory refuses. So it runs as a command, as the conversation's own user. Nothing in the app calls it today:
+ * Pi Durable flushes directories only for JSONL storage, and the app's storage is SQLite, on the app's own disk.
+ */
+class SandboxEnv extends SpritesExecutionEnv {
+	async flushDir(path: string, context: Context): Promise<Result<void, FileError>> {
+		const absolute = await this.absolutePath(path, context);
+		if (!absolute.ok) {
+			return absolute;
+		}
+		let stderr = "";
+		const ran = await this.exec(
+			["python3", "-I", "-c", FLUSH_DIR_SCRIPT, absolute.value],
+			{
+				timeout: 60,
+				onOutput: (text, _context, info) => {
+					if (info.stream === "stderr") {
+						stderr = (stderr + text).slice(-200);
+					}
+				},
+			},
+			context,
+		);
+		if (!ran.ok) {
+			const code = ran.error.code === "aborted" ? "aborted" : "unknown";
+			return err(
+				new FileError(code, `Cannot flush ${absolute.value}: ${ran.error.message}`, absolute.value, ran.error),
+			);
+		}
+		if (ran.value.exitCode === 0) {
+			return ok(undefined);
+		}
+		const name = stderr.trim().split("\n").at(-1) ?? "";
+		const code = FLUSH_DIR_ERRORS[name] ?? "unknown";
+		return err(new FileError(code, `Cannot flush ${absolute.value}: ${name || "failed"}`, absolute.value));
+	}
+}
 
 /** How long a conversation's daemon stays up with nothing to do, so the Sprite can pause. */
 const IDLE_MS = 60_000;
@@ -285,7 +350,7 @@ export function openSandbox(options: SandboxOptions): Sandbox {
 	const deploy = options.deploy ?? deployDaemon;
 	// A handle: naming a Sprite calls nothing, and the setup makes sure it exists before the first daemon starts.
 	const sprite = client.sprite(options.name);
-	const conversations = new Map<ConversationId, { connection: DaemonConnection; env: SpritesExecutionEnv }>();
+	const conversations = new Map<ConversationId, { connection: DaemonConnection; env: SandboxEnv }>();
 
 	// Set up once per process and shared by every daemon that starts meanwhile; a failure is retried by the next
 	// operation rather than remembered. Every daemon waits for it, so an erased conversation's directory is gone before a
@@ -323,7 +388,7 @@ export function openSandbox(options: SandboxOptions): Sandbox {
 				idleTimeoutMs: IDLE_MS,
 				onLog: (text) => console.error(`[sandbox ${id}] ${text.trimEnd()}`),
 			});
-			conversation = { connection, env: new SpritesExecutionEnv({ sprite, connection, cwd: conversationDir(id) }) };
+			conversation = { connection, env: new SandboxEnv({ sprite, connection, cwd: conversationDir(id) }) };
 			conversations.set(id, conversation);
 		}
 		return conversation.env;
