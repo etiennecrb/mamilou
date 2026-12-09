@@ -10,7 +10,7 @@ The main architectural decisions behind Mamilou, each with its reason. How each 
 
 ## Storage
 
-- **Pi Durable owns storage.** Every message, turn and tool call is committed to SQLite before it is shown, so a restart resumes a run instead of losing it. Busy and queued behaviour is Pi Durable's, never a second queue.
+- **Pi Durable owns storage.** Every message, turn and tool call is committed to SQLite before it is shown, so a restart resumes a run instead of losing it. Only an answer or a tool's output still streaming shows first, and is stored within about a second. Busy and queued behaviour is Pi Durable's, never a second queue.
 - **One writer.** SQLite and Pi Durable assume one owning process: never two instances, two Machines or a second process on one database.
 - **State is Pi Durable documents, never an index of the app's own.** What a conversation is lives in documents scoped to it, and what the family keeps in documents of the session. An index beside them would drift from the transcript.
 - **Conversations are append-only while the app runs.** Resume, forks and compaction rebuild from the transcript, so deleting a thread only marks it, and the next start erases it before Pi Durable opens.

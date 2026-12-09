@@ -26,6 +26,7 @@ delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 const { Fork } = await import("../src/agent/threads.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
@@ -445,7 +446,7 @@ test("a branch made after a compaction shows the whole history before it, and th
 			context,
 		);
 		const whole = async (conversation: Conversation) => {
-			const view = await conversation.viewState(context);
+			const view = await viewState(conversation, context);
 			try {
 				return (await wholeView(conversation, view.value)).entries.map((entry) => entry.id);
 			} finally {

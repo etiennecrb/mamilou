@@ -11,8 +11,7 @@
 // spare. `read` gets an image as a copy Pillow makes in the Sprite, upright and within the size models take, which Pi
 // Durable's `read` then sends as it is.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineExtension,
@@ -22,10 +21,12 @@ import {
 	section,
 	type ToolExecutionApi,
 	type ToolExecutionResult,
+	type ToolPark,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
+import { obj, opt, str } from "@earendil-works/pi-schema";
 import {
 	ARTIFACT_TOOL,
 	type ArtifactDetails,
@@ -187,12 +188,13 @@ export function workspaceExtension(store: FileStore): Extension {
 			"The card keeps the file as it is now; after changing the file, call this again for a new card.",
 			`Use it for every file you make or change for the person; it is the only way they can get one. At most ${formatSize(FILE_MAX)}.`,
 		].join(" "),
-		parameters: Type.Object({
-			path: Type.String({ description: "The file's path in your workspace, such as report.docx or out/chart.png." }),
-			name: Type.Optional(
-				Type.String({ description: "The name the person downloads it under; the file's own name by default." }),
-			),
-		}),
+		parameters: obj(
+			{
+				path: str({ description: "The file's path in your workspace, such as report.docx or out/chart.png." }),
+				name: opt(str({ description: "The name the person downloads it under; the file's own name by default." })),
+			},
+			{ open: true },
+		),
 		// The file is stored by its content and listed once: running again after a crash changes nothing.
 		replay: "safe",
 		execute: async (args, api, context) => {
@@ -255,6 +257,7 @@ export function workspaceExtension(store: FileStore): Extension {
 		sections: [section("files", () => FILES_GUIDE)],
 		tools: [createArtifact],
 		wraps: WORKSPACE_TOOLS.map((name) => ({
+			kind: "tool" as const,
 			tool: name,
 			wrap: (tool: ToolRegistration): ToolRegistration => ({
 				...tool,
@@ -299,7 +302,7 @@ async function readImageCopy(
 	args: unknown,
 	api: ToolExecutionApi,
 	context: Context,
-): Promise<ToolExecutionResult> {
+): Promise<ToolExecutionResult | ToolPark> {
 	const env = api.env;
 	const path = (args as { path?: unknown }).path;
 	if (env === undefined || typeof path !== "string" || !(await isImage(env, path, context))) {
@@ -337,7 +340,8 @@ async function readImageCopy(
 		}
 		const result = await read.execute({ ...(args as object), path: temp.value }, api, context);
 		const [, fromWidth, fromHeight, toWidth, toHeight] = sizes;
-		if (fromWidth === toWidth && fromHeight === toHeight) {
+		// A park goes back as it is: a wrapper never changes one.
+		if (result.kind !== undefined || (fromWidth === toWidth && fromHeight === toHeight)) {
 			return result;
 		}
 		const scale = (Number(fromWidth) / Number(toWidth)).toFixed(2);

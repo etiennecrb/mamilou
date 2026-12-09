@@ -23,7 +23,7 @@ import {
 	randomBytes,
 	sign,
 } from "node:crypto";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness } from "@earendil-works/pi-durable";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { cut, visibleLine } from "./text.ts";

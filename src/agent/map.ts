@@ -3,8 +3,8 @@
 // nothing and holds no key: the model only names places, never the frame's HTML or URL, and the key is added by the
 // page that draws it.
 
-import { Type } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
+import { obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 
 export const MAP_TOOL = "show_map";
 
@@ -76,18 +76,21 @@ const showMap = defineTool({
 	name: MAP_TOOL,
 	description:
 		"Shows an interactive Google map in the conversation where you call it, under what you wrote before the call: one place, or a route from an origin to a destination by car, on foot, by bike or by public transport.",
-	parameters: Type.Object({
-		place: Type.Optional(Type.String({ description: `The one place to show. ${PLACE}` })),
-		origin: Type.Optional(Type.String({ description: `Where the route starts. ${PLACE}` })),
-		destination: Type.Optional(Type.String({ description: `Where the route ends. ${PLACE}` })),
-		travelMode: Type.Optional(
-			Type.Unsafe<TravelMode>({
-				type: "string",
-				enum: [...TRAVEL_MODES],
-				description: "How the route is travelled: driving by default, transit for public transport.",
-			}),
-		),
-	}),
+	parameters: obj(
+		{
+			place: opt(str({ description: `The one place to show. ${PLACE}` })),
+			origin: opt(str({ description: `Where the route starts. ${PLACE}` })),
+			destination: opt(str({ description: `Where the route ends. ${PLACE}` })),
+			travelMode: opt(
+				unsafe<TravelMode>({
+					type: "string",
+					enum: [...TRAVEL_MODES],
+					description: "How the route is travelled: driving by default, transit for public transport.",
+				}),
+			),
+		},
+		{ open: true },
+	),
 	// Showing a map changes nothing, so a crashed call can run again.
 	replay: "safe",
 	execute: async (args) => {

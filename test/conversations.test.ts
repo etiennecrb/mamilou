@@ -15,6 +15,7 @@ delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -106,7 +107,7 @@ test("the dev model thinks before it answers, and the transcript can keep that b
 			["thinking", "text"],
 		);
 
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		try {
 			const html = String(await Entries({ view: view.value, language: "en" }).toString());
 			assert.ok(html.includes(`<details class="activity" id="steps-thinking-${answer.timestamp}-0">`));
@@ -206,7 +207,7 @@ test("a compacted conversation's page reads the entries before each compaction o
 			},
 		} as Conversation;
 		const whole = async () => {
-			const view = await conversation.viewState(context);
+			const view = await viewState(conversation, context);
 			try {
 				return await wholeView(counted, view.value);
 			} finally {

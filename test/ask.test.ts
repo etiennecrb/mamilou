@@ -15,6 +15,7 @@ delete process.env.EXA_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -228,7 +229,7 @@ test("a card the model is still writing shows in the live part as it comes, with
 async function settled(conversation: Conversation, done: (entries: readonly { kind: string }[]) => boolean) {
 	const deadline = Date.now() + 15_000;
 	while (Date.now() < deadline) {
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		try {
 			if (!isBusy(view.value) && done(view.value.entries)) {
 				return view.value;

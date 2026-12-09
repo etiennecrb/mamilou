@@ -18,6 +18,7 @@ delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 const { MESSAGE } = await import("../src/agent/files.ts");
 const { applyEdit, changeSince, changeText } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
@@ -194,7 +195,7 @@ test("a message tells the model the notes it read that changed elsewhere, once, 
 		// The transcript says, above the message, what the model was told.
 		const conversation = await me.get(first);
 		assert.ok(conversation);
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		try {
 			const html = String(await Entries({ view: view.value, language: "en" }).toString());
 			assert.match(

@@ -311,7 +311,7 @@ function doomedOf(records: readonly ConversationRecord[], marked: ReadonlySet<Co
  * the one place the app reaches under Pi Durable's API: a release that migrates the schema stops the purge (deleted
  * threads stay hidden, and their data stays) until this code is checked against the new schema.
  */
-const PURGE_SCHEMA_VERSION = 2;
+const PURGE_SCHEMA_VERSION = 3;
 
 /**
  * Erase every ownerless conversation marked deleted, with everything stored for it: entries, tasks, submissions,

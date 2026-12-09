@@ -6,7 +6,7 @@
 //
 // What it does not do: it lowers the odds, and does not close the door, since data hidden in a subdomain can pass.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 import type { ConversationId, Cursor, Harness } from "@earendil-works/pi-durable";
 import { completeText } from "./complete.ts";

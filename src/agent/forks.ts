@@ -9,7 +9,7 @@
 // each right. The same commit lists a branch on the conversation it was made from (`app.fork`'s `branches`,
 // `threads.ts`), which finds it again.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
 	type AgentState,

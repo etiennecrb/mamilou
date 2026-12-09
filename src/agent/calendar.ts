@@ -7,8 +7,7 @@
 // Times are the family's local time throughout: `YYYY-MM-DD` for an all-day event, whose end is its last day, and
 // `YYYY-MM-DDTHH:MM` otherwise. Google gets them with the zone, and counts an all-day event's end the day after.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
@@ -19,6 +18,7 @@ import {
 	type ToolExecutionApi,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { showCard } from "./ask.ts";
 import {
 	type CalendarClient,
@@ -495,17 +495,17 @@ const WHEN =
 	"A day, YYYY-MM-DD, for an all-day event, or the family's local time, YYYY-MM-DDTHH:MM, without a time zone.";
 
 const EVENT_FIELDS = {
-	title: Type.String({ description: "The event's title, as the family would write it." }),
-	start: Type.String({ description: `When it starts. ${WHEN}` }),
-	end: Type.Optional(
-		Type.String({
+	title: str({ description: "The event's title, as the family would write it." }),
+	start: str({ description: `When it starts. ${WHEN}` }),
+	end: opt(
+		str({
 			description: `When it ends: for an all-day event, its last day (the start's day when absent); otherwise a local time, required. ${WHEN}`,
 		}),
 	),
-	location: Type.Optional(Type.String({ description: "Where it is: an address or a place's name." })),
-	description: Type.Optional(Type.String({ description: "Notes for the family, in plain text." })),
-	recurrence: Type.Optional(
-		Type.Array(Type.String(), {
+	location: opt(str({ description: "Where it is: an address or a place's name." })),
+	description: opt(str({ description: "Notes for the family, in plain text." })),
+	recurrence: opt(
+		arr(str(), {
 			description:
 				"For a repeating event, RFC 5545 lines such as RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20270630, plus EXDATE lines to skip days.",
 			maxItems: RECURRENCE_MAX,
@@ -613,11 +613,14 @@ export function calendarExtension(client: CalendarClient, options: { timeZone: s
 			"a repeating event's occurrences one by one. From today for a month by default, or for a year with a query, which",
 			"keeps the events whose title, notes or place contain its words.",
 		].join(" "),
-		parameters: Type.Object({
-			from: Type.Optional(Type.String({ description: `The first day listed, or a time. ${WHEN}` })),
-			to: Type.Optional(Type.String({ description: `The last day listed, included, or a time. ${WHEN}` })),
-			query: Type.Optional(Type.String({ description: "Words the events must contain." })),
-		}),
+		parameters: obj(
+			{
+				from: opt(str({ description: `The first day listed, or a time. ${WHEN}` })),
+				to: opt(str({ description: `The last day listed, included, or a time. ${WHEN}` })),
+				query: opt(str({ description: "Words the events must contain." })),
+			},
+			{ open: true },
+		),
 		// Reading changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args, api) => {
@@ -653,9 +656,12 @@ export function calendarExtension(client: CalendarClient, options: { timeZone: s
 			"Proposes adding events to the family calendar: a card shows them to the person, who approves all, some or none.",
 			"Nothing is written unless they approve. This ends your turn: their decision comes as their next message.",
 		].join(" "),
-		parameters: Type.Object({
-			events: Type.Array(Type.Object(EVENT_FIELDS), { minItems: 1, maxItems: CREATE_MAX }),
-		}),
+		parameters: obj(
+			{
+				events: arr(obj(EVENT_FIELDS, { open: true }), { minItems: 1, maxItems: CREATE_MAX }),
+			},
+			{ open: true },
+		),
 		// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
 		callers: ["model"],
 		// It only shows what the call holds: running it again shows the same card.
@@ -672,20 +678,23 @@ export function calendarExtension(client: CalendarClient, options: { timeZone: s
 			"occurrence, by the series' id. A card shows the person the event before and after; nothing changes unless they approve.",
 			"This ends your turn: their decision comes as their next message.",
 		].join(" "),
-		parameters: Type.Object({
-			eventId: Type.String({ description: `The event's id, from ${CALENDAR_LIST_TOOL}.` }),
-			title: Type.Optional(Type.String({ description: "A new title." })),
-			start: Type.Optional(Type.String({ description: `A new start. ${WHEN}` })),
-			end: Type.Optional(Type.String({ description: `A new end. ${WHEN}` })),
-			location: Type.Optional(Type.String({ description: "A new place; empty to remove it." })),
-			description: Type.Optional(Type.String({ description: "New notes, in full; empty to remove them." })),
-			recurrence: Type.Optional(
-				Type.Array(Type.String(), {
-					description: "New RFC 5545 lines for a repeating event's series; empty to stop it repeating.",
-					maxItems: RECURRENCE_MAX,
-				}),
-			),
-		}),
+		parameters: obj(
+			{
+				eventId: str({ description: `The event's id, from ${CALENDAR_LIST_TOOL}.` }),
+				title: opt(str({ description: "A new title." })),
+				start: opt(str({ description: `A new start. ${WHEN}` })),
+				end: opt(str({ description: `A new end. ${WHEN}` })),
+				location: opt(str({ description: "A new place; empty to remove it." })),
+				description: opt(str({ description: "New notes, in full; empty to remove them." })),
+				recurrence: opt(
+					arr(str(), {
+						description: "New RFC 5545 lines for a repeating event's series; empty to stop it repeating.",
+						maxItems: RECURRENCE_MAX,
+					}),
+				),
+			},
+			{ open: true },
+		),
 		callers: ["model"],
 		// It reads the event and shows a card: running it again shows the event as it then stands.
 		replay: "safe",
@@ -707,9 +716,12 @@ export function calendarExtension(client: CalendarClient, options: { timeZone: s
 			"repeating event by its own id, every occurrence by the series' id. A card shows the person the event; nothing is",
 			"deleted unless they approve. This ends your turn: their decision comes as their next message.",
 		].join(" "),
-		parameters: Type.Object({
-			eventId: Type.String({ description: `The event's id, from ${CALENDAR_LIST_TOOL}.` }),
-		}),
+		parameters: obj(
+			{
+				eventId: str({ description: `The event's id, from ${CALENDAR_LIST_TOOL}.` }),
+			},
+			{ open: true },
+		),
 		callers: ["model"],
 		replay: "safe",
 		execute: async (args, api, context) => {

@@ -588,13 +588,9 @@ export function messenger(deps: MessengerDeps) {
 		record: Extract<SubmissionRecord, { type: "input" }>,
 	): Promise<{ text: string; by?: string }> {
 		if (record.status === "placed") {
-			const view = await conversation.viewState(context);
-			try {
-				const entry = view.value.entries.find((candidate) => candidate.id === record.entry);
-				return { text: entry === undefined ? "" : textOfUserEntry(entry), by: byOf(entry) };
-			} finally {
-				view.dispose();
-			}
+			const { entries } = await conversation.context(context);
+			const entry = entries.find((candidate) => candidate.id === record.entry);
+			return { text: entry === undefined ? "" : textOfUserEntry(entry), by: byOf(entry) };
 		}
 		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find(
 			(queued) => queued.id === record.id,

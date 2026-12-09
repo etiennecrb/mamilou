@@ -15,7 +15,6 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Type } from "@earendil-works/pi-ai";
 import {
 	defineExtension,
 	defineTool,
@@ -24,6 +23,7 @@ import {
 	section,
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
+import { obj, opt, str } from "@earendil-works/pi-schema";
 import { parse } from "yaml";
 import { withAssistant } from "../i18n.ts";
 import { APPS_EXTENSION } from "./apps-model.ts";
@@ -310,12 +310,13 @@ export function skillsExtension(
 			"Load a skill's instructions, by its name from the skills section.",
 			"Given a path too, return that file of the skill instead, such as a reference its instructions point to.",
 		].join(" "),
-		parameters: Type.Object({
-			name: Type.String({ description: "The skill's name, as the skills section lists it." }),
-			path: Type.Optional(
-				Type.String({ description: "A file of the skill, relative to its folder, such as references/forms.md." }),
-			),
-		}),
+		parameters: obj(
+			{
+				name: str({ description: "The skill's name, as the skills section lists it." }),
+				path: opt(str({ description: "A file of the skill, relative to its folder, such as references/forms.md." })),
+			},
+			{ open: true },
+		),
 		// It only reads what the loader kept: running it again returns the same text, and brings nothing twice.
 		replay: "safe",
 		execute: async (args, api, context) => {

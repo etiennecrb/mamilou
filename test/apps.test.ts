@@ -19,6 +19,7 @@ delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 const { appsPrompt, familyApps, listingOf, remarkFor } = await import("../src/agent/apps.ts");
 const { appCallLabel, appName } = await import("../src/agent/apps-model.ts");
 const { familyAppsService, reviewed } = await import("../src/agent/catalog.ts");
@@ -366,7 +367,7 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 		assert.deepEqual(run?.args, { app: "shopping", code: 'app.add_item(item="milk")', remark: "asked by Me" });
 		assert.equal((await me.forkMarks(conversation)).retry, undefined, "a program that wrote is never asked again");
 		// The prompt the model was given held the family's apps.
-		const view = await opened?.viewState(context);
+		const view = opened === undefined ? undefined : await viewState(opened, context);
 		const entries = view?.value.entries ?? [];
 		view?.dispose();
 		const system = JSON.stringify(entries.filter((entry) => entry.kind === "pi.system"));
@@ -505,7 +506,7 @@ test("a build that publishes a new version of an app that holds data asks first;
 test("a call whose condition says why asks first whatever its mode, and its card allows that call only", async () => {
 	const { Harness, createRegistry, defineExtension, defineTool } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { Type } = await import("@earendil-works/pi-ai");
+	const { obj, str } = await import("@earendil-works/pi-schema");
 	const { buildModels } = await import("../src/agent/models.ts");
 	const { approvalExtension } = await import("../src/agent/modes.ts");
 	const { Allowed } = await import("../src/agent/connectors.ts");
@@ -513,7 +514,7 @@ test("a call whose condition says why asks first whatever its mode, and its card
 	const publish = defineTool({
 		name: "mcp__builder__publish",
 		description: "Publish.",
-		parameters: Type.Object({ app: Type.String() }),
+		parameters: obj({ app: str() }, { open: true }),
 		execute: async (args) => {
 			ran.push(args.app);
 			return { output: [{ type: "text", text: `published ${args.app}` }] };
@@ -613,7 +614,7 @@ test("creating an app is a skill offered only with the family's apps, which brin
 		const entriesOf = async (id: Awaited<ReturnType<typeof me.start>>) => {
 			const opened = await me.get(id);
 			await opened?.waitForIdle(context);
-			const view = await opened?.viewState(context);
+			const view = opened === undefined ? undefined : await viewState(opened, context);
 			const said = JSON.stringify(view?.value.entries ?? []);
 			view?.dispose();
 			return said;
@@ -1371,7 +1372,7 @@ test("a shared conversation and a scheduled run use the family's apps as a priva
 			code: 'app.add_item(item="eggs")',
 			remark: "asked by Marie",
 		});
-		const view = await conversation.viewState(context);
+		const view = await viewState(conversation, context);
 		const prompt = JSON.stringify(view.value.entries.filter((entry) => entry.kind === "pi.system"));
 		view.dispose();
 		assert.match(prompt, /family\/shopping: The shopping list/, "the shared conversation's prompt has the apps");
@@ -1513,7 +1514,7 @@ test("a scheduled run that loads the creating-apps skill is told to make no app,
 		await until(async () => {
 			for (const chat of await me.list("en")) {
 				const opened = chat.id === proposing ? undefined : await me.get(chat.id);
-				const view = await opened?.viewState(context);
+				const view = opened === undefined ? undefined : await viewState(opened, context);
 				const text = JSON.stringify(view?.value.entries ?? []);
 				view?.dispose();
 				if (text.includes("scheduled run, with nobody watching")) {
@@ -1592,7 +1593,7 @@ test("a catalog read from Cliquet's first version still opens, and reading its e
 		const conversation = await me.start({ text: "use the creating-apps skill", files: [] }, "apps-upgraded", "en");
 		const opened = await me.get(conversation);
 		await opened?.waitForIdle(context);
-		const view = await opened?.viewState(context);
+		const view = opened === undefined ? undefined : await viewState(opened, context);
 		const said = JSON.stringify(view?.value.entries ?? []);
 		view?.dispose();
 		assert.match(said, new RegExp(`"name":"mcp__${endpoint}__build_app"`), "the builder comes with the skill");
@@ -1660,7 +1661,7 @@ test("the family's apps service follows the tools its endpoint lists now: new wo
 		const conversation = await me.start({ text: "add milk to the shopping app", files: [] }, "apps-followed", "en");
 		const opened = await me.get(conversation);
 		await opened?.waitForIdle(context);
-		const view = await opened?.viewState(context);
+		const view = opened === undefined ? undefined : await viewState(opened, context);
 		const said = JSON.stringify(view?.value.entries ?? []);
 		view?.dispose();
 		assert.match(said, /Whether to give every function's arguments\./);

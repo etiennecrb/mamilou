@@ -20,7 +20,6 @@
 // naming it as a writer (`forgetConversations`): a note belongs to its topic, not to one chat.
 
 import type { Context } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	defineDoc,
@@ -36,6 +35,7 @@ import {
 	section,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { config } from "../config.ts";
 import { type Anchors, type ExcerptDetails, excerptOf, excerptText, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import {
@@ -1386,9 +1386,12 @@ const openNote = defineTool({
 	name: NOTE_OPEN_TOOL,
 	description:
 		"Read a note in full: its Markdown text, and the revision a whole new text names. Without a note, list the archived notes, which the index leaves out.",
-	parameters: Type.Object({
-		note: Type.Optional(Type.String({ description: NOTE_REF })),
-	}),
+	parameters: obj(
+		{
+			note: opt(str({ description: NOTE_REF })),
+		},
+		{ open: true },
+	),
 	// It only reads: running it again returns the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
@@ -1419,19 +1422,20 @@ const showNote = defineTool({
 		"Use it whenever someone will act on a list: a list copied into your text cannot be ticked. It is drawn from the note as it is whenever they look, never as a copy, so do not repeat what it shows in your text.",
 		"Name the part by one of its headings, or by its first line and its last, copied from note_open; with neither, the whole note.",
 	].join(" "),
-	parameters: Type.Object({
-		note: Type.String({ description: NOTE_REF }),
-		section: Type.Optional(
-			Type.String({
-				description:
-					"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
-			}),
-		),
-		from: Type.Optional(
-			Type.String({ description: "The first line to show. Without to, the list or paragraph it starts." }),
-		),
-		to: Type.Optional(Type.String({ description: "With from, the last line to show." })),
-	}),
+	parameters: obj(
+		{
+			note: str({ description: NOTE_REF }),
+			section: opt(
+				str({
+					description:
+						"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
+				}),
+			),
+			from: opt(str({ description: "The first line to show. Without to, the list or paragraph it starts." })),
+			to: opt(str({ description: "With from, the last line to show." })),
+		},
+		{ open: true },
+	),
 	// It only reads: running it again shows the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
@@ -1469,53 +1473,53 @@ const showNote = defineTool({
 });
 
 /** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
-const NOTE_EDIT_PARAMETERS = Type.Object({
-	note: Type.String({ description: `${NOTE_REF} With create, the new note's title.` }),
-	create: Type.Optional(Type.Boolean({ description: "Create the note, with its summary." })),
-	title: Type.Optional(Type.String({ description: "A new title; the old one stays another name for it." })),
-	summary: Type.Optional(
-		Type.String({ description: "Its line in the index: what it holds and when it helps, in one sentence." }),
-	),
-	aliases: Type.Optional(
-		Type.Array(Type.String(), { description: "The other names it answers to, replacing those it has." }),
-	),
-	append: Type.Optional(
-		Type.String({ description: "Markdown added at the end of its text: a line of a list, a new section." }),
-	),
-	replace: Type.Optional(
-		Type.Array(
-			Type.Object({
-				old: Type.String({ description: "Text of the note exactly as it is, found once." }),
-				new: Type.String({ description: "What replaces it; empty to delete it." }),
-			}),
-			{ description: "Changes to parts of its text: a line ticked, a fact corrected, a section brought up to date." },
+const NOTE_EDIT_PARAMETERS = obj(
+	{
+		note: str({ description: `${NOTE_REF} With create, the new note's title.` }),
+		create: opt(bool({ description: "Create the note, with its summary." })),
+		title: opt(str({ description: "A new title; the old one stays another name for it." })),
+		summary: opt(str({ description: "Its line in the index: what it holds and when it helps, in one sentence." })),
+		aliases: opt(arr(str(), { description: "The other names it answers to, replacing those it has." })),
+		append: opt(str({ description: "Markdown added at the end of its text: a line of a list, a new section." })),
+		replace: opt(
+			arr(
+				obj(
+					{
+						old: str({ description: "Text of the note exactly as it is, found once." }),
+						new: str({ description: "What replaces it; empty to delete it." }),
+					},
+					{ open: true },
+				),
+				{ description: "Changes to parts of its text: a line ticked, a fact corrected, a section brought up to date." },
+			),
 		),
-	),
-	text: Type.Optional(
-		Type.String({
-			description:
-				"Its whole new text, replacing all it holds: to reorganize it or bring a plan up to date. Give revision with it.",
-		}),
-	),
-	revision: Type.Optional(
-		Type.Integer({
-			description:
-				"With text: the revision you read the note at, from note_open, or from the prompt for Family. A note changed since is refused, so nothing saved meanwhile is lost.",
-		}),
-	),
-	mergeInto: Type.Optional(
-		Type.String({
-			description: "Another note that takes this one's text and names; this one is archived.",
-		}),
-	),
-	state: Type.Optional(
-		Type.Unsafe<NoteState>({
-			type: "string",
-			enum: [...NOTE_STATES],
-			description: "active; archived once its topic is over; trashed only when someone asks to delete it.",
-		}),
-	),
-});
+		text: opt(
+			str({
+				description:
+					"Its whole new text, replacing all it holds: to reorganize it or bring a plan up to date. Give revision with it.",
+			}),
+		),
+		revision: opt(
+			int({
+				description:
+					"With text: the revision you read the note at, from note_open, or from the prompt for Family. A note changed since is refused, so nothing saved meanwhile is lost.",
+			}),
+		),
+		mergeInto: opt(
+			str({
+				description: "Another note that takes this one's text and names; this one is archived.",
+			}),
+		),
+		state: opt(
+			unsafe<NoteState>({
+				type: "string",
+				enum: [...NOTE_STATES],
+				description: "active; archived once its topic is over; trashed only when someone asks to delete it.",
+			}),
+		),
+	},
+	{ open: true },
+);
 
 /**
  * The answer a call is part of: its run, and the latest message the run answers, so a message placed while it goes on

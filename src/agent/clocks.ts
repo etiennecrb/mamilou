@@ -14,7 +14,7 @@
 // The app's own jobs (`app.job`) are code, not conversations: each changes its documents in the commit that arms its
 // next sleep, as emptying the notes' trash does.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	type Cursor,

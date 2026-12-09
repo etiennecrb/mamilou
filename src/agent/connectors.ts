@@ -14,7 +14,7 @@
 //
 // The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type AgentChange,
 	AgentDoc,

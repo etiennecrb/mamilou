@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
+	type CommitPublication,
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
@@ -474,9 +475,9 @@ export async function openAgent(clock?: AgentClock) {
 			// Asked for at every model turn and before every tool call; building it calls nothing, and only the coding
 			// tools' operations reach the Sprite (`sandbox.ts`). `undefined` without a Sprite.
 			env: (target) => sandbox?.env(target),
-			// The type says what happened: a faulted task, or one parked after crashing the process `restartLimit` (5)
-			// times in a row, which stays parked rather than taking the app down at every start.
-			onReport: (error, info) => console.error(`[pi-durable] ${info.type}`, error),
+			// The kind says what happened: a faulted task, or one cut off by crashes `restartLimit` (5) times in a row,
+			// which then ends rather than taking the app down at every start.
+			onReport: (report) => console.error(`[pi-durable] ${report.kind}`, report.error),
 			// A test's clock; the clocks' sleeps are stored on it.
 			...(clock === undefined ? {} : { now: clock.now, setTimer: clock.setTimer }),
 		},
@@ -817,11 +818,20 @@ export async function openAgent(clock?: AgentClock) {
 	}
 
 	/**
+	 * Call `listener` with each commit once it is stored, until the returned function is called. It runs inside the
+	 * commit's publication: it must return at once and call no Session API.
+	 */
+	function onCommit(listener: (publication: CommitPublication) => void): () => void {
+		const observation = harness.observeCommits({ advance: listener, end: () => {} });
+		return () => observation.detach();
+	}
+
+	/**
 	 * When the person last wrote in each conversation, by id. A conversation's is read from the end of its transcript
 	 * the first time it is asked for, then kept by the commits that add a message, which are always the latest.
 	 */
 	const lastMessages = new Map<ConversationId, number>();
-	harness.subscribeCommits((publication) => {
+	onCommit((publication) => {
 		for (const change of publication.changes) {
 			if (change.type === "entry" && isMessageEntry(change.value)) {
 				const at = firstMessage(change.value, "user")?.timestamp ?? now();
@@ -940,7 +950,7 @@ export async function openAgent(clock?: AgentClock) {
 	 */
 	function subscribeDocuments(kinds: readonly string[], listener: () => void, id?: ConversationId): () => void {
 		const wanted = new Set(kinds);
-		return harness.subscribeCommits((publication) => {
+		return onCommit((publication) => {
 			const changed = publication.changes.some(
 				(change) =>
 					(change.type === "document" || change.type === "document.copy") &&
@@ -963,7 +973,7 @@ export async function openAgent(clock?: AgentClock) {
 		// Whether each conversation was running at its last live change. `pi.live` changes with every partial of an
 		// answer; only a run starting or ending changes the list.
 		const running = new Map<ConversationId, boolean>();
-		return harness.subscribeCommits((publication) => {
+		return onCommit((publication) => {
 			let changed = false;
 			for (const change of publication.changes) {
 				if (change.type === "entry" && isMessageEntry(change.value)) {
@@ -979,7 +989,7 @@ export async function openAgent(clock?: AgentClock) {
 					change.record.kind === LiveDoc.definition.kind &&
 					change.conversationId !== undefined
 				) {
-					const busy = (change.value as LiveState | null)?.run !== undefined;
+					const busy = change.kind === "change" && (change.value as LiveState).run !== undefined;
 					if (running.get(change.conversationId) !== busy) {
 						running.set(change.conversationId, busy);
 						changed = true;
@@ -1718,8 +1728,7 @@ export async function openAgent(clock?: AgentClock) {
 				if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
 					throw new NotYours(`note ${note} is not one ${person} reads`);
 				}
-				const view = await conversation.viewState(context);
-				const { entries } = await wholeView(conversation, view.value).finally(() => view.dispose());
+				const { entries } = await wholeView(conversation, await conversation.context(context));
 				const calls = editsIn(entries).get(note) ?? [];
 				const made = calls.some((call) => call.after === edit.after);
 				const from = calls.some((call) => call.before === edit.before);
@@ -1740,8 +1749,7 @@ export async function openAgent(clock?: AgentClock) {
 				if (conversation === undefined || !readable(await threadOf(id), person)) {
 					return false;
 				}
-				const view = await conversation.viewState(context);
-				const { entries } = await wholeView(conversation, view.value).finally(() => view.dispose());
+				const { entries } = await wholeView(conversation, await conversation.context(context));
 				return harness.commit(async (tx) => {
 					const doc = await tx.doc(Files, id);
 					const file = doc.files.find((listed) => listed.sha === sha && listed.name === name);

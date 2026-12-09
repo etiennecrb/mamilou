@@ -1,7 +1,7 @@
 // What the app does with schedules beyond storing them (`schedules.ts`) and keeping their time (`clocks.ts`): a run's
 // conversation, message and answer, what the conversation keeps of it and who hears of it; the decision on a
 // schedule's card; and what a person changes on the Scheduled page.
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	type AgentState,

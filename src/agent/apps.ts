@@ -11,7 +11,7 @@
 // - The service sees one caller, so every program the model runs with `execute` carries the name of the person asking
 //   as its `remark`, which the app adds and the model never chooses.
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineExtension,

@@ -2,8 +2,7 @@
 // conversation. The schedules themselves, their rules and the text the model reads of them are schedules.ts's, which
 // the interface reads without reaching the notes' or threads' storage.
 
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	defineExtension,
 	defineTool,
@@ -12,6 +11,7 @@ import {
 	type ToolExecutionApi,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { arr, bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { cardResult, waitOnCard } from "./ask.ts";
 import { Notes, notesFor, projectNote } from "./notes.ts";
 import { type Audience, reaches } from "./people.ts";
@@ -117,50 +117,47 @@ export function schedulesExtension(options: { timeZone: string; now?: () => numb
 			"give change, and an empty from or until removes it. A card shows it to the person, who approves it or not;",
 			"nothing changes unless they do. This ends your turn: their decision comes as their next message.",
 		].join(" "),
-		parameters: Type.Object({
-			schedule: Type.Optional(Type.Integer({ description: "The id of the schedule to change, from your index." })),
-			title: Type.Optional(
-				Type.String({ description: `A short name for the list of schedules, at most ${TITLE_MAX} characters.` }),
-			),
-			prompt: Type.Optional(
-				Type.String({
-					description:
-						"What to do at each run, as instructions to yourself, complete: nothing else of this conversation reaches it.",
-				}),
-			),
-			repeat: Type.Optional(
-				Type.Union(
-					REPEATS.map((repeat) => Type.Literal(repeat)),
-					{ description: "once, daily, weekly (on some days of the week) or monthly (on a day of the month)." },
+		parameters: obj(
+			{
+				schedule: opt(int({ description: "The id of the schedule to change, from your index." })),
+				title: opt(str({ description: `A short name for the list of schedules, at most ${TITLE_MAX} characters.` })),
+				prompt: opt(
+					str({
+						description:
+							"What to do at each run, as instructions to yourself, complete: nothing else of this conversation reaches it.",
+					}),
 				),
-			),
-			time: Type.Optional(Type.String({ description: "The family's local time, HH:MM." })),
-			date: Type.Optional(Type.String({ description: "For once: the day, YYYY-MM-DD." })),
-			days: Type.Optional(
-				Type.Array(Type.Union(WEEKDAYS.map((day) => Type.Literal(day))), {
-					description: "For weekly: the days of the week.",
-					minItems: 1,
-					maxItems: 7,
-				}),
-			),
-			day: Type.Optional(
-				Type.Union([Type.Integer({ minimum: 1, maximum: 28 }), Type.Literal("last")], {
-					description: 'For monthly: the day of the month, 1 to 28, or "last".',
-				}),
-			),
-			from: Type.Optional(
-				Type.String({ description: "For a repeating task that starts later: its first day, YYYY-MM-DD." }),
-			),
-			until: Type.Optional(
-				Type.String({ description: "For a repeating task with an end: its last day, included, YYYY-MM-DD." }),
-			),
-			family: Type.Optional(
-				Type.Boolean({
-					description:
-						"For a new one: whether it is the family's, which they all see and are notified of, rather than the person's own. By default it follows the conversation: the family's when it is shared. A project's conversation follows its project.",
-				}),
-			),
-		}),
+				repeat: opt(
+					union(
+						REPEATS.map((repeat) => lit(repeat)),
+						{ description: "once, daily, weekly (on some days of the week) or monthly (on a day of the month)." },
+					),
+				),
+				time: opt(str({ description: "The family's local time, HH:MM." })),
+				date: opt(str({ description: "For once: the day, YYYY-MM-DD." })),
+				days: opt(
+					arr(union(WEEKDAYS.map((day) => lit(day))), {
+						description: "For weekly: the days of the week.",
+						minItems: 1,
+						maxItems: 7,
+					}),
+				),
+				day: opt(
+					union([int({ minimum: 1, maximum: 28 }), lit("last")], {
+						description: 'For monthly: the day of the month, 1 to 28, or "last".',
+					}),
+				),
+				from: opt(str({ description: "For a repeating task that starts later: its first day, YYYY-MM-DD." })),
+				until: opt(str({ description: "For a repeating task with an end: its last day, included, YYYY-MM-DD." })),
+				family: opt(
+					bool({
+						description:
+							"For a new one: whether it is the family's, which they all see and are notified of, rather than the person's own. By default it follows the conversation: the family's when it is shared. A project's conversation follows its project.",
+					}),
+				),
+			},
+			{ open: true },
+		),
 		// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
 		callers: ["model"],
 		// It only shows what the call holds, and the schedule it changes as it then stands: running it again shows the
@@ -250,9 +247,12 @@ export function schedulesExtension(options: { timeZone: string; now?: () => numb
 			"Reads one of the scheduled tasks your index lists, whole: when it runs, whether it is paused, its latest runs and",
 			"its prompt. Read it before proposing a change to its prompt, which replaces the prompt whole.",
 		].join(" "),
-		parameters: Type.Object({
-			schedule: Type.Integer({ description: "The id of the schedule, from your index." }),
-		}),
+		parameters: obj(
+			{
+				schedule: int({ description: "The id of the schedule, from your index." }),
+			},
+			{ open: true },
+		),
 		// Reading changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args, api, context) => {
@@ -274,9 +274,12 @@ export function schedulesExtension(options: { timeZone: string; now?: () => numb
 			"only if they approve; the conversations of its runs stay. This ends your turn: their decision comes as their next",
 			"message.",
 		].join(" "),
-		parameters: Type.Object({
-			schedule: Type.Integer({ description: "The id of the schedule to delete, from your index." }),
-		}),
+		parameters: obj(
+			{
+				schedule: int({ description: "The id of the schedule to delete, from your index." }),
+			},
+			{ open: true },
+		),
 		callers: ["model"],
 		replay: "safe",
 		execute: async (args, api, context) =>
@@ -328,9 +331,12 @@ export function scheduledRunExtension(): Extension {
 			"Ends this scheduled run without notifying anyone, when there is nothing worth telling. Give the reason in a few",
 			"words: the run's line on the Scheduled page shows it.",
 		].join(" "),
-		parameters: Type.Object({
-			reason: Type.String({ description: "Why there is nothing to tell, in a few words, in the family's language." }),
-		}),
+		parameters: obj(
+			{
+				reason: str({ description: "Why there is nothing to tell, in a few words, in the family's language." }),
+			},
+			{ open: true },
+		),
 		callers: ["model"],
 		replay: "safe",
 		execute: async () => ({
@@ -344,9 +350,12 @@ export function scheduledRunExtension(): Extension {
 			"Pauses this run's own schedule once the run ends, when its job is done, such as what it watched for having",
 			"happened. Give the reason in a few words: the Scheduled page shows it. Then answer as usual.",
 		].join(" "),
-		parameters: Type.Object({
-			reason: Type.String({ description: "Why its job is done, in a few words, in the family's language." }),
-		}),
+		parameters: obj(
+			{
+				reason: str({ description: "Why its job is done, in a few words, in the family's language." }),
+			},
+			{ open: true },
+		),
 		callers: ["model"],
 		replay: "safe",
 		execute: async () => ({
