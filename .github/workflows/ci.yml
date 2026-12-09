@@ -97,9 +97,18 @@ jobs:
           docker exec app cloudflared --version
           docker rm -f app
 
+  # One job per engine, side by side: each checks every page in its own browser.
   browsers:
+    name: browsers (${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The engines of the family's browsers: Chrome's, and WebKit for Safari on the iPhones.
+        engine: [chromium, webkit]
+    env:
+      ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,20 +119,22 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      # The engines of the family's browsers: Chrome's, and WebKit for Safari on the iPhones. The version is the
-      # pinned playwright's.
-      # Keyed by the pinned version, which names the builds it downloads; their system libraries install either way.
-      - name: Cache the browsers
+      - name: Name the pinned Playwright
+        id: playwright
+        run: echo "version=$(node -p 'require("playwright/package.json").version')" >> "${GITHUB_OUTPUT}"
+      # Keyed by the pinned Playwright, which names the build it downloads, so another dependency's update keeps it.
+      - name: Cache the engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Install Chromium and WebKit
-        run: npx playwright install --with-deps chromium webkit
+          key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.playwright.outputs.version }}
+      # The engine's system libraries install on every fresh runner; the engine downloads only when the cache missed.
+      - name: Install the engine
+        run: npx playwright install --with-deps "${ENGINE}"
       - run: npm run build
       # Every page of a seeded faux instance, at desktop and phone width and on an emulated phone.
-      - name: Check the pages in both engines
-        run: node scripts/browser-check.mjs chromium webkit
+      - name: Check the pages
+        run: node scripts/browser-check.mjs "${ENGINE}"
 
   commits:
     runs-on: ubuntu-latest
