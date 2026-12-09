@@ -1,0 +1,29 @@
+.git
+.github
+**/.DS_Store
+data
+backups
+dist
+fly.toml
+node_modules
+public/app.css
+public/vendor
+test
+*.md
+# Never in the build context, at any depth: a credential, a database or what is not the project (.gitignore says why).
+# Docker matches a pattern from the context's root only, unlike git, so each takes **/ to reach a folder.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*service-account*.json
+**/key.json
+**/*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+**/*.sqlite
+**/*.sqlite-shm
+**/*.sqlite-wal
+reports
+research_notes
+.claude
+.playwright-cli

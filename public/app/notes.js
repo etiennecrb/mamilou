@@ -1,0 +1,112 @@
+// The Notes page, a project's and the note pane: their live updates while the reader edits, the page search, and
+// checklists.
+import { markOpenNote } from "./panel.js";
+import { isTyping } from "./sidebar.js";
+
+// --- Checklists ----------------------------------------------------------------------------------------------
+// A box in a note's view, or in an excerpt the assistant showed, ticks its line at once (`data-note-line`, htmx posts
+// the change). The note's stream then draws it everywhere; a change refused, the line moved meanwhile, or lost on the
+// way, puts the box back as it was.
+document.addEventListener("htmx:afterRequest", (event) => {
+	const box = event.detail.elt;
+	if (box.matches?.("input[data-note-line]") && !event.detail.successful) {
+		box.checked = !box.checked;
+	}
+});
+
+// --- Notes ---------------------------------------------------------------------------------------------------
+// The Notes page's content, a project's, and the note in the panel are morphed in from their streams, as a transcript
+// is. While the reader edits something in one (a form the server sent in place of what it edits, or words typed in an
+// empty field) a snapshot would take it away: it waits, and once they are done that part is fetched again.
+const LIVE_NOTES = ["notes-main", "note-panel"];
+const staleNotes = new Set();
+
+/** Where a part of the page is fetched again: the page's content, or the open note's. */
+function refreshOf(region) {
+	if (region.id === "note-panel") {
+		return region.dataset.noteId === undefined ? undefined : `/notes/${region.dataset.noteId}/main`;
+	}
+	return region.dataset.refresh;
+}
+
+function editingIn(region) {
+	const active = document.activeElement;
+	const typing = isTyping(active) && region.contains(active) && active.value !== "";
+	return typing || region.querySelector("[data-note-form]") !== null;
+}
+
+function refreshNotes() {
+	for (const id of staleNotes) {
+		const region = document.getElementById(id);
+		if (region && editingIn(region)) {
+			continue;
+		}
+		staleNotes.delete(id);
+		const url = region ? refreshOf(region) : undefined;
+		if (url !== undefined) {
+			htmx.ajax("GET", url, { target: `#${id}`, swap: "morph:innerHTML" });
+		}
+	}
+}
+
+document.addEventListener("htmx:sseBeforeMessage", (event) => {
+	if (LIVE_NOTES.includes(event.target.id) && editingIn(event.target)) {
+		event.preventDefault();
+		staleNotes.add(event.target.id);
+	}
+});
+document.addEventListener("htmx:afterSettle", refreshNotes);
+document.addEventListener("focusout", () => setTimeout(refreshNotes, 0));
+// What a change on the Notes page answers with comes back unfiltered and unmarked, as its snapshots do.
+document.addEventListener("htmx:afterSwap", (event) => {
+	if (event.detail.target?.id === "notes-main") {
+		applyPageFilter();
+		markOpenNote();
+	}
+});
+
+// --- Page search ----------------------------------------------------------------------------------------------
+// The Notes page's search and the Documents page's filter what they list by what each row carries (`data-search`: a
+// note's title, other names and summary, a document's name and description): a part left with no match hides, and a
+// folded one with a match opens while the search lasts.
+export const pageSearch = () => document.getElementById("page-search");
+
+/** `text` as the search compares it: lowercase and without accents, so "meteo" finds "Météo" and "Méteo" finds both. */
+function searchable(text) {
+	return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+export function applyPageFilter() {
+	const search = pageSearch();
+	if (!search) {
+		return;
+	}
+	const query = searchable(search.value.trim());
+	let shown = 0;
+	for (const row of document.querySelectorAll("#notes-main [data-search]")) {
+		row.hidden = query !== "" && !searchable(row.dataset.search ?? "").includes(query);
+		if (!row.hidden) {
+			shown += 1;
+		}
+	}
+	for (const part of document.querySelectorAll("#notes-main :is(.notes-section, .notes-fold, .library)")) {
+		const matched = part.querySelector("[data-search]:not([hidden])") !== null;
+		part.hidden = query !== "" && !matched;
+		if (!(part instanceof HTMLDetailsElement)) {
+			continue;
+		}
+		// A fold the search opened closes again with it, and is never remembered as one the reader opened.
+		if (query !== "" && matched && !part.open) {
+			part.dataset.searchOpened = "true";
+			part.open = true;
+		} else if (query === "" && part.dataset.searchOpened !== undefined) {
+			delete part.dataset.searchOpened;
+			part.open = false;
+		}
+	}
+	const empty = document.getElementById("page-search-empty");
+	if (empty) {
+		empty.hidden = query === "" || shown > 0;
+	}
+}
+pageSearch()?.addEventListener("input", applyPageFilter);

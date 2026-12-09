@@ -1,0 +1,293 @@
+// The SSE streams: a transcript snapshot per new entry, the costly conversation listing only when it can change, and a
+// page's parts only when they differ.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Conversation } from "@earendil-works/pi-durable";
+import { type Context, Hono } from "hono";
+import { NotYours } from "../src/agent/agent.ts";
+import { initialNotes } from "../src/agent/note-model.ts";
+import { type ChromeSource, streamConversation, streamSnapshots } from "../src/server/stream.ts";
+
+let nextId = 1;
+const user = (text: string) => ({
+	id: nextId++,
+	kind: "pi.user",
+	model: [{ role: "user", content: text, timestamp: 0 }],
+});
+
+/** A conversation whose view the test changes by hand, and a sidebar source that counts how often it lists. */
+function fixture(entries: unknown[]) {
+	let value = { conversation: {}, entries, docs: {} };
+	const listeners = new Set<() => void>();
+	const conversation = {
+		id: 1,
+		viewState: async () => ({
+			get value() {
+				return value;
+			},
+			subscribe(listener: () => void) {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
+			dispose() {},
+		}),
+	} as unknown as Conversation;
+	let listings = 0;
+	const chrome: ChromeSource = {
+		panel: async () => ({ removed: [] }),
+		render: async () => {
+			listings += 1;
+			return {
+				threads: `<ul data-listing="${listings}"></ul>`,
+				title: "<span>Title</span>",
+				actions: "<div></div>",
+				notes: "<div></div>",
+			};
+		},
+		notes: async () => initialNotes(),
+		authors: async () => ({ viewer: "me@localhost", owner: "me@localhost", people: { names: {} } }),
+		versions: async () => new Map(),
+		forks: async () => ({ branch: true }),
+		allowed: async () => true,
+		subscribe: () => () => {},
+	};
+	/** Commits one more entry, as Pi Durable would. */
+	const add = (entry: unknown) => {
+		value = { ...value, entries: [...value.entries, entry] };
+		for (const listener of listeners) {
+			listener();
+		}
+	};
+	return { conversation, chrome, add, listings: () => listings };
+}
+
+/** A committed response that sets a plan of `steps`, the first `done` of them completed. */
+const plan = (steps: string[], done: number) => ({
+	id: nextId++,
+	kind: "pi.assistant",
+	model: [
+		{
+			role: "assistant",
+			content: [
+				{
+					type: "toolCall",
+					id: `plan-${nextId}`,
+					name: "update_plan",
+					arguments: {
+						steps: steps.map((step, index) => ({ step, status: index < done ? "completed" : "in_progress" })),
+					},
+				},
+			],
+			stopReason: "toolUse",
+			timestamp: 0,
+		},
+	],
+});
+
+/** Opens the conversation's stream and reads its events as they arrive. */
+function open(fixtures: ReturnType<typeof fixture>) {
+	return openStream((c) => streamConversation(c, fixtures.conversation, "en", {}, fixtures.chrome));
+}
+
+/** Opens the stream `handler` answers with and reads its events as they arrive. */
+async function openStream(handler: (c: Context) => Response | Promise<Response>) {
+	const app = new Hono();
+	app.get("/stream", handler);
+	const response = await app.request("/stream");
+	assert.ok(response.body);
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	const count = (event: string) => text.match(new RegExp(`^event: ${event}$`, "gm"))?.length ?? 0;
+	return {
+		/** Resolves once `n` events named `event` have arrived. */
+		async until(event: string, n: number) {
+			const deadline = Date.now() + 3_000;
+			while (count(event) < n) {
+				assert.ok(Date.now() < deadline, `expected ${n} ${event} events, got ${count(event)}`);
+				const { value, done } = await reader.read();
+				assert.equal(done, false, "the stream ended early");
+				text += decoder.decode(value, { stream: true });
+			}
+		},
+		count,
+		/** Whether the stream has ended, after reading what comes next. */
+		async ended() {
+			const { value, done } = await reader.read();
+			text += decoder.decode(value, { stream: true });
+			return done;
+		},
+		/** Everything received so far. */
+		text: () => text,
+		close: () => reader.cancel(),
+	};
+}
+
+test("a conversation its reader no longer reads ends the stream quietly, whatever part asked first", async () => {
+	const fixtures = fixture([user("hello")]);
+	const stream = await open(fixtures);
+	const logged: unknown[] = [];
+	const error = console.error;
+	console.error = (...args: unknown[]) => void logged.push(args);
+	try {
+		await stream.until("entries", 1);
+		// Made private by its owner: the reader's agent refuses its panel before the chrome says so.
+		fixtures.chrome.panel = async () => {
+			throw new NotYours("conversation 1 is not one you@localhost reads");
+		};
+		fixtures.add(user("after it went private"));
+		const deadline = Date.now() + 3_000;
+		let ended = false;
+		while (!ended && Date.now() < deadline) {
+			ended = await stream.ended();
+		}
+		assert.ok(ended, "the stream ends");
+		assert.deepEqual(logged, [], "with nothing logged");
+	} finally {
+		console.error = error;
+	}
+});
+
+test("a new entry in a transcript that already has one does not list the conversations again", async () => {
+	const fixtures = fixture([user("hello")]);
+	const stream = await open(fixtures);
+	try {
+		await stream.until("entries", 1);
+		await stream.until("sidebar", 1);
+		assert.equal(fixtures.listings(), 1, "the first snapshot carries the sidebar");
+
+		fixtures.add(user("and again"));
+		await stream.until("entries", 2);
+		// A listing would follow the transcript within the same frame: give it the time to show up.
+		await sleep(50);
+		assert.equal(fixtures.listings(), 1);
+	} finally {
+		await stream.close();
+	}
+});
+
+test("the first entry of an empty transcript sends the sidebar again, for its first-message title", async () => {
+	const fixtures = fixture([]);
+	const stream = await open(fixtures);
+	try {
+		await stream.until("entries", 1);
+		await stream.until("sidebar", 1);
+		assert.equal(fixtures.listings(), 1);
+
+		fixtures.add(user("first words"));
+		await stream.until("entries", 2);
+		await stream.until("sidebar", 2);
+		assert.equal(fixtures.listings(), 2);
+
+		fixtures.add(user("second words"));
+		await stream.until("entries", 3);
+		await sleep(50);
+		assert.equal(fixtures.listings(), 2);
+	} finally {
+		await stream.close();
+	}
+});
+
+test("what the reader may fork is read with the chrome, not per entry, and a change to it sends the transcript again", async () => {
+	const fixtures = fixture([user("hello")]);
+	let reads = 0;
+	let marks: unknown = { branch: true };
+	fixtures.chrome.forks = async () => {
+		reads += 1;
+		return marks as never;
+	};
+	let changed: (() => void) | undefined;
+	fixtures.chrome.subscribe = (listener) => {
+		changed = listener;
+		return () => {};
+	};
+	const stream = await open(fixtures);
+	try {
+		await stream.until("entries", 1);
+		await stream.until("progress", 1);
+		const first = reads;
+		fixtures.add(user("one"));
+		fixtures.add(user("two"));
+		await stream.until("entries", 2);
+		await sleep(50);
+		assert.equal(reads, first, "no read per entry");
+		const sent = stream.count("entries");
+
+		// The chrome hears of a change that leaves the marks as they were: the transcript stays.
+		changed?.();
+		await sleep(50);
+		assert.equal(stream.count("entries"), sent);
+		// A version made in another tab: the transcript goes again, with its marks.
+		marks = { branch: true, edit: true };
+		changed?.();
+		await stream.until("entries", sent + 1);
+	} finally {
+		await stream.close();
+	}
+});
+
+test("the panel and the plan's count go with the first snapshot, then only when a new entry changes them", async () => {
+	const fixtures = fixture([user("plan my week")]);
+	const stream = await open(fixtures);
+	try {
+		await stream.until("panel", 1);
+		await stream.until("progress", 1);
+		assert.match(stream.text(), /^event: progress\ndata: $/m, "an empty count is sent too, over an older one");
+
+		fixtures.add(plan(["Read the calendar", "Draft the week"], 1));
+		await stream.until("progress", 2);
+		await stream.until("panel", 2);
+		assert.match(stream.text(), /data: <span class="panel-count" aria-hidden="true">1\/2<\/span>/);
+		assert.match(stream.text(), /Read the calendar/);
+
+		fixtures.add(user("thanks"));
+		await stream.until("entries", 3);
+		await sleep(50);
+		assert.equal(stream.count("progress"), 2, "the same count is not sent again");
+		assert.equal(stream.count("panel"), 2, "nor the same overview");
+	} finally {
+		await stream.close();
+	}
+});
+
+test("a page's stream sends every part first, then only the parts that changed, one frame for a burst", async () => {
+	let renders = 0;
+	let second = "<p>1</p>";
+	const listeners = new Set<() => void>();
+	let unsubscribed = false;
+	const stream = await openStream((c) =>
+		streamSnapshots(c, "the test page", {
+			render: async () => {
+				renders += 1;
+				return { first: "<p>same</p>", second };
+			},
+			subscribe(listener) {
+				listeners.add(listener);
+				return () => {
+					listeners.delete(listener);
+					unsubscribed = true;
+				};
+			},
+		}),
+	);
+	await stream.until("second", 1);
+	assert.equal(stream.count("first"), 1);
+
+	second = "<p>2</p>";
+	for (let i = 0; i < 3; i++) {
+		for (const listener of listeners) {
+			listener();
+		}
+	}
+	await stream.until("second", 2);
+	assert.equal(stream.count("first"), 1, "an unchanged part is not sent again");
+	assert.equal(renders, 2, "three changes in one frame render once");
+
+	await stream.close();
+	const deadline = Date.now() + 3_000;
+	while (!unsubscribed) {
+		assert.ok(Date.now() < deadline, "the stream stopped listening when the browser went");
+		await sleep(10);
+	}
+});

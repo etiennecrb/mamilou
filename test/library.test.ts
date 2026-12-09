@@ -1,0 +1,612 @@
+// Libraries: files are added once, numbered or versioned, Mamilou's descriptions land only on the file they were
+// written for and can be put back, the prompt's index changes only with the family's library, a conversation reads a
+// family file only once it is granted and its project's without asking, and a project collects its conversations'
+// files.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { createRegistry, Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { ASK_TOOL, Asking } from "../src/agent/ask.ts";
+import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT, tidySummary } from "../src/agent/describe.ts";
+import { Files, type StoredFile, workspacePath } from "../src/agent/files.ts";
+import {
+	addToLibrary,
+	applyDescription,
+	dropOtherProjects,
+	emptyLibrary,
+	grantFiles,
+	grantOf,
+	LIBRARY_OPEN_TOOL,
+	LIBRARY_REQUEST_TOOL,
+	Library,
+	type LibraryData,
+	libraryPrompt,
+	libraryShas,
+	removeFromLibrary,
+	requestedFiles,
+	restoreLibraryVersion,
+	setDescription,
+	writeLibrary,
+} from "../src/agent/library.ts";
+import { collectIntoProject, librariesOf, libraryExtension } from "../src/agent/library-tools.ts";
+import { buildModels } from "../src/agent/models.ts";
+import type { Source } from "../src/agent/note-model.ts";
+import { editNotes, notesExtension } from "../src/agent/notes.ts";
+import { isGrantRequest, isStep } from "../src/agent/steps.ts";
+import { Thread } from "../src/agent/threads.ts";
+import { Composer } from "../src/ui/composer.tsx";
+import { GrantCard, grantLine, LibrarySection, libraryPaths } from "../src/ui/library.tsx";
+
+const page = (at = 1_000): Source => ({ by: "page", at });
+const sha = (digit: string) => digit.repeat(64);
+const lease = { sha: sha("a"), name: "lease.pdf", size: 1200, type: "application/pdf" };
+
+test("a file is added once, a name taken is numbered or versioned, and every version is kept for the sweep", () => {
+	let data = addToLibrary(emptyLibrary(), lease, page(), "separate", "en").data;
+	const again = addToLibrary(data, lease, page(2_000), "separate");
+	assert.equal(again.changed, false, "the same bytes under the same name are the file already listed");
+	data = addToLibrary(data, { ...lease, sha: sha("b") }, page(3_000), "separate").data;
+	assert.deepEqual(
+		data.files.map((file) => file.name),
+		["lease.pdf", "lease (2).pdf"],
+	);
+	// A version the assistant handed over, with no language: described in the one the file was added in.
+	const versioned = addToLibrary(data, { ...lease, sha: sha("c") }, page(4_000), "version");
+	assert.equal(versioned.data.files.length, 2);
+	const file = versioned.data.files[0];
+	assert.equal(file?.current.sha, sha("c"));
+	assert.deepEqual(
+		file?.versions.map((version) => version.sha),
+		[sha("a")],
+	);
+	assert.deepEqual(file?.describing, { language: "en" }, "a new version Mamilou describes again, in its language");
+	assert.deepEqual(new Set(libraryShas(versioned.data)), new Set([sha("a"), sha("b"), sha("c")]));
+	const earlier = versioned.data.files[0]?.versions[0]?.at ?? -1;
+	assert.throws(() => restoreLibraryVersion(versioned.data, 1, earlier + 1, page(5_000)), /no such version/);
+	const restored = restoreLibraryVersion(versioned.data, 1, earlier, page(5_000));
+	assert.equal(restored.files[0]?.current.sha, sha("a"), "a version is named by when it was stored, not its place");
+	assert.equal(removeFromLibrary(restored, 1).files.length, 1);
+});
+
+test("Mamilou's description lands only on the file it was written for, and tidies the person's once", () => {
+	let data: LibraryData = addToLibrary(emptyLibrary(), lease, page(), "separate", "fr").data;
+	const basis = { id: 1, sha: sha("a"), description: "" };
+	data = applyDescription(data, basis, "  « Bail de l’appartement, signé en 2024. »  ") ?? data;
+	assert.equal(data.files[0]?.description, "« Bail de l’appartement, signé en 2024. »");
+	assert.equal(data.files[0]?.describedBy, "claudine");
+	assert.equal(data.files[0]?.describing, undefined);
+
+	data = setDescription(data, 1, "bail appart", "fr");
+	assert.equal(data.files[0]?.describedBy, "you");
+	assert.deepEqual(data.files[0]?.describing, { language: "fr" }, "Mamilou tidies what the person wrote");
+	const stale = applyDescription(data, basis, "Written for what the file said before.");
+	assert.equal(stale, undefined, "a description written from an earlier text is dropped");
+	data = applyDescription(data, { id: 1, sha: sha("a"), description: "bail appart" }, "Bail de l’appartement.") ?? data;
+	assert.equal(data.files[0]?.description, "Bail de l’appartement.");
+	assert.equal(data.files[0]?.describedBy, "claudine");
+	assert.equal(data.files[0]?.yours, "bail appart", "theirs stays beside it, which says it was tidied");
+
+	const long = setDescription(data, 1, `${"x".repeat(300)}​`, "en");
+	assert.ok((long.files[0]?.description.length ?? 0) <= 200, "a description is one index line");
+});
+
+test("the index lists the family's files and the project's, and is absent with neither", () => {
+	assert.equal(libraryPrompt({ family: { note: 2, data: emptyLibrary() } }), undefined);
+	const data = addToLibrary(emptyLibrary(), lease, page(), "separate").data;
+	data.files[0] = { ...(data.files[0] as LibraryData["files"][number]), description: "The flat's lease." };
+	const prompt = libraryPrompt({ family: { note: 2, data } }) ?? "";
+	assert.match(prompt, /- library\/lease\.pdf \(application\/pdf, 1\.2 kB\): The flat's lease\./);
+	assert.match(prompt, /library_request/);
+	assert.doesNotMatch(prompt, /project\//);
+	const quote = addToLibrary(emptyLibrary(), { ...lease, sha: sha("d"), name: "quote.pdf" }, page(), "separate").data;
+	const project = libraryPrompt({ project: { note: 5, title: "Kitchen", data: quote } }) ?? "";
+	assert.match(project, /## The project Kitchen's files\n.*without asking.*\n- project\/quote\.pdf/);
+	assert.match(project, /The family's library is empty/);
+});
+
+test("a request to read the library is a card, never a step, and asks only for the family's files", () => {
+	const call = { type: "toolCall" as const, id: "call-1", name: LIBRARY_REQUEST_TOOL, arguments: {} };
+	assert.ok(isGrantRequest(call, new Set()));
+	assert.ok(!isStep(call, { failed: new Set(), held: new Set() }));
+	assert.ok(
+		isStep(call, { failed: new Set(["call-1"]), held: new Set() }),
+		"a failed request shows as a step, so the failure shows",
+	);
+	const family = { note: 2, data: addToLibrary(emptyLibrary(), lease, page(), "separate").data };
+	const project = {
+		note: 5,
+		title: "Kitchen",
+		data: addToLibrary(emptyLibrary(), { ...lease, sha: sha("d"), name: "quote.pdf" }, page(), "separate").data,
+	};
+	const files = requestedFiles(
+		{ family, project },
+		{ paths: ["library/lease.pdf", "lease.pdf", "project/quote.pdf", "library/missing.pdf"] },
+	);
+	assert.deepEqual(
+		files.map((file) => file.path),
+		["library/lease.pdf"],
+	);
+});
+
+/** A Harness on memory, with the notes and library extensions, closed after `run`. */
+async function withHarness(run: (harness: Harness) => Promise<void>) {
+	const registry = createRegistry();
+	registry.install(notesExtension());
+	registry.install(libraryExtension());
+	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
+	try {
+		await run(harness);
+	} finally {
+		await harness.close(context);
+	}
+}
+
+/** What a library tool sees of the Harness, as conversation `conversationId` calls it with call `callId`. */
+function toolApi(harness: Harness, conversationId: number, callId = "call-1") {
+	return {
+		conversationId,
+		callId,
+		now: () => 1_000,
+		snapshot: (...args: never[]) => (harness.snapshot as (...args: never[]) => unknown)(...args),
+		commit: (change: never, ctx: never) => harness.commit(change, ctx),
+	} as unknown as ToolExecutionApi;
+}
+
+const tool = (name: string) => {
+	const found = libraryExtension().tools?.find((candidate) => candidate.name === name);
+	assert.ok(found);
+	return found;
+};
+
+const text = (result: { output?: unknown }) => JSON.stringify(result.output);
+
+test("a file under a name the library has, sent decomposed, is a new version of the one stored composed", () => {
+	const stored = addToLibrary(emptyLibrary(), { ...lease, name: "re\u0301sume\u0301.pdf" }, page(), "separate").data;
+	const again = addToLibrary(stored, { ...lease, sha: sha("e"), name: "résumé.pdf" }, page(2_000), "version");
+	assert.equal(again.data.files.length, 1, "the same file, not a second one");
+	assert.equal(again.file.versions.length, 1);
+});
+
+test("a conversation that leaves a project loses its files, out of its list and its workspace, and keeps the family's", async () => {
+	await withHarness(async (harness) => {
+		const chat = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const file = (name: string, note: number, dir: "library" | "project"): StoredFile => ({
+			sha: sha(String(note)),
+			name,
+			size: 10,
+			type: "application/pdf",
+			origin: "library",
+			library: { note, file: 1, dir },
+		});
+		await harness.commit(async (tx) => {
+			(await tx.doc(Files, chat)).files = [
+				file("lease.pdf", 2, "library"),
+				file("quote.pdf", 5, "project"),
+				file("plan.pdf", 6, "project"),
+			];
+		}, context);
+		const listed = async () => ((await harness.snapshot(Files, chat, context))?.files ?? []).map(workspacePath);
+
+		await harness.commit((tx) => dropOtherProjects(tx, chat, 6), context);
+		assert.deepEqual(await listed(), ["library/lease.pdf", "project/plan.pdf"], "moved into project 6");
+		const removed = (await harness.snapshot(Files, chat, context))?.removed ?? [];
+		assert.deepEqual(
+			removed.map((gone) => gone.path),
+			["project/quote.pdf"],
+			"project 5's file leaves the workspace before the next command",
+		);
+
+		await harness.commit((tx) => dropOtherProjects(tx, chat, undefined), context);
+		assert.deepEqual(await listed(), ["library/lease.pdf"], "out of every project, the family's file stays");
+	});
+});
+
+test("a family file opens only once granted, its project's without asking, and a request shows a card", async () => {
+	await withHarness(async (harness) => {
+		const [chat, other] = await harness.commit(
+			async (tx) => [
+				(await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+				(await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			],
+			context,
+		);
+		await harness.commit(
+			(tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, lease, page(), "separate").data),
+			context,
+		);
+		const kitchen = await harness.commit(
+			(tx) =>
+				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
+					person: "me@localhost",
+				}),
+			context,
+		);
+		const quote = { sha: sha("d"), name: "quote.pdf", size: 900, type: "application/pdf" };
+		await harness.commit(async (tx) => {
+			(await tx.doc(Thread, chat)).project = kitchen.note.id;
+			await writeLibrary(tx, kitchen.note.id, (data) => addToLibrary(data, quote, page(), "separate").data);
+		}, context);
+
+		const open = tool(LIBRARY_OPEN_TOOL);
+		const listing = text(await open.execute({}, toolApi(harness, chat), context));
+		assert.match(listing, /library\/lease\.pdf.*ask with library_request/);
+		assert.match(listing, /project\/quote\.pdf/);
+
+		const refused = await open.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
+		assert.match(text(refused), /Not allowed in this conversation yet: library\/lease\.pdf/);
+		const opened = await open.execute({ paths: ["project/quote.pdf"] }, toolApi(harness, chat), context);
+		assert.match(text(opened), /Opened project\/quote\.pdf/);
+		const files = (await harness.snapshot(Files, chat, context))?.files ?? [];
+		assert.deepEqual(files.map(workspacePath), ["project/quote.pdf"]);
+
+		const request = tool(LIBRARY_REQUEST_TOOL);
+		const asked = await request.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat, "call-7"), context);
+		assert.equal(asked.control?.terminate, true, "the request ends the turn, as a question does");
+		assert.deepEqual(asked.details, { paths: ["library/lease.pdf"] });
+		assert.equal((await harness.snapshot(Asking, chat, context))?.call, "call-7");
+		await assert.rejects(request.execute({ paths: ["library/nothing.pdf"] }, toolApi(harness, chat), context));
+
+		// The person's answer, as the app writes it: the file listed in the conversation's files.
+		const libraries = await librariesOf(harness, chat, context);
+		const leaseFile = libraries.family?.data.files[0];
+		assert.ok(leaseFile);
+		await harness.commit((tx) => grantFiles(tx, chat, [grantOf(leaseFile, 2, "library")]), context);
+		const now = await open.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
+		assert.match(text(now), /Opened library\/lease\.pdf/);
+		const already = await request.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
+		assert.equal(already.control, undefined, "a file already allowed needs no card");
+
+		// Another conversation sees neither the grant nor the project.
+		const elsewhere = text(await open.execute({}, toolApi(harness, other), context));
+		assert.match(elsewhere, /ask with library_request/);
+		assert.doesNotMatch(elsewhere, /quote\.pdf/);
+		assert.notEqual(ASK_TOOL, LIBRARY_REQUEST_TOOL);
+	});
+});
+
+test("a project collects its conversations' uploads and artifacts, an artifact of the same name as a new version", async () => {
+	await withHarness(async (harness) => {
+		const chat = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const upload: StoredFile = { sha: sha("e"), name: "photo.jpg", size: 10, type: "image/jpeg", origin: "upload" };
+		const plan: StoredFile = { sha: sha("f"), name: "plan.pdf", size: 20, type: "application/pdf", origin: "artifact" };
+		assert.equal(
+			await harness.commit((tx) => collectIntoProject(tx, chat, [upload], page()), context),
+			0,
+			"a conversation in no project collects nothing",
+		);
+		const kitchen = await harness.commit(
+			(tx) =>
+				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
+					person: "me@localhost",
+				}),
+			context,
+		);
+		await harness.commit(async (tx) => {
+			(await tx.doc(Thread, chat)).project = kitchen.note.id;
+		}, context);
+		await harness.commit((tx) => collectIntoProject(tx, chat, [upload, plan], page()), context);
+		await harness.commit(
+			(tx) =>
+				collectIntoProject(
+					tx,
+					chat,
+					[
+						{ ...upload, sha: sha("1") },
+						{ ...plan, sha: sha("2") },
+					],
+					page(),
+				),
+			context,
+		);
+		const data = (await harness.snapshot(Library, String(kitchen.note.id), context)) ?? emptyLibrary();
+		assert.deepEqual(
+			data.files.map((file) => [file.name, file.versions.length]),
+			[
+				["photo.jpg", 0],
+				["plan.pdf", 1],
+				["photo (2).jpg", 0],
+			],
+		);
+		assert.ok(
+			data.files.every((file) => file.describing !== undefined),
+			"each waits for its description",
+		);
+	});
+});
+
+test("a file is described by the dev model from what the Sprite read of it, the request naming its language", async () => {
+	const { models, model } = buildModels();
+	const described = await describeFile(
+		models,
+		model,
+		{ name: "lease.pdf", type: "application/pdf", excerpt: { text: "Bail…" }, language: "fr" },
+		AbortSignal.timeout(5_000),
+	);
+	assert.equal(described, "Dev description of lease.pdf.");
+	assert.match(FILE_DESCRIPTION_PROMPT, /never what it says/);
+	const tidied = await tidySummary(
+		models,
+		model,
+		{ title: "Kitchen", summary: "refaire cuisine" },
+		AbortSignal.timeout(5_000),
+	);
+	assert.equal(tidied, "Dev summary: refaire cuisine");
+});
+
+test("the Sprite reads a file in a directory of its own, removed after, as an argument array", async () => {
+	const calls: string[][] = [];
+	const removed: string[] = [];
+	const ok = <T>(value: T) => ({ ok: true as const, value });
+	const env = {
+		createTempDir: async () => ok("/tmp/describe-1"),
+		writeFile: async (path: string) => {
+			calls.push(["write", path]);
+			return ok(undefined);
+		},
+		exec: async (
+			argv: string[],
+			options: { onOutput: (text: string, ctx: unknown, info: { stream: string }) => void },
+		) => {
+			calls.push(argv);
+			options.onOutput('{"text": "Bail de location", "image": "AAAA"}\n', context, { stream: "stdout" });
+			return ok({ exitCode: 0 });
+		},
+		remove: async (path: string) => {
+			removed.push(path);
+			return ok(undefined);
+		},
+	} as unknown as ExecutionEnv;
+	const excerpt = await excerptFile(
+		env,
+		{ bytes: new Uint8Array([1, 2]), name: "Bail 2024.PDF", type: "application/pdf", ocr: false },
+		context,
+	);
+	assert.deepEqual(excerpt, { text: "Bail de location", image: { data: "AAAA", mimeType: "image/jpeg" } });
+	assert.deepEqual(calls[0], ["write", "/tmp/describe-1/file.pdf"], "the name the file goes by is the app's");
+	assert.deepEqual(calls[1]?.slice(0, 3), ["python3", "-I", "-c"]);
+	assert.deepEqual(calls[1]?.slice(4), ["/tmp/describe-1/file.pdf", "application/pdf", "image"]);
+	assert.deepEqual(removed, ["/tmp/describe-1"]);
+});
+
+const html = async (node: { toString(): string | Promise<string> } | null) => String(await node?.toString());
+
+const families = () => {
+	const data = addToLibrary(emptyLibrary(), lease, page(), "separate").data;
+	data.files[0] = { ...(data.files[0] as LibraryData["files"][number]), description: "The flat's lease." };
+	return data;
+};
+
+test("an open request card offers each file ticked with what it is, and says when the chat read the web first", async () => {
+	const call = {
+		type: "toolCall" as const,
+		id: "call-9",
+		name: LIBRARY_REQUEST_TOOL,
+		arguments: { paths: ["lease.pdf"] },
+	};
+	const files = libraryPaths(families());
+	const open = await html(
+		GrantCard({ call, paths: ["library/lease.pdf"], draw: { post: "/c/4/grants", files, web: true }, language: "en" }),
+	);
+	assert.match(open, /hx-post="\/c\/4\/grants"/);
+	assert.match(open, /type="checkbox" name="path" value="library\/lease\.pdf" checked/);
+	assert.match(open, /The flat&#39;s lease\./);
+	assert.match(open, /This conversation has used web tools/);
+	assert.match(open, /name="decision" value="allow"/);
+	const closed = await html(
+		GrantCard({
+			call,
+			paths: ["library/lease.pdf"],
+			draw: { answer: { call: "call-9", allowed: [], refused: ["library/lease.pdf"] }, files, web: false },
+			language: "fr",
+		}),
+	);
+	assert.match(closed, /data-state="closed"/);
+	assert.doesNotMatch(closed, /<form/);
+	assert.match(closed, /Mamilou demande à lire des documents/);
+	assert.equal(
+		grantLine({ call: "call-9", allowed: ["library/lease.pdf"], refused: ["library/x.pdf"] }, files, "en"),
+		"Allowed: lease.pdf\nNot allowed: library/x.pdf",
+	);
+});
+
+test("a library's section lists its files, each with its description alone, and says when Mamilou describes one", async () => {
+	const data = families();
+	data.files[0] = { ...(data.files[0] as LibraryData["files"][number]), describedBy: "claudine", yours: "bail" };
+	const section = await html(LibrarySection({ note: 2, data, language: "en", timeZone: "UTC" }));
+	assert.match(
+		section,
+		/<h2 id="library-title-2" class="library-title">Documents<\/h2>/,
+		"a word, like the page's others",
+	);
+	assert.match(section, /data-library-upload="\/notes\/2\/files"/);
+	assert.match(section, /href="\/notes\/2\/files\/1\/a{64}\/lease\.pdf"/);
+	assert.doesNotMatch(section, /Improved by Mamilou|\/yours"/, "who tidied it is not the page's business");
+	const describing = addToLibrary(emptyLibrary(), lease, page(), "separate", "en").data;
+	assert.match(
+		await html(LibrarySection({ note: 2, data: describing, language: "fr", timeZone: "UTC" })),
+		/Description en cours/,
+	);
+});
+
+test("the Documents page lists the family's documents, then the projects' that have any, the archived ones last", async () => {
+	const { DocumentsView } = await import("../src/ui/documents.tsx");
+	const view = await html(
+		DocumentsView({
+			family: { note: 2, data: families() },
+			projects: [
+				{ id: 7, title: "Old flat", archived: true, data: families() },
+				{ id: 8, title: "Garden", archived: false, data: emptyLibrary() },
+				{ id: 9, title: "Kitchen", archived: false, data: families() },
+			],
+			language: "fr",
+			timeZone: "UTC",
+		}),
+	);
+	const headings = [...view.matchAll(/<h2 id="library-title-(\d+)"/g)].map((match) => match[1]);
+	assert.deepEqual(headings, ["2", "9", "7"], "a project with no documents is left out");
+	assert.match(view, /<h2 id="library-title-2" class="library-title"><svg[^>]*>.*?<\/svg>Famille<\/h2>/);
+	assert.match(view, /<a href="\/projects\/9">Kitchen<\/a>/);
+	assert.match(view, /Old flat<\/a><span class="badge" data-variant="secondary">Archivé<\/span>/);
+	// Each library adds to itself, and its rows' ids name it: the same file id in two of them never collides.
+	assert.match(view, /data-library-upload="\/notes\/2\/files"/);
+	assert.match(view, /data-library-upload="\/notes\/9\/files"/);
+	assert.match(view, /<li class="library-file" id="library-file-9-1" data-search="lease\.pdf [^"]*">/);
+	assert.match(view, /hx-get="\/notes\/9\/files\/1\/edit" hx-target="#library-file-9-1" hx-swap="outerHTML"/);
+	assert.ok(view.includes("Ajouter des documents"));
+	// A row like a note's: the type's icon in its tile, then the name, the description and the line of type, size, date.
+	assert.match(
+		view,
+		/<a class="library-file-link"[^>]*><span class="library-file-icon"><svg.*?<\/svg><\/span><span class="library-file-text"><span class="library-file-name">lease\.pdf<\/span><span class="library-file-description">.*?The flat&#39;s lease\.<\/span><span class="library-file-meta">PDF · [^<]+<\/span><\/span><\/a>/,
+	);
+});
+
+test("a document is a line: its type's icon, its name over its description, and a menu whose History opens in the viewer", async () => {
+	const { DescriptionForm, LibraryHistory } = await import("../src/ui/library.tsx");
+	let data = addToLibrary(
+		emptyLibrary(),
+		{ ...lease, name: "budget.xlsx", type: "application/zip" },
+		page(),
+		"separate",
+		"en",
+	).data;
+	data = applyDescription(data, { id: 1, sha: sha("a"), description: "" }, "Le budget de l’année.") ?? data;
+	const once = await html(LibrarySection({ note: 2, data, language: "fr", timeZone: "UTC" }));
+	assert.match(
+		once,
+		/<a class="library-file-link" href="\/notes\/2\/files\/1\/a{64}\/budget\.xlsx" download="budget\.xlsx" data-view-file="budget\.xlsx">/,
+	);
+	assert.match(
+		once,
+		/<span class="library-file-name">budget\.xlsx<\/span><span class="library-file-description">Le budget de l’année\.<\/span>/,
+	);
+	assert.match(
+		once,
+		/<span class="library-file-icon"><svg[^>]*><path d="M15 2H6[^"]*"><\/path><path d="M14 2v4[^"]*"><\/path><path d="M8 13h2">/,
+		"a spreadsheet's icon",
+	);
+	assert.match(once, /aria-label="Actions pour budget\.xlsx"/);
+	assert.match(once, />Télécharger<.*>Modifier la description<.*>Supprimer</s);
+	assert.doesNotMatch(once, /data-history/, "no history with no earlier version");
+	data = addToLibrary(
+		data,
+		{ ...lease, sha: sha("b"), name: "budget.xlsx", type: "application/zip" },
+		page(2_000),
+		"version",
+	).data;
+	const twice = await html(LibrarySection({ note: 2, data, language: "fr", timeZone: "UTC" }));
+	assert.match(
+		twice,
+		/href="\/notes\/2\/files\/1\/history" data-view-file="Historique de budget\.xlsx" data-preview="\/notes\/2\/files\/1\/history" data-history="true"><svg[^>]*>.*?<\/svg>Historique \(1\)/,
+	);
+	const file = data.files[0];
+	assert.ok(file !== undefined);
+	const history = await html(LibraryHistory({ note: 2, file, language: "fr", timeZone: "UTC" }));
+	assert.match(
+		history,
+		/En cours, du .*Du .*hx-post="\/notes\/2\/files\/1\/versions\/1000\/restore" hx-target="#notes-main" hx-swap="morph:innerHTML" data-history-restore/s,
+	);
+	assert.equal(history.match(/data-history-restore/g)?.length, 1, "the version in use is not put back");
+	const form = await html(DescriptionForm({ note: 2, file, cancel: "/library/main", language: "fr" }));
+	assert.match(form, /^<li class="library-file library-file-editing" id="library-file-2-1"><form/);
+});
+
+test("a library's files open as a chat's do: a PDF and a text file in the viewer, a picture in the image viewer", async () => {
+	let data = addToLibrary(emptyLibrary(), lease, page(), "separate", "en").data;
+	data = addToLibrary(
+		data,
+		{ sha: sha("b"), name: "notes.md", size: 40, type: "text/markdown" },
+		page(2),
+		"separate",
+	).data;
+	data = addToLibrary(
+		data,
+		{ sha: sha("c"), name: "plan.png", size: 900, type: "image/png" },
+		page(3),
+		"separate",
+	).data;
+	data = addToLibrary(
+		data,
+		{ sha: sha("d"), name: "budget.xlsx", size: 700, type: "application/zip" },
+		page(4),
+		"separate",
+	).data;
+	const section = await html(LibrarySection({ note: 2, data, language: "en", timeZone: "UTC" }));
+	assert.match(
+		section,
+		/href="\/notes\/2\/files\/1\/a{64}\/lease\.pdf" download="lease\.pdf" data-view-file="lease\.pdf" data-pdf=""/,
+	);
+	assert.match(section, /data-view-file="notes\.md" data-preview="\/notes\/2\/files\/2\/previews\/b{64}"/);
+	assert.match(section, /href="\/notes\/2\/files\/3\/c{64}\/plan\.png" data-view-image="plan\.png"/);
+	// Any other file downloads, or opens in the image viewer by its name in the app pinned to a phone.
+	assert.match(section, /download="budget\.xlsx" data-view-file="budget\.xlsx">/);
+});
+
+test("a panel file's menu adds it to the documents, as a version when the name is taken, downloads it and deletes it", async () => {
+	const { PanelBody } = await import("../src/ui/panel.tsx");
+	const upload: StoredFile = { ...lease, sha: sha("9"), origin: "upload" };
+	const menu = (file: StoredFile, library: LibraryData, removed: string[] = []) =>
+		html(
+			PanelBody({
+				conversation: 4 as never,
+				data: { uploads: [file], outputs: [], notes: [], sources: [] },
+				context: { removed, library: { family: { note: 2, data: library }, granted: [], access: true } },
+				busy: false,
+				language: "en",
+			}),
+		);
+	const fresh = await menu(upload, emptyLibrary());
+	assert.match(fresh, /<div class="dropdown-menu panel-item-action"><button[^>]*aria-label="Actions for lease\.pdf"/);
+	assert.match(
+		fresh,
+		/hx-post="\/c\/4\/library" hx-vals="[^"]*&quot;mode&quot;:&quot;separate&quot;[^"]*" hx-swap="none"><svg[^>]*>.*?<\/svg>Add to documents</,
+	);
+	assert.match(
+		fresh,
+		/<a role="menuitem" href="\/c\/4\/files\/9{64}\/lease\.pdf" download="lease\.pdf" data-view-file="lease\.pdf">/,
+	);
+	assert.match(
+		fresh,
+		/data-variant="destructive" hx-post="\/c\/4\/files\/delete"[^>]*hx-confirm="Delete lease\.pdf\?" data-confirm-detail="It goes from this conversation/,
+	);
+	const named = await menu(upload, families());
+	assert.match(
+		named,
+		/<div role="heading" aria-level="4"[^>]*>Add to documents<\/div>.*As a new version of lease\.pdf.*As a document of its own/s,
+	);
+	const there = await menu({ ...upload, sha: sha("a") }, families());
+	assert.match(there, /disabled="" aria-disabled="true"><svg[^>]*>.*?<\/svg>In the documents/);
+	// Deleted, it is gone from the panel; where the transcript had it, it says so, with no link left.
+	assert.doesNotMatch(await menu(upload, emptyLibrary(), [`${sha("9")}/lease.pdf`]), /lease\.pdf/);
+	const { MessageFiles } = await import("../src/ui/files.tsx");
+	const message = await html(
+		MessageFiles({
+			conversation: 4 as never,
+			files: [upload],
+			removed: new Set([`${sha("9")}/lease.pdf`]),
+			language: "fr",
+		}),
+	);
+	assert.match(message, /<span class="file-chip file-deleted">.*lease\.pdf.*Supprimé/s);
+	assert.doesNotMatch(message, /href=/);
+	const draft = await html(
+		Composer({ post: "/new/messages", project: { id: 5, title: "Kitchen" }, library: { on: true }, language: "en" }),
+	);
+	assert.match(draft, /name="project" value="5"/);
+	assert.match(draft, /In Kitchen/);
+	assert.match(draft, /type="hidden" name="library" value="on"/);
+	assert.match(draft, /role="menuitemcheckbox" aria-checked="true" data-composer-switch="library"/);
+	const chat = await html(
+		Composer({ post: "/c/4/messages", library: { on: false, post: "/c/4/library/access" }, language: "en" }),
+	);
+	assert.doesNotMatch(chat, /name="library"/, "a conversation's switch posts at once, never with a message");
+	assert.match(chat, /aria-checked="false" data-composer-switch="library" data-post="\/c\/4\/library\/access"/);
+	assert.doesNotMatch(await html(Composer({ post: "/c/4/messages", language: "en" })), /data-composer-switch/);
+});

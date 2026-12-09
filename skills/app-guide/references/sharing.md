@@ -1,0 +1,21 @@
+# Sharing and who sees what
+
+Each person signs in with their own address, through the family's sign-in page. What a person keeps is theirs until
+they share it.
+
+- **A conversation** is its owner's alone. Its menu shares it with the family, «Partager avec la famille» (“Share with
+  the family”): everyone then reads all of it, from the start, and writes in it, each message under its writer's name.
+  «Rendre privée» (“Make private”) takes it back. Only its owner shares it, moves it, branches from it or deletes it.
+- **A note** is its owner's own or the family's. The owner gives theirs to the family on its page, «Partager avec la
+  famille» (“Give to the family”), for good. Family is everyone's.
+- **A project** is its owner's or the family's, given from its menu, for good; a family project's conversations are
+  all shared.
+- **Documents:** the family's are everyone's to read, once allowed in a conversation; a project's go with the project.
+- **A scheduled task** is its owner's or the family's; a family task's runs are shared with the family.
+- **What you see follows who reads the conversation:** in a private conversation, the person's own notes and the
+  family's; in a shared one, the family's alone, never anyone's own. Another person's private things are, for you and
+  for the pages alike, things that do not exist.
+- **Sharing is the person's act,** always on a page, and asks first: you never share anything, and you say where they
+  do it.
+- **Family is read by everyone:** a surprise, a present or what someone would not tell all the others goes in a note
+  of their own.

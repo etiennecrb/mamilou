@@ -1,0 +1,160 @@
+# Check every pull request, then every push to main: the code, the scripts, the commit messages, the image built and
+# smoke-tested, and the pages in Chromium and WebKit. Nothing here deploys: a deployment pins a commit of main in a
+# repository of its own, with its fly.toml and its secrets. Never add one here: a variable passed to a step is printed
+# in its log, which anyone can read.
+name: CI
+
+# Every pull request runs every job, whatever it changes: main's ruleset requires `check`, and a workflow a path filter
+# skips never reports, so its pull request could never merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Biome, the type check, and the script linters scripts/lint-requirements.txt pins.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # npm ci runs the dependencies' install scripts: they get no token to push with.
+          persist-credentials: false
+      - name: Use the Node .node-version names
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx biome ci .
+      - run: npm run typecheck
+      - name: Install the script linters
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/lint"
+          "${RUNNER_TEMP}/lint/bin/pip" install --quiet -r scripts/lint-requirements.txt
+          echo "${RUNNER_TEMP}/lint/bin" >> "${GITHUB_PATH}"
+      - run: npm run lint:scripts
+
+  # The tests, and the build the image and the browsers run.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # npm ci runs the dependencies' install scripts: they get no token to push with.
+          persist-credentials: false
+      - name: Use the Node .node-version names
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # The Dockerfile as Fly's builder runs it: its packages, cloudflared checked by digest, the app's build.
+      - name: Build the image
+        run: docker build --platform linux/amd64 -f docker/Dockerfile -t mamilou:ci .
+      # AGENTS.md's smoke test: without the tunnel token the entrypoint refuses to start, and the app itself answers.
+      - name: Without the tunnel token, the container exits 1
+        run: |
+          status=0
+          docker run --rm mamilou:ci || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::The container exited ${status} without CLOUDFLARE_TUNNEL_TOKEN; it should refuse with 1."
+            exit 1
+          fi
+      - name: The app answers from the image, with its page's modules
+        run: |
+          docker run -d --name app -p 127.0.0.1:8080:8080 -e DATA_DIR=/tmp/data --entrypoint node mamilou:ci dist/server/index.js
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          page=$(curl -fsS http://127.0.0.1:8080/)
+          main=$(grep -o '/app/[0-9a-f]*/main\.js' <<<"${page}")
+          curl -fsS -o /dev/null "http://127.0.0.1:8080${main}"
+          curl -fsS -o /dev/null "http://127.0.0.1:8080${main%main.js}composer.js"
+          docker exec app cloudflared --version
+          docker rm -f app
+
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Use the Node .node-version names
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      # The engines of the family's browsers: Chrome's, and WebKit for Safari on the iPhones. The version is the
+      # pinned playwright's.
+      # Keyed by the pinned version, which names the builds it downloads; their system libraries install either way.
+      - name: Cache the browsers
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
+      - run: npm run build
+      # Every page of a seeded faux instance, at desktop and phone width and on an emulated phone.
+      - name: Check the pages in both engines
+        run: node scripts/browser-check.mjs chromium webkit
+
+  commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Only the commits this push or pull request adds: older ones keep their messages. The script needs no dependency,
+      # so the runner's Node runs it.
+      - name: Check the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "${BASE}" ] || [ "${BASE}" = "0000000000000000000000000000000000000000" ]; then
+            echo "No earlier commit to compare with: nothing to check."
+          else
+            node scripts/commit-msg.mjs --range "${BASE}..${HEAD}"
+          fi
+
+  # The one check main's ruleset requires: it passes only when every job above passed, so a job can be added, split or
+  # renamed without changing the ruleset.
+  check:
+    if: always()
+    needs: [lint, test, image, browsers, commits]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'all(. == "success")' <<<"${RESULTS}"

@@ -1,0 +1,1189 @@
+// The connectors' catalog: what the owner decided about each connector, on their page (`/connectors`). The built-in
+// connectors are in the code (`connectors.ts`); here are their default, the key the owner typed for one, and the modes
+// the owner gave the tools that are not a catalog connector's. Beside them are the connectors the owner added: a
+// remote MCP server each, at a public https address (`address.ts`), with a key of the family's or none.
+//
+// Adding one goes through a review. The app connects once and keeps what the server lists and says, cut and cleaned
+// as notes are (`visible`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is
+// what is offered: the stored tools build the connector's extension (`storedMcpServer` in `mcp.ts`), and the server is
+// never listed again until the owner reads it again, which shows what changed and is confirmed the same way.
+//
+// The family's apps service is the one exception (`follow`): it follows the tools its endpoint lists now, as its
+// screens' page does, since the service changes their words and adds tools from one version to the next. A tool it
+// kept takes its new words and keeps its mode, a new one takes the mode the service's table gives it (Never for any it
+// does not know), and one it dropped goes; the card says what changed.
+//
+// A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-host.ts` opens it, to read a server
+// for a review as to install it. The interface reads this module for its types and limits, so it reaches no
+// configuration: the sealer and the server come in as deps.
+
+import type { Context } from "@earendil-works/chord";
+import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-works/pi-durable";
+import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { type AddressProblem, publicAddress } from "./address.ts";
+import { appsToolMode, buildsApps, isAppsEndpoint } from "./apps-service.ts";
+import { BUILT_IN_CONNECTORS, type ConnectorView } from "./connectors.ts";
+import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
+import type { Sealed, Sealer } from "./seal.ts";
+import { cut, plain, visible, visibleLine } from "./text.ts";
+
+/** Who allows a tool's call (`modes.ts`): never offered, asked on a card, judged by the guard, or always allowed. */
+export type Mode = "never" | "ask" | "auto" | "always";
+
+/** The modes, in the order the page offers them. */
+export const MODES_LISTED: readonly Mode[] = ["always", "auto", "ask", "never"];
+
+/** Longest name of a connector. */
+export const CONNECTOR_LABEL_MAX = 40;
+/** Longest sentence of a connector: what it is for, in Settings and the prompt. */
+export const CONNECTOR_SENTENCE_MAX = 200;
+/** Longest header name a key goes in. */
+export const KEY_HEADER_MAX = 64;
+/** Longest key: a service account's JSON key, the family calendar's, is the longest kind. */
+export const KEY_MAX = 8_000;
+/** Longest calendar ID. */
+export const CALENDAR_ID_MAX = 300;
+/** The tools a connector offers at most; the ones beyond start as Never, so one server cannot fill the prompt. */
+const CONNECTOR_TOOLS_MAX = 30;
+/** How much of a server's guidance, and of each tool's description, is kept. */
+const GUIDANCE_MAX = 4_000;
+const TOOL_DESCRIPTION_MAX = 1_000;
+const TOOL_TITLE_MAX = 80;
+/** The tools a listing may hold, and the size of a tool's schema, beyond which the server is refused. */
+const LISTED_MAX = 200;
+const SCHEMA_MAX = 20_000;
+/** How long a review waits for the owner's answer before it is let go. */
+const REVIEW_TTL_MS = 60 * 60_000;
+/** A connector's id: the namespace of its tools' names, fixed once it is made. */
+const CONNECTOR_ID = /^[a-z0-9]{1,20}$/;
+
+/** Whether `id` can be a connector's, built in or added. */
+export function isConnectorId(id: string): boolean {
+	return CONNECTOR_ID.test(id);
+}
+
+/** A tool as the owner reviewed it, and its mode. */
+type CatalogTool = {
+	/** Its name on the server, which the model's name is made from (`mcpToolName`). */
+	name: string;
+	title?: string;
+	description: string;
+	inputSchema: JsonObject;
+	annotations?: Hints;
+	/** The `ui://` page that draws the tool's screens, when it shows one (MCP Apps' `_meta.ui.resourceUri`). */
+	resourceUri?: string;
+	mode: Mode;
+};
+
+/** Longest `ui://` address of a tool's screens kept. */
+const RESOURCE_URI_MAX = 300;
+
+/** The `ui://` page tool `tool` names for its screens, when it names one that is short and has nothing hidden. */
+export function resourceUriOf(tool: Tool): string | undefined {
+	const uri = screenPageOf(tool);
+	return uri !== undefined && uri.length <= RESOURCE_URI_MAX && visibleLine(uri) === uri ? uri : undefined;
+}
+
+/** What the server says of a tool (MCP's annotations), as stored. */
+type Hints = {
+	readOnlyHint?: boolean;
+	destructiveHint?: boolean;
+	idempotentHint?: boolean;
+	openWorldHint?: boolean;
+};
+
+/** The annotations of `tool` that are what they claim to be. */
+function hintsOf(annotations: ToolAnnotations | undefined): Hints | undefined {
+	if (annotations === undefined) {
+		return undefined;
+	}
+	const hints: Hints = {};
+	for (const name of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) {
+		if (typeof annotations[name] === "boolean") {
+			hints[name] = annotations[name];
+		}
+	}
+	return Object.keys(hints).length === 0 ? undefined : hints;
+}
+
+/** A key of the family's, sent in one header, sealed. */
+export type CatalogKey = { header: string; sealed: Sealed };
+
+/**
+ * How a connector that takes each person's sign-in identifies itself to its server: the client ID the owner typed, with
+ * its secret, for a server that does not let a client register itself, else the registration made at the review.
+ * Each is sealed (`signInPurpose`).
+ */
+export type SignInClient = { clientId?: string; clientSecret?: Sealed; registered?: Sealed };
+
+/** A connector the owner added. */
+export type CatalogEntry = {
+	/** The namespace of its tools (`mcp__<id>__…`) and its extension (`mcp-<id>`): fixed, transcripts name it. */
+	id: string;
+	label: string;
+	/** What it is for: Settings shows it, and it opens the connector's section of the prompt. */
+	sentence: string;
+	/** The owner's own sentence, when the one kept is Mamilou's tidying of it. */
+	sentenceYours?: string;
+	address: string;
+	key?: CatalogKey;
+	/** Present when each person signs in: then it has no key, and is in their private conversations only. */
+	signIn?: SignInClient;
+	/** What a person who never chose has. */
+	on: boolean;
+	tools: CatalogTool[];
+	guidance?: string;
+	/** For the family's apps service, the last reading of its tools that changed them, since the owner's review. */
+	followed?: Followed;
+	/**
+	 * For the family's apps service, the modes the owner gave tools the service no longer lists, other than the ones the
+	 * service's table gives them: a tool that comes back takes its mode again, never the table's.
+	 */
+	modesKept?: Record<string, Mode>;
+	by: string;
+	at: number;
+};
+
+/** What changed since the last review, for a connector read again. */
+export type ReviewChanges = { added: string[]; removed: string[]; changed: string[]; guidance: boolean };
+
+/** The last reading of the family's apps service's tools that changed them (`follow`): when, and what changed. */
+export type Followed = { at: number; changes: ReviewChanges };
+
+/** A server read for the owner's review, waiting for their answer. */
+export type Review = {
+	id: string;
+	/** The id the connector has, or takes once confirmed: its key is sealed for it. */
+	connector: string;
+	/** Whether it is one already there, read again. */
+	again?: boolean;
+	label: string;
+	sentence: string;
+	/** The sentence as Mamilou tidied it, when she did. */
+	tidied?: string;
+	address: string;
+	key?: CatalogKey;
+	/**
+	 * For a server each person signs in to, its client. It is read as the owner once they signed in to it
+	 * (`readSignedIn`): until then it has no tools (`waitsForSignIn`), and its page sends the owner to sign in.
+	 */
+	signIn?: SignInClient;
+	tools: CatalogTool[];
+	guidance?: string;
+	changes?: ReviewChanges;
+	by: string;
+	at: number;
+};
+
+/** What the owner chose for a built-in connector. */
+type BuiltInChoice = {
+	on?: boolean;
+	/** A key typed in place of the deployment's, sealed. */
+	key?: Sealed;
+	/** The family calendar's ID, typed with its key. */
+	calendarId?: string;
+};
+
+/** The catalog as stored. */
+export type CatalogState = {
+	entries: Record<string, CatalogEntry>;
+	builtIn: Record<string, BuiltInChoice>;
+	/** The modes the owner gave the tools that are not a catalog connector's, by the name the model calls them by. */
+	modes: Record<string, Mode>;
+	reviews: Record<string, Review>;
+	/**
+	 * The ids of the connectors removed, never given again: what a conversation allowed of one, its switches and its
+	 * transcripts name it, and must not reach another server.
+	 */
+	retired?: string[];
+	/**
+	 * The entry the owner marked as the family's apps service, the apps service's endpoint: the family's apps come with it
+	 * (`apps.ts`).
+	 */
+	appsService?: string;
+};
+
+/** Changed only on the owner's page: every change is stored whole. */
+export const Catalog = defineDoc<CatalogState>({
+	kind: "app.connectors",
+	version: 1,
+	scope: "session",
+	initial: () => ({ entries: {}, builtIn: {}, modes: {}, reviews: {} }),
+	checkpointWhen: () => true,
+});
+
+/** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none (CLOSED_TOOLS). */
+export type ToolRow = { name: string; mode: Mode; closed: boolean };
+
+/** A built-in connector as the owner's page shows it, with where its key comes from. */
+export type BuiltInRow = {
+	connector: ConnectorView;
+	available: boolean;
+	on: boolean;
+	key: "typed" | "deployment" | "none";
+	/** Whether its key is a service account's JSON key, with a calendar ID beside it. */
+	calendar: boolean;
+	calendarId?: string;
+	tools: ToolRow[];
+};
+
+/** A connector the owner added, as their page shows it: never its key, only the header it goes in. */
+export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "followed" | "modesKept"> & {
+	header?: string;
+	/** Whether each person signs in to it. */
+	signsIn?: boolean;
+	/**
+	 * For an apps service's endpoint with a key of the family's, which may be the family's apps service: whether it is,
+	 * and whether it lists the builder's tools, which it does only for an account that may build. Once marked, when its
+	 * tools were last read from the service since the app started (`read`), and the last reading that changed them.
+	 */
+	appsService?: { marked: boolean; builds: boolean; read?: number; followed?: Followed };
+	tools: ToolRow[];
+};
+
+/** The owner's page: whether keys can be typed, the built-in connectors, the ones added, the app's own tools. */
+export type CatalogPage = { sealing: boolean; builtIn: BuiltInRow[]; added: AddedRow[]; own: ToolRow[] };
+
+/** Why the catalog refused something, as the owner's page says it (`catalog…` copy in `i18n.ts`). */
+export type CatalogProblem =
+	| AddressProblem
+	| "noLabel"
+	| "noSentence"
+	| "badKey"
+	| "noConnectorKey"
+	| "noAppUrl"
+	| "notConnected"
+	| "signInRefused"
+	| "unreachable"
+	| "tooLarge"
+	| "noTools"
+	| "notAppsService"
+	| "gone";
+
+/** A refusal of the catalog's, with the reason the page shows. */
+export class CatalogError extends Error {
+	constructor(readonly problem: CatalogProblem) {
+		super(`catalog: ${problem}`);
+	}
+}
+
+/**
+ * Whether a tool takes an address, by its schema's property names: Always would give up the guard's judgment of where
+ * it goes.
+ */
+export function takesAddress(schema: unknown): boolean {
+	if (Array.isArray(schema)) {
+		return schema.some(takesAddress);
+	}
+	if (typeof schema !== "object" || schema === null) {
+		return false;
+	}
+	const { properties } = schema as { properties?: unknown };
+	const named =
+		typeof properties === "object" &&
+		properties !== null &&
+		Object.keys(properties).some((name) => /url|uri|link|address|href/i.test(name));
+	// However deep: an object or a list of them inside the arguments.
+	return named || Object.values(schema).some(takesAddress);
+}
+
+/**
+ * A server's schema as stored and sent to the model: JSON, each string cleaned of what a reader cannot see and cut, so
+ * a property's description cannot hide what the owner did not read.
+ */
+function cleanSchema(value: unknown): JsonObject[string] {
+	if (Array.isArray(value)) {
+		return value.map(cleanSchema);
+	}
+	if (typeof value === "string") {
+		return cut(visible(value), TOOL_DESCRIPTION_MAX);
+	}
+	if (typeof value === "object" && value !== null) {
+		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanSchema(item)]));
+	}
+	return typeof value === "number" || typeof value === "boolean" ? value : null;
+}
+
+/**
+ * The mode a tool starts in, from what the server says of it: read-only goes, unless it takes an address, which the
+ * guard judges as Exa's page fetch; destructive asks; anything else is judged. Past the first CONNECTOR_TOOLS_MAX,
+ * Never. That is the server's word, so the owner confirms it.
+ */
+function proposedMode(tool: Tool, index: number, appsEndpoint: boolean): Mode {
+	if (index >= CONNECTOR_TOOLS_MAX) {
+		return "never";
+	}
+	// The apps service's endpoint, whose tools the app knows.
+	if (appsEndpoint) {
+		return appsToolMode(tool.name);
+	}
+	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {
+		return "always";
+	}
+	return tool.annotations?.destructiveHint === true ? "ask" : "auto";
+}
+
+/** `text`, cleaned of what a reader cannot see and cut to `max`; `undefined` when nothing is left. */
+function kept(text: string | undefined, max: number): string | undefined {
+	const cleaned = cut(visible(text ?? "").trim(), max).trim();
+	return cleaned === "" ? undefined : cleaned;
+}
+
+/**
+ * A server's listing as the review keeps it: each tool's words cleaned and cut, a name listed twice kept once, and the
+ * modes `before` gave the tools a connector already had, a mode proposed for the others. Throws a CatalogError for a
+ * listing too large to review, or one with no tool.
+ */
+export function reviewed(
+	listing: McpListing,
+	id: string,
+	before?: readonly Pick<CatalogTool, "name" | "mode">[],
+): Pick<Review, "tools" | "guidance"> {
+	if (listing.tools.length > LISTED_MAX) {
+		throw new CatalogError("tooLarge");
+	}
+	// By the name the model calls a tool, which turns `.`, `-` and `/` into `_`: two names it makes one keep the first.
+	const seen = new Set<string>();
+	const tools: CatalogTool[] = [];
+	const appsEndpoint = isAppsEndpoint(listing.tools);
+	for (const tool of listing.tools) {
+		const called = mcpToolName(id, tool.name);
+		if (seen.has(called) || !/^[A-Za-z0-9_.\-/]{1,128}$/.test(tool.name)) {
+			continue;
+		}
+		seen.add(called);
+		if (JSON.stringify(tool.inputSchema ?? {}).length > SCHEMA_MAX) {
+			throw new CatalogError("tooLarge");
+		}
+		const title = kept(tool.title ?? tool.annotations?.title, TOOL_TITLE_MAX);
+		const hints = hintsOf(tool.annotations);
+		const mode =
+			before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool, tools.length, appsEndpoint);
+		const resourceUri = resourceUriOf(tool);
+		tools.push({
+			name: tool.name,
+			...(title === undefined ? {} : { title: visibleLine(title) }),
+			description: kept(tool.description, TOOL_DESCRIPTION_MAX) ?? title ?? tool.name,
+			// Only JSON comes from the server, which is what a schema is.
+			inputSchema: cleanSchema(tool.inputSchema ?? { type: "object" }) as JsonObject,
+			...(hints === undefined ? {} : { annotations: hints }),
+			...(resourceUri === undefined ? {} : { resourceUri }),
+			mode,
+		});
+	}
+	if (tools.length === 0) {
+		throw new CatalogError("noTools");
+	}
+	const guidance = kept(listing.instructions, GUIDANCE_MAX);
+	return { tools, ...(guidance === undefined ? {} : { guidance }) };
+}
+
+/** What differs between a connector's stored tools and guidance and a new reading. */
+function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">): ReviewChanges {
+	const names = (tools: readonly CatalogTool[]) => new Set(tools.map((tool) => tool.name));
+	const before = names(entry.tools);
+	const after = names(next.tools);
+	const same = (a: CatalogTool, b: CatalogTool) =>
+		a.description === b.description &&
+		a.title === b.title &&
+		// Whether a tool draws screens, not with which page: the service names a page by its content, and the app reads
+		// the one it names now (`rendererUri` in `apps.ts`), so a new version of it is no change to review.
+		(a.resourceUri === undefined) === (b.resourceUri === undefined) &&
+		JSON.stringify(a.inputSchema) === JSON.stringify(b.inputSchema);
+	return {
+		added: next.tools.filter((tool) => !before.has(tool.name)).map((tool) => tool.name),
+		removed: entry.tools.filter((tool) => !after.has(tool.name)).map((tool) => tool.name),
+		changed: next.tools
+			.filter((tool) => {
+				const old = entry.tools.find((listed) => listed.name === tool.name);
+				return old !== undefined && !same(old, tool);
+			})
+			.map((tool) => tool.name),
+		guidance: (entry.guidance ?? "") !== (next.guidance ?? ""),
+	};
+}
+
+/** Whether `changes` says anything changed. */
+function anyChange(changes: ReviewChanges): boolean {
+	return changes.added.length + changes.removed.length + changes.changed.length > 0 || changes.guidance;
+}
+
+/** The modes the owner gave tools of the family's apps service that are no longer listed, as `entry` keeps them. */
+function keptModes(entry: Pick<CatalogEntry, "modesKept">): Pick<CatalogTool, "name" | "mode">[] {
+	return Object.entries(entry.modesKept ?? {}).map(([name, mode]) => ({ name, mode }));
+}
+
+/**
+ * The modes to keep of `tools`, those of the family's apps service it had or kept, for the ones `listed` no longer
+ * names: only a mode other than the one the service's table gives, so a tool that comes back takes the owner's again.
+ */
+function modesKeptOf(
+	tools: readonly Pick<CatalogTool, "name" | "mode">[],
+	listed: ReadonlySet<string>,
+): Record<string, Mode> | undefined {
+	const kept = Object.fromEntries(
+		tools
+			.filter((tool) => !listed.has(tool.name) && tool.mode !== appsToolMode(tool.name))
+			.map((tool) => [tool.name, tool.mode]),
+	);
+	return Object.keys(kept).length === 0 ? undefined : kept;
+}
+
+/** Sets `entry`'s kept modes to `kept`, or drops them for none. */
+function keepModes(entry: CatalogEntry, kept: Record<string, Mode> | undefined): void {
+	if (kept === undefined) {
+		delete entry.modesKept;
+	} else {
+		entry.modesKept = kept;
+	}
+}
+
+/** The ids a catalog connector cannot take: the built-in connectors' and their servers'. */
+const RESERVED_IDS = new Set(
+	BUILT_IN_CONNECTORS.flatMap((connector) => [
+		connector.id,
+		...(connector.mcp === undefined ? [] : [connector.mcp.server]),
+	]),
+);
+
+/** A new connector's id, from its label: lower-case letters and digits, unique among `taken`. */
+function connectorId(label: string, taken: ReadonlySet<string>): string {
+	const base =
+		label
+			.normalize("NFKD")
+			.toLowerCase()
+			.replace(/[^a-z0-9]/g, "")
+			// Room for a number after it.
+			.slice(0, 18) || "connector";
+	for (let n = 1; ; n++) {
+		const id = n === 1 ? base : `${base}${n}`;
+		if (!taken.has(id) && !RESERVED_IDS.has(id)) {
+			return id;
+		}
+	}
+}
+
+/**
+ * The purpose a sign-in is sealed for: a person's for one connector, or the connector's client (`person` absent), so
+ * neither opens anywhere else.
+ */
+export function signInPurpose(connector: string, person?: string): string {
+	return person === undefined ? `sign-in-client:${connector}` : `sign-in:${connector}:${person}`;
+}
+
+/** The purpose a key is sealed for: which connector, so a sealed key moved to another does not open there. */
+export function keyPurpose(id: string): string {
+	return `connector-key:${id}`;
+}
+
+/** What the owner types for a new connector. */
+type ConnectorForm = {
+	label: string;
+	sentence: string;
+	address: string;
+	header?: string;
+	key?: string;
+	/** Each person signs in, rather than a key of the family's; with a client ID for a server that registers none. */
+	signIn?: boolean;
+	clientId?: string;
+	clientSecret?: string;
+};
+
+/** Longest client ID or secret the owner types for a server that lets no client register itself. */
+export const CLIENT_MAX = 500;
+
+/**
+ * How a server is read: with a key of the family's, or as a person who signed in to it, the owner reading it for its
+ * review (`review`) or later (none).
+ */
+export type ReadAs = { key?: CatalogKey; signIn?: { person: string; review?: string } };
+
+/** What the catalog works with: the open Harness, the sealer when CONNECTOR_KEY is set, and how a server is read. */
+type CatalogDeps = {
+	harness: Harness;
+	context: Context;
+	sealer?: Sealer;
+	now: () => number;
+	/** Connects to the server at `address` for connector `id`, as `as` says, once: what it lists and says. */
+	read(address: string, as: ReadAs, id: string): Promise<McpListing>;
+	/** Whether a connector can take each person's sign-in: CONNECTOR_KEY and APP_URL are set, or what is missing. */
+	signIn(): CatalogProblem | undefined;
+	/** Mamilou's tidying of a connector's sentence, or `undefined` when she gave none. */
+	tidy(label: string, sentence: string): Promise<string | undefined>;
+	/** Whether `value` is a key built-in connector `id` takes: the family calendar's is a service account's JSON key. */
+	validKey(id: string, value: string): boolean;
+	/** Called after every change, outside the commit: the app installs and uninstalls what it now says. */
+	changed(): Promise<void>;
+	/** Inside `tx`, forget everyone's sign-in to connector `id` (`signin.ts`): it is removed, or was never kept. */
+	forgetSignIns(tx: Tx, id: string): Promise<void>;
+};
+
+/** A label as the owner typed it, cleaned, or a CatalogError when it is empty or too long. */
+function labelOf(text: string): string {
+	const label = visibleLine(text).trim();
+	if (label === "" || label.length > CONNECTOR_LABEL_MAX) {
+		throw new CatalogError("noLabel");
+	}
+	return label;
+}
+
+/** A sentence as the owner typed it, cleaned, or a CatalogError when it is empty or too long. */
+function sentenceOf(text: string): string {
+	const sentence = visibleLine(text).trim();
+	if (sentence === "" || sentence.length > CONNECTOR_SENTENCE_MAX) {
+		throw new CatalogError("noSentence");
+	}
+	return sentence;
+}
+
+/** A header name a key may go in. */
+const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
+
+/** The owner's catalog: what they add, review, change and remove. Only the owner reaches it (`agent.as`). */
+export function catalog(deps: CatalogDeps) {
+	const { harness, context, sealer, now } = deps;
+
+	/** Reads the server, as a CatalogError when it cannot be reached or listed. */
+	async function readServer(address: string, as: ReadAs, id: string) {
+		try {
+			return await deps.read(address, as, id);
+		} catch (error) {
+			if (error instanceof CatalogError) {
+				throw error;
+			}
+			// A sign-in that ended, or none yet: the owner connects in Settings first.
+			if (error instanceof McpOAuthAuthorizationRequiredError) {
+				throw new CatalogError("notConnected");
+			}
+			console.error(`reading the MCP server at ${new URL(address).host} for the catalog failed`, error);
+			throw new CatalogError("unreachable");
+		}
+	}
+
+	/**
+	 * Store `review`, letting go of the ones that waited too long, with the owner's sign-in made for one when no
+	 * connector keeps it.
+	 */
+	async function keep(review: Review): Promise<void> {
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Catalog);
+			for (const [id, listed] of Object.entries(doc.reviews)) {
+				if (listed.at <= now() - REVIEW_TTL_MS) {
+					delete doc.reviews[id];
+					if (
+						listed.signIn !== undefined &&
+						!Object.hasOwn(doc.entries, listed.connector) &&
+						listed.connector !== review.connector
+					) {
+						await deps.forgetSignIns(tx, listed.connector);
+					}
+				}
+			}
+			doc.reviews[review.id] = review;
+		}, context);
+	}
+
+	/** The client the owner typed for connector `id`, its secret sealed; none when they typed no ID. */
+	function clientOf(id: string, clientId: string | undefined, secret: string | undefined): SignInClient {
+		const typedId = clientId?.trim() ?? "";
+		const typedSecret = secret?.trim() ?? "";
+		if (typedId === "") {
+			return {};
+		}
+		if (sealer === undefined) {
+			throw new CatalogError("noConnectorKey");
+		}
+		if (typedId.length > CLIENT_MAX || typedSecret.length > CLIENT_MAX) {
+			throw new CatalogError("badKey");
+		}
+		return {
+			clientId: typedId,
+			...(typedSecret === "" ? {} : { clientSecret: sealer.seal(typedSecret, signInPurpose(id)) }),
+		};
+	}
+
+	/** What a review of a server each person signs in to starts with: its client, and no tool until the owner signs in. */
+	function signInRead(id: string, form: ConnectorForm): Pick<Review, "signIn" | "tools"> {
+		const missing = deps.signIn();
+		if (missing !== undefined) {
+			throw new CatalogError(missing);
+		}
+		// One each person signs in to takes no key of the family's.
+		if ((form.key?.trim() ?? "") !== "") {
+			throw new CatalogError("badKey");
+		}
+		return { signIn: clientOf(id, form.clientId, form.clientSecret), tools: [] };
+	}
+
+	/** What a review of a server with a key of the family's, or none, starts with: the key, and the server read with it. */
+	async function keyRead(
+		id: string,
+		address: string,
+		form: ConnectorForm,
+	): Promise<Partial<Review> & Pick<Review, "tools">> {
+		const key = sealedKey(id, form.header, form.key);
+		const read = reviewed(await readServer(address, { ...(key === undefined ? {} : { key }) }, id), id);
+		return { ...(key === undefined ? {} : { key }), ...read };
+	}
+
+	/** A key typed with a header, checked and sealed for connector `id`; `undefined` for none. */
+	function sealedKey(id: string, header: string | undefined, value: string | undefined): CatalogKey | undefined {
+		const typed = value?.trim() ?? "";
+		if (typed === "") {
+			return undefined;
+		}
+		const name = header?.trim() ?? "";
+		if (!HEADER.test(name) || typed.length > KEY_MAX || /[\r\n]/.test(typed)) {
+			throw new CatalogError("badKey");
+		}
+		if (sealer === undefined) {
+			throw new CatalogError("noConnectorKey");
+		}
+		return { header: name, sealed: sealer.seal(typed, keyPurpose(id)) };
+	}
+
+	/** The reading of the family's apps service's tools under way, which a second asker shares. */
+	let following: Promise<void> | undefined;
+	/** How many readings one `follow` makes at most, for an entry marked while another was being read. */
+	const FOLLOW_ROUNDS = 3;
+	/** When the family's apps service's tools were last read, by its entry, since the app started. */
+	const readAt = new Map<string, number>();
+
+	/**
+	 * Read the family's apps service's tools as its endpoint lists them now, and store what changed in its entry, as a
+	 * review would read them, with the modes the owner gave the tools it kept. A reading that fails, or that is no longer
+	 * the service's endpoint, changes nothing, and the next one tries again.
+	 */
+	async function followService(entry: CatalogEntry): Promise<void> {
+		// The family's apps are the account's, never a person's sign-in (`mark`).
+		if (entry.signIn !== undefined) {
+			return;
+		}
+		const listing = await deps.read(
+			entry.address,
+			{ ...(entry.key === undefined ? {} : { key: plain(entry.key) }) },
+			entry.id,
+		);
+		// Its tools start in the service's modes only while it is the service's endpoint (`proposedMode`).
+		if (!isAppsEndpoint(listing.tools)) {
+			console.error("the family's apps service no longer lists the apps service's tools; its tools stay as reviewed");
+			return;
+		}
+		const at = now();
+		let accepted = false;
+		let changed = false;
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Catalog);
+			const current = doc.appsService === entry.id ? doc.entries[entry.id] : undefined;
+			// Read at the address and with the key the entry still has: the owner may have changed either meanwhile.
+			if (
+				current === undefined ||
+				current.address !== entry.address ||
+				JSON.stringify(current.key) !== JSON.stringify(entry.key)
+			) {
+				return;
+			}
+			accepted = true;
+			const kept = keptModes(current);
+			const next = reviewed(listing, current.id, [...current.tools, ...kept]);
+			const changes = changesOf(current, next);
+			if (!anyChange(changes)) {
+				return;
+			}
+			// The owner's mode of a tool that goes is kept for when it comes back; one listed again has it already.
+			const listed = new Set(next.tools.map((tool) => tool.name));
+			keepModes(current, modesKeptOf([...kept, ...current.tools], listed));
+			current.tools = next.tools;
+			if (next.guidance === undefined) {
+				delete current.guidance;
+			} else {
+				current.guidance = next.guidance;
+			}
+			current.followed = { at, changes };
+			changed = true;
+		}, context);
+		// Only a reading taken: one the owner's change of key, address or mark made moot says nothing of the tools.
+		if (accepted) {
+			readAt.set(entry.id, at);
+		}
+		if (changed) {
+			await deps.changed();
+		}
+	}
+
+	/** The entry marked as the family's apps service now. */
+	async function marked(): Promise<CatalogEntry | undefined> {
+		return familyAppsService((await harness.snapshot(Catalog, context)) ?? undefined)?.endpoint;
+	}
+
+	/**
+	 * Read the marked entry's tools (`followService`), and again while another entry was marked meanwhile, whose reading
+	 * the one under way could not be. A reading that fails is logged, and changes nothing.
+	 */
+	async function followMarked(): Promise<void> {
+		for (let round = 0; round < FOLLOW_ROUNDS; round++) {
+			const entry = await marked();
+			if (entry === undefined) {
+				return;
+			}
+			try {
+				await followService(entry);
+			} catch (error) {
+				console.error("reading the family's apps service's tools failed; they stay as they were", error);
+			}
+			if ((await marked())?.id === entry.id) {
+				return;
+			}
+		}
+	}
+
+	/** Start a reading of the family's apps service's tools, or share the one under way. Never throws. */
+	function follow(): Promise<void> {
+		following ??= followMarked()
+			.catch((error) => {
+				console.error("reading the family's apps service's tools failed; they stay as they were", error);
+			})
+			.finally(() => {
+				following = undefined;
+			});
+		return following;
+	}
+
+	return {
+		/** The catalog as it is: the connectors added, the built-in ones' choices, the modes, the reviews waiting. */
+		async state(): Promise<CatalogState> {
+			return (await harness.snapshot(Catalog, context)) ?? Catalog.definition.initial();
+		},
+
+		/** Whether keys can be typed: CONNECTOR_KEY is set. */
+		sealing: sealer !== undefined,
+
+		/**
+		 * A new connector from the owner's form: its address checked, the server read with its key, and its review stored
+		 * for the owner to confirm. Returns the review's id.
+		 */
+		async propose(by: string, form: ConnectorForm): Promise<string> {
+			const label = labelOf(form.label);
+			const sentence = sentenceOf(form.sentence);
+			const address = publicAddress(form.address);
+			if (typeof address === "string") {
+				throw new CatalogError(address);
+			}
+			const state = await this.state();
+			// Not one an entry, a review waiting or a connector removed has.
+			const taken = [
+				...Object.keys(state.entries),
+				...Object.values(state.reviews).map((listed) => listed.connector),
+				...(state.retired ?? []),
+			];
+			const id = connectorId(label, new Set(taken));
+			// Tidied while the server is read: the two wait on nothing of each other.
+			const tidying = deps.tidy(label, sentence).catch(() => undefined);
+			const read = form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form);
+			const tidied = await tidying;
+			const review: Review = {
+				id: crypto.randomUUID(),
+				connector: id,
+				label,
+				sentence,
+				...(tidied === undefined || tidied === sentence ? {} : { tidied }),
+				address: address.href,
+				...read,
+				by,
+				at: now(),
+			};
+			await keep(review);
+			return review.id;
+		},
+
+		/**
+		 * Bring the family's apps service's tools in line with what its endpoint lists now (`followService`): at the
+		 * start, at night, and when the Apps page opens. Never throws: a reading that fails is logged, and changes nothing.
+		 */
+		follow,
+
+		/** When connector `id`'s tools were last read from the service by `follow`, since the app started. */
+		readAt: (id: string): number | undefined => readAt.get(id),
+
+		/** Read connector `id` again, for a review of what changed. Returns the review's id. */
+		async reread(by: string, id: string): Promise<string> {
+			const entry = (await this.state()).entries[id];
+			if (entry === undefined) {
+				throw new CatalogError("gone");
+			}
+			const as: ReadAs =
+				entry.signIn === undefined
+					? { ...(entry.key === undefined ? {} : { key: entry.key }) }
+					: { signIn: { person: by } };
+			// The modes the owner gave the family's apps service's tools it no longer lists stand for those that came back.
+			const next = reviewed(await readServer(entry.address, as, id), id, [...entry.tools, ...keptModes(entry)]);
+			const review: Review = {
+				id: crypto.randomUUID(),
+				connector: id,
+				again: true,
+				label: entry.label,
+				sentence: entry.sentence,
+				address: entry.address,
+				...(entry.key === undefined ? {} : { key: plain(entry.key) }),
+				...(entry.signIn === undefined ? {} : { signIn: plain(entry.signIn) }),
+				...next,
+				changes: changesOf(entry, next),
+				by,
+				at: now(),
+			};
+			await keep(review);
+			return review.id;
+		},
+
+		/** Review `id`, while it waits. */
+		async review(id: string): Promise<Review | undefined> {
+			const review = (await this.state()).reviews[id];
+			return review !== undefined && review.at > now() - REVIEW_TTL_MS ? review : undefined;
+		},
+
+		/**
+		 * Read review `id`'s server as its owner, who just signed in to it, with the client registered then
+		 * (`registered`): its review then shows the tools.
+		 */
+		async readSignedIn(id: string, registered?: Sealed): Promise<void> {
+			const review = await this.review(id);
+			if (review?.signIn === undefined) {
+				throw new CatalogError("gone");
+			}
+			const listing = await readServer(review.address, { signIn: { person: review.by, review: id } }, review.connector);
+			const next = reviewed(listing, review.connector);
+			await harness.commit(async (tx) => {
+				const waiting = (await tx.doc(Catalog)).reviews[id];
+				if (waiting?.signIn === undefined) {
+					throw new CatalogError("gone");
+				}
+				waiting.tools = next.tools;
+				if (next.guidance === undefined) {
+					delete waiting.guidance;
+				} else {
+					waiting.guidance = next.guidance;
+				}
+				if (registered !== undefined && waiting.signIn.clientId === undefined) {
+					waiting.signIn.registered = registered;
+				}
+			}, context);
+		},
+
+		/**
+		 * The owner confirms review `id`, with a mode for each tool and the sentence they keep: the connector is stored as
+		 * it was read, and installed. Returns its id.
+		 */
+		async confirm(
+			by: string,
+			id: string,
+			choice: { modes: Readonly<Record<string, Mode>>; sentence: "tidied" | "yours" },
+		): Promise<string> {
+			let made: string | undefined;
+			let refollow = false;
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				const review = doc.reviews[id];
+				if (review === undefined || review.at <= now() - REVIEW_TTL_MS) {
+					throw new CatalogError("gone");
+				}
+				// A server each person signs in to is read only once the owner did.
+				if (waitsForSignIn(review)) {
+					throw new CatalogError("notConnected");
+				}
+				const entryId = review.connector;
+				const before = doc.entries[entryId];
+				// A connector read again must still be there, and a new one's id must still be free.
+				if ((review.again === true) !== (before !== undefined)) {
+					throw new CatalogError("gone");
+				}
+				// One read again keeps the key it has now, which the owner may have changed while the review waited.
+				const kept = before === undefined ? review.key : before.key;
+				const key = kept === undefined ? undefined : plain(kept);
+				const tools = review.tools.map((tool) => ({
+					...plain(tool),
+					mode: (Object.hasOwn(choice.modes, tool.name) ? choice.modes[tool.name] : undefined) ?? tool.mode,
+				}));
+				// The family's apps service keeps the owner's modes of the tools it no longer lists, as a reading does.
+				const family = before !== undefined && doc.appsService === entryId;
+				const modesKept = family
+					? modesKeptOf([...keptModes(before), ...plain(before.tools)], new Set(tools.map((tool) => tool.name)))
+					: undefined;
+				// A connector read again keeps its words; a new one takes Mamilou's sentence, keeping the owner's beside it,
+				// or the owner's own.
+				const tidied = choice.sentence === "tidied" ? review.tidied : undefined;
+				const words =
+					before === undefined
+						? {
+								sentence: tidied ?? review.sentence,
+								...(tidied === undefined ? {} : { sentenceYours: review.sentence }),
+							}
+						: {
+								sentence: before.sentence,
+								...(before.sentenceYours === undefined ? {} : { sentenceYours: before.sentenceYours }),
+							};
+				doc.entries[entryId] = {
+					id: entryId,
+					label: before?.label ?? review.label,
+					...words,
+					address: review.address,
+					...(key === undefined ? {} : { key }),
+					...(review.signIn === undefined ? {} : { signIn: plain(review.signIn) }),
+					on: before?.on ?? true,
+					tools,
+					...(review.guidance === undefined ? {} : { guidance: review.guidance }),
+					...(modesKept === undefined ? {} : { modesKept }),
+					by,
+					at: now(),
+				};
+				delete doc.reviews[id];
+				made = entryId;
+				refollow = family;
+			}, context);
+			await deps.changed();
+			// A review read before the service's last reading would hold older words: the service's are read again.
+			if (refollow) {
+				void follow();
+			}
+			return made ?? "";
+		},
+
+		/** Let review `id` go unconfirmed: the owner's sign-in made for it goes too, when no connector keeps it. */
+		async cancel(id: string): Promise<void> {
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				const review = doc.reviews[id];
+				delete doc.reviews[id];
+				if (review?.signIn !== undefined && !Object.hasOwn(doc.entries, review.connector)) {
+					await deps.forgetSignIns(tx, review.connector);
+				}
+			}, context);
+		},
+
+		/**
+		 * Change connector `id` in place: its label, its sentence, its default, its tools' modes, or its key (`null`
+		 * drops it). A new address is a new connector, read and reviewed.
+		 */
+		async update(
+			id: string,
+			change: {
+				label?: string;
+				sentence?: string;
+				on?: boolean;
+				modes?: Readonly<Record<string, Mode>>;
+				key?: { header: string; value: string } | null;
+			},
+		): Promise<void> {
+			const label = change.label === undefined ? undefined : labelOf(change.label);
+			const sentence = change.sentence === undefined ? undefined : sentenceOf(change.sentence);
+			// An empty key is a mistake, not a removal, which is its own button.
+			const key =
+				change.key === undefined || change.key === null
+					? change.key
+					: sealedKey(id, change.key.header, change.key.value);
+			if (key === undefined && change.key !== undefined) {
+				throw new CatalogError("badKey");
+			}
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				const entry = doc.entries[id];
+				if (entry === undefined) {
+					throw new CatalogError("gone");
+				}
+				// One each person signs in to takes no key of the family's.
+				if (entry.signIn !== undefined && key !== undefined && key !== null) {
+					throw new CatalogError("badKey");
+				}
+				if (label !== undefined) {
+					entry.label = label;
+				}
+				if (sentence !== undefined && sentence !== entry.sentence) {
+					entry.sentence = sentence;
+					delete entry.sentenceYours;
+				}
+				if (change.on !== undefined) {
+					entry.on = change.on;
+				}
+				for (const tool of entry.tools) {
+					if (change.modes !== undefined && Object.hasOwn(change.modes, tool.name)) {
+						tool.mode = change.modes[tool.name] ?? tool.mode;
+					}
+				}
+				if (key === null) {
+					delete entry.key;
+				} else if (key !== undefined) {
+					entry.key = key;
+				}
+			}, context);
+			await deps.changed();
+		},
+
+		/** Remove connector `id`: its extension is uninstalled, and conversations stop being offered its tools. */
+		async remove(id: string): Promise<void> {
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				if (Object.hasOwn(doc.entries, id)) {
+					delete doc.entries[id];
+					doc.retired = [...(doc.retired ?? []), id];
+					if (doc.appsService === id) {
+						delete doc.appsService;
+					}
+					// Everyone's sign-in to it goes with it.
+					await deps.forgetSignIns(tx, id);
+				}
+			}, context);
+			await deps.changed();
+		},
+
+		/**
+		 * Change built-in connector `id`: its default, or the key typed in place of the deployment's (`null` drops it, and
+		 * the deployment's is used again), with the family calendar's ID.
+		 */
+		async builtIn(
+			id: string,
+			change: { on?: boolean; key?: { value: string; calendarId?: string } | null },
+		): Promise<void> {
+			if (!BUILT_IN_CONNECTORS.some((connector) => connector.id === id)) {
+				throw new CatalogError("gone");
+			}
+			let key: { sealed: Sealed; calendarId?: string } | null | undefined;
+			if (change.key === null) {
+				key = null;
+			} else if (change.key !== undefined) {
+				const value = change.key.value.trim();
+				const calendarId = change.key.calendarId?.trim();
+				if (value === "" || value.length > KEY_MAX || !deps.validKey(id, value)) {
+					throw new CatalogError("badKey");
+				}
+				// The family calendar's key goes with the calendar it opens.
+				const needsCalendar = id === "calendar";
+				if (
+					(needsCalendar && calendarId === undefined) ||
+					(calendarId !== undefined && (calendarId === "" || calendarId.length > CALENDAR_ID_MAX))
+				) {
+					throw new CatalogError("badKey");
+				}
+				if (sealer === undefined) {
+					throw new CatalogError("noConnectorKey");
+				}
+				key = {
+					sealed: sealer.seal(value, keyPurpose(id)),
+					...(calendarId === undefined ? {} : { calendarId }),
+				};
+			}
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				const choice = { ...plain(doc.builtIn[id] ?? {}) };
+				if (change.on !== undefined) {
+					choice.on = change.on;
+				}
+				if (key === null) {
+					delete choice.key;
+					delete choice.calendarId;
+				} else if (key !== undefined) {
+					choice.key = key.sealed;
+					if (key.calendarId === undefined) {
+						delete choice.calendarId;
+					} else {
+						choice.calendarId = key.calendarId;
+					}
+				}
+				doc.builtIn[id] = choice;
+			}, context);
+			await deps.changed();
+		},
+
+		/**
+		 * Mark connector `id` as the family's apps service, or take the mark away (`null`): the family's apps come with the
+		 * marked one, which must be the apps service's endpoint with a key of the family's. Only one is marked at a time.
+		 */
+		async mark(id: string | null): Promise<void> {
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				// The entry unmarked is a connector like any other again: what following its service kept goes, its tools stay.
+				const previous = doc.appsService === undefined ? undefined : doc.entries[doc.appsService];
+				if (previous !== undefined && previous.id !== id) {
+					delete previous.followed;
+					delete previous.modesKept;
+				}
+				if (id === null) {
+					delete doc.appsService;
+					return;
+				}
+				const entry = doc.entries[id];
+				if (entry === undefined) {
+					throw new CatalogError("gone");
+				}
+				// The family's apps are the account's: one person's sign-in would give them to whoever signed in.
+				if (!isAppsEndpoint(entry.tools) || entry.signIn !== undefined) {
+					throw new CatalogError("notAppsService");
+				}
+				doc.appsService = id;
+			}, context);
+			await deps.changed();
+		},
+
+		/**
+		 * The modes of tools that are not a catalog connector's, by name. Always is kept too: it overrides a tool that
+		 * starts on another mode, as Exa's page fetch does.
+		 */
+		async modes(change: Readonly<Record<string, Mode>>): Promise<void> {
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(Catalog);
+				doc.modes = { ...doc.modes, ...change };
+			}, context);
+			await deps.changed();
+		},
+	};
+}
+
+/** Each catalog connector's tool by the name the model calls it, for each catalog state, made once per state. */
+const toolsByName = new WeakMap<CatalogState, ReadonlyMap<string, { entry: CatalogEntry; tool: CatalogTool }>>();
+
+/** The catalog connector's tool the model calls `name`, with its connector, or `undefined` for any other tool. */
+export function catalogToolOf(
+	state: CatalogState | undefined,
+	name: string,
+): { entry: CatalogEntry; tool: CatalogTool } | undefined {
+	if (state === undefined) {
+		return undefined;
+	}
+	let byName = toolsByName.get(state);
+	if (byName === undefined) {
+		byName = new Map(
+			Object.values(state.entries).flatMap((entry) =>
+				entry.tools.map((tool) => [mcpToolName(entry.id, tool.name), { entry, tool }] as const),
+			),
+		);
+		toolsByName.set(state, byName);
+	}
+	return byName.get(name);
+}
+
+/** Whether review `review` waits for the owner to sign in to its server before it can be read and confirmed. */
+export function waitsForSignIn(review: Review): boolean {
+	return review.signIn !== undefined && review.tools.length === 0;
+}
+
+/** A stored tool as the MCP bridge takes it. */
+export function toolOf(tool: CatalogTool): Tool {
+	return {
+		name: tool.name,
+		...(tool.title === undefined ? {} : { title: tool.title }),
+		description: tool.description,
+		inputSchema: tool.inputSchema,
+		...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
+		...(tool.resourceUri === undefined ? {} : { _meta: { ui: { resourceUri: tool.resourceUri } } }),
+	};
+}
+
+/**
+ * The family's apps service as the catalog `state` holds it: the entry marked, and whether it lists the builder's
+ * tools, which the service lists only for an account that may build. `undefined` while none is marked.
+ */
+export function familyAppsService(
+	state: CatalogState | undefined,
+): { endpoint: CatalogEntry; builds: boolean } | undefined {
+	const endpoint = state?.appsService === undefined ? undefined : state.entries[state.appsService];
+	return endpoint === undefined ? undefined : { endpoint, builds: buildsApps(endpoint.tools) };
+}

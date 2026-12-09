@@ -1,0 +1,881 @@
+// What a person's messages and decisions become: the input the model reads, framed with when it was sent and the notes
+// changed meanwhile; the first message's title; a card's answer, and a queued message moved up; then the watch on each
+// answer, which explains one that never came, recaps the turn and tells its writer.
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
+import {
+	type Conversation,
+	type ConversationId,
+	type Cursor,
+	type EntryId,
+	type EntryRecord,
+	type Harness,
+	InboxDoc,
+	type InboxItem,
+	type InputEntry,
+	type SettledSubmissionRecord,
+	type Submission,
+	type SubmissionId,
+	type SubmissionRecord,
+	type UserInput,
+} from "@earendil-works/pi-durable";
+import { type Language, type MessageKey, t } from "../i18n.ts";
+import {
+	ANSWER,
+	type AnswerData,
+	ASK_TOOL,
+	Asking,
+	answerLine,
+	answersOf,
+	answerText,
+	GRANT,
+	type GrantData,
+	questionsOf,
+	type Reply,
+} from "./ask.ts";
+import { CALENDAR_ANSWER, CALENDAR_PROPOSAL_TOOLS, type CalendarAnswerData } from "./calendar.ts";
+import { Allowed } from "./connectors.ts";
+import {
+	ATTACHMENTS_DIR,
+	addUploads,
+	BadFile,
+	type FileStore,
+	Files,
+	formatSize,
+	isMessageEntry,
+	isText,
+	MESSAGE,
+	type MessageData,
+	type NoteChangeShown,
+	type StoredFile,
+	type Upload,
+} from "./files.ts";
+import { LIBRARY_REQUEST_TOOL } from "./library.ts";
+import { collectIntoProject } from "./library-tools.ts";
+import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails, type Source } from "./note-model.ts";
+import {
+	changeSince,
+	changeText,
+	type NoteChange,
+	NotesSeen,
+	notesFor,
+	readNotes,
+	readVersions,
+	type Seen,
+} from "./notes.ts";
+import { nameOf, People } from "./people.ts";
+import { type notifier, Push } from "./push.ts";
+import { generateRecap, RECAP, type RecapData, type StepSummary } from "./recap.ts";
+import {
+	SCHEDULE_PROPOSAL_TOOLS,
+	SCHEDULED,
+	SCHEDULING,
+	type ScheduledData,
+	type SchedulingData,
+} from "./schedules.ts";
+import {
+	callStates,
+	firstMessage,
+	GROUP_MIN,
+	groupId,
+	isCard,
+	isScreen,
+	isShown,
+	isStep,
+	NOTICE,
+	type NoticeData,
+	retriedErrors,
+	runsOf,
+	stepId,
+} from "./steps.ts";
+import { oneLine, PREVIEW_MAX } from "./text.ts";
+import { audienceOf, readable, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
+import { generateTitle } from "./title.ts";
+import { sentLine } from "./tools.ts";
+import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+const UNANSWERED: Partial<Record<string, MessageKey>> = {
+	no_model: "noticeNoModel",
+	model_error: "noticeModelError",
+};
+
+/** How long a title request may take before the conversation keeps its first-message title. */
+const TITLE_TIMEOUT_MS = 20_000;
+/** How long a recap request may take before its group keeps naming its latest step. */
+const RECAP_TIMEOUT_MS = 20_000;
+/** How many entries a page reads at once, through a conversation from before its notes seen were kept. */
+const SEEN_ENTRIES = 500;
+/** The tools whose result is a note the conversation saw. */
+const NOTE_TOOLS: ReadonlySet<string> = new Set([NOTE_OPEN_TOOL, NOTE_EDIT_TOOL]);
+/** The tools whose calls show as a card the person approves or not: changes to the calendar, and schedules. */
+const PROPOSAL_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...SCHEDULE_PROPOSAL_TOOLS]);
+
+/** A note's change as the transcript says it, in counts, above the message that told the model (`MessageData`). */
+function shownChange(change: NoteChange): NoteChangeShown {
+	return {
+		id: change.id,
+		title: change.title,
+		ticked: change.ticked.length,
+		unticked: change.unticked.length,
+		lines: change.known ? change.added.length + change.removed.length : -1,
+	};
+}
+
+/** A message from the composer: its text, and its files, by hash and the name each was picked under. */
+export type OutgoingMessage = { text: string; files: readonly { sha: string; name: string }[] };
+
+/**
+ * What the model reads beside a version of a message it already answered: the earlier answers are gone from what it
+ * reads, but what their steps changed stays changed. `steps` are the app's labels, never a call's arguments.
+ */
+export function replacesLine(steps: readonly string[]): string {
+	return [
+		"This message replaces an earlier version of it, which was answered. Those answers are no longer in this",
+		`conversation, but their steps already ran: ${steps.join("; ")}. What they changed stays changed: check before doing`,
+		"it again, and do not repeat a change unless the person asks.",
+	].join(" ");
+}
+
+/** What a message says, for its title and notices: its text, or the names of its files when it has only files. */
+function summaryOf(message: { text: string; files: readonly { name: string }[] }): string {
+	return message.text === "" ? message.files.map((file) => file.name).join(", ") : message.text;
+}
+
+/** What a person's entry says: a message's text, or its files' names; a scheduled run's title; the input itself. */
+export function textOfUserEntry(entry: EntryRecord): string {
+	if (entry.kind === MESSAGE) {
+		return summaryOf(entry.data as MessageData);
+	}
+	if (entry.kind === SCHEDULED || entry.kind === SCHEDULING) {
+		return (entry.data as ScheduledData | SchedulingData).title;
+	}
+	const message = entry.model?.find((candidate) => candidate.role === "user");
+	return message === undefined ? "" : contentText(message.content, " ");
+}
+
+/** What a queued input says, for a notice that quotes it, as `textOfUserEntry` says it once placed. */
+function textOfQueued(item: Extract<InboxItem, { content: unknown }>): string {
+	if (item.entry?.kind === MESSAGE) {
+		return summaryOf(item.entry.data as MessageData);
+	}
+	if (item.entry?.kind === ANSWER) {
+		return (item.entry.data as AnswerData).answers.map(answerLine).join(" · ");
+	}
+	if (item.entry?.kind === GRANT) {
+		return (item.entry.data as GrantData).allowed.join(", ");
+	}
+	if (item.entry?.kind === CALENDAR_ANSWER) {
+		return (item.entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");
+	}
+	if (item.entry?.kind === SCHEDULED || item.entry?.kind === SCHEDULING) {
+		return (item.entry.data as ScheduledData | SchedulingData).title;
+	}
+	return contentText(item.content as UserInput, " ");
+}
+
+/** Who wrote a queued input, as its entry says. */
+const authorOf = (item: Extract<InboxItem, { content: unknown }>) => byOf(item.entry);
+
+/** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
+const steerRequest = (id: SubmissionId) => `steer:${id}`;
+
+/** What the messenger works with: the open Harness and stored files, the model, and what the agent knows of a chat. */
+type MessengerDeps = {
+	harness: Harness;
+	store: FileStore;
+	/** The Harness clock. */
+	now(): number;
+	timeZone: string;
+	/** Whether a Sprite runs the coding tools: a message's files then go in its workspace, and its project's library. */
+	computer: boolean;
+	/** The model titles and recaps are asked of. */
+	models: Models;
+	model: Model<Api>;
+	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
+	closing: AbortSignal;
+	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
+	conversations: {
+		threadOf(id: ConversationId): Promise<ThreadState>;
+		/** What conversation `id`'s first message titles it, until the model names it; `undefined` with no message. */
+		openingOf(id: ConversationId): Promise<{ title: string | undefined } | undefined>;
+		/** A stored file named for a message; BadFile when it is not stored. */
+		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
+		/** Why the model could not read `file`, when it could not. */
+		refusalOf(file: Upload): Promise<string | undefined>;
+		/**
+		 * Set conversation `id`'s agent to what its connectors' switches and its person's choices give now, before a
+		 * message of theirs goes (`connectors.ts`).
+		 */
+		beforeMessage(id: ConversationId): Promise<void>;
+	};
+};
+
+/** What the agent does with a conversation's messages, for the modules that send or watch them too. */
+export type Messenger = ReturnType<typeof messenger>;
+
+export function messenger(deps: MessengerDeps) {
+	const { harness, store, now, timeZone, computer, models, model, closing } = deps;
+	const { readers, notify } = deps.notifications;
+	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage } = deps.conversations;
+	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
+	const watched = new Set<SubmissionId>();
+
+	// Conversations whose title request is running, so two quick messages do not ask the model twice.
+	const naming = new Set<ConversationId>();
+
+	/**
+	 * Ask the model for a title. The message is already on its way, and the sidebar and header keep the first line of it
+	 * until the title is committed: the model's answer arrives as `sidebar` and `title` snapshots. A failure is only
+	 * logged, and a conversation whose title request failed keeps its first-message title rather than being retried
+	 * forever.
+	 */
+	async function nameConversation(conversation: Conversation, text: string): Promise<void> {
+		if (naming.has(conversation.id)) {
+			return;
+		}
+		naming.add(conversation.id);
+		try {
+			// A retried POST starts a second request: whichever title lands first stands.
+			if (((await harness.snapshot(Title, conversation.id, context))?.title ?? "") !== "") {
+				return;
+			}
+			const signal = AbortSignal.any([closing, AbortSignal.timeout(TITLE_TIMEOUT_MS)]);
+			const title = await generateTitle(models, model, text, signal);
+			if (title === undefined) {
+				return;
+			}
+			await harness.commit(async (tx) => {
+				for (const version of await versionsOf(tx, conversation.id)) {
+					const doc = await tx.doc(Title, version);
+					if (doc.title === "") {
+						doc.title = title;
+					}
+				}
+			}, context);
+		} catch (error) {
+			// Closing the app aborts the request; that is not a failure worth a line in the log.
+			if (!closing.aborted) {
+				console.error(`naming conversation ${conversation.id} failed`, error);
+			}
+		} finally {
+			naming.delete(conversation.id);
+		}
+	}
+
+	/**
+	 * What the model gets for a message: its text alone, or with a line for each file (its path in the workspace when
+	 * there is one) and, without a computer, the text of text files. An image is never in the message: the app would
+	 * have to decode it, and a phone photo takes more memory than the app has. The model reads it in the workspace.
+	 */
+	async function contentOf(text: string, files: readonly StoredFile[]): Promise<string> {
+		if (files.length === 0) {
+			return text;
+		}
+		const lines = [computer ? "Attached to this message, in your workspace:" : "Attached to this message:"];
+		const texts: string[] = [];
+		for (const file of files) {
+			const path = computer ? `${ATTACHMENTS_DIR}/${file.name}` : file.name;
+			lines.push(`- ${path} (${file.type}, ${formatSize(file.size)})`);
+			if (!computer && isText(file.type)) {
+				texts.push(`<file name="${file.name}">\n${(await store.read(file.sha)).toString("utf8")}\n</file>`);
+			}
+		}
+		return [text, lines.join("\n"), ...texts].filter((part) => part !== "").join("\n\n");
+	}
+
+	/**
+	 * What `conversation` last saw of each note it read or changed (`NotesSeen`), and whether that is kept. One from
+	 * before it was kept counts from its note tools' results: when each was, the revision then not known.
+	 */
+	async function notesSeen(conversation: Conversation): Promise<{ notes: Record<string, Seen>; kept: boolean }> {
+		const kept = await harness.snapshot(NotesSeen, conversation.id, context);
+		if (kept !== undefined) {
+			return { notes: kept.notes, kept: true };
+		}
+		const notes: Record<string, Seen> = {};
+		let cursor: Cursor | undefined;
+		do {
+			const page = await conversation.entries({ order: "ascending" }, SEEN_ENTRIES, cursor, context);
+			for (const entry of page.items) {
+				for (const message of entry.model ?? []) {
+					const id = (
+						message.role === "toolResult" && !message.isError && NOTE_TOOLS.has(message.toolName)
+							? (message.details as Partial<NoteDetails> | undefined)
+							: undefined
+					)?.note?.id;
+					if (typeof id === "number" && message.role === "toolResult") {
+						notes[String(id)] = { revision: -1, at: message.timestamp };
+					}
+				}
+			}
+			cursor = page.next;
+		} while (cursor !== undefined);
+		return { notes, kept: false };
+	}
+
+	/**
+	 * The notes `conversation` read or changed that someone else changed since it last saw them (`changeSince`), Family
+	 * aside, which its prompt holds whole; and `saw`, which records that it has been told, once the input that tells it
+	 * is placed.
+	 */
+	async function notesChanged(conversation: Conversation): Promise<{ changes: NoteChange[]; saw(): Promise<void> }> {
+		const { notes: seen, kept } = await notesSeen(conversation);
+		const visible = notesFor(await readNotes(harness, context), audienceOf(await threadOf(conversation.id)));
+		const changes: NoteChange[] = [];
+		const told: Note[] = [];
+		for (const [key, last] of Object.entries(seen)) {
+			const note = visible.notes.find((candidate) => String(candidate.id) === key);
+			if (note === undefined || note.special !== undefined) {
+				continue;
+			}
+			const change = changeSince(note, await readVersions(harness, note.id, context), last, conversation.id);
+			if (change !== undefined) {
+				changes.push(change);
+				told.push(note);
+			}
+		}
+		const saw = async () => {
+			if (kept && told.length === 0) {
+				return;
+			}
+			const at = now();
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(NotesSeen, conversation.id);
+				// What the transcript said, kept from now on; a note tool may have written meanwhile, which stays.
+				for (const [key, last] of Object.entries(kept ? {} : seen)) {
+					doc.notes[key] ??= last;
+				}
+				for (const note of told) {
+					doc.notes[String(note.id)] = { revision: note.revision, at };
+				}
+			}, context);
+		};
+		return { changes, saw };
+	}
+
+	/**
+	 * What the model reads of `person`'s input `content` in `conversation`: a <context> block first, which says when it
+	 * was sent (`sentLine`), the conversation's page and the notes changed meanwhile, then, in a shared conversation,
+	 * their name, as its `people` section says. With the changes it tells, for the transcript, and `saw`, to call once
+	 * the input is placed.
+	 */
+	async function framed(
+		conversation: Conversation,
+		person: string,
+		content: string,
+		replaces?: readonly string[],
+	): Promise<{ content: string; changes: NoteChange[]; saw(): Promise<void> }> {
+		// Its page from the first message, so a note that records a decision links it in the edit that records it.
+		const lines = [
+			sentLine(now(), await lastMessageAt(conversation), timeZone),
+			`This conversation: /c/${conversation.id}`,
+		];
+		const { changes, saw } = await notesChanged(conversation);
+		const people = await harness.snapshot(People, context);
+		if (changes.length > 0) {
+			lines.push(
+				"Notes changed since you last read them; open one again before relying on what you read of it then:",
+				...changes.map((change) => changeText(change, people)),
+			);
+		}
+		if (replaces !== undefined && replaces.length > 0) {
+			lines.push(replacesLine(replaces));
+		}
+		const shared = (await threadOf(conversation.id)).shared === true;
+		const name = shared ? `${nameOf(people, person)}: ` : "";
+		return { content: `<context>\n${lines.join("\n")}\n</context>\n${name}${content}`, changes, saw };
+	}
+
+	/**
+	 * Submit `person`'s message, naming the conversation when it is the first one. A version of an earlier message says,
+	 * for the model alone, what the answers it replaces did (`replaces`, the labels of their steps).
+	 */
+	async function sendMessage(
+		conversation: Conversation,
+		message: OutgoingMessage,
+		requestId: string,
+		language: Language,
+		person: string,
+		replaces?: readonly string[],
+	) {
+		const uploads = await Promise.all(message.files.map(describeUpload));
+		// The page drops a refused upload's chip; a file named anyway would go in every later turn, too long or unread.
+		for (const upload of uploads) {
+			const reason = await refusalOf(upload);
+			if (reason !== undefined) {
+				throw new BadFile(`${upload.sha} was refused (${reason})`);
+			}
+		}
+		// Listed before the message is placed, so they are in the workspace by the answer's first tool call. Listing is
+		// idempotent: a retried POST adds nothing.
+		const files =
+			uploads.length === 0
+				? []
+				: await harness.commit(async (tx) => {
+						const doc = await tx.doc(Files, conversation.id);
+						const list = doc.files.map((file) => ({ ...file }));
+						const added = addUploads(list, uploads);
+						doc.files = list;
+						// In a project, its library keeps them for the project's other conversations.
+						if (computer) {
+							const by: Source = { by: "chat", at: now(), conversation: conversation.id, person };
+							await collectIntoProject(tx, conversation.id, added, by, language);
+						}
+						return added;
+					}, context);
+		const text = summaryOf({ text: message.text, files });
+		// The first message names the conversation, and the model writes that name once the message is admitted.
+		const stored = (await harness.snapshot(Title, conversation.id, context))?.title ?? "";
+		const first = stored === "" && (await openingOf(conversation.id))?.title === undefined;
+		await beforeMessage(conversation.id);
+		const framing = await framed(conversation, person, await contentOf(message.text, files), replaces);
+		// Every message says who wrote it, for the transcript, shared now or later, and the notes changed meanwhile.
+		const since = framing.changes.map(shownChange);
+		const data: MessageData = { text: message.text, files, by: person, ...(since.length === 0 ? {} : { since }) };
+		const entry = { kind: MESSAGE, data };
+		// Read before the message goes: its turn may ask again before the mark is cleared.
+		const waitedOn = await askedNow(conversation.id);
+		// The request ID makes a retried POST (a flaky network) land only once.
+		const submission = await conversation.submit(
+			{ type: "input", content: framing.content, requestId, entry },
+			context,
+		);
+		await framing.saw();
+		if (first) {
+			// The title is a background call: the answer must not wait for it.
+			void nameConversation(conversation, text);
+		}
+		// A run that had nothing to report joins the lists once someone writes in it.
+		if ((await threadOf(conversation.id)).quiet === true) {
+			await harness.commit(async (tx) => {
+				for (const version of await versionsOf(tx, conversation.id)) {
+					delete (await tx.doc(Thread, version)).quiet;
+				}
+			}, context);
+		}
+		await stopAsking(conversation.id, waitedOn);
+		watchAnswer(conversation, submission, text, language, person);
+	}
+
+	/**
+	 * Send the person's decision on a card as their next message: `text` for the model, framed with what changed in the
+	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry. The question the
+	 * conversation waited on is closed, and the answer watched, `preview` being what a notice about it quotes.
+	 */
+	async function sendDecision(
+		conversation: Conversation,
+		person: string,
+		language: Language,
+		decision: { requestId: string; text: string; entry: InputEntry; preview: string },
+	): Promise<"sent"> {
+		await beforeMessage(conversation.id);
+		const framing = await framed(conversation, person, decision.text);
+		// Read before the message goes: its turn may ask again before the mark is cleared.
+		const waitedOn = await askedNow(conversation.id);
+		const submission = await conversation.submit(
+			{ type: "input", content: framing.content, requestId: decision.requestId, entry: decision.entry },
+			context,
+		);
+		await framing.saw();
+		await stopAsking(conversation.id, waitedOn);
+		watchAnswer(conversation, submission, decision.preview, language, person);
+		return "sent";
+	}
+
+	/** The call of the question conversation `id` waits on, or "" for none. */
+	async function askedNow(id: ConversationId): Promise<string> {
+		return (await harness.snapshot(Asking, id, context))?.call ?? "";
+	}
+
+	/**
+	 * The person wrote: the conversation no longer waits on the question `asked` named before they did. One that waited
+	 * on none is not written to, and a question the new turn has asked since stays.
+	 */
+	async function stopAsking(id: ConversationId, asked: string): Promise<void> {
+		if (asked === "") {
+			return;
+		}
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Asking, id);
+			if (doc.call === asked) {
+				doc.call = "";
+			}
+		}, context);
+	}
+
+	/**
+	 * Whether a conversation waits on the person's answer: the question it records (`app.asking`) is still open in the
+	 * transcript. That check catches a message that was queued while the question was being asked, and so cleared the
+	 * record before it was written. A conversation that records none is not read.
+	 */
+	async function waitsOnAnswer(id: ConversationId): Promise<boolean> {
+		const call = (await harness.snapshot(Asking, id, context))?.call ?? "";
+		if (call === "") {
+			return false;
+		}
+		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined) {
+			return false;
+		}
+		// A call held for approval: its tool is the one the app recorded when it held it (`modes.ts`).
+		const held = (await harness.snapshot(Allowed, id, context))?.held?.[call]?.tool;
+		return (
+			((await openCall(conversation, call, ASK_TOOL)) ??
+				(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) ??
+				(held === undefined ? undefined : await openCall(conversation, call, held))) !== undefined ||
+			(await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
+		);
+	}
+
+	/**
+	 * Once a message is answered, tell `person`, who sent it, and recap the turn; if it gets no answer, say why, and tell
+	 * them too. Not awaited: the message is on its way. `text` is what the message says, for a notice that quotes it.
+	 */
+	function watchAnswer(
+		conversation: Conversation,
+		submission: Submission,
+		text: string,
+		language: Language,
+		person: string,
+	) {
+		if (watched.has(submission.id)) {
+			return;
+		}
+		watched.add(submission.id);
+		void submission
+			.wait(context)
+			.then(async (settled) => {
+				await explainUnanswered(conversation, settled, text, language);
+				await notifyTurn(conversation, settled, person);
+				if (settled.type === "input" && settled.status === "done") {
+					await recapTurn(conversation, settled.entry, settled.answer, language);
+				}
+			})
+			.catch((error) => console.error("waiting for an answer failed", error))
+			.finally(() => watched.delete(submission.id));
+	}
+
+	/**
+	 * After a restart, watch again the answers the last process was waiting for, which `harness.resume()` carries on, so
+	 * their writers still hear how each ended and the turns still get their notices and recaps. A scheduled run's first
+	 * message is its task's to report (`runScheduled` in `scheduling.ts`). The language a message was sent in is not
+	 * kept: its writer's device's stands in, English without one.
+	 */
+	async function watchResumed(): Promise<void> {
+		const { submissions } = await harness.inspect(context);
+		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+		for (const record of submissions) {
+			if (record.type !== "input" || record.requestId?.startsWith("schedule:") === true) {
+				continue;
+			}
+			const conversation = await harness.conversation(record.conversationId, context);
+			const submission = await harness.submission(record.id, context);
+			if (conversation === undefined || submission === undefined) {
+				continue;
+			}
+			const said = await resumedInput(conversation, record);
+			const person = said.by ?? threadOwner(await threadOf(conversation.id));
+			const language = devices.find((device) => device.person === person)?.language ?? "en";
+			watchAnswer(conversation, submission, said.text, language, person);
+		}
+	}
+
+	/** What an input a restart left unanswered said, and who wrote it: from its entry once placed, its queue's before. */
+	async function resumedInput(
+		conversation: Conversation,
+		record: Extract<SubmissionRecord, { type: "input" }>,
+	): Promise<{ text: string; by?: string }> {
+		if (record.status === "placed") {
+			const view = await conversation.viewState(context);
+			try {
+				const entry = view.value.entries.find((candidate) => candidate.id === record.entry);
+				return { text: entry === undefined ? "" : textOfUserEntry(entry), by: byOf(entry) };
+			} finally {
+				view.dispose();
+			}
+		}
+		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find(
+			(queued) => queued.id === record.id,
+		);
+		return item === undefined || item.mode === "write"
+			? { text: "" }
+			: { text: textOfQueued(item), by: authorOf(item) };
+	}
+
+	/**
+	 * Answer a question card: what the person picked and typed becomes their next message, which the model reads as
+	 * text (`answerText`). Only an open question takes an answer (`openCall`). The request ID is the call's, so a
+	 * question is answered once, and a retried POST finds that answer rather than a question now closed.
+	 */
+	async function answer(
+		conversation: Conversation,
+		call: string,
+		reply: Reply,
+		language: Language,
+		person: string,
+	): Promise<"sent" | "closed" | "empty"> {
+		const requestId = `answer:${call}`;
+		if (await sentBefore(harness, conversation.id, requestId)) {
+			return "sent";
+		}
+		const asked = await openCall(conversation, call, ASK_TOOL);
+		if (asked === undefined) {
+			return "closed";
+		}
+		const answers = answersOf(questionsOf(asked.arguments), reply);
+		if (answers === undefined) {
+			return "empty";
+		}
+		const data: AnswerData = { call, answers, by: person };
+		return sendDecision(conversation, person, language, {
+			requestId,
+			text: answerText(answers),
+			entry: { kind: ANSWER, data },
+			preview: answers.map(answerLine).join(" · "),
+		});
+	}
+
+	/**
+	 * Have the running answer read a queued message at its next step rather than after it: the follow-up is submitted
+	 * again as a steer, which Pi Durable places after the current tool round, then withdrawn. With no tool round left,
+	 * the steer waits for the answer and starts the next one, as the follow-up would have. The steer goes in first, so
+	 * a crash between the two sends the message twice rather than losing it, and the withdrawn follow-up gets no notice
+	 * (`explainUnanswered`). "gone" when the message is no longer a queued follow-up: taken up or withdrawn meanwhile.
+	 */
+	async function steer(
+		conversation: Conversation,
+		id: SubmissionId,
+		language: Language,
+		person: string,
+	): Promise<"steered" | "gone"> {
+		const requestId = steerRequest(id);
+		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find((queued) => queued.id === id);
+		if (item?.mode !== "followUp") {
+			const sent = await harness.commit((tx) => tx.submissionByRequest(conversation.id, requestId), context);
+			return sent === undefined ? "gone" : "steered";
+		}
+		const submission = await conversation.submit(
+			{
+				type: "input",
+				content: item.content as UserInput,
+				requestId,
+				whenBusy: "steer",
+				...(item.entry === undefined ? {} : { entry: item.entry }),
+			},
+			context,
+		);
+		// The answer may have ended between the two commits and taken the follow-up: then the steer would say it twice.
+		const taken = (await harness.abortSubmission(id, context, conversation.id)) === "already_placed";
+		if (taken && (await submission.abort(context)) === "aborted") {
+			return "gone";
+		}
+		// The message's author hears of its answer, whoever moved it up.
+		watchAnswer(conversation, submission, textOfQueued(item), language, authorOf(item) ?? person);
+		return "steered";
+	}
+
+	/**
+	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
+	 * one recap request per group of at least GROUP_MIN steps, its phrase written as an `app.recap` entry, which the
+	 * transcript snapshot then carries to the page. The groups are the ones the transcript draws (`steps.ts`): text, a
+	 * question, a map, a file, a screen's chip, a response that stopped or failed, and a notice end a group. A failed request is only
+	 * logged, and the group keeps naming its latest step; the entry's request ID makes it land once.
+	 */
+	async function recapTurn(conversation: Conversation, from: EntryId, to: EntryId, language: Language) {
+		const query = { order: "ascending", minEntryId: from, maxEntryId: to } as const;
+		const read = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items;
+		// A message steered into the run starts a turn of its own on the page, which its own submission recaps.
+		const next = read.findIndex((entry) => entry.id !== from && isMessageEntry(entry));
+		const entries = next === -1 ? read : read.slice(0, next);
+		const hidden = retriedErrors(entries);
+		const calls = callStates(entries);
+		const results = new Map<string, string>();
+		for (const entry of entries) {
+			const result = firstMessage(entry, "toolResult");
+			if (result !== undefined) {
+				results.set(result.toolCallId, contentText(result.content, "\n"));
+			}
+		}
+		// The turn as runs of steps; `undefined` stands for whatever ends a run.
+		const items: ({ id: string; step: StepSummary } | undefined)[] = [];
+		for (const entry of entries) {
+			const message = hidden.has(entry) ? undefined : firstMessage(entry, "assistant");
+			if (entry.kind === NOTICE) {
+				items.push(undefined);
+			}
+			if (message === undefined) {
+				continue;
+			}
+			for (const [index, part] of message.content.entries()) {
+				if (isStep(part, calls)) {
+					const step: StepSummary =
+						part.type === "thinking"
+							? { kind: "thinking" }
+							: { kind: "tool", name: part.name, args: JSON.stringify(part.arguments), result: results.get(part.id) };
+					items.push({ id: stepId(message, index), step });
+				} else if (
+					(part.type === "text" && part.text.trim() !== "") ||
+					isCard(part, calls) ||
+					isShown(part, calls.failed) ||
+					isScreen(part, calls)
+				) {
+					items.push(undefined);
+				}
+			}
+			if (message.stopReason === "error" || message.stopReason === "aborted") {
+				items.push(undefined);
+			}
+		}
+		for (const run of runsOf(items, (item) => item !== undefined)) {
+			const first = run[0];
+			if (first === undefined || run.length < GROUP_MIN) {
+				continue;
+			}
+			const group = groupId(first.id);
+			const signal = AbortSignal.any([closing, AbortSignal.timeout(RECAP_TIMEOUT_MS)]);
+			try {
+				const steps = run.flatMap((item) => (item === undefined ? [] : [item.step]));
+				const text = await generateRecap(models, model, steps, language, signal);
+				if (text === undefined) {
+					continue;
+				}
+				await conversation.submit(
+					{
+						type: "write",
+						requestId: `recap:${group}`,
+						entry: { kind: RECAP, data: { group, text } satisfies RecapData },
+					},
+					context,
+				);
+			} catch (error) {
+				// Closing the app aborts the request; that is not a failure worth a line in the log.
+				if (!closing.aborted) {
+					console.error(`recapping ${group} in conversation ${conversation.id} failed`, error);
+				}
+			}
+		}
+	}
+
+	/**
+	 * A message that got no answer leaves nothing in the transcript by itself: say why, so nobody waits for nothing.
+	 * The notice is a write with its own request ID, so it is added once even if this runs twice.
+	 */
+	async function explainUnanswered(
+		conversation: Conversation,
+		settled: SettledSubmissionRecord,
+		text: string,
+		language: Language,
+	): Promise<void> {
+		if (settled.status !== "unanswered") {
+			return;
+		}
+		let notice: string;
+		if (settled.reason === "aborted") {
+			// The stopped run itself shows "Stopped". Messages still queued behind it were withdrawn: say so.
+			if (settled.entry !== undefined) {
+				return;
+			}
+			// A follow-up sent again as a steer was withdrawn on purpose: its message is still on its way.
+			const steered = await harness.commit(
+				(tx) => tx.submissionByRequest(conversation.id, steerRequest(settled.id)),
+				context,
+			);
+			if (steered !== undefined) {
+				return;
+			}
+			notice = t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) });
+		} else {
+			if (settled.reason === "model_error") {
+				// Usually the failed answer is already in the transcript with its error; don't repeat it.
+				const last = (await conversation.entries({}, 1, undefined, context)).items[0];
+				const answer = last?.kind === "pi.assistant" ? last.model?.find((m) => m.role === "assistant") : undefined;
+				if (answer?.role === "assistant" && answer.stopReason === "error") {
+					return;
+				}
+			}
+			const reason = UNANSWERED[settled.reason];
+			notice = t(language, "noticeNoAnswer", {
+				reason: reason === undefined ? settled.reason : t(language, reason),
+			});
+			console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
+		}
+		await conversation.submit(
+			{
+				type: "write",
+				requestId: `notice:${settled.id}`,
+				entry: { kind: NOTICE, data: { text: notice } satisfies NoticeData },
+			},
+			context,
+		);
+	}
+
+	/**
+	 * Tell the person whose message this was how it ended, unless they stopped it: the first line of the answer, the
+	 * question it waits on, or that there was none. Never about a conversation they no longer read, or one of their
+	 * pages shows now. A failure is only logged: the answer is in the transcript either way.
+	 */
+	async function notifyTurn(conversation: Conversation, settled: SettledSubmissionRecord, person: string) {
+		if (settled.type !== "input" || (settled.status === "unanswered" && settled.reason === "aborted")) {
+			return;
+		}
+		try {
+			if (readers.reads(person, conversation.id) || !readable(await threadOf(conversation.id), person)) {
+				return;
+			}
+			// iOS already says it is from Mamilou, on a line of its own under the title.
+			const named = await titleOf(conversation.id);
+			const title = (language: Language) => named ?? t(language, "newConversation");
+			const end =
+				settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : { failed: true };
+			if (end.failed) {
+				await notify(person, conversation.id, (language) => ({
+					title: title(language),
+					body: t(language, "pushNoAnswer"),
+					urgency: "normal",
+				}));
+			} else if (await waitsOnAnswer(conversation.id)) {
+				const question = await questionWaiting(conversation);
+				await notify(person, conversation.id, (language) => ({
+					title: title(language),
+					body: question ?? t(language, "threadWaiting"),
+					urgency: "high",
+				}));
+			} else {
+				await notify(person, conversation.id, (language) => ({
+					title: title(language),
+					body: end.line ?? t(language, "pushAnswered"),
+					urgency: "normal",
+				}));
+			}
+		} catch (error) {
+			console.error(`notifying about conversation ${conversation.id} failed`, error);
+		}
+	}
+
+	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
+	async function titleOf(id: ConversationId): Promise<string | undefined> {
+		const stored = (await harness.snapshot(Title, id, context))?.title ?? "";
+		return stored === "" ? (await openingOf(id))?.title : stored;
+	}
+
+	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */
+	async function questionWaiting(conversation: Conversation): Promise<string | undefined> {
+		const call = (await harness.snapshot(Asking, conversation.id, context))?.call ?? "";
+		const asked = call === "" ? undefined : await openCall(conversation, call, ASK_TOOL);
+		return asked === undefined ? undefined : questionsOf(asked.arguments)[0]?.question;
+	}
+
+	return {
+		sendMessage,
+		sendDecision,
+		answer,
+		steer,
+		waitsOnAnswer,
+		questionWaiting,
+		watchResumed,
+		explainUnanswered,
+		recapTurn,
+	};
+}

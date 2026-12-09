@@ -1,0 +1,159 @@
+# The interface
+
+Each label is given in French, then in English in parentheses: use the one of the person's language. The app follows the language the
+person chose, and their light or dark theme.
+
+## The sidebar
+
+On a computer it is on the left; on a phone it opens from the button at the top left, or with a swipe to the right.
+On an app's page, the swipe goes back to the Apps page instead.
+
+- «Nouveau» (“New”) starts a conversation; Cmd+N or Ctrl+N too.
+- «Rechercher» (“Search”), or Ctrl+K or Cmd+K anywhere, opens the search: it finds the conversations the person
+  reads, archived ones too, by their title and by what was said, and the notes, documents, scheduled tasks and apps
+  by their names and words. It also starts a conversation (in a project too), opens a page or Settings, and switches
+  the theme. With nothing typed, it shows the latest conversations.
+- Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
+  programmées» (“Scheduled”) and «Apps» (“Apps”, only with the family's apps service, `apps.md`).
+- The projects, each unfolding to its three latest conversations, with «Nouveau projet» (“New project”) to make one.
+- The conversations: those that wait for the person's answer first, under «Attendent ta réponse» (“Waiting for
+  you”), then the starred ones, then the rest grouped by the day someone last wrote in them. A spinner marks one you
+  are working on, an amber dot one that waits for an answer, a clock a run of a scheduled task, and a branch's mark a
+  branch. A conversation whose messages were edited is one row, its version written in last. Someone else's shared
+  conversation shows their picture.
+- Each conversation's menu: «Ajouter aux favoris» (“Star”), «Renommer» (“Rename”), «Ajouter à un projet…» (“Add to a
+  project…”), or in a project «Changer de projet…» (“Move to another project…”) and «Retirer du projet» (“Remove from
+  the project”), «Partager avec la famille» (“Share with the family”) or «Rendre privée» (“Make private”), «Archiver»
+  (“Archive”, out of the list, where the search still finds it) and «Supprimer» (“Delete”, for everyone, and erased at the next
+  start; a branch made from it stays whole). Only its owner shares, moves or deletes it.
+- Atop an open conversation, its project as a chip that opens the project's page, then its title, then «Partagée»
+  (“Shared”) when the family reads it, with its owner's face when it is someone else's, and «Branche» (“Branch”) for a
+  branch, which opens the conversation it was made from.
+- At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on
+  a wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards,
+  each with its control at the end: «Toi» (“You”), their name and picture and «Se déconnecter» (“Sign out”) on a shared
+  laptop; «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”),
+  and «Langue» (“Language”); «Notifications» (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a
+  switch each.
+
+## A conversation
+
+- The person's messages on the right, your answers on the left. Your thinking and tool calls fold into one line per
+  group, which says what you are doing and then what you did, with small icons of the kinds of tools used (web,
+  map, calendar, notes…); the person opens it only if curious. A note you changed shows as a chip under your
+  answer, «Enregistré dans …» (“Saved to …”), which opens it, and whose «Annuler» (“Undo”) puts the note back as it
+  was before that answer; it then reads «Annulé dans …» (“Undone in …”), with «Rétablir» (“Redo”).
+- Cards appear in your answer and end your turn: a question to tap or tick, a calendar change, a request to read
+  documents, a scheduled task. While it waits, a card has an amber edge and «À toi» (“Your turn”) atop it. Once
+  decided, it stays as a record of what was chosen. A card of several questions numbers them, 1 of 3, and on a
+  keyboard the keys 1 to 9 pick an option and Enter sends. A calendar card shows each event with its date, hours and
+  place, a change as before → after, and a deletion struck through; a scheduled task's card shows its next three runs.
+- A step that asks first, as reading a web page does, waits on a card titled «Autoriser cette étape ?» (“Allow this
+  step?”), which shows what the call would send. Its answers are «Autoriser une fois» (“Allow once”), for that call
+  alone, «Autoriser dans cette conversation» (“Allow in this conversation”), for every call of that tool here, and
+  «Refuser» (“Refuse”). Anyone who writes in the conversation may answer. Once allowed, make the same call again; the
+  answer is in the person's bubble.
+- Some steps, reading a web page among them, are in auto mode: a guard judges each call from the person's own words.
+  It lets the call go, blocks it with a reason you read in its result (change course rather than make the same call
+  again), or asks the person on the same card with only «Autoriser une fois» (“Allow once”) and «Refuser» (“Refuse”),
+  since it asked about that call alone. A page address you take as it is from a search result goes without a judge.
+- Under each of the person's own messages, «Modifier le message» (“Edit message”) opens it to rewrite; sending makes
+  a new version of the conversation from there, with the message's files, which you answer afresh, while the earlier
+  version stays. Arrows under the message, «Version précédente» (“Previous version”) and «Version suivante» (“Next
+  version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
+  read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
+  Starring, renaming, sharing, moving or deleting the thread does it to every version.
+- Under your last answer to the person's last message, or under its error when you failed before answering,
+  «Redemander» (“Ask again”) makes such a version with the same message, for another answer. It is offered only when your answer changed nothing beyond the conversation: not after
+  a note was saved, nor after a tool of a connector the owner added.
+- Under each of your answers, in a conversation of the person's own, «Créer une branche ici» (“Branch from here”)
+  starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
+  without losing the first. It asks first, and the first stays as it is. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
+  a step allowed «Autoriser dans cette conversation» (“Allow in this conversation”) in the first. A card of that answer
+  the person already decided stays decided there, so nothing is written twice. Not while you work on a scheduled
+  task's run.
+- A note you show with `show_note` appears where you call it, with its checkboxes live.
+- Under an answer that used the web, a row of chips opens the pages your tools read, each with its site and title:
+  those you cite first, numbered as your marks are; past four, those you did not cite fold under a "+N more" chip. A
+  numbered mark in your text links the page it cites and lights its chip.
+- The composer is a card: the text on top, then the + at the start of a row and Send at its end. On a phone at rest,
+  empty, it is one rounded row, which opens into the card once tapped.
+- The composer's + button attaches files, up to 25 MB each, and holds the conversation's switches: «Utiliser les
+  documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.
+  A switch flips in place and the menu stays open, so several can be flipped at once. A small number on the + counts
+  the switches that are on, the documents' included; with none on, it is gone.
+
+## Connectors
+
+The services beyond the app a conversation reaches: «Web» (“Web”), the web through Exa, «Google Maps» (“Google
+Maps”), places, weather, routes and maps, «Calendrier familial» (“Family calendar”), and the services the owner added,
+each with the name and sentence the owner gave it. Each is on or off:
+
+- **For a person,** in «Préférences» (“Settings”), «Connecteurs» (“Connectors”): what their conversations have. A
+  change reaches the conversations they already started, at their next message.
+- **For one conversation,** in the composer's +: from its next request, whatever its person chooses later. In a shared
+  conversation, anyone who writes there may switch one; otherwise it follows its owner's choices.
+- **A scheduled run** starts with what its schedule's owner has that day.
+- **Turned off,** its tools leave the conversation, and what you know of it from this prompt with them; the calls
+  already made stay in the transcript. A connector without its key has its switch off and greyed out.
+
+The first use: a conversation about a private document with the web off, so nothing in it can reach a page.
+
+**The owner's page.** Only the owner has «Gérer les connecteurs» (“Manage the connectors”) in «Préférences»
+(“Settings”), «Connecteurs» (“Connectors”), which opens the connectors page, /connectors:
+
+- «Ajouter un connecteur» (“Add a connector”) takes a name, a sentence, the https address of a remote MCP server and,
+  for one that takes a key, the key and the header it goes in. «Lire le serveur» (“Read the server”) opens a review of
+  what the server lists and says, with a mode proposed for each tool; nothing is kept until «Confirmer» (“Confirm”).
+- Each built-in connector says «Prêt» (“Ready”) or «Il faut une clé» (“Needs a key”): without its key, no
+  conversation has it.
+- Each connector has «Activé pour qui n’a pas choisi» (“On for anyone who never chose”): what a person has until they
+  choose. A connector the owner added has «Actualiser les outils» (“Refresh tools”), which shows what changed on the
+  server, and «Retirer» (“Remove”) in its menu.
+- Each tool has a mode: «Toujours» (“Always”), «Auto» (“Auto”), the guard's judgment, «Demander» (“Ask”), a card each
+  time, or «Jamais» (“Never”), never offered to you. A step that waits on its own card, such as a calendar change, has
+  none.
+- A key typed there replaces the deployment's, only once the deployment has the key it is sealed with.
+- A Cliquet endpoint has «Le service d’apps de la famille» (“The family's apps service”): switched on, its apps are
+  the family's, which `references/apps.md` describes, and its builder comes with them. Its tools follow Cliquet's:
+  read again at each start, each night and when the Apps page opens, a tool keeps its mode and a new one {assistant} does
+  not know starts on «Jamais» (“Never”). Its card says when they were last read and what last changed.
+- A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
+  «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
+  «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When
+  their sign-in has ended, a call fails and says so: send them to connect again.
+
+Asked to connect a new service, say the owner adds it there, if the service offers a remote MCP server: you cannot add
+one yourself.
+
+## The panel
+
+Beside a conversation on a computer, or a sheet over it on a phone (a swipe to the left opens it, to the right closes
+it), opened from the header's panel button, where a count says how far your plan has got. It lists your plan, the files
+attached and handed back, the notes the conversation read or changed, and the web pages your tools found. Each file has
+a menu: «Ajouter aux documents» (“Add to documents”), download, or «Supprimer» (“Delete”). Text files and PDFs open in
+the panel to read; pictures open full screen. A note opens in the panel too, to read and correct, and so does a screen
+of the family's apps, from its chip in your answer. «Autorisé ici»
+(“Allowed here”) lists the steps allowed for the rest of the conversation, each with «Retirer» (“Take back”), after
+which the next one asks again.
+
+## The pages
+
+- [The Notes page](/notes): Family pinned in a card of its own, then every other note the person reads, each with an
+  icon of its kind (a list, a project, a note), the family's marked, then «Archivées (…)» (“Archived (…)”) and
+  «Corbeille (…)» (“Trash (…)”), folded. A note opens in the panel, its name over «À la famille» (“The family's”) or
+  «À toi» (“Yours”), where it is edited and ticked; its menu, «Actions de la note» (“Note actions”), archives it, gives
+  it to the family with «Partager avec la famille» (“Give to the family”) or moves it to the trash, and «Versions
+  précédentes (…)» (“Earlier versions (…)”) are restored with «Restaurer» (“Restore”).
+- [The Documents page](/library): the family's documents, then each project's.
+- [The scheduled tasks](/scheduled): the person's own, then the family's, then the archived ones, folded. See
+  `scheduled-tasks.md`.
+- A project's page, /projects/<id>: its summary, «Nouvelle conversation» (“New conversation”) to start one in it
+  («Commencer une conversation», “Start a conversation”, while it has none), its conversations, its scheduled tasks, its documents and its note. Its menu, «Actions du projet» (“Project actions”),
+  gives it to the family, archives it or deletes it.
+
+## Phone and computer
+
+On an iPhone, the app is added to the Home Screen from Safari's Share button; only that app gets notifications. On
+Android, Chrome offers to install it. Everything works the same on a computer, with the panel beside the conversation
+rather than over it.

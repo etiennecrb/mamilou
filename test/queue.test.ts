@@ -1,0 +1,87 @@
+// Queued messages: "Send now" turns a follow-up waiting for the answer into a steer the running answer reads at its
+// next step, once, and the follow-up it replaces leaves no notice behind.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Conversation, InboxState } from "@earendil-works/pi-durable";
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-queue-"));
+process.env.MODEL = "faux/faux-1";
+delete process.env.EXA_API_KEY;
+delete process.env.GOOGLE_MAPS_API_KEY;
+after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+
+const { context, openAgent } = await import("../src/agent/agent.ts");
+const { isMessageEntry } = await import("../src/agent/files.ts");
+
+/** Every request in these tests is the owner's, as without Cloudflare Access. */
+const OWNER = "me@localhost";
+
+async function inboxOf(conversation: Conversation): Promise<InboxState["items"]> {
+	const view = await conversation.viewState(context);
+	try {
+		return (view.value.docs["pi.inbox"] as InboxState | undefined)?.items ?? [];
+	} finally {
+		view.dispose();
+	}
+}
+
+test("Send now has the running answer read a queued message after its tool round, once, with no notice", async () => {
+	const agent = await openAgent();
+	let conversation: Conversation | undefined;
+	try {
+		// The dev model reads the clock twice before it answers: two tool rounds to steer into.
+		const id = await agent.as(OWNER).start({ text: "check the time twice", files: [] }, "queue-first", "en");
+		conversation = await agent.as(OWNER).get(id);
+		assert.ok(conversation);
+		await agent.as(OWNER).send(conversation, { text: "also say hi", files: [] }, "queue-second", "en");
+		const [followUp] = await inboxOf(conversation);
+		assert.equal(followUp?.mode, "followUp");
+
+		assert.equal(await agent.as(OWNER).steer(conversation, followUp.id, "en"), "steered");
+		// A retried POST finds the steer rather than sending the message again.
+		assert.equal(await agent.as(OWNER).steer(conversation, followUp.id, "en"), "steered");
+		const steered = await inboxOf(conversation);
+		assert.ok(
+			steered.every((item) => item.id !== followUp.id),
+			"the follow-up was withdrawn",
+		);
+		assert.ok(steered.length <= 1, `${steered.length} items are queued`);
+
+		const deadline = Date.now() + 10_000;
+		while ((await agent.as(OWNER).list("en")).find((chat) => chat.id === id)?.running) {
+			assert.ok(Date.now() < deadline, "the run did not end within 10 s");
+			await sleep(50);
+		}
+		const entries = (await conversation.entries({ order: "ascending" }, 100, undefined, context)).items;
+		const said = entries.flatMap((entry, index) =>
+			isMessageEntry(entry) && JSON.stringify(entry.model).includes("also say hi") ? [index] : [],
+		);
+		assert.equal(said.length, 1, "the message was placed once");
+		// Placed after a tool round, inside the run, rather than after its answer.
+		assert.equal(entries[(said[0] ?? 0) - 1]?.kind, "pi.tool-result");
+		assert.ok(!entries.some((entry) => entry.kind === "app.notice"), "the withdrawn follow-up left a notice");
+	} finally {
+		await conversation?.abort(context);
+		await agent.close();
+	}
+});
+
+test("Send now on a message that is no longer queued changes nothing", async () => {
+	const agent = await openAgent();
+	let conversation: Conversation | undefined;
+	try {
+		const id = await agent.as(OWNER).start({ text: "hello", files: [] }, "queue-gone", "en");
+		conversation = await agent.as(OWNER).get(id);
+		assert.ok(conversation);
+		// The first message was taken up at once: its request ID finds its submission, but nothing waits in the inbox.
+		const submission = await conversation.submit({ type: "input", content: "hello", requestId: "queue-gone" }, context);
+		assert.equal(await agent.as(OWNER).steer(conversation, submission.id, "en"), "gone");
+	} finally {
+		await conversation?.abort(context);
+		await agent.close();
+	}
+});

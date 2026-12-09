@@ -1,0 +1,632 @@
+// Third-party services arrive through MCP. This bridge knows nothing about what a server offers: it exposes each tool
+// a server lists as a Pi Durable tool named `mcp__<server>__<tool>`, the way pi itself does. A built-in connector's
+// server is listed at every start (`openMcpServer`), so a provider adding, renaming or re-scheming a tool is picked up
+// then, and the app never drifts from a hand-written client. A catalog connector's is built from the tools the owner
+// reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is offered.
+
+import { createHash } from "node:crypto";
+import { Type } from "@earendil-works/pi-ai";
+import {
+	type ConversationId,
+	defineExtension,
+	defineTool,
+	type Extension,
+	section,
+	type ToolRegistration,
+} from "@earendil-works/pi-durable";
+import {
+	type AuthProvider,
+	type CallToolResult,
+	type ClientCapabilities,
+	McpClient,
+	McpConnectionClosedError,
+	type McpFetch,
+	McpSessionExpiredError,
+	type ReadResourceResult,
+	StreamableHttpTransport,
+	type Tool,
+	toLlmContent,
+} from "@earendil-works/pi-mcp";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { mcpExtensionName } from "./connectors.ts";
+
+const CLIENT = { name: "mamilou", version: "1.0.0" };
+const CONNECT_TIMEOUT_MS = 10_000;
+const CALL_TIMEOUT_MS = 60_000;
+/** Provider tool names stay within this many characters of `[A-Za-z0-9_]`. */
+const MAX_TOOL_NAME = 64;
+
+/** What the bridge needs from a client, so a test can stand in for the network. */
+export type McpConnection = {
+	listTools(): Promise<Tool[]>;
+	callTool(name: string, args?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<CallToolResult>;
+	/** One of the server's resources, such as the `ui://` page that draws its screens. */
+	readResource?(uri: string, options?: { timeoutMs?: number }): Promise<ReadResourceResult>;
+	close(): Promise<void>;
+	/** The server's own guidance, handed to the model when it sends any. */
+	readonly instructions?: string;
+};
+
+/**
+ * The MCP Apps extension (`io.modelcontextprotocol/ui`): a client that declares it draws the screens a tool's
+ * `_meta.ui.resourceUri` names, so the server sends a screen's data with the call's result rather than a line of text.
+ */
+const APPS_EXTENSION = "io.modelcontextprotocol/ui";
+/** The type of a `ui://` page that draws a server's screens. */
+export const APP_PAGE_TYPE = "text/html;profile=mcp-app";
+
+/**
+ * What the client says it can do when it connects: nothing beyond the protocol, or, for a server whose screens the app
+ * draws, the MCP Apps extension. pi-mcp sends the capabilities as given; its type predates the extensions field.
+ */
+function capabilitiesOf(screens: boolean): ClientCapabilities {
+	return screens ? ({ extensions: { [APPS_EXTENSION]: { mimeTypes: [APP_PAGE_TYPE] } } } as ClientCapabilities) : {};
+}
+
+export type McpServerOptions = {
+	/** Namespace of the tool names and of the extension: `exa` becomes `mcp__exa__…` and `mcp-exa`. */
+	name: string;
+	url: string;
+	headers?: Record<string, string>;
+	/** Injected by a test instead of connecting to `url`; called again on every reconnect. */
+	connect?: () => Promise<McpConnection>;
+	/**
+	 * How requests leave: a catalog connector's go through `publicFetch` (`address.ts`), to a public host only. A
+	 * redirect is refused either way.
+	 */
+	fetch?: McpFetch;
+	/** A person's sign-in, for a server that takes one: the transport adds their token and refreshes it on a 401. */
+	authProvider?: AuthProvider;
+	connectTimeoutMs?: number;
+	callTimeoutMs?: number;
+	/** The app draws this server's screens: the client declares MCP Apps when it connects. */
+	screens?: boolean;
+};
+
+/**
+ * What the app adds around the model's calls of a server's tools, without the model choosing it: `prepare` gives the
+ * arguments a call of `tool` in conversation `id` goes with, and `settled` hears how a call went, outside any commit.
+ */
+export type McpHooks = {
+	prepare?(tool: string, args: Record<string, unknown>, id: ConversationId): Promise<Record<string, unknown>>;
+	settled?(tool: string, args: Record<string, unknown>, result: CallToolResult, id: ConversationId): Promise<void>;
+};
+
+/**
+ * A server the app itself calls, outside any conversation: a page's list or a person's click. Each goes through the
+ * same connection as the model's calls, and is never retried after a lost connection unless the tool may run twice.
+ */
+export type McpDirect = {
+	call(name: string, args: Record<string, unknown>): Promise<CallToolResult>;
+	read(uri: string): Promise<ReadResourceResult>;
+	/** The tools the server lists now, which may differ from those the owner reviewed. */
+	list(): Promise<Tool[]>;
+};
+
+export type McpServer = {
+	/** The extension to install, carrying the server's tools and its instructions. */
+	extension: Extension;
+	/** The model-facing names with the descriptions the server gives them, for naming a tool the interface has no copy for. */
+	tools: readonly { name: string; description: string }[];
+	/** For the startup log. */
+	label: string;
+	/** The server as the app calls it itself, for one whose connection is the family's rather than a person's. */
+	direct?: McpDirect;
+	/** Every extension of the server: `extension`, then the one of the tools set apart (`McpPart`), when some were. */
+	extensions: readonly Extension[];
+	close(): Promise<void>;
+	/**
+	 * Close once the requests under way have settled, for a server built again while calls may still be on it: they
+	 * finish on the old connection rather than fail. Only a server with one connection has it.
+	 */
+	retire?(): Promise<void>;
+};
+
+/** `mcp__<server>__<tool>`, sanitized like pi's own MCP bridge, with a hash suffix when the name is too long. */
+export function mcpToolName(server: string, tool: string): string {
+	const name = `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, "_");
+	if (name.length <= MAX_TOOL_NAME) {
+		return name;
+	}
+	const hash = createHash("sha256").update(`${server}\0${tool}`).digest("hex").slice(0, 8);
+	return `${name.slice(0, MAX_TOOL_NAME - hash.length - 1)}_${hash}`;
+}
+
+/** The `ui://` page a tool names to draw its screens (MCP Apps' `_meta.ui.resourceUri`), when it names one. */
+export function screenPageOf(tool: Pick<Tool, "_meta">): string | undefined {
+	const ui = tool._meta?.ui;
+	const uri = typeof ui === "object" && ui !== null ? (ui as { resourceUri?: unknown }).resourceUri : undefined;
+	return typeof uri === "string" && uri.startsWith("ui://") ? uri : undefined;
+}
+
+/** Whether the server says tool `tool` only reads and is idempotent, so that a call to it may run twice. */
+function mayRunTwice(tool: Pick<Tool, "annotations"> | undefined): boolean {
+	return tool?.annotations?.readOnlyHint === true && tool.annotations.idempotentHint === true;
+}
+
+/** A reference to one of the schema's own definitions: `#/$defs/<name>` or `#/definitions/<name>`. */
+const LOCAL_REF = /^#\/(?:\$defs|definitions)\/([^/]+)$/;
+
+function recordOf(value: unknown): Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/**
+ * `node` with each reference to a definition replaced by the definition itself. pi-ai sends a tool's `properties` and
+ * `required` without the `$defs` beside them, so a reference left in points nowhere and the provider refuses the whole
+ * request, as Google's Maps tools showed. A reference the definitions cannot answer, or one inside its own definition,
+ * keeps only its own keywords rather than expanding forever.
+ */
+function inlineRefs(node: unknown, definitions: Readonly<Record<string, unknown>>, open: readonly string[]): unknown {
+	if (Array.isArray(node)) {
+		return node.map((item) => inlineRefs(item, definitions, open));
+	}
+	if (typeof node !== "object" || node === null) {
+		return node;
+	}
+	const { $ref, ...rest } = node as Record<string, unknown>;
+	const siblings = Object.fromEntries(
+		Object.entries(rest).map(([key, value]) => [key, inlineRefs(value, definitions, open)]),
+	);
+	const name = typeof $ref === "string" ? LOCAL_REF.exec($ref)?.[1] : undefined;
+	if (name === undefined) {
+		// Not a local reference: a remote one, or a property that happens to be named `$ref`.
+		return $ref === undefined ? siblings : { $ref: inlineRefs($ref, definitions, open), ...siblings };
+	}
+	const definition = definitions[name];
+	if (definition === undefined || open.includes(name)) {
+		return siblings;
+	}
+	// The reference's own keywords, such as its description, are more specific than the shared definition's.
+	return { ...recordOf(inlineRefs(definition, definitions, [...open, name])), ...siblings };
+}
+
+/**
+ * The tool's schema as one self-contained object: definitions inlined, and the `type` and `properties` that argument
+ * validation expects on an object schema, which MCP servers may omit.
+ */
+function parametersOf(tool: Tool) {
+	const { $defs, definitions, ...schema } = tool.inputSchema ?? {};
+	const inlined = recordOf(inlineRefs(schema, { ...recordOf(definitions), ...recordOf($defs) }, []));
+	return Type.Unsafe<Record<string, unknown>>({
+		...inlined,
+		type: inlined.type ?? "object",
+		...(inlined.properties === undefined ? { properties: {} } : {}),
+	});
+}
+
+/** Resolves like `promise`, or rejects once `ms` pass, so a silent server cannot hold up startup. */
+async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+	let timer: NodeJS.Timeout | undefined;
+	const deadline = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms);
+	});
+	try {
+		return await Promise.race([promise, deadline]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** One connection to a server at a time, opened when first needed and again after it was lost. */
+type Keeper = {
+	/** The open connection, or a new one. */
+	current(): Promise<McpConnection>;
+	/** Call tool `name`, asked again on a lost connection when `safe`. */
+	call(name: string, args: Record<string, unknown>, safe: boolean): Promise<CallToolResult>;
+	/** Read resource `uri`, which only reads: asked again on a lost connection. */
+	read(uri: string): Promise<ReadResourceResult>;
+	/** The tools the server lists now, which only reads: asked again on a lost connection. */
+	list(): Promise<Tool[]>;
+	close(): Promise<void>;
+	/** Close once no request is under way. */
+	retire(): Promise<void>;
+};
+
+/** The connection keeper of server `options`. Nothing connects until a call or `current()` asks. */
+function keeper(options: McpServerOptions): Keeper {
+	const connectTimeoutMs = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+	const callTimeoutMs = options.callTimeoutMs ?? CALL_TIMEOUT_MS;
+	const server = options.name;
+	// The headers carry the server's API key: a redirect, to whatever host, must not take it along.
+	const send: McpFetch = options.fetch ?? ((input, init) => fetch(input, { ...init, redirect: "error" }));
+
+	const connect = async (): Promise<McpConnection> => {
+		if (options.connect !== undefined) {
+			return options.connect();
+		}
+		const client = new McpClient({
+			...CLIENT,
+			capabilities: capabilitiesOf(options.screens === true),
+			requestTimeoutMs: callTimeoutMs,
+		});
+		try {
+			await within(
+				client.connect(
+					new StreamableHttpTransport({
+						url: options.url,
+						headers: options.headers,
+						openGetStream: false,
+						fetch: send,
+						...(options.authProvider === undefined ? {} : { authProvider: options.authProvider }),
+					}),
+				),
+				connectTimeoutMs,
+				`connecting to the ${server} MCP server`,
+			);
+			return client;
+		} catch (error) {
+			await client.close().catch(() => undefined);
+			throw error;
+		}
+	};
+	// One connection at a time. A call that finds none opens it, and calls arriving meanwhile wait for that same
+	// attempt; an attempt that fails is tried again by the next call, so a network blip does not leave the server
+	// gone until a restart.
+	let connection: McpConnection | undefined;
+	let connecting: Promise<McpConnection> | undefined;
+	let closed = false;
+
+	const current = (): Promise<McpConnection> => {
+		if (closed) {
+			return Promise.reject(new Error(`The ${server} MCP server is closed.`));
+		}
+		if (connection !== undefined) {
+			return Promise.resolve(connection);
+		}
+		connecting ??= connect()
+			.then(async (opened) => {
+				// The app closed while this was connecting: the new session must not outlive it.
+				if (closed) {
+					await opened.close().catch(() => undefined);
+					throw new Error(`The ${server} MCP server is closed.`);
+				}
+				connection = opened;
+				return opened;
+			})
+			.finally(() => {
+				connecting = undefined;
+			});
+		return connecting;
+	};
+
+	/** Drops a connection whose session was lost, unless a call that lost it at the same time already did. */
+	const retire = async (lost: McpConnection): Promise<void> => {
+		if (connection !== lost) {
+			return;
+		}
+		connection = undefined;
+		await lost.close().catch(() => undefined);
+	};
+
+	const close = async (): Promise<void> => {
+		closed = true;
+		const open = connection;
+		connection = undefined;
+		await open?.close().catch(() => undefined);
+	};
+
+	/**
+	 * Asks `ask` of the open connection. A session the server no longer knows is not a failed question: it refused the
+	 * request unrun, so the bridge reconnects once and asks again. A connection that closed may have dropped a call the
+	 * server is running, so that request is asked again only when `safe`, which a tool that starts a billed run never
+	 * is; otherwise it fails, and the next request opens a new connection.
+	 */
+	const requestOnce = async <T>(ask: (connection: McpConnection) => Promise<T>, safe: boolean): Promise<T> => {
+		const used = await current();
+		try {
+			return await ask(used);
+		} catch (error) {
+			const expired = error instanceof McpSessionExpiredError;
+			if (!expired && !(error instanceof McpConnectionClosedError)) {
+				throw error;
+			}
+			await retire(used);
+			if (!expired && !safe) {
+				throw error;
+			}
+			return await ask(await current());
+		}
+	};
+
+	/** The requests under way, and what waits for none to be: a server built again closes its old one once idle. */
+	let busy = 0;
+	let idle: (() => void) | undefined;
+	const request = async <T>(ask: (connection: McpConnection) => Promise<T>, safe: boolean): Promise<T> => {
+		busy += 1;
+		try {
+			return await requestOnce(ask, safe);
+		} finally {
+			busy -= 1;
+			const waiting = busy === 0 ? idle : undefined;
+			if (waiting !== undefined) {
+				idle = undefined;
+				waiting();
+			}
+		}
+	};
+	const closeWhenIdle = async (): Promise<void> => {
+		if (busy > 0) {
+			await new Promise<void>((resolve) => {
+				const before = idle;
+				idle = () => {
+					before?.();
+					resolve();
+				};
+			});
+		}
+		await close();
+	};
+
+	const call = (name: string, args: Record<string, unknown>, safe: boolean): Promise<CallToolResult> =>
+		request((connection) => connection.callTool(name, args, { timeoutMs: callTimeoutMs }), safe);
+
+	const read = (uri: string): Promise<ReadResourceResult> =>
+		request(async (connection) => {
+			if (connection.readResource === undefined) {
+				throw new Error(`The ${server} MCP server's connection reads no resource.`);
+			}
+			return connection.readResource(uri, { timeoutMs: callTimeoutMs });
+		}, true);
+
+	const list = (): Promise<Tool[]> =>
+		request(
+			(connection) => within(connection.listTools(), callTimeoutMs, `listing the ${server} MCP server's tools`),
+			true,
+		);
+
+	return { current, call, read, list, close, retire: closeWhenIdle };
+}
+
+/** A server's tools and guidance, as a keeper's connection lists them. */
+export type McpListing = { tools: Tool[]; instructions?: string };
+
+/** The connection a call of conversation `id` goes through, or the sentence the model reads when there is none. */
+type KeeperOf = (id: ConversationId) => Promise<Keeper | string>;
+
+/**
+ * What the model reads when a person's sign-in ended: it cannot be renewed without them, so the call failed and they
+ * connect again in Settings.
+ */
+const SIGN_IN_ENDED =
+	"This connector's sign-in has ended, so the call was not made. Tell the person to connect it again in Settings, Connectors, then try again.";
+
+/**
+ * Some of a server's tools set apart in an extension of their own, `name`, over the same connection, so that a
+ * conversation can have them or not apart from the rest: the tools `tools` picks, with the part of the server's
+ * guidance about them, `instructions`. Their names the model calls are the server's all the same.
+ */
+export type McpPart = { name: string; tools: (name: string) => boolean; instructions?: string };
+
+/** The startup log's name for `server` with `count` tools. */
+function toolsLabel(server: string, count: number): string {
+	return `${server} (${count} tool${count === 1 ? "" : "s"})`;
+}
+
+/**
+ * Extension `mcp-<server>` of `tools`, or `extensionName` when given, each called through the connection `keeperOf`
+ * gives for its conversation; its section is `opening`, then the server's `instructions`, when there is either.
+ */
+function mcpExtension(
+	server: string,
+	listing: McpListing,
+	keeperOf: KeeperOf,
+	{
+		opening,
+		hooks,
+		screens = false,
+		extensionName = mcpExtensionName(server),
+	}: { opening?: string; hooks?: McpHooks; screens?: boolean; extensionName?: string } = {},
+) {
+	const registrations: ToolRegistration[] = listing.tools.map((tool) => {
+		const safe = mayRunTwice(tool);
+		return defineTool({
+			name: mcpToolName(server, tool.name),
+			description:
+				tool.description?.trim() || tool.title?.trim() || `The ${tool.name} tool of the ${server} MCP server.`,
+			parameters: parametersOf(tool),
+			// Rerun a crashed call only when the server says it only reads and is idempotent: Exa's research agent
+			// is read-only but starts a new billed run, so it stays unsafe.
+			...(safe ? { replay: "safe" as const } : {}),
+			execute: async (args, api) => {
+				const keep = await keeperOf(api.conversationId);
+				if (typeof keep === "string") {
+					return { output: [{ type: "text" as const, text: keep }], isError: true };
+				}
+				const sent = hooks?.prepare === undefined ? args : await hooks.prepare(tool.name, args, api.conversationId);
+				let result: CallToolResult;
+				try {
+					result = await keep.call(tool.name, sent, safe);
+				} catch (error) {
+					if (error instanceof McpOAuthAuthorizationRequiredError) {
+						return { output: [{ type: "text" as const, text: SIGN_IN_ENDED }], isError: true };
+					}
+					throw error;
+				}
+				await hooks?.settled?.(tool.name, sent, result, api.conversationId);
+				// A screen the server drew for this call, for a connection that said the app draws them: the page draws it
+				// again from the call's arguments when the person opens it. The transcript keeps that there is one, never
+				// what it showed.
+				const screen =
+					screens &&
+					screenPageOf(tool) !== undefined &&
+					result.isError !== true &&
+					result.structuredContent !== undefined;
+				const content = toLlmContent(result);
+				return {
+					output:
+						content.length > 0
+							? content
+							: [
+									{
+										type: "text" as const,
+										text:
+											result.isError === true
+												? `${server}/${tool.name} reported an error.`
+												: `${server}/${tool.name} returned nothing.`,
+									},
+								],
+					...(result.isError === true ? { isError: true } : {}),
+					details: { server, tool: tool.name, ...(screen ? { screen: true } : {}) },
+				};
+			},
+		});
+	});
+
+	const said = [opening?.trim(), listing.instructions?.trim()].filter((text) => text !== undefined && text !== "");
+	const extension = defineExtension({
+		name: extensionName,
+		sections: said.length === 0 ? [] : [section(extensionName, () => said.join("\n\n"))],
+		tools: registrations,
+	});
+	return {
+		extension,
+		extensions: [extension],
+		tools: registrations.map((tool) => ({ name: tool.name, description: tool.description })),
+		label: toolsLabel(server, registrations.length),
+	};
+}
+
+/**
+ * Connects to one MCP server and turns the tools it lists into an extension. Throws when the server cannot
+ * be reached or listed: the caller decides whether to start without web access.
+ */
+/** What the server open on `keep` lists and says, within the connect timeout, so a silent server holds nothing up. */
+async function listingOf(keep: Keeper, options: McpServerOptions): Promise<McpListing> {
+	const first = await keep.current();
+	const tools = await within(
+		first.listTools(),
+		options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
+		`listing the ${options.name} MCP server's tools`,
+	);
+	const instructions = first.instructions?.trim();
+	return { tools, ...(instructions === undefined || instructions === "" ? {} : { instructions }) };
+}
+
+export async function openMcpServer(options: McpServerOptions): Promise<McpServer> {
+	const keep = keeper(options);
+	// A server that cannot list its tools is not a half-working web access: close it and let the caller start
+	// without one, rather than keep a session nothing can call.
+	try {
+		const listing = await listingOf(keep, options);
+		return { ...mcpExtension(options.name, listing, async () => keep), close: () => keep.close() };
+	} catch (error) {
+		await keep.close();
+		throw error;
+	}
+}
+
+/** Connects to one MCP server once, for the owner's review: what it lists and says, then the connection closes. */
+export async function readMcpServer(options: McpServerOptions): Promise<McpListing> {
+	const keep = keeper(options);
+	try {
+		return await listingOf(keep, options);
+	} finally {
+		await keep.close();
+	}
+}
+
+/**
+ * An MCP server built from the tools and guidance the catalog stored, which it never lists again; it connects at its
+ * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the app
+ * gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension of
+ * their own, `part`, over the same connection.
+ */
+export function storedMcpServer(
+	options: McpServerOptions,
+	listing: McpListing,
+	opening: string,
+	hooks?: McpHooks,
+	part?: McpPart,
+): McpServer {
+	const keep = keeper(options);
+	// The app's own call of a tool may run again after a lost connection when the server says it only reads.
+	const safeOf = (name: string) => mayRunTwice(listing.tools.find((tool) => tool.name === name));
+	const screens = options.screens === true;
+	const apart = part === undefined ? [] : listing.tools.filter((tool) => part.tools(tool.name));
+	const main =
+		part === undefined ? listing : { ...listing, tools: listing.tools.filter((tool) => !apart.includes(tool)) };
+	const made = mcpExtension(options.name, main, async () => keep, { opening, hooks, screens });
+	const extra =
+		part === undefined
+			? undefined
+			: mcpExtension(
+					options.name,
+					{ tools: apart, ...(part.instructions === undefined ? {} : { instructions: part.instructions }) },
+					async () => keep,
+					{ hooks, screens, extensionName: part.name },
+				);
+	const tools = extra === undefined ? made.tools : [...made.tools, ...extra.tools];
+	return {
+		extension: made.extension,
+		extensions: extra === undefined ? made.extensions : [made.extension, extra.extension],
+		tools,
+		label: toolsLabel(options.name, tools.length),
+		direct: {
+			call: (name, args) => keep.call(name, args, safeOf(name)),
+			read: (uri) => keep.read(uri),
+			list: () => keep.list(),
+		},
+		close: () => keep.close(),
+		retire: () => keep.retire(),
+	};
+}
+
+/** How long a person's connection stays open after its last call. */
+const IDLE_MS = 10 * 60_000;
+
+/** Whose a server's calls are: the person a conversation's calls act as, and how to reach the server as them. */
+export type Personal = {
+	/** The person conversation `id` acts as, or the sentence the model reads where nobody's sign-in may go. */
+	personOf(id: ConversationId): Promise<string | { refused: string }>;
+	/** The server's options as `person`: their sign-in. */
+	optionsFor(person: string): Promise<McpServerOptions>;
+};
+
+/**
+ * An MCP server built from the reviewed tools, whose calls carry each person's own sign-in: one connection per person,
+ * opened at their first call and closed when idle (IDLE_MS).
+ */
+export function personalMcpServer(name: string, listing: McpListing, opening: string, personal: Personal): McpServer {
+	// A person's keeper is in the map before its options are awaited: two calls at once share one connection.
+	const open = new Map<string, { keep: Promise<Keeper>; idle: NodeJS.Timeout | undefined }>();
+	let closed = false;
+	const drop = async (person: string) => {
+		const held = open.get(person);
+		open.delete(person);
+		clearTimeout(held?.idle);
+		await (await held?.keep.catch(() => undefined))?.close();
+	};
+	const keeperOf: KeeperOf = async (id) => {
+		const person = await personal.personOf(id);
+		if (typeof person !== "string") {
+			return person.refused;
+		}
+		if (closed) {
+			return `The ${name} MCP server is closed.`;
+		}
+		let held = open.get(person);
+		if (held === undefined) {
+			const opening = personal.optionsFor(person).then(keeper);
+			held = { keep: opening, idle: undefined };
+			open.set(person, held);
+			// One that could not be made is not kept: the next call tries again.
+			opening.catch(() => {
+				if (open.get(person)?.keep === opening) {
+					open.delete(person);
+				}
+			});
+		}
+		clearTimeout(held.idle);
+		held.idle = setTimeout(() => void drop(person), IDLE_MS);
+		held.idle.unref();
+		return held.keep;
+	};
+	return {
+		...mcpExtension(name, listing, keeperOf, { opening }),
+		async close() {
+			closed = true;
+			await Promise.all([...open.keys()].map(drop));
+		},
+	};
+}

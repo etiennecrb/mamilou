@@ -1,0 +1,235 @@
+// Thread state: pinned and archived threads, names given by hand, and deletion, which erases a thread's data at the
+// next start. One scenario on one database, in order, since the app reads DATA_DIR once.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { after, test } from "node:test";
+import type { ConversationId } from "@earendil-works/pi-durable";
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-threads-"));
+process.env.MODEL = "faux/faux-1";
+delete process.env.EXA_API_KEY;
+delete process.env.GOOGLE_MAPS_API_KEY;
+after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+
+const { context, openAgent } = await import("../src/agent/agent.ts");
+
+/** Every request in these tests is the owner's, as without Cloudflare Access. */
+const OWNER = "me@localhost";
+
+const { changeThread, threadFromV2 } = await import("../src/agent/threads.ts");
+const { SqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite");
+const { openNodeSqliteDatabase } = await import("@earendil-works/pi-durable/storage/sqlite/node");
+type Agent = Awaited<ReturnType<typeof openAgent>>;
+
+/**
+ * The erased conversations whose Sprite directories are still to remove, read with Pi Durable's storage API while no
+ * agent is open. No Sprite is configured here, so the list only grows: it waits for one.
+ */
+async function sandboxForgetList(): Promise<number[]> {
+	const storage = await SqliteStorage.open(
+		await openNodeSqliteDatabase(join(process.env.DATA_DIR ?? "", "app.sqlite")),
+	);
+	try {
+		const found = await storage.findDocument({ kind: "app.sandbox", scope: { kind: "session" } }, "current", context);
+		const stored = found === undefined ? undefined : await storage.document(found.id, "current", context);
+		return (stored?.value.forget as number[] | undefined) ?? [];
+	} finally {
+		await storage.close(context);
+	}
+}
+
+/** How many rows of each kind the database still holds for `ids`, read beside the app as a second reader. */
+function rowsOf(ids: number[]) {
+	const db = new DatabaseSync(join(process.env.DATA_DIR ?? "", "app.sqlite"), { readOnly: true });
+	try {
+		const list = ids.join(", ");
+		const count = (sql: string) => Number((db.prepare(sql).get() as { n: number }).n);
+		return {
+			conversations: count(`SELECT count(*) AS n FROM conversations WHERE id IN (${list})`),
+			entries: count(`SELECT count(*) AS n FROM entries WHERE conversation_id IN (${list})`),
+			submissions: count(`SELECT count(*) AS n FROM submissions WHERE conversation_id IN (${list})`),
+			tasks: count(`SELECT count(*) AS n FROM tasks WHERE conversation_id IN (${list})`),
+			documents: count(
+				`SELECT count(*) AS n FROM documents WHERE scope_kind = 'conversation' AND owner_id IN (${list})`,
+			),
+			ids: count(`SELECT count(*) AS n FROM record_ids WHERE id IN (${list})`),
+		};
+	} finally {
+		db.close();
+	}
+}
+
+/** Starts a thread and stops its answer, so the dev model's stream does not race the test. */
+async function thread(agent: Agent, text: string): Promise<number> {
+	const id = await agent.as(OWNER).start({ text: text, files: [] }, `threads-${text.replaceAll(" ", "-")}`, "en");
+	await (await agent.as(OWNER).get(id))?.abort(context);
+	return id;
+}
+
+const ids = (chats: { id: number }[]) => chats.map((chat) => chat.id);
+const ROOT = 1 as ConversationId;
+
+test("archiving unstars, and starring an archived thread brings it back, in one person's list alone", () => {
+	const thread = { pinnedBy: ["a@x", "b@x"], archivedBy: [], visibility: "visible" } as const;
+	assert.deepEqual(changeThread({ ...thread, pinnedBy: [...thread.pinnedBy], archivedBy: [] }, "archive", "a@x"), {
+		pinnedBy: ["b@x"],
+		archivedBy: ["a@x"],
+		visibility: "visible",
+	});
+	assert.deepEqual(changeThread({ pinnedBy: [], archivedBy: ["a@x"], visibility: "visible" }, "pin", "a@x"), {
+		pinnedBy: ["a@x"],
+		archivedBy: [],
+		visibility: "visible",
+	});
+	assert.deepEqual(changeThread({ pinnedBy: ["a@x"], archivedBy: [], visibility: "visible" }, "unarchive", "a@x"), {
+		pinnedBy: ["a@x"],
+		archivedBy: [],
+		visibility: "visible",
+	});
+});
+
+test("a thread from before people is the owner's, starred or archived in the owner's list", () => {
+	assert.deepEqual(threadFromV2({ pinned: true, visibility: "visible", project: 4 }), {
+		pinnedBy: ["me@localhost"],
+		archivedBy: [],
+		visibility: "visible",
+		project: 4,
+	});
+	assert.deepEqual(threadFromV2({ pinned: false, visibility: "archived" }), {
+		pinnedBy: [],
+		archivedBy: ["me@localhost"],
+		visibility: "visible",
+	});
+	assert.equal(threadFromV2({ pinned: false, visibility: "deleted" }).visibility, "deleted");
+});
+
+let first = 0;
+let second = 0;
+let third = 0;
+
+test("a thread is pinned, archived, named and deleted, and a deleted empty root is never a new chat", async () => {
+	const agent = await openAgent();
+	try {
+		// The first run's root is the only conversation, unlisted while nobody has written in it. Deleted, it is not
+		// taken by the next chat.
+		assert.deepEqual(await agent.as(OWNER).list("en"), []);
+		const conversation = await agent.as(OWNER).get(ROOT);
+		assert.ok(conversation);
+		await agent.as(OWNER).remove(conversation);
+		assert.equal(await agent.as(OWNER).get(ROOT), undefined);
+
+		first = await thread(agent, "first thread");
+		second = await thread(agent, "second thread");
+		third = await thread(agent, "third thread");
+		assert.notEqual(first, 1);
+		const started = await agent.as(OWNER).list("en");
+		assert.deepEqual(ids(started), [third, second, first]);
+		assert.ok(
+			started.every((chat) => typeof chat.lastMessageAt === "number" && Date.now() - chat.lastMessageAt < 60_000),
+		);
+
+		// Pinned threads sort above the rest, which stay newest first.
+		await agent.as(OWNER).changeThread(first as ConversationId, "pin");
+		const pinned = await agent.as(OWNER).list("en");
+		assert.deepEqual(ids(pinned), [first, third, second]);
+		assert.equal(pinned[0]?.pinned, true);
+
+		// Archiving unpins: the thread goes back among the rest, marked archived.
+		await agent.as(OWNER).changeThread(first as ConversationId, "archive");
+		const archived = await agent.as(OWNER).list("en");
+		assert.deepEqual(ids(archived), [third, second, first]);
+		assert.deepEqual(
+			archived.map((chat) => [chat.pinned, chat.archived]),
+			[
+				[false, false],
+				[false, false],
+				[false, true],
+			],
+		);
+
+		// A name given by hand is one line, cut like a title, and the model's title request does not replace it.
+		await agent.as(OWNER).rename(second as ConversationId, `  Named\n  by   hand ${"x".repeat(80)}`);
+		const named = (await agent.as(OWNER).list("en")).find((chat) => chat.id === second);
+		assert.equal(named?.title, `Named by hand ${"x".repeat(46)}…`);
+
+		// Writing in a thread takes it to the top, ahead of the thread started after it.
+		const resumed = await agent.as(OWNER).get(second as ConversationId);
+		assert.ok(resumed);
+		await agent.as(OWNER).send(resumed, { text: "one more thing", files: [] }, "threads-one-more", "en");
+		const deadline = Date.now() + 5_000;
+		while (ids(await agent.as(OWNER).list("en"))[0] !== second) {
+			assert.ok(Date.now() < deadline, "the thread written in last is not first within 5 s");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		await resumed.abort(context);
+		assert.deepEqual(ids(await agent.as(OWNER).list("en")), [second, third, first]);
+
+		const doomed = await agent.as(OWNER).get(first as ConversationId);
+		assert.ok(doomed);
+		await agent.as(OWNER).remove(doomed);
+		assert.deepEqual(ids(await agent.as(OWNER).list("en")), [second, third]);
+		assert.equal(await agent.as(OWNER).get(first as ConversationId), undefined);
+	} finally {
+		await agent.close();
+	}
+	// Until the next start, the deleted threads are only hidden.
+	assert.ok(rowsOf([1, first]).conversations === 2);
+	assert.ok(rowsOf([first]).entries > 0);
+});
+
+test("the next start erases what was deleted, and does not bring the root back while other threads exist", async () => {
+	const agent = await openAgent();
+	try {
+		assert.deepEqual(rowsOf([1, first]), {
+			conversations: 0,
+			entries: 0,
+			submissions: 0,
+			tasks: 0,
+			documents: 0,
+			ids: 0,
+		});
+		assert.ok(rowsOf([second, third]).entries > 0, "the other threads are untouched");
+		assert.equal(
+			await agent.as(OWNER).get(ROOT),
+			undefined,
+			"the erased root is not recreated while other threads exist",
+		);
+		// Read again from the transcripts, the order is still by the last message.
+		const chats = await agent.as(OWNER).list("en");
+		assert.deepEqual(ids(chats), [second, third]);
+		assert.equal(chats[0]?.title, `Named by hand ${"x".repeat(46)}…`);
+
+		for (const chat of chats) {
+			const conversation = await agent.as(OWNER).get(chat.id);
+			assert.ok(conversation);
+			await agent.as(OWNER).remove(conversation);
+		}
+	} finally {
+		await agent.close();
+	}
+	assert.deepEqual(
+		await sandboxForgetList(),
+		[1, first],
+		"their Sprite directories are left to remove, even without a Sprite",
+	);
+});
+
+test("once every thread is erased, the app's own conversation stays, so no id comes back for the next chat", async () => {
+	const agent = await openAgent();
+	try {
+		assert.equal(rowsOf([second, third]).conversations, 0);
+		assert.deepEqual(await agent.as(OWNER).list("en"), []);
+		assert.equal(await agent.as(OWNER).get(ROOT), undefined, "the root stays erased");
+		assert.ok((await thread(agent, "after the purge")) > third, "the next chat is a new conversation");
+	} finally {
+		await agent.close();
+	}
+	// Conversation 1 is in the list until a Sprite removes its old directory, so the new root never opens it.
+	assert.deepEqual(
+		await sandboxForgetList(),
+		[1, first, second, third].sort((a, b) => a - b),
+	);
+});

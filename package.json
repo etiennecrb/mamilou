@@ -1,0 +1,64 @@
+{
+  "name": "mamilou",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build:assets && tsx watch src/server/index.ts",
+    "build": "npm run build:assets && tsc -p tsconfig.build.json",
+    "build:assets": "node scripts/copy-vendor.mjs && tailwindcss -i styles/app.css -o public/app.css --minify",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "format": "biome format --write .",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "lint:scripts": "ruff check . && ruff format --check . && shellcheck docker/*.sh scripts/*.sh",
+    "check": "biome check . && npm run typecheck && npm test",
+    "check:ci": "biome ci . && npm run typecheck && npm test && npm run build",
+    "prepare": "simple-git-hooks",
+    "test": "node --test --import tsx test/*.test.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.4.0",
+    "@earendil-works/pi-ai": "1.4.0",
+    "@earendil-works/pi-durable": "1.4.0",
+    "@earendil-works/pi-mcp": "1.4.0",
+    "@fly/sprites": "0.2.4",
+    "@flydotio/pi-durable-sprites": "0.1.0",
+    "@hono/node-server": "2.1.8",
+    "hono": "4.13.18",
+    "markdown-it": "14.3.3",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.2",
+    "@fontsource-variable/bricolage-grotesque": "5.3.1",
+    "@fontsource-variable/inter": "5.3.1",
+    "@tailwindcss/cli": "4.3.3",
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "24.19.2",
+    "basecoat-css": "1.1.0",
+    "htmx-ext-sse": "2.2.4",
+    "htmx.org": "2.0.11",
+    "idiomorph": "0.8.0",
+    "lint-staged": "17.6.0",
+    "pdfjs-dist": "6.4.299",
+    "playwright": "1.63.0",
+    "simple-git-hooks": "2.14.0",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "npx lint-staged",
+    "commit-msg": "node scripts/commit-msg.mjs \"$1\"",
+    "pre-push": "npm run check"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,json,css}": "biome check --write --no-errors-on-unmatched"
+  }
+}

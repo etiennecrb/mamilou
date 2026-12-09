@@ -1,0 +1,470 @@
+// A fake model for local development and tests: no API key, no cost, deterministic.
+// It thinks briefly, streams a Markdown answer, and calls the current_time tool when asked about the time; asked to
+// check it twice, it thinks and calls the tool twice before answering, which makes a group of steps. Asked about a
+// skill, it loads the one the message names, or the first the skills section lists. Told to ask, it asks a question
+// with ask_user (several, told to ask questions), and reads the answer back. Told to "remember that …", it saves that in
+// Family; asked to "add … to my … list", it adds it to the note the index names, or starts one, and asked to "show my …
+// list", it shows that note in its answer with show_note. Asked to make a plan, it
+// sets a plan of three steps with update_plan and works through them, reading the clock for each. It tidies a
+// project's summary by saying it again, and describes a library file by its name. Asked to add something to the
+// calendar, when it has one, it proposes two events, a repeating one and an all-day one, and reads the decision back.
+// Told to "schedule: …", it proposes a daily task at 07:30 whose prompt is what follows; told to "change the schedule"
+// or "delete the schedule", it proposes moving the first one its index lists to 08:00, until a day, or deleting it. A
+// scheduled run told to "say nothing" ends with nothing_to_report, and one told it is "done" pauses its schedule.
+// Told to "look up …", it calls the faux MCP server's tool when a connector offers it, and reads the answer back. With
+// the faux apps service as the family's (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a
+// program that calls the app's add_item, and told to "show the <name> app", it shows the app's list screen. Told to
+// "fail", it ends its answer with an error before writing anything.
+import { contentText, type Message } from "@earendil-works/pi-ai";
+import {
+	type FauxResponseFactory,
+	fauxAssistantMessage,
+	fauxProvider,
+	fauxText,
+	fauxThinking,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
+import { APPS_SERVICE } from "../i18n.ts";
+import { ASK_TOOL } from "./ask.ts";
+import { CALENDAR_CREATE_TOOL } from "./calendar.ts";
+import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "./describe.ts";
+import { SHOW_NOTE_TOOL } from "./excerpt.ts";
+import { GUARD_PROMPT } from "./guard.ts";
+import { mcpToolName } from "./mcp.ts";
+import { NOTE_EDIT_TOOL } from "./note-model.ts";
+import { PLAN_TOOL, type PlanStep } from "./plan.ts";
+import { RECAP_PROMPT } from "./recap.ts";
+import {
+	NOTHING_TO_REPORT_TOOL,
+	SCHEDULE_DELETE_TOOL,
+	SCHEDULE_PAUSE_TOOL,
+	SCHEDULE_PROPOSE_TOOL,
+} from "./schedules.ts";
+import { SKILL_TOOL } from "./skills.ts";
+import { TITLE_PROMPT } from "./title.ts";
+import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";
+import { CURRENT_TIME_TOOL } from "./tools.ts";
+
+/** The leading system message's text: its content, then its sections (a conversation's prompt is all sections). */
+function systemText(messages: readonly Message[]): string {
+	for (const message of messages) {
+		if (message.role === "system") {
+			const sections = Object.values(message.sections ?? {}).filter((text) => text !== null);
+			return [contentText(message.content), ...sections].join("\n");
+		}
+	}
+	return "";
+}
+
+/**
+ * The notes' index, `[title, id]` for each line, as it is now: a note saved since the conversation began is listed in
+ * a later system message, which the section that changed comes in.
+ */
+function notesIndex(messages: readonly Message[]): [string, string][] {
+	return messages
+		.filter((message) => message.role === "system")
+		.flatMap((message) => [...systemText([message]).matchAll(/^- (.+?) \(#(\d+)/gm)])
+		.map((match) => [match[1] ?? "", match[2] ?? ""]);
+}
+
+/** The results of the tools called since the person's last message, oldest first. */
+function resultsSinceLastUser(messages: readonly Message[]): string[] {
+	const results: string[] = [];
+	for (const message of messages.toReversed()) {
+		if (message.role === "user") {
+			break;
+		}
+		if (message.role === "toolResult") {
+			results.unshift(contentText(message.content));
+		}
+	}
+	return results;
+}
+
+/** The person's last message, without the <context> block the app puts before it (`messaging.ts`). */
+function lastUserText(messages: readonly Message[]): string {
+	for (const message of messages.toReversed()) {
+		if (message.role !== "user") {
+			continue;
+		}
+		return contentText(message.content).replace(/^<context>\n[\s\S]*?\n<\/context>\n/, "");
+	}
+	return "";
+}
+
+export function devModelProvider() {
+	const faux = fauxProvider({ tokensPerSecond: 80, tokenSize: { min: 2, max: 6 } });
+	let calls = 0;
+	const reply: FauxResponseFactory = (context) => {
+		// Keep one response queued at all times, so the fake model never runs dry.
+		faux.appendResponses([reply]);
+		const messages = context.messages;
+		// A prompt section that changed, as the notes do after a save, comes as a system message after the tool's result.
+		const last = messages.findLast((message) => message.role !== "system");
+		const question = lastUserText(messages);
+		// A title request is answered like a model would, so the sidebar shows the model path with no API key.
+		if (systemText(messages).includes(TITLE_PROMPT)) {
+			const words = lastUserText(messages).replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
+			return fauxAssistantMessage(`Dev title: ${words}`);
+		}
+		// The guard's request: a call whose arguments say "block" is blocked, "ask" asks, anything else is allowed.
+		if (systemText(messages).includes(GUARD_PROMPT)) {
+			const args = /<arguments>\n([\s\S]*)\n<\/arguments>/.exec(lastUserText(messages))?.[1] ?? "";
+			const decision = (["block", "ask"] as const).find((word) => args.includes(word)) ?? "allow";
+			return fauxAssistantMessage(JSON.stringify({ decision, reason: `Dev guard: ${decision}` }));
+		}
+		// A recap request gets a recap that says how many steps it was given.
+		if (systemText(messages).includes(RECAP_PROMPT)) {
+			const steps = lastUserText(messages)
+				.split("\n")
+				.filter((line) => line.startsWith("- ")).length;
+			return fauxAssistantMessage(`Dev recap: ${steps} steps`);
+		}
+		// A project's summary is tidied by saying it again, and a file is described by its name.
+		if (systemText(messages).includes(SUMMARY_PROMPT)) {
+			const summary = /^Summary: (.*)$/m.exec(lastUserText(messages))?.[1]?.trim() ?? "";
+			return fauxAssistantMessage(`Dev summary: ${summary}`);
+		}
+		if (systemText(messages).includes(CONNECTOR_SENTENCE_PROMPT)) {
+			const sentence = /^Sentence: (.*)$/m.exec(lastUserText(messages))?.[1]?.trim() ?? "";
+			return fauxAssistantMessage(`Dev sentence: ${sentence}`);
+		}
+		if (systemText(messages).includes(FILE_DESCRIPTION_PROMPT)) {
+			const name = /^File name: (.*)$/m.exec(lastUserText(messages))?.[1]?.trim() ?? "";
+			return fauxAssistantMessage(`Dev description of ${name}.`);
+		}
+		if (systemText(messages).includes(TOOL_LABEL_PROMPT)) {
+			const labels: Record<string, { en: string; fr: string }> = {};
+			for (const line of lastUserText(messages).split("\n")) {
+				const name = /^- (\S+):/.exec(line)?.[1];
+				if (name === undefined) {
+					continue;
+				}
+				const words = toolId(name).replaceAll("_", " ");
+				labels[name] = { en: `Dev ${words}`, fr: `Dev : ${words}` };
+			}
+			return fauxAssistantMessage(JSON.stringify(labels));
+		}
+		// An answer to a question card quotes each question (`answerText`).
+		if (question.startsWith("> ")) {
+			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${question}`)]);
+		}
+		// A decision on a calendar or a schedule card says what became of it (`decisionText`, `schedulingText`).
+		if (/^I (approved|did not approve)/.test(question)) {
+			return fauxAssistantMessage([fauxThinking("The person decided."), fauxText(`Noted:\n\n${question}`)]);
+		}
+		if (
+			/\b(add|ajoute)\b.*\b(calendar|agenda)\b/i.test(question) &&
+			systemText(messages).includes(CALENDAR_CREATE_TOOL)
+		) {
+			calls += 1;
+			const events: Record<string, string | string[]>[] = [
+				{
+					title: "Swimming",
+					start: "2026-12-02T18:00",
+					end: "2026-12-02T19:00",
+					location: "Piscine Pontoise",
+					recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+				},
+				{ title: "School holidays", start: "2026-12-19", end: "2027-01-03" },
+			];
+			return fauxAssistantMessage(
+				[
+					fauxThinking("Only the person can change the calendar."),
+					fauxText("Here is what I would add."),
+					fauxToolCall(CALENDAR_CREATE_TOOL, { events }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		const schedule = /^schedule:?\s*(.*)$/is.exec(question.trim());
+		if (schedule !== null && systemText(messages).includes(SCHEDULE_PROPOSE_TOOL)) {
+			calls += 1;
+			const prompt = schedule[1]?.trim() || "What time is it?";
+			return fauxAssistantMessage(
+				[
+					fauxThinking("A task at a set time: the person approves it on a card."),
+					fauxText("Every morning at 7:30, I can do this for you."),
+					fauxToolCall(
+						SCHEDULE_PROPOSE_TOOL,
+						{ title: "Dev schedule", prompt, repeat: "daily", time: "07:30" },
+						{ id: `dev-call-${calls}` },
+					),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		const scheduled = /^- #(\d+) /m.exec(systemText(messages))?.[1];
+		const scheduleChange = /\b(change|delete) the schedule\b/i.exec(question)?.[1]?.toLowerCase();
+		if (scheduleChange !== undefined && scheduled !== undefined && last?.role !== "toolResult") {
+			calls += 1;
+			const call =
+				scheduleChange === "delete"
+					? fauxToolCall(SCHEDULE_DELETE_TOOL, { schedule: Number(scheduled) }, { id: `dev-call-${calls}` })
+					: fauxToolCall(
+							SCHEDULE_PROPOSE_TOOL,
+							{ schedule: Number(scheduled), time: "08:00", until: "2099-12-31" },
+							{ id: `dev-call-${calls}` },
+						);
+			return fauxAssistantMessage([fauxText(`Here is what I would do to #${scheduled}.`), call], {
+				stopReason: "toolUse",
+			});
+		}
+		if (
+			/\bdone\b/i.test(question) &&
+			systemText(messages).includes(SCHEDULE_PAUSE_TOOL) &&
+			last?.role !== "toolResult"
+		) {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxText("Its job is done."),
+					fauxToolCall(SCHEDULE_PAUSE_TOOL, { reason: "Dev: done" }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		if (/\bsay nothing\b/i.test(question) && systemText(messages).includes(NOTHING_TO_REPORT_TOOL)) {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking("Nothing worth telling."),
+					fauxToolCall(NOTHING_TO_REPORT_TOOL, { reason: "Dev: nothing new" }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		if (/\b(ask me|demande-moi)\b/i.test(question)) {
+			calls += 1;
+			const room = {
+				question: "Which room should we start with?",
+				options: [
+					{ label: "Kitchen", description: "The most used, so the most to gain" },
+					{ label: "Bathroom", description: "The smallest: done in an afternoon" },
+					{ label: "Living room", description: "Where everyone ends up in the evening" },
+				],
+			};
+			const days = {
+				question: "Which days suit you?",
+				options: [{ label: "Saturday" }, { label: "Sunday" }, { label: "A weekday evening" }],
+				multiSelect: true,
+			};
+			const several = /\bquestions\b/i.test(question);
+			return fauxAssistantMessage(
+				[
+					fauxThinking("Only the person can choose."),
+					fauxText(several ? "A few things to settle first." : "One thing to settle first."),
+					fauxToolCall(ASK_TOOL, { questions: several ? [room, days] : [room] }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		if (/\b(twice|deux fois)\b/i.test(question)) {
+			const readings = resultsSinceLastUser(messages);
+			if (readings.length < 2) {
+				calls += 1;
+				return fauxAssistantMessage(
+					[
+						fauxThinking(readings.length === 0 ? "Read the clock once." : "Read it again, to compare."),
+						fauxToolCall(CURRENT_TIME_TOOL, {}, { id: `dev-call-${calls}` }),
+					],
+					{ stopReason: "toolUse" },
+				);
+			}
+			return fauxAssistantMessage([
+				fauxThinking("Both readings agree."),
+				fauxText(`I checked twice: it is **${readings.at(-1)}**.`),
+			]);
+		}
+		if (/\b(make a plan|fais un plan)\b/i.test(question)) {
+			// Each step is a plan update, then a reading of the clock: the plan moves on after every reading.
+			const done = resultsSinceLastUser(messages).length;
+			const names = ["Read the clock", "Read it again", "Compare the readings"];
+			const plan = (completed: number): PlanStep[] =>
+				names.map((step, index) => {
+					if (index < completed) {
+						return { step, status: "completed" };
+					}
+					return { step, status: index === completed ? "in_progress" : "pending" };
+				});
+			if (done > names.length * 2) {
+				return fauxAssistantMessage([fauxThinking("Every step is done."), fauxText("Done: all three steps.")]);
+			}
+			calls += 1;
+			const call =
+				done % 2 === 0
+					? fauxToolCall(PLAN_TOOL, { steps: plan(done / 2) }, { id: `dev-call-${calls}` })
+					: fauxToolCall(CURRENT_TIME_TOOL, {}, { id: `dev-call-${calls}` });
+			return fauxAssistantMessage([fauxThinking(`Step ${Math.floor(done / 2) + 1}.`), call], {
+				stopReason: "toolUse",
+			});
+		}
+		if (/\b(skills?|compétences?)\b/i.test(question)) {
+			const loaded = resultsSinceLastUser(messages);
+			if (loaded.length > 0) {
+				return fauxAssistantMessage(`Loaded it: _${loaded[0]?.split("\n")[0]}_`);
+			}
+			const listed = [...systemText(messages).matchAll(/^- ([a-z0-9-]+): /gm)].map((match) => match[1] ?? "");
+			const name = listed.find((candidate) => question.toLowerCase().includes(candidate)) ?? listed[0];
+			if (name !== undefined) {
+				calls += 1;
+				return fauxAssistantMessage(
+					[
+						fauxThinking(`The ${name} skill covers this.`),
+						fauxToolCall(SKILL_TOOL, { name }, { id: `dev-call-${calls}` }),
+					],
+					{ stopReason: "toolUse" },
+				);
+			}
+		}
+		if (last?.role === "toolResult" && last.toolName === SHOW_NOTE_TOOL) {
+			return fauxAssistantMessage(
+				last.isError ? `That didn't work: ${contentText(last.content)}` : "Tick what is done.",
+			);
+		}
+		// Told to look a word up, it calls the faux MCP server's tool (`dev-mcp.ts`) when a connector offers it.
+		// Its section names the connector, which is the namespace of the tool's name.
+		const dictionary = /<mcp-([a-z0-9]+)>[^<]*The faux dictionary/.exec(systemText(messages))?.[1];
+		const lookup = dictionary === undefined ? undefined : mcpToolName(dictionary, "lookup_word");
+		const word = /^look\s+up\s+(.+?)\.?$/i.exec(question.trim())?.[1];
+		if (last?.role === "toolResult" && last.toolName.endsWith("__lookup_word")) {
+			return fauxAssistantMessage(
+				last.isError
+					? `That didn't work: ${contentText(last.content)}`
+					: `The dictionary says: ${contentText(last.content)}`,
+			);
+		}
+		// The family's apps: the faux Cliquet's section names the connector, which is the namespace of its tools.
+		const service = new RegExp(`<mcp-([a-z0-9]+)>[^<]*${APPS_SERVICE} keeps the person's apps`).exec(
+			systemText(messages),
+		)?.[1];
+		if (last?.role === "toolResult" && service !== undefined && last.toolName.startsWith(`mcp__${service}__`)) {
+			return fauxAssistantMessage(
+				last.isError
+					? `${APPS_SERVICE} refused: ${contentText(last.content)}`
+					: `Done in the app: ${contentText(last.content)}`,
+			);
+		}
+		// In a shared conversation, a message starts with its writer's name.
+		const asked = question.trim().replace(/^[^:\n]{1,40}:\s+/, "");
+		const adding = /^add\s+(.+?)\s+to\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		const showing = /^show\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		if (service !== undefined && last?.role === "user" && (adding !== null || showing !== null)) {
+			calls += 1;
+			const call =
+				adding === null
+					? fauxToolCall(
+							mcpToolName(service, "show_app"),
+							{ app: showing?.[1] ?? "", view: "list" },
+							{ id: `dev-call-${calls}` },
+						)
+					: fauxToolCall(
+							mcpToolName(service, "execute"),
+							{ app: adding[2] ?? "", code: `app.add_item(item=${JSON.stringify(adding[1] ?? "")})` },
+							{ id: `dev-call-${calls}` },
+						);
+			return fauxAssistantMessage([call], { stopReason: "toolUse" });
+		}
+		if (word !== undefined && lookup !== undefined && last?.role === "user") {
+			calls += 1;
+			return fauxAssistantMessage([fauxToolCall(lookup, { word }, { id: `dev-call-${calls}` })], {
+				stopReason: "toolUse",
+			});
+		}
+		if (last?.role === "toolResult" && last.toolName === NOTE_EDIT_TOOL) {
+			return fauxAssistantMessage(
+				last.isError ? `That didn't work: ${contentText(last.content)}` : "Saved in your notes.",
+			);
+		}
+		const remember = /^(?:please\s+)?remember\s+(?:that\s+)?(.+?)\.?$/i.exec(question.trim());
+		if (remember?.[1] !== undefined) {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking("Something about a person, which helps in any conversation: it goes in Family."),
+					fauxToolCall(NOTE_EDIT_TOOL, { note: "Family", append: `- ${remember[1]}` }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		const listed = /\badd\s+(.+?)\s+to\s+(?:my|our|the)\s+(.+?)\s+list\b/i.exec(question);
+		if (listed?.[1] !== undefined && listed[2] !== undefined) {
+			const [, text, list] = listed;
+			const known = notesIndex(messages).findLast(([name]) => name.toLowerCase().includes(list.toLowerCase()));
+			const title = `${list.charAt(0).toUpperCase()}${list.slice(1)} list`;
+			const edit: Record<string, string | boolean> =
+				known === undefined
+					? { note: title, create: true, summary: `What we keep in our ${list} list.`, append: `- [ ] ${text}` }
+					: { note: `#${known[1]}`, append: `- [ ] ${text}` };
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking(known === undefined ? `No ${list} list yet: start one.` : `It goes in ${known[0]}.`),
+					fauxToolCall(NOTE_EDIT_TOOL, edit, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		const shown = /\bshow\s+(?:me\s+)?(?:my|our|the)\s+(.+?)\s+list\b/i.exec(question);
+		if (shown?.[1] !== undefined) {
+			const list = shown[1].toLowerCase();
+			const known = notesIndex(messages).findLast(([name]) => name.toLowerCase().includes(list));
+			if (known !== undefined) {
+				calls += 1;
+				return fauxAssistantMessage(
+					[
+						fauxThinking(`It is ${known[0]}: show it, for ticking.`),
+						fauxToolCall(SHOW_NOTE_TOOL, { note: `#${known[1]}` }, { id: `dev-call-${calls}` }),
+					],
+					{ stopReason: "toolUse" },
+				);
+			}
+		}
+		if (last?.role === "toolResult") {
+			return fauxAssistantMessage(`It is **${contentText(last.content)}** right now.`);
+		}
+		// Told to fail, it fails before answering, as a model whose request errors does.
+		if (/\bfail\b/i.test(question)) {
+			return fauxAssistantMessage([], { stopReason: "error", errorMessage: "Dev failure: told to fail." });
+		}
+		// Answers start with a short thinking block, streamed like a real one, so the page's thinking UI has
+		// something to show. Title, recap and tool-label requests above stay plain.
+		if (/\b(time|heure|date)\b/i.test(question)) {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking("The answer depends on the current time, and only the clock tool knows it."),
+					fauxText("Let me check the clock."),
+					fauxToolCall(CURRENT_TIME_TOOL, {}, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		return fauxAssistantMessage([
+			fauxThinking(
+				[
+					`The person wrote: "${question.slice(0, 80)}".`,
+					"Nothing to look up, so a short answer with some Markdown to check the rendering.",
+				].join("\n"),
+			),
+			fauxText(
+				[
+					`You said: _${question.slice(0, 200)}_`,
+					"",
+					"This is the **development model** talking, so here is some Markdown to check the rendering:",
+					"",
+					"- a list item with `inline code`",
+					"- a [link](https://example.com)",
+					"",
+					"```ts",
+					'const greeting = "hello from the dev model";',
+					"```",
+					"",
+					'Ask me "what time is it?" to see a tool call.',
+				].join("\n"),
+			),
+		]);
+	};
+	faux.setResponses([reply]);
+	return faux.provider;
+}

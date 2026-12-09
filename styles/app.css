@@ -1,0 +1,2533 @@
+@import "tailwindcss";
+@import "basecoat-css";
+@import "./theme.css";
+
+/* Tailwind scans these for class names. */
+@source "../src";
+@source "../public/app/";
+
+/* The interface's typefaces, vendored by scripts/copy-vendor.mjs (their licenses beside them): Inter for text and
+   Bricolage Grotesque for titles, each in Latin and Latin Extended, which cover French. */
+@font-face {
+	font-family: "Inter Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url("/vendor/fonts/inter-latin.woff2") format("woff2-variations");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Inter Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url("/vendor/fonts/inter-latin-ext.woff2") format("woff2-variations");
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: "Bricolage Grotesque Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 200 800;
+	src: url("/vendor/fonts/bricolage-grotesque-latin.woff2") format("woff2-variations");
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: "Bricolage Grotesque Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 200 800;
+	src: url("/vendor/fonts/bricolage-grotesque-latin-ext.woff2") format("woff2-variations");
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@layer base {
+	/* A warm tint instead of the browser's blue selection. Browsers without color-mix keep their default. */
+	::selection {
+		background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+	}
+
+	/* Whatever can be pressed shows the hand, as links do: Tailwind's preflight gives buttons the arrow, which left the
+	   sidebar rows' menu buttons looking inert beside their links. */
+	button:not(:disabled),
+	[role="button"]:not([aria-disabled="true"]),
+	[role^="menuitem"]:not([aria-disabled="true"]) {
+		cursor: pointer;
+	}
+
+	/* The page itself never scrolls, only its panes do: it neither rubber-bands nor starts a pull-to-refresh, even
+	   when a drag starts on the header or the sidebar's chrome. */
+	html,
+	body {
+		overscroll-behavior: none;
+	}
+
+	/* The page is the part of the screen the keyboard leaves. Safari on iOS lays the keyboard over the page and pans it
+	   to the focused field, which pushed the header off the top and left the composer floating mid-screen; app/composer.js gives
+	   the visible area here instead, so the composer sits right above the keyboard. Without those numbers, or where the
+	   browser resizes the page for the keyboard, it is the whole dynamic viewport. */
+	body {
+		position: fixed;
+		inset-inline: 0;
+		top: var(--viewport-top, 0px);
+		height: var(--viewport-height, 100dvh);
+	}
+
+	/* The header's row, under the notch on a phone. The transcript scrolls under the header, so it starts this far down. */
+	:root {
+		--header-height: 3.5rem;
+	}
+
+	/* A touch screen reads at arm's length: text at 17px rather than 16, like the system's own body text. Safari on iOS
+	   follows the size picked in Settings instead (Dynamic Type), and since the page is sized in rem, everything scales
+	   with it. */
+	@media (pointer: coarse) {
+		:root {
+			--header-height: 3rem;
+		}
+		html {
+			font-size: 106.25%;
+		}
+		@supports (font: -apple-system-body) {
+			html {
+				/* biome-ignore lint/a11y/useGenericFontNames: a system font keyword, not a family; the next line sets the family. */
+				font: -apple-system-body;
+				font-family: var(--default-font-family);
+				line-height: 1.5;
+			}
+		}
+	}
+}
+
+@layer components {
+	/* Frosted, over the transcript, which scrolls under it: one row of title and icons, below the notch on a phone and
+	   clear of it in landscape. */
+	.app-header {
+		@apply absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-border/60 bg-background/90 backdrop-blur-md;
+		height: calc(var(--header-height) + env(safe-area-inset-top));
+		padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+	}
+	/* On a phone, where the title is closer to what scrolls under it, a little less shows through, so no text reads. */
+	@media (pointer: coarse) {
+		.app-header {
+			@apply bg-background/92;
+		}
+	}
+	#scroller,
+	#notes-scroller,
+	#app-scroller {
+		padding: calc(var(--header-height) + env(safe-area-inset-top)) env(safe-area-inset-right) 0
+			env(safe-area-inset-left);
+	}
+	/* An alert quotes an error as the provider words it, often JSON or a URL with no space to wrap at: it breaks
+	   anywhere rather than widening the transcript past a phone's screen. */
+	.alert > section {
+		@apply wrap-anywhere;
+	}
+
+	.sidebar nav {
+		@apply bg-sidebar text-sidebar-foreground;
+	}
+	/* The thread list scrolls on its own, like the transcript: reaching its end does not hand the scroll to the page. */
+	.sidebar > nav > section {
+		overscroll-behavior: contain;
+	}
+
+	/* The header toggle is only needed when the sidebar is collapsed (desktop) or off-canvas (mobile). */
+	@media (min-width: 48rem) {
+		body:has(#sidebar[aria-hidden="false"]) .main-sidebar-toggle {
+			display: none;
+		}
+	}
+
+	/* A menu button's tooltip would cover the menu it just opened: it hides while the menu shows. */
+	[data-tooltip][aria-haspopup][aria-expanded="true"]::before {
+		display: none;
+	}
+
+	/* Touch screens keep :hover after a tap, which would leave the tooltip displayed. Only hover devices show it. */
+	@media (hover: none) {
+		[data-tooltip]:hover::before {
+			display: none;
+		}
+	}
+	/* An answer's timer shows its tooltip once tapped, or pressed from the keyboard, until a click elsewhere
+	   (app/transcript.js): a touch screen has no hover, and Basecoat hides a focused button's. */
+	.btn[data-tooltip][data-timing][data-shown]::before {
+		@apply visible block translate-y-0 scale-100 opacity-100;
+	}
+	/* How long, then when, each on its line: as wide as the longer one, not the 32px button it is placed from. */
+	.btn[data-tooltip][data-timing]::before {
+		@apply w-max whitespace-pre-line;
+	}
+
+	/* The ⌘N, ⌘K and / hints are only worth showing where a physical keyboard is likely; touch screens skip them. */
+	/* The / hint names Basecoat's input-group addon as well, to outrank its display rule. */
+	@media (pointer: coarse) {
+		[data-shortcut],
+		[data-search-shortcut],
+		.input-group > [data-key-hint] {
+			display: none;
+		}
+	}
+	/* Hidden once there is text, where the clear button takes its place; not on focus, which would move the clear
+	   button under the pointer between the press and the release of a click. */
+	.input-group:has(> input:not(:placeholder-shown)) > [data-key-hint] {
+		display: none;
+	}
+
+	/* The composer's buttons are round: the + on a soft grey, Send in the accent once there is something to send. */
+	.composer-menu > .btn,
+	.composer-actions > .btn {
+		@apply size-8 rounded-full;
+	}
+	.btn.composer-attach {
+		@apply bg-secondary text-secondary-foreground hover:bg-accent dark:hover:bg-accent;
+	}
+	.composer-send {
+		@apply disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100;
+	}
+	/* While a message is on its way (htmx's request class on the form), Send is a spinner, in its colours though it
+	   takes no second tap. */
+	.send-spinner,
+	.composer.htmx-request .composer-send > :not(.send-spinner) {
+		display: none;
+	}
+	.composer.htmx-request .composer-send {
+		@apply bg-primary text-primary-foreground;
+	}
+	.composer.htmx-request .send-spinner {
+		@apply flex motion-safe:animate-spin;
+	}
+
+	/* The Stop button shows while the assistant works; the send error only after a failed send, and the offline notice
+	   while the device has no network, in place of the error it explains. */
+	.stop-button,
+	.send-error,
+	.offline-notice {
+		display: none;
+	}
+	body[data-busy="true"] .stop-button {
+		display: inline-flex;
+	}
+	body[data-send-error="true"] .send-error,
+	body[data-offline="true"] .offline-notice {
+		display: block;
+	}
+	body[data-offline="true"] .send-error {
+		display: none;
+	}
+
+	/* One rounded card, like the Claude apps' composer: the text across the whole width, then a row of its own for the
+	   buttons, the + at the start and Send (and Stop) at the end. On a phone at rest, empty and unfocused, it is one pill
+	   instead: the +, the placeholder and Send on one row (below). The buttons sit in the same corners either way, so the
+	   change moves neither them nor the card's bottom edge. Its radius is the buttons' plus their padding.
+	   The outline button's surface: lighter than the page, so the composer reads as a card rather than a cut-out.
+	   On the home page it sits in Basecoat's `.empty`, which centres and balances its lines for the heading: both are
+	   inherited, so the card says its own: a message starts at the left as in a conversation, and does not move its
+	   words between lines at every keystroke. */
+	.composer {
+		@apply grid items-end rounded-3xl border border-input bg-card text-start text-wrap;
+		box-shadow:
+			0 8px 24px -12px color-mix(in oklab, var(--foreground) 16%, transparent),
+			0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+		/* Rows by number rather than by grid areas, whose rows of unequal length Biome takes for unequal cell counts:
+		   the project's line, the files, the text, the buttons. A row with nothing in it takes no room. */
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		transition: border-color 150ms ease;
+	}
+	.composer:focus-within {
+		@apply border-ring;
+	}
+	.composer:is(html.dark *) {
+		@apply bg-input/30;
+	}
+
+	.composer-input {
+		@apply col-span-full row-3 block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-start text-base outline-none;
+		field-sizing: content;
+		line-height: 1.5;
+		min-height: 2.75rem;
+		max-height: 12rem;
+	}
+	.composer-input::placeholder {
+		@apply text-muted-foreground;
+	}
+
+	/* Dead-center reads as sunk: the hero sits a little above it, where the eye rests. `p-0` cannot say this:
+	   utilities beat the components layer, so the JSX keeps no padding utility and the rule lives here. */
+	#welcome .empty {
+		padding: 0 0 32vh;
+	}
+	/* With a keyboard up, the hero's composer sits right above it, 8px off like the footer's, rather than up in what
+	   little screen is left. */
+	html[data-keyboard] #welcome {
+		margin-bottom: -1rem;
+	}
+	html[data-keyboard] #welcome .empty {
+		justify-content: flex-end;
+		padding-bottom: 0;
+	}
+
+	/* The home composer is a taller box: with nothing under it, a one-line card leaves the page bare.
+	   data-empty flips on the first message, and the composer shrinks as it moves to the footer. */
+	body[data-empty="true"] .composer-input {
+		@apply min-h-16;
+	}
+
+	.composer-lead {
+		@apply col-start-1 row-4 flex items-center p-2;
+	}
+	.composer-actions {
+		@apply col-start-3 row-4 flex items-center gap-1 p-2;
+	}
+
+	.composer-bar {
+		@apply relative bg-background pt-2;
+		padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+		padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+	}
+
+	/* Floats over the end of the transcript while the reader is scrolled up: frosted like the header, with a border, so
+	   it reads as a control rather than as one more message. */
+	.jump-latest {
+		@apply absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full shadow-md;
+	}
+	.btn.jump-latest[data-variant="outline"] {
+		@apply border-border bg-background/60 text-foreground backdrop-blur-md hover:bg-muted/80 dark:border-border dark:bg-background/60 dark:hover:bg-muted/80;
+	}
+
+	/* A finger needs bigger buttons, and the screen every line it can keep: the composer sits closer to the home
+	   indicator, and "Jump to latest" is a round arrow at the edge rather than a pill over the text being read. */
+	@media (pointer: coarse) {
+		.btn[data-size="icon-sm"] {
+			@apply size-10;
+		}
+		.composer-lead,
+		.composer-actions {
+			@apply p-1.5;
+		}
+		.composer-menu > .btn,
+		.composer-actions > .btn {
+			@apply size-9;
+		}
+		.composer-bar {
+			@apply pt-1;
+			padding-bottom: max(0.5rem, calc(env(safe-area-inset-bottom) - 0.75rem));
+		}
+		/* The transcript fades into the bar rather than being cut by its edge. */
+		.composer-bar::before {
+			@apply pointer-events-none absolute inset-x-0 bottom-full h-4 bg-linear-to-b from-transparent to-background;
+			content: "";
+		}
+		/* Above a keyboard the home indicator is hidden: the card sits 8px off it, as the hero's does. */
+		html[data-keyboard] .composer-bar {
+			padding-bottom: 0.5rem;
+		}
+		/* A long draft keeps the transcript in sight above a keyboard: it scrolls past about five lines, or 30% of what
+		   the keyboard leaves. */
+		.composer-input {
+			@apply px-3.5;
+			max-height: min(12rem, calc(var(--viewport-height, 100dvh) * 0.3));
+		}
+		.btn.jump-latest {
+			@apply right-4 left-auto size-11 translate-x-0 rounded-full p-0;
+		}
+		.jump-latest-label {
+			@apply sr-only;
+		}
+		/* A button drawn smaller than a fingertip still answers one: its tap area reaches 44px around it. The code
+		   block's is positioned already. */
+		.composer-menu > .btn,
+		.composer-actions > .btn,
+		.answer-toolbar .btn {
+			@apply relative;
+		}
+		.composer-menu > .btn::after,
+		.composer-actions > .btn::after,
+		.answer-toolbar .btn::after,
+		.code-block .copy-button::after {
+			content: "";
+			position: absolute;
+			inset: -0.25rem;
+		}
+		.answer-toolbar .btn,
+		.code-block .copy-button {
+			@apply size-8;
+		}
+		.answer-toolbar .btn::after,
+		.code-block .copy-button::after {
+			inset: -0.375rem;
+		}
+	}
+
+	/* A phone's composer at rest, empty and with no file: one pill, the placeholder between the + and Send. Once its
+	   text is focused (data-open, which app/composer.js keeps until the focus goes nowhere), or holds words or files,
+	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. */
+	@media (pointer: coarse) and (max-width: 47.99rem) {
+		.composer:not([data-open], :has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))) {
+			& > .composer-input {
+				@apply col-span-1 col-start-2 min-h-12 px-1.5 py-3;
+			}
+			& > .composer-lead,
+			& > .composer-actions {
+				@apply row-3;
+			}
+		}
+	}
+
+	/* The empty-state composer lives in the centered hero, so the footer is not rendered there. */
+	body[data-empty="true"] #composer-footer {
+		display: none;
+	}
+
+	/* The person's own words, on a quiet grey rather than the accent, so the green stays for actions. */
+	.bubble-own {
+		@apply max-w-[85%] rounded-xl px-3.5 py-2;
+		background-color: var(--bubble);
+		color: var(--bubble-foreground);
+	}
+	/* A web address the person wrote, in the bubble's own colour: the underline alone says it is a link. */
+	.bubble-own a {
+		@apply underline underline-offset-2;
+	}
+	/* Who wrote a message in a conversation shared with the family, above it, when it is not the reader. */
+	.message-author {
+		@apply flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground;
+	}
+	/* Above a message, the notes changed meanwhile that it told the assistant of: quiet, like a note in the margin. */
+	.message-since {
+		@apply max-w-[85%] px-1 text-end text-xs text-muted-foreground;
+	}
+	/* Under the reader's own message: its versions' arrows, always, and its pencil. A pointer sees the pencil while it
+	   hovers the message or a key focuses it; a touch screen always does. Without arrows the row floats in the space
+	   before the answer, as the answer's toolbar does, so messages keep their rhythm. */
+	.message-toolbar {
+		@apply -mt-1 -me-1.5 flex items-center gap-1 text-xs text-muted-foreground;
+	}
+	.message-toolbar .btn {
+		@apply relative size-8;
+	}
+	.message-toolbar .btn::after {
+		content: "";
+		position: absolute;
+		inset: -0.375rem -0.125rem;
+	}
+	.version-arrows {
+		@apply flex items-center;
+	}
+	.version-arrows [aria-disabled="true"] {
+		@apply pointer-events-none opacity-40;
+	}
+	.version-count {
+		@apply min-w-8 text-center tabular-nums;
+	}
+	@media (hover: hover) {
+		.own-message:not(:hover) > .message-toolbar:not(:focus-within) [data-edit-open] {
+			@apply opacity-0;
+		}
+		.own-message:has(> .message-toolbar) {
+			position: relative;
+		}
+		/* Above the answer it floats over, which comes later in the page. */
+		.message-toolbar:not(:has(.version-arrows)) {
+			position: absolute;
+			top: 100%;
+			right: 0;
+			z-index: 1;
+			margin-top: 0;
+		}
+	}
+	@media (pointer: coarse) {
+		.message-toolbar {
+			@apply gap-3;
+		}
+	}
+	/* The editor takes the bubble's place while it is open (`data-editing`, which app/transcript.js sets). */
+	.message-editor {
+		@apply flex w-full max-w-[85%] flex-col gap-2 max-sm:max-w-full;
+	}
+	.message-editor .textarea {
+		@apply max-h-[50vh] min-h-20 [field-sizing:content];
+	}
+	.message-editor-hint {
+		@apply px-1 text-xs text-muted-foreground;
+	}
+	.message-editor-actions {
+		@apply flex justify-end gap-2;
+	}
+	.own-message:not([data-editing]) > .message-editor,
+	.own-message[data-editing] > .bubble-own,
+	.own-message[data-editing] > .message-toolbar {
+		display: none;
+	}
+
+	/* The files attached to the message being written, across the card above the text; nothing while there are none. */
+	.composer-files {
+		@apply col-span-full row-2 flex flex-wrap gap-2 px-3 pt-3;
+	}
+	.composer-files:empty {
+		display: none;
+	}
+	/* A file dragged over the page can land anywhere: the composer says it will take it. */
+	body[data-dragging="true"] .composer {
+		@apply border-ring ring-[3px] ring-ring/50;
+	}
+	/* An image over the whole screen, on black whatever the theme, as large as the screen lets it be inside the notch
+	   and the home bar, under a bar it shows through: its name, the download (or share) and the ✕. Or, in the app pinned
+	   to an iPhone's home screen, a file by its name. */
+	.image-viewer {
+		@apply fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-black p-0 text-white;
+	}
+	.image-viewer[open] {
+		@apply grid place-items-center;
+	}
+	.image-viewer::backdrop {
+		@apply bg-black;
+	}
+	.image-viewer [data-viewer-image] {
+		@apply block object-contain;
+		max-width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+		max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+	}
+	.image-viewer-bar {
+		@apply absolute inset-x-0 top-0 z-10 flex items-center gap-1 bg-linear-to-b from-black/60 to-transparent pb-8;
+		padding-top: max(0.5rem, env(safe-area-inset-top));
+		padding-inline: max(1rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+	}
+	.image-viewer-name {
+		@apply min-w-0 flex-1 truncate text-sm text-white/85;
+	}
+	/* Which picture of its gallery this is, beside its caption. */
+	.image-viewer-count {
+		@apply shrink-0 px-1 text-xs text-white/60 tabular-nums;
+	}
+	/* The gallery's other pictures, on either side, where a hand holding a phone reaches them too. */
+	.image-viewer-step {
+		@apply absolute top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/40 text-white hover:bg-black/60 hover:text-white focus-visible:ring-white/50;
+	}
+	.image-viewer-step[data-viewer-step="-1"] {
+		left: max(0.5rem, env(safe-area-inset-left));
+	}
+	.image-viewer-step[data-viewer-step="1"] {
+		right: max(0.5rem, env(safe-area-inset-right));
+	}
+	/* The picture's credit, along the foot, on a shade the picture shows through. */
+	.image-viewer-credit {
+		@apply absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/60 to-transparent pt-8 text-center text-xs text-white/70;
+		padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+		padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+	}
+	.image-viewer-bar > .btn {
+		@apply text-white hover:bg-white/15 hover:text-white focus-visible:ring-white/50;
+	}
+	.image-viewer-file {
+		@apply flex w-80 max-w-full flex-col items-center gap-3 px-6 text-center text-base font-medium break-all;
+	}
+	.image-viewer [hidden] {
+		display: none;
+	}
+
+	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer or the note pane, as
+	   the page's root says (`data-panel`, app/panel.js). On a wide screen it sits right of the transcript, narrow for the
+	   overview, wide enough to read a document in the viewer and a note in its pane; on a narrower one it is a sheet
+	   over the whole page, inside the notch and the home bar. */
+	.side-panel {
+		@apply hidden flex-col bg-background;
+	}
+	:root[data-panel] .side-panel {
+		@apply flex;
+	}
+	.side-panel > .panel-pane {
+		@apply flex min-h-0 flex-1 flex-col;
+	}
+	.side-panel > :is([data-panel-viewer], [data-panel-note], [data-panel-screen]),
+	:root:is([data-panel="viewer"], [data-panel="note"], [data-panel="screen"]) .side-panel > [data-panel-overview] {
+		display: none;
+	}
+	:root[data-panel="viewer"] .side-panel > [data-panel-viewer],
+	:root[data-panel="note"] .side-panel > [data-panel-note],
+	:root[data-panel="screen"] .side-panel > [data-panel-screen] {
+		display: flex;
+	}
+	@media (min-width: 64rem) {
+		.side-panel {
+			@apply w-80 shrink-0 border-s border-border;
+			padding-right: env(safe-area-inset-right);
+		}
+		:root[data-panel="viewer"] .side-panel {
+			width: clamp(28rem, 45vw, 56rem);
+		}
+		:root[data-panel="note"] .side-panel,
+		:root[data-panel="screen"] .side-panel {
+			width: clamp(26rem, 38vw, 42rem);
+		}
+	}
+	@media not all and (min-width: 64rem) {
+		.side-panel {
+			@apply fixed inset-0 z-40;
+			padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+		}
+	}
+	/* Opening, it slides in a little from where it sits: from the side beside the page, from below over it. */
+	@media (prefers-reduced-motion: no-preference) {
+		.side-panel[data-enter] {
+			animation: enter-beside 200ms ease-out;
+		}
+		@media not all and (min-width: 64rem) {
+			.side-panel[data-enter] {
+				animation-name: enter-over;
+			}
+		}
+	}
+	/* Going back to the page's parent with a swipe (app/sidebar.js), the page slides a little to the right as it fades,
+	   and stays gone until the parent loads. */
+	@media (prefers-reduced-motion: no-preference) {
+		:root[data-leaving] .page-column {
+			animation: leave-back 150ms ease-in forwards;
+		}
+	}
+	/* The same height as the page's header, beside it on a wide screen. */
+	.panel-header {
+		@apply flex shrink-0 items-center gap-1 border-b border-border/60 ps-3 pe-2;
+		height: var(--header-height);
+	}
+	.panel-title {
+		@apply min-w-0 flex-1 truncate ps-1 text-base font-medium;
+	}
+	.panel-scroll {
+		@apply min-h-0 flex-1 overflow-y-auto overscroll-contain p-4;
+	}
+	.panel-sections {
+		@apply flex flex-col gap-6;
+	}
+	.panel-heading {
+		@apply mb-2 flex items-baseline justify-between gap-2 text-sm font-medium;
+	}
+	.panel-heading-meta {
+		@apply text-xs font-normal text-muted-foreground tabular-nums;
+	}
+	.panel-empty {
+		@apply text-sm text-muted-foreground;
+	}
+	/* The plan: a circle for each step to do, a dot for the one under way (a spinner while the run goes on), a check for
+	   each one done, which fades. */
+	.panel-plan {
+		@apply flex flex-col gap-2.5;
+	}
+	.panel-plan > li {
+		@apply flex items-start gap-2.5 text-sm;
+	}
+	.panel-step-icon {
+		@apply mt-0.5 flex shrink-0;
+	}
+	.panel-plan > li[data-status="pending"] > .panel-step-icon {
+		@apply text-muted-foreground;
+	}
+	.panel-plan > li[data-status="completed"] {
+		@apply text-muted-foreground;
+	}
+	.panel-plan > li[data-status="completed"] > .panel-step-icon {
+		@apply text-success;
+	}
+	.panel-plan > li[data-status="in_progress"] {
+		@apply font-medium;
+	}
+	/* A file, a note or a page on one line: its icon or thumbnail, its name, then its type and size, or the site. */
+	.panel-list {
+		@apply -mx-2 flex flex-col;
+	}
+	.panel-item {
+		@apply grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-accent;
+	}
+	.panel-item-icon {
+		@apply flex text-muted-foreground;
+	}
+	.panel-item-name {
+		@apply truncate;
+	}
+	.panel-item-meta {
+		@apply max-w-32 truncate text-xs text-muted-foreground;
+	}
+	.panel-thumb {
+		@apply size-4 rounded-sm object-cover;
+	}
+	.panel-more > summary {
+		@apply cursor-pointer list-none py-1.5 text-sm text-muted-foreground hover:text-foreground;
+	}
+	.panel-more > summary::-webkit-details-marker {
+		display: none;
+	}
+	/* The header's button that opens it, pressed while it is open, with the plan's count while steps are left. */
+	.panel-toggle[aria-expanded="true"] {
+		@apply bg-accent;
+	}
+	/* As tall as the header's other buttons under a finger. */
+	@media (pointer: coarse) {
+		.btn.panel-toggle {
+			@apply h-10;
+		}
+	}
+	.panel-count {
+		@apply text-xs tabular-nums;
+	}
+	/* While a text file or a PDF loads, the viewer is empty (app/panel.js): a few lines stand in for it, pulsing. */
+	[data-viewer-text]:empty::before {
+		@apply block h-24 rounded-sm content-[""];
+		background: repeating-linear-gradient(to bottom, var(--muted) 0 0.75rem, transparent 0.75rem 1.5rem);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		[data-viewer-text]:empty::before {
+			@apply animate-pulse;
+		}
+	}
+	/* A PDF's pages fill the viewer on a muted ground. */
+	.panel-viewer:has(> .file-preview-pdf) {
+		@apply bg-muted;
+	}
+	/* A text file's contents: plain text in monospace, a table whose header row stays in sight while it scrolls under
+	   it, pinned over the viewer's top padding so no row shows above it. */
+	.file-preview-text {
+		@apply font-mono text-sm whitespace-pre-wrap break-words;
+	}
+	.file-preview-table th,
+	.file-preview-table td {
+		@apply whitespace-nowrap;
+	}
+	.file-preview-table thead th {
+		@apply sticky -top-4 bg-background shadow-[inset_0_-1px_0_var(--border)];
+	}
+	.file-preview-cut {
+		@apply mt-4 text-sm text-muted-foreground;
+	}
+	/* A PDF: its pages one under the other, white sheets, each as wide as the viewer. A page not drawn yet keeps its
+	   shape, from its canvas's size. */
+	.file-preview-pdf {
+		@apply flex flex-col gap-4;
+	}
+	.file-preview-pdf > canvas {
+		@apply block h-auto w-full rounded-sm bg-white shadow-sm;
+	}
+	.artifact-name {
+		@apply block truncate text-sm font-medium underline-offset-2 hover:underline;
+	}
+
+	/* A file on one line: its icon or thumbnail, its name, its size or status, and in the composer a button that takes
+	   it off. In the transcript it is a link that downloads it. */
+	.file-chip {
+		@apply flex max-w-full min-w-0 items-center gap-2 rounded-lg border bg-card py-1 ps-2 pe-1 text-sm;
+	}
+	/* A file the person deleted, where the conversation had it: muted, its border dashed, nothing to open. */
+	.file-deleted {
+		@apply border-dashed text-muted-foreground;
+	}
+	a.file-chip {
+		@apply pe-3 transition-colors hover:bg-accent;
+	}
+	.file-chip[data-uploading] {
+		@apply opacity-70;
+	}
+	/* While a file uploads, a spinner takes the place of its icon, the chip's first child; a failed upload gets the icon
+	   back. */
+	.upload-spinner,
+	.file-chip[data-uploading] > :first-child {
+		display: none;
+	}
+	.file-chip[data-uploading] > .upload-spinner {
+		@apply flex shrink-0 motion-safe:animate-spin;
+	}
+	.file-chip-name {
+		@apply min-w-0 truncate;
+	}
+	/* Its size, short, or why an upload failed, which can be long: then it is cut at half the chip, rather than
+	   leaving the name a letter wide. */
+	.file-chip-meta {
+		@apply max-w-1/2 shrink-0 truncate text-xs text-muted-foreground tabular-nums;
+	}
+	.file-thumb {
+		@apply -my-0.5 size-7 shrink-0 rounded object-cover;
+	}
+	/* A message's files sit above its bubble, on the right like it. */
+	.message-files {
+		@apply flex max-w-[85%] flex-wrap justify-end gap-2;
+	}
+	/* A long name is cut, not pushed past the edge. */
+	.message-files > li {
+		@apply max-w-full min-w-0;
+	}
+	/* A file the assistant handed over: an image whole, then its name, size and download button. */
+	.artifact-card {
+		@apply overflow-hidden rounded-lg border bg-card;
+	}
+	/* At most its own size: a small image is not blown up to the card's width. */
+	.artifact-card > a {
+		@apply block border-b bg-muted;
+	}
+	.artifact-preview {
+		@apply mx-auto block max-h-80 max-w-full;
+	}
+	.artifact-row {
+		@apply flex items-center gap-3 px-3 py-2;
+	}
+	.artifact-actions {
+		@apply flex shrink-0 gap-2;
+	}
+	/* A picture a tool showed alone: it fills the column on the muted ground, up to a height, its box the picture's from
+	   the first render, so the transcript does not jump as it loads, and a picture smaller than its box keeps its own
+	   size. Its caption and credit go under it. */
+	.asset > a {
+		@apply block overflow-hidden rounded-lg border bg-muted;
+	}
+	.asset img {
+		@apply block h-auto max-h-96 w-full object-scale-down;
+	}
+	.asset > figcaption {
+		@apply mt-1.5 flex flex-col gap-0.5;
+	}
+	/* The caption the assistant gave a picture. */
+	.asset-caption {
+		@apply text-sm;
+	}
+	/* The credit its license asks for, linked to its page at the source. */
+	.asset-credit {
+		@apply text-xs text-muted-foreground;
+	}
+
+	/* Pictures shown together. Where the conversation is wide, a grid of tiles, as a messaging app shows an album: two
+	   side by side, three as one wide above two, four and more in two rows of two, the fourth saying how many more
+	   there are, each picture cropped to its tile with its caption and credit over its foot. Where it is narrow, a
+	   carousel, below. */
+	.gallery-frame {
+		container: gallery / inline-size;
+	}
+	.gallery {
+		@apply grid max-w-lg grid-cols-2 gap-0.5 overflow-hidden rounded-lg border bg-border;
+	}
+	.gallery[data-count="2"] {
+		@apply aspect-[2/1];
+	}
+	.gallery[data-count="3"],
+	.gallery[data-count="4"],
+	.gallery[data-count="5"] {
+		@apply aspect-square;
+	}
+	.gallery[data-count="3"] > :first-child {
+		@apply col-span-2;
+	}
+	.gallery[data-count="5"] > :nth-child(n + 5) {
+		@apply hidden;
+	}
+	.gallery-item {
+		@apply relative min-h-0 overflow-hidden bg-muted;
+	}
+	.gallery-item > a {
+		@apply block h-full;
+	}
+	.gallery-item img {
+		@apply block size-full object-cover;
+	}
+	/* Over the tile's foot, on a shade the picture fades into; only its link takes a click, so a tap on the caption
+	   opens the picture. */
+	.gallery-item > figcaption {
+		@apply pointer-events-none absolute inset-x-0 bottom-0 flex flex-col bg-linear-to-t from-black/75 to-transparent px-2 pt-6 pb-1.5 text-white;
+	}
+	.gallery-item .asset-caption {
+		@apply line-clamp-2 text-xs font-medium;
+	}
+	.gallery-item .asset-credit {
+		@apply truncate text-[0.625rem] text-white/75 [&_a]:pointer-events-auto [&_a]:underline;
+	}
+	.gallery-item:has(.gallery-more) > figcaption {
+		@apply hidden;
+	}
+	.gallery-more {
+		@apply pointer-events-none absolute inset-0 grid place-items-center bg-black/55 text-2xl font-semibold text-white;
+	}
+	.gallery-item > .file-chip {
+		@apply m-2;
+	}
+	.gallery-dots {
+		@apply hidden;
+	}
+
+	/* Where the conversation is narrow, a carousel, as the social apps show a post's pictures: one at a time, as wide as
+	   the conversation, swiped from one to the next, each with its caption and credit under it, and dots that say which
+	   one this is (app/panel.js moves them). Every picture is in it, those the grid sums up included. */
+	@container gallery (width < 30rem) {
+		.gallery-frame .gallery {
+			@apply flex aspect-auto max-w-none snap-x snap-mandatory gap-0 overflow-x-auto border-0 bg-transparent;
+			scrollbar-width: none;
+		}
+		.gallery-frame .gallery > .gallery-item {
+			@apply flex w-full shrink-0 snap-center flex-col bg-transparent;
+		}
+		.gallery-item > a {
+			@apply aspect-[4/3] h-auto overflow-hidden rounded-lg border bg-muted;
+		}
+		.gallery-item > figcaption,
+		.gallery-item:has(.gallery-more) > figcaption {
+			@apply pointer-events-auto static flex bg-none px-0.5 pt-1.5 pb-0 text-foreground;
+		}
+		.gallery-item .asset-caption {
+			@apply text-sm font-normal;
+		}
+		.gallery-item .asset-credit {
+			@apply text-xs whitespace-normal text-muted-foreground [&_a]:no-underline;
+		}
+		.gallery-more {
+			@apply hidden;
+		}
+		.gallery-dots {
+			@apply mt-2 flex justify-center gap-1.5;
+		}
+		.gallery-dots > span {
+			@apply size-1.5 rounded-full bg-muted-foreground/30 transition-colors;
+		}
+		.gallery-dots > [data-active] {
+			@apply bg-primary;
+		}
+	}
+	/* A picture saved for the workspace, in its step: its thumbnail, which opens it, then its name and credit. */
+	.asset-chip {
+		@apply flex max-w-full min-w-0 items-center gap-3 rounded-lg border bg-card p-1.5 pe-3;
+	}
+	.asset-chip-file {
+		@apply flex size-10 shrink-0 items-center justify-center overflow-hidden rounded bg-muted;
+	}
+	.asset-chip-file > img {
+		@apply size-full object-cover;
+	}
+	.asset-credit a {
+		@apply underline underline-offset-2 hover:text-foreground;
+	}
+	/* Two buttons leave a phone little room for the file's name: there they show only their icons. */
+	.artifact-actions:has(> :nth-child(2)) > .btn {
+		@apply max-sm:w-8 max-sm:px-0;
+	}
+	.artifact-actions:has(> :nth-child(2)) > .btn > span {
+		@apply max-sm:hidden;
+	}
+
+	/* A map the assistant showed: as wide as the answer, squarer on a phone so a route still has room. */
+	.map-embed {
+		@apply block aspect-[4/3] w-full rounded-lg border bg-muted sm:aspect-video;
+	}
+
+	/* A question the assistant asks, as a card in its turn: each question over its options, then room for words of one's
+	   own. An option is a row to tap, which sends a lone question with one answer at once, or to tick. Once answered, or
+	   once the person wrote something else, the card stays as a record of what it offered, the picked options ticked. */
+	/* What a card quotes comes from the model (a place, an option, an address) and can hold a word longer than a phone
+	   is wide: it breaks anywhere, which also lets the card's rows of icon and text shrink to the card. */
+	.ask {
+		@apply space-y-5 rounded-xl border bg-card p-4 wrap-anywhere;
+	}
+	/* Open, it waits on the person: lifted off the page, an amber edge and "Your turn" atop it (YourTurn). The edge is
+	   an inset shadow rather than a border, so it follows the corners and nothing inside is clipped. */
+	.ask:not([data-state="closed"]) {
+		@apply space-y-4 ps-5;
+		box-shadow:
+			inset 3px 0 0 var(--attention),
+			0 8px 24px -10px color-mix(in oklab, var(--foreground) 18%, transparent),
+			0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+	}
+	.ask-turn {
+		@apply flex items-center gap-2 text-xs font-semibold text-attention-foreground;
+	}
+	.ask-turn-dot {
+		@apply size-2 shrink-0 rounded-full bg-attention ring-[3px] ring-attention-soft;
+	}
+	.ask[data-state="closed"] {
+		@apply space-y-4 bg-transparent;
+	}
+	.ask-form {
+		@apply space-y-5;
+	}
+	/* A fieldset, which would otherwise be as wide as its widest line. */
+	.ask-question {
+		@apply min-w-0 space-y-2;
+	}
+	.ask-title {
+		@apply font-display text-[1.0625rem] font-semibold tracking-tight text-pretty;
+	}
+	.ask-hint {
+		@apply -mt-1 text-sm text-muted-foreground;
+	}
+	/* Where a question is among several, above it: "2 of 3". */
+	.ask-progress {
+		@apply mb-1 block font-sans text-xs font-medium tracking-normal text-muted-foreground tabular-nums;
+	}
+	/* The number key that picks an option, at its end, only where there is a keyboard. */
+	.ask-key {
+		@apply ms-auto hidden h-5 min-w-5 shrink-0 items-center justify-center self-center rounded border bg-muted px-1 font-sans text-[0.6875rem] font-medium text-muted-foreground tabular-nums pointer-fine:inline-flex;
+	}
+	.ask-choices {
+		@apply flex flex-col gap-2;
+	}
+	.ask-option {
+		@apply flex w-full cursor-pointer items-start gap-3 rounded-lg border bg-background px-3 py-2.5 text-start transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 has-checked:border-primary/40 has-checked:bg-primary/5 has-focus-visible:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50;
+	}
+	/* The tick sits on the label's first line. */
+	.ask-option > .input {
+		@apply mt-0.5;
+	}
+	.ask-option-text {
+		@apply flex min-w-0 flex-col gap-0.5;
+	}
+	.ask-label {
+		@apply text-sm font-medium break-words;
+	}
+	.ask-description {
+		@apply text-sm break-words text-muted-foreground;
+	}
+	/* Words of one's own, beside their own Send on a lone question. */
+	.ask-own {
+		@apply flex items-center gap-2;
+	}
+	.ask-own > .input {
+		@apply min-w-0 flex-1;
+	}
+	.ask-footer {
+		@apply flex justify-end gap-2;
+	}
+	@media (pointer: coarse) {
+		:is(.ask-footer, .ask-own) > .btn {
+			@apply h-10;
+		}
+	}
+	/* Sent, the card waits for the stream to close it: one tap is enough. */
+	[data-ask].htmx-request {
+		@apply pointer-events-none opacity-60;
+	}
+	/* The record: the options offered, the picked ones ticked and in full colour. */
+	.ask-asked {
+		@apply space-y-1 text-sm text-muted-foreground;
+	}
+	.ask-asked > li {
+		@apply flex items-start gap-2;
+	}
+	/* Where a picked option's tick goes, kept empty for the others so their labels line up. */
+	.ask-mark {
+		@apply mt-0.5 flex size-4 shrink-0 text-primary;
+	}
+	.ask-asked > li[data-picked] {
+		@apply font-medium text-foreground;
+	}
+	/* A proposed change to the calendar: each event as a short list of its fields, label over value on a phone and beside
+	   it from sm, a change's old value struck through before the new one. */
+	.calendar-event {
+		@apply grid gap-1.5 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-4;
+	}
+	/* Only a row gap of its own: the columns keep the list's gap through the subgrid. */
+	.calendar-event > div {
+		@apply grid min-w-0 gap-y-0.5 sm:col-span-2 sm:grid-cols-subgrid;
+	}
+	.calendar-event dt {
+		@apply text-muted-foreground;
+	}
+	.calendar-event dd {
+		@apply min-w-0 break-words whitespace-pre-line;
+	}
+	.calendar-event del {
+		@apply text-muted-foreground;
+	}
+	.calendar-one {
+		@apply rounded-lg border bg-background px-3 py-2.5;
+	}
+	.calendar-events {
+		@apply space-y-3;
+	}
+	.calendar-events > li {
+		@apply flex items-start gap-2 text-muted-foreground;
+	}
+	.calendar-events > li[data-picked] {
+		@apply text-foreground;
+	}
+	.calendar-record {
+		@apply min-w-0 flex-1 space-y-1.5;
+	}
+	.calendar-link {
+		@apply text-sm text-primary underline-offset-2 hover:underline;
+	}
+	/* A proposed schedule's next runs, one after the other, wrapping as they must. */
+	.schedule-next-runs {
+		@apply flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums;
+	}
+	/* An event on a card: a date tile beside its title, its hours and its place, then what else it has. A change lists
+	   each field that changes, before → after; a deletion strikes the event through. */
+	.calendar-item {
+		@apply flex min-w-0 items-start gap-3;
+	}
+	.date-tile {
+		@apply flex w-12 shrink-0 flex-col items-center rounded-md border bg-card py-1 leading-none;
+	}
+	.date-tile-weekday,
+	.date-tile-month {
+		@apply text-[0.6875rem] font-medium text-muted-foreground uppercase;
+	}
+	.date-tile-day {
+		@apply my-0.5 font-display text-xl font-semibold tabular-nums;
+	}
+	.calendar-item-body {
+		@apply min-w-0 flex-1 space-y-1;
+	}
+	.calendar-item-title {
+		@apply text-sm font-semibold wrap-anywhere text-foreground;
+	}
+	.calendar-item-line {
+		@apply flex min-w-0 items-start gap-1.5 text-sm wrap-anywhere text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0;
+	}
+	.calendar-item[data-action="delete"] :is(.calendar-item-title, .calendar-item-line > span) {
+		@apply text-muted-foreground line-through;
+	}
+	.calendar-changes {
+		@apply space-y-1 pt-1 text-sm;
+	}
+	.calendar-changes > li {
+		@apply flex min-w-0 flex-wrap items-baseline gap-x-1.5 wrap-anywhere;
+	}
+	.calendar-change-label {
+		@apply text-muted-foreground after:content-[":"];
+	}
+	.calendar-changes del {
+		@apply text-muted-foreground;
+	}
+	.calendar-changes ins {
+		@apply font-medium no-underline;
+	}
+
+	/* A spinner while the agent works, centred on the line's height. */
+	.spinner {
+		@apply inline-flex h-5 shrink-0 items-center self-start;
+	}
+	.spinner > svg {
+		@apply size-3.5 animate-spin;
+	}
+
+	/* The work between two things the assistant writes: one quiet line, as wide as what it says, with a chevron that
+	   opens it on its steps. The pending line, before a run has a block, looks the same. Its words of different sizes
+	   share a baseline; the spinner and the chevron sit on the first line. On a narrow screen the label gives way, cut
+	   short, so the counts, the badge and the chevron stay in sight and the line never runs past the screen. */
+	.activity > summary,
+	.activity-pending {
+		@apply flex w-fit max-w-full items-baseline gap-2 text-sm leading-5 text-muted-foreground select-none;
+	}
+	.activity > summary {
+		@apply cursor-pointer transition-colors hover:text-foreground;
+	}
+	/* What an answer saved, as chips at its end that open it in the panel, with Undo or Redo at their end behind a
+	   hairline. An undone change's chip is quieter, its notebook grey. */
+	.receipts {
+		@apply flex flex-wrap gap-2;
+	}
+	.receipt {
+		@apply inline-flex h-7 max-w-full min-w-0 items-center rounded-full border bg-card text-xs font-medium text-muted-foreground;
+	}
+	.receipt-link {
+		@apply inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-2.5 pe-3 transition-colors hover:text-foreground [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-primary [[data-state=undone]>&>svg]:text-muted-foreground;
+	}
+	.receipt-text {
+		@apply min-w-0 truncate;
+	}
+	.receipt-action {
+		@apply h-full shrink-0 cursor-pointer rounded-e-full border-s ps-2.5 pe-3 text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+	}
+	/* What the steps touched, as small icons before the line: the web, a map, the calendar, a note. */
+	.activity-icons {
+		@apply flex shrink-0 gap-1 self-center [&>svg]:size-3.5;
+	}
+	.activity-label {
+		@apply min-w-0 truncate;
+	}
+	/* A recap is a phrase written to be read: it wraps if it must, the counts after its last words. */
+	.activity-recap {
+		@apply min-w-0 text-pretty break-words;
+	}
+	/* How many steps, and how many failed: small figures beside its line. */
+	.activity-counts {
+		@apply shrink-0 text-xs leading-5 tabular-nums opacity-70;
+	}
+	.activity-recap > .activity-counts {
+		@apply ms-2 whitespace-nowrap;
+	}
+	.activity-counts > * + *::before {
+		content: " · ";
+	}
+	.activity summary > .badge {
+		@apply shrink-0;
+	}
+	/* The chevron points at the line while it is closed and down the steps once it is open. */
+	.activity summary > svg {
+		@apply mt-0.5 shrink-0 self-start opacity-70 transition-transform;
+	}
+	.activity[open] > summary > svg,
+	.activity-step[open] > summary > svg {
+		@apply rotate-90;
+	}
+	/* Open or closed at once, fading in rather than growing as Basecoat animates details: the page follows and holds the
+	   transcript's end by measuring it, which a block halfway through its animation would throw off. */
+	.activity::details-content,
+	.activity-step::details-content {
+		transition-property: opacity;
+	}
+	/* Open, the steps hang from a line down the block's left edge, each a row that opens in place on what it holds. */
+	.activity-steps {
+		@apply mt-3 ms-1.5 space-y-2 border-s ps-4 pb-1;
+	}
+	.activity-step-label {
+		@apply min-w-0 truncate text-sm text-foreground;
+	}
+	/* A thought in a box of its own, scrolling past a few lines like a tool's output, in the text's own font. */
+	.activity-thought-text {
+		@apply max-h-64 overflow-auto rounded-md bg-muted p-2 text-sm whitespace-pre-wrap break-words text-muted-foreground;
+	}
+	/* The tool's id, then what it was given and returned. */
+	.tool-body {
+		@apply space-y-2;
+	}
+	.activity-step > summary {
+		@apply flex w-fit max-w-full cursor-pointer items-baseline gap-2 text-sm leading-5 text-muted-foreground select-none;
+	}
+	/* What a row holds, under its line once it is open. */
+	.activity-step > :not(summary) {
+		@apply mt-2;
+	}
+
+	/* What is under way shimmers, a light passing over the muted text; without motion, it stays still. */
+	.shimmer {
+		@apply bg-clip-text text-transparent;
+		background-image: linear-gradient(
+			90deg,
+			var(--muted-foreground) 40%,
+			var(--foreground) 50%,
+			var(--muted-foreground) 60%
+		);
+		background-size: 300% 100%;
+		animation: shimmer 2s linear infinite;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.shimmer,
+		.spinner > svg {
+			animation: none;
+		}
+		/* Basecoat's menus and dialogs fade and scale as they open: without motion, they are there at once. */
+		[data-popover],
+		:is(.dialog, .alert-dialog),
+		:is(.dialog, .alert-dialog) > *,
+		:is(.dialog, .alert-dialog)::backdrop {
+			transition: none;
+		}
+	}
+	/* What is new to the reader rises into place once (app/transcript.js marks it): their message, an answer starting,
+	   a card. Opacity and a short lift only, so nothing around it moves. */
+	@media (prefers-reduced-motion: no-preference) {
+		[data-enter] {
+			animation: enter 180ms ease-out;
+		}
+	}
+
+	/* Copy buttons swap their icon for a check while "Copied" shows. */
+	.copy-button > svg:last-child,
+	.copy-button[data-copied] > svg:first-child {
+		display: none;
+	}
+	.copy-button[data-copied] > svg:last-child {
+		display: block;
+	}
+	/* Under an answer that used the web: a row of quiet chips, one per page, which wraps; past the first few, the rest
+	   hide until "+N more" opens, which then goes. A mark in the text lights its chip while it is hovered or focused. */
+	.answer-sources {
+		@apply flex flex-wrap items-center gap-1.5 [&>li]:max-w-full [&>li]:min-w-0;
+	}
+	.answer-sources:has(> .answer-sources-fold > details:not([open])) > [data-folded],
+	.answer-sources-fold:has(> details[open]) {
+		display: none;
+	}
+	.source-chip {
+		@apply flex h-7 max-w-full min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full border px-2 text-xs text-foreground no-underline transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring data-lit:border-ring data-lit:bg-accent [&>svg]:shrink-0 [&>svg]:text-muted-foreground;
+	}
+	summary.source-chip {
+		@apply text-muted-foreground hover:text-foreground;
+	}
+	summary.source-chip::-webkit-details-marker {
+		display: none;
+	}
+	.source-chip-site {
+		@apply max-w-40 shrink-0 truncate text-muted-foreground;
+	}
+	.source-chip-title {
+		@apply max-w-56 truncate;
+	}
+	/* A page's number: a small link to it after the sentence it supports, and at the start of its chip under the answer.
+	   In the text, it is easier to touch than it looks. */
+	.source-mark {
+		@apply inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-muted px-1 text-[0.6875rem] leading-none font-medium text-muted-foreground tabular-nums;
+	}
+	.md a.source-mark {
+		@apply ms-0.5 align-[0.125em] text-muted-foreground no-underline hover:bg-accent hover:text-foreground;
+	}
+	.md a.source-mark::after {
+		content: "";
+		position: absolute;
+		inset: -0.375rem -0.125rem;
+	}
+
+	/* Under each answered turn: copy, then a timer whose tooltip says when and how long, on a tint of its own. A pointer sees it while it hovers
+	   the turn or a key focuses the toolbar; a touch screen, which has no hover, always does. It shows and hides at once:
+	   Safari can leave a fading-out element painted after it reaches transparent. */
+	.answer-toolbar {
+		@apply -mt-1 -ms-1.5 flex w-fit items-center gap-1 py-0.5 pe-3 text-xs text-muted-foreground;
+	}
+	@media (hover: hover) {
+		.turn:not(:hover) > .answer-toolbar:not(:focus-within) {
+			@apply opacity-0;
+		}
+		/* Hidden until hovered, it reserves no row of its own: it floats in the space between this turn and the next
+		   (the last line's 12px and the turns' 20px), so answers sit as close as messages do. flow-root keeps that 12px
+		   inside the turn, where the toolbar is placed from. */
+		.turn:has(> .answer-toolbar) {
+			display: flow-root;
+			position: relative;
+		}
+		.turn > .answer-toolbar {
+			position: absolute;
+			top: calc(100% - 1rem);
+			margin-top: 0;
+		}
+	}
+	/* Each button's tap area reaches 44px: closer than this, a finger meant for one would get the other. */
+	@media (pointer: coarse) {
+		.answer-toolbar {
+			@apply gap-3;
+		}
+	}
+	.code-block {
+		@apply relative;
+	}
+	/* On the block's own background, so a long line scrolls under the button instead of showing through it. */
+	.code-block > .copy-button {
+		@apply absolute end-1.5 top-1.5 bg-muted;
+	}
+	.tool-pre {
+		@apply max-h-64 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words;
+	}
+
+	/* Rendered Markdown from the model. */
+	.md {
+		@apply leading-relaxed break-words;
+	}
+	.md > * + * {
+		@apply mt-3;
+	}
+	.md h1,
+	.md h2,
+	.md h3 {
+		@apply font-semibold;
+	}
+	.md h1 {
+		@apply text-xl;
+	}
+	.md h2 {
+		@apply text-lg;
+	}
+	.md ul {
+		@apply list-disc pl-5;
+	}
+	.md ol {
+		@apply list-decimal pl-5;
+	}
+	.md li + li {
+		@apply mt-1;
+	}
+	/* A checklist line: its box where the bullet would be, the whole line a label that ticks it, its text struck
+	   through once ticked. A list of them loses the bullets' indent; a plain line among them keeps its bullet inside. */
+	.md ul:has(> li.task) {
+		@apply pl-0;
+	}
+	.md ul:has(> li.task) > li:not(.task) {
+		@apply list-inside;
+	}
+	.md li.task {
+		@apply list-none;
+	}
+	.md li.task label {
+		@apply flex items-start gap-2.5 py-0.5;
+	}
+	.md li.task label:has(> input:enabled) {
+		@apply cursor-pointer;
+	}
+	.md li.task label > input {
+		/* Level with the first line of the text, whatever its size. */
+		margin-top: calc((1lh - 1rem) / 2);
+		@apply shrink-0;
+	}
+	.md li.task label > input:disabled {
+		@apply cursor-default opacity-100;
+	}
+	.md li.task label:has(> input:checked) > span {
+		@apply text-muted-foreground line-through decoration-muted-foreground/60;
+	}
+	.md a {
+		@apply text-primary underline underline-offset-2;
+	}
+	.md code {
+		@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.875em];
+	}
+	.md pre {
+		@apply overflow-x-auto rounded-lg bg-muted p-3 text-sm;
+	}
+	.md .code-block > pre {
+		@apply pe-11;
+	}
+	/* A phone's copy button is a fingertip wide: the code starts below it rather than under it. */
+	@media (pointer: coarse) {
+		.md .code-block > pre {
+			@apply pt-11;
+		}
+	}
+	.md pre code {
+		@apply bg-transparent p-0;
+	}
+	.md blockquote {
+		@apply border-l-2 pl-3 text-muted-foreground;
+	}
+	.md table {
+		@apply block overflow-x-auto text-sm;
+	}
+	/* biome-ignore lint/style/noDescendingSpecificity: a file preview's table (`.file-preview-table`) is never inside `.md`. */
+	.md th,
+	.md td {
+		@apply border px-2 py-1 text-left;
+	}
+	.md hr {
+		@apply my-4;
+	}
+
+	/* Notes: what the assistant keeps between conversations (`ui/notes.tsx`). The Notes page lists the notes, Family
+	   first, then the archive and the trash; a note opens in the panel, with its text and its earlier versions. Lists
+	   are bordered rows, like the question cards' options. */
+	.notes {
+		@apply flex min-w-0 flex-col gap-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] break-words;
+	}
+	.notes-section {
+		@apply flex flex-col gap-3;
+	}
+	.notes-list,
+	.note-versions {
+		@apply flex flex-col divide-y overflow-hidden rounded-lg border;
+	}
+	.notes-row {
+		@apply flex flex-wrap items-center gap-2;
+	}
+	/* A row: its kind's icon in a small tile, then its title over its summary and a line of what is left and when. */
+	.notes-row > a {
+		@apply flex min-w-0 flex-1 basis-60 items-start gap-3 px-3 py-2.5 transition-colors hover:bg-accent/50;
+	}
+	.notes-row-icon {
+		@apply mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground;
+	}
+	.notes-row-text {
+		@apply flex min-w-0 flex-1 flex-col gap-0.5;
+	}
+	.notes-row-title {
+		@apply flex items-center gap-1.5 font-medium break-words [&>svg]:shrink-0 [&>svg]:text-muted-foreground;
+	}
+	/* Family, pinned above the other notes in a card of its own, the family's mark in its tile. */
+	.notes-family > a {
+		@apply flex min-w-0 items-start gap-4 rounded-xl border bg-card px-4 py-4 transition-colors hover:bg-accent/40;
+		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+	}
+	.notes-family-mark {
+		@apply flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary [&>svg]:size-5!;
+	}
+	.notes-family-title {
+		@apply font-display text-lg font-semibold tracking-tight;
+	}
+	.notes-family-chevron {
+		@apply mt-2.5 flex shrink-0 text-muted-foreground;
+	}
+	.notes-row-summary {
+		@apply text-sm break-words text-muted-foreground;
+	}
+	.notes-row-meta {
+		@apply text-xs text-muted-foreground;
+	}
+	.notes-row-actions {
+		@apply flex shrink-0 flex-wrap gap-2 px-3 py-2;
+	}
+	/* An empty list (`ui/empty.tsx`): its kind's icon in a soft round tile, a sentence, and what to do about it. */
+	.empty-state {
+		@apply flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-8 text-center;
+	}
+	.empty-state-icon {
+		@apply flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary [&>svg]:size-5!;
+	}
+	.empty-state-text {
+		@apply max-w-md text-sm text-pretty text-muted-foreground;
+	}
+	/* The owner's connectors page (`ui/connectors.tsx`): a card per connector, its tools' modes in a fold. */
+	.connectors {
+		@apply flex flex-col gap-3;
+	}
+	.connector {
+		@apply flex min-w-0 flex-col gap-3 rounded-lg border p-4;
+	}
+	.connector-head {
+		@apply flex min-w-0 items-start gap-3;
+	}
+	/* A state in a word, with a dot of its colour: ready in green, waiting on someone in amber. */
+	.status-badge {
+		@apply flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground;
+	}
+	.status-badge::before {
+		@apply size-1.5 rounded-full bg-muted-foreground;
+		content: "";
+	}
+	.status-badge[data-state="ready"]::before {
+		@apply bg-success;
+	}
+	.status-badge[data-state="attention"] {
+		@apply border-attention/40 bg-attention-soft text-attention-foreground;
+	}
+	.status-badge[data-state="attention"]::before {
+		@apply bg-attention;
+	}
+	.connector-tools {
+		@apply flex flex-col divide-y;
+	}
+	.connector-tool {
+		@apply flex min-w-0 items-center gap-3 py-2;
+	}
+	.connector-guidance {
+		@apply max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words;
+	}
+	/* The add form's button says it reads the server while its request goes. */
+	.connector-reading {
+		@apply hidden;
+	}
+	form.htmx-request .connector-reading {
+		@apply inline;
+	}
+	form.htmx-request .connector-read {
+		@apply hidden;
+	}
+	/* Folded parts, opened by their line, whose chevron turns: the archive, the trash, a note's versions and each
+	   version. */
+	.notes-fold > summary {
+		@apply flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground;
+	}
+	.notes-fold > summary::-webkit-details-marker {
+		display: none;
+	}
+	.notes-chevron {
+		@apply flex shrink-0 transition-transform;
+	}
+	.notes-fold[open] > summary > .notes-chevron {
+		@apply rotate-90;
+	}
+	.notes-fold-content {
+		@apply mt-3 flex flex-col gap-3;
+	}
+	.notes-form {
+		@apply grid gap-4 rounded-lg border p-4;
+	}
+	.note-section {
+		@apply flex flex-col gap-3;
+	}
+	.note-details {
+		@apply flex flex-col gap-2;
+	}
+	/* A note's header in the panel: its name, its pencil, and its menu at the line's end, by the name's first line. */
+	.note-head {
+		@apply flex min-w-0 items-start gap-2;
+	}
+	.note-title {
+		@apply min-w-0 flex-1 font-display text-xl font-semibold tracking-tight break-words;
+	}
+	/* Whose it is, in a chip: the family's with its mark, in green, or the reader's own. */
+	.note-whose-chip {
+		@apply flex w-fit items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground [&>svg]:size-3.5!;
+	}
+	.note-whose-chip[data-family] {
+		@apply border-primary/30 bg-primary/10 text-primary;
+	}
+	/* The Notes page's search, over the list, outside what its stream replaces. */
+	.notes-search {
+		@apply mx-auto w-full max-w-3xl px-4 pt-6;
+	}
+	.note-actions {
+		@apply mt-1 flex flex-wrap gap-2;
+	}
+	.note-body {
+		@apply flex flex-col items-start gap-3;
+	}
+	.note-body > .md,
+	.note-body > form {
+		@apply w-full;
+	}
+	/* A note, or a part of it, the assistant showed in its answer: a card whose title opens the note, and whose text
+	   scrolls within it past a dozen lines, without carrying the conversation along at its ends. */
+	.note-excerpt {
+		@apply overflow-hidden rounded-lg border bg-card;
+	}
+	.note-excerpt-header {
+		@apply flex min-w-0 items-center gap-2 border-b px-3 py-2 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0;
+	}
+	.note-excerpt-header > a {
+		@apply truncate font-medium text-foreground underline-offset-2 hover:underline;
+	}
+	.note-excerpt-section {
+		@apply truncate;
+	}
+	.note-excerpt-body {
+		@apply max-h-80 overflow-y-auto overscroll-contain px-3 py-2;
+	}
+	.note-excerpt-empty {
+		@apply px-3 py-2 text-sm text-muted-foreground;
+	}
+	.note-textarea {
+		@apply min-h-60 font-mono text-sm;
+	}
+	.note-version-line a {
+		@apply underline underline-offset-2 hover:text-foreground;
+	}
+	.note-version {
+		@apply flex items-start justify-between gap-3 px-3 py-2;
+	}
+	.note-version > .notes-fold {
+		@apply min-w-0 flex-1;
+	}
+	.note-version-line {
+		@apply flex flex-col text-sm;
+	}
+	.note-version-fold > .notes-fold-content {
+		@apply mt-2 gap-2 text-sm text-muted-foreground;
+	}
+	.note-version-body {
+		@apply max-h-48 overflow-auto font-sans text-sm break-words whitespace-pre-wrap;
+	}
+	/* On the Notes page, the note open in the panel. */
+	.notes-row[data-open] > a,
+	.notes-family[data-open] > a {
+		@apply bg-accent/60;
+	}
+
+	/* The toasts that say Mamilou cannot be reached, or that a request failed: at the top, under the header, so they
+	   never cover the composer, at the end of a wide screen and across a narrow one. */
+	.toaster {
+		@apply top-[calc(var(--header-height)+env(safe-area-inset-top))] bottom-auto flex-col;
+	}
+	/* Sentences, which wrap between words: Basecoat breaks anywhere, for an address. */
+	.toaster .toast .toast-content section p {
+		@apply break-normal wrap-break-word;
+	}
+
+	/* The Notes and Documents pages, rows above the list, at its margins. */
+	.sidebar-pages {
+		@apply px-2 pt-2;
+	}
+	/* The sidebar's Search: a button that looks like the field it opens, with the key that opens it from anywhere. */
+	.sidebar-search {
+		@apply flex h-9 w-full items-center gap-2 rounded-md border bg-background px-3 text-start text-sm text-muted-foreground shadow-xs hover:bg-muted/50 dark:bg-input/30;
+	}
+
+	/* Who is signed in, at the sidebar's foot: an initial in a circle, their name and address, the whole a button that
+	   opens Settings. On a laptop or tablet the family shares, it is what says whose conversations these are. */
+	.person {
+		@apply flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md p-2 text-start transition-colors outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50;
+	}
+	/* Its gear, at the end, quiet until the row is hovered. */
+	.person-gear {
+		@apply ms-auto flex shrink-0 p-1 text-muted-foreground [.person:hover_&]:text-sidebar-accent-foreground [&>svg]:size-4;
+	}
+	/* A person's picture, or their initial while they have none: 32px at the sidebar's foot, other sizes where they say. */
+	.person-mark {
+		@apply flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground;
+	}
+	.person-names {
+		@apply flex min-w-0 flex-col;
+	}
+	.person-name {
+		@apply truncate text-sm font-medium;
+	}
+	.person-email {
+		@apply truncate text-xs text-muted-foreground;
+	}
+
+	/* Whose a row's conversation is, after its title: someone else's picture or initial, or the family's mark on the
+	   reader's own shared one. It never shrinks; the title does. */
+	.thread-whose {
+		@apply ms-auto flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.625rem] font-semibold text-muted-foreground [&>svg]:size-3;
+	}
+	/* Show more under a list, and New in a project's fold: rows of their own, with their icon, quieter than the
+	   conversations' titles. Basecoat colours every row like a title, so these outrank it. */
+	#threads li > :is(.thread-more, .project-fold-new) {
+		@apply text-muted-foreground hover:text-sidebar-accent-foreground;
+	}
+	/* Under a finger, every row is 40px tall, and the projects' small + answers a tap 40px around it. */
+	@media (pointer: coarse) {
+		.sidebar nav li > :is(a, button, details > summary) {
+			@apply h-auto min-h-10;
+		}
+		.project-group > h3 > .btn {
+			@apply relative after:absolute after:-inset-2 after:content-[""];
+		}
+	}
+
+	/* Threads by day. The title takes the whole row; a row's menu sits at its right end, over the title's last
+	   characters, which it covers in the row's colour after a short fade. A pointer sees it on the row it hovers. */
+	.thread-list {
+		@apply flex flex-col gap-3;
+	}
+	.thread-menu {
+		@apply absolute inset-y-0 end-1 flex items-center;
+	}
+	/* The row's colour, lit while the pointer is on it, its menu is open or it is the open page's: the cover's. */
+	#threads li {
+		--row: var(--sidebar);
+	}
+	#threads li:has(> a:is(:hover, [aria-current="page"])),
+	#threads li:has(> details > summary:hover),
+	#threads li:has(> .thread-menu:hover),
+	#threads li:has(> .thread-menu > [aria-expanded="true"]) {
+		--row: var(--sidebar-accent);
+	}
+	/* Clicks go through it to the title's link. */
+	.thread-menu::before {
+		@apply pointer-events-none absolute inset-y-0 -start-4 end-0 content-[""];
+		background: linear-gradient(to right, transparent, var(--row) 1rem);
+	}
+	/* Over the cover, whose own colours it keeps when hovered or open. */
+	.thread-menu > button {
+		@apply relative;
+	}
+	/* The title stops short of a running thread's spinner, or a waiting one's dot. */
+	#threads li:has(> :is(.thread-spinner, .thread-waiting)) > a {
+		@apply pe-9 pointer-coarse:pe-11;
+	}
+	/* While a thread runs, a spinner holds its menu button's place, the button's size, and gives way whenever the button
+	   shows: on hover (below), keyboard focus, or while the menu is open. Clicks go through it to what is under it. A
+	   thread whose question waits for the person's answer has an amber dot there instead, and it gives way too. */
+	.thread-spinner,
+	.thread-waiting {
+		@apply pointer-events-none absolute inset-y-0 end-1 flex w-8 items-center justify-center pointer-coarse:w-10;
+	}
+	.thread-spinner {
+		@apply text-muted-foreground [&>svg]:size-3.5 [&>svg]:animate-spin;
+	}
+	.thread-waiting::before {
+		@apply size-2 rounded-full bg-attention ring-[3px] ring-attention-soft content-[""];
+	}
+	#threads li:has(:focus-visible) :is(.thread-spinner, .thread-waiting),
+	#threads li:has(.thread-menu > [aria-expanded="true"]) :is(.thread-spinner, .thread-waiting) {
+		@apply opacity-0;
+	}
+	/* The menu, its button and its cover, shows and hides at once, with no transition: Safari can leave a fading-out
+	   element painted after it reaches transparent, on every row the pointer passed. Keyboard focus only: a clicked
+	   link or a closed menu keeps its focus, which would leave the button showing on a row the pointer has long left.
+	   Hidden first, then shown by positive rules: Safari does not always restyle a row the pointer leaves when :hover
+	   sits inside :not() beside :has(), and left a button showing on every row passed over. */
+	@media (hover: hover) {
+		#threads .thread-menu {
+			@apply opacity-0;
+		}
+		/* A project's row holds its conversations: its menu shows for its own line, not for theirs. */
+		#threads li > .thread-menu:hover,
+		#threads li .thread-menu:has(> [aria-expanded="true"]),
+		#threads li > .thread-menu:has(:focus-visible),
+		#threads li:not([data-project]):hover > .thread-menu,
+		#threads li:not([data-project]):has(:focus-visible) > .thread-menu,
+		#threads li[data-project]:has(> details > summary:hover) > .thread-menu,
+		#threads li[data-project]:has(> details > summary :focus-visible) > .thread-menu {
+			@apply opacity-100;
+		}
+		#threads li:hover :is(.thread-spinner, .thread-waiting) {
+			@apply opacity-0;
+		}
+	}
+	/* The menu button sits over the row's end: the pointer on it, or its menu open, keeps the row lit as its link's own
+	   hover does, a project's line included. Browsers drop a :has() inside another, so the open menu has its own lines. */
+	#threads li:has(> .thread-menu:hover) > a,
+	#threads li:has(> .thread-menu > [aria-expanded="true"]) > a,
+	#threads li:has(> .thread-menu:hover) > details > summary,
+	#threads li:has(> .thread-menu > [aria-expanded="true"]) > details > summary {
+		@apply bg-sidebar-accent text-sidebar-accent-foreground;
+	}
+	/* A touch screen has no hover: a long press on the row opens its menu (app/sidebar.js), so the title gets the whole row and
+	   the button shows only while the menu is open. The press selects no text and brings up no system link menu. */
+	@media (hover: none) {
+		#threads li > a {
+			@apply select-none;
+			-webkit-touch-callout: none;
+		}
+		#threads li:not(:has(:focus-visible)) .thread-menu:not(:has(> [aria-expanded="true"])) {
+			@apply pointer-events-none opacity-0;
+		}
+	}
+}
+
+@keyframes enter {
+	from {
+		opacity: 0;
+		translate: 0 0.25rem;
+	}
+}
+@keyframes enter-beside {
+	from {
+		opacity: 0;
+		translate: 0.75rem 0;
+	}
+}
+@keyframes enter-over {
+	from {
+		opacity: 0;
+		translate: 0 1.5rem;
+	}
+}
+
+@keyframes leave-back {
+	to {
+		opacity: 0;
+		translate: 1.5rem 0;
+	}
+}
+
+@keyframes sheet-rise {
+	from {
+		translate: 0 100%;
+	}
+}
+
+@keyframes shimmer {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: 0 0;
+	}
+}
+
+/* Libraries and projects: a library's files on its note's page, the card that allows a conversation to read some, the
+   panel's controls for them, and a conversation's project in the sidebar and the composer. */
+@layer components {
+	.library-header {
+		@apply flex flex-wrap items-center justify-between gap-2;
+	}
+	.library-title {
+		@apply flex items-center gap-2 font-display text-lg font-semibold tracking-tight [&>svg]:shrink-0;
+	}
+	/* On the Documents page, a project's heading goes to its page. */
+	.library-title > a {
+		@apply underline-offset-2 hover:underline;
+	}
+	/* Documents, a row each like a note's: its type's icon in a small tile, then its name over its description and a
+	   line of its type, size and date; the link takes the row, its menu the end. */
+	.library-files {
+		@apply flex flex-col divide-y rounded-lg border;
+	}
+	.library-file {
+		@apply flex items-center gap-1 pe-1;
+	}
+	.library-file-link {
+		@apply flex min-w-0 flex-1 items-start gap-3 px-3 py-2.5 transition-colors hover:bg-accent/50;
+	}
+	.library-file-icon {
+		@apply mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground;
+	}
+	.library-file-text {
+		@apply flex min-w-0 flex-1 flex-col gap-0.5;
+	}
+	.library-file-name {
+		@apply font-medium break-words;
+	}
+	.library-file-description {
+		@apply line-clamp-2 text-sm break-words text-muted-foreground;
+	}
+	.library-file-description > .spinner {
+		@apply me-1 inline-flex align-[-2px];
+	}
+	.library-file-meta {
+		@apply text-xs text-muted-foreground;
+	}
+	/* A description being edited takes the whole row. */
+	.library-file-editing {
+		@apply block px-3 py-3;
+	}
+	.grant-web {
+		@apply text-destructive;
+	}
+	/* What a call held for approval would send, in the calendar card's list, each name in code's type: a long address
+	   breaks anywhere, a value that is not text is compact JSON, and a long one is folded on its start, which its fold
+	   no longer shows once open. */
+	.approval-arguments dt {
+		@apply font-mono text-xs leading-5;
+	}
+	.approval-arguments dd {
+		@apply wrap-anywhere;
+	}
+	.approval-json {
+		@apply font-mono text-xs;
+	}
+	.approval-fold > summary {
+		@apply w-full items-start font-normal text-foreground [&_.notes-chevron]:mt-0.5;
+	}
+	.approval-fold[open] .approval-start {
+		@apply sr-only;
+	}
+	.approval-fold > .notes-fold-content {
+		@apply mt-1;
+	}
+	/* The step a card holds, after its tool's icon. */
+	.approval-tool {
+		@apply flex items-start gap-2 [&>svg]:mt-[0.2em] [&>svg]:shrink-0 [&>svg]:text-muted-foreground;
+	}
+	/* A panel row with its control at the end: the row's link takes the rest. */
+	.panel-list > li:has(> .panel-item-action) {
+		@apply flex items-center gap-1;
+	}
+	.panel-list > li:has(> .panel-item-action) > .panel-item {
+		@apply min-w-0 flex-1;
+	}
+	.project-group h3 > .btn {
+		@apply -my-1;
+	}
+	/* A project in the sidebar is a fold: its name is a link to its page, and the rest of its line, the folder and
+	   Basecoat's chevron, unfolds its conversations. */
+	.project-fold > summary {
+		@apply cursor-pointer list-none;
+	}
+	.project-fold > summary::-webkit-details-marker {
+		display: none;
+	}
+	.project-fold-name {
+		@apply min-w-0 flex-1 truncate;
+	}
+	.project-fold-name[aria-current="page"] {
+		@apply font-medium;
+	}
+	/* A project's menu sits at the end of its own line, before the chevron that unfolds it, not over its conversations. */
+	#threads li[data-project] > .project-menu {
+		@apply bottom-auto end-7 h-8;
+	}
+	/* The conversation's project before its title in the header, a link to its page: both truncate, the title last. A
+	   narrow screen leaves the title the whole header: the project is in the panel and the sidebar there too. */
+	/* A page's title, large, over the line that says what the page is for (a project's, over its summary): the header's
+	   small title gives way, so the page is named once. */
+	.page-head {
+		@apply mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-4 pt-8 pb-2;
+	}
+	.page-title {
+		@apply font-display text-3xl font-semibold tracking-tight;
+	}
+	.page-lead {
+		@apply text-muted-foreground text-pretty;
+	}
+	body:has(.page-title) #thread-title {
+		@apply invisible;
+	}
+	.thread-heading {
+		@apply flex min-w-0 items-center gap-2 font-display text-base font-semibold tracking-tight;
+	}
+	/* The project and the sharing are chips in the text's face, quieter than the title they frame. */
+	.thread-heading-project,
+	.thread-heading-shared,
+	.thread-heading-branch {
+		@apply flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border px-2 font-sans text-xs font-medium tracking-normal text-muted-foreground [&>svg]:size-3.5;
+	}
+	.thread-heading-project {
+		@apply max-w-[40%] hover:bg-muted hover:text-foreground max-md:hidden;
+	}
+	a.thread-heading-branch {
+		@apply hover:bg-muted hover:text-foreground;
+	}
+	.thread-heading-face {
+		@apply flex size-4 items-center justify-center rounded-full bg-muted text-[0.5625rem] font-semibold;
+	}
+	/* On a phone the pill keeps its mark alone: the title needs the line. */
+	@media (width < 40rem) {
+		.thread-heading-shared,
+		.thread-heading-branch {
+			@apply size-6 justify-center p-0;
+		}
+		.thread-heading-shared-label,
+		.thread-heading-branch-label {
+			@apply sr-only;
+		}
+	}
+	.thread-heading-title {
+		@apply min-w-0 truncate;
+	}
+	.note-project {
+		@apply flex items-center gap-1.5 text-sm text-muted-foreground;
+	}
+	/* Whose a note or a project is: the family's, with its mark, or the reader's own. */
+	.note-whose {
+		@apply flex items-center gap-1.5 text-sm text-muted-foreground [&>svg]:size-4 [&>svg]:shrink-0;
+	}
+	.note-project > a {
+		@apply underline underline-offset-2 hover:text-foreground;
+	}
+	.project-chats {
+		@apply flex flex-col divide-y rounded-lg border text-sm;
+	}
+	.project-chats a {
+		@apply flex items-baseline gap-3 px-3 py-2.5 transition-colors hover:bg-accent/50;
+	}
+	.project-chat-title {
+		@apply min-w-0 flex-1 truncate;
+	}
+	.project-chat-day {
+		@apply shrink-0 text-xs text-muted-foreground;
+	}
+
+	/* Scheduled tasks (`ui/scheduled.tsx`): one list per owner, a row each, its time and repeat in a column of their own
+	   beside its name, marks, when it runs, how it last ran, who set up the family's, its prompt and runs folded. */
+	.schedules {
+		@apply flex flex-col divide-y rounded-xl border bg-card;
+	}
+	.schedule {
+		@apply grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 px-4 py-3.5 max-sm:grid-cols-[3.75rem_minmax(0,1fr)] max-sm:gap-x-3;
+	}
+	.schedule-time {
+		@apply flex flex-col pt-1 leading-tight;
+	}
+	.schedule-clock {
+		@apply font-display text-lg font-semibold tracking-tight tabular-nums;
+	}
+	.schedule-repeat {
+		@apply text-xs text-muted-foreground;
+	}
+	.schedule-body {
+		@apply flex min-w-0 flex-col gap-1.5;
+	}
+	/* The name takes the line, wrapping as it must, and the menu stays at its end, by the first line. */
+	.schedule-head {
+		@apply flex min-w-0 items-start gap-2;
+	}
+	.schedule-title {
+		@apply flex min-w-0 flex-1 items-start gap-1.5 pt-1 font-display font-semibold tracking-tight break-words [&>svg]:mt-1 [&>svg]:shrink-0 [&>svg]:text-muted-foreground;
+	}
+	/* A paused or ended one, quieter. */
+	.schedule[data-paused] .schedule-clock,
+	.schedule[data-paused] .schedule-title {
+		@apply text-muted-foreground;
+	}
+	/* How the latest run went: a dot of its state's colour, the failed one in red. */
+	.schedule-last {
+		@apply flex min-w-0 items-center gap-2 text-sm;
+	}
+	.schedule-last-text {
+		@apply min-w-0 truncate;
+	}
+	.schedule-dot {
+		@apply size-2 shrink-0 rounded-full bg-success;
+	}
+	.schedule-last:is([data-state="quiet"], [data-state="stopped"], [data-state="skipped"]) .schedule-dot {
+		@apply border-[1.5px] border-muted-foreground bg-transparent;
+	}
+	.schedule-last[data-state="running"] .schedule-dot,
+	.schedule-last[data-state="waiting"] .schedule-dot {
+		@apply bg-attention;
+	}
+	.schedule-last[data-state="failed"] {
+		@apply font-medium text-destructive;
+	}
+	.schedule-last[data-state="failed"] .schedule-dot {
+		@apply bg-destructive;
+	}
+	/* The schedule that runs next, atop the page: its time large, what it does, and Run now. */
+	.schedule-next {
+		@apply grid items-center gap-x-8 gap-y-3 rounded-xl border bg-card px-6 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto];
+		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+	}
+	.schedule-next-label {
+		@apply flex items-center gap-1.5 text-xs font-semibold text-primary [&>svg]:size-3.5;
+	}
+	.schedule-next-time {
+		@apply mt-1 font-display text-5xl leading-none font-bold tracking-tighter tabular-nums;
+	}
+	.schedule-next-title {
+		@apply font-display text-xl font-semibold tracking-tight break-words;
+	}
+	.schedule-next-prompt {
+		@apply mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground;
+	}
+	.schedule-next-whose {
+		@apply mt-2 flex items-center gap-1.5 text-sm text-muted-foreground [&>svg]:size-3.5;
+	}
+	.schedule-marks {
+		@apply flex flex-wrap items-center gap-2;
+	}
+	.schedule-when,
+	.schedule-who {
+		@apply text-sm text-muted-foreground;
+	}
+	/* A schedule's prompt opens just under its line, as it was written. */
+	.schedule-prompt > summary {
+		@apply font-normal;
+	}
+	.schedule-prompt > .notes-fold-content {
+		@apply mt-1 text-sm break-words whitespace-pre-wrap;
+	}
+	.schedule-runs {
+		@apply mt-1 flex flex-col divide-y overflow-hidden rounded-md border text-sm;
+	}
+	.schedule-runs > li > :is(a, div) {
+		@apply flex min-w-0 items-baseline gap-3 px-3 py-2;
+	}
+	.schedule-runs > li > a {
+		@apply transition-colors hover:bg-accent/50;
+	}
+	.schedule-run-when {
+		@apply shrink-0 text-xs text-muted-foreground tabular-nums;
+	}
+	.schedule-run-text {
+		@apply min-w-0 flex-1 truncate;
+	}
+	.schedule-run-text:is([data-state="quiet"], [data-state="stopped"], [data-state="running"], [data-state="skipped"]) {
+		@apply text-muted-foreground;
+	}
+	.schedule-run-text[data-state="failed"] {
+		@apply text-destructive;
+	}
+	.schedule-run-by {
+		@apply text-muted-foreground;
+	}
+	/* A proposed schedule's prompt, whole, on its card; and a run's, in its first message. */
+	.schedule-proposed-prompt,
+	.scheduled-prompt {
+		@apply break-words whitespace-pre-wrap;
+	}
+	.schedule-proposed-prompt {
+		@apply text-sm;
+	}
+	/* A run's row in the sidebar starts with a clock, a branch's with its mark. */
+	.thread-scheduled,
+	.thread-branch {
+		@apply flex shrink-0 text-muted-foreground [&>svg]:size-3.5;
+	}
+	/* Choices as a row of chips, the radio or box itself hidden: whose a schedule is, how it repeats, its days. */
+	.schedule-chips {
+		@apply flex min-w-0 flex-wrap items-center gap-2 text-sm;
+	}
+	.schedule-chips-label {
+		@apply w-full text-sm font-medium;
+	}
+	.schedule-chips > label {
+		@apply flex cursor-pointer items-center rounded-md border bg-background px-2.5 py-1 transition-colors select-none hover:bg-accent/50 has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50;
+	}
+	.schedule-chips > label > input {
+		@apply sr-only;
+	}
+	/* One choice of a few, as one control: the picked one raised on a quiet track. */
+	.segmented {
+		@apply inline-flex rounded-lg bg-muted p-0.5;
+	}
+	.segmented > label {
+		@apply flex cursor-pointer items-center rounded-md px-3 py-1 text-muted-foreground transition-colors select-none hover:text-foreground has-checked:bg-card has-checked:text-foreground has-checked:shadow-xs has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50;
+	}
+	.segmented > label > input {
+		@apply sr-only;
+	}
+	/* The same as buttons that say they are pressed, or links to the current choice, as Settings' theme and language. */
+	.segmented > :is(button, a) {
+		@apply flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs aria-[current=true]:bg-card aria-[current=true]:text-foreground aria-[current=true]:shadow-xs dark:aria-pressed:bg-foreground/12 dark:aria-[current=true]:bg-foreground/12;
+	}
+	/* On a card, whose it is reads as one line: its label first. */
+	.ask .schedule-chips-label {
+		@apply me-1 w-auto font-normal text-muted-foreground;
+	}
+	/* The edit form shows the fields of the rule chosen only, and whose it is unless a project decides: a field's own
+	   class, not a utility, which would outrank the rule hiding it. */
+	.schedule-form {
+		@apply gap-4;
+	}
+	.schedule-field {
+		@apply grid gap-2;
+	}
+	.schedule-span-days {
+		@apply flex flex-wrap gap-4;
+	}
+	.schedule-form:has([name="repeat"][value="once"]:checked) .schedule-span,
+	.schedule-form:not(:has([name="repeat"][value="once"]:checked)) .schedule-once,
+	.schedule-form:not(:has([name="repeat"][value="weekly"]:checked)) .schedule-weekly,
+	.schedule-form:not(:has([name="repeat"][value="monthly"]:checked)) .schedule-monthly,
+	.schedule-form:has([name="project"] option[value=""]:checked) .schedule-project-hint,
+	.schedule-form:not(:has([name="project"] option[value=""]:checked)) .schedule-whose {
+		@apply hidden;
+	}
+	/* The global search: near the top of a wide screen, the whole screen on a phone, its input first and its results
+	   scrolling under it, never sideways. The input's text is 16px, which keeps iOS from zooming in on it. */
+	.search-dialog > div {
+		@apply top-[12vh] max-h-[76vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl;
+	}
+	/* On a phone it is the whole screen, pinned to its edges, and it fades in without the dialogs' zoom: a sheet that
+	   grows from 95% would show the page behind it at its edges while it opens. */
+	@media (width < 40rem) {
+		.dialog.search-dialog > div,
+		.dialog.search-dialog:is([open], :popover-open) > div {
+			@apply inset-x-0 top-0 h-dvh max-h-none w-full max-w-none translate-x-0 scale-100 rounded-none border-0 pt-[env(safe-area-inset-top)];
+		}
+		@starting-style {
+			.dialog.search-dialog:is([open], :popover-open) > div {
+				@apply scale-100;
+			}
+		}
+	}
+	/* The close button, beside the input, on its line. */
+	.dialog.search-dialog > div > [data-dialog-close] {
+		@apply end-2 top-2;
+	}
+	.search-box {
+		@apply flex shrink-0 items-center gap-2 border-b ps-4 pe-12 text-muted-foreground;
+	}
+	.search-field {
+		@apply h-12 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground;
+	}
+	.search-results {
+		@apply min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2;
+	}
+	.search-heading {
+		@apply px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground;
+	}
+	.search-result {
+		@apply flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-start text-sm;
+	}
+	.search-result[aria-selected="true"] {
+		@apply bg-muted;
+	}
+	.search-result-icon {
+		@apply flex shrink-0 text-muted-foreground;
+	}
+	.search-result-text {
+		@apply flex min-w-0 flex-1 flex-col;
+	}
+	.search-result-title {
+		@apply truncate;
+	}
+	.search-result-context {
+		@apply truncate text-xs text-muted-foreground;
+	}
+	.search-empty {
+		@apply px-2 py-6 text-center text-sm text-muted-foreground;
+	}
+	/* Settings (`ui/settings.tsx`), a native settings screen: its sections' rows in inset cards on the paper's grey.
+	   Wider than a phone, a dialog of a fixed height, so it does not jump between tabs, with its sections' tabs down the
+	   left and one section shown at a time, which scrolls beside them. */
+	.dialog.settings-dialog > div {
+		@apply h-[min(40rem,calc(100dvh-4rem))] gap-0 overflow-hidden bg-background p-0 sm:max-w-3xl;
+	}
+	/* Its title on a bar of its own, the close button centred on it. */
+	.dialog.settings-dialog > div > header {
+		@apply flex h-14 shrink-0 justify-center border-b px-6 font-display text-lg font-semibold;
+	}
+	.dialog.settings-dialog > div > [data-dialog-close] {
+		@apply end-3 top-7 -translate-y-1/2;
+	}
+	.tabs.settings-tabs {
+		@apply min-h-0 flex-1 items-stretch gap-0;
+	}
+	.tabs.settings-tabs > [role="tablist"] {
+		@apply h-auto w-48 shrink-0 items-stretch justify-start gap-0.5 border-e p-3 max-sm:hidden;
+	}
+	.tabs.settings-tabs > [role="tablist"] > [role="tab"] {
+		@apply flex-none justify-start gap-2.5 rounded-md px-3 py-2 after:hidden;
+	}
+	/* Its id outranks Basecoat's line tabs, which clear a selected tab's background in the dark theme. */
+	#settings-dialog .settings-tabs > [role="tablist"] > [role="tab"][aria-selected="true"] {
+		@apply bg-foreground/8 text-foreground;
+	}
+	/* The one part that scrolls, on a phone as wider: never sideways, and never the page behind it. */
+	.settings-panels {
+		@apply flex min-h-0 min-w-0 flex-1 flex-col gap-8 overflow-x-hidden overflow-y-auto overscroll-contain p-6;
+	}
+	.settings-panel {
+		@apply flex flex-col gap-2 outline-none;
+	}
+	.settings-heading {
+		@apply px-1 pb-1 font-display text-base font-semibold;
+	}
+	/* What app/settings.js reads as notifications' box lays nothing out of its own. */
+	.settings-panel-body {
+		@apply contents;
+	}
+	/* A card of rows, a hairline between them. */
+	.settings-card {
+		@apply flex flex-col divide-y overflow-hidden rounded-lg border bg-card;
+	}
+	/* A row: its icon or picture, its label with a muted line under it, and its control at the end, which goes under
+	   them when the row is too narrow for both. */
+	.settings-row {
+		@apply flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3 text-start;
+	}
+	.settings-row-lead {
+		@apply flex shrink-0 self-start pt-0.5 text-muted-foreground;
+	}
+	.settings-row-text {
+		@apply flex min-w-0 flex-1 basis-40 flex-col gap-0.5;
+	}
+	.settings-row-label {
+		@apply text-sm;
+	}
+	.settings-row-hint {
+		@apply text-xs text-muted-foreground;
+	}
+	.settings-row-control {
+		@apply ms-auto flex shrink-0 items-center gap-2;
+	}
+	/* A text field takes the row's width, under its label. */
+	.settings-row-field {
+		@apply flex w-full gap-2;
+	}
+	/* A row that is a link or a button as a whole, as Sign out is, with its chevron at the end. */
+	.settings-row-link {
+		@apply w-full flex-nowrap cursor-pointer transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60;
+	}
+	.settings-row-chevron {
+		@apply ms-auto flex shrink-0 text-muted-foreground;
+	}
+	/* A line under a card, as a settings screen's footnote. */
+	.settings-note {
+		@apply px-1 text-xs text-muted-foreground;
+	}
+	@media (width >= 40rem) {
+		.settings-panel:not([data-active]) {
+			@apply hidden;
+		}
+	}
+	/* On a phone it is the whole screen, pinned to its edges as the search is, set against Basecoat's centring one
+	   property at a time (WebKit keeps a translate or a scale it is not told to drop): its title fixed atop, its sections
+	   scrolling under it, past the home indicator. A segmented control takes its row's width, under its label. */
+	@media (width < 40rem) {
+		.dialog.settings-dialog > div,
+		.dialog.settings-dialog:is([open], :popover-open) > div {
+			@apply inset-x-0 top-0 h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 scale-100 rounded-none ring-0;
+		}
+		@starting-style {
+			.dialog.settings-dialog:is([open], :popover-open) > div {
+				@apply scale-100;
+			}
+		}
+		.dialog.settings-dialog > div > header {
+			@apply h-[calc(env(safe-area-inset-top)+3.5rem)] px-4 pt-[env(safe-area-inset-top)];
+		}
+		.dialog.settings-dialog > div > [data-dialog-close] {
+			@apply top-[calc(env(safe-area-inset-top)+1.75rem)];
+		}
+		.settings-panels {
+			@apply px-4 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))];
+		}
+		.settings-row-control:has(> .segmented) {
+			@apply w-full;
+		}
+		.settings-row-control > .segmented {
+			@apply flex w-full;
+		}
+		.settings-row-control > .segmented > * {
+			@apply flex-1;
+		}
+	}
+	/* The project dialog's combobox opens over the dialog's edge rather than scrolling inside it. */
+	.dialog .project-dialog-body {
+		@apply overflow-visible;
+	}
+	#project-pick [role="option"] {
+		@apply gap-2;
+	}
+	.composer-project {
+		@apply col-span-full row-1 flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground;
+	}
+	/* A menu on a phone is a sheet from the bottom edge, over a dimmed page, with rows a thumb can hit: app/dialogs.js
+	   shows it in the top layer, as a popover, where no frosted header or sliding sidebar around its button holds it.
+	   It rises as it opens and sinks as it closes. A pointer keeps Basecoat's popover by its button. */
+	.dropdown-menu > [data-popover]:popover-open {
+		@apply inset-x-0 top-auto m-0 w-full max-w-none min-w-0 rounded-t-xl rounded-b-none border-0 pt-2 text-base;
+		/* Pinned to the bottom of what is visible, as the page is (app/composer.js), then by what app/dialogs.js measured
+		   it off: the top layer is placed in the layout viewport, which WebKit on an iPhone makes taller than the visible
+		   part, and bottom: 0 would sink the last rows under the browser's toolbar. */
+		bottom: calc(100% - var(--viewport-top, 0px) - var(--viewport-height, 100%) + var(--sheet-lift, 0px));
+		max-height: var(--sheet-max, calc(0.8 * var(--viewport-height, 100%)));
+		padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+		padding-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+		translate: none;
+		scale: none;
+	}
+	.dropdown-menu > [data-popover]:popover-open::backdrop {
+		@apply bg-black/40;
+	}
+	.dropdown-menu > [data-popover]:popover-open [role^="menuitem"] {
+		@apply min-h-11 text-base;
+	}
+	@media (pointer: coarse) and (max-width: 47.99rem) and (prefers-reduced-motion: no-preference) {
+		.dropdown-menu > [data-popover] {
+			transition-property: opacity, translate, visibility;
+			transition-duration: 200ms;
+			transition-timing-function: ease-out;
+		}
+		.dropdown-menu > [data-popover]:popover-open {
+			animation: sheet-rise 200ms ease-out;
+		}
+		.dropdown-menu > [data-popover]:popover-open[aria-hidden="true"] {
+			translate: 0 100%;
+		}
+		.dropdown-menu > [data-popover]:popover-open::backdrop {
+			transition: opacity 200ms ease-out;
+		}
+		.dropdown-menu > [data-popover]:popover-open[aria-hidden="true"]::backdrop {
+			opacity: 0;
+		}
+		@starting-style {
+			.dropdown-menu > [data-popover]:popover-open::backdrop {
+				opacity: 0;
+			}
+		}
+	}
+
+	/* The composer's "+" menu: what a message can bring, then the chat's switches, each ticked while on. */
+	.composer-menu {
+		@apply relative flex;
+	}
+	.composer-menu [role="menu"] {
+		@apply min-w-56;
+	}
+	/* A switch's label fills its row up to the tick: from the start, not centred as a button's text is. */
+	.composer-menu [role="menu"] > button {
+		@apply text-start;
+	}
+	.composer-switch-mark {
+		@apply ms-auto flex text-primary;
+	}
+	.composer-menu [aria-checked="false"] .composer-switch-mark {
+		@apply invisible;
+	}
+	/* How many switches are on, a small green-tinted pill on the +'s top-end corner like a notification's: quiet, since
+	   it is a state and not something waiting. Placed from the glyph's centre, so it sits on the + at either button
+	   size, the ghost button having no box to see at rest. */
+	.composer-count {
+		top: calc(50% - 1.125rem);
+		inset-inline-start: calc(50% + 0.125rem);
+		@apply pointer-events-none absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--primary)_16%,var(--background))] px-1 text-[0.625rem] font-semibold leading-none text-primary tabular-nums;
+	}
+	.composer-count[hidden] {
+		display: none;
+	}
+	/* A description's pencil, at the end of its line. */
+	.inline-edit {
+		@apply ms-1 inline-flex size-6 align-middle text-muted-foreground hover:text-foreground;
+	}
+
+	/* The family's apps (`ui/apps.tsx`): tiles in a grid, the shares that wait in rows like the connectors', a chip in an
+	   answer that opens a screen, and the box a screen's frame is drawn in, as tall as its page says, as wide as its
+	   box. */
+	.app-tiles {
+		@apply grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3;
+	}
+	/* The name's link covers the tile, and the menu sits over it in the corner. Nothing clips the tile, so the menu's
+	   popover opens past its edge. */
+	.app-tile {
+		@apply relative flex min-w-0 flex-col gap-1 rounded-xl border bg-card p-4 transition-colors has-[.app-tile-link:hover]:bg-accent/40;
+		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+	}
+	.app-tile-icon {
+		@apply mb-2 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary [&>svg]:size-5!;
+	}
+	.app-tile-link {
+		@apply font-display font-semibold tracking-tight break-words after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring;
+	}
+	.app-tile-description {
+		@apply line-clamp-2 text-sm break-words text-muted-foreground;
+	}
+	.app-tile-address {
+		@apply truncate text-xs text-muted-foreground;
+	}
+	.app-tile-menu {
+		@apply absolute end-2 top-2 z-10 has-[[aria-expanded=true]]:z-20;
+	}
+	.app-list {
+		@apply flex flex-col divide-y rounded-lg border;
+	}
+	.app-row {
+		@apply flex min-w-0 items-center gap-2 px-3 py-2;
+	}
+	/* An app's page: on a wide screen its screen under the page's header, as any page's content; on a phone, a thin bar
+	   in place of the header, as the panel's (`panel-header`), and the screen over the rest, edge to edge, inside the
+	   notch and the home bar. The frame's own height (app/screens.js) still grows past the screen, which then scrolls. */
+	.app-bar,
+	.app-edge {
+		@apply hidden;
+	}
+	.app-page {
+		@apply mx-auto w-full max-w-4xl px-4 py-6;
+	}
+	@media (width < 48rem) {
+		.page-column:has(> .app-bar) > .app-header {
+			@apply hidden;
+		}
+		.app-bar {
+			@apply flex;
+			height: calc(var(--header-height) + env(safe-area-inset-top));
+			padding: env(safe-area-inset-top) max(0.5rem, env(safe-area-inset-right)) 0
+				max(0.75rem, env(safe-area-inset-left));
+		}
+		/* A thin strip over the frame's left edge, where a thumb starts an edge swipe and a screen seldom puts a control:
+		   the swipe back starts on it (app/sidebar.js), as on the bar. It takes no room above the screen. */
+		.app-edge {
+			@apply sticky top-0 z-10 block h-0;
+		}
+		.app-edge::before {
+			@apply absolute top-0 content-[''];
+			left: calc(-1 * env(safe-area-inset-left));
+			width: calc(7px + env(safe-area-inset-left));
+			height: calc(
+				var(--viewport-height, 100dvh) -
+				var(--header-height) -
+				env(safe-area-inset-top) -
+				env(safe-area-inset-bottom)
+			);
+		}
+		/* The screen is as tall as what is left of the phone's screen, and scrolls inside its frame (app/screens.js
+		   tells it its height): the page around it never moves. */
+		#app-scroller {
+			@apply min-h-0 overflow-y-hidden;
+			padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+		}
+		.app-page {
+			@apply h-full max-w-none p-0;
+		}
+		.app-page > .screen {
+			@apply h-full rounded-none border-0;
+		}
+		.app-page .screen-frame {
+			@apply h-full!;
+		}
+	}
+	.screen-chip {
+		@apply my-1 inline-flex max-w-full items-center gap-2 rounded-full border bg-card px-3 py-1 text-sm font-medium hover:bg-muted;
+	}
+	.screen-chip > span {
+		@apply min-w-0 truncate;
+	}
+	.screen {
+		@apply min-w-0 overflow-hidden rounded-lg border bg-card;
+	}
+	[data-screen-pane] {
+		@apply p-0;
+	}
+	.screen-frame {
+		@apply block h-60 w-full border-0;
+	}
+	.screen-line {
+		@apply p-4 text-sm text-muted-foreground;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.screen-line[data-waiting] {
+			@apply animate-pulse;
+		}
+	}
+	.screen-link {
+		@apply text-foreground underline underline-offset-2;
+	}
+}

@@ -1,0 +1,652 @@
+// The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying,
+// the busy state and the live region that says an answer finished.
+import { focusComposer, newRequestId } from "./composer.js";
+
+// --- Live region --------------------------------------------------------------------------------------------
+// One polite region for the whole page. The live part changes ten times a second while an answer streams, so it is
+// not a live region itself: the region says once that the answer finished, with its text, and what a click copied.
+function announce(text) {
+	const region = document.getElementById("announcer");
+	if (!region) {
+		return;
+	}
+	// Emptying it first makes the same words, said twice in a row, be read twice.
+	region.textContent = "";
+	setTimeout(() => {
+		region.textContent = text;
+	}, 50);
+}
+
+/**
+ * What the last turn in the transcript wrote, the questions it asked, and any alert it ended on: what a screen reader
+ * hears when the run ends. The steps, folded or not, are left out.
+ */
+function lastAnswer() {
+	const turns = document.querySelectorAll("#entries .turn");
+	const last = turns[turns.length - 1];
+	if (!last) {
+		return "";
+	}
+	return Array.from(last.querySelectorAll(":scope > .md, :scope > .alert, :scope > .ask .ask-title"), (part) =>
+		part.textContent.trim(),
+	)
+		.filter((text) => text !== "")
+		.join("\n");
+}
+
+// --- Busy state ---------------------------------------------------------------------------------------------
+// The live part says whether a run is going (data-busy); the Stop button in the composer follows it. The moment it
+// stops being busy is when the answer is complete, and the only moment it is announced.
+let wasBusy;
+export function syncBusy() {
+	const live = document.querySelector("#live > [data-busy]");
+	if (!live) {
+		return;
+	}
+	const busy = live.dataset.busy === "true";
+	document.body.dataset.busy = live.dataset.busy;
+	if (wasBusy && !busy) {
+		const answer = lastAnswer();
+		if (answer !== "") {
+			announce(answer);
+		}
+	}
+	wasBusy = busy;
+}
+
+// --- Entrances ----------------------------------------------------------------------------------------------
+// What is new to the reader rises into place once: their message, an answer starting, a card, a queued message. Only
+// a snapshot brings something new, so the page opens still. A turn the run streamed in the live part is drawn anew in
+// the transcript when it ends, and a queued message moves there when it is taken: neither is new, and the morphs that
+// follow keep the mark (`keepEntering`) until its animation ends. Without motion nothing is marked.
+const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+const blocks = (region) => region?.firstElementChild?.children ?? [];
+// What the reader has seen: the transcript's blocks, and the cards and queued messages by id.
+const seenBlocks = new WeakSet();
+const seenIds = new Set();
+const markedIds = (region) => region?.querySelectorAll(".ask[id], [id^='queued-']") ?? [];
+
+/** Marks `node` to rise into place, once. */
+export function enter(node) {
+	if (motion.matches) {
+		node.dataset.enter = "";
+	}
+}
+
+document.addEventListener("animationend", (event) => {
+	if (event.target.dataset?.enter !== undefined && event.animationName.startsWith("enter")) {
+		delete event.target.dataset.enter;
+	}
+});
+
+/** What the page shows as it opens, all of it seen. */
+function seeTranscript() {
+	for (const block of blocks(document.getElementById("entries"))) {
+		seenBlocks.add(block);
+	}
+	for (const region of [document.getElementById("entries"), document.getElementById("live")]) {
+		for (const node of markedIds(region)) {
+			seenIds.add(node.id);
+		}
+	}
+}
+seeTranscript();
+
+/**
+ * After a snapshot of `region`, before the page reads the live part's new state: marks what it brought that the reader
+ * has not seen. A transcript block is new only at the end, past every block seen, and only while no run is going: the
+ * run's own steps and text, which reach the transcript as it goes and when it ends, were in the live part already. A
+ * reader's message is new unless it waited there as a queued one.
+ */
+export function enterNew(region) {
+	const live = document.getElementById("live");
+	if (region.id !== "entries" && region !== live) {
+		return;
+	}
+	if (region.id === "entries") {
+		const all = [...blocks(region)];
+		const after = all.findLastIndex((block) => seenBlocks.has(block)) + 1;
+		const running = document.body.dataset.busy === "true";
+		for (const [index, block] of all.entries()) {
+			if (!seenBlocks.has(block) && index >= after && (!running || block.matches(".own-message"))) {
+				// A queued message taken by the run is drawn in the transcript before the live part lets it go.
+				const queued = block.matches(".own-message") && live?.querySelector("[id^='queued-'] .own-message");
+				if (!queued) {
+					enter(block);
+				}
+			}
+			seenBlocks.add(block);
+		}
+	} else {
+		const now = live.querySelector(":scope > [data-busy]");
+		if (now?.dataset.busy === "true" && !wasBusy) {
+			enter(now);
+		}
+	}
+	for (const node of markedIds(region)) {
+		if (!seenIds.has(node.id)) {
+			seenIds.add(node.id);
+			if (!node.parentElement?.closest("[data-enter]")) {
+				enter(node);
+			}
+		}
+	}
+}
+
+export function stopAnswer() {
+	document.querySelector(".stop-button")?.click();
+	focusComposer();
+}
+
+// --- Auto-scroll --------------------------------------------------------------------------------------------
+// Follow new content only while the reader is at the end, and stop as soon as they scroll up, so reading is never
+// fought. A new question is followed only until it reaches the top: its answer is then read from the start, at the
+// reader's pace, while the rest arrives below — on a phone, following the end would carry the answer away line by
+// line. "Jump to latest" shows once the end is half a screen away, and follows it again; a send does too.
+export const scroller = () => document.getElementById("scroller");
+// A question is the whole message, with the files above its text, or files alone.
+export const questions = () => document.querySelectorAll("#entries .own-message");
+/** The space left above a question that following brought to the top. */
+const QUESTION_MARGIN = 16;
+let follow = true;
+// The question whose answer is followed, by its rank on the page (1 is the first): following stops when it reaches
+// the top. Dropped when the reader scrolls or jumps to the end.
+let anchor;
+let questionCount = 0;
+// Where the page itself last put the transcript: a scroll event anywhere else is the reader's. And how tall the
+// transcript was then.
+let lastTop = 0;
+let lastHeight = 0;
+// A finger on the transcript: following waits for it to lift, so a drag is never pulled back to where the page wants it.
+let touching = false;
+
+function scrollTranscript(el, top) {
+	// Writing the position it already has would still cut short a scroll the reader has just started.
+	if (Math.abs(el.scrollTop - top) >= 1) {
+		el.scrollTop = top;
+	}
+	lastTop = el.scrollTop;
+	lastHeight = el.scrollHeight;
+}
+
+const endOf = (el) => el.scrollHeight - el.clientHeight;
+
+// The position that shows `node` at the top, or, when `tall` and it is taller than half the screen, with its end
+// halfway down, so what follows it shows.
+function topOf(el, node, tall) {
+	const box = node.getBoundingClientRect();
+	// The header floats over the transcript's top, which its padding keeps clear: the node stops below it.
+	const header = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
+	const top = box.top - el.getBoundingClientRect().top + el.scrollTop - header - QUESTION_MARGIN;
+	return tall ? Math.max(top, top + box.height - el.clientHeight / 2) : top;
+}
+
+// Where following stops: with the question at the top, its answer below.
+function stopOf(el) {
+	const question = anchor === undefined ? undefined : questions()[anchor - 1];
+	return question ? topOf(el, question, true) : Number.POSITIVE_INFINITY;
+}
+
+// After content changed: a question that appeared while the reader follows becomes the one its answer stops at.
+function followNew() {
+	const el = scroller();
+	if (!el) {
+		return;
+	}
+	const count = questions().length;
+	if (count > questionCount && follow) {
+		anchor = count;
+	}
+	questionCount = count;
+	if (follow && !touching) {
+		const stop = stopOf(el);
+		if (stop < el.scrollTop - 1) {
+			// Already past it, as on a page opened at the end of a long answer: follow the end.
+			anchor = undefined;
+		}
+		scrollTranscript(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
+	}
+	syncJump();
+}
+
+/** Follow again from the question of rank `rank`, the latest when there is none: the reader is back at the end. */
+export function followFrom(rank) {
+	follow = true;
+	anchor = rank;
+	followNew();
+}
+
+/**
+ * Open the transcript at its end. A question still in view there, as on a new chat's first answer, is one to stop at.
+ */
+export function openAtEnd() {
+	const transcript = scroller();
+	if (transcript) {
+		scrollTranscript(transcript, endOf(transcript));
+	}
+	questionCount = questions().length;
+	anchor = questionCount;
+	followNew();
+}
+
+function syncJump() {
+	const jump = document.getElementById("jump-latest");
+	const el = scroller();
+	if (jump && el) {
+		const far = endOf(el) - el.scrollTop > el.clientHeight / 2;
+		jump.hidden = !far || document.body.dataset.empty === "true";
+	}
+}
+
+document.addEventListener(
+	"scroll",
+	(event) => {
+		const el = scroller();
+		if (event.target !== el) {
+			return;
+		}
+		const top = el.scrollTop;
+		if (Math.abs(top - lastTop) >= 1) {
+			const distance = endOf(el) - top;
+			// Content that got shorter pulls the position up, to its new end or to where the browser keeps what was in
+			// view (an answered question card folding into its record, say): the browser's doing, not the reader's, so
+			// it neither stops following nor drops the question it stops at.
+			const pulled = top < lastTop && (distance < 1 || el.scrollHeight < lastHeight);
+			if (!pulled) {
+				// The reader's own scroll: up and away from the end stops following, back at the end resumes it.
+				follow = distance < 80 && !(top < lastTop && distance > 1);
+				anchor = undefined;
+			}
+			lastTop = top;
+		}
+		lastHeight = el.scrollHeight;
+		syncJump();
+	},
+	true,
+);
+
+// A wheel turned up says the reader is leaving before the scroll it causes arrives: an update in between would take
+// them back. Only when there is somewhere to go, or a short page would stop following for good.
+scroller()?.addEventListener(
+	"wheel",
+	(event) => {
+		if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) {
+			follow = false;
+			anchor = undefined;
+		}
+	},
+	{ passive: true },
+);
+// The end of a touch goes to the element it started on. An update may take that element out of the page before the
+// finger lifts, and the end then never reaches the transcript, which would stop following for good: so it is listened
+// for on the element itself, which still gets it.
+scroller()?.addEventListener(
+	"touchstart",
+	(event) => {
+		touching = true;
+		const target = event.target;
+		const lifted = () => {
+			touching = false;
+			target.removeEventListener("touchend", lifted);
+			target.removeEventListener("touchcancel", lifted);
+		};
+		target.addEventListener("touchend", lifted, { passive: true });
+		target.addEventListener("touchcancel", lifted, { passive: true });
+	},
+	{ passive: true },
+);
+
+// After an update, following waits for the next frame: a transcript snapshot and the live part's that comes with it
+// are then measured together, never the page in between, with what moved between them shown twice.
+let followFrame = 0;
+export function followSoon() {
+	if (followFrame === 0) {
+		followFrame = requestAnimationFrame(() => {
+			followFrame = 0;
+			followNew();
+		});
+	}
+}
+
+// --- Holding the end ----------------------------------------------------------------------------------------
+// While a run goes on, the transcript's end never moves up: the pending line giving way to a block of steps, or a step
+// that a finished turn hands from the live part to the transcript, would shorten the page for a moment, and the
+// browser would pull the view down with it. The live part keeps the room the page had until the run ends.
+let heldEnd;
+
+export function holdEnd(region) {
+	// Only after the live part: a transcript snapshot comes first, and the live part's that follows takes back what
+	// moved into it, so the page in between is not one to hold.
+	const live = document.getElementById("live");
+	const entries = document.getElementById("entries");
+	if (region !== live || !entries) {
+		return;
+	}
+	if (document.body.dataset.busy !== "true") {
+		heldEnd = undefined;
+		live.style.minHeight = "";
+		return;
+	}
+	// The content's own height, read without dropping the room first, which would let the browser move the view.
+	const natural = live.firstElementChild?.offsetHeight ?? 0;
+	const room = heldEnd === undefined ? natural : Math.max(natural, heldEnd - entries.offsetHeight);
+	live.style.minHeight = room > natural ? `${room}px` : "";
+	heldEnd = entries.offsetHeight + room;
+}
+
+document.getElementById("jump-latest")?.addEventListener("click", () => followFrom(undefined));
+
+// An answer's "Back to the start" shows it as following does: the question it answers at the top. A turn that follows
+// no question of its own (after a divider) shows from its own top. The reader has left the end, so following stops,
+// and "Jump to latest" takes them back.
+function questionBefore(turn) {
+	for (let node = turn.previousElementSibling; node; node = node.previousElementSibling) {
+		if (node.matches(".own-message")) {
+			return node;
+		}
+		if (node.matches(".turn")) {
+			return undefined;
+		}
+	}
+	return undefined;
+}
+
+document.addEventListener("click", (event) => {
+	const turn = event.target.closest?.("[data-to-start]")?.closest(".turn");
+	const el = scroller();
+	if (!turn || !el) {
+		return;
+	}
+	follow = false;
+	anchor = undefined;
+	const question = questionBefore(turn);
+	scrollTranscript(el, Math.min(endOf(el), question ? topOf(el, question, true) : topOf(el, turn, false)));
+	syncJump();
+});
+
+// --- Open steps ---------------------------------------------------------------------------------------------
+// A turn's blocks of steps and their rows are <details>, closed by default. A morph never closes one the reader
+// opened, since the server's HTML does not say which are open; remember them anyway, for a block drawn anew (moving
+// from the live part to the transcript) and for the tab's session, so a reload or a trip to another thread finds them
+// as they were.
+const keepOpen = (name, node, mutation) => !(name === "open" && mutation === "remove" && node.tagName === "DETAILS");
+// An open question card keeps what the reader ticked and typed: the server's card, drawn again with every transcript
+// update (a recap landing, say), has nothing picked.
+const keepAnswer = (name, node) => !((name === "checked" || name === "value") && node.closest?.("form[data-ask]"));
+// A Basecoat component the page set up (a row's menu) keeps the marks that say so: the server's HTML has none, and a
+// component that lost them is set up again once a later morph moves it, its trigger then toggling twice per click.
+const keepSetUp = (name, mutation) =>
+	!(mutation === "remove" && (name === "data-basecoat-component" || /^data-[a-z-]+-initialized$/.test(name)));
+// An open menu stays open: the server's HTML draws every menu closed, and a snapshot landing as the reader opens one (a
+// note's, whose region is fetched again when a ticked box loses the focus) would shut it under their pointer. On a
+// phone, it stays a sheet (app/dialogs.js).
+const keepMenu = (name, node) =>
+	!(
+		(name === "aria-expanded" || name === "aria-hidden" || name === "popover") &&
+		node.parentElement?.matches?.("[data-dropdown-menu-initialized]")
+	);
+// What rises into place keeps its mark until it is there: the server's HTML has none, and the live part's snapshots
+// land ten times a second.
+const keepEntering = (name, mutation) => !(name === "data-enter" && mutation === "remove");
+// A message's editor stays open, with what was typed and the request it sends, through every update: the server's
+// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected.
+const keepEditor = (name, node) =>
+	!(name === "data-editing" && node.classList?.contains("own-message")) &&
+	!(name === "value" && node.closest?.("form[data-edit]"));
+// An answer's timing, shown by a tap, stays shown until a click elsewhere: the server's HTML draws it hidden, and a later
+// turn's updates land meanwhile.
+const keepTiming = (name, node) => !(name === "data-shown" && node.hasAttribute?.("data-timing"));
+if (window.Idiomorph) {
+	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
+		keepOpen(name, node, mutation) &&
+		keepAnswer(name, node) &&
+		keepSetUp(name, mutation) &&
+		keepMenu(name, node) &&
+		keepEntering(name, mutation) &&
+		keepEditor(name, node) &&
+		keepTiming(name, node);
+}
+const OPEN_KEY = "open";
+/** How many opened blocks are remembered; the oldest are forgotten first. */
+const OPEN_MAX = 200;
+
+function readOpen() {
+	try {
+		const ids = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "[]");
+		return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+	} catch {
+		// No storage (or garbage in it): the blocks are remembered for as long as the page lives.
+		return [];
+	}
+}
+
+const openDetails = new Set(readOpen());
+
+function saveOpen() {
+	try {
+		sessionStorage.setItem(OPEN_KEY, JSON.stringify([...openDetails].slice(-OPEN_MAX)));
+	} catch {
+		// See readOpen.
+	}
+}
+
+export function reopenDetails() {
+	for (const id of openDetails) {
+		const el = document.getElementById(id);
+		if (el instanceof HTMLDetailsElement && !el.open) {
+			el.open = true;
+		}
+	}
+}
+
+document.addEventListener(
+	"toggle",
+	(event) => {
+		// Dialogs fire "toggle" too; only <details> are remembered: the transcript's, the sidebar's folds, the notes'.
+		if (!(event.target instanceof HTMLDetailsElement) || !event.target.id || event.target.dataset.searchOpened) {
+			return;
+		}
+		const id = event.target.id;
+		if (event.target.open === openDetails.has(id)) {
+			return;
+		}
+		if (event.target.open) {
+			openDetails.add(id);
+		} else {
+			openDetails.delete(id);
+		}
+		saveOpen();
+		if (event.target.closest("#scroller")) {
+			readerToggled(event.target);
+		}
+	},
+	true,
+);
+
+// What the reader opens is what they are reading: following stops, or the next update would carry it up and away as
+// the run goes on, or as the recap lands after it. A block in the live part keeps no room for what it held when the
+// reader closes it, which would leave a gap under it until the run ends; the end is held from its new height instead.
+function readerToggled(details) {
+	if (details.open) {
+		follow = false;
+		anchor = undefined;
+	}
+	const live = document.getElementById("live");
+	if (live?.contains(details)) {
+		heldEnd = undefined;
+		live.style.minHeight = "";
+		holdEnd(live);
+	}
+	syncJump();
+}
+
+// --- Sources ------------------------------------------------------------------------------------------------
+// A mark in an answer's text lights its page's chip under the answer while a pointer is on it or it has focus.
+for (const [type, lit] of [
+	["pointerover", true],
+	["pointerout", false],
+	["focusin", true],
+	["focusout", false],
+]) {
+	document.addEventListener(type, (event) => {
+		const mark = event.target.closest?.(".md a.source-mark");
+		const number = mark?.textContent.trim();
+		if (number && /^\d+$/.test(number)) {
+			mark.closest(".turn")?.querySelector(`.source-chip[data-mark="${number}"]`)?.toggleAttribute("data-lit", lit);
+		}
+	});
+}
+
+// Opening "+N more" hides it: focus moves on to the first page it showed, rather than falling back to the page.
+document.addEventListener("click", (event) => {
+	const fold = event.target.closest?.(".answer-sources-fold > details");
+	if (fold && !fold.open) {
+		fold.addEventListener("toggle", () => fold.closest(".answer-sources")?.querySelector("[data-folded] a")?.focus(), {
+			once: true,
+		});
+	}
+});
+
+// --- Copy ---------------------------------------------------------------------------------------------------
+// An answer's button carries its Markdown in data-copy; a code block's copies the code beside it.
+const COPIED_MS = 1500;
+
+function showCopied(button) {
+	const label = button.dataset.copiedLabel;
+	button.dataset.copied = "true";
+	if (label) {
+		button.dataset.tooltip = label;
+		announce(label);
+	}
+	clearTimeout(button.copiedTimer);
+	button.copiedTimer = setTimeout(() => {
+		delete button.dataset.copied;
+		button.dataset.tooltip = button.getAttribute("aria-label") ?? "";
+	}, COPIED_MS);
+}
+
+document.addEventListener("click", (event) => {
+	const button = event.target.closest?.("[data-copy], [data-copy-code]");
+	if (!button) {
+		return;
+	}
+	const text = button.hasAttribute("data-copy-code")
+		? (button.parentElement?.querySelector("pre")?.textContent ?? "").replace(/\n$/, "")
+		: (button.dataset.copy ?? "");
+	navigator.clipboard?.writeText(text).then(
+		() => showCopied(button),
+		(error) => console.error("copy failed", error),
+	);
+});
+
+// --- Timing -------------------------------------------------------------------------------------------------
+// An answer's timer says when and how long in its tooltip, which a pointer sees on hover: a tap, or Enter, shows it
+// too, and a tap or click anywhere else hides it. Hiding listens to the press, not the click: iOS sends no click for a
+// tap on what does nothing, such as a message's text.
+function hideTimings(except) {
+	for (const shown of document.querySelectorAll("[data-timing][data-shown]")) {
+		if (shown !== except) {
+			delete shown.dataset.shown;
+		}
+	}
+}
+document.addEventListener("pointerdown", (event) => hideTimings(event.target.closest?.("[data-timing]")));
+document.addEventListener("click", (event) => {
+	const timer = event.target.closest?.("[data-timing]");
+	if (timer) {
+		hideTimings(timer);
+		timer.toggleAttribute("data-shown");
+	}
+});
+
+// --- Editing a message --------------------------------------------------------------------------------------------
+// The pencil under one of the reader's messages opens its editor in the bubble's place; Cancel or Escape closes it as
+// it was. Sending makes a version of the thread from that message, which the page then opens. Each opening is a new
+// request, so a send retried after a network hiccup makes one version, and an edit sent again makes another.
+// The page stays where it is: the message being corrected is what the reader is reading, so following stops, or the
+// next update (a recap landing, a title) would carry it up to the end. Only an editor that ends past the transcript's
+// bottom moves it, by what it grew. Closed, following goes on only at the end, as after the reader's own scroll.
+function closeEditor(message) {
+	const form = message.querySelector(":scope > form[data-edit]");
+	if (form) {
+		form.elements.text.value = form.elements.text.defaultValue;
+	}
+	delete message.dataset.editing;
+}
+
+/** Closes `message`'s editor as the reader asked, the focus back on its pencil, where it was. */
+function cancelEditor(message) {
+	closeEditor(message);
+	message.querySelector("[data-edit-open]")?.focus({ preventScroll: true });
+	const el = scroller();
+	if (el) {
+		follow = endOf(el) - el.scrollTop < 80;
+		anchor = undefined;
+		syncJump();
+	}
+}
+
+/** Shows the whole of `form`, an editor just opened, moving the transcript only as far as its end needs. */
+function revealEditor(form) {
+	const el = scroller();
+	if (!el) {
+		return;
+	}
+	const box = form.getBoundingClientRect();
+	const view = el.getBoundingClientRect();
+	const header = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
+	const below = box.bottom + QUESTION_MARGIN - view.bottom;
+	const room = box.top - view.top - header - QUESTION_MARGIN;
+	if (below > 0 && room > 0) {
+		scrollTranscript(el, el.scrollTop + Math.min(below, room));
+	}
+}
+
+document.addEventListener("click", (event) => {
+	const open = event.target.closest?.("[data-edit-open]");
+	const cancel = event.target.closest?.("[data-edit-cancel]");
+	const message = (open ?? cancel)?.closest(".own-message");
+	if (!message) {
+		return;
+	}
+	if (cancel) {
+		cancelEditor(message);
+		return;
+	}
+	const form = message.querySelector(":scope > form[data-edit]");
+	if (!form) {
+		return;
+	}
+	for (const other of document.querySelectorAll("#entries .own-message[data-editing]")) {
+		closeEditor(other);
+	}
+	form.elements.requestId.value = newRequestId();
+	follow = false;
+	anchor = undefined;
+	message.dataset.editing = "";
+	const box = form.elements.text;
+	box.focus({ preventScroll: true });
+	box.setSelectionRange(box.value.length, box.value.length);
+	revealEditor(form);
+	syncJump();
+});
+
+document.addEventListener("keydown", (event) => {
+	const box = event.target;
+	const form = box.form;
+	if (box.tagName !== "TEXTAREA" || !form?.matches("form[data-edit]")) {
+		return;
+	}
+	if (event.key === "Escape") {
+		event.preventDefault();
+		cancelEditor(form.closest(".own-message"));
+		return;
+	}
+	if (event.key !== "Enter" || event.shiftKey || event.isComposing || !matchMedia("(pointer: fine)").matches) {
+		return;
+	}
+	event.preventDefault();
+	if (box.value.trim() !== "") {
+		form.requestSubmit();
+	}
+});

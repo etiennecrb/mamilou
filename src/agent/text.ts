@@ -1,0 +1,73 @@
+/** What `visible` keeps of the characters a reader cannot see. */
+const KEPT = new Set(["\n", "\t", "\u200d", "\ufe0e", "\ufe0f"]);
+
+/**
+ * `text` without what a reader cannot see: format characters (zero-width ones, direction overrides, the Unicode tags
+ * that can spell out a hidden instruction), control characters, and the other characters Unicode says to show as
+ * nothing (fillers, variation selectors). What reaches a prompt or a page may not hide. Line breaks and tabs stay, and
+ * so do the zero-width joiner, for emoji such as a family's, and one of the two selectors that pick an emoji's or a
+ * text's form after a character: a run of selectors could carry hidden bytes.
+ */
+export function visible(text: string): string {
+	return text
+		.normalize("NFC")
+		.replace(/[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu, (char) => (KEPT.has(char) ? char : ""))
+		.replace(/([\ufe0e\ufe0f])[\ufe0e\ufe0f]+/g, "$1");
+}
+
+/** One line of visible text, its spaces collapsed. */
+export function visibleLine(text: string): string {
+	return visible(text).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * `line` cut to `max` characters, ending in an ellipsis when it was longer. With `atWord`, the cut goes before the word
+ * the limit falls in, unless that would leave less than half the line.
+ */
+export function cut(line: string, max: number, atWord = false): string {
+	if (line.length <= max) {
+		return line;
+	}
+	let kept = line.slice(0, max);
+	const space = kept.lastIndexOf(" ");
+	if (atWord && line[max] !== " " && space >= max / 2) {
+		kept = kept.slice(0, space);
+	}
+	return `${kept.replace(/[\s,;:]+$/, "")}…`;
+}
+
+/** `text` on one line, its whitespace collapsed, cut to `max` characters. */
+export function oneLine(text: string, max: number): string {
+	return cut(text.replace(/\s+/g, " ").trim(), max);
+}
+
+/** A model's answer without the quotes and Markdown markers it was asked not to wrap it in. */
+export function unwrapped(answer: string): string {
+	return answer
+		.replace(/^[\s#>*`"'«“_-]+/, "")
+		.replace(/[\s`*#_"'»”]+$/, "")
+		.trim();
+}
+
+/**
+ * A model's one-line answer, without the quotes, Markdown markers and final period it was asked not to add, cut to
+ * `max` characters, before a word with `atWord`; `undefined` when nothing is left.
+ */
+export function cleanAnswer(answer: string, max: number, atWord = false): string | undefined {
+	const line = unwrapped(answer)
+		.replace(/\s+/g, " ")
+		.replace(/[.。]$/, "")
+		.trim();
+	return line === "" ? undefined : cut(line, max, atWord);
+}
+
+/**
+ * A detached copy of a document's value, to work on outside its draft or to keep after the commit: JSON, which is what
+ * a document holds.
+ */
+export function plain<T>(value: T): T {
+	return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/** How much of a text a one-line preview quotes: a withdrawn message's notice, a failed run's notification. */
+export const PREVIEW_MAX = 80;

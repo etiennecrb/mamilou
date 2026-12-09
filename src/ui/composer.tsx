@@ -1,0 +1,194 @@
+import type { Child } from "hono/jsx";
+import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
+import { type Language, t } from "../i18n.ts";
+import { UploadTemplate } from "./files.tsx";
+import {
+	ArrowUpIcon,
+	CheckIcon,
+	ConnectorIcon,
+	FileTextIcon,
+	FolderIcon,
+	LoaderIcon,
+	PaperclipIcon,
+	PlusIcon,
+	StopIcon,
+} from "./icons.tsx";
+
+/**
+ * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
+ * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is picked, dropped or pasted, and puts the server's chip for
+ * it in the list; the chip's hidden input sends it with the message. Its "+", badged with how many of the chat's switches are on, opens a menu: attach files, then the chat's
+ * switches, the library first and then the connectors, which a new chat's draft sends with its first message and a
+ * conversation's posts at once (app/composer.js). On a draft it also says which project the chat starts in.
+ */
+export function Composer({
+	post,
+	abort,
+	project,
+	library,
+	connectors,
+	language,
+	autofocus,
+}: {
+	post: string;
+	abort?: string;
+	/** The project a new chat's draft starts in. */
+	project?: { id: number; title: string };
+	/**
+	 * The library switch, with a Sprite: whether the chat reads the library, and where a conversation's switch posts
+	 * (none on a draft, whose first message carries it).
+	 */
+	library?: { on: boolean; post?: string };
+	/**
+	 * The connectors' switches (`connectors.ts`), those that are set up: what the chat has, and where a conversation's
+	 * switches post, each at `<post>/<id>` (none on a draft, whose first message carries them as `connector-<id>`).
+	 */
+	connectors?: { switches: readonly ConnectorSwitch[]; post?: string };
+	language: Language;
+	/** Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before it raises the keyboard. */
+	autofocus?: boolean;
+}) {
+	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message carries.
+	const switches: { name: string; on: boolean; post?: string; icon: Child; label: string }[] = [
+		...(library === undefined
+			? []
+			: [{ name: "library", ...library, icon: <FileTextIcon />, label: t(language, "useLibrary") }]),
+		...(connectors?.switches ?? []).map(({ connector, on }) => ({
+			name: `connector-${connector.id}`,
+			on,
+			post: connectors?.post === undefined ? undefined : `${connectors.post}/${connector.id}`,
+			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} apps={!connector.builtIn && connector.apps} />,
+			label: connectorCopy(language, connector).label,
+		})),
+	];
+	// How many are on: a badge on the +, which app/composer.js counts again from the menu as one flips.
+	const count = switches.filter((item) => item.on).length;
+	return (
+		<div id="composer-block" class="w-full">
+			<form id="composer" class="composer" hx-post={post} hx-swap="none">
+				<input type="hidden" name="requestId" />
+				{project !== undefined && (
+					<>
+						<input type="hidden" name="project" value={String(project.id)} />
+						<p class="composer-project">
+							<FolderIcon />
+							<span class="truncate">{t(language, "inProject", { project: project.title })}</span>
+						</p>
+					</>
+				)}
+				{switches
+					.filter((item) => item.post === undefined)
+					.map((item) => (
+						// Sent only once the person flips it (app/composer.js): until then, the new chat follows Settings.
+						<input type="hidden" name={item.name} value={item.on ? "on" : "off"} disabled />
+					))}
+				<ul id="composer-files" class="composer-files" />
+				<textarea
+					class="composer-input"
+					name="text"
+					rows={1}
+					aria-label={t(language, "messageLabel")}
+					placeholder={t(language, "messagePlaceholder")}
+					autofocus={autofocus ? true : undefined}
+				/>
+				{/* Attach sits at the start, away from Send, so a thumb aiming for one never hits the other. */}
+				<div class="composer-lead">
+					{/* No name: the picked files are uploaded one by one, never sent with the form. */}
+					<input id="composer-file-input" type="file" multiple hidden />
+					{/* One menu for what a message can bring and the chat's switches, so another switch has its place. */}
+					<div class="dropdown-menu composer-menu">
+						<button
+							class="btn composer-attach"
+							data-variant="ghost"
+							type="button"
+							id="composer-menu-trigger"
+							aria-haspopup="menu"
+							aria-controls="composer-menu"
+							aria-expanded="false"
+							aria-label={t(language, "composerMenu")}
+							aria-describedby={switches.length > 0 ? "composer-count-label" : undefined}
+							data-tooltip={t(language, "composerMenu")}
+							data-side="top"
+							data-align="start"
+						>
+							<PlusIcon />
+							{switches.length > 0 && (
+								<>
+									<span class="composer-count" data-composer-count aria-hidden="true" hidden={count === 0}>
+										{count}
+									</span>
+									<span
+										id="composer-count-label"
+										class="sr-only"
+										data-one={t(language, "composerSwitchesOnOne")}
+										data-many={t(language, "composerSwitchesOn")}
+									>
+										{count === 0
+											? ""
+											: t(language, count === 1 ? "composerSwitchesOnOne" : "composerSwitchesOn", { count })}
+									</span>
+								</>
+							)}
+						</button>
+						<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
+							<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
+								<button type="button" role="menuitem" data-attach>
+									<PaperclipIcon />
+									{t(language, "attachFiles")}
+								</button>
+								{switches.length > 0 && (
+									// biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role.
+									<hr role="separator" />
+								)}
+								{switches.map((item) => (
+									<button
+										type="button"
+										role="menuitemcheckbox"
+										aria-checked={item.on ? "true" : "false"}
+										data-composer-switch={item.name}
+										data-post={item.post}
+									>
+										{item.icon}
+										<span class="flex-1">{item.label}</span>
+										<span class="composer-switch-mark">
+											<CheckIcon />
+										</span>
+									</button>
+								))}
+							</div>
+						</div>
+					</div>
+				</div>
+				<div class="composer-actions">
+					{/* Outside the live part on purpose: a button replaced 10 times a second is hard to tap on a phone. */}
+					{abort !== undefined && (
+						<button
+							class="btn stop-button"
+							data-variant="outline"
+							type="button"
+							aria-label={t(language, "stop")}
+							hx-post={abort}
+							hx-swap="none"
+						>
+							<StopIcon />
+						</button>
+					)}
+					{/* A spinner in place of the arrow while the message is on its way (app.css). */}
+					<button class="btn composer-send" type="submit" aria-label={t(language, "send")} data-send disabled>
+						<ArrowUpIcon />
+						<span class="send-spinner">
+							<LoaderIcon />
+						</span>
+					</button>
+				</div>
+			</form>
+			<UploadTemplate language={language} />
+			<p class="send-error mt-2 px-4 text-sm text-destructive" role="status">
+				{t(language, "sendError")}
+			</p>
+			<p class="offline-notice mt-2 px-4 text-sm text-muted-foreground" role="status">
+				{t(language, "offlineNotice")}
+			</p>
+		</div>
+	);
+}

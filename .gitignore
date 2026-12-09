@@ -1,0 +1,31 @@
+node_modules/
+dist/
+data/
+backups/
+public/vendor/
+public/vendor.*/
+public/app.css
+.DS_Store
+.playwright-cli/
+
+# A deployment's own configuration, which belongs in that deployment's repository.
+fly.toml
+
+# Never a credential. The app reads its keys from the environment; a local .env, a key file or a service account's
+# JSON is one person's, and belongs in a secret store.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*service-account*.json
+# A Google service account's key, as the README names it or as Google downloads it: <project>-<12 hex digits>.json.
+key.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Research and reports, which are not the project.
+reports/
+research_notes/

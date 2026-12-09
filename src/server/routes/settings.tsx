@@ -1,0 +1,154 @@
+import type { Hono } from "hono";
+import type { Agent } from "../../agent/agent.ts";
+import { CatalogError } from "../../agent/catalog.ts";
+import { NAME_MAX } from "../../agent/people.ts";
+import { t } from "../../i18n.ts";
+import { problemText } from "../../ui/connectors.tsx";
+import { SettingsPicture } from "../../ui/settings.tsx";
+import { Person } from "../../ui/sidebar.tsx";
+import { type Context, type Env, field, languageOf, type Me } from "../http.ts";
+import type { Views } from "../views.tsx";
+
+/**
+ * The person's own settings: their name and picture, their connectors, the devices their notifications go to, and
+ * everyone's pictures.
+ */
+export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
+	const { fileResponse, me, viewerOf } = views;
+
+	/** What a change in Settings answers: its picture, with the initial of the name, and the sidebar's foot. */
+	async function profileResponse(c: Context, my: Me) {
+		const viewer = await viewerOf(my);
+		const language = languageOf(c);
+		return c.html(
+			await (
+				<>
+					<SettingsPicture viewer={viewer} language={language} />
+					<Person viewer={viewer} language={language} oob />
+				</>
+			).toString(),
+		);
+	}
+
+	// The name a person gives themselves, which the family's pages show.
+	app.post("/settings/name", async (c) => {
+		const name = field(await c.req.parseBody(), "name");
+		if (name.length > NAME_MAX * 4) {
+			return c.text("Bad name", 400);
+		}
+		const my = me(c);
+		await my.setName(name);
+		return profileResponse(c, my);
+	});
+
+	// Their picture, the small square app/settings.js drew from the one they picked, within MAX_BODY: any image the browser shows
+	// in the page is kept, anything else is refused.
+	app.post("/settings/picture", async (c) => {
+		const picture = (await c.req.parseBody()).picture;
+		if (!(picture instanceof File)) {
+			return c.text("Bad picture", 400);
+		}
+		const my = me(c);
+		if (!(await my.setPicture([new Uint8Array(await picture.arrayBuffer())]))) {
+			return c.text("Not a picture", 415);
+		}
+		return profileResponse(c, my);
+	});
+
+	app.post("/settings/picture/remove", async (c) => {
+		const my = me(c);
+		await my.removePicture();
+		return profileResponse(c, my);
+	});
+
+	// A connector their conversations have, or no longer have, from their next message: the switch in Settings shows
+	// what it says, so the answer is empty. One that is not set up is not found.
+	app.post("/settings/connectors/:id", async (c) => {
+		const on = field(await c.req.parseBody(), "on") === "on";
+		return (await me(c).connectors.choose(c.req.param("id"), on)) ? c.body(null, 204) : c.notFound();
+	});
+
+	// Their sign-in to a connector each person signs in to: the browser goes to the server's sign-in page, and comes
+	// back to /settings/connectors/callback. A refusal (no such connector, no APP_URL) is onError's 409.
+	app.post("/settings/connectors/:id/connect", async (c) => {
+		const address = await me(c).connectors.connect(c.req.param("id"));
+		c.header("HX-Redirect", address.href);
+		return c.body(null, 204);
+	});
+
+	// Where their browser comes back from a server's sign-in, the redirect APP_URL names: what it gave is kept, and the
+	// owner's, made to read a server for its review, opens that review.
+	app.get("/settings/connectors/callback", async (c) => {
+		const state = c.req.query("state") ?? "";
+		const code = c.req.query("code") ?? "";
+		const iss = c.req.query("iss");
+		const language = languageOf(c);
+		if (state === "" || code === "") {
+			return c.text(t(language, "signInFailed", { reason: c.req.query("error") ?? "no code" }), 400);
+		}
+		try {
+			const { review } = await me(c).connectors.signedIn({ state, code, ...(iss === undefined ? {} : { iss }) });
+			// Back to Settings, which shows the connector connected, or to the review the owner signed in for.
+			return c.redirect(review === undefined ? "/#settings" : `/connectors/reviews/${review}`);
+		} catch (error) {
+			if (error instanceof CatalogError) {
+				return c.text(t(language, "signInFailed", { reason: problemText(language, error.problem) }), 400);
+			}
+			throw error;
+		}
+	});
+
+	// Their sign-in forgotten: Settings shows Connect again.
+	app.post("/settings/connectors/:id/disconnect", async (c) => {
+		await me(c).connectors.disconnect(c.req.param("id"));
+		c.header("HX-Refresh", "true");
+		return c.body(null, 204);
+	});
+
+	// --- Notifications ----------------------------------------------------------------------------------------
+	/**
+	 * The origin the page that sent a request was loaded from, on which a notification's tap opens the app: the request's
+	 * `Origin`, which the browser sets on a POST and a page cannot change. `undefined` when there is none.
+	 */
+	function originOf(c: Context): string | undefined {
+		const origin = c.req.header("origin");
+		return origin !== undefined && /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i.test(origin)
+			? origin.toLowerCase()
+			: undefined;
+	}
+
+	// A device's subscription to its push service (`PushSubscription.toJSON()`), when the person turns notifications on
+	// in Settings, and again at every page load, which changes nothing unless it changed: the push service's address,
+	// the language or whose the device is.
+	app.post("/push/devices", async (c) => {
+		const form = await c.req.parseBody();
+		const origin = originOf(c);
+		const fields = { endpoint: field(form, "endpoint"), p256dh: field(form, "p256dh"), auth: field(form, "auth") };
+		if (origin === undefined || !(await me(c).push.add(fields, languageOf(c), origin))) {
+			return c.text("Bad subscription", 400);
+		}
+		return c.body(null, 204);
+	});
+
+	app.post("/push/devices/remove", async (c) => {
+		await me(c).push.remove(field(await c.req.parseBody(), "endpoint"));
+		return c.body(null, 204);
+	});
+
+	// A notification that says they work, to the device the page is on. Its push service's refusal is a 502, which the
+	// page says in Settings.
+	app.post("/push/test", async (c) => {
+		const sent = await me(c).push.test(field(await c.req.parseBody(), "endpoint"));
+		if (sent === "sent") {
+			return c.body(null, 204);
+		}
+		return sent === "failed" ? c.text("Push failed", 502) : c.text("Unknown device", 404);
+	});
+
+	// A person's picture, for everyone in the family, as their name is. Only a picture: no other stored file is
+	// reached by its hash here.
+	app.get("/pictures/:sha", async (c) => {
+		const picture = await agent.picture(c.req.param("sha"));
+		return picture === undefined ? c.notFound() : fileResponse(c, picture);
+	});
+}

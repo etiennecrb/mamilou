@@ -1,0 +1,367 @@
+// Signing in as a person, to a connector the owner added that takes each person's sign-in (`catalog.ts`). A person
+// connects once, in Settings, and from then on that connector's calls in their private conversations carry their own
+// token (`personalMcpServer` in `mcp.ts`).
+//
+// The flow is OAuth's, with PKCE, through pi-mcp's client: Mamilou reads the server's metadata and builds the address
+// of its sign-in, with a state bound to the person; the browser goes there and comes back to GET
+// /settings/connectors/callback, behind Access, so Mamilou knows who it is; the state must be that person's, unused
+// and less than ten minutes old; Mamilou exchanges the code and keeps what the sign-in gave. The callback signs nobody
+// in to Mamilou: Access says who every request is.
+//
+// What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `app.sign-ins`
+// (`SignInsDoc`), per person and connector, sealed with CONNECTOR_KEY (`seal.ts`): a backup alone cannot act for
+// anyone. This module alone writes it. It goes only to the connector's host and to the authorization server that host
+// names, both public https, with redirects refused (`publicFetch`), never to the model, a page or the log. pi-mcp
+// refreshes a token on a 401, once for every call waiting on it, and the new one is stored here; when the sign-in
+// ends, the call fails with a sentence the model reads (`SIGN_IN_ENDED`), and Settings shows Connect again.
+//
+// The owner's own sign-in, made to read a server at its review, is kept as theirs from the start; the client Mamilou
+// registered then is handed to the review (`registeredOf`), and is the connector's once they confirm it.
+
+import type { Context } from "@earendil-works/chord";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
+import type { AuthProvider, McpFetch } from "@earendil-works/pi-mcp";
+import {
+	adaptOAuthProvider,
+	authorizeMcp,
+	McpOAuthProvider,
+	type McpOAuthState,
+	type McpOAuthStateStore,
+	type OAuthClientInformationMixed,
+} from "@earendil-works/pi-mcp/oauth";
+import { assistantName } from "../i18n.ts";
+import { Catalog, CatalogError, type CatalogProblem, type SignInClient, signInPurpose } from "./catalog.ts";
+import { SignInsDoc } from "./connectors.ts";
+import type { Sealed, Sealer } from "./seal.ts";
+import { plain } from "./text.ts";
+
+/** How long a sign-in under way may take before its state is refused. */
+const PENDING_MS = 10 * 60_000;
+/** How long the requests of a sign-in may take: the metadata, the registration and the token exchange. */
+const FLOW_TIMEOUT_MS = 20_000;
+/** What the server is told the client is. */
+
+/** Whose sign-in, for which connector, and the review it reads a server for, when it does. */
+export type SignInTarget = { person: string; connector: string; review?: string };
+
+/** The sign-ins under way, as `app.sign-ins` keeps them. */
+type Pending = Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
+
+/** What the sign-in works with. */
+type SignInDeps = {
+	harness: Harness;
+	context: Context;
+	sealer?: Sealer;
+	/** The app's own address (APP_URL), where the browser comes back. */
+	appUrl?: string;
+	now: () => number;
+	/** How requests to the server and its authorization server leave: `publicFetch`, or the faux server's. */
+	fetchFor(address: string): McpFetch;
+};
+
+/** The signed-in states of `people`'s sign-in to `connector`, opened; `undefined` when there is none or it does not open. */
+function keptState(
+	kept: { sealed: Sealed } | undefined,
+	seal: Sealer,
+	person: string,
+	connector: string,
+): McpOAuthState | undefined {
+	const opened = kept === undefined ? undefined : seal.open(kept.sealed, signInPurpose(connector, person));
+	return opened === undefined ? undefined : (JSON.parse(opened) as McpOAuthState);
+}
+
+/** What pi-mcp's flow throws for a server that cannot sign in, as the refusal the page shows. */
+function refused(error: unknown, what: string): CatalogError {
+	if (error instanceof CatalogError) {
+		return error;
+	}
+	console.error(`${what} failed`, error);
+	return new CatalogError("signInRefused");
+}
+
+/** The sign-ins of the connectors that take one. */
+export function signIns(deps: SignInDeps) {
+	const { harness, context, sealer, appUrl, now } = deps;
+	const redirectUrl = appUrl === undefined ? undefined : `${appUrl}/settings/connectors/callback`;
+
+	/** What keeps sign-ins from being made, or `undefined` when they can be: CONNECTOR_KEY and APP_URL are set. */
+	function problem(): CatalogProblem | undefined {
+		if (sealer === undefined) {
+			return "noConnectorKey";
+		}
+		return redirectUrl === undefined ? "noAppUrl" : undefined;
+	}
+
+	/** What the sign-in needs, or the CatalogError that says what is missing. */
+	function ready(): { sealer: Sealer; redirectUrl: string } {
+		const missing = problem();
+		if (missing !== undefined || sealer === undefined || redirectUrl === undefined) {
+			throw new CatalogError(missing ?? "noConnectorKey");
+		}
+		return { sealer, redirectUrl };
+	}
+
+	/** The server a sign-in is for, and its client: its review's while the owner reads it, else its connector's. */
+	async function connectorOf(target: SignInTarget): Promise<{ address: string; client: SignInClient } | undefined> {
+		const state = await harness.snapshot(Catalog, context);
+		const record = target.review === undefined ? state?.entries[target.connector] : state?.reviews[target.review];
+		return record?.signIn === undefined ? undefined : { address: record.address, client: record.signIn };
+	}
+
+	/**
+	 * The store pi-mcp's provider keeps `target`'s sign-in in: their sealed state, with the connector's registered client
+	 * when theirs has none. A state is opened once while it stays the same: pi-mcp reads it for every request. Only a
+	 * sign-in under way (`signing`) starts a person's record: a call's refresh after they disconnected writes nothing.
+	 */
+	function storeOf(
+		target: SignInTarget,
+		serverUrl: string,
+		client: SignInClient,
+		signing: boolean,
+	): McpOAuthStateStore {
+		const { sealer: seal } = ready();
+		const purpose = signInPurpose(target.connector, target.person);
+		let last: { sealed: string; state: McpOAuthState | undefined } | undefined;
+		return {
+			async load() {
+				const kept = (await harness.snapshot(SignInsDoc, context))?.people[target.person]?.[target.connector];
+				if (kept === undefined || last?.sealed !== kept.sealed.data) {
+					last = { sealed: kept?.sealed.data ?? "", state: keptState(kept, seal, target.person, target.connector) };
+				}
+				const state = last.state;
+				if (state?.clientInformation !== undefined || client.registered === undefined) {
+					return state;
+				}
+				// The client registered when the owner read the server: everyone's, until a person's own replaces it.
+				const registered = seal.open(client.registered, signInPurpose(target.connector));
+				return registered === undefined
+					? state
+					: { ...(state ?? { serverUrl }), clientInformation: JSON.parse(registered) as OAuthClientInformationMixed };
+			},
+			async save(state) {
+				await harness.commit(async (tx) => {
+					const doc = await tx.doc(SignInsDoc);
+					if (!signing && doc.people[target.person]?.[target.connector] === undefined) {
+						return;
+					}
+					doc.people[target.person] = {
+						...doc.people[target.person],
+						[target.connector]: {
+							sealed: seal.seal(JSON.stringify(state), purpose),
+							connected: state.tokens !== undefined,
+						},
+					};
+				}, context);
+			},
+		};
+	}
+
+	/** pi-mcp's provider of `target`'s sign-in to the server at `serverUrl`; a redirect goes to `onRedirect`. */
+	function providerOf(
+		target: SignInTarget,
+		serverUrl: string,
+		client: SignInClient,
+		onRedirect: ((url: URL) => void) | undefined,
+	): McpOAuthProvider {
+		const { sealer: seal, redirectUrl: back } = ready();
+		const secret =
+			client.clientSecret === undefined ? undefined : seal.open(client.clientSecret, signInPurpose(target.connector));
+		return new McpOAuthProvider({
+			serverUrl,
+			redirectUrl: back,
+			clientMetadata: { client_name: assistantName() },
+			...(client.clientId === undefined ? {} : { clientId: client.clientId }),
+			...(secret === undefined ? {} : { clientSecret: secret }),
+			// A call's provider never starts a sign-in: only `begin` and `finish` do, where the person is.
+			store: storeOf(target, serverUrl, client, onRedirect !== undefined),
+			onRedirect: onRedirect ?? (() => undefined),
+		});
+	}
+
+	/** The pending sign-ins still recent, without `used`: the abandoned ones go at each begin and finish. */
+	function fresh(pending: Pending, used?: string): Pending {
+		return Object.fromEntries(
+			Object.entries(plain(pending)).filter(([state, listed]) => state !== used && listed.at > now() - PENDING_MS),
+		);
+	}
+
+	/** `value` sealed as `target`'s sign-in is. */
+	function sealFor(value: string, target: SignInTarget): Sealed {
+		return ready().sealer.seal(value, signInPurpose(target.connector, target.person));
+	}
+
+	/** The client secret the owner typed for `target`'s connector, opened. */
+	async function typedSecret(target: SignInTarget): Promise<string | undefined> {
+		const secret = (await connectorOf(target))?.client.clientSecret;
+		return secret === undefined ? undefined : sealer?.open(secret, signInPurpose(target.connector));
+	}
+
+	/** `target`'s server and client, or a CatalogError when the connector or review is gone. */
+	async function found(target: SignInTarget) {
+		const connector = await connectorOf(target);
+		if (connector === undefined) {
+			throw new CatalogError("gone");
+		}
+		return connector;
+	}
+
+	return {
+		problem,
+
+		/**
+		 * Start `target`'s sign-in: the address of the server's sign-in page the browser goes to, with a new state bound to
+		 * them.
+		 */
+		async begin(target: SignInTarget): Promise<URL> {
+			// What is missing first: no CONNECTOR_KEY or APP_URL says so, whatever the connector.
+			ready();
+			const { address: serverUrl, client } = await found(target);
+			// A new state and verifier each time: an old page's state is never taken.
+			const store = storeOf(target, serverUrl, client, true);
+			const before = await store.load();
+			if (before !== undefined) {
+				const { oauthState: _state, codeVerifier: _verifier, ...rest } = before;
+				await store.save(rest);
+			}
+			let address: URL | undefined;
+			const provider = providerOf(target, serverUrl, client, (url) => {
+				address = url;
+			});
+			try {
+				await authorizeMcp(provider, {
+					serverUrl,
+					skipRefresh: true,
+					fetch: deps.fetchFor(serverUrl),
+					signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
+				});
+			} catch (error) {
+				throw refused(error, `starting a sign-in to the ${target.connector} connector`);
+			}
+			if (address === undefined) {
+				throw new CatalogError("signInRefused");
+			}
+			const state = await provider.state();
+			// Its verifier goes with its state: another sign-in started meanwhile cannot replace it.
+			const verifier = sealFor(await provider.codeVerifier(), target);
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(SignInsDoc);
+				doc.pending = { ...fresh(doc.pending), [state]: { ...target, verifier, at: now() } };
+			}, context);
+			return address;
+		},
+
+		/**
+		 * The browser came back with `code` for `state`: the sign-in is `person`'s only if the state is theirs, unused
+		 * and recent. Exchanges the code and keeps what it gave. Returns whose sign-in it was, for which connector.
+		 */
+		async finish(person: string, answer: { state: string; code: string; iss?: string }): Promise<SignInTarget> {
+			// Before the state is used up: a sign-in that cannot be made leaves it for nobody.
+			ready();
+			const target = await harness.commit(async (tx) => {
+				const doc = await tx.doc(SignInsDoc);
+				const pending = doc.pending[answer.state];
+				// Used once, whoever sent it; and the ones abandoned meanwhile go.
+				doc.pending = fresh(doc.pending, answer.state);
+				return pending !== undefined && pending.person === person && pending.at > now() - PENDING_MS
+					? plain(pending)
+					: undefined;
+			}, context);
+			if (target === undefined) {
+				throw new CatalogError("gone");
+			}
+			const { at: _at, verifier, ...signed } = target;
+			const { address: serverUrl, client } = await found(signed);
+			// The verifier this state was started with, whatever started since.
+			const store = storeOf(signed, serverUrl, client, true);
+			const opened = ready().sealer.open(verifier, signInPurpose(signed.connector, signed.person));
+			const kept = await store.load();
+			if (opened === undefined || kept === undefined) {
+				throw new CatalogError("gone");
+			}
+			await store.save({ ...kept, codeVerifier: opened, oauthState: answer.state });
+			let result: string;
+			try {
+				result = await authorizeMcp(
+					providerOf(signed, serverUrl, client, () => undefined),
+					{
+						serverUrl,
+						authorizationCode: answer.code,
+						...(answer.iss === undefined ? {} : { iss: answer.iss }),
+						fetch: deps.fetchFor(serverUrl),
+						signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
+					},
+				);
+			} catch (error) {
+				throw refused(error, `finishing a sign-in to the ${signed.connector} connector`);
+			}
+			if (result !== "AUTHORIZED") {
+				throw new CatalogError("signInRefused");
+			}
+			return signed;
+		},
+
+		/** The transport's auth of `target`'s calls to their connector's server: their token, refreshed on a 401. */
+		async authProvider(target: SignInTarget): Promise<AuthProvider> {
+			const { address, client } = await found(target);
+			return adaptOAuthProvider(providerOf(target, address, client, undefined));
+		},
+
+		/**
+		 * The client Mamilou registered when the owner signed in to read a review's server, sealed for the connector: it
+		 * is everyone's once they confirm it.
+		 */
+		async registeredOf(target: SignInTarget): Promise<Sealed | undefined> {
+			const { sealer: seal } = ready();
+			const kept = (await harness.snapshot(SignInsDoc, context))?.people[target.person]?.[target.connector];
+			const information = keptState(kept, seal, target.person, target.connector)?.clientInformation;
+			return information === undefined
+				? undefined
+				: seal.seal(JSON.stringify(information), signInPurpose(target.connector));
+		},
+
+		/** Inside `tx`, forget everyone's sign-in to connector `id`, and the ones under way: it was removed. */
+		async forget(tx: Tx, id: string): Promise<void> {
+			const doc = await tx.doc(SignInsDoc);
+			for (const theirs of Object.values(doc.people)) {
+				delete theirs[id];
+			}
+			for (const [state, pending] of Object.entries(doc.pending)) {
+				if (pending.connector === id) {
+					delete doc.pending[state];
+				}
+			}
+		},
+
+		/** Forget `person`'s sign-in to `connector`, and revoke its token at the server when the server offers that. */
+		async disconnect(person: string, connector: string): Promise<void> {
+			const kept = (await harness.snapshot(SignInsDoc, context))?.people[person]?.[connector];
+			const state = sealer === undefined ? undefined : keptState(kept, sealer, person, connector);
+			const secret = state?.clientInformation?.client_secret ?? (await typedSecret({ person, connector }));
+			await harness.commit(async (tx) => {
+				delete (await tx.doc(SignInsDoc)).people[person]?.[connector];
+			}, context);
+			const revocation = state?.discovery?.authorizationServerMetadata?.revocation_endpoint;
+			const token = state?.tokens?.refresh_token ?? state?.tokens?.access_token;
+			const clientId = state?.clientInformation?.client_id;
+			if (typeof revocation !== "string" || token === undefined || state === undefined) {
+				return;
+			}
+			// A confidential client authenticates, or the server refuses to revoke.
+			const body = new URLSearchParams({
+				token,
+				...(clientId === undefined ? {} : { client_id: clientId }),
+				...(secret === undefined ? {} : { client_secret: secret }),
+			});
+			await deps
+				.fetchFor(state.serverUrl)(revocation, {
+					method: "POST",
+					headers: { "content-type": "application/x-www-form-urlencoded" },
+					body: body.toString(),
+					signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
+				})
+				.catch((error) => console.error(`revoking a sign-in to the ${connector} connector failed`, error));
+		},
+	};
+}
+
+export type SignIns = ReturnType<typeof signIns>;

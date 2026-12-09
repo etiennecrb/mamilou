@@ -1,0 +1,1831 @@
+import { mkdirSync } from "node:fs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+	AgentDoc,
+	type Conversation,
+	type ConversationId,
+	type ConversationRecord,
+	type Cursor,
+	createRegistry,
+	type EntryId,
+	type Extension,
+	Harness,
+	LiveDoc,
+	type LiveState,
+	type SetTimer,
+	type SubmissionId,
+} from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import { config, serviceAccountKeyOf } from "../config.ts";
+import { APPS_SERVICE, type Language, t } from "../i18n.ts";
+import { publicFetch } from "./address.ts";
+import { appsExtension, type FamilyApps, familyApps } from "./apps.ts";
+import { type AppsData, AppsDoc, CREATING_APPS_SKILL, type ScreenCall, screenCallOf } from "./apps-model.ts";
+import { APP_BUILD_TOOL, APP_SHOW_TOOL, buildsApps, isAppsEndpoint, LEGACY_SHOW_TOOL } from "./apps-service.ts";
+import type { ApprovalAnswer } from "./ask.ts";
+import { Asking, type Reply } from "./ask.ts";
+import {
+	beginWrite,
+	CALENDAR_ANSWER,
+	CALENDAR_PROPOSAL_TOOLS,
+	type CalendarAnswerData,
+	calendarExtension,
+	decidedAll,
+	decisionText,
+	proposalOf,
+	proposedEvents,
+	writeProposal,
+} from "./calendar.ts";
+import {
+	Catalog,
+	CatalogError,
+	type CatalogPage,
+	catalog,
+	catalogToolOf,
+	familyAppsService,
+	type Mode,
+	type ToolRow,
+} from "./catalog.ts";
+import { type ClockHost, clocks } from "./clocks.ts";
+import { commonsExtension } from "./commons.ts";
+import { connectorHost } from "./connector-host.ts";
+import { Allowed, appsBuilderExtension, BUILT_IN_CONNECTORS, builtInView, connectors } from "./connectors.ts";
+import { describer, tidyConnectorSentence } from "./describe.ts";
+import { fauxApps } from "./dev-apps.ts";
+import { DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "./dev-mcp.ts";
+import {
+	BadFile,
+	cleanName,
+	Files,
+	FileTooLarge,
+	fileType,
+	isMessageEntry,
+	isSha,
+	isText,
+	openFileStore,
+	type RemovedFile,
+	type StoredFile,
+	type Upload,
+	workspacePath,
+} from "./files.ts";
+import type { ForkMarks } from "./fork-model.ts";
+import { forkings } from "./forks.ts";
+import { googleCalendar } from "./google-calendar.ts";
+import { screen } from "./guard.ts";
+import { librarian } from "./librarian.ts";
+import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
+import { libraryExtension } from "./library-tools.ts";
+import { mapExtension } from "./map.ts";
+import { mcpToolName } from "./mcp.ts";
+import { messenger, type OutgoingMessage, textOfUserEntry } from "./messaging.ts";
+import { buildModels, namedModel, parseThinkingLevel } from "./models.ts";
+import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
+import type { EditRevisions, Source } from "./note-model.ts";
+import { emptyTrash, notebook } from "./notebook.ts";
+import {
+	editsIn,
+	forgetConversations,
+	NoteHistory,
+	Notes,
+	notesChangedBy,
+	notesExtension,
+	notesFor,
+	projectNote,
+	readNotes,
+} from "./notes.ts";
+import { isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
+import { notifier, Push } from "./push.ts";
+import { openSandbox, type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
+import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
+import { type Rule, SCHEDULED, ScheduleRuns, Schedules } from "./schedules.ts";
+import { scheduler } from "./scheduling.ts";
+import { sealer } from "./seal.ts";
+import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
+import { type SignIns, signIns } from "./signin.ts";
+import type { SkillBrings } from "./skills.ts";
+import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } from "./skills.ts";
+import { firstMessage } from "./steps.ts";
+import { plain } from "./text.ts";
+import {
+	audienceOf,
+	changeThread,
+	deletionOf,
+	Fork,
+	forEachThread,
+	purgeDeleted,
+	readable,
+	Thread,
+	type ThreadChange,
+	type ThreadState,
+	Title,
+	threadOwner,
+	versionsOf,
+} from "./threads.ts";
+import { titleFrom } from "./title.ts";
+import { generateToolLabels, needsToolLabel, type ToolLabels } from "./tool-labels.ts";
+import { assistantExtension } from "./tools.ts";
+import {
+	byOf,
+	latestMessage,
+	oneDecisionAtATime,
+	openProposals,
+	sentBefore,
+	toolCallIn,
+	wholeView,
+} from "./transcript.ts";
+import { artifactPath, workspaceExtension } from "./workspace.ts";
+
+export const context = BACKGROUND_CONTEXT;
+
+/** One row of the conversation sidebar, as one person's list shows it. */
+export type ChatSummary = {
+	id: ConversationId;
+	title: string;
+	/** Starred, or archived, in this person's list. */
+	pinned: boolean;
+	archived: boolean;
+	/** Whose it is: the person's own, or someone else's they share with the family, named, with their picture. */
+	mine: boolean;
+	owner: { email: string; name: string; picture?: string };
+	/** Whether the family reads and writes it. */
+	shared: boolean;
+	/** When the person last wrote in it. The sidebar orders threads by it, and groups them by its day. */
+	lastMessageAt: number;
+	/** Whether a run is under way: the model answering, or a tool it called. */
+	running: boolean;
+	/** Whether, no run under way, a question the assistant asked waits for the person's answer. */
+	waiting: boolean;
+	/** The names of the notes it changed, which stay as they are when it is deleted. */
+	notes: string[];
+	/** The project it belongs to, while its note is one, and whether that project is the family's. */
+	project?: { id: number; title: string; family?: boolean };
+	/** Whether it is a run of a schedule. */
+	scheduled?: boolean;
+	/** A branch made from another conversation's answer, and that conversation while the person reads it. */
+	branch?: { from?: { id: ConversationId; title: string } };
+	/** How many of the threads the person reads are branches made from this one, which stay when it is deleted. */
+	branches?: number;
+};
+
+/** What a conversation's first message gives the sidebar. Entries are immutable, so it is read once per process. */
+type Opening = { title: string | undefined };
+
+/** How long the startup request that names unknown tools may take before their ids stand as names. */
+const TOOL_LABEL_TIMEOUT_MS = 15_000;
+/** How long tidying a connector's sentence may take before the review shows the owner's alone. */
+const TIDY_TIMEOUT_MS = 20_000;
+/** When the app's own jobs run, in the family's time: at night, when nobody is about. */
+const NIGHTLY: Rule = { repeat: "daily", time: "04:00" };
+
+/**
+ * What a new chat starts in: a project, whether it reads the library (it does unless the person said not to), and the
+ * connectors the draft's switches set, by id (those it does not name follow the person's choices).
+ */
+export type NewChat = { project?: number; library?: boolean; connectors?: Readonly<Record<string, boolean>> };
+
+/**
+ * Why an upload is refused: it is past FILE_MAX, or, without a computer, the model could only read it with one, or it
+ * is text too long to go in the message.
+ */
+export type UploadRefusal = "too_large" | "needs_computer" | "too_long";
+
+/**
+ * What only a conversation's owner does, asked by someone else: sharing it or making it private, moving it, deleting
+ * it. The page offers those only to its owner, so this is a forged or stale request.
+ */
+export class NotYours extends Error {}
+
+export type Agent = Awaited<ReturnType<typeof openAgent>>;
+
+/** The clock a test runs the app on: the Harness's `now` and `setTimer` (`clocks.ts`). */
+type AgentClock = { now: () => number; setTimer: SetTimer };
+
+/** A change made on a page, by `person`, at `at`. */
+function fromPage(person: string, at: number): Source {
+	return { by: "page", at, person };
+}
+
+/**
+ * Give the owner's things to `to`, when the owner's address of record is another: `OWNER_EMAIL` changed, as when a
+ * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their schedules, their
+ * conversations, the stars and archives in their list and their name follow. What has no owner written down is the owner's whoever that
+ * is, so a first start only records the address. Runs at startup, before any request.
+ */
+export async function handOver(harness: Harness, to: string): Promise<void> {
+	const from = (await harness.snapshot(People, context))?.owner;
+	if (from === to) {
+		return;
+	}
+	const moved = await harness.commit(async (tx) => {
+		const people = await tx.doc(People);
+		people.owner = to;
+		if (from === undefined) {
+			return 0;
+		}
+		let count = 0;
+		const notes = await tx.doc(Notes);
+		for (const [index, note] of notes.notes.entries()) {
+			if (note.owner === from) {
+				notes.notes[index] = { ...plain(note), owner: to };
+				count += 1;
+			}
+		}
+		const swap = (list: readonly string[]) => [...new Set(list.map((email) => (email === from ? to : email)))];
+		const schedules = await tx.doc(Schedules);
+		for (const schedule of schedules.schedules) {
+			if (schedule.owner === from) {
+				schedule.owner = to;
+				count += 1;
+			}
+			if (schedule.setBy === from) {
+				schedule.setBy = to;
+			}
+			if (schedule.changedBy === from) {
+				schedule.changedBy = to;
+			}
+			if (schedule.muted?.includes(from) === true) {
+				schedule.muted = swap(schedule.muted);
+			}
+		}
+		await forEachThread(tx, (thread) => {
+			if (thread.owner === from) {
+				thread.owner = to;
+				count += 1;
+			}
+			if (thread.pinnedBy.includes(from)) {
+				thread.pinnedBy = swap(thread.pinnedBy);
+			}
+			if (thread.archivedBy.includes(from)) {
+				thread.archivedBy = swap(thread.archivedBy);
+			}
+		});
+		const name = people.names[from];
+		if (name !== undefined) {
+			people.names[to] ??= name;
+			delete people.names[from];
+		}
+		const picture = people.pictures?.[from];
+		if (people.pictures !== undefined && picture !== undefined) {
+			people.pictures[to] ??= picture;
+			delete people.pictures[from];
+		}
+		// And their devices, so their notifications go on without subscribing again.
+		const push = await tx.doc(Push);
+		if (push.devices.some((device) => device.person === from)) {
+			push.devices = push.devices.map((device) => (device.person === from ? { ...device, person: to } : { ...device }));
+		}
+		return count;
+	}, context);
+	if (from !== undefined) {
+		console.log(`the owner is ${to} now: ${moved} conversation(s) and note(s) of ${from} are theirs`);
+	}
+}
+
+export async function openAgent(clock?: AgentClock) {
+	const now = clock?.now ?? Date.now;
+	mkdirSync(config.dataDir, { recursive: true });
+	const store = openFileStore(config.filesDir);
+
+	// Deleted threads are erased now, before the Harness opens and caches anything (see threads.ts).
+	const purged = await purgeDeleted(config.databasePath);
+	if (purged.length > 0) {
+		console.log(`erased ${purged.length} deleted conversation(s): ${purged.join(", ")}`);
+	}
+
+	const computer = config.sprite !== undefined;
+	// What it says of the web, maps and the calendar follows each conversation's extensions (`tools.ts`).
+	const Assistant = assistantExtension({ timeZone: config.timeZone, computer, connectors: () => host.any() });
+	// Notes need nothing but their documents, so every conversation has them, with or without a Sprite (`notes.ts`), and
+	// so do schedules. `nothing_to_report` is installed but no conversation selects it: a run adds it, and drops it once
+	// done (`settleRun` in `scheduling.ts`).
+	const NotesExtension = notesExtension();
+	const SchedulesExtension = schedulesExtension({ timeZone: config.timeZone, now });
+	const ScheduledRun = scheduledRunExtension();
+	// The prompt's section on the family's apps: installed, but selected only with the family's apps service, as an
+	// added connector's extension is (`connectors.ts`).
+	const AppsExtension = appsExtension();
+	const registry = createRegistry();
+	registry.install(Assistant);
+	registry.install(NotesExtension);
+	registry.install(SchedulesExtension);
+	registry.install(ScheduledRun);
+	registry.install(AppsExtension);
+	const head = [Assistant, NotesExtension, SchedulesExtension];
+	// `show_map` only exists with a key for the page to draw the map with. It goes with the Maps connector.
+	const extras: Record<string, Extension[]> = {};
+	if (config.googleMapsEmbedKey !== undefined) {
+		const ShowMap = mapExtension();
+		registry.install(ShowMap);
+		extras.maps = [ShowMap];
+	}
+	const extensions: Extension[] = [];
+	// Pictures from Wikimedia Commons need no key: they are always there, and come into the workspace as assets. Saving
+	// one only for a document needs the workspace.
+	const Commons = commonsExtension(store, { computer, contact: config.wikimediaContact });
+	registry.install(Commons);
+	extensions.push(Commons);
+	// `read`, `write`, `edit` and `bash` exist only with a Sprite to run them in (`sandbox.ts`); without one there is no
+	// environment, and they would only fail with "No execution environment is configured". `create_artifact` and the
+	// copying of attachments into the workspace go with them (`workspace.ts`).
+	if (computer) {
+		// Without an image processor: the app decodes no image, `read` gets them shrunk in the Sprite (`workspace.ts`).
+		const coding = createCodingTools();
+		const workspace = workspaceExtension(store);
+		registry.install(coding);
+		registry.install(workspace);
+		extensions.push(coding, workspace);
+	}
+	// The libraries are read in the Sprite, so they exist only with one (`library.ts`); a chat started without the
+	// library removes this extension from its agent.
+	const LibraryExtension = computer ? libraryExtension() : undefined;
+	if (LibraryExtension !== undefined) {
+		registry.install(LibraryExtension);
+		extensions.push(LibraryExtension);
+	}
+	// Read once: a skill added or changed takes effect at the next start. One that needs the computer is offered only
+	// with a Sprite, which gets every skill's files (`skills.ts`).
+	const skills = await loadSkills(SKILLS_DIR);
+	const offered = offeredSkills(skills, computer);
+	if (offered.length > 0) {
+		const Skills = skillsExtension(offered, { computer, brings: (skill, api) => bringsOf(skill.name, api) });
+		registry.install(Skills);
+		extensions.push(Skills);
+	}
+
+	const { models, model, ref } = buildModels();
+	// The guard's model: the conversations' own unless GUARD_MODEL names another, which a typo stops at the start.
+	const guardModel = config.guardModel === undefined ? model : namedModel(models, config.guardModel);
+
+	// The interface's names for the tools it has no copy for (see `ui/tool-name.ts`). One request for a built-in server's
+	// tools each time it connects, only for the tools `i18n.ts` does not name, and not awaited: the fallback name shows
+	// until the labels land, so a slow or failing model never holds up the app. The map is filled in place and read on
+	// every render.
+	const namingTools = new AbortController();
+	const toolLabels: ToolLabels = {};
+	function nameTools(tools: readonly { name: string; description: string }[]): void {
+		const unnamed = tools.filter((tool) => needsToolLabel(tool.name) && toolLabels[tool.name] === undefined);
+		if (unnamed.length === 0) {
+			return;
+		}
+		void generateToolLabels(
+			models,
+			model,
+			unnamed,
+			AbortSignal.any([namingTools.signal, AbortSignal.timeout(TOOL_LABEL_TIMEOUT_MS)]),
+		)
+			.then((written) => Object.assign(toolLabels, written))
+			.catch((error) => {
+				if (!namingTools.signal.aborted) {
+					console.error("naming tools failed", error);
+				}
+			});
+	}
+
+	// The connectors as the catalog says: the built-in MCP servers, connected with the typed key or the deployment's,
+	// the family calendar, the servers the owner added, and each tool as its mode says (`modes.ts`), a call on Ask
+	// waiting on a card until someone allows it, one on auto mode judged by the guard (`guard.ts`) first. The catalog is
+	// applied once the Harness is open, and again at each change on the owner's page (`connector-host.ts`). The guard
+	// reads the Harness, which exists by the time a tool runs.
+	const seal = config.connectorKey === undefined ? undefined : sealer(config.connectorKey);
+	// Made once the Harness is open, before anything signs in.
+	let signing: SignIns;
+	// Made once the Harness is open, before the catalog is first applied.
+	let apps: FamilyApps;
+	const host = connectorHost({
+		registry,
+		head,
+		tail: extensions,
+		extras,
+		guard: (call, callContext) =>
+			screen({ harness, models, model: guardModel, closing: closing.signal }, call, callContext),
+		...(seal === undefined ? {} : { sealer: seal }),
+		// With the faux model, the faux address reaches the faux MCP server (`dev-mcp.ts`), never the network.
+		...(ref.provider === "faux"
+			? {
+					connectionFor: (address: string) =>
+						address === DEV_MCP_ADDRESS || address === DEV_SIGN_IN_ADDRESS
+							? async () => devMcpConnection()
+							: fauxApps.connectionFor(address),
+				}
+			: {}),
+		// The family calendar needs a service account's key, and is the one service reached without MCP
+		// (`google-calendar.ts`).
+		calendar: (key) => {
+			const client = googleCalendar({ key, calendarId: key.calendarId, timeZone: config.timeZone });
+			return { client, extension: calendarExtension(client, { timeZone: config.timeZone }) };
+		},
+		labels: toolLabels,
+		name: nameTools,
+		// The family's apps exist once the Harness is open, before the catalog is first applied.
+		appsHooks: () => apps.hooks(),
+		asksWhen: (name) => apps?.asksWhen(name),
+		signIns: () => signing,
+		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in.
+		personOf: async (id) => {
+			const audience = audienceOf(await threadOf(id));
+			return "person" in audience ? audience.person : undefined;
+		},
+	});
+
+	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
+	// A run's work is `scheduling`'s, made once the Harness is open and before a clock can wake.
+	const Clock = clocks({
+		timeZone: config.timeZone,
+		now,
+		jobs: [
+			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
+			// The family's apps, and the service's tools, are read again at night, after the commit that arms the next sleep:
+			// a read reaches the apps service.
+			{
+				name: "apps",
+				rule: NIGHTLY,
+				run: async () => {
+					setImmediate(() => {
+						void apps.refresh();
+						void owned.follow();
+					});
+				},
+			},
+		],
+		conversationFor: (tx, schedule, by) => scheduling.runs.conversationFor(tx, schedule, by),
+		run: (input, runContext) => scheduling.runs.run(input, runContext),
+		settle: (tx, input, outcome) => scheduling.runs.settle(tx, input, outcome),
+		notify: (input, outcome) => scheduling.runs.notify(input, outcome),
+	} satisfies ClockHost);
+	registry.install(Clock.extension);
+
+	// Every conversation runs at THINKING_LEVEL, `max` by default; pi-ai clamps it for a model that does not offer that
+	// level. Title and tool-label requests are separate one-shot completions and stay cheap.
+	const agent = { model: ref, thinkingLevel: parseThinkingLevel(config.thinkingLevel) };
+	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
+	let sandbox: Sandbox | undefined;
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(config.databasePath),
+		{
+			models,
+			registry,
+			settings: {
+				// Read at every use: the connectors installed while the app runs join it (`connector-host.ts`).
+				get extensions() {
+					return host.defaults();
+				},
+			},
+			// Asked for at every model turn and before every tool call; building it calls nothing, and only the coding
+			// tools' operations reach the Sprite (`sandbox.ts`). `undefined` without a Sprite.
+			env: (target) => sandbox?.env(target),
+			// The type says what happened: a faulted task, or one parked after crashing the process `restartLimit` (5)
+			// times in a row, which stays parked rather than taking the app down at every start.
+			onReport: (error, info) => console.error(`[pi-durable] ${info.type}`, error),
+			// A test's clock; the clocks' sleeps are stored on it.
+			...(clock === undefined ? {} : { now: clock.now, setTimer: clock.setTimer }),
+		},
+		context,
+	);
+	// The erased conversations' users and directories leave the Sprite too. Recorded now, before the root opens, because
+	// the root's ID comes back when every conversation was erased (see sandbox.ts).
+	const { owner, forget } = await sandboxState(harness, purged, context);
+	// For the same reason, the notes stop naming them and linking to them now. Deleting a thread already did; this
+	// catches a conversation that came to live off it since.
+	await harness.commit((tx) => forgetConversations(tx, purged), context);
+	await handOver(harness, config.ownerEmail);
+	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
+	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
+	const { readers } = notifications;
+	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
+	const closing = new AbortController();
+	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
+	// message (`connectors.ts`).
+	const keeper = connectors({
+		harness,
+		context,
+		byName: (name) => registry.snapshot().extension(name),
+		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
+		catalog: () => host.state(),
+		audienceOf: async (id, reader) => {
+			const thread = reader === undefined ? await threadOf(id) : await readThread(id, reader);
+			return { owner: threadOwner(thread), shared: !("person" in audienceOf(thread)) };
+		},
+		isShared: async (tx, id) => !("person" in audienceOf(await tx.doc(Thread, id))),
+	});
+	// The forks of conversations: a branch made from an answer (`forks.ts`).
+	const forks = forkings({
+		harness,
+		context,
+		agent,
+		threadOf,
+		records: allConversations,
+		lastMessageOf,
+		inherit: keeper.inherit,
+		run: ScheduledRun,
+	});
+	// The family's apps, in the family's apps service (`apps.ts`): their list, kept for the prompt and the Apps page,
+	// and the name of the person asking, which every write carries.
+	apps = familyApps({
+		harness,
+		context,
+		service: () => host.appsService(),
+		askerOf,
+		now,
+		store,
+	});
+	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
+	// sign-in goes to the faux authorization server (`dev-mcp.ts`), never the network.
+	const devSignIn = ref.provider === "faux" ? config.appUrl : undefined;
+	signing = signIns({
+		harness,
+		context,
+		...(seal === undefined ? {} : { sealer: seal }),
+		...(config.appUrl === undefined ? {} : { appUrl: config.appUrl }),
+		now,
+		fetchFor: (address) =>
+			devSignIn !== undefined && address === DEV_SIGN_IN_ADDRESS ? devSignInFetch(devSignIn) : publicFetch,
+	});
+	// The owner's catalog of connectors (`catalog.ts`), applied by the host now, before a resumed run can call a tool,
+	// and again at each change.
+	const owned = catalog({
+		harness,
+		context,
+		...(seal === undefined ? {} : { sealer: seal }),
+		now,
+		read: (address, headers, id) => host.read(address, headers, id),
+		tidy: (label, sentence) =>
+			tidyConnectorSentence(
+				models,
+				model,
+				{ label, sentence },
+				AbortSignal.any([closing.signal, AbortSignal.timeout(TIDY_TIMEOUT_MS)]),
+			),
+		validKey: (id, value) => id !== "calendar" || serviceAccountKeyOf(value) !== undefined,
+		signIn: () => signing.problem(),
+		changed: async () => {
+			const before = familyAppsService(host.state())?.endpoint.id;
+			await host.refresh(harness, context);
+			// A family's apps service newly marked: its list and its tools are read now, not awaited, so the page answers at
+			// once.
+			const after = familyAppsService(host.state())?.endpoint.id;
+			if (after !== undefined && after !== before) {
+				void apps.refresh();
+				void owned.follow();
+			}
+		},
+		forgetSignIns: (tx, id) => signing.forget(tx, id),
+	});
+	await host.refresh(harness, context);
+	// The family's apps, and the tools of their service, as the service lists them now, not awaited: the start never
+	// waits on it.
+	void apps.refresh();
+	void owned.follow();
+
+	/** The owner's page: every connector, with its tools' modes, and the app's own tools. */
+	async function catalogPage(person: string): Promise<CatalogPage> {
+		const [state, settings] = await Promise.all([owned.state(), keeper.of(person).settings()]);
+		const tools = host.tools();
+		const row = (name: string): ToolRow => ({ name, mode: modeIn(state, name), closed: CLOSED_TOOLS.has(name) });
+		const family = familyAppsService(state);
+		return {
+			sealing: owned.sealing,
+			builtIn: BUILT_IN_CONNECTORS.map((connector) => {
+				const calendarId = state.builtIn[connector.id]?.calendarId;
+				return {
+					connector: builtInView(connector),
+					available: settings.some((listed) => listed.connector.id === connector.id && listed.available),
+					on: state.builtIn[connector.id]?.on ?? true,
+					key: host.keyOf(connector.id),
+					calendar: connector.id === "calendar",
+					...(calendarId === undefined ? {} : { calendarId }),
+					tools: (tools.builtIn[connector.id] ?? []).map(row),
+				};
+			}),
+			// Never a key or a client's secret: a key's header, and whether each person signs in.
+			added: Object.values(state.entries).map(({ key, tools: listed, signIn, followed, modesKept: _, ...entry }) => {
+				const endpoint = signIn === undefined && isAppsEndpoint(listed);
+				const marked = family?.endpoint.id === entry.id;
+				const builds = buildsApps(listed);
+				// The family's apps service follows the tools its endpoint lists: when they were read, and what changed.
+				const read = marked ? owned.readAt(entry.id) : undefined;
+				const service = {
+					marked,
+					builds,
+					...(read === undefined ? {} : { read }),
+					...(marked && followed !== undefined ? { followed: plain(followed) } : {}),
+				};
+				return {
+					...plain(entry),
+					...(key === undefined ? {} : { header: key.header }),
+					...(signIn === undefined ? {} : { signsIn: true }),
+					...(endpoint ? { appsService: service } : {}),
+					tools: listed.map((tool) => ({ name: mcpToolName(entry.id, tool.name), mode: tool.mode, closed: false })),
+				};
+			}),
+			own: tools.own.map(row),
+		};
+	}
+
+	/** Set tool `name`'s mode: a catalog connector's in its entry, any other's beside them. */
+	async function setMode(name: string, mode: Mode): Promise<void> {
+		const added = catalogToolOf(await owned.state(), name);
+		if (added !== undefined) {
+			await owned.update(added.entry.id, { modes: { [added.tool.name]: mode } });
+			return;
+		}
+		if (CLOSED_TOOLS.has(name)) {
+			throw new CatalogError("gone");
+		}
+		await owned.modes({ [name]: mode });
+	}
+
+	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
+	const {
+		sendMessage,
+		sendDecision,
+		answer,
+		steer,
+		waitsOnAnswer,
+		questionWaiting,
+		watchResumed,
+		explainUnanswered,
+		recapTurn,
+	} = messenger({
+		harness,
+		store,
+		now,
+		timeZone: config.timeZone,
+		computer,
+		models,
+		model,
+		closing: closing.signal,
+		notifications,
+		conversations: { threadOf, openingOf, describeUpload, refusalOf, beforeMessage: keeper.sync },
+	});
+	// What a person answers on the cards of calls held for approval (`modes.ts`).
+	const approving = approvals({ harness, context, now, sendDecision });
+	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
+	const libraries = librarian({
+		harness,
+		store,
+		extensions: { library: LibraryExtension },
+		select: keeper.select,
+		conversations: { threadOf, readThread, describeUpload, sendDecision },
+	});
+	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
+	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
+	const scheduling = scheduler({
+		harness,
+		clock: Clock,
+		now,
+		timeZone: config.timeZone,
+		settings: agent,
+		extensions: { run: ScheduledRun },
+		connectors: keeper,
+		notifications,
+		conversations: { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision },
+	});
+
+	if (config.sprite !== undefined) {
+		sandbox = openSandbox({
+			...config.sprite,
+			owner,
+			forget,
+			skills: sandboxFiles(skills),
+			onForgotten: (removed) => {
+				sandboxForgotten(harness, removed, context).catch((error) =>
+					console.error("sandbox: removed conversations not recorded; the next start removes them again", error),
+				);
+			},
+		});
+		if (forget.length > 0) {
+			// Not awaited: the start never waits on the Sprite or fails because of it. The next command or start tries again.
+			sandbox
+				.prepare()
+				.catch((error) =>
+					console.error(
+						`sandbox: ${forget.length} erased conversation(s) still in Sprite ${config.sprite?.name}; the next command or start tries again`,
+						error,
+					),
+				);
+		}
+	}
+
+	/** Every conversation record in the database, newest first. */
+	async function allConversations(): Promise<ConversationRecord[]> {
+		return harness.commit(async (tx) => {
+			const records: ConversationRecord[] = [];
+			let cursor: Cursor | undefined;
+			do {
+				const page = await tx.scanConversations({ order: "descending" }, 100, cursor);
+				records.push(...page.items);
+				cursor = page.next;
+			} while (cursor !== undefined);
+			return records;
+		}, context);
+	}
+
+	// The root conversation is created on the first run and is the first chat in the sidebar. It is not recreated once
+	// other conversations exist: a deleted root stays deleted.
+	const any = await harness.commit((tx) => tx.scanConversations({}, 1), context);
+	if (any.items.length === 0) {
+		await harness.root(context, { agent });
+	}
+	// After the root, which a first run makes before any other conversation: then the app's own, and the clocks.
+	await Clock.startClocks(harness, context);
+
+	// Conversations store their model. Re-apply the current configuration on every start, so changing MODEL
+	// takes effect with the next restart. The files they list are kept; the others go below.
+	// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
+	const listed = new Set<string>();
+	for (const record of await allConversations()) {
+		const conversation = await harness.conversation(record.id, context);
+		await conversation?.configure(agent, context);
+		const files = (await harness.snapshot(Files, record.id, context))?.files ?? [];
+		const project = (await harness.snapshot(Thread, record.id, context))?.project;
+		if (holdsOtherProject(files, project)) {
+			await harness.commit((tx) => dropOtherProjects(tx, record.id, project), context);
+		}
+		for (const file of files) {
+			listed.add(file.sha);
+		}
+	}
+	// And the libraries' files, earlier versions included, with or without a Sprite to read them: a deployment that
+	// goes without one for a while keeps them.
+	for (const note of (await readNotes(harness, context)).notes) {
+		for (const sha of libraryShas((await harness.snapshot(Library, String(note.id), context)) ?? emptyLibrary())) {
+			listed.add(sha);
+		}
+	}
+	// And the people's pictures.
+	for (const sha of Object.values((await harness.snapshot(People, context))?.pictures ?? {})) {
+		listed.add(sha);
+	}
+	// And the screens' pages read from the family's apps service, kept by their name.
+	for (const sha of await apps.renderers()) {
+		listed.add(sha);
+	}
+	// The stored files no conversation lists: those of the threads the purge erased, and uploads never sent. Not
+	// awaited: the start does not wait on a disk walk.
+	store
+		.sweep(listed)
+		.then((removed) => {
+			if (removed > 0) {
+				console.log(`removed ${removed} stored file(s) no conversation lists`);
+			}
+		})
+		.catch((error) => console.error("removing unlisted files failed; the next start tries again", error));
+
+	// Continue any run a previous process (a restart, a crash) left unfinished.
+	harness.resume();
+
+	const openings = new Map<ConversationId, Opening>();
+
+	/**
+	 * The conversation's first message: its first line, which titles the conversation until the model has named it.
+	 * `undefined` while the conversation has no message.
+	 */
+	async function openingOf(id: ConversationId): Promise<Opening | undefined> {
+		const known = openings.get(id);
+		if (known !== undefined) {
+			return known;
+		}
+		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined) {
+			return undefined;
+		}
+		const page = await conversation.entries({ order: "ascending" }, 20, undefined, context);
+		let opening: Opening | undefined;
+		for (const entry of page.items) {
+			if (!isMessageEntry(entry)) {
+				continue;
+			}
+			opening ??= { title: undefined };
+			const title = titleFrom(textOfUserEntry(entry));
+			if (title !== "") {
+				opening.title = title;
+				break;
+			}
+		}
+		// A conversation whose first messages have no text keeps asking, so a later message can still title it.
+		if (opening?.title !== undefined) {
+			openings.set(id, opening);
+		}
+		return opening;
+	}
+
+	/** Conversation `id`'s title: the one stored, else its first message's. */
+	async function titleOf(id: ConversationId, opening: Opening, language: Language): Promise<string> {
+		const stored = (await harness.snapshot(Title, id, context))?.title ?? "";
+		return stored === "" ? (opening.title ?? t(language, "newConversation")) : stored;
+	}
+
+	/**
+	 * When the person last wrote in each conversation, by id. A conversation's is read from the end of its transcript
+	 * the first time it is asked for, then kept by the commits that add a message, which are always the latest.
+	 */
+	const lastMessages = new Map<ConversationId, number>();
+	harness.subscribeCommits((publication) => {
+		for (const change of publication.changes) {
+			if (change.type === "entry" && isMessageEntry(change.value)) {
+				const at = firstMessage(change.value, "user")?.timestamp ?? now();
+				const known = lastMessages.get(change.value.conversationId);
+				lastMessages.set(change.value.conversationId, known === undefined ? at : Math.max(known, at));
+			}
+		}
+	});
+
+	/** When the person last wrote in conversation `id`; `undefined` while it has no message. */
+	async function lastMessageOf(id: ConversationId): Promise<number | undefined> {
+		const known = lastMessages.get(id);
+		if (known !== undefined) {
+			return known;
+		}
+		const conversation = await harness.conversation(id, context);
+		let cursor: Cursor | undefined;
+		do {
+			const page = await conversation?.entries({ order: "descending" }, 100, cursor, context);
+			const message = page?.items.find(isMessageEntry);
+			if (message !== undefined) {
+				const at = firstMessage(message, "user")?.timestamp ?? now();
+				// A message committed during the read is later than this one.
+				const latest = Math.max(lastMessages.get(id) ?? at, at);
+				lastMessages.set(id, latest);
+				return latest;
+			}
+			cursor = page?.next;
+		} while (cursor !== undefined);
+		return undefined;
+	}
+
+	/** What each conversation says, read once for the search (`search.ts`). */
+	const conversationText = conversationTexts(harness);
+
+	async function threadOf(id: ConversationId) {
+		return (await harness.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+	}
+
+	/** How many entries back the person asking is looked for, before the conversation's owner stands for them. */
+	const ASKER_ENTRIES = 200;
+
+	/**
+	 * The name of the person conversation `id` answers now: the writer of its latest message or card's answer, and for a
+	 * scheduled run, the person it runs for. Its owner when none says.
+	 */
+	async function askerOf(id: ConversationId): Promise<string> {
+		const [conversation, people] = await Promise.all([harness.conversation(id, context), peopleNow()]);
+		const message = conversation === undefined ? undefined : await latestMessage(conversation, ASKER_ENTRIES);
+		const name = nameOf(people, byOf(message) ?? threadOwner(await threadOf(id)));
+		return message?.kind === SCHEDULED ? `${name}, in a scheduled task` : name;
+	}
+
+	/** How many entries back a screen's call is looked for. */
+	const CALL_ENTRIES = 2_000;
+
+	/**
+	 * What loading skill `name` brings into its conversation: making an app brings the family's builder's tools there,
+	 * from the model's next request, while the family's apps service is on in it; in a scheduled run, with nobody
+	 * watching, it brings nothing, and the model only proposes the app.
+	 */
+	async function bringsOf(name: string, api: Parameters<SkillBrings>[1]): Promise<string | undefined> {
+		if (name !== CREATING_APPS_SKILL) {
+			return undefined;
+		}
+		const id = api.conversationId;
+		const thread = await threadOf(id);
+		if (thread.schedule !== undefined) {
+			return "This conversation is a scheduled run, with nobody watching: make no app here. Say in your answer which app you would make, and what for; a person makes it from a conversation.";
+		}
+		const service = host.appsService();
+		// A build_app the owner set to Never is never offered: no app can be made, as with an account that may not build.
+		const offered =
+			service !== undefined && modeIn(host.state(), mcpToolName(service.endpoint.entry.id, APP_BUILD_TOOL)) !== "never";
+		if (service?.builds === true && !offered) {
+			return `The owner turned ${APPS_SERVICE}'s build_app off on the connectors page, so no app can be made now: tell the person the owner can set it back there.`;
+		}
+		if (service === undefined || !service.builds) {
+			return `The family's ${APPS_SERVICE} account may not build apps, so no app can be made now: tell the person the owner can ask ${APPS_SERVICE}'s operator to let the family's account build, then read the connector again on the connectors page.`;
+		}
+		const { entry } = service.endpoint;
+		const builder = appsBuilderExtension(entry.id);
+		const owner = threadOwner(thread);
+		await api.commit(async (tx) => {
+			const doc = await tx.doc(Allowed, id);
+			doc.brought = [...new Set([...(doc.brought ?? []), builder])];
+			await keeper.select(tx, id, new Map(), owner);
+		}, context);
+		return `The builder's tools, named mcp__${entry.id}__…, such as ${mcpToolName(entry.id, APP_BUILD_TOOL)}, are in this conversation from your next step.`;
+	}
+
+	// The notes are among them: the notes deleting a thread leaves as they are show in its menu. The libraries and a
+	// conversation's agent are too: the panel shows what is in the library, and whether the chat reads it.
+	const chromeKinds = new Set([
+		Title.definition.kind,
+		Thread.definition.kind,
+		Asking.definition.kind,
+		Notes.definition.kind,
+		Library.definition.kind,
+		AgentDoc.definition.kind,
+		People.definition.kind,
+	]);
+
+	/**
+	 * Calls `listener` when conversation `id`'s list of files changes, a file the person deleted, which its transcript
+	 * shows as gone, or what it was allowed, which its panel lists. It runs inside the commit: it must return at once and
+	 * call no Session API.
+	 */
+	function subscribeFiles(id: ConversationId, listener: () => void): () => void {
+		return subscribeDocuments([Files.definition.kind, Allowed.definition.kind], listener, id);
+	}
+
+	/**
+	 * Call `listener` when a document of `kinds` is stored, of conversation `id` when one is given. It runs inside the
+	 * commit: it must return at once and call no Session API.
+	 */
+	function subscribeDocuments(kinds: readonly string[], listener: () => void, id?: ConversationId): () => void {
+		const wanted = new Set(kinds);
+		return harness.subscribeCommits((publication) => {
+			const changed = publication.changes.some(
+				(change) =>
+					(change.type === "document" || change.type === "document.copy") &&
+					wanted.has(change.record.kind) &&
+					(id === undefined || change.conversationId === id),
+			);
+			if (changed) {
+				listener();
+			}
+		});
+	}
+
+	/**
+	 * Call `listener` when a conversation title, a thread's state (pinned, archived, deleted), the question it waits on
+	 * or the notes are stored, when the person writes, which moves the thread up the list, or when a conversation's run
+	 * starts or ends, so an open page can be sent the sidebar again. The listener runs inside the commit that stored
+	 * it: it must return at once and call no Session API.
+	 */
+	function subscribeThreads(listener: () => void): () => void {
+		// Whether each conversation was running at its last live change. `pi.live` changes with every partial of an
+		// answer; only a run starting or ending changes the list.
+		const running = new Map<ConversationId, boolean>();
+		return harness.subscribeCommits((publication) => {
+			let changed = false;
+			for (const change of publication.changes) {
+				if (change.type === "entry" && isMessageEntry(change.value)) {
+					changed = true;
+				}
+				if (change.type !== "document" && change.type !== "document.copy") {
+					continue;
+				}
+				if (chromeKinds.has(change.record.kind)) {
+					changed = true;
+				} else if (
+					change.type === "document" &&
+					change.record.kind === LiveDoc.definition.kind &&
+					change.conversationId !== undefined
+				) {
+					const busy = (change.value as LiveState | null)?.run !== undefined;
+					if (running.get(change.conversationId) !== busy) {
+						running.set(change.conversationId, busy);
+						changed = true;
+					}
+				}
+			}
+			if (changed) {
+				listener();
+			}
+		});
+	}
+
+	/** Make conversation `id` `person`'s, before anything is said in it. */
+	async function claim(id: ConversationId, person: string): Promise<void> {
+		if ((await threadOf(id)).owner === person) {
+			return;
+		}
+		await harness.commit(async (tx) => {
+			(await tx.doc(Thread, id)).owner = person;
+		}, context);
+	}
+
+	/**
+	 * Open a conversation for `person`'s new chat: the newest one while nothing has been said in it (the root on a first
+	 * run) and no one else's draft took it, otherwise a new ownerless one; either way it is theirs now. A chat that never
+	 * receives a message therefore leaves no record but its owner. The app's own conversation, made after the root, is
+	 * passed over.
+	 */
+	async function freshConversation(person: string): Promise<Conversation> {
+		const newest = (await harness.commit((tx) => tx.scanConversations({ order: "descending" }, 2), context)).items;
+		let latest: ConversationRecord | undefined;
+		let thread: ThreadState | undefined;
+		for (const record of newest) {
+			thread = await threadOf(record.id);
+			if (thread.visibility !== "app") {
+				latest = record;
+				break;
+			}
+		}
+		// A deleted conversation waits for its purge: it is never a new chat again, even with nothing in it. Nor is one
+		// another person's draft took, whose message may be on its way, or a scheduled run's, whose message is.
+		if (
+			latest !== undefined &&
+			thread?.visibility === "visible" &&
+			thread.schedule === undefined &&
+			(thread.owner === undefined || thread.owner === person) &&
+			// Nor is a version of a thread whose message never went: a retried edit finds it again.
+			(await harness.snapshot(Fork, latest.id, context))?.kind === undefined
+		) {
+			const conversation = await harness.conversation(latest.id, context);
+			if (conversation !== undefined) {
+				const entries = await conversation.entries({}, 1, undefined, context);
+				// A conversation with no entries has no message, no title and no run: it is still the new chat.
+				if (entries.items.length === 0) {
+					await claim(conversation.id, person);
+					return conversation;
+				}
+			}
+		}
+		const conversation = await harness.createConversation({ ownership: { kind: "ownerless" }, agent }, context);
+		await claim(conversation.id, person);
+		return conversation;
+	}
+
+	/**
+	 * A new chat's conversation (`freshConversation()`) given to `use`, one at a time, until `use` has sent its first
+	 * message: two requests, from two tabs of one person, cannot both take the empty conversation, both create one, or
+	 * both send into one while it still looks empty.
+	 */
+	let creating: Promise<void> = Promise.resolve();
+	function inFreshConversation<T>(person: string, use: (conversation: Conversation) => Promise<T>): Promise<T> {
+		const next = creating.then(async () => use(await freshConversation(person)));
+		// A failed request still releases the next one.
+		creating = next.then(
+			() => undefined,
+			() => undefined,
+		);
+		return next;
+	}
+
+	/** A file the composer names, as stored: its size and type from its bytes, its name cleaned again. */
+	async function describeUpload(named: { sha: string; name: string }): Promise<Upload> {
+		const size = isSha(named.sha) ? await store.size(named.sha) : undefined;
+		if (size === undefined) {
+			throw new BadFile(`no stored file ${named.sha}`);
+		}
+		const name = cleanName(named.name);
+		return { sha: named.sha, name, size, type: fileType(await store.head(named.sha), name) };
+	}
+
+	/**
+	 * Without a computer, the model reads a file only in the message itself: UTF-8 text short enough. With one, any file
+	 * goes in the workspace, images included, which the model sees by reading them there.
+	 */
+	async function refusalOf(file: Upload): Promise<UploadRefusal | undefined> {
+		if (computer) {
+			return undefined;
+		}
+		if (!isText(file.type)) {
+			return "needs_computer";
+		}
+		// The text is sent again with every later turn: at most about a quarter of the context window, at four bytes or
+		// so a token.
+		if (file.size > model.contextWindow) {
+			return "too_long";
+		}
+		try {
+			new TextDecoder("utf-8", { fatal: true }).decode(await store.read(file.sha));
+			return undefined;
+		} catch {
+			return "needs_computer";
+		}
+	}
+
+	/**
+	 * Store a file for a message not sent yet. Refused past FILE_MAX, and when the model could not read it (`refusalOf`);
+	 * a refused file stays stored until the next start's sweep, since another conversation may list the same bytes.
+	 */
+	async function upload(
+		source: AsyncIterable<Uint8Array>,
+		name: string,
+	): Promise<{ ok: true; file: Upload } | { ok: false; reason: UploadRefusal }> {
+		let stored: { sha: string };
+		try {
+			stored = await store.put(source);
+		} catch (error) {
+			if (error instanceof FileTooLarge) {
+				return { ok: false, reason: "too_large" };
+			}
+			throw error;
+		}
+		const file = await describeUpload({ sha: stored.sha, name });
+		const reason = await refusalOf(file);
+		return reason === undefined ? { ok: true, file } : { ok: false, reason };
+	}
+
+	/**
+	 * The first message of a new chat: the conversation is opened only now, with the message on its way. The draft page
+	 * has no conversation to be idempotent in, so a retried POST is matched by its request ID here; retries arrive
+	 * within seconds, and the map only remembers the recent ones.
+	 */
+	const starting = new Map<string, Promise<ConversationId>>();
+	async function start(
+		message: OutgoingMessage,
+		requestId: string,
+		language: Language,
+		options: NewChat,
+		person: string,
+	): Promise<ConversationId> {
+		// By person too: a request ID someone else sent never answers with their conversation.
+		const key = `${person} ${requestId}`;
+		const begun = starting.get(key);
+		if (begun !== undefined) {
+			return begun;
+		}
+		const opened = inFreshConversation(person, async (conversation) => {
+			// Before the message, so its first turn is already in the project, with or without the library, and shared in
+			// a family project. The empty conversation taken up may have been opened for another draft: all are set either
+			// way.
+			const project = projectNote(notesFor(await readNotes(harness, context), { person }), options.project);
+			const shared = project !== undefined && project.owner === undefined;
+			const thread = await threadOf(conversation.id);
+			if (thread.project !== project?.id || (thread.shared === true) !== shared) {
+				await harness.commit(async (tx) => {
+					const doc = await tx.doc(Thread, conversation.id);
+					if (project === undefined) {
+						delete doc.project;
+					} else {
+						doc.project = project.id;
+					}
+					if (shared) {
+						doc.shared = true;
+					} else {
+						delete doc.shared;
+					}
+				}, context);
+			}
+			await libraries.setAccess(conversation, options.library ?? true);
+			// Its connectors as the draft's switches left them; the message then sets its agent to what they give.
+			await keeper.of(person).start(conversation.id, options.connectors ?? {});
+			await sendMessage(conversation, message, requestId, language, person);
+			return conversation.id;
+		});
+		starting.set(key, opened);
+		// A failed start must be retryable.
+		void opened.catch(() => starting.delete(key));
+		if (starting.size > 100) {
+			const oldest = starting.keys().next().value;
+			if (oldest !== undefined) {
+				starting.delete(oldest);
+			}
+		}
+		return opened;
+	}
+
+	/** A calendar card's decision, one at a time. */
+	const onlyOnce = oneDecisionAtATime();
+
+	/**
+	 * Decide on a proposed change to the calendar: the events the person picked (`picked`, by their place in the card;
+	 * none when they refused) are written by the app, from what the card showed, then their decision is their next
+	 * message, which the model reads as text. Only an open card takes one, once: the request ID is the call's. A write
+	 * found begun with no decision after it was interrupted by a stop, and is reported as maybe made, never tried again.
+	 */
+	async function decideCalendar(
+		conversation: Conversation,
+		call: string,
+		picked: readonly number[],
+		language: Language,
+		person: string,
+	): Promise<"sent" | "closed"> {
+		const requestId = `calendar:${call}`;
+		if (await sentBefore(harness, conversation.id, requestId)) {
+			return "sent";
+		}
+		const calendar = host.calendar();
+		if (calendar === undefined) {
+			return "closed";
+		}
+		return onlyOnce(call, async () => {
+			const open = await openProposals(conversation, CALENDAR_PROPOSAL_TOOLS);
+			const proposal = proposalOf(open.find((candidate) => candidate.call === call)?.details);
+			if (proposal === undefined) {
+				return "closed";
+			}
+			const chosen = new Set(picked.filter((index) => index < proposedEvents(proposal).length));
+			let events = decidedAll(proposal, "refused");
+			if (chosen.size > 0) {
+				const first = await harness.commit((tx) => beginWrite(tx, conversation.id, call), context);
+				events = first
+					? await writeProposal(calendar, proposal, chosen, config.timeZone)
+					: decidedAll(proposal, "unknown", chosen);
+			}
+			const data: CalendarAnswerData = { call, action: proposal.action, events, by: person };
+			// The other cards of the turn close with this message: the model hears they went unanswered.
+			const closed = open
+				.filter((other) => other.call !== call)
+				.flatMap((other) => {
+					const shown = proposalOf(other.details);
+					return shown === undefined ? [] : proposedEvents(shown).map((event) => event.title);
+				});
+			return sendDecision(conversation, person, language, {
+				requestId,
+				text: decisionText(data, closed),
+				entry: { kind: CALENDAR_ANSWER, data },
+				preview: events.map((event) => event.title).join(", "),
+			});
+		});
+	}
+
+	// Library files described in the background, and project summaries tidied (`describe.ts`).
+	const descriptions = describer({ harness, store, models, model, sandbox: () => sandbox, signal: closing.signal });
+	// What a person does with notes and projects on the pages (`notebook.ts`).
+	const notebooks = notebook({
+		harness,
+		computer,
+		ownThread,
+		tidyProject: (id) => descriptions.tidyProject(id),
+	});
+
+	/** The people's names, by address. */
+	async function peopleNow(): Promise<PeopleData> {
+		return (await harness.snapshot(People, context)) ?? People.definition.initial();
+	}
+
+	/** Conversation `id`'s thread, for an action only its owner takes; NotYours for anyone else. */
+	async function ownThread(id: ConversationId, person: string): Promise<ThreadState> {
+		const thread = await readThread(id, person);
+		if (threadOwner(thread) !== person) {
+			throw new NotYours(`conversation ${id} is not ${person}'s`);
+		}
+		return thread;
+	}
+
+	/** Thread `id`, which `person` reads; NotYours when they do not, as for one that is not there. */
+	async function readThread(id: ConversationId, person: string): Promise<ThreadState> {
+		const thread = await threadOf(id);
+		if (!readable(thread, person)) {
+			throw new NotYours(`conversation ${id} is not one ${person} reads`);
+		}
+		return thread;
+	}
+
+	/**
+	 * What `person`, by their address, sees and does: their conversations and those shared with the family, their notes
+	 * and the family's, the libraries of those. Every route of a request goes through the agent of its person, so another
+	 * person's conversation or note is one that does not exist (`undefined`, or an error saying there is none).
+	 */
+	function as(person: string) {
+		const audience = { person } as const;
+		const visibleNotes = async () => notesFor(await readNotes(harness, context), audience);
+		const by = () => fromPage(person, now());
+		const theirNotes = notebooks.of(person, visibleNotes, by);
+		return {
+			/** Their address. */
+			person,
+			/** What they are called, and the names of everyone the page may name. */
+			people: peopleNow,
+			/** Their name and picture (`people.ts`). */
+			...profileOf(harness, store, person),
+			/** Their devices that take notifications (`push.ts`). */
+			push: notifications.of(person),
+			/**
+			 * Their page `page` shows conversation `id`, or no longer does: while it does, its answers notify them of
+			 * nothing.
+			 */
+			reading(id: ConversationId, page: string, shown: boolean): void {
+				readers.see(person, page, id, shown);
+			},
+			/**
+			 * Every conversation someone has written in that they read, but the deleted ones: the ones they starred first,
+			 * then the rest, each by when someone last wrote in it, latest first. A conversation with no message yet (the
+			 * first run's root, or one an older version opened for a new chat that was never used) is not a thread: it is
+			 * left out, as the draft page leaves out a new chat until its first message.
+			 *
+			 * A thread with several versions (`forks.ts`) is one row: the version `showing` names, when it is one, else the
+			 * one someone last wrote in, sorted by the latest message of any.
+			 */
+			async list(language: Language, showing?: ConversationId): Promise<ChatSummary[]> {
+				const pinned: ChatSummary[] = [];
+				const rest: ChatSummary[] = [];
+				const notes = await visibleNotes();
+				const changedBy = notesChangedBy(notes);
+				const people = await peopleNow();
+				const records = await allConversations();
+				const byId = new Map(records.map((record) => [record.id, record]));
+				// Each thread's versions someone wrote in, by the conversation it started as.
+				const threads = new Map<ConversationId, { record: ConversationRecord; thread: ThreadState; last: number }[]>();
+				for (const record of records) {
+					const thread = await threadOf(record.id);
+					// A run with nothing to report is reached from the Scheduled page, until someone writes in it.
+					if (!readable(thread, person) || thread.quiet === true) {
+						continue;
+					}
+					const last = await lastMessageOf(record.id);
+					if (last === undefined || (await openingOf(record.id)) === undefined) {
+						continue;
+					}
+					const fork = await harness.snapshot(Fork, record.id, context);
+					const root = fork?.kind === "version" && fork.of !== undefined ? fork.of : record.id;
+					threads.set(root, [...(threads.get(root) ?? []), { record, thread, last }]);
+				}
+				// How many branches each thread has, by its first version: a branch's parent may be any version of it.
+				const branches = new Map<ConversationId, number>();
+				for (const root of threads.keys()) {
+					const parent = byId.get(root)?.parent?.conversationId;
+					if (parent !== undefined && (await harness.snapshot(Fork, root, context))?.kind === "branch") {
+						const of = await harness.snapshot(Fork, parent, context);
+						const from = of?.kind === "version" && of.of !== undefined ? of.of : parent;
+						branches.set(from, (branches.get(from) ?? 0) + 1);
+					}
+				}
+				for (const [root, versions] of threads) {
+					const latest = versions.reduce((a, b) =>
+						b.last > a.last || (b.last === a.last && b.record.id < a.record.id) ? b : a,
+					);
+					const { record, thread } = versions.find((version) => version.record.id === showing) ?? latest;
+					const opening = await openingOf(record.id);
+					if (opening === undefined) {
+						continue;
+					}
+					const lastMessageAt = latest.last;
+					const title = await titleOf(record.id, opening, language);
+					const archived = thread.archivedBy.includes(person);
+					const running = (await harness.snapshot(LiveDoc, record.id, context))?.run !== undefined;
+					const owner = threadOwner(thread);
+					const summary: ChatSummary = {
+						id: record.id,
+						title,
+						pinned: thread.pinnedBy.includes(person) && !archived,
+						archived,
+						mine: owner === person,
+						owner: { email: owner, name: nameOf(people, owner), picture: pictureOf(people, owner) },
+						shared: thread.shared === true,
+						lastMessageAt,
+						running,
+						waiting: !running && (await waitsOnAnswer(record.id)),
+						notes: (changedBy.get(record.id) ?? []).map((note) =>
+							note.special === undefined ? note.title : t(language, "noteFamily"),
+						),
+					};
+					const project = projectNote(notes, thread.project);
+					if (project !== undefined) {
+						summary.project = { id: project.id, title: project.title, family: project.owner === undefined };
+					}
+					if (thread.schedule !== undefined) {
+						summary.scheduled = true;
+					}
+					const branched = branches.get(root);
+					if (branched !== undefined) {
+						summary.branches = branched;
+					}
+					// A branch is the thread its first version is a branch of.
+					const parent = byId.get(root)?.parent?.conversationId;
+					if ((await harness.snapshot(Fork, root, context))?.kind === "branch" && parent !== undefined) {
+						const from = readable(await threadOf(parent), person) ? await openingOf(parent) : undefined;
+						summary.branch =
+							from === undefined ? {} : { from: { id: parent, title: await titleOf(parent, from, language) } };
+					}
+					(summary.pinned ? pinned : rest).push(summary);
+				}
+				const latestFirst = (a: ChatSummary, b: ChatSummary) => b.lastMessageAt - a.lastMessageAt;
+				return [...pinned.sort(latestFirst), ...rest.sort(latestFirst)];
+			},
+			/** Whose conversation `id` is, by their address, without listing them all; NotYours for one they do not read. */
+			async owner(id: ConversationId): Promise<string> {
+				return threadOwner(await readThread(id, person));
+			},
+			/** The conversation, unless it is unknown, deleted, or someone else's they did not share. */
+			async get(id: ConversationId): Promise<Conversation | undefined> {
+				const conversation = await harness.conversation(id, context);
+				if (conversation === undefined || !readable(await threadOf(id), person)) {
+					return undefined;
+				}
+				return conversation;
+			},
+			/**
+			 * A branch of their conversation from its answer `entry`, a thread of its own (`forks.ts`); only its owner makes
+			 * one, which is theirs too, and shared if the conversation is.
+			 */
+			async branch(conversation: Conversation, entry: EntryId): Promise<ConversationId> {
+				await ownThread(conversation.id, person);
+				return forks.branch(conversation, entry);
+			},
+			/**
+			 * A version of their thread in which their message `entry` says `text` instead, and goes on from there
+			 * (`forks.ts`): its answers are new, and the model reads what the ones it replaces did. Its files go with it.
+			 * Sent twice with `requestId`, it is one version and one message.
+			 */
+			async edit(
+				conversation: Conversation,
+				entry: EntryId,
+				text: string,
+				requestId: string,
+				language: Language,
+			): Promise<ConversationId> {
+				await readThread(conversation.id, person);
+				const made = await forks.edit(conversation, entry, person, requestId, text);
+				const version = await harness.conversation(made.id, context);
+				if (version === undefined) {
+					throw new Error(`version ${made.id} is gone`);
+				}
+				await sendMessage(version, { text, files: made.files }, requestId, language, person, made.steps);
+				return made.id;
+			},
+			/**
+			 * A version of their thread in which their last message `entry` is asked again as it was (`forks.ts`), when
+			 * nothing that answered it changed anything beyond the conversation. Asked twice, it is one version.
+			 */
+			async retry(conversation: Conversation, entry: EntryId, language: Language): Promise<ConversationId> {
+				await readThread(conversation.id, person);
+				const made = await forks.retry(conversation, entry, person);
+				const version = await harness.conversation(made.id, context);
+				if (version === undefined) {
+					throw new Error(`version ${made.id} is gone`);
+				}
+				await sendMessage(
+					version,
+					{ text: made.text, files: made.files },
+					`retry-${entry}`,
+					language,
+					person,
+					made.steps,
+				);
+				return made.id;
+			},
+			/** What they may fork in conversation `id`, for its page. */
+			async forkMarks(id: ConversationId): Promise<ForkMarks> {
+				await readThread(id, person);
+				return forks.marks(id, person);
+			},
+			/** Star, unstar, archive or bring back a thread, in their own list. */
+			async changeThread(id: ConversationId, change: ThreadChange): Promise<void> {
+				await readThread(id, person);
+				await harness.commit(async (tx) => {
+					for (const version of await versionsOf(tx, id)) {
+						const doc = await tx.doc(Thread, version);
+						const next = changeThread(doc, change, person);
+						doc.pinnedBy = next.pinnedBy;
+						doc.archivedBy = next.archivedBy;
+					}
+				}, context);
+			},
+			/**
+			 * Name a thread, for everyone who reads it. The model's title request stands down once the title is set, so a
+			 * thread named by hand is not renamed again. The name is the reader's own text: cut like a title, never
+			 * translated.
+			 */
+			async rename(id: ConversationId, title: string): Promise<void> {
+				await readThread(id, person);
+				const name = titleFrom(title);
+				if (name === "") {
+					return;
+				}
+				await harness.commit(async (tx) => {
+					for (const version of await versionsOf(tx, id)) {
+						(await tx.doc(Title, version)).title = name;
+					}
+				}, context);
+			},
+			/**
+			 * Delete their thread, every version of it, for everyone: it leaves the lists and its URLs at once, its runs
+			 * stop (this resolves once they have), and its data is erased at the next start (`purgeDeleted`), when nothing in
+			 * this process holds it any more. A branch made from it stays, and so does what the branch reads through, hidden,
+			 * until the branch goes too (`deletionOf`). In the same commit, the notes stop naming it and their links to it
+			 * become plain text (`forgetConversations`). Only its owner deletes it.
+			 */
+			async remove(conversation: Conversation): Promise<void> {
+				await ownThread(conversation.id, person);
+				const stopped = await harness.commit(async (tx) => {
+					const marked = await deletionOf(tx, conversation.id);
+					const visible: ConversationId[] = [];
+					for (const [ids, visibility] of [
+						[marked.deleted, "deleted"],
+						[marked.tombstones, "tombstone"],
+					] as const) {
+						for (const id of ids) {
+							const doc = await tx.doc(Thread, id);
+							if (doc.visibility === visibility) {
+								continue;
+							}
+							if (doc.visibility === "visible") {
+								visible.push(id);
+							}
+							doc.pinnedBy = [];
+							doc.visibility = visibility;
+						}
+					}
+					await forgetConversations(tx, marked.forgotten);
+					return visible;
+				}, context);
+				for (const id of stopped) {
+					await (await harness.conversation(id, context))?.abort(context);
+				}
+			},
+			/**
+			 * Share their conversation with the family, or make it private again. A conversation shared from a private
+			 * project leaves it, whose note and documents stay theirs alone; one made private leaves a family project,
+			 * whose conversations are all shared. Only its owner does either.
+			 */
+			async share(id: ConversationId, shared: boolean): Promise<void> {
+				await ownThread(id, person);
+				const notes = await readNotes(harness, context);
+				await harness.commit(async (tx) => {
+					for (const version of await versionsOf(tx, id)) {
+						const doc = await tx.doc(Thread, version);
+						const project = projectNote(notes, doc.project);
+						if (project !== undefined && (project.owner === undefined) !== shared) {
+							delete doc.project;
+							await dropOtherProjects(tx, version, undefined);
+						}
+						if (shared) {
+							doc.shared = true;
+						} else {
+							delete doc.shared;
+						}
+					}
+				}, context);
+			},
+			/**
+			 * The notes they see, for the Notes page: their own and the family's, and the projects (`notebook.ts`). Their
+			 * changes are made like the model's (`editNotes`), and each throws a NoteError, with the reason to show, when it
+			 * cannot be made; another person's note is one there is none of.
+			 */
+			notes: theirNotes.notes,
+			projects: theirNotes.projects,
+			/** Their schedules and the family's (`scheduling.ts`). */
+			schedules: scheduling.of(person, visibleNotes),
+			/** The libraries they read (`librarian.ts`). */
+			library: libraries.of(person, visibleNotes, by),
+			/**
+			 * What the global search finds of what they read (`search.ts`): their conversations, archived ones too, the
+			 * notes, schedules, libraries and apps they reach, and the page's actions.
+			 */
+			async search(query: string, language: Language): Promise<SearchResults> {
+				const notes = await visibleNotes();
+				const library = libraries.of(person, visibleNotes, by);
+				const libraryNotes = notes.notes.filter(
+					(note) => note.special === "family" || projectNote(notes, note.id) !== undefined,
+				);
+				const sources: SearchSources = {
+					conversations: await this.list(language),
+					notes,
+					schedules: await scheduling.of(person, visibleNotes).list(),
+					libraries: computer
+						? await Promise.all(
+								libraryNotes.map(async (note) => ({
+									note: note.id,
+									owner: note.special === "family" ? t(language, "noteFamily") : note.title,
+									data: await library.read(note.id),
+								})),
+							)
+						: undefined,
+					apps: host.appsService() === undefined ? undefined : await apps.kept(),
+					documents: computer,
+					textOf: conversationText,
+				};
+				return find(sources, query, language);
+			},
+			/**
+			 * Their connectors in Settings, and the switches of the conversations they write in (`connectors.ts`), and their
+			 * sign-ins to the ones each person signs in to (`signin.ts`).
+			 */
+			connectors: {
+				...keeper.of(person),
+				/** Start their sign-in to connector `id`: the address of the server's sign-in page their browser goes to. */
+				connect: (id: string) => signing.begin({ person, connector: id }),
+				/** Forget their sign-in to connector `id`: their conversations stop having it at their next message. */
+				disconnect: (id: string) => signing.disconnect(person, id),
+				/**
+				 * Their browser came back from a server's sign-in: keep what it gave, and, when it was the owner signing in to
+				 * read a server for its review, read it. Returns the review it was for, when it was.
+				 */
+				async signedIn(answer: { state: string; code: string; iss?: string }): Promise<{ review?: string }> {
+					const target = await signing.finish(person, answer);
+					if (target.review === undefined) {
+						return {};
+					}
+					await owned.readSignedIn(target.review, await signing.registeredOf(target));
+					return { review: target.review };
+				},
+			},
+			/** The family's apps, in the family's apps service (`apps.ts`): the same for everyone in the family. */
+			apps: {
+				/** The list as last kept, without reading the service again. */
+				kept: () => apps.kept(),
+				/** Whether the service answered the last read of the list. */
+				reachable: () => apps.reachable(),
+				hide: (app: string, hidden: boolean) => apps.hide(app, hidden),
+				accept: (app: string) => apps.accept(app),
+				remove: (app: string, confirm: string) => apps.remove(app, confirm),
+				own: () => apps.own(),
+				holds: (app: string, role: string) => apps.holds(app, role),
+				screen: (call: ScreenCall) => apps.screen(call),
+				/** A tap on a screen of app `app`, made as the family's account. */
+				click: (app: string, name: string, args: unknown) => apps.click({ app }, name, args),
+				/**
+				 * The screen call `call` of conversation `id`, which they read, showed: its app, role, view and arguments, as
+				 * the transcript keeps them; `undefined` for no such call of the family's endpoint.
+				 */
+				async shown(id: ConversationId, call: string): Promise<ScreenCall | undefined> {
+					await readThread(id, person);
+					const endpoint = host.appsService()?.endpoint.entry.id;
+					const conversation = await harness.conversation(id, context);
+					if (endpoint === undefined || conversation === undefined) {
+						return undefined;
+					}
+					const found = await toolCallIn(conversation, call, CALL_ENTRIES);
+					// A call made before the service named its tool `show_app` takes the same arguments.
+					const shows = [APP_SHOW_TOOL, LEGACY_SHOW_TOOL].map((tool) => mcpToolName(endpoint, tool));
+					return found !== undefined && shows.includes(found.name) ? screenCallOf(found.arguments) : undefined;
+				},
+				/**
+				 * The family's apps and the shares that wait, read again from the service, or as last kept when it cannot be
+				 * reached (`read` false). `undefined` while no catalog entry is the family's apps service.
+				 */
+				async list(): Promise<{ data: AppsData; read: boolean } | undefined> {
+					if (host.appsService() === undefined) {
+						return undefined;
+					}
+					// The service's tools are read again too, not awaited: the page shows the list.
+					void owned.follow();
+					const read = await apps.refresh();
+					return { data: read ?? (await apps.kept()), read: read !== undefined };
+				},
+			},
+			/** The connectors' catalog, for the owner alone (`catalog.ts`): `undefined` for anyone else. */
+			catalog:
+				person === config.ownerEmail
+					? {
+							...owned,
+							page: () => catalogPage(person),
+							/** The owner signs in to review `id`'s server, to read it: the address their browser goes to. */
+							async signInFor(id: string): Promise<URL> {
+								const review = await owned.review(id);
+								if (review === undefined) {
+									throw new CatalogError("gone");
+								}
+								return signing.begin({ person, connector: review.connector, review: id });
+							},
+							setMode,
+						}
+					: undefined,
+			/**
+			 * Their new chat's first message: opens its conversation, theirs, and submits it, and resolves with the
+			 * conversation id.
+			 */
+			start: (message: OutgoingMessage, requestId: string, language: Language, options: NewChat = {}) =>
+				start(message, requestId, language, options, person),
+			grant: (conversation: Conversation, call: string, paths: readonly string[], allow: boolean, language: Language) =>
+				libraries.grant(conversation, call, paths, allow, language, person),
+			/**
+			 * Answer the card of a call of `tool` held for approval in a conversation they write in: allow it once, allow the
+			 * tool for the rest of the conversation, or refuse.
+			 */
+			approve: (conversation: Conversation, call: string, tool: string, answer: ApprovalAnswer, language: Language) =>
+				approving.decide(conversation, call, tool, answer, language, person),
+			/** Take back a tool allowed for the rest of conversation `id`, which they read: its next call asks again. */
+			async revoke(id: ConversationId, tool: string): Promise<void> {
+				await readThread(id, person);
+				await approving.revoke(id, tool);
+			},
+			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
+				decideCalendar(conversation, call, picked, language, person),
+			decideSchedule: (
+				conversation: Conversation,
+				call: string,
+				approved: boolean,
+				family: boolean | undefined,
+				language: Language,
+			) => scheduling.decide(conversation, call, approved, family, language, person),
+			/**
+			 * A file a conversation they read lists, by its hash; `undefined` when it lists none with that hash, or its
+			 * bytes are gone (a database restored without its files).
+			 */
+			async file(id: ConversationId, sha: string): Promise<StoredFile | undefined> {
+				if (!isSha(sha) || !readable(await threadOf(id), person)) {
+					return undefined;
+				}
+				const file = (await harness.snapshot(Files, id, context))?.files.find((listed) => listed.sha === sha);
+				return file !== undefined && (await store.size(sha)) !== undefined ? file : undefined;
+			},
+			/**
+			 * Undo an answer's `edit` of note `note` in conversation `id`, from its chip, or do it again (`redo`): only for a
+			 * conversation and a note they read, and an edit its transcript holds. A NoteError says why it cannot be made.
+			 */
+			async undoEdit(
+				id: ConversationId,
+				note: number,
+				edit: EditRevisions,
+				seen: number,
+				redo: boolean,
+			): Promise<void> {
+				await readThread(id, person);
+				const conversation = await harness.conversation(id, context);
+				if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
+					throw new NotYours(`note ${note} is not one ${person} reads`);
+				}
+				const view = await conversation.viewState(context);
+				const { entries } = await wholeView(conversation, view.value).finally(() => view.dispose());
+				const calls = editsIn(entries).get(note) ?? [];
+				const made = calls.some((call) => call.after === edit.after);
+				const from = calls.some((call) => call.before === edit.before);
+				if (!made || !from) {
+					throw new NotYours(`conversation ${id} made no such edit of note ${note}`);
+				}
+				await theirNotes.notes.undo(note, edit, seen, redo);
+			},
+			/**
+			 * Delete one of conversation `id`'s own files, from the panel of a conversation they read and write in: an
+			 * attachment, a file the assistant handed over or one a tool brought in, never a library's. Out of the
+			 * conversation's list, it shows as deleted, its copy in the workspace goes before the next command, and the
+			 * start's sweep erases its bytes unless something else lists them. What the assistant already read of it stays in
+			 * the transcript, which is append-only. Returns whether there was such a file.
+			 */
+			async removeFile(id: ConversationId, sha: string, name: string): Promise<boolean> {
+				const conversation = await harness.conversation(id, context);
+				if (conversation === undefined || !readable(await threadOf(id), person)) {
+					return false;
+				}
+				const view = await conversation.viewState(context);
+				const { entries } = await wholeView(conversation, view.value).finally(() => view.dispose());
+				return harness.commit(async (tx) => {
+					const doc = await tx.doc(Files, id);
+					const file = doc.files.find((listed) => listed.sha === sha && listed.name === name);
+					if (file === undefined || file.origin === "library") {
+						return false;
+					}
+					const path = file.origin === "artifact" ? artifactPath(entries, file) : workspacePath(file);
+					const removed: RemovedFile = { sha, name, origin: file.origin, ...(path === undefined ? {} : { path }) };
+					doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), removed];
+					doc.files = doc.files
+						.filter((listed) => !(listed.sha === sha && listed.name === name))
+						.map((listed) => ({ ...listed }));
+					return true;
+				}, context);
+			},
+			send: (conversation: Conversation, message: OutgoingMessage, requestId: string, language: Language) =>
+				sendMessage(conversation, message, requestId, language, person),
+			answer: (conversation: Conversation, call: string, reply: Reply, language: Language) =>
+				answer(conversation, call, reply, language, person),
+			steer: (conversation: Conversation, id: SubmissionId, language: Language) =>
+				steer(conversation, id, language, person),
+		};
+	}
+
+	// Last, once everything the watches reach is set up.
+	void watchResumed().catch((error) => console.error("watching the answers a restart left failed", error));
+
+	return {
+		/**
+		 * Settles when the Harness closes: `failed` when a storage error closed it for good, after which every request
+		 * would fail. What to do about that (exit) is the process's decision, not the agent's.
+		 */
+		closed: harness.closed,
+		/** What the startup log says about each connected MCP server. */
+		mcpServers: host.servers().map((server) => server.label),
+		/** The skills conversations are offered, by name. */
+		skills: offered.map((skill) => skill.name),
+		/** Whether there is a Sprite: the libraries exist only with one. */
+		computer,
+		/** Whether a catalog entry is the family's apps service now: the Apps page and the screens exist only then. */
+		appsOn: () => host.appsService() !== undefined,
+		/** Whether `sha` is a screens' page kept from the family's apps service, which the screens' route serves. */
+		isRenderer: (sha: string) => apps.isRenderer(sha),
+		/** Call `listener` when the family's apps' list is stored. It runs inside the commit: it must return at once. */
+		subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
+		/** Whether the family calendar is connected. */
+		calendar: host.calendar() !== undefined,
+		/** The interface's names for the tools `i18n.ts` does not name; filled in by the startup request, if any. */
+		toolLabels,
+		/** What a person sees and does, by their address: every request's own agent. */
+		as,
+		upload,
+		/** Where a stored file's bytes are, to stream them. */
+		filePath: (sha: string) => store.path(sha),
+		/**
+		 * Profile picture `sha`, to serve it to anyone in the family, as their names are; `undefined` when it is nobody's
+		 * picture, so no other stored file is reached this way.
+		 */
+		async picture(sha: string): Promise<{ sha: string; size: number; type: string; name: string } | undefined> {
+			if (!isSha(sha) || !isPicture(await harness.snapshot(People, context), sha)) {
+				return undefined;
+			}
+			const size = await store.size(sha);
+			return size === undefined ? undefined : { sha, size, type: fileType(await store.head(sha), ""), name: "picture" };
+		},
+		subscribeThreads,
+		subscribeFiles,
+		/** Call `listener` when the connectors' catalog is stored. It runs inside the commit: it must return at once. */
+		subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
+		/** Call `listener` when a schedule or its runs are stored. It runs inside the commit: it must return at once. */
+		subscribeSchedules: (listener: () => void) =>
+			subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),
+		/** Call `listener` when a note, its history or a library is stored. It runs inside the commit: it must return at once. */
+		subscribeNotes: (listener: () => void) =>
+			subscribeDocuments([Notes.definition.kind, NoteHistory.definition.kind, Library.definition.kind], listener),
+		async close() {
+			closing.abort();
+			namingTools.abort();
+			descriptions.close();
+			// The MCP servers first: a call in flight then ends as a failed tool result, where closing the Harness first
+			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
+			await host.close();
+			await harness.close(context);
+			sandbox?.close();
+		},
+	};
+}

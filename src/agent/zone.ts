@@ -1,0 +1,79 @@
+// The family's time zone and its days: how far its clocks are from UTC, which instant they show a given time at,
+// across its changes of clocks, and which day an instant falls on. Schedules, the calendar, the model's clock and the
+// sidebar's days all count in it, so all convert through here. It imports nothing, so the interface may use it too.
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A local day, `YYYY-MM-DD`. */
+export const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A local day as the milliseconds of its midnight on a UTC clock, for arithmetic; `undefined` when not a day. */
+export function dayMs(day: string): number | undefined {
+	const match = DAY.exec(day);
+	if (match === null) {
+		return undefined;
+	}
+	const [year, month, date] = match.slice(1).map(Number);
+	const ms = Date.UTC(year ?? 0, (month ?? 1) - 1, date ?? 1);
+	const back = new Date(ms);
+	// 2026-02-31 is not a day.
+	return back.getUTCDate() === date && back.getUTCMonth() + 1 === month ? ms : undefined;
+}
+
+/** The day of a UTC clock's milliseconds, `YYYY-MM-DD`. */
+export const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The local day at instant `at` in `timeZone`. */
+export function localDay(at: number, timeZone: string): string {
+	return isoDay(at + offsetAt(at, timeZone));
+}
+
+/** The local day of `at` in `timeZone` as a count of days, so two days subtract to the days between them. */
+export function dayNumber(at: number, timeZone: string): number {
+	return Math.floor((at + offsetAt(at, timeZone)) / DAY_MS);
+}
+
+/** How far the wall clock of `timeZone` is ahead of UTC at instant `ms`. */
+export function offsetAt(ms: number, timeZone: string): number {
+	const parts = new Intl.DateTimeFormat("en-US", {
+		timeZone,
+		hourCycle: "h23",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+		second: "2-digit",
+	}).formatToParts(new Date(ms));
+	const part = (type: string) => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
+	const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+	return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * The instant the clocks of `timeZone` show `wall` (that local time, as the milliseconds of the same wall clock in
+ * UTC): the first, when they show it twice; the first that exists after it, when they skip it.
+ */
+export function instantOfWall(wall: number, timeZone: string): number {
+	// The offsets either side of any change of clocks near that time, and of none.
+	const offsets = [
+		...new Set([offsetAt(wall - DAY_MS, timeZone), offsetAt(wall, timeZone), offsetAt(wall + DAY_MS, timeZone)]),
+	];
+	const shown = offsets.map((offset) => wall - offset).filter((at) => at + offsetAt(at, timeZone) === wall);
+	if (shown.length > 0) {
+		return Math.min(...shown);
+	}
+	// Skipped: the change of clocks lies between the instant before it and the one after, found to the minute.
+	let low = wall - Math.max(...offsets);
+	let high = wall - Math.min(...offsets);
+	const before = offsetAt(low, timeZone);
+	while (high - low > 60_000) {
+		const middle = low + Math.floor((high - low) / 120_000) * 60_000;
+		if (offsetAt(middle, timeZone) === before) {
+			low = middle;
+		} else {
+			high = middle;
+		}
+	}
+	return high;
+}

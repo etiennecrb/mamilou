@@ -1,0 +1,107 @@
+/*
+ * Mamilou's palette: warm neutral greys on near-white paper, one leaf green for actions, links, focus and what is
+ * done, and one amber kept for what waits on the person (--attention). The person's own messages sit on a quiet grey
+ * (--bubble), so the green is never a slab of colour. The dark mode is a warm near-black where the green and the amber
+ * glow a little lighter. These are the shadcn/Basecoat tokens, so every component picks them up without overrides.
+ *
+ * Imported after "basecoat-css" in app.css: the grayscale Vega defaults must load first and lose the cascade.
+ * Text pairs that matter (foreground/background, muted-foreground on background and muted, primary-foreground,
+ * primary as link text, destructive, sidebar, bubble, attention-foreground) are at least 4.8:1 in both schemes.
+ * --success, --attention and its two companions are not shadcn's tokens: the @theme block below makes them Tailwind
+ * colours.
+ */
+:root {
+	--radius: 0.625rem;
+	/* As wide on a laptop as on a phone, for a few more words of each conversation's title. */
+	--sidebar-width: 18rem;
+
+	--background: #fafaf9;
+	--foreground: #1c1917;
+	--card: #ffffff;
+	--card-foreground: #1c1917;
+	--popover: #ffffff;
+	--popover-foreground: #1c1917;
+	--primary: #1c7247;
+	--primary-foreground: #ffffff;
+	--secondary: #f2f1ee;
+	--secondary-foreground: #1c1917;
+	--muted: #f2f1ee;
+	--muted-foreground: #6b655f;
+	--accent: #efeeeb;
+	--accent-foreground: #1c1917;
+	--bubble: #efeeeb;
+	--bubble-foreground: #1c1917;
+	--destructive: #b42318;
+	--success: #1c7247;
+	--attention: #d97706;
+	--attention-foreground: #92400e;
+	--attention-soft: #fef3c7;
+	--border: #e6e4e0;
+	--input: #d9d6d1;
+	--ring: #5fa87f;
+	--chart-1: #1c7247;
+	--chart-2: #d97706;
+	--chart-3: #3b6ea8;
+	--chart-4: #8a6fb0;
+	--chart-5: #b45a3c;
+
+	--sidebar: #f4f4f2;
+	--sidebar-foreground: #1c1917;
+	--sidebar-primary: #1c7247;
+	--sidebar-primary-foreground: #ffffff;
+	--sidebar-accent: #eae8e4;
+	--sidebar-accent-foreground: #1c1917;
+	--sidebar-border: #e6e4e0;
+	--sidebar-ring: #5fa87f;
+}
+
+.dark {
+	--background: #151514;
+	--foreground: #edebe7;
+	--card: #1f1f1d;
+	--card-foreground: #edebe7;
+	--popover: #232321;
+	--popover-foreground: #edebe7;
+	--primary: #4cb57e;
+	--primary-foreground: #0e1a13;
+	--secondary: #262624;
+	--secondary-foreground: #edebe7;
+	--muted: #262624;
+	--muted-foreground: #a8a39c;
+	--accent: #2a2a28;
+	--accent-foreground: #edebe7;
+	--bubble: #2a2a28;
+	--bubble-foreground: #edebe7;
+	--destructive: #f97066;
+	--success: #4cb57e;
+	--attention: #f59e0b;
+	--attention-foreground: #fbbf24;
+	--attention-soft: #3a2c12;
+	--border: #2d2c2a;
+	--input: #3a3936;
+	--ring: #6cc897;
+	--chart-1: #4cb57e;
+	--chart-2: #f59e0b;
+	--chart-3: #6fa3e0;
+	--chart-4: #b29be0;
+	--chart-5: #e08a6c;
+
+	--sidebar: #1a1a19;
+	--sidebar-foreground: #edebe7;
+	--sidebar-primary: #4cb57e;
+	--sidebar-primary-foreground: #0e1a13;
+	--sidebar-accent: #262624;
+	--sidebar-accent-foreground: #edebe7;
+	--sidebar-border: #2d2c2a;
+	--sidebar-ring: #6cc897;
+}
+
+/* Inter for text, Bricolage Grotesque for titles (font-display), both vendored by scripts/copy-vendor.mjs. */
+@theme inline {
+	--color-success: var(--success);
+	--color-attention: var(--attention);
+	--color-attention-foreground: var(--attention-foreground);
+	--color-attention-soft: var(--attention-soft);
+	--font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+	--font-display: "Bricolage Grotesque Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+}

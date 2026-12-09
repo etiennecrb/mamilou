@@ -1,0 +1,318 @@
+// The app's clocks: work that runs at a set time with nobody watching. Each is a Pi Durable task that sleeps until it
+// is due (`sleepUntil`), so it outlives restarts and deploys, and commits what it did with its next sleep, so it never
+// does it twice. A task needs a conversation to own it: the clocks are background tasks of one conversation of the
+// app's own, made at the first start, which is never listed, never taken as a new chat and never purged
+// (`visibility: "app"`).
+//
+// A schedule's clock (`app.schedule-clock`) opens each run in the commit that arms its next sleep: the run's
+// conversation, its line on the Scheduled page, and its task (`app.schedule-run`), which sends the schedule's message,
+// waits for the answer, after a restart too, records how it went and tells whom it concerns. A run more than LATE_MS
+// late, the app down meanwhile, is skipped and says so: a clock never runs twice to catch up. A schedule changed or
+// paused gets a new clock in the commit that changes it, and its old one, which finds another clock named on waking,
+// stops; the caller aborts it too, so it does not sleep on.
+//
+// The app's own jobs (`app.job`) are code, not conversations: each changes its documents in the commit that arms its
+// next sleep, as emptying the notes' trash does.
+
+import type { Context } from "@earendil-works/chord";
+import {
+	type ConversationId,
+	type Cursor,
+	defineDoc,
+	defineExtension,
+	defineTask,
+	type Extension,
+	type Harness,
+	type NextTaskState,
+	type TaskId,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import {
+	LATE_MS,
+	nextDue,
+	RUNS_KEPT,
+	type Rule,
+	type RunState,
+	running,
+	type Schedule,
+	type ScheduledData,
+	ScheduleRuns,
+	Schedules,
+	withRun,
+} from "./schedules.ts";
+import { Thread } from "./threads.ts";
+
+/** The app's own conversation, which owns the clocks, by its id, once made. */
+const Clocks = defineDoc<{ conversation?: number }>({
+	kind: "app.clocks",
+	version: 1,
+	scope: "session",
+	initial: () => ({}),
+	checkpointWhen: () => true,
+});
+
+/** One of the app's own jobs: when it runs, and what it does, inside the commit that arms its next sleep. */
+type Job = { name: string; rule: Rule; run(tx: Tx, now: number): Promise<void> };
+
+/**
+ * A run: its message, which holds its schedule as it was when the run began, when it was due and who asked for it when
+ * someone ran it now; its conversation; and whose the schedule was and who last changed it then.
+ */
+export type RunInput = ScheduledData & { conversation: ConversationId; owner?: string; changedBy: string };
+
+/**
+ * How a run that began went, with its line (`Run.text`), and why it paused its own schedule when it did
+ * (`schedule_pause`).
+ */
+export type RunOutcome = { state: Exclude<RunState, "running" | "skipped">; text?: string; paused?: string };
+
+/** What the clocks need of the app. */
+export type ClockHost = {
+	timeZone: string;
+	/** The Harness clock. */
+	now(): number;
+	jobs: readonly Job[];
+	/** Inside the commit that opens a run: its conversation, made for a run of `schedule` that `by` started, if anyone. */
+	conversationFor(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId>;
+	/** A run's work, outside any commit: its message sent, which a retry finds, and its answer waited for. */
+	run(input: RunInput, context: Context): Promise<RunOutcome>;
+	/** Inside the commit that records how a run went: what its conversation keeps of it. */
+	settle(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<void>;
+	/** Tell whom a run concerns how it went. */
+	notify(input: RunInput, outcome: RunOutcome): Promise<void>;
+};
+
+type ClockState = { phase: "arm" } | { phase: "fire"; due: number };
+type RunTaskState = { phase: "run" } | { phase: "notify"; outcome: RunOutcome };
+
+const terminal = { status: "terminal", outcome: { status: "completed", result: null } } as const;
+
+/** The app's conversation, inside a commit; made at the first start (`startClocks`). */
+async function appConversation(tx: Tx): Promise<ConversationId> {
+	const id = (await tx.doc(Clocks)).conversation;
+	if (id === undefined) {
+		throw new Error("the clocks have no conversation yet");
+	}
+	return id as ConversationId;
+}
+
+/** The app's clocks over `host`: their tasks, to install, and what arms them. */
+export function clocks(host: ClockHost) {
+	const { timeZone } = host;
+
+	/** The run of `schedule` due at `due`, opened inside a commit: its conversation, its task and its line. */
+	async function openRun(tx: Tx, schedule: Schedule, due: number, now: number, by?: string): Promise<void> {
+		const conversation = await host.conversationFor(tx, schedule, by);
+		const input: RunInput = {
+			schedule: schedule.id,
+			title: schedule.title,
+			prompt: schedule.prompt,
+			rule: schedule.rule,
+			due,
+			family: schedule.owner === undefined,
+			conversation,
+			changedBy: schedule.changedBy,
+			...(by === undefined ? {} : { by }),
+			...(schedule.owner === undefined ? {} : { owner: schedule.owner }),
+		};
+		await tx.createTask(ScheduleRun, input, {
+			ownership: { kind: "conversation" },
+			conversationId: await appConversation(tx),
+			background: true,
+		});
+		const runs = await tx.doc(ScheduleRuns, String(schedule.id), null);
+		runs.runs = withRun(runs.runs, {
+			due,
+			at: now,
+			conversation,
+			state: "running",
+			...(by === undefined ? {} : { by }),
+		});
+	}
+
+	/** A clock's next state: asleep until `schedule` is next due after `after`, or done when it never is again. */
+	function sleepAfter(schedule: Schedule, after: number): NextTaskState<ClockState, null> {
+		const due = nextDue(schedule.rule, after, timeZone);
+		if (due === undefined) {
+			delete schedule.clock;
+			return terminal;
+		}
+		return { status: "sleeping", until: due, checkpoint: { phase: "fire", due } };
+	}
+
+	/**
+	 * The schedule clock `taskId` runs, inside a commit: none once it was deleted, paused, archived or given another
+	 * clock.
+	 */
+	async function scheduleOf(tx: Tx, id: number, taskId: TaskId): Promise<Schedule | undefined> {
+		const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === id);
+		return schedule?.clock === taskId && running(schedule) ? schedule : undefined;
+	}
+
+	const ScheduleClock = defineTask<{ schedule: number }, ClockState, null>({
+		name: "app.schedule-clock",
+		version: 1,
+		initial: () => ({ phase: "arm" }),
+		phases: {
+			arm: (task, runtime, context) =>
+				runtime.commit(async (tx) => {
+					const schedule = await scheduleOf(tx, task.input.schedule, runtime.taskId);
+					return schedule === undefined ? terminal : sleepAfter(schedule, runtime.now());
+				}, context),
+			fire: (task, runtime, context) =>
+				runtime.commit(async (tx) => {
+					const schedule = await scheduleOf(tx, task.input.schedule, runtime.taskId);
+					if (schedule === undefined) {
+						return terminal;
+					}
+					const now = runtime.now();
+					// Every time it was due too long ago is skipped and recorded, as far as the runs kept go, not only the
+					// first after a long stop; then the latest, when it is not that late, runs now.
+					let due: number | undefined = task.state.checkpoint.due;
+					const runs = await tx.doc(ScheduleRuns, String(schedule.id), null);
+					for (let skipped = 0; due !== undefined && now - due > LATE_MS && skipped < RUNS_KEPT; skipped++) {
+						runs.runs = withRun(runs.runs, { due, at: now, state: "skipped" });
+						due = nextDue(schedule.rule, due, timeZone);
+					}
+					if (due !== undefined && due <= now && now - due <= LATE_MS) {
+						await openRun(tx, schedule, due, now);
+					}
+					// The next time it is due after now: every one before was run or recorded above.
+					return sleepAfter(schedule, now);
+				}, context),
+		},
+		abort: (_task, runtime, context) =>
+			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+	});
+
+	const ScheduleRun = defineTask<RunInput, RunTaskState, null>({
+		name: "app.schedule-run",
+		version: 1,
+		initial: () => ({ phase: "run" }),
+		phases: {
+			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top.
+			run: async (task, runtime, context) => {
+				const outcome = await host.run(task.input, context);
+				await runtime.commit(async (tx) => {
+					await host.settle(tx, task.input, outcome);
+					const runs = await tx.doc(ScheduleRuns, String(task.input.schedule), null);
+					const run = runs.runs.find((listed) => listed.due === task.input.due);
+					if (run !== undefined) {
+						runs.runs = withRun(runs.runs, {
+							...run,
+							state: outcome.state,
+							...(outcome.text === undefined ? {} : { text: outcome.text }),
+						});
+					}
+					return { status: "running", checkpoint: { phase: "notify", outcome } };
+				}, context);
+			},
+			// A crash between telling and finishing tells again: a notification twice rather than none.
+			notify: async (task, runtime, context) => {
+				await host.notify(task.input, task.state.checkpoint.outcome);
+				await runtime.commit(() => terminal, context);
+			},
+		},
+		abort: (_task, runtime, context) =>
+			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+	});
+
+	const JobClock = defineTask<{ job: string }, ClockState, null>({
+		name: "app.job",
+		version: 1,
+		initial: () => ({ phase: "arm" }),
+		phases: {
+			arm: (task, runtime, context) =>
+				runtime.commit(() => {
+					const job = host.jobs.find((candidate) => candidate.name === task.input.job);
+					const due = job === undefined ? undefined : nextDue(job.rule, runtime.now(), timeZone);
+					return due === undefined ? terminal : { status: "sleeping", until: due, checkpoint: { phase: "fire", due } };
+				}, context),
+			fire: (task, runtime, context) =>
+				runtime.commit(async (tx) => {
+					// A job a later version dropped ends here.
+					const job = host.jobs.find((candidate) => candidate.name === task.input.job);
+					if (job === undefined) {
+						return terminal;
+					}
+					const now = runtime.now();
+					await job.run(tx, now);
+					const due = nextDue(job.rule, Math.max(now, task.state.checkpoint.due), timeZone);
+					return due === undefined ? terminal : { status: "sleeping", until: due, checkpoint: { phase: "fire", due } };
+				}, context),
+		},
+		abort: (_task, runtime, context) =>
+			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+	});
+
+	/** Give `schedule` a new clock, inside the commit that changes it; the old one's id, to abort after the commit. */
+	async function arm(tx: Tx, schedule: Schedule): Promise<number | undefined> {
+		const old = schedule.clock;
+		delete schedule.clock;
+		if (running(schedule) && nextDue(schedule.rule, host.now(), timeZone) !== undefined) {
+			const id = await tx.createTask(
+				ScheduleClock,
+				{ schedule: schedule.id },
+				{ ownership: { kind: "conversation" }, conversationId: await appConversation(tx), background: true },
+			);
+			schedule.clock = id;
+		}
+		return old;
+	}
+
+	/**
+	 * At every start, before `resume()`: make the app's conversation the first time, and give a clock to every job and
+	 * every running schedule that has none live, as after a crash between a change and its clock, or a restore.
+	 */
+	async function startClocks(harness: Harness, context: Context): Promise<void> {
+		// Its own commit: a transaction reads no table after writing one.
+		const conversation = await harness.commit(async (tx) => {
+			const doc = await tx.doc(Clocks);
+			if (doc.conversation === undefined) {
+				const made = (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+				(await tx.doc(Thread, made)).visibility = "app";
+				doc.conversation = made;
+			}
+			return doc.conversation as ConversationId;
+		}, context);
+		await harness.commit(async (tx) => {
+			const live = new Set<number>();
+			const jobs = new Set<string>();
+			let cursor: Cursor | undefined;
+			do {
+				const page = await tx.scanTasks({ conversationId: conversation }, 100, cursor);
+				for (const task of page.items) {
+					if (task.state.status !== "terminal" && task.state.status !== "completing") {
+						live.add(task.id);
+						if (task.kind === JobClock.definition.name) {
+							jobs.add((task.input as { job: string }).job);
+						}
+					}
+				}
+				cursor = page.next;
+			} while (cursor !== undefined);
+			for (const job of host.jobs) {
+				if (!jobs.has(job.name)) {
+					await tx.createTask(
+						JobClock,
+						{ job: job.name },
+						{ ownership: { kind: "conversation" }, conversationId: conversation, background: true },
+					);
+				}
+			}
+			const schedules = await tx.doc(Schedules);
+			for (const schedule of schedules.schedules) {
+				if (running(schedule) && (schedule.clock === undefined || !live.has(schedule.clock))) {
+					await arm(tx, schedule);
+				}
+			}
+		}, context);
+	}
+
+	return {
+		extension: defineExtension({ name: "clocks", tasks: [ScheduleClock, ScheduleRun, JobClock] }) as Extension,
+		arm,
+		openRun,
+		startClocks,
+	};
+}

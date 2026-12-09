@@ -1,0 +1,239 @@
+// What a person does with notes and projects on the pages, beyond what notes.ts stores: their changes, versions and
+// sharing, the trash emptied for good, and a project's making, moves, archiving and deletion. Erasing a note goes
+// with what belonged to it: a project's library and its conversations' place in it.
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
+import type { Language } from "../i18n.ts";
+import { Files } from "./files.ts";
+import { dropOtherProjects, Library } from "./library.ts";
+import { collectIntoProject } from "./library-tools.ts";
+import type { EditRevisions, NotesData, Source } from "./note-model.ts";
+import {
+	editNotes,
+	expiredTrash,
+	type NoteEdit,
+	NoteError,
+	Notes,
+	projectNote,
+	purgeNotes,
+	readNotes,
+	readVersions,
+	restoreVersion,
+	undoEdit,
+} from "./notes.ts";
+import { reaches } from "./people.ts";
+import { forEachThread, Thread, type ThreadState, versionsOf } from "./threads.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+/**
+ * Erase notes in the trash for good, and what belonged to them: a project's library, and the conversations' place in
+ * it, which would otherwise come back with a note of the same id. Inside a commit.
+ */
+async function purgeWhole(tx: Tx, ids: readonly number[]): Promise<number[]> {
+	const purged = await purgeNotes(tx, ids);
+	if (purged.length === 0) {
+		return purged;
+	}
+	await endProjects(tx, purged);
+	return purged;
+}
+
+/**
+ * Empty the libraries of the notes `ids` and take the conversations out of their projects, which would otherwise come
+ * back with a project of the same id. Inside a commit.
+ */
+async function endProjects(tx: Tx, ids: readonly number[]): Promise<void> {
+	const gone = new Set(ids);
+	for (const id of ids) {
+		const library = await tx.doc(Library, String(id), null);
+		if (library.files.length > 0) {
+			library.files = [];
+		}
+	}
+	await forEachThread(tx, async (thread, id) => {
+		if (thread.project !== undefined && gone.has(thread.project)) {
+			delete thread.project;
+			await dropOtherProjects(tx, id, undefined);
+		}
+	});
+}
+
+/** Erase the notes that have been in the trash TRASH_DAYS, inside the commit of its nightly job (`clocks.ts`). */
+export async function emptyTrash(tx: Tx, at: number): Promise<void> {
+	const expired = expiredTrash(await tx.doc(Notes), at);
+	if (expired.length > 0) {
+		await purgeWhole(tx, expired);
+	}
+}
+
+/** What the notebook works with: the open Harness, whether there is a Sprite, and two of the agent's own. */
+type NotebookDeps = {
+	harness: Harness;
+	/** With a Sprite, a conversation moved into a project brings its files into the project's library. */
+	computer: boolean;
+	/** Conversation `id`'s thread, for what only its owner does; NotYours for anyone else. */
+	ownThread(id: ConversationId, person: string): Promise<ThreadState>;
+	/** Tidies a project's summary in the background (`describe.ts`). */
+	tidyProject(note: number): void;
+};
+
+export function notebook(deps: NotebookDeps) {
+	const { harness, computer, ownThread, tidyProject } = deps;
+	return {
+		/**
+		 * What `person` does with notes and projects: `visibleNotes` are those they read, and `by` says a change is
+		 * theirs from a page. Each change throws a NoteError, with the reason to show, when it cannot be made.
+		 */
+		of(person: string, visibleNotes: () => Promise<NotesData>, by: () => Source) {
+			const audience = { person } as const;
+			return {
+				notes: {
+					read: visibleNotes,
+					/**
+					 * A note's earlier versions they may read: one saved while the note was another person's stays theirs once
+					 * it is given to the family, with whatever its owner deleted before giving it.
+					 */
+					async versions(id: number) {
+						const visible = (await visibleNotes()).notes.some((note) => note.id === id);
+						const versions = visible ? await readVersions(harness, id, context) : [];
+						return versions.filter((version) => reaches(audience, version.note.owner));
+					},
+					/** A change from the page. A project's summary they wrote is then tidied, in the background. */
+					async edit(edit: NoteEdit) {
+						const before = await readNotes(harness, context);
+						const result = await harness.commit((tx) => editNotes(tx, edit, by(), audience), context);
+						// Only a summary they changed: one they left alone stays as it is.
+						const was = before.notes.find((note) => note.id === result.note.id)?.summary;
+						if (result.note.project === true && result.note.summary !== was) {
+							tidyProject(result.note.id);
+						}
+						return result;
+					},
+					restore: (id: number, at: number) =>
+						harness.commit((tx) => restoreVersion(tx, id, at, by(), audience), context),
+					/** An answer's edit of a note undone from its chip, or done again (`undoEdit`). */
+					undo: (id: number, edit: EditRevisions, seen: number, redo: boolean) =>
+						harness.commit((tx) => undoEdit(tx, id, edit, seen, redo, by(), audience), context),
+					async purge(ids: readonly number[]) {
+						const visible = new Set((await visibleNotes()).notes.map((note) => note.id));
+						return harness.commit(
+							(tx) =>
+								purgeWhole(
+									tx,
+									ids.filter((id) => visible.has(id)),
+								),
+							context,
+						);
+					},
+					/**
+					 * Give their note to the family, for good: a topic note, or a project with its library, whose conversations
+					 * are all shared from then on, as a family project's are.
+					 */
+					async share(id: number): Promise<void> {
+						await harness.commit(async (tx) => {
+							const result = await editNotes(tx, { note: `#${id}`, family: true }, by(), audience);
+							if (result.note.project !== true) {
+								return;
+							}
+							await forEachThread(tx, (thread) => {
+								if (thread.project === id && thread.shared !== true) {
+									thread.shared = true;
+								}
+							});
+						}, context);
+					},
+				},
+				/**
+				 * Projects: a layer over a note, which conversations belong to (`notes.ts`, `app.thread`). A person makes them,
+				 * from the sidebar or a thread's menu, moves their conversations into and out of them, and deletes them on
+				 * their page; a family project is everyone's to change.
+				 */
+				projects: {
+					/** A new project of theirs: its note, with the summary they wrote, tidied in the background. Returns its id. */
+					async create(title: string, summary: string): Promise<number> {
+						const words = summary.trim() === "" ? title : summary;
+						const result = await harness.commit(
+							(tx) => editNotes(tx, { note: title, create: true, summary: words, project: true }, by(), audience),
+							context,
+						);
+						tidyProject(result.note.id);
+						return result.note.id;
+					},
+					/**
+					 * Put their conversation `id` in project `project`, or in none. In a family project it is shared, and in one
+					 * of their own it is private again: a project's conversations are read by those who read its note. With a
+					 * Sprite, the files it was given and made go into the project's library, for its other conversations, described
+					 * in `language`.
+					 */
+					async move(id: ConversationId, project: number | undefined, language?: Language): Promise<void> {
+						await ownThread(id, person);
+						const target = project === undefined ? undefined : projectNote(await visibleNotes(), project);
+						if (project !== undefined && target === undefined) {
+							throw new NoteError("There is no such project.");
+						}
+						await harness.commit(async (tx) => {
+							for (const version of await versionsOf(tx, id)) {
+								const thread = await tx.doc(Thread, version);
+								await dropOtherProjects(tx, version, target?.id);
+								if (target === undefined) {
+									delete thread.project;
+									continue;
+								}
+								thread.project = target.id;
+								if (target.owner === undefined) {
+									thread.shared = true;
+								} else {
+									delete thread.shared;
+								}
+								if (computer) {
+									const files = (await tx.doc(Files, version)).files;
+									await collectIntoProject(tx, version, files, by(), language);
+								}
+							}
+						}, context);
+					},
+					/**
+					 * Archive project `id`, or bring it back: archived, it leaves the sidebar's projects and the ones a
+					 * conversation can be added to, and its note the prompt's index, while its conversations, its note and its
+					 * library stay as they are.
+					 */
+					async archive(id: number, archived: boolean): Promise<void> {
+						if (projectNote(await visibleNotes(), id) === undefined) {
+							throw new NoteError("There is no such project.");
+						}
+						await harness.commit(
+							(tx) =>
+								editNotes(
+									tx,
+									{ note: `#${id}`, project: true, state: archived ? "archived" : "active" },
+									by(),
+									audience,
+								),
+							context,
+						);
+					},
+					/**
+					 * Delete project `id`: its conversations stay, in no project, shared still when it was the family's, and its
+					 * library's files go, but in the conversations they were given to. Its note stays a topic note, or goes to the
+					 * trash with `trashNote`.
+					 */
+					async remove(id: number, trashNote: boolean): Promise<void> {
+						if (projectNote(await visibleNotes(), id) === undefined) {
+							throw new NoteError("There is no such project.");
+						}
+						await harness.commit(async (tx) => {
+							await editNotes(
+								tx,
+								{ note: `#${id}`, project: false, ...(trashNote ? { state: "trashed" as const } : {}) },
+								by(),
+								audience,
+							);
+							await endProjects(tx, [id]);
+						}, context);
+					},
+				},
+			};
+		},
+	};
+}

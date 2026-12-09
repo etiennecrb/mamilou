@@ -1,0 +1,260 @@
+// The libraries as conversations reach them: which a conversation reads (`librariesOf`), the model's tools that open
+// a file or ask for one, and what a project collects from its conversations. Their stored lists, the cards and the
+// text the model reads of them are library.ts's, which the interface reads without reaching the notes' or threads'
+// storage.
+
+import type { Context } from "@earendil-works/chord";
+import { Type } from "@earendil-works/pi-ai";
+import {
+	type ConversationId,
+	defineExtension,
+	defineTool,
+	type Extension,
+	section,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import type { Language } from "../i18n.ts";
+import { showCard } from "./ask.ts";
+import { cleanName, Files, type StoredFile } from "./files.ts";
+import {
+	addToLibrary,
+	emptyLibrary,
+	familyNote,
+	fileLine,
+	grantedIn,
+	grantFiles,
+	grantOf,
+	LIBRARY_EXTENSION,
+	LIBRARY_OPEN_TOOL,
+	LIBRARY_REQUEST_TOOL,
+	type Libraries,
+	Library,
+	type LibraryData,
+	LibraryError,
+	type LibraryFile,
+	type LibraryOpenDetails,
+	type LibraryRequestDetails,
+	libraryPrompt,
+	REQUEST_MAX,
+	type Reader,
+	requestedFiles,
+	requestedPaths,
+	resolve,
+	writeLibrary,
+} from "./library.ts";
+import type { Source } from "./note-model.ts";
+import { Notes, notesFor, projectNote, readNotes } from "./notes.ts";
+import { audienceOf, Thread } from "./threads.ts";
+
+/**
+ * The libraries conversation `id` reads, as they are now: the family's, and its project's when the conversation's
+ * audience reads that project, which a private project's shared conversation does not.
+ */
+export async function librariesOf(read: Reader, id: ConversationId, context: Context): Promise<Libraries> {
+	const thread = (await read.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+	const notes = notesFor(await readNotes(read, context), audienceOf(thread));
+	const libraries: Libraries = {};
+	const family = familyNote(notes);
+	if (family !== undefined) {
+		libraries.family = {
+			note: family,
+			data: (await read.snapshot(Library, String(family), context)) ?? emptyLibrary(),
+		};
+	}
+	const project = projectNote(notes, thread.project);
+	if (project !== undefined) {
+		libraries.project = {
+			note: project.id,
+			title: project.title,
+			data: (await read.snapshot(Library, String(project.id), context)) ?? emptyLibrary(),
+		};
+	}
+	return libraries;
+}
+
+const PATHS_DESCRIPTION =
+	"Paths of the library's files, as the index or library_open gives them: library/<name> for the family's, project/<name> for the project's.";
+
+const openFiles = defineTool({
+	name: LIBRARY_OPEN_TOOL,
+	description: [
+		"Without paths, list the library files this conversation can read: the family's, saying which it already has, and its project's.",
+		"With paths, open files this conversation may read, its project's and the family's ones the person allowed here: each is copied into library/ or project/ in your directory before your next command, at its latest version.",
+		`A family file not allowed yet is not opened: ask for it with ${LIBRARY_REQUEST_TOOL}.`,
+	].join(" "),
+	parameters: Type.Object({
+		paths: Type.Optional(Type.Array(Type.String(), { description: PATHS_DESCRIPTION, maxItems: 50 })),
+	}),
+	// Listing a granted file again is idempotent: running it twice lists nothing twice.
+	replay: "safe",
+	execute: async (args, api, context) => {
+		const libraries = await librariesOf(api, api.conversationId, context);
+		const listed = (await api.snapshot(Files, api.conversationId, context))?.files ?? [];
+		const granted = grantedIn(listed);
+		const has = (note: number, file: LibraryFile) => granted.has(`${note}/${file.id}`);
+		const paths = args.paths ?? [];
+		if (paths.length === 0) {
+			const lines: string[] = [];
+			const family = libraries.family;
+			lines.push(
+				family === undefined || family.data.files.length === 0
+					? "The family's library is empty."
+					: "The family's library (library/):",
+			);
+			for (const file of family?.data.files ?? []) {
+				const mark = has(family?.note ?? 0, file)
+					? " [this conversation has it]"
+					: ` [ask with ${LIBRARY_REQUEST_TOOL}]`;
+				lines.push(fileLine("library", file, mark));
+			}
+			const project = libraries.project;
+			if (project !== undefined) {
+				lines.push(
+					"",
+					project.data.files.length === 0
+						? `The project ${project.title} has no files yet.`
+						: `The project ${project.title}'s library (project/), opened without asking:`,
+				);
+				lines.push(...project.data.files.map((file) => fileLine("project", file)));
+			}
+			return { output: [{ type: "text", text: lines.join("\n") }] };
+		}
+		const opened: StoredFile[] = [];
+		const ask: string[] = [];
+		const missing: string[] = [];
+		for (const path of paths) {
+			const found = resolve(libraries, path);
+			if (found === undefined) {
+				missing.push(path);
+			} else if (found.dir === "project" || has(found.note, found.file)) {
+				opened.push(grantOf(found.file, found.note, found.dir));
+			} else {
+				ask.push(`library/${found.file.name}`);
+			}
+		}
+		if (opened.length === 0 && ask.length === 0) {
+			throw new LibraryError(
+				`The library has no ${missing.join(", ")}: ${LIBRARY_OPEN_TOOL} without paths lists what it has.`,
+			);
+		}
+		await api.commit((tx) => grantFiles(tx, api.conversationId, opened), context);
+		const said: string[] = [];
+		if (opened.length > 0) {
+			said.push(
+				`Opened ${opened.map((file) => `${file.library?.dir}/${file.name}`).join(", ")}: in your directory before your next command, at its latest version. Read it there.`,
+			);
+		}
+		if (ask.length > 0) {
+			said.push(`Not allowed in this conversation yet: ${ask.join(", ")}. Ask for it with ${LIBRARY_REQUEST_TOOL}.`);
+		}
+		if (missing.length > 0) {
+			said.push(`Not in the library: ${missing.join(", ")}.`);
+		}
+		return {
+			output: [{ type: "text", text: said.join(" ") }],
+			details: { files: opened } satisfies LibraryOpenDetails,
+		};
+	},
+});
+
+const requestFiles = defineTool({
+	name: LIBRARY_REQUEST_TOOL,
+	description: [
+		"Ask the person to let this conversation read files of the family's library: a card shows them which, and they allow them or not.",
+		"Say in a sentence why you need them before you call it. This ends your turn: their answer comes as their next message, and the files they allowed are then in library/ in your directory.",
+		`A project's files need no request: open them with ${LIBRARY_OPEN_TOOL}.`,
+	].join(" "),
+	parameters: Type.Object({
+		paths: Type.Array(Type.String(), { description: PATHS_DESCRIPTION, minItems: 1, maxItems: REQUEST_MAX }),
+	}),
+	// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
+	callers: ["model"],
+	// It only shows what the call holds: running it again shows the same card.
+	replay: "safe",
+	execute: async (args, api, context) => {
+		const libraries = await librariesOf(api, api.conversationId, context);
+		const files = requestedFiles(libraries, args);
+		if (files.length === 0) {
+			throw new LibraryError(
+				`The family's library has no ${requestedPaths(args).join(", ")}: the index gives its files' paths. A project's files open with ${LIBRARY_OPEN_TOOL}.`,
+			);
+		}
+		const listed = (await api.snapshot(Files, api.conversationId, context))?.files ?? [];
+		const granted = grantedIn(listed);
+		const note = libraries.family?.note ?? 0;
+		if (files.every(({ file }) => granted.has(`${note}/${file.id}`))) {
+			return {
+				output: [
+					{
+						type: "text",
+						text: `This conversation may read ${files.map(({ path }) => path).join(", ")} already: open it with ${LIBRARY_OPEN_TOOL}.`,
+					},
+				],
+			};
+		}
+		return showCard(
+			api,
+			"The person sees your request in a card. Their answer comes as their next message.",
+			{ paths: files.map(({ path }) => path) } satisfies LibraryRequestDetails,
+			context,
+		);
+	},
+});
+
+/**
+ * The `library` section and the two library tools. Installed only with a Sprite, where the files are read; a
+ * conversation started without the library has it removed from its agent.
+ */
+export function libraryExtension(): Extension {
+	return defineExtension({
+		name: LIBRARY_EXTENSION,
+		sections: [
+			section("library", async (input, context) =>
+				libraryPrompt(await librariesOf(input.read, input.conversationId, context)),
+			),
+		],
+		tools: [openFiles, requestFiles],
+	});
+}
+
+/**
+ * Add conversation `id`'s `files` to its project's library inside a commit, when it is in a project: uploads as files of
+ * their own, a file the assistant handed over under a name the library has as a new version of it. Returns how many
+ * were added. Nothing for a conversation in no project.
+ */
+export async function collectIntoProject(
+	tx: Tx,
+	id: ConversationId,
+	files: readonly StoredFile[],
+	by: Source,
+	language?: Language,
+): Promise<number> {
+	const thread = await tx.doc(Thread, id);
+	const kept = files.filter((file) => file.origin === "upload" || file.origin === "artifact");
+	if (thread.project === undefined || kept.length === 0) {
+		return 0;
+	}
+	const project = projectNote(notesFor(await tx.doc(Notes), audienceOf(thread)), thread.project);
+	if (project === undefined) {
+		return 0;
+	}
+	let added = 0;
+	await writeLibrary(tx, project.id, (stored) => {
+		let data: LibraryData = stored;
+		for (const file of kept) {
+			const result = addToLibrary(
+				data,
+				{ sha: file.sha, name: cleanName(file.name), size: file.size, type: file.type },
+				by,
+				file.origin === "artifact" ? "version" : "separate",
+				language,
+			);
+			if (result.changed) {
+				data = result.data;
+				added += 1;
+			}
+		}
+		return data;
+	});
+	return added;
+}

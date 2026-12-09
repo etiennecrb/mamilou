@@ -1,0 +1,12 @@
+# The skills' Python scripts, which run in the Sprite's Python (Ubuntu's, 3.12 or later). Lines as long as Biome's.
+target-version = "py312"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+# The en dash is the bullet of a nested level in a slide.
+allowed-confusables = ["–"]
+
+[lint.flake8-bugbear]
+# A length in python-pptx is an int: a default of one is never shared state.
+extend-immutable-calls = ["pptx.util.Inches", "pptx.util.Pt", "pptx.util.Emu", "docx.shared.Cm", "docx.shared.Pt"]

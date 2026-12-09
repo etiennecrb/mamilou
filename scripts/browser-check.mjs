@@ -1,0 +1,1579 @@
+// The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and
+// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project), then
+// in each engine named (chromium, webkit; both by default), at desktop and phone width and on an emulated phone, loads
+// every page and fails on any page error, console error or failed request, and tries what the modules do: the
+// shortcut hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap
+// and by number keys, a note's change undone from its chip, what rises into place on a send, and a menu as a
+// popover or, on a touch screen, a sheet, and an answer's timing on a tap; the home composer's text at the left; and,
+// on a phone, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
+// foreground while its stream reconnects.
+// `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
+//
+//   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { chromium, devices, webkit } from "playwright";
+
+const ENGINES = { chromium, webkit };
+const engines = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(ENGINES);
+const results = [];
+const check = (name, ok, detail = "") => {
+	results.push(`${ok ? "PASS" : "FAIL"} ${name}${ok || detail === "" ? "" : `: ${detail}`}`);
+};
+
+/** The built app on a data dir of its own and a free port; resolves with its address once it listens. */
+function startInstance() {
+	const dir = mkdtempSync(join(tmpdir(), "mamilou-browser-check-"));
+	// Only what a process needs to run, never the shell's keys: without a model the faux one answers, and without a
+	// Sprite token, an Exa or a Maps key, nothing reaches a billed service.
+	// biome-ignore lint/style/noProcessEnv: the instance it starts gets this environment, on its own data dir and port.
+	const { PATH, HOME, LANG, TZ } = process.env;
+	const kept = Object.entries({ PATH, HOME, LANG, TZ }).filter(([, value]) => value !== undefined);
+	const env = { ...Object.fromEntries(kept), DATA_DIR: dir, PORT: "0", HOST: "127.0.0.1" };
+	const child = spawn(process.execPath, ["dist/server/index.js"], { env, stdio: ["ignore", "pipe", "inherit"] });
+	const url = new Promise((resolve, reject) => {
+		let out = "";
+		child.stdout.on("data", (chunk) => {
+			out += chunk;
+			const match = /listening on (http:\/\/[^\s]+)/.exec(out);
+			if (match) {
+				resolve(match[1]);
+			}
+		});
+		child.on("exit", (code) => reject(new Error(`the instance exited ${code} before it listened`)));
+	});
+	return {
+		url,
+		/** Stops it, and removes its data dir once it has exited and written its last. */
+		async stop() {
+			if (child.exitCode === null) {
+				const exited = new Promise((resolve) => child.once("exit", resolve));
+				child.kill();
+				await exited;
+			}
+			rmSync(dir, { recursive: true, force: true });
+		},
+	};
+}
+
+/**
+ * A new tab at `url`, watched by `watch`, once it has loaded and its modules have run: never "networkidle", which a page
+ * holding its stream open does not reach in every engine. Each page gets a tab of its own, as a reader opening a link
+ * in one would, since WebKit's driver can lose the frame of a later navigation in a tab its service worker controls.
+ */
+async function open(context, url, watch) {
+	steps.set(context, `opening ${new URL(url).pathname}`);
+	const page = await context.newPage();
+	watch?.(page);
+	await page.goto(url);
+	await page.waitForLoadState("load");
+	await page.waitForTimeout(300);
+	steps.set(context, `on ${new URL(url).pathname}`);
+	return page;
+}
+
+/** What each context was last doing, so a sweep that never settles says where it stopped. */
+const steps = new WeakMap();
+
+const idle = (page) =>
+	page.waitForFunction(() => document.body.dataset.busy !== "true", null, { timeout: 20_000 }).catch(() => {});
+
+/** An address and a word with nowhere to break, longer than any phone is wide. */
+const LONG_URL = `https://www.example.com/a/path/that/never/breaks/${"x".repeat(120)}?query=${"y".repeat(60)}`;
+const LONG_WORD = "Anticonstitutionnellement".repeat(6);
+
+/**
+ * What the faux model cannot write, drawn by the transcript's own code (dist/ui/chat.js) into the seeded conversation's
+ * page: an answer with a wide table and a long line of code, a step group with long arguments, source chips with long
+ * titles, a held call's card and calendar cards with a long place, before and after a change.
+ */
+async function overflowingEntries() {
+	const { Entries } = await import("../dist/ui/chat.js");
+	let id = 1000;
+	const model = (role, content, extra = {}) => ({ role, content, timestamp: 0, ...extra });
+	const assistant = (content, stopReason) => ({
+		id: id++,
+		kind: "pi.assistant",
+		model: [model("assistant", content, { stopReason, usage: {}, api: "x", provider: "x", model: "x" })],
+	});
+	const call = (callId, name, args) => ({ type: "toolCall", id: callId, name, arguments: args });
+	const result = (callId, toolName, details, text = "ok") => ({
+		id: id++,
+		kind: "pi.tool-result",
+		model: [model("toolResult", [{ type: "text", text }], { toolCallId: callId, toolName, details, isError: false })],
+	});
+	const message = (text) => ({
+		id: id++,
+		kind: "app.message",
+		data: { text, files: [] },
+		model: [model("user", text)],
+	});
+	const event = (title, location) => ({ title, start: "2026-12-02T18:00", end: "2026-12-02T19:00", location });
+	const cells = (text) => `| ${Array.from({ length: 8 }, () => text).join(" | ")} |`;
+	const table = [cells("A column's header"), `|${"---|".repeat(8)}`, cells("some cell")].join("\n");
+	const sources = [1, 2].map((n) => `Title: ${LONG_WORD}\nURL: https://news${n}.example.org/${"a".repeat(150)}`);
+	const entries = [
+		message(`Look at ${LONG_URL}`),
+		assistant([call("find", "mcp__exa__web_search_exa", { query: `${LONG_WORD} ${LONG_URL}` })], "toolUse"),
+		result("find", "mcp__exa__web_search_exa", undefined, sources.join("\n\n")),
+		assistant([{ type: "text", text: `${LONG_URL}\n\n${table}\n\n\`\`\`\n${"q".repeat(200)}\n\`\`\`` }], "stop"),
+		message("Change the swimming"),
+		assistant([call("change", "calendar_update", {})], "toolUse"),
+		result("change", "calendar_update", {
+			proposal: {
+				action: "update",
+				eventId: "e",
+				etag: "1",
+				before: event("Swimming", `Piscine ${LONG_WORD}`),
+				after: event(`Swimming ${LONG_WORD}`, LONG_URL),
+			},
+		}),
+		message(`Read ${LONG_URL}`),
+		assistant([call("held", "mcp__exa__web_fetch_exa", { urls: [LONG_URL], note: LONG_WORD })], "toolUse"),
+		result("held", "mcp__exa__web_fetch_exa", { approval: true }),
+		assistant([call("add", "calendar_create", {})], "toolUse"),
+		result("add", "calendar_create", { proposal: { action: "create", events: [event("Swimming", LONG_URL)] } }),
+	];
+	const view = { conversation: { id: 1 }, entries, docs: {} };
+	return String(await Entries({ view, language: "en" }).toString());
+}
+
+/** Sends `text` from a new chat in a new tab, with `file` when given, and waits for the answer: returns the tab. */
+async function send(context, base, text, file, watch) {
+	const page = await open(context, `${base}/`, watch);
+	if (file) {
+		await page.setInputFiles("#composer input[type=file]", file);
+		await page.waitForSelector("#composer-files li[data-upload]", { timeout: 10_000 });
+	}
+	await page.fill("#composer textarea[name=text]", text);
+	// Enter sends from a keyboard; a touch screen sends with the button, as on a phone.
+	if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+		await page.locator("#composer button[type=submit]").click();
+	} else {
+		await page.keyboard.press("Enter");
+	}
+	await page.waitForURL(/\/c\/\d+$/, { timeout: 20_000 });
+	await idle(page);
+	return page;
+}
+
+async function seed(browser, base) {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+	const withFile = new URL(
+		(
+			await send(context, base, "remember that we like tea", {
+				name: "notes.txt",
+				mimeType: "text/plain",
+				buffer: Buffer.from("hello from the file"),
+			})
+		).url(),
+	).pathname;
+	// The chip under the answer undoes its change, and offers to do it again: the list it started goes to the trash
+	// and comes back.
+	const listed = await send(context, base, "add milk to my shopping list");
+	const receipt = listed.locator("#entries .receipt");
+	await receipt.locator(".receipt-action").click();
+	const undone = await listed
+		.waitForFunction(() => document.querySelector("#entries .receipt")?.dataset.state === "undone", null, {
+			timeout: 10_000,
+		})
+		.then(() => true)
+		.catch(() => false);
+	check(
+		"chromium: Undo on a note's chip puts it back, and the chip offers Redo",
+		undone && (await receipt.locator(".receipt-action").textContent()) === "Redo",
+	);
+	await receipt.locator(".receipt-action").click();
+	await listed
+		.waitForFunction(() => document.querySelector("#entries .receipt")?.dataset.state === "saved", null, {
+			timeout: 10_000,
+		})
+		.catch(() => {});
+	await listed.close();
+	for (const text of ["schedule: say hello", "schedule: check the post"]) {
+		const scheduling = await send(context, base, text);
+		await scheduling.locator("button[value=approve]").first().click();
+		await idle(scheduling);
+	}
+	// A row's menu still opens once a morph has moved it: pausing the first schedule moves it below the other, and
+	// a menu whose set-up marks the morph dropped would open and close again on one click.
+	const scheduled = await open(context, `${base}/scheduled`);
+	const rows = scheduled.locator("#notes-main article");
+	const first = await rows.first().getAttribute("id");
+	await rows.first().locator(".dropdown-menu > button").click();
+	await rows.first().getByRole("menuitem", { name: /pause/i }).click();
+	await scheduled.waitForFunction((id) => document.querySelector("#notes-main article")?.id !== id, first, {
+		timeout: 10_000,
+	});
+	// The stream's snapshot of the change follows the answer's: let it land, as a reader's next click would.
+	await scheduled.waitForTimeout(1500);
+	const moved = rows.first().locator(".dropdown-menu > button");
+	await moved.click();
+	await scheduled.waitForTimeout(300);
+	check(
+		"chromium: a row's menu still opens once a morph has moved it",
+		(await moved.getAttribute("aria-expanded")) === "true",
+	);
+	// The faux Cliquet as the family's, through the owner's connectors page's posts, and a conversation that shows the
+	// shopping app's screen.
+	const posting = async (path, body) =>
+		fetch(`${base}${path}`, { method: "POST", headers: { "hx-request": "true" }, body: new URLSearchParams(body) });
+	const review = (
+		await posting("/connectors", {
+			label: "Family apps",
+			sentence: "The family's apps.",
+			address: "https://faux.invalid/apps/me/mcp",
+		})
+	).headers.get("hx-redirect");
+	await posting(review, { sentence: "yours" });
+	await posting("/connectors/familyapps/apps-service", { on: "on" });
+	// Two more added connectors, the faux one twice, so the composer's + holds three switches.
+	for (const label of ["Words", "Dictionary"]) {
+		const lookup = (
+			await posting("/connectors", { label, sentence: "Looks words up.", address: "https://faux.invalid/mcp" })
+		).headers.get("hx-redirect");
+		await posting(lookup, { sentence: "yours" });
+	}
+	// A conversation's switches post at once: three flipped within one round trip all hold once the page is read again.
+	const switching = await send(context, base, "what time is it");
+	await switching.locator("#composer-menu-trigger").click();
+	const flippedTo = await switching.evaluate(() =>
+		[...document.querySelectorAll("#composer [data-composer-switch]")].slice(0, 3).map((item) => {
+			item.click();
+			return item.getAttribute("aria-checked");
+		}),
+	);
+	await switching.waitForTimeout(1000);
+	await switching.reload();
+	const held = await switching.evaluate(() =>
+		[...document.querySelectorAll("#composer [data-composer-switch]")]
+			.slice(0, 3)
+			.map((item) => item.getAttribute("aria-checked")),
+	);
+	check(
+		"chromium: three switches flipped at once in a conversation all hold",
+		flippedTo.length === 3 && held.join() === flippedTo.join(),
+		JSON.stringify({ flippedTo, held }),
+	);
+	await switching.close();
+	// What the faux model can write long: a message with a long address and word, and a file with a long name, which
+	// its answer quotes; a list with a long title, which its chip names; a task with a long prompt, on its card.
+	const long = await send(context, base, `Look at ${LONG_URL} and ${LONG_WORD}`, {
+		name: `Compte-rendu-de-la-reunion-${"tres-".repeat(12)}longue.txt`,
+		mimeType: "text/plain",
+		buffer: Buffer.from("minutes"),
+	});
+	for (const text of [`add ${LONG_WORD} to my ${"verylong".repeat(8)} list`, `schedule: ${LONG_WORD} ${LONG_URL}`]) {
+		await long.fill("#composer textarea[name=text]", text);
+		await long.keyboard.press("Enter");
+		await long.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
+		await idle(long);
+	}
+	const withLong = new URL(long.url()).pathname;
+	await long.close();
+	// Its tab closes: each tab holds a stream, and a browser opens only six connections to one host.
+	const showing = await send(context, base, "show the shopping app");
+	const withScreen = new URL(showing.url()).pathname;
+	await showing.close();
+	// A long conversation, whose messages in the middle get corrected. The last asks the time, whose answer is short:
+	// opened at its end, the page shows that message.
+	const lengthy = await send(context, base, "message 1 of a long conversation");
+	for (let index = 2; index <= 8; index++) {
+		const text = index === 8 ? "and what time is it?" : `message ${index} of a long conversation`;
+		await lengthy.fill("#composer textarea[name=text]", text);
+		await lengthy.keyboard.press("Enter");
+		await lengthy.waitForFunction(
+			(count) => document.querySelectorAll("#entries .own-message").length >= count,
+			index,
+			{
+				timeout: 10_000,
+			},
+		);
+		await idle(lengthy);
+	}
+	const withLength = new URL(lengthy.url()).pathname;
+	await lengthy.close();
+	const home = await open(context, `${base}/`);
+	await home.locator("[data-new-project]").first().click();
+	await home.fill("#project-form input[name=title]", "Trip to Lisbon");
+	await home.locator("button[form=project-form]").click();
+	await home.waitForURL(/\/projects\/\d+$/, { timeout: 10_000 });
+	await context.close();
+	return { withFile, withScreen, withLong, withLength, overflowing: await overflowingEntries() };
+}
+
+/**
+ * Every page the seeded instance has: the new chat, each conversation, the notes, the schedules, each project, and the
+ * owner's connectors page, which everyone is without Access.
+ */
+async function pagesOf(base) {
+	const listing = await (await fetch(`${base}/notes`)).text();
+	const apps = await (await fetch(`${base}/apps`)).text();
+	const ids = (pattern, text = listing) => [...new Set([...text.matchAll(pattern)].map((match) => match[1]))];
+	return [
+		"/",
+		...ids(/href="\/c\/(\d+)"/g).map((id) => `/c/${id}`),
+		"/notes",
+		"/scheduled",
+		"/connectors",
+		"/apps",
+		...ids(/href="(\/apps\/[^"/]+\/[^"/]+)"/g, apps),
+		...ids(/href="\/notes\/(\d+)"/g).map((id) => `/notes/${id}`),
+		...ids(/href="\/projects\/(\d+)"/g).map((id) => `/projects/${id}`),
+	];
+}
+
+async function sweep(
+	engine,
+	label,
+	context,
+	base,
+	pages,
+	{ withFile, withScreen, withLong, withLength, overflowing },
+	workers,
+) {
+	const name = `${engine} ${label}`;
+	const errors = [];
+	const modules = new Set();
+	const watch = (page) => {
+		page.on("pageerror", (error) => {
+			// With service workers blocked, Playwright's own script reads navigator.serviceWorker in every frame, which
+			// WebKit refuses in a screen's frame: sandboxed with no origin, as it must be. The app reads nothing there.
+			if (!workers && /^Service Worker is disabled because the context is sandboxed/.test(error.message)) {
+				return;
+			}
+			errors.push(`${page.url()}: ${error.message}`);
+		});
+		page.on("console", (message) => {
+			// WebKit, as Safari does, says it ignores the viewport's key for Chrome on Android.
+			if (message.type() === "error" && !/"interactive-widget" not recognized/.test(message.text())) {
+				errors.push(`${page.url()} console: ${message.text()}`);
+			}
+		});
+		// Closing a tab ends its stream and aborts a conversation's reading beacon.
+		page.on("requestfailed", (request) => {
+			if (!/\/(reading|stream)$/.test(new URL(request.url()).pathname)) {
+				errors.push(`${request.url()} failed: ${request.failure()?.errorText}`);
+			}
+		});
+		page.on("response", (response) => {
+			const module = /\/app\/[0-9a-f]+\/([\w-]+\.js)$/.exec(response.url());
+			if (module) {
+				modules.add(module[1]);
+				if (response.status() >= 400) {
+					errors.push(`${response.url()} answered ${response.status()}`);
+				}
+			}
+		});
+	};
+	// A tab at `path`, which must be that page: the service worker answers a navigation it cannot fetch with the offline
+	// page, which loads cleanly too.
+	const look = async (path) => {
+		const tab = await open(context, `${base}${path}`, watch);
+		steps.set(context, `checking ${path} is not the offline page`);
+		if ((await tab.locator("[data-retry]").count()) > 0) {
+			errors.push(`${path}: the offline page shows in its place`);
+		}
+		return tab;
+	};
+	for (const path of pages) {
+		const tab = await look(path);
+		steps.set(context, `closing ${path}`);
+		await tab.close();
+	}
+	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
+	check(`${name}: the fourteen modules load`, modules.size === 14, [...modules].join(", "));
+
+	const at = (what) => steps.set(context, what);
+	const typed = await look("/");
+	if (workers) {
+		// Every page registers the worker, so by now it is active and controls a page loaded after it: the pages above
+		// were checked under it.
+		at("asking whether the worker controls the page");
+		const controlled = await typed.evaluate(() =>
+			Promise.race([
+				navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller !== null),
+				new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
+			]),
+		);
+		check(`${name}: the service worker controls the page`, controlled);
+	}
+	at("reading the shortcut hint");
+	const hint = await typed
+		.locator("[data-shortcut]")
+		.first()
+		.textContent({ timeout: 5000 })
+		.catch(async () => `none, on a page titled ${JSON.stringify(await typed.title())} at ${typed.url()}`);
+	check(`${name}: the shortcut hint is written at load`, hint === "Ctrl+N" || hint === "⌘N", JSON.stringify(hint));
+	// The home page's composer sits in the centred hero, but what is typed in it, and its placeholder, start at the
+	// left as in a conversation's.
+	at("reading the home composer's alignment");
+	const aligned = await typed.evaluate(() => {
+		const box = document.querySelector("#composer textarea[name=text]");
+		return [getComputedStyle(box), getComputedStyle(box.form), getComputedStyle(box, "::placeholder")].map(
+			(style) => style.textAlign,
+		);
+	});
+	check(
+		`${name}: the home page's composer text starts at the left`,
+		aligned.every((value) => value === "start" || value === "left"),
+		JSON.stringify(aligned),
+	);
+	at("typing a draft");
+	await typed.fill("#composer textarea[name=text]", `a draft in ${name}`);
+	await typed.waitForTimeout(700);
+	at("closing the draft's tab");
+	await typed.close();
+	const page = await look("/");
+	at("reading the draft back");
+	check(
+		`${name}: a draft comes back in another tab`,
+		(await page.inputValue("#composer textarea[name=text]")) === `a draft in ${name}`,
+	);
+	at("clearing the draft");
+	await page.fill("#composer textarea[name=text]", "");
+	await page.waitForTimeout(700);
+	// The +'s switches flip in place: two in one opening, the menu still open, each ticked and counted on the +, and the
+	// new chat's fields set for its first message. Escape then closes the menu.
+	at("flipping two of the composer's switches");
+	const plus = page.locator("#composer-menu-trigger");
+	await plus.click();
+	await page.waitForTimeout(400);
+	const flippable = page.locator("#composer [data-composer-switch]");
+	const before = await flippable.evaluateAll((items) =>
+		items.slice(0, 2).map((item) => item.getAttribute("aria-checked")),
+	);
+	await flippable.nth(0).click();
+	await flippable.nth(1).click();
+	await page.waitForTimeout(300);
+	const flipped = await page.evaluate(() => {
+		const items = [...document.querySelectorAll("#composer [data-composer-switch]")];
+		const form = document.getElementById("composer");
+		return {
+			open: document.getElementById("composer-menu-trigger").getAttribute("aria-expanded") === "true",
+			shown: document.getElementById("composer-menu-popover").getAttribute("aria-hidden") === "false",
+			checked: items.slice(0, 2).map((item) => item.getAttribute("aria-checked")),
+			fields: items.slice(0, 2).map((item) => {
+				const field = form.elements[item.dataset.composerSwitch];
+				return field.disabled ? "unsent" : field.value;
+			}),
+			on: items.filter((item) => item.getAttribute("aria-checked") === "true").length,
+			badge: document.querySelector("[data-composer-count]")?.hidden
+				? "0"
+				: document.querySelector("[data-composer-count]")?.textContent,
+		};
+	});
+	const opposite = before.map((value) => (value === "true" ? "false" : "true"));
+	check(
+		`${name}: two of the composer's switches flip in one opening of its menu, counted on the +`,
+		before.length === 2 &&
+			flipped.open &&
+			flipped.shown &&
+			flipped.checked.join() === opposite.join() &&
+			flipped.fields.join() === opposite.map((value) => (value === "true" ? "on" : "off")).join() &&
+			flipped.badge === String(flipped.on),
+		JSON.stringify({ before, ...flipped }),
+	);
+	await plus.focus();
+	await page.keyboard.press("Escape");
+	await page.waitForTimeout(400);
+	// The text takes the card's width, with the + and Send on a row below it, once focused; on a phone at rest, empty
+	// and unfocused, all three share one row.
+	at("reading the composer's rows");
+	const rows = async () =>
+		page.evaluate(() => {
+			const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+			const text = box("#composer textarea[name=text]");
+			const plus = box("#composer-menu-trigger");
+			const send = box("#composer [data-send]");
+			return {
+				below: plus.top >= text.bottom - 1 && send.top >= text.bottom - 1,
+				beside: plus.right <= text.left + 1 && send.left >= text.right - 1,
+				phone: matchMedia("(pointer: coarse) and (max-width: 47.99rem)").matches,
+			};
+		});
+	await page.focus("#composer textarea[name=text]");
+	const focusedRows = await rows();
+	await page.evaluate(() => document.activeElement?.blur());
+	const restingRows = await rows();
+	check(
+		`${name}: the composer's buttons sit below its text once focused${restingRows.phone ? ", beside it at rest" : ""}`,
+		focusedRows.below && (restingRows.phone ? restingRows.beside : restingRows.below),
+		JSON.stringify({ focusedRows, restingRows }),
+	);
+
+	if ((page.viewportSize()?.width ?? 1280) < 768) {
+		await page.getByRole("button", { name: "Show sidebar" }).first().click();
+		await page.waitForTimeout(500);
+	}
+	// The whole account foot opens Settings: a tap on the name, not only on the gear.
+	at("opening the settings by the name at the sidebar's foot");
+	await page.locator("#person .person-name").click();
+	await page.waitForTimeout(300);
+	const opened = await page.evaluate(() => document.getElementById("settings-dialog")?.open === true);
+	// Wide, its tabs show one section at a time, and the next tab another; on a phone, every section shows.
+	const shownPanels = () =>
+		page.evaluate(() =>
+			[...document.querySelectorAll("#settings-dialog .settings-panel")]
+				.filter((panel) => panel.offsetParent !== null)
+				.map((panel) => panel.id),
+		);
+	const panels = await page.locator("#settings-dialog .settings-panel").count();
+	const shown = await shownPanels();
+	if ((page.viewportSize()?.width ?? 1280) >= 640) {
+		at("choosing a settings tab");
+		await page.locator("#settings-dialog [role=tab]").nth(1).click();
+		const next = await shownPanels();
+		check(
+			`${name}: the settings show one section, and a tab another`,
+			shown.length === 1 && next.length === 1 && next[0] !== shown[0],
+			`${shown} then ${next}`,
+		);
+	} else {
+		check(
+			`${name}: the settings show every section on a phone`,
+			shown.length === panels,
+			`${shown.length} of ${panels}`,
+		);
+		// On a phone they are the whole screen, the title fixed atop while the sections scroll under it to the last
+		// section's last control, and never sideways.
+		at("scrolling the settings to their end");
+		const sheet = await page.evaluate(async () => {
+			const box = document.querySelector("#settings-dialog > div")?.getBoundingClientRect();
+			const title = () => document.getElementById("settings-title")?.getBoundingClientRect().top;
+			const before = title();
+			const scroller = document.querySelector("#settings-dialog .settings-panels");
+			scroller.scrollTop = scroller.scrollHeight;
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const controls = [
+				...document.querySelectorAll("#settings-dialog .settings-panel:last-child :is(a, button, input)"),
+			];
+			const last = controls
+				.filter((control) => control.offsetParent !== null)
+				.at(-1)
+				?.getBoundingClientRect();
+			const view = scroller.getBoundingClientRect();
+			return {
+				full: box?.left === 0 && box?.top === 0 && box?.width === innerWidth && Math.abs(box.height - innerHeight) <= 1,
+				scrolls: scroller.scrollHeight > scroller.clientHeight && scroller.scrollTop > 0,
+				lastSeen: last !== undefined && last.top >= view.top && last.bottom <= view.bottom,
+				titleStays: before !== undefined && title() === before,
+				sideways: scroller.scrollWidth > scroller.clientWidth,
+			};
+		});
+		check(
+			`${name}: the settings fill a phone and scroll to their last section's last control`,
+			sheet.full && sheet.scrolls && sheet.lastSeen && sheet.titleStays && !sheet.sideways,
+			JSON.stringify(sheet),
+		);
+	}
+	at("closing the settings");
+	await page.keyboard.press("Escape");
+	await page.waitForTimeout(300);
+	const closed = await page.evaluate(() => document.getElementById("settings-dialog")?.open === false);
+	check(
+		`${name}: the name at the sidebar's foot opens the settings dialog, and Escape closes it`,
+		opened && closed,
+		`opened ${opened}, closed ${closed}`,
+	);
+
+	// A phone has no keys: its sidebar's Search opens it there, and a tap opens a result.
+	const phone = (page.viewportSize()?.width ?? 1280) < 768;
+	at("opening the search");
+	if (phone) {
+		await page.locator("[data-search-open]").click();
+	} else {
+		await page.keyboard.press("Control+k");
+	}
+	const searching = await page
+		.waitForFunction(() => document.getElementById("search-dialog")?.open === true, null, { timeout: 3000 })
+		.then(() => true)
+		.catch(() => false);
+	const recents = await page
+		.waitForSelector("#search-results [role=option]", { timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	check(`${name}: ${phone ? "Search" : "Ctrl K"} opens the search, on the latest conversations`, searching && recents);
+	at("searching for a conversation");
+	await page.keyboard.type("milk");
+	if (phone) {
+		await page.locator("#search-results [data-query='milk'] [role=option]").first().click();
+	} else {
+		await page.keyboard.press("Enter");
+	}
+	const found = await page
+		.waitForURL(/\/c\/\d+$/, { timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	check(`${name}: typing in the search and ${phone ? "a tap" : "Enter"} open what it found`, found, page.url());
+	if (found) {
+		at("opening the search again");
+		await page.keyboard.press("Control+k");
+		await page.waitForSelector("#search-results [role=option]", { timeout: 5000 }).catch(() => {});
+		const fit = await page.evaluate(() => {
+			const box = document.querySelector("#search-dialog > div")?.getBoundingClientRect();
+			const results = document.getElementById("search-results");
+			return {
+				full: innerWidth >= 640 || (box?.width === innerWidth && box?.top === 0),
+				sideways: results === null || results.scrollWidth > results.clientWidth,
+			};
+		});
+		check(
+			`${name}: the search fills a phone and never scrolls sideways`,
+			fit.full && !fit.sideways,
+			JSON.stringify(fit),
+		);
+		at("closing the search");
+		await page.keyboard.press("Escape");
+	}
+	at("closing the search's page");
+	await page.close();
+
+	const viewing = await look(withFile);
+	await viewing.locator("#entries a[data-view-file]").first().click();
+	await viewing.waitForTimeout(1000);
+	const viewer = await viewing.evaluate(() => ({
+		panel: document.documentElement.dataset.panel,
+		text: document.querySelector(".panel-viewer")?.textContent?.trim().slice(0, 40) ?? "",
+	}));
+	check(
+		`${name}: a file opens in the viewer`,
+		viewer.panel === "viewer" && viewer.text.includes("hello"),
+		JSON.stringify(viewer),
+	);
+	await viewing.close();
+
+	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
+	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
+	// one, and so does a gateway's error meanwhile. The page's visibility, the network and the stream's events are
+	// stubbed, as app/connection.js reads them.
+	if (phone) {
+		at("bringing a conversation back to the foreground");
+		const resuming = await look(withFile);
+		const resumed = await resuming.evaluate(async () => {
+			const toaster = document.getElementById("toaster");
+			const said = [];
+			new MutationObserver(() => {
+				for (const toast of toaster.querySelectorAll('.toast:not([aria-hidden="true"])')) {
+					said.push(toast.querySelector("h2")?.textContent?.trim() ?? toast.textContent.trim());
+				}
+			}).observe(toaster, { childList: true, subtree: true, attributes: true });
+			let visibility = "visible";
+			let online = true;
+			Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+			Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
+			const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			const show = (state) => {
+				visibility = state;
+				document.dispatchEvent(new Event("visibilitychange"));
+			};
+			// Trying again, not closed: a closed stream would reload the page once back online.
+			const stream = (type) =>
+				document.body.dispatchEvent(
+					new CustomEvent(type, { bubbles: true, detail: { source: { readyState: EventSource.CONNECTING } } }),
+				);
+			show("hidden");
+			await sleep(100);
+			show("visible");
+			stream("htmx:sseError");
+			await sleep(4000);
+			stream("htmx:sseOpen");
+			await sleep(200);
+			const back = said.length;
+			show("hidden");
+			online = false;
+			dispatchEvent(new Event("offline"));
+			await sleep(100);
+			show("visible");
+			await sleep(4000);
+			const waiting = said.length;
+			await sleep(4500);
+			const offline = [...new Set(said)];
+			// Back online, a gateway answers a request in Mamilou's place: said once the wait ends.
+			online = true;
+			dispatchEvent(new Event("online"));
+			said.length = 0;
+			document.body.dispatchEvent(
+				new CustomEvent("htmx:responseError", { bubbles: true, detail: { xhr: { status: 502 }, elt: document.body } }),
+			);
+			await sleep(4000);
+			const held = said.length;
+			await sleep(4500);
+			const gateway = [...new Set(said)];
+			return {
+				back,
+				waiting,
+				offline,
+				held,
+				gateway,
+				expected: [toaster.dataset.offlineTitle, toaster.dataset.unreachableTitle],
+			};
+		});
+		check(
+			`${name}: coming back to the foreground shows no toast while the stream reconnects, and the offline one after a while`,
+			resumed.back === 0 && resumed.waiting === 0 && resumed.offline.join() === resumed.expected[0],
+			JSON.stringify(resumed),
+		);
+		check(
+			`${name}: a gateway's error while the page comes back is said once the wait ends`,
+			resumed.held === 0 && resumed.gateway.join() === resumed.expected[1],
+			JSON.stringify(resumed),
+		);
+		await resuming.close();
+	}
+
+	// Nothing in a conversation slides sideways on a phone: the page, the scroll area and the transcript's column are no
+	// wider than the screen with what the faux model writes long, then with the entries it cannot write added, every step
+	// open and the editor open on a long message. Added and measured at once, before the stream's next snapshot.
+	if (phone) {
+		const wide = await look(withLong);
+		at("measuring a conversation with long content");
+		const widths = await wide.evaluate((html) => {
+			const measure = () =>
+				[document.documentElement, ...document.querySelectorAll("#scroller, #scroller > div")]
+					.filter((element) => element.scrollWidth > element.clientWidth)
+					.map((element) => `${element.id || element.tagName} ${element.scrollWidth}/${element.clientWidth}`);
+			const seeded = measure();
+			const entries = document.getElementById("entries");
+			entries.insertAdjacentHTML("beforeend", html);
+			for (const details of entries.querySelectorAll("details")) {
+				details.open = true;
+			}
+			entries.querySelector(".own-message:has([data-edit-open])")?.setAttribute("data-editing", "");
+			return {
+				seeded,
+				added: measure(),
+				cards: entries.querySelectorAll(".calendar-item, .approval, .source-chip, .receipt").length,
+			};
+		}, overflowing);
+		check(
+			`${name}: nothing in a conversation with long content scrolls sideways`,
+			widths.seeded.length === 0 && widths.added.length === 0 && widths.cards >= 5,
+			JSON.stringify(widths),
+		);
+		await wide.close();
+	}
+
+	// A note's menu still opens once a ticked box had its pane read again: the morph must leave the menu's state alone.
+	const noting = await look("/notes");
+	const note = await noting
+		.locator("[data-note-row]", { hasText: /shopping/i })
+		.first()
+		.getAttribute("data-note-row");
+	at("ticking a note's box");
+	await noting.goto(`${base}/notes/${note}`);
+	await noting.locator("#note-panel input[type=checkbox]").first().click();
+	await noting.waitForTimeout(1500);
+	at("opening the note's menu");
+	await noting.locator(`#note-${note}-menu-trigger`).click();
+	await noting.waitForTimeout(300);
+	check(
+		`${name}: a note's menu opens after a box was ticked`,
+		(await noting.locator(`#note-${note}-menu-popover`).getAttribute("aria-hidden")) === "false",
+	);
+	await noting.close();
+
+	// A screen of the family's apps: its chip opens it in the panel, drawn in its frame, and its button taps through.
+	const screening = await look(withScreen);
+	at("opening a screen from its chip");
+	await screening.locator("#entries a[data-screen-open]").first().click();
+	const frame = screening.frameLocator("[data-screen-pane] iframe.screen-frame");
+	const drawn = await frame
+		.locator("li")
+		.first()
+		.textContent({ timeout: 15_000 })
+		.catch(() => "");
+	at("tapping the screen's button");
+	await frame.locator("button.tap").first().click();
+	const said = await frame
+		.locator(".said")
+		.first()
+		.textContent({ timeout: 15_000 })
+		.catch(() => "");
+	check(
+		`${name}: a screen opens in the panel, and its button taps through`,
+		drawn.includes("bread") && said.startsWith("Done."),
+		JSON.stringify({ drawn, said }),
+	);
+	if ((screening.viewportSize()?.width ?? 1280) >= 768) {
+		// The screen keeps what the person did on it, the tap's answer here, through a turn that leaves its app alone,
+		// and is laid out again by one that writes to it.
+		const reply = async (text) => {
+			await screening.fill("#composer textarea[name=text]", text);
+			await screening.keyboard.press("Enter");
+			await screening
+				.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 })
+				.catch(() => {});
+			await idle(screening);
+			await screening.waitForTimeout(1500);
+		};
+		at("answering a turn that leaves the app alone");
+		await reply("what time is it");
+		const kept = await frame.locator(".said").count();
+		at("answering a turn that writes to the app");
+		// An item of this engine's own: the engines before it wrote to the same faux list.
+		const item = `${engine}-figs`;
+		await reply(`add ${item} to the shopping app`);
+		const redrawn = await frame
+			.locator("li", { hasText: item })
+			.first()
+			.textContent({ timeout: 15_000 })
+			.catch(() => "");
+		check(
+			`${name}: a screen is laid out again only when its app changed`,
+			kept === 1 && redrawn.includes(item) && (await frame.locator(".said").count()) === 0,
+			JSON.stringify({ kept, redrawn }),
+		);
+
+		// The screen lays itself out again through the endpoint, with a filter: the next turn that writes to its app
+		// lays it out again where the person went, not with the chip's arguments.
+		at("filtering the screen");
+		await frame.locator("button.filter").click();
+		const filtered = await frame
+			.locator("button.filter", { hasText: "Show all" })
+			.textContent({ timeout: 15_000 })
+			.catch(() => "");
+		const ticked = await frame.locator("li .done").count();
+		at("answering a turn that writes to the filtered app");
+		const plums = `${engine}-plums`;
+		await reply(`add ${plums} to the shopping app`);
+		const stayed = await frame
+			.locator("li", { hasText: plums })
+			.first()
+			.textContent({ timeout: 15_000 })
+			.catch(() => "");
+		const still = await frame.locator("button.filter").textContent();
+		check(
+			`${name}: a screen that laid itself out again stays where the person went`,
+			filtered === "Show all" && ticked === 0 && stayed.includes(plums) && still === "Show all",
+			JSON.stringify({ filtered, ticked, stayed, still }),
+		);
+
+		// Its link opens in a new tab, from the page around the frame.
+		at("following the screen's link");
+		await screening.context().route("https://faux.invalid/**", (route) => route.fulfill({ body: "Help" }));
+		const opened = screening
+			.context()
+			.waitForEvent("page", { timeout: 10_000 })
+			.catch(() => undefined);
+		await frame.locator("a.help").click();
+		const tab = await opened;
+		const said = await frame
+			.locator(".said", { hasText: "Opened" })
+			.count()
+			.catch(() => 0);
+		check(`${name}: a screen's link opens in a new tab`, tab !== undefined && said === 1, JSON.stringify({ said }));
+		await tab?.close();
+	}
+	await screening.close();
+
+	const asking = await send(context, base, "ask me", undefined, watch);
+	const option = asking.locator("#entries form[data-ask] button.ask-option").first();
+	await option.waitFor({ timeout: 15_000 });
+	await option.click();
+	await idle(asking);
+	await asking.waitForTimeout(1000);
+	const own = await asking.locator("#entries .own-message").count();
+	check(`${name}: a question card is answered`, own >= 2, `${own} messages of the reader's`);
+
+	// What is new rises into place once: nothing as the page opens, and on a send the reader's message and the answer
+	// starting, never the blocks already there, nor the answer again as it moves from the live part to the transcript.
+	at("watching what rises into place");
+	await asking.addInitScript(() => {
+		window.entrances = [];
+		document.addEventListener(
+			"animationstart",
+			(event) => {
+				if (event.animationName === "enter") {
+					const where = event.target.closest("#entries") ? "entries" : "live";
+					window.entrances.push(`${where} ${event.target.matches(".own-message") ? "message" : "block"}`);
+				}
+			},
+			true,
+		);
+	});
+	await asking.reload();
+	await asking.waitForTimeout(1000);
+	const onLoad = await asking.evaluate(() => window.entrances.length);
+	await asking.fill("#composer textarea[name=text]", "what time is it");
+	if (await asking.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+		await asking.locator("#composer button[type=submit]").click();
+	} else {
+		await asking.keyboard.press("Enter");
+	}
+	await asking.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
+	await idle(asking);
+	await asking.waitForTimeout(1500);
+	const entrances = await asking.evaluate(() => [...window.entrances].sort().join(", "));
+	const marked = await asking.locator("[data-enter]").count();
+	check(
+		`${name}: only a new message and answer rise into place, once`,
+		onLoad === 0 && entrances === "entries message, live block" && marked === 0,
+		JSON.stringify({ onLoad, entrances, marked }),
+	);
+
+	// On a touch screen, which has no hover, a tap on an answer's timer shows its tooltip, sliding nothing sideways, and
+	// a tap elsewhere hides it.
+	if (await asking.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+		at("tapping an answer's timer");
+		const timer = asking.locator("#entries [data-timing]").last();
+		const tooltip = () =>
+			timer.evaluate(async (button) => {
+				// Past the tooltip's transition.
+				await new Promise((resolve) => setTimeout(resolve, 400));
+				const style = getComputedStyle(button, "::before");
+				const scroller = document.getElementById("scroller");
+				return {
+					shown: style.display !== "none" && style.visibility === "visible" && style.opacity === "1",
+					text: button.dataset.tooltip,
+					wide: scroller.scrollWidth - scroller.clientWidth,
+				};
+			});
+		const hidden = await tooltip();
+		await timer.tap();
+		const tapped = await tooltip();
+		await asking.locator("#entries .bubble-own").first().tap();
+		const away = await tooltip();
+		check(
+			`${name}: a tap on an answer's timer shows when and how long, and a tap elsewhere hides it`,
+			!hidden.shown && tapped.shown && tapped.text.includes("Worked for") && tapped.wide <= 0 && !away.shown,
+			JSON.stringify({ hidden, tapped, away }),
+		);
+	}
+
+	// A conversation's menu: a popover by its button under a pointer, a sheet along the bottom edge on a touch screen,
+	// over the page; Escape closes either.
+	at("opening the conversation's menu");
+	const trigger = asking.locator("#thread-actions button[aria-haspopup]");
+	await trigger.click();
+	await asking.waitForTimeout(400);
+	const menu = await asking.evaluate(() => {
+		const popover = document.querySelector("#thread-actions [data-popover]");
+		const box = popover.getBoundingClientRect();
+		return {
+			coarse: matchMedia("(pointer: coarse)").matches,
+			shown: popover.getAttribute("aria-hidden") === "false",
+			sheet: popover.matches(":popover-open"),
+			bottom: Math.round(box.bottom),
+			width: Math.round(box.width),
+			height: innerHeight,
+			full: innerWidth,
+			// Why a sheet that does not end at the bottom is where it is.
+			visual: { height: visualViewport?.height, top: visualViewport?.offsetTop },
+			root: {
+				height: getComputedStyle(document.documentElement).getPropertyValue("--viewport-height"),
+				top: getComputedStyle(document.documentElement).getPropertyValue("--viewport-top"),
+				lift: getComputedStyle(document.documentElement).getPropertyValue("--sheet-lift"),
+				client: document.documentElement.clientHeight,
+			},
+			computed: (({ bottom, top, maxHeight }) => ({ bottom, top, maxHeight }))(getComputedStyle(popover)),
+		};
+	});
+	const placed = menu.coarse
+		? menu.sheet && menu.bottom === menu.height && menu.width === menu.full
+		: !menu.sheet && menu.bottom < menu.height && menu.width < menu.full;
+	check(
+		`${name}: a menu opens as ${menu.coarse ? "a sheet along the bottom" : "a popover by its button"}`,
+		menu.shown && placed,
+		JSON.stringify(menu),
+	);
+	at("closing the menu with Escape");
+	// WebKit does not focus a tapped button, and Escape goes to the menu from the focus.
+	await trigger.focus();
+	await asking.keyboard.press("Escape");
+	await asking.waitForTimeout(400);
+	const shut = await asking.evaluate(() => {
+		const popover = document.querySelector("#thread-actions [data-popover]");
+		return popover.getAttribute("aria-hidden") === "true" && !popover.matches(":popover-open");
+	});
+	check(`${name}: Escape closes the menu`, shut);
+	await asking.close();
+
+	// The keyboard answers a card of several questions: with focus nowhere, 1 picks the first option of the first
+	// question without an answer, then of the next, and Enter sends it once each has one.
+	const several = await send(context, base, "ask me several questions", undefined, watch);
+	await several.locator("#entries form.ask-form[data-ask]").waitFor({ timeout: 15_000 });
+	const nowhere = () => several.evaluate(() => document.activeElement?.blur());
+	const questions = await several.locator("#entries form.ask-form .ask-question").count();
+	for (let index = 0; index < questions; index++) {
+		await nowhere();
+		await several.keyboard.press("1");
+	}
+	const picked = await several.locator("#entries form.ask-form input:checked").count();
+	await nowhere();
+	await several.keyboard.press("Enter");
+	await idle(several);
+	await several.waitForTimeout(1000);
+	const keyed = await several.locator("#entries .own-message").count();
+	check(
+		`${name}: number keys answer a question card, and Enter sends it`,
+		questions > 0 && picked === questions && keyed >= 2,
+		JSON.stringify({ questions, picked, keyed }),
+	);
+	await several.close();
+
+	// A message's editor opens in its bubble's place and keeps what is typed through the transcript's updates (the
+	// steps' recap lands after the answer); Escape closes it as it was; sending opens the new version, whose arrows go
+	// back to the first.
+	const editing = await send(context, base, "check the time twice", undefined, watch);
+	const original = new URL(editing.url()).pathname;
+	const message = editing.locator("#entries .own-message").first();
+	const coarse = await editing.evaluate(() => matchMedia("(pointer: coarse)").matches);
+	const tap = (locator) => (coarse ? locator.tap() : locator.click());
+	at("opening a message's editor");
+	await message.hover().catch(() => {});
+	await tap(message.locator("[data-edit-open]"));
+	const box = message.locator("form[data-edit] textarea");
+	await box.fill("check the time once");
+	// The transcript as the stream sends it, morphed in as htmx does: the server draws every editor closed and empty.
+	const morphed = await editing.evaluate(async () => {
+		const page = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), "text/html");
+		const fresh = page.getElementById("entries");
+		if (!window.Idiomorph || !fresh) {
+			return false;
+		}
+		window.Idiomorph.morph(document.getElementById("entries"), fresh.innerHTML, { morphStyle: "innerHTML" });
+		return true;
+	});
+	await editing.waitForTimeout(300);
+	const kept = await message.evaluate((node) => ({
+		open: node.hasAttribute("data-editing"),
+		text: node.querySelector("form[data-edit] textarea")?.value,
+		request: node.querySelector("form[data-edit] input[name=requestId]")?.value ?? "",
+		wide: Math.max(
+			...["scroller", "entries"].map((id) => {
+				const element = document.getElementById(id);
+				return element ? element.scrollWidth - element.clientWidth : 0;
+			}),
+		),
+	}));
+	check(
+		`${name}: an open editor keeps its text through the transcript's updates`,
+		morphed && kept.open && kept.text === "check the time once" && kept.request.length >= 8,
+		JSON.stringify({ ...kept, morphed }),
+	);
+	check(`${name}: an open editor slides nothing sideways`, kept.wide <= 0, `${kept.wide}px too wide`);
+	at("closing the editor");
+	await box.press("Escape");
+	const reverted = await message.evaluate((node) => ({
+		open: node.hasAttribute("data-editing"),
+		text: node.querySelector("form[data-edit] textarea")?.value,
+		bubble: getComputedStyle(node.querySelector(".bubble-own")).display !== "none",
+	}));
+	check(
+		`${name}: Escape closes the editor as it was`,
+		!reverted.open && reverted.bubble && reverted.text === "check the time twice",
+		JSON.stringify(reverted),
+	);
+	at("sending an edit");
+	await message.hover().catch(() => {});
+	await tap(message.locator("[data-edit-open]"));
+	await box.fill("check the time once");
+	if (coarse) {
+		await message.locator("form[data-edit] button[type=submit]").tap();
+	} else {
+		await box.press("Enter");
+	}
+	await editing.waitForURL((url) => /^\/c\/\d+$/.test(url.pathname) && url.pathname !== original, { timeout: 20_000 });
+	await idle(editing);
+	const arrows = async () =>
+		editing.evaluate(() => {
+			const count = document.querySelector("#entries .version-count [aria-hidden]")?.textContent ?? "";
+			const back = document.querySelector('#entries .version-arrows a[href^="/c/"]')?.getAttribute("href");
+			return { count, back, said: document.querySelector("#entries .bubble-own")?.textContent?.trim() };
+		});
+	const edited = await arrows();
+	check(
+		`${name}: an edit opens its version, with arrows back to the first`,
+		edited.count === "2/2" && edited.back === original && edited.said === "check the time once",
+		JSON.stringify(edited),
+	);
+	at("following the arrow back");
+	await tap(editing.locator("#entries .version-arrows a").first());
+	await editing.waitForURL((url) => url.pathname === original, { timeout: 10_000 });
+	const back = await arrows();
+	check(
+		`${name}: the arrow goes back to the first version`,
+		back.count === "1/2" && back.said === "check the time twice",
+		JSON.stringify(back),
+	);
+	await editing.close();
+
+	// In a long conversation, opening a message's editor keeps the page where it is: opened at its end, where the page
+	// follows what comes, through the stream's next update (a title here); scrolled up to an early message, and after
+	// Cancel too. The transcript scrolls, never the page.
+	at("editing in a long conversation");
+	const lengthy = await open(context, `${base}${withLength}`, watch);
+	const messages = lengthy.locator("#entries .own-message");
+	const topIn = (locator) => locator.evaluate((node) => Math.round(node.getBoundingClientRect().top));
+	const scrolled = () => lengthy.evaluate(() => Math.round(document.getElementById("scroller")?.scrollTop ?? -1));
+	const lastAsked = messages.last();
+	const atEnd = await topIn(lastAsked);
+	await lastAsked.hover().catch(() => {});
+	await tap(lastAsked.locator("[data-edit-open]"));
+	await fetch(`${base}${withLength}/rename`, {
+		method: "POST",
+		headers: { "hx-request": "true" },
+		body: new URLSearchParams({ title: `Long, read in ${label}` }),
+	});
+	await lengthy.waitForFunction((title) => document.title.startsWith(title), `Long, read in ${label}`, {
+		timeout: 10_000,
+	});
+	await lengthy.waitForTimeout(300);
+	const updated = await topIn(lastAsked);
+	await lastAsked.locator("form[data-edit] textarea").press("Escape");
+	const early = messages.nth(1);
+	await lengthy.evaluate(() => {
+		const scroller = document.getElementById("scroller");
+		const message = document.querySelectorAll("#entries .own-message")[1];
+		if (scroller && message) {
+			scroller.scrollTop += message.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 120;
+		}
+	});
+	await lengthy.waitForTimeout(300);
+	const up = await scrolled();
+	await early.hover().catch(() => {});
+	await tap(early.locator("[data-edit-open]"));
+	await lengthy.waitForTimeout(300);
+	const whileEditing = await scrolled();
+	await tap(early.locator("[data-edit-cancel]"));
+	await lengthy.waitForTimeout(300);
+	const cancelled = await scrolled();
+	check(
+		`${name}: opening a message's editor in a long conversation keeps the page where it is`,
+		Math.abs(updated - atEnd) <= 1 && up > 0 && whileEditing === up && cancelled === up,
+		JSON.stringify({ atEnd, updated, up, whileEditing, cancelled }),
+	);
+	await lengthy.close();
+
+	// On a touch screen, a swipe to the right on an app's page goes back to the Apps page, as iOS's own back gesture
+	// would, and there, with nowhere to go back to, it opens the sidebar. The touches are plain events with their
+	// points, all the page reads, which every engine dispatches.
+	const appPage = pages.find((path) => /^\/apps\/[^/]+\/[^/]+$/.test(path));
+	if (coarse && appPage) {
+		at("opening an app's page on a phone");
+		const swiping = await open(context, `${base}${appPage}`, watch);
+		// On a phone it opens as the panel does: a thin bar that says App and closes it, then the screen over the rest.
+		const opened = await swiping
+			.waitForSelector(".screen-frame", { timeout: 10_000 })
+			.then(() =>
+				swiping.evaluate(() => {
+					const visible = (el) => el !== null && el.getClientRects().length > 0;
+					const bar = document.querySelector(".app-bar");
+					const close = bar?.querySelector('a[href="/apps"][aria-label]') ?? null;
+					const frame = document.querySelector(".screen-frame")?.getBoundingClientRect();
+					const html = document.documentElement;
+					return {
+						bar: visible(bar) ? bar.querySelector(".panel-title")?.textContent : undefined,
+						close: visible(close),
+						header: visible(document.querySelector(".app-header")),
+						filled: frame === undefined ? 0 : (frame.bottom - (bar?.getBoundingClientRect().bottom ?? 0)) / innerHeight,
+						wide: html.scrollWidth - html.clientWidth,
+					};
+				}),
+			)
+			.catch((error) => ({ error: String(error) }));
+		check(
+			`${name}: an app's page on a phone is a bar that says App with its ×, then the screen over the rest`,
+			opened.bar === "App" && opened.close && !opened.header && opened.filled > 0.85 && opened.wide <= 0,
+			JSON.stringify(opened),
+		);
+
+		at("swiping back from an app's page");
+		// A swipe from the point `y` down the screen, `x` from its left edge, on whatever is there, as a finger's would be.
+		const swipe = (x, y) =>
+			swiping.evaluate(
+				async ([x, y]) => {
+					const top = document.elementFromPoint(x, y);
+					for (const [type, at] of [
+						["touchstart", x],
+						["touchmove", x + 30],
+						["touchmove", x + 120],
+						["touchend", x + 120],
+					]) {
+						const event = new Event(type, { bubbles: true });
+						Object.defineProperty(event, "touches", {
+							value: type === "touchend" ? [] : [{ clientX: at, clientY: y }],
+						});
+						top?.dispatchEvent(event);
+					}
+					// As it leaves, it slides nothing sideways.
+					await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+					const html = document.documentElement;
+					return { on: top?.className ?? top?.tagName, wide: html.scrollWidth - html.clientWidth };
+				},
+				[x, y],
+			);
+		const back = () =>
+			swiping
+				.waitForURL((url) => url.pathname === "/apps", { timeout: 10_000 })
+				.then(() => true)
+				.catch(() => false);
+		// From the bar, then from the strip along the left edge over the frame, which keeps its own touches.
+		const fromBar = await swipe(20, 30);
+		const barLanded = await back();
+		await swiping.goto(`${base}${appPage}`);
+		await swiping.waitForSelector(".screen-frame", { timeout: 10_000 }).catch(() => {});
+		const middle = await swiping.evaluate(() => Math.round(innerHeight / 2));
+		// A point beside the strip is the screen's own.
+		const beside = await swiping.evaluate((y) => document.elementFromPoint(12, y)?.tagName, middle);
+		const fromEdge = await swipe(3, middle);
+		const edgeLanded = await back();
+		await swiping.waitForTimeout(300);
+		await swipe(20, 30);
+		await swiping.waitForTimeout(300);
+		const sidebar = await swiping.evaluate(() => document.getElementById("sidebar")?.getAttribute("aria-hidden"));
+		check(
+			`${name}: a swipe to the right from an app's page's bar, or from its left edge over the screen, goes back to the Apps page, and there opens the sidebar`,
+			barLanded &&
+				edgeLanded &&
+				fromEdge.on === "app-edge" &&
+				beside === "IFRAME" &&
+				fromBar.wide <= 0 &&
+				fromEdge.wide <= 0 &&
+				sidebar === "false",
+			JSON.stringify({
+				barLanded,
+				edgeLanded,
+				fromBar,
+				beside,
+				fromEdge,
+				sidebar,
+				at: new URL(swiping.url()).pathname,
+			}),
+		);
+		// A screen taller than the phone keeps the phone's height and scrolls inside its frame: the page never moves.
+		// Chromium alone takes a finger's touches through its protocol.
+		if (engine === "chromium") {
+			at("scrolling an app's page inside its screen");
+			const app = decodeURIComponent(appPage.split("/").slice(2).join("/"));
+			const rows = async () =>
+				(await (await fetch(`${base}${appPage}/screens`)).json()).result?.structuredContent?.rows?.length ?? 0;
+			// Rows enough, through the screen's own route, as its button would add them.
+			for (let added = await rows(); added < 40; added += 1) {
+				await fetch(`${base}${appPage}/call`, {
+					method: "POST",
+					headers: { "hx-request": "true", "content-type": "application/json" },
+					body: JSON.stringify({
+						name: "screen_call",
+						arguments: { app, kind: "action", name: "add_item", arguments: { item: `row ${added}` } },
+					}),
+				});
+			}
+			await swiping.goto(`${base}${appPage}`);
+			await swiping.waitForSelector(".screen-frame", { timeout: 10_000 });
+			const inner = async () => {
+				for (const frame of swiping.frames()) {
+					if (frame !== swiping.mainFrame()) {
+						const tall = await frame
+							.evaluate(() => document.scrollingElement.scrollHeight > innerHeight + 100)
+							.catch(() => false);
+						if (tall) {
+							return frame;
+						}
+					}
+				}
+				return undefined;
+			};
+			let screen;
+			for (let tries = 0; tries < 50 && screen === undefined; tries += 1) {
+				screen = await inner();
+				if (screen === undefined) {
+					await swiping.waitForTimeout(200);
+				}
+			}
+			const touch = await swiping.context().newCDPSession(swiping);
+			// A finger's drag over the screen, from below the middle up by a third of the phone.
+			const drag = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 120, y }] : [] });
+			await drag("touchStart", middle + 150);
+			for (let y = middle + 140; y >= middle - 150; y -= 10) {
+				await drag("touchMove", y);
+			}
+			await drag("touchEnd");
+			await touch.detach();
+			const fitted = await swiping.evaluate(() => ({
+				bottom: Math.round(document.querySelector(".screen-frame")?.getBoundingClientRect().bottom ?? 0),
+				height: innerHeight,
+				page: document.getElementById("app-scroller")?.scrollTop ?? -1,
+			}));
+			const scrolled = (await screen?.evaluate(() => document.scrollingElement.scrollTop).catch(() => 0)) ?? 0;
+			check(
+				`${name}: a screen taller than the phone keeps the phone's height and scrolls inside its frame`,
+				screen !== undefined && fitted.bottom <= fitted.height + 1 && fitted.page === 0 && scrolled > 50,
+				JSON.stringify({ tall: screen !== undefined, ...fitted, scrolled }),
+			);
+		}
+		await swiping.close();
+	}
+	check(`${name}: no error after the interactions`, errors.length === 0, errors.slice(0, 3).join(" || "));
+}
+
+/** The W3C WebDriver key of an element in a driver's answers. */
+const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
+
+/**
+ * Safari itself, the build people use, at desktop width and with its service worker, through `safaridriver` over
+ * WebDriver's HTTP API: turned on once with `sudo safaridriver --enable`. The driver reports no page error or console
+ * message, so a page is checked by its modules: `import()` of its own main.js settles as the page's did, and rejects
+ * with the first error any module of the graph threw. Errors thrown after the load are kept by a listener the check
+ * puts on the page, and read before it leaves. Then the settings dialog, the thread search, a file in the viewer and a
+ * question answered, as in the other engines.
+ */
+async function safari(base, pages, withFile) {
+	const name = "safari 1280";
+	const port = 4400 + (process.pid % 500);
+	const driver = spawn("safaridriver", ["--port", String(port)], { stdio: "inherit" });
+	// Without a driver (not a Mac, or one that never turned it on), spawn fails here, not with an uncaught error.
+	let unstarted;
+	driver.once("error", (error) => {
+		unstarted = error;
+	});
+	// Every call fails past it, so a Safari that stops answering ends the check rather than the job's clock.
+	const deadline = AbortSignal.timeout(300_000);
+	const call = async (method, path, body) => {
+		const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+			method,
+			signal: deadline,
+			headers: { "content-type": "application/json" },
+			...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		});
+		const { value } = await response.json();
+		if (!response.ok) {
+			throw new Error(`${method} ${path}: ${value?.message ?? response.status}`);
+		}
+		return value;
+	};
+	let session;
+	try {
+		for (let tries = 0; ; tries++) {
+			try {
+				await call("GET", "/status");
+				break;
+			} catch (error) {
+				if (unstarted !== undefined) {
+					throw new Error(`safaridriver did not start: ${unstarted.message}`);
+				}
+				if (tries > 50) {
+					throw new Error(`safaridriver did not answer on port ${port}: ${error.message}`);
+				}
+				await sleep(200);
+			}
+		}
+		({ sessionId: session } = await call("POST", "/session", {
+			capabilities: { alwaysMatch: { browserName: "safari" } },
+		}));
+		const s = (method, path, body) => call(method, `/session/${session}${path}`, body);
+		const run = (script, ...args) => s("POST", "/execute/sync", { script, args });
+		const find = async (css) => (await s("POST", "/element", { using: "css selector", value: css }))[ELEMENT];
+		const click = async (css) => s("POST", `/element/${await find(css)}/click`, {});
+		const type = async (css, text) => s("POST", `/element/${await find(css)}/value`, { text });
+		/** Whether `script` returns something true within `ms`. */
+		const until = async (script, ms) => {
+			for (const end = Date.now() + ms; ; await sleep(200)) {
+				if (await run(script)) {
+					return true;
+				}
+				if (Date.now() > end) {
+					return false;
+				}
+			}
+		};
+		await s("POST", "/window/rect", { width: 1280, height: 860 });
+
+		const errors = [];
+		/** Keeps what the page throws from now on, until `leave` reads it: once per page, whether loaded or navigated to. */
+		const watch = () =>
+			run(`if (window.checkErrors === undefined) {
+				window.checkErrors = [];
+				addEventListener("error", (event) => checkErrors.push(event.message));
+				addEventListener("unhandledrejection", (event) => checkErrors.push(String(event.reason)));
+			}`);
+		const visit = async (path) => {
+			await s("POST", "/url", { url: `${base}${path}` });
+			const ran = await s("POST", "/execute/async", {
+				script: `const done = arguments[arguments.length - 1];
+					const main = document.querySelector('script[type=module][src$="/main.js"]');
+					if (main === null) {
+						done("no main.js on the page");
+					} else {
+						import(main.src).then(() => done(""), (error) => done(String(error)));
+					}`,
+				args: [],
+			});
+			if (ran !== "") {
+				errors.push(`${path}: ${ran}`);
+			}
+			if (await run(`return document.querySelector("[data-retry]") !== null`)) {
+				errors.push(`${path}: the offline page shows in its place`);
+			}
+			await watch();
+		};
+		const leave = async (path) => {
+			for (const error of await run("return window.checkErrors ?? []")) {
+				errors.push(`${path}: ${error}`);
+			}
+		};
+
+		for (const path of pages) {
+			await visit(path);
+			await leave(path);
+		}
+		check(
+			`${name}: ${pages.length} pages load and their modules run`,
+			errors.length === 0,
+			errors.slice(0, 3).join(" || "),
+		);
+		const loading = errors.length;
+
+		await visit("/");
+		const hint = await run(`return document.querySelector("[data-shortcut]")?.textContent ?? null`);
+		check(`${name}: the shortcut hint is written at load`, hint === "⌘N" || hint === "Ctrl+N", JSON.stringify(hint));
+		await click('[data-dialog-open="settings-dialog"]');
+		const opened = await until(`return document.getElementById("settings-dialog")?.open === true`, 3000);
+		await s("POST", "/actions", {
+			actions: [
+				{
+					type: "key",
+					id: "keyboard",
+					actions: [
+						{ type: "keyDown", value: "\uE00C" },
+						{ type: "keyUp", value: "\uE00C" },
+					],
+				},
+			],
+		});
+		const closed = await until(`return document.getElementById("settings-dialog")?.open === false`, 3000);
+		check(`${name}: the settings dialog opens and closes`, opened && closed, `opened ${opened}, closed ${closed}`);
+		const opener = /mac/i.test(await run("return navigator.platform")) ? "" : "";
+		await s("POST", "/actions", {
+			actions: [
+				{
+					type: "key",
+					id: "keyboard",
+					actions: [
+						{ type: "keyDown", value: opener },
+						{ type: "keyDown", value: "k" },
+						{ type: "keyUp", value: "k" },
+						{ type: "keyUp", value: opener },
+					],
+				},
+			],
+		});
+		const searching = await until(
+			`return document.getElementById("search-dialog")?.open === true && document.querySelector("#search-results [role=option]") !== null`,
+			5000,
+		);
+		check(`${name}: ⌘K opens the search, on the latest conversations`, searching);
+		await type("#search-input", "milk");
+		const found = await until(`return /^\\/c\\/\\d+$/.test(location.pathname)`, 10_000);
+		check(`${name}: typing in the search and Enter open what it found`, found);
+		await watch();
+		await leave("/");
+
+		await visit(withFile);
+		await click("#entries a[data-view-file]");
+		const viewing = await until(
+			`return document.documentElement.dataset.panel === "viewer" &&
+				(document.querySelector(".panel-viewer")?.textContent ?? "").includes("hello")`,
+			5000,
+		);
+		check(`${name}: a file opens in the viewer`, viewing);
+		await leave(withFile);
+
+		await visit("/");
+		await type("#composer textarea[name=text]", "ask me");
+		await click("#composer button[type=submit]");
+		// The message opens its conversation's page, which the listener has to be on too.
+		const landed = await until(`return /^\\/c\\/\\d+$/.test(location.pathname)`, 20_000);
+		await watch();
+		const asked = await until(
+			`return document.querySelector("#entries form[data-ask] button.ask-option") !== null`,
+			20_000,
+		);
+		if (asked) {
+			await click("#entries form[data-ask] button.ask-option");
+		}
+		const answered = await until(`return document.querySelectorAll("#entries .own-message").length >= 2`, 20_000);
+		check(
+			`${name}: a question card is answered`,
+			landed && asked && answered,
+			`landed ${landed}, asked ${asked}, answered ${answered}`,
+		);
+		await leave(await run("return location.pathname"));
+		check(
+			`${name}: no error after the interactions`,
+			errors.length === loading,
+			errors.slice(loading, loading + 3).join(" || "),
+		);
+	} catch (error) {
+		check(`${name}: the checks run`, false, error.message.split("\n")[0]);
+	} finally {
+		if (session !== undefined) {
+			await call("DELETE", `/session/${session}`).catch(() => {});
+		}
+		driver.kill();
+	}
+}
+
+/** Fails with `what` once `ms` have gone by, so a step that never settles ends the check instead of the job's clock. */
+const within = (ms, what, context, promise) =>
+	Promise.race([
+		promise,
+		new Promise((_, reject) =>
+			setTimeout(
+				() => reject(new Error(`${what} took over ${ms / 1000} s, ${steps.get(context) ?? "before its first page"}`)),
+				ms,
+			).unref(),
+		),
+	]);
+
+const instance = startInstance();
+let failed = false;
+try {
+	const base = await instance.url;
+	const seeding = await chromium.launch();
+	const seeded = await seed(seeding, base);
+	await seeding.close();
+	const pages = await pagesOf(base);
+	for (const engine of engines) {
+		if (engine === "safari") {
+			await safari(base, pages, seeded.withFile);
+			continue;
+		}
+		const browser = await ENGINES[engine].launch();
+		const phone = engine === "webkit" ? devices["iPhone 13"] : devices["Pixel 7"];
+		const desktop = engine === "webkit" ? { serviceWorkers: "block" } : {};
+		for (const [label, options] of [
+			// In desktop WebKit contexts with the worker, on Linux as on macOS, the first call into a page loaded under it
+			// never returned, with no page error (CI runs 43586553115 and before): those contexts run without one. The
+			// emulated iPhone, WebKit too, checks every page with the worker, and that the worker controls them.
+			["1280", { viewport: { width: 1280, height: 860 }, ...desktop }],
+			["390", { viewport: { width: 390, height: 860 }, ...desktop }],
+			[phone === devices["iPhone 13"] ? "iPhone" : "Pixel", phone],
+		]) {
+			const context = await browser.newContext(options);
+			try {
+				await within(
+					300_000,
+					`${engine} ${label}`,
+					context,
+					sweep(engine, label, context, base, pages, seeded, options.serviceWorkers !== "block"),
+				);
+			} catch (error) {
+				check(`${engine} ${label}: the checks run`, false, error.message.split("\n")[0]);
+			}
+			await context.close();
+		}
+		await browser.close();
+	}
+} catch (error) {
+	check("the instance starts and is seeded", false, error.message.split("\n")[0]);
+} finally {
+	await instance.stop();
+	console.log(results.join("\n"));
+	failed = results.some((line) => line.startsWith("FAIL"));
+}
+process.exitCode = failed ? 1 : 0;

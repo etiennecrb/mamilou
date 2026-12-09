@@ -1,0 +1,241 @@
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const env = process.env;
+
+/** The app's own folder: this file sits one level below it, in `src/` or in `dist/`. */
+const appDir = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * Where a single local instance keeps its state. A relative DATA_DIR is read from the current directory, like any
+ * path given on a command line; the default is the app's own `data/`, whichever directory it is started from.
+ */
+const dataDir = env.DATA_DIR === undefined ? join(appDir, "data") : resolve(env.DATA_DIR);
+
+/** PORT as a number; 0 lets the system pick a free port. A typo stops the start instead of becoming NaN. */
+function portOf(value: string | undefined): number {
+	if (value === undefined) {
+		return 8080;
+	}
+	const port = Number(value);
+	if (!/^\d+$/.test(value) || port > 65_535) {
+		throw new Error(`PORT must be a whole number from 0 to 65535, got "${value}"`);
+	}
+	return port;
+}
+
+/**
+ * TZ as an IANA time zone, the family's: Europe/Paris unless set. A misspelt one stops the start, rather than every
+ * message and clock failing at their first date.
+ */
+function timeZoneOf(value: string | undefined): string {
+	const zone = value?.trim() || "Europe/Paris";
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: zone });
+	} catch {
+		throw new Error(`TZ must be an IANA time zone such as Europe/Paris, got "${value}"`);
+	}
+	return zone;
+}
+
+/**
+ * The Sprite the assistant's commands run in (`agent/sandbox.ts`), or none. A token needs a name, and there is no
+ * default: conversation IDs start at 1 in every database, so two databases sharing a Sprite would share directories.
+ */
+function spriteOf(token: string | undefined, name: string | undefined): { token: string; name: string } | undefined {
+	if (token === undefined) {
+		return undefined;
+	}
+	if (name === undefined) {
+		throw new Error("SPRITE_NAME must name this database's own Sprite when SPRITES_TOKEN is set");
+	}
+	return { token, name };
+}
+
+/**
+ * The Cloudflare Access application every request comes through, or none: its team, the start of
+ * `<team>.cloudflareaccess.com`, and its Application Audience (AUD) tag. With both, a request is the person its signed
+ * token names (`server/identity.ts`); with neither, every request is the owner's. One without the other stops the start.
+ */
+function accessOf(team: string | undefined, aud: string | undefined): { team: string; aud: string } | undefined {
+	if (team === undefined && aud === undefined) {
+		return undefined;
+	}
+	if (team === undefined || aud === undefined) {
+		throw new Error("ACCESS_TEAM and ACCESS_AUD go together: set both to check Cloudflare Access's token, or neither");
+	}
+	if (!/^[a-z0-9-]+$/i.test(team)) {
+		throw new Error(`ACCESS_TEAM is the team's name, the start of <team>.cloudflareaccess.com, got "${team}"`);
+	}
+	return { team, aud };
+}
+
+/**
+ * The owner's address, or none: the person every request is without Access, whose are the conversations, notes and
+ * projects made before the app knew people, and how Wikimedia reaches whoever runs this instance, as its User-Agent
+ * policy asks of every client. Behind Access it must be an address the policy lets in, or nobody would see the owner's
+ * things. It goes in a header, so it is one line of ASCII, with no parentheses, which the User-Agent gives a meaning.
+ */
+function ownerOf(value: string | undefined, access: boolean): string | undefined {
+	if (value === undefined) {
+		if (access) {
+			throw new Error(
+				"OWNER_EMAIL must name the owner's address, as Cloudflare Access gives it, when ACCESS_TEAM is set",
+			);
+		}
+		return undefined;
+	}
+	if (!/^[^@()]+@[^@()]+$/.test(value) || !/^[\x21-\x7e]+$/.test(value)) {
+		throw new Error(`OWNER_EMAIL must be an email address, got "${value}"`);
+	}
+	return value.toLowerCase();
+}
+
+/**
+ * The assistant's name, which the interface, her notifications and her prompt give her (`setAssistantName` in
+ * `i18n.ts`), when the family calls her something else than the software's name. Letters, digits, spaces and the marks a name has,
+ * since it goes into sentences of both languages and into the prompt.
+ */
+function assistantNameOf(value: string | undefined): string | undefined {
+	if (value !== undefined && !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.-]{0,39}$/u.test(value)) {
+		throw new Error(`ASSISTANT_NAME must be a name of at most 40 letters, digits and spaces, got "${value}"`);
+	}
+	return value;
+}
+
+const access = accessOf(env.ACCESS_TEAM?.trim() || undefined, env.ACCESS_AUD?.trim() || undefined);
+const owner = ownerOf(env.OWNER_EMAIL?.trim() || undefined, access !== undefined);
+
+/**
+ * The family calendar (`agent/google-calendar.ts`, its proposals in `agent/calendar.ts`): a Google service account's
+ * JSON key, and the ID of the calendar shared with it. A key needs an ID: there is no calendar to fall back on. A key
+ * that is not one stops the start, without quoting it.
+ */
+function calendarOf(
+	key: string | undefined,
+	calendarId: string | undefined,
+): { calendarId: string; clientEmail: string; privateKey: string } | undefined {
+	if (key === undefined) {
+		return undefined;
+	}
+	if (calendarId === undefined) {
+		throw new Error("GOOGLE_CALENDAR_ID must name the family calendar when GOOGLE_CALENDAR_KEY is set");
+	}
+	const parsed = serviceAccountKeyOf(key);
+	if (parsed === undefined) {
+		throw new Error("GOOGLE_CALENDAR_KEY must be a Google service account's JSON key, on one line");
+	}
+	return { calendarId, ...parsed };
+}
+
+/**
+ * A Google service account's JSON key, as GOOGLE_CALENDAR_KEY holds it and as the owner types it in the catalog
+ * (`agent/catalog.ts`); `undefined` when `key` is not one.
+ */
+export function serviceAccountKeyOf(key: string): { clientEmail: string; privateKey: string } | undefined {
+	let parsed: { client_email?: unknown; private_key?: unknown } | undefined;
+	try {
+		parsed = JSON.parse(key);
+	} catch {
+		parsed = undefined;
+	}
+	const clientEmail = parsed?.client_email;
+	const privateKey = parsed?.private_key;
+	if (typeof clientEmail !== "string" || typeof privateKey !== "string" || !privateKey.includes("PRIVATE KEY")) {
+		return undefined;
+	}
+	return { clientEmail, privateKey };
+}
+
+/**
+ * APP_URL: the address people reach the app at, where a connector's sign-in comes back to (`/settings/connectors/callback`).
+ * Its origin only; https, or http on the loopback for a local instance. Never read from a request's Host, which could
+ * send a sign-in elsewhere.
+ */
+function appUrlOf(value: string | undefined): string | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const url = URL.canParse(value) ? new URL(value) : undefined;
+	const loopback = url !== undefined && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+	if (
+		url === undefined ||
+		!(url.protocol === "https:" || (url.protocol === "http:" && loopback)) ||
+		url.pathname !== "/" ||
+		url.search !== "" ||
+		url.hash !== "" ||
+		url.username !== ""
+	) {
+		throw new Error(`APP_URL must be the app's https origin, such as https://mamilou.example.com, got "${value}"`);
+	}
+	return url.origin;
+}
+
+/** Length of CONNECTOR_KEY, in bytes (`agent/seal.ts`). */
+const CONNECTOR_KEY_BYTES = 32;
+
+/** CONNECTOR_KEY's bytes: 32, base64-encoded, as `openssl rand -base64 32` writes them. */
+function connectorKeyOf(value: string | undefined): Uint8Array | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const bytes = Buffer.from(value, "base64");
+	if (bytes.length !== CONNECTOR_KEY_BYTES || bytes.toString("base64") !== value) {
+		throw new Error("CONNECTOR_KEY must be 32 bytes, base64-encoded: `openssl rand -base64 32` writes one");
+	}
+	return new Uint8Array(bytes);
+}
+
+/** The database's file in DATA_DIR. */
+const DATABASE_FILE = "app.sqlite";
+
+export const config = {
+	/** What the family calls the assistant, when ASSISTANT_NAME says: else the software's name, Mamilou. */
+	assistantName: assistantNameOf(env.ASSISTANT_NAME?.trim() || undefined),
+	port: portOf(env.PORT),
+	/** The interface to listen on: loopback unless HOST says otherwise (`0.0.0.0` to reach it from another device). */
+	host: env.HOST ?? "127.0.0.1",
+	dataDir,
+	databasePath: join(dataDir, DATABASE_FILE),
+	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/files.ts`). */
+	filesDir: join(dataDir, "files"),
+	/** Default model, as "provider/modelId". "faux/faux-1" runs a local fake model. */
+	model: env.MODEL ?? "faux/faux-1",
+	/** Thinking level of every conversation, one of pi-ai's levels (checked at startup in `agent/models.ts`). */
+	thinkingLevel: env.THINKING_LEVEL ?? "max",
+	/**
+	 * The model that judges the calls of a tool on auto mode (`agent/guard.ts`), as "provider/modelId"; absent, the
+	 * conversations' own model.
+	 */
+	guardModel: env.GUARD_MODEL?.trim() || undefined,
+	/** Exa API key: connects Exa's MCP server, which supplies the web tools. Without it there are none. */
+	exaApiKey: env.EXA_API_KEY?.trim() || undefined,
+	/** Google Maps Platform API key: connects Google's Maps Grounding Lite MCP server (places, weather, routes). */
+	googleMapsApiKey: env.GOOGLE_MAPS_API_KEY?.trim() || undefined,
+	/**
+	 * Google Maps Platform key for the Maps Embed API: the maps the assistant shows. It is in the page, so the browser
+	 * sees it: restrict it to that API and the app's domain. Without it the assistant shows no map.
+	 */
+	googleMapsEmbedKey: env.GOOGLE_MAPS_EMBED_KEY?.trim() || undefined,
+	/** The family's Google Calendar, which the assistant reads and changes with the person's approval. */
+	googleCalendar: calendarOf(env.GOOGLE_CALENDAR_KEY?.trim() || undefined, env.GOOGLE_CALENDAR_ID?.trim() || undefined),
+	/**
+	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds only
+	 * connectors that take no key, and the built-in ones keep the deployment's.
+	 */
+	connectorKey: connectorKeyOf(env.CONNECTOR_KEY?.trim() || undefined),
+	/** The app's own address, which a connector's sign-in comes back to; without it no connector takes a sign-in. */
+	appUrl: appUrlOf(env.APP_URL?.trim() || undefined),
+	/** Fly Sprites token and Sprite name: give the assistant `bash`, `read`, `write` and `edit` there. */
+	sprite: spriteOf(env.SPRITES_TOKEN?.trim() || undefined, env.SPRITE_NAME?.trim() || undefined),
+	/**
+	 * The contact the Commons tools give Wikimedia in their User-Agent (`agent/commons.ts`): the owner's address. Without
+	 * it, Commons counts the app as unidentified and allows it 10 requests a minute instead of 200.
+	 */
+	wikimediaContact: owner,
+	timeZone: timeZoneOf(env.TZ),
+	/** Cloudflare Access's team and AUD tag, whose token names the person behind each request; none locally. */
+	access,
+	/** The owner's address, `me@localhost` when none is set, which reaches nobody and so is never Wikimedia's contact. */
+	ownerEmail: owner ?? "me@localhost",
+} as const;

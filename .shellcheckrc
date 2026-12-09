@@ -1,0 +1,2 @@
+# A script in single quotes is meant to reach its program as written: node -e, sh -c over sprite exec, a trap.
+disable=SC2016

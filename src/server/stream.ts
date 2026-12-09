@@ -1,0 +1,322 @@
+import type { Conversation, ConversationView } from "@earendil-works/pi-durable";
+import type { Context } from "hono";
+import { type SSEStreamingApi, streamSSE } from "hono/streaming";
+import { context, NotYours } from "../agent/agent.ts";
+import { shownNotes } from "../agent/excerpt.ts";
+import type { ForkMarks } from "../agent/fork-model.ts";
+import type { PanelContext } from "../agent/librarian.ts";
+import type { NotesData } from "../agent/note-model.ts";
+import { editsIn } from "../agent/notes.ts";
+import type { ToolLabels } from "../agent/tool-labels.ts";
+import { wholeView } from "../agent/transcript.ts";
+import { config } from "../config.ts";
+import type { Language } from "../i18n.ts";
+import { type Authors, Entries, entriesKey, isBusy, Live, type NoteVersions } from "../ui/chat.tsx";
+import { PanelBody, PanelCount, panelOf } from "../ui/panel.tsx";
+
+/** How often the page is updated while an answer streams in. Pi Durable commits partials every 100 ms. */
+const FRAME_MS = 100;
+/** Comment sent on idle streams, so proxies (about 100 s) and mobile networks keep them open. */
+const KEEPALIVE_MS = 20_000;
+
+/** What a stream's body sets up with: its one chain of sends, and what to undo when the stream ends. */
+type Frames = {
+	/** Runs `send` after every send before it; a failure ends the stream. */
+	run(send: () => Promise<void>): Promise<void>;
+	/**
+	 * A listener that runs `send` on the same chain at most once per FRAME_MS, so a burst of commits costs one frame and
+	 * the last one sent is always the newest.
+	 */
+	coalesce(send: () => Promise<void>): () => void;
+	/** Called when the stream ends, the last registered first. */
+	cleanup(undo: () => void): void;
+};
+
+/**
+ * An SSE stream whose `body` sets up its sends and returns: the stream then stays open, with a keepalive, until the
+ * browser goes, and every timer and `cleanup` is undone. `what` names it in the log when a send fails.
+ */
+function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, frames: Frames) => Promise<void>) {
+	return streamSSE(c, async (stream) => {
+		// Register the disconnect handler before any await: Hono only notifies handlers registered at that moment,
+		// and a phone that reloads or switches tabs during setup must not leave a watcher running.
+		const closed = new Promise<void>((resolve) => stream.onAbort(resolve));
+		// A write fails once the browser has gone, which needs no log line, and so does a page whose reader lost what it
+		// shows (a conversation made private or deleted meanwhile, which their agent refuses with NotYours): the stream
+		// just ends. Anything else (a rendering bug, say) would otherwise look like a dropped connection.
+		const fail = (error: unknown) => {
+			if (!stream.aborted && !(error instanceof NotYours)) {
+				console.error(`stream of ${what} failed`, error);
+			}
+			stream.abort();
+		};
+		const timers = new Set<NodeJS.Timeout>();
+		const undo: (() => void)[] = [];
+		let sending = Promise.resolve();
+		const run = (send: () => Promise<void>) => {
+			sending = sending.then(send).catch(fail);
+			return sending;
+		};
+		const coalesce = (send: () => Promise<void>) => {
+			let pending = false;
+			return () => {
+				if (pending || stream.aborted) {
+					return;
+				}
+				pending = true;
+				const timer = setTimeout(() => {
+					timers.delete(timer);
+					pending = false;
+					void run(send);
+				}, FRAME_MS);
+				timers.add(timer);
+			};
+		};
+		const keepalive = setInterval(() => {
+			void stream.write(": keepalive\n\n").catch(fail);
+		}, KEEPALIVE_MS);
+		try {
+			await body(stream, { run, coalesce, cleanup: (step) => undo.push(step) });
+			await closed;
+		} finally {
+			clearInterval(keepalive);
+			for (const timer of timers) {
+				clearTimeout(timer);
+			}
+			for (const step of undo.reverse()) {
+				step();
+			}
+		}
+	});
+}
+
+/**
+ * The page chrome outside the transcript: the conversation list in the sidebar and the open conversation's title in
+ * the header, and how the stream hears that they changed. A title is stored as a document, not as an entry, so it
+ * does not show up in a transcript snapshot at all.
+ */
+export type ChromeSource = {
+	/** The rendered conversation list, header title and the conversation's actions menu, all from one listing. */
+	render(): Promise<{ threads: string; title: string; actions: string }>;
+	/** The notes, which name those the panel lists. */
+	notes(): Promise<NotesData>;
+	/**
+	 * The conversation's project, and with a Sprite its libraries: what the panel shows of them, and the family's
+	 * files the transcript's requests name.
+	 */
+	panel(): Promise<PanelContext>;
+	/** Who wrote what, for the transcript: the reader, the conversation's owner, and everyone's names. */
+	authors(): Promise<Authors>;
+	/** The versions of the notes the transcript's answers changed, which their chips read. */
+	versions(entries: ConversationView["entries"]): Promise<NoteVersions>;
+	/** What the reader may fork in the conversation, for the transcript's buttons. */
+	forks(): Promise<ForkMarks>;
+	/** Whether the reader still reads the conversation: one made private or deleted meanwhile ends the stream. */
+	allowed(): Promise<boolean>;
+	/** Calls `listener` when the list may have changed; returns an unsubscribe function. */
+	subscribe(listener: () => void): () => void;
+};
+
+/**
+ * What the transcript draws from the notes: each note it shows an excerpt of, and each its answers changed, whose chip
+ * says whether the change was undone, as `notes` hold it now, or gone.
+ */
+function shownKey(view: ConversationView, notes: NotesData): string {
+	return [...new Set([...shownNotes(view.entries), ...editsIn(view.entries).keys()])]
+		.map((id) => {
+			const note = notes.notes.find((candidate) => candidate.id === id);
+			return note === undefined ? `${id}:gone` : `${id}:${note.revision}:${note.state}:${note.title}`;
+		})
+		.join(",");
+}
+
+/**
+ * Streams one conversation to a browser as rendered HTML snapshots.
+ *
+ * - `entries` carries the whole committed transcript, sent when an entry is added.
+ * - `live` carries what is happening now (the answer being written, running tools, queued messages).
+ * - `sidebar` carries the conversation list, and `title` the header title, so a stored title appears in both at once;
+ *   `thread-actions` the header's actions menu, which says whether the conversation is starred or archived.
+ * - `panel` carries the panel's overview (the plan, files, notes and sources), and `progress` the plan's count on the
+ *   header's button: sent when an entry is added or a run starts or ends, with the transcript, and when the notes may
+ *   have changed, with the chrome. A file the person deleted sends the transcript again too, which shows it gone.
+ *
+ * Every event is a complete snapshot of its part, never a delta: a dropped event costs nothing, and a client that
+ * reconnects simply receives the current state first. That is also how Pi Durable's views work. Each is drawn from the
+ * whole transcript, the entries before a compaction included, which are read once (`wholeView`).
+ */
+export function streamConversation(
+	c: Context,
+	conversation: Conversation,
+	language: Language,
+	labels: ToolLabels,
+	chrome: ChromeSource,
+) {
+	return runStream(c, `conversation ${conversation.id}`, async (stream, frames) => {
+		const view = await conversation.viewState(context);
+		frames.cleanup(() => view.dispose());
+		if (stream.aborted) {
+			return;
+		}
+		let lastEntries = "";
+		let lastThreads = "";
+		let lastTitle = "";
+		let lastActions: string | undefined;
+		let lastLive = "";
+		// The files the person deleted, which the transcript draws as gone: when they change, it is sent again.
+		let lastRemoved: string | undefined;
+		// The notes the transcript shows excerpts of, as they are: when one changes, a box ticked anywhere, it is sent
+		// again.
+		let lastShown: string | undefined;
+		// Sent first whatever they hold, an empty count too: a page that reconnects may show an older one.
+		let lastPanel: string | undefined;
+		let lastProgress: string | undefined;
+		let hadEntries: boolean | undefined;
+		// What the reader may fork, which the transcript's buttons and arrows draw. It changes only with what the chrome
+		// hears of (a message anywhere, a run starting or ending), so it is read with the chrome, never per entry; when
+		// it changes, the transcript is sent again: a version made in another tab gets its arrows here too.
+		let forks: ForkMarks | undefined;
+		let lastForks: string | undefined;
+		const forksNow = async () => {
+			forks ??= await chrome.forks();
+			lastForks ??= JSON.stringify(forks);
+			return forks;
+		};
+
+		const sendPanel = async (value: ConversationView) => {
+			const data = panelOf(value.entries);
+			const panel = await PanelBody({
+				conversation: conversation.id,
+				data,
+				notes: await chrome.notes(),
+				context: await chrome.panel(),
+				busy: isBusy(value),
+				language,
+			}).toString();
+			if (panel !== lastPanel) {
+				lastPanel = panel;
+				await stream.writeSSE({ event: "panel", data: panel });
+			}
+			const progress = (await PanelCount({ plan: data.plan, language })?.toString()) ?? "";
+			if (progress !== lastProgress) {
+				lastProgress = progress;
+				await stream.writeSSE({ event: "progress", data: progress });
+			}
+		};
+
+		// The list and the title come from the same listing, so one render answers both snapshots. A thread's state
+		// changing sends the chrome: one its reader no longer reads ends here, and its page's next connection 404s.
+		const sendChrome = async () => {
+			if (!(await chrome.allowed())) {
+				stream.abort();
+				return;
+			}
+			const { threads, title, actions } = await chrome.render();
+			if (threads !== lastThreads) {
+				lastThreads = threads;
+				await stream.writeSSE({ event: "sidebar", data: threads });
+			}
+			if (title !== lastTitle) {
+				lastTitle = title;
+				await stream.writeSSE({ event: "title", data: title });
+			}
+			if (actions !== lastActions) {
+				lastActions = actions;
+				await stream.writeSSE({ event: "thread-actions", data: actions });
+			}
+			const value = await wholeView(conversation, view.value);
+			const removed = (await chrome.panel()).removed.join("\n");
+			const shown = shownKey(value, await chrome.notes());
+			forks = await chrome.forks();
+			const forked = JSON.stringify(forks);
+			if (
+				(lastRemoved !== undefined && removed !== lastRemoved) ||
+				(lastShown !== undefined && shown !== lastShown) ||
+				(lastForks !== undefined && forked !== lastForks)
+			) {
+				lastRemoved = removed;
+				lastShown = shown;
+				lastForks = forked;
+				lastEntries = "";
+				await send(value);
+				return;
+			}
+			lastForks = forked;
+			lastRemoved = removed;
+			lastShown = shown;
+			await sendPanel(value);
+		};
+
+		const send = async (value: ConversationView) => {
+			const key = entriesKey(value);
+			if (key !== lastEntries) {
+				lastEntries = key;
+				const context = await chrome.panel();
+				const notes = await chrome.notes();
+				lastShown = shownKey(value, notes);
+				await stream.writeSSE({
+					event: "entries",
+					data: await Entries({
+						view: { ...value, forks: await forksNow() },
+						language,
+						labels,
+						timeZone: config.timeZone,
+						mapsKey: config.googleMapsEmbedKey,
+						library: context.library?.family.data,
+						removed: context.removed,
+						authors: await chrome.authors(),
+						notes,
+						versions: await chrome.versions(value.entries),
+					}).toString(),
+				});
+				// Listing every conversation is the costly part of a frame. This transcript only changes the list
+				// through its first-message title, which appears with the first entry; stored titles arrive through
+				// `chrome.subscribe`. So the chrome goes with the first snapshot (it may have changed while the page
+				// was away) and when the first entry lands, not with every entry after that.
+				const hasEntries = value.entries.length > 0;
+				if (hasEntries === hadEntries) {
+					await sendPanel(value);
+				} else {
+					await sendChrome();
+				}
+				hadEntries = hasEntries;
+			}
+			const live = await Live({ view: value, language, labels }).toString();
+			if (live !== lastLive) {
+				lastLive = live;
+				await stream.writeSSE({ event: "live", data: live });
+			}
+		};
+		const sendWhole = async () => send(await wholeView(conversation, view.value));
+		frames.cleanup(view.subscribe(frames.coalesce(sendWhole)));
+		// A title lands while the answer is streaming, so the chrome is sent on its own, not with the transcript.
+		frames.cleanup(chrome.subscribe(frames.coalesce(sendChrome)));
+		await frames.run(sendWhole);
+	});
+}
+
+/**
+ * Streams a page that is not a conversation (the Notes page, a project's) or a note in the panel, as rendered HTML
+ * snapshots: `render` gives every part by its event name, and each part is sent when it differs from what was sent
+ * last. `subscribe` says when they may have changed. Like a conversation's stream, a reconnecting client gets every
+ * part first.
+ */
+export function streamSnapshots(
+	c: Context,
+	what: string,
+	source: { render(): Promise<Record<string, string>>; subscribe(listener: () => void): () => void },
+) {
+	return runStream(c, what, async (stream, frames) => {
+		const last = new Map<string, string>();
+		const send = async () => {
+			for (const [event, data] of Object.entries(await source.render())) {
+				if (last.get(event) !== data) {
+					last.set(event, data);
+					await stream.writeSSE({ event, data });
+				}
+			}
+		};
+		frames.cleanup(source.subscribe(frames.coalesce(send)));
+		await frames.run(send);
+	});
+}

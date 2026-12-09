@@ -1,0 +1,81 @@
+// Question cards from the keyboard: 1 to 9 pick an option of the question that has focus, and Enter sends a card whose
+// every question has an answer. Only while focus is in the card, or nowhere on the page, then on the latest open card:
+// never while typing, in the composer or in a card's own words, and never under a dialog.
+
+/** Whether keys typed in `element` are words: a field to type in. */
+const typing = (element) =>
+	element.matches?.(
+		"textarea, select, [contenteditable]:not([contenteditable=false]), input:not([type]), input[type=text]",
+	) === true;
+
+/**
+ * The option a key picks, 1 to 9, or 0 for none: its digit, or its place on the digit row, whose unshifted keys on a
+ * French keyboard are & é " ' ( and the rest.
+ */
+const digitOf = (event) =>
+	Number(/^[1-9]$/.test(event.key) ? event.key : (/^Digit([1-9])$/.exec(event.code)?.[1] ?? 0));
+
+const OPEN_CARD = '.ask[id^="question-"]:not([data-state="closed"])';
+
+/** Whether a question has an answer: an option picked, or words typed. */
+const answered = (question) =>
+	[...question.querySelectorAll("input")].some((field) =>
+		field.type === "radio" || field.type === "checkbox" ? field.checked : field.value.trim() !== "",
+	);
+
+/** The card keys go to, and the question that has focus there, if any; none while focus is elsewhere. */
+function target() {
+	const active = document.activeElement;
+	if (active === null || active === document.body) {
+		const cards = document.querySelectorAll(`#entries ${OPEN_CARD}`);
+		return { card: cards[cards.length - 1], question: undefined };
+	}
+	if (typing(active)) {
+		return {};
+	}
+	return { card: active.closest(OPEN_CARD) ?? undefined, question: active.closest(".ask-question") ?? undefined };
+}
+
+document.addEventListener("keydown", (event) => {
+	if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+		return;
+	}
+	if (document.querySelector("dialog[open]")) {
+		return;
+	}
+	const { card, question } = target();
+	if (!card) {
+		return;
+	}
+	const questions = [...card.querySelectorAll(".ask-question")];
+	const digit = digitOf(event);
+	if (digit > 0) {
+		const asked = question ?? questions.find((candidate) => !answered(candidate)) ?? questions[0];
+		const option = asked?.querySelectorAll(".ask-option")[digit - 1];
+		if (!option) {
+			return;
+		}
+		event.preventDefault();
+		// A lone question's option sends as it is pressed: the key picks it, and Enter or a tap sends it.
+		const input = option.querySelector("input");
+		if (input) {
+			input.checked = input.type === "checkbox" ? !input.checked : true;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+		(input ?? option).focus();
+		return;
+	}
+	if (event.key !== "Enter" || event.shiftKey || event.target.matches?.("button, a, summary")) {
+		return;
+	}
+	const form = card.querySelector("form.ask-form[data-ask]");
+	const send = form?.querySelector("[data-ask-send]");
+	if (!form || !send) {
+		return;
+	}
+	event.preventDefault();
+	if (!send.disabled && questions.every(answered)) {
+		form.requestSubmit(send);
+	}
+});

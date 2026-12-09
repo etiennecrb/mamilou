@@ -1,0 +1,534 @@
+import type { Child } from "hono/jsx";
+import { type ConnectorSetting, connectorCopy } from "../agent/connectors.ts";
+import { NAME_MAX } from "../agent/people.ts";
+import { LANGUAGES, type Language, t } from "../i18n.ts";
+import { Dialog } from "./dialog.tsx";
+import {
+	BellIcon,
+	ChevronRightIcon,
+	ConnectorIcon,
+	LogOutIcon,
+	MonitorIcon,
+	MoonIcon,
+	PlugIcon,
+	SunIcon,
+	UserIcon,
+} from "./icons.tsx";
+import { PersonMark } from "./person.tsx";
+import type { Theme } from "./theme.ts";
+
+/**
+ * Who is signed in: their address, the name and the picture the family sees, behind Cloudflare Access where to sign
+ * out, so a shared laptop or tablet goes to someone else, the app's key their devices take notifications with, and
+ * their connectors.
+ */
+export type Viewer = {
+	email: string;
+	name: string;
+	picture?: string;
+	signOut?: string;
+	pushKey?: string;
+	connectors?: readonly ConnectorSetting[];
+	/** Whether they are the owner, who manages the connectors' catalog (`/connectors`). */
+	owner?: boolean;
+};
+
+/** The theme's choices, in the order a settings screen gives them. */
+const THEME_OPTIONS = [
+	{ value: "light", label: "themeLight", Icon: SunIcon },
+	{ value: "dark", label: "themeDark", Icon: MoonIcon },
+	{ value: "system", label: "themeSystem", Icon: MonitorIcon },
+] as const;
+
+/**
+ * One of Settings' sections: on a phone, its heading over its cards, one under the other; wider, the panel its tab
+ * shows (`data-active`, which app/settings.js moves), the first to begin with.
+ */
+function SettingsSection({
+	id,
+	title,
+	active,
+	children,
+}: {
+	id: string;
+	title: string;
+	active?: boolean;
+	children: Child;
+}) {
+	return (
+		<section
+			class="settings-panel"
+			id={`${id}-panel`}
+			role="tabpanel"
+			aria-labelledby={id}
+			tabindex={-1}
+			data-active={active === true ? "true" : undefined}
+		>
+			<h3 id={id} class="settings-heading">
+				{title}
+			</h3>
+			{children}
+		</section>
+	);
+}
+
+/**
+ * A row of a settings card: what it is (`label`, for its control when `labelFor` names it) and a muted line under it,
+ * then its control at the end, which goes under them where the row is too narrow for both. `lead` is an icon or a
+ * picture before them; `hint` may be several lines, which app/settings.js shows one at a time.
+ */
+function SettingsRow({
+	label,
+	labelFor,
+	hint,
+	hintId,
+	lead,
+	children,
+}: {
+	label: Child;
+	labelFor?: string;
+	hint?: Child;
+	hintId?: string;
+	lead?: Child;
+	children?: Child;
+}) {
+	return (
+		<div class="settings-row">
+			{lead !== undefined && <span class="settings-row-lead">{lead}</span>}
+			<div class="settings-row-text">
+				{labelFor === undefined ? (
+					<span class="settings-row-label">{label}</span>
+				) : (
+					<label class="settings-row-label" for={labelFor}>
+						{label}
+					</label>
+				)}
+				{hint !== undefined && (
+					<div class="settings-row-hint" id={hintId}>
+						{hint}
+					</div>
+				)}
+			</div>
+			{children !== undefined && <div class="settings-row-control">{children}</div>}
+		</div>
+	);
+}
+
+/**
+ * Their picture, or initial, with their name and address and the buttons that change and remove it, the first row of
+ * You. A picture picked goes up as the small square app/settings.js draws from it (`data-picture-input`), and the
+ * answer is this again, with the sidebar's foot out of band; a picture refused shows `data-picture-error`.
+ */
+export function SettingsPicture({ viewer, language }: { viewer: Viewer; language: Language }) {
+	return (
+		<div id="settings-picture" class="settings-row">
+			<PersonMark name={viewer.name} picture={viewer.picture} class="person-mark size-12 text-lg" />
+			<div class="settings-row-text gap-1.5">
+				<div class="flex min-w-0 flex-col">
+					<p class="truncate text-sm font-medium">{viewer.name}</p>
+					<p class="truncate text-xs text-muted-foreground" data-signed-in-email>
+						{viewer.email}
+					</p>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<form
+						hx-post="/settings/picture"
+						hx-encoding="multipart/form-data"
+						hx-target="#settings-picture"
+						hx-swap="outerHTML"
+						data-picture-form
+					>
+						<input type="file" name="picture" accept="image/*" hidden data-picture-input />
+						<button class="btn" data-variant="outline" data-size="sm" type="button" data-picture-pick>
+							{t(language, viewer.picture === undefined ? "addPicture" : "changePicture")}
+						</button>
+					</form>
+					{viewer.picture !== undefined && (
+						<button
+							class="btn"
+							data-variant="ghost"
+							data-size="sm"
+							type="button"
+							hx-post="/settings/picture/remove"
+							hx-target="#settings-picture"
+							hx-swap="outerHTML"
+						>
+							{t(language, "removePicture")}
+						</button>
+					)}
+				</div>
+				<p class="text-xs text-destructive" role="alert" hidden data-picture-error>
+					{t(language, "pictureUnreadable")}
+				</p>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * You: their picture and name in one card, then, behind Access, signing out, so a shared laptop or tablet goes to
+ * someone else. The name's form is outside the picture's row, which a change answers with, so what is typed stays.
+ */
+function YouSettings({ viewer, language }: { viewer: Viewer; language: Language }) {
+	return (
+		<>
+			<div class="settings-card">
+				<SettingsPicture viewer={viewer} language={language} />
+				{/* The answer is the picture, whose initial and name may change, and the sidebar's foot. */}
+				<form class="settings-row" hx-post="/settings/name" hx-target="#settings-picture" hx-swap="outerHTML">
+					<div class="settings-row-text">
+						<label class="settings-row-label" for="settings-name">
+							{t(language, "yourName")}
+						</label>
+						<p class="settings-row-hint" id="settings-name-hint">
+							{t(language, "yourNameHint")}
+						</p>
+					</div>
+					<div class="settings-row-field">
+						<input
+							id="settings-name"
+							class="input min-w-0 flex-1"
+							type="text"
+							name="name"
+							value={viewer.name}
+							maxlength={NAME_MAX}
+							aria-describedby="settings-name-hint"
+							autocomplete="name"
+						/>
+						<button class="btn" data-variant="outline" type="submit">
+							{t(language, "save")}
+						</button>
+					</div>
+				</form>
+			</div>
+			{viewer.signOut !== undefined && (
+				<div class="settings-card">
+					<a class="settings-row settings-row-link" href={viewer.signOut}>
+						<span class="settings-row-lead">
+							<LogOutIcon />
+						</span>
+						<span class="settings-row-text">
+							<span class="settings-row-label">{t(language, "signOut")}</span>
+							<span class="settings-row-hint">{t(language, "signOutHint")}</span>
+						</span>
+						<span class="settings-row-chevron">
+							<ChevronRightIcon />
+						</span>
+					</a>
+				</div>
+			)}
+		</>
+	);
+}
+
+/**
+ * Appearance: the theme and the language, each a segmented control. The theme is applied locally and immediately (a
+ * cookie write plus a class change, `aria-pressed` on the choice). The language stays a link: its cookie is HttpOnly,
+ * so the server sets it and redirects back to `next`, a `/c/:id` path.
+ */
+function AppearanceSettings({ next, language, theme }: { next: string; language: Language; theme: Theme }) {
+	return (
+		<div class="settings-card">
+			<SettingsRow label={t(language, "theme")} hint={t(language, "themeHint")}>
+				{/* biome-ignore lint/a11y/useSemanticElements: older Safari lays out no fieldset as a flex box. */}
+				<div class="segmented" role="group" aria-label={t(language, "theme")}>
+					{THEME_OPTIONS.map((option) => {
+						const Icon = option.Icon;
+						return (
+							<button
+								type="button"
+								data-theme-set={option.value}
+								aria-pressed={theme === option.value ? "true" : "false"}
+							>
+								<Icon />
+								<span>{t(language, option.label)}</span>
+							</button>
+						);
+					})}
+				</div>
+			</SettingsRow>
+			<SettingsRow label={t(language, "language")} hint={t(language, "languageHint")}>
+				{/* biome-ignore lint/a11y/useSemanticElements: older Safari lays out no fieldset as a flex box. */}
+				<div class="segmented" role="group" aria-label={t(language, "language")}>
+					{LANGUAGES.map((code) => (
+						<a
+							href={`/lang/${code}?next=${encodeURIComponent(next)}`}
+							aria-current={code === language ? "true" : undefined}
+						>
+							{t(language, code === "en" ? "languageEnglish" : "languageFrench")}
+						</a>
+					))}
+				</div>
+			</SettingsRow>
+		</div>
+	);
+}
+
+/** A line under This device, shown in the states it names (`data-push-when`, set by app/settings.js). */
+function PushLine({ when, children }: { when: string; children: Child }) {
+	return (
+		<p data-push-when={when} hidden>
+			{children}
+		</p>
+	);
+}
+
+/**
+ * Notifications on this device, which a device turns on for itself: a row that says their state here, with the
+ * button that turns them on or off, and, while on, one that sends a test. What shows is app/settings.js's to say,
+ * from what the browser can do and whether this device is subscribed (`data-push-when`): until it knows, only the
+ * row's name. Turning them on subscribes with the app's key (`data-push`).
+ */
+function PushSettings({ pushKey, language }: { pushKey: string; language: Language }) {
+	return (
+		<div class="settings-panel-body" data-push={pushKey}>
+			<div class="settings-card">
+				<SettingsRow
+					label={t(language, "pushDevice")}
+					lead={<BellIcon />}
+					hint={
+						<>
+							<PushLine when="on">{t(language, "pushOn")}</PushLine>
+							<PushLine when="off">{t(language, "pushOff")}</PushLine>
+							<PushLine when="unsupported">{t(language, "pushUnsupported")}</PushLine>
+							<PushLine when="install">{t(language, "pushInstall")}</PushLine>
+							<PushLine when="denied">{t(language, "pushDenied")}</PushLine>
+						</>
+					}
+				>
+					<button class="btn" data-size="sm" type="button" data-push-when="off" data-push-on hidden>
+						{t(language, "pushTurnOn")}
+					</button>
+					<button
+						class="btn"
+						data-variant="outline"
+						data-size="sm"
+						type="button"
+						data-push-when="on"
+						data-push-off
+						hidden
+					>
+						{t(language, "pushTurnOff")}
+					</button>
+				</SettingsRow>
+				<button class="settings-row settings-row-link" type="button" data-push-when="on" data-push-test hidden>
+					<span class="settings-row-text">
+						<span class="settings-row-label text-primary">{t(language, "pushTest")}</span>
+					</span>
+				</button>
+			</div>
+			<p class="settings-note" role="status" data-push-result="sent" hidden>
+				{t(language, "pushTestSent")}
+			</p>
+			<p class="settings-note text-destructive" role="alert" data-push-result="failed" hidden>
+				{t(language, "pushFailed")}
+			</p>
+			<p class="settings-note" data-push-when="off on" hidden>
+				{t(language, "pushHint")}
+			</p>
+		</div>
+	);
+}
+
+/**
+ * The connectors their conversations have (`connectors.ts`), a row each: a switch, which posts at once and answers
+ * nothing, since the switch already shows what it says. One that is not set up has its switch off and disabled, and
+ * says so; one each person signs in to offers Connect until they did, and Disconnect after. The owner's way to the
+ * catalog is a row of its own.
+ */
+function ConnectorSettings({
+	connectors,
+	owner,
+	language,
+}: {
+	connectors: readonly ConnectorSetting[];
+	owner: boolean;
+	language: Language;
+}) {
+	return (
+		<>
+			{connectors.length > 0 && (
+				<div class="settings-card">
+					{connectors.map(({ connector, available, on, signIn }) => {
+						const id = `settings-connector-${connector.id}`;
+						const copy = connectorCopy(language, connector);
+						const toConnect = signIn !== undefined && !signIn.connected;
+						return (
+							<SettingsRow
+								label={copy.label}
+								labelFor={toConnect ? undefined : id}
+								hintId={`${id}-about`}
+								lead={
+									<ConnectorIcon
+										id={connector.id}
+										builtIn={connector.builtIn}
+										apps={!connector.builtIn && connector.apps}
+									/>
+								}
+								hint={
+									<>
+										<p>{copy.about}</p>
+										{!available && <p>{t(language, "connectorUnavailable")}</p>}
+										{toConnect && <p>{t(language, "connectorConnectHint")}</p>}
+										{signIn?.connected === true && <p>{t(language, "connectorSignedIn")}</p>}
+									</>
+								}
+							>
+								{toConnect ? (
+									<button
+										class="btn"
+										data-variant="outline"
+										data-size="sm"
+										type="button"
+										disabled={!available}
+										aria-describedby={`${id}-about`}
+										hx-post={`/settings/connectors/${connector.id}/connect`}
+										hx-swap="none"
+									>
+										{t(language, "connectorConnect")}
+									</button>
+								) : (
+									<>
+										{signIn?.connected === true && (
+											<button
+												class="btn"
+												data-variant="ghost"
+												data-size="sm"
+												type="button"
+												hx-post={`/settings/connectors/${connector.id}/disconnect`}
+												hx-swap="none"
+											>
+												{t(language, "connectorDisconnect")}
+											</button>
+										)}
+										<input
+											id={id}
+											class="input"
+											type="checkbox"
+											// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
+											role="switch"
+											name="on"
+											checked={available && on}
+											disabled={!available}
+											aria-describedby={`${id}-about`}
+											hx-post={`/settings/connectors/${connector.id}`}
+											hx-trigger="change"
+											hx-swap="none"
+										/>
+									</>
+								)}
+							</SettingsRow>
+						);
+					})}
+				</div>
+			)}
+			<p class="settings-note">{t(language, "connectorsHint")}</p>
+			{owner && (
+				<div class="settings-card">
+					<a class="settings-row settings-row-link" href="/connectors">
+						<span class="settings-row-lead">
+							<PlugIcon />
+						</span>
+						<span class="settings-row-text">
+							<span class="settings-row-label">{t(language, "connectorsManage")}</span>
+						</span>
+						<span class="settings-row-chevron">
+							<ChevronRightIcon />
+						</span>
+					</a>
+				</div>
+			)}
+		</>
+	);
+}
+
+/**
+ * The one place preferences live, in sections: You (the name and picture), Appearance (the theme and the language),
+ * Notifications and Connectors, each only when it has something for this viewer, its settings rows in inset cards.
+ * Wider than a phone, a vertical tab list on the left shows one at a time (app/settings.js), and the section scrolls
+ * beside it; on a phone, the dialog is the whole screen, its title fixed atop and the sections one under the other
+ * under their headings, scrolling under it. A new setting is a row in one of them, or a new section with its tab;
+ * the dialog shell, the sidebar's foot and the generic `data-dialog-open` / `data-dialog-close` hooks in
+ * `public/app/dialogs.js` stay put.
+ */
+export function SettingsDialog({
+	next,
+	language,
+	theme,
+	viewer,
+}: {
+	next: string;
+	language: Language;
+	theme: Theme;
+	viewer?: Viewer;
+}) {
+	const sections: { id: string; title: string; Icon: typeof SunIcon; body: () => Child }[] = [];
+	if (viewer !== undefined) {
+		sections.push({
+			id: "settings-person",
+			title: t(language, "settingsYou"),
+			Icon: UserIcon,
+			body: () => <YouSettings viewer={viewer} language={language} />,
+		});
+	}
+	sections.push({
+		id: "settings-appearance",
+		title: t(language, "appearance"),
+		Icon: SunIcon,
+		body: () => <AppearanceSettings next={next} language={language} theme={theme} />,
+	});
+	const pushKey = viewer?.pushKey;
+	if (pushKey !== undefined) {
+		sections.push({
+			id: "settings-notifications",
+			title: t(language, "notifications"),
+			Icon: BellIcon,
+			body: () => <PushSettings pushKey={pushKey} language={language} />,
+		});
+	}
+	const connectors = viewer?.connectors;
+	if (connectors !== undefined) {
+		sections.push({
+			id: "settings-connectors",
+			title: t(language, "connectors"),
+			Icon: PlugIcon,
+			body: () => <ConnectorSettings connectors={connectors} owner={viewer?.owner === true} language={language} />,
+		});
+	}
+	return (
+		<Dialog
+			id="settings-dialog"
+			class="settings-dialog"
+			labelledBy="settings-title"
+			close={t(language, "close")}
+			header={<h2 id="settings-title">{t(language, "settings")}</h2>}
+		>
+			<section class="tabs settings-tabs" data-settings-tabs>
+				{sections.length > 1 && (
+					<div role="tablist" aria-orientation="vertical" data-variant="line" aria-label={t(language, "settings")}>
+						{sections.map((section, index) => (
+							<button
+								type="button"
+								role="tab"
+								id={`${section.id}-tab`}
+								aria-controls={`${section.id}-panel`}
+								aria-selected={index === 0 ? "true" : "false"}
+								tabindex={index === 0 ? 0 : -1}
+							>
+								<section.Icon />
+								{section.title}
+							</button>
+						))}
+					</div>
+				)}
+				<div class="settings-panels">
+					{sections.map((section, index) => (
+						<SettingsSection id={section.id} title={section.title} active={index === 0}>
+							{section.body()}
+						</SettingsSection>
+					))}
+				</div>
+			</section>
+		</Dialog>
+	);
+}

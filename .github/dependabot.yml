@@ -1,0 +1,50 @@
+# Dependabot keeps the npm packages, the script linters and the GitHub Actions current, once a month: each ecosystem's
+# minor and patch updates in one grouped pull request, and each major upgrade in its own, so one breaking release holds
+# back nothing else. They wait a week after a release, and run CI and need a merge like any other. Their messages start
+# with "chore: ", which the commit message check accepts. They carry no labels: by default Dependabot adds, and
+# creates, labels that aren't this repository's.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+        # Pinned on purpose (AGENTS.md): each comes alone, so its changelog is read before the merge. A Pi Durable
+        # upgrade may migrate the database forward only.
+        exclude-patterns: ["@earendil-works/*", "@fly/sprites", "@flydotio/*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+    labels: []
+    # A hijacked release is usually found and pulled within days.
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: monthly
+    groups:
+      linters:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+    labels: []
+    cooldown:
+      default-days: 7
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+    labels: []
+    # A hijacked action tag is the common attack on workflows: wait as for packages.
+    cooldown:
+      default-days: 7

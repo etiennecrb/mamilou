@@ -1,0 +1,567 @@
+// Connectors: the services beyond the app a conversation can reach, each switched on or off. The built-in ones are a
+// line each in BUILT_IN_CONNECTORS: Exa's and Google Maps' MCP servers, and the family calendar, whose tools are the
+// app's own (`google-calendar.ts`) but which a person may want a conversation without all the same. The others are the
+// MCP servers the owner added to the catalog (`catalog.ts`).
+//
+// A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
+// then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A conversation's person is its owner, a shared one's too, and
+// a scheduled run's the schedule's owner (`runConversation` in `scheduling.ts`). Before each message the conversation's
+// agent is set to what that gives, so a person's later choice reaches the conversations they already started, except
+// where one has a switch of its own. A conversation that has a connector off has its extensions removed from its
+// `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's (`takesLibraryAway`): its
+// tools leave the next request, and the prompt's sections that speak of them with them (`tools.ts`), while the
+// transcript keeps the calls already made.
+//
+// The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
+
+import type { Context } from "@earendil-works/chord";
+import {
+	type AgentChange,
+	AgentDoc,
+	type AgentState,
+	type ConversationId,
+	configure,
+	defineDoc,
+	type Extension,
+	type Harness,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
+import { APPS_EXTENSION } from "./apps-model.ts";
+import type { CatalogState } from "./catalog.ts";
+import type { Sealed } from "./seal.ts";
+
+/** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
+type ConnectorKeys = { readonly exaApiKey?: string; readonly googleMapsApiKey?: string };
+
+/** A remote MCP server, reached with a key of the family's sent in one header. */
+type McpAddress = {
+	/** Namespace of its tools (`mcp__<server>__…`) and its extension (`mcp-<server>`): fixed, transcripts name it. */
+	server: string;
+	url: string;
+	/** The header the key goes in. */
+	header: string;
+	/** Where the key is read from. */
+	key: keyof ConnectorKeys;
+};
+
+export type BuiltInConnector = {
+	/** What a person's choice and a conversation's switch are kept under: fixed, since they name it. */
+	id: string;
+	/** Its name and its sentence, in Settings and the composer's +. */
+	label: MessageKey;
+	about: MessageKey;
+	/** Its MCP server; absent for the family calendar, whose tools are the app's own. */
+	mcp?: McpAddress;
+	/** Its extensions beside its MCP server's, by name: the app's own tools that go with it. */
+	extensions?: readonly string[];
+	/** The interface's names for its tools, by the name the model calls them by. */
+	tools: Readonly<Record<string, MessageKey>>;
+};
+
+/**
+ * The built-in connectors, in the order Settings and the composer list them. Adding one is a line here, the copy of its
+ * label, sentence and tools in `i18n.ts`, and its icon in `ConnectorIcon` (`ui/icons.tsx`); the app connects an MCP
+ * server whose key is set (`agent.ts`).
+ */
+export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
+	{
+		id: "web",
+		label: "connectorWeb",
+		about: "connectorWebAbout",
+		mcp: { server: "exa", url: "https://mcp.exa.ai/mcp", header: "x-api-key", key: "exaApiKey" },
+		tools: {
+			mcp__exa__web_search_exa: "toolWebSearch",
+			mcp__exa__web_fetch_exa: "toolWebFetch",
+			mcp__exa__agent_run: "toolWebResearch",
+		},
+	},
+	{
+		id: "maps",
+		label: "connectorMaps",
+		about: "connectorMapsAbout",
+		// Google's Maps Grounding Lite: places, weather and routes. `show_map`, drawn with the Embed key, goes with it.
+		mcp: {
+			server: "maps",
+			url: "https://mapstools.googleapis.com/mcp",
+			header: "x-goog-api-key",
+			key: "googleMapsApiKey",
+		},
+		extensions: ["map"],
+		tools: {
+			mcp__maps__search_places: "toolMapsPlaces",
+			mcp__maps__lookup_weather: "toolMapsWeather",
+			mcp__maps__compute_routes: "toolMapsRoute",
+			mcp__maps__resolve_names: "toolMapsLocate",
+			mcp__maps__resolve_maps_urls: "toolMapsLinks",
+			show_map: "toolShowMap",
+		},
+	},
+	{
+		id: "calendar",
+		label: "connectorCalendar",
+		about: "connectorCalendarAbout",
+		extensions: ["calendar"],
+		tools: {
+			calendar_events: "toolCalendarEvents",
+			calendar_create: "toolCalendarCreate",
+			calendar_update: "toolCalendarUpdate",
+			calendar_delete: "toolCalendarDelete",
+		},
+	},
+];
+
+/** The name of MCP server `server`'s extension, which a conversation removes when its connector is off. */
+export function mcpExtensionName(server: string): string {
+	return `mcp-${server}`;
+}
+
+/**
+ * The extension of the family's apps service's builder (`connector-host.ts`): the builder's tools, apart from the
+ * endpoint's, which only a conversation that is making an app has (`brought`).
+ */
+export function appsBuilderExtension(id: string): string {
+	return `${mcpExtensionName(id)}-builder`;
+}
+
+/** The name of connector `id`'s MCP server's extension, when it has one. */
+export function connectorServerExtension(id: string): string | undefined {
+	const server = BUILT_IN_CONNECTORS.find((listed) => listed.id === id)?.mcp?.server;
+	return server === undefined ? undefined : mcpExtensionName(server);
+}
+
+/** The names of connector `id`'s extensions: its MCP server's, then the app's own that go with it. */
+export function connectorExtensions(id: string): string[] {
+	const server = connectorServerExtension(id);
+	const own = BUILT_IN_CONNECTORS.find((listed) => listed.id === id)?.extensions ?? [];
+	return [...(server === undefined ? [] : [server]), ...own];
+}
+
+/**
+ * The interface's copy for tool `name`: the app's own (`TOOL_LABEL_KEYS`), or a connector's. `undefined` for a tool
+ * neither names, which the model names at startup (`tool-labels.ts`).
+ */
+export function toolLabelKey(name: string): MessageKey | undefined {
+	if (Object.hasOwn(TOOL_LABEL_KEYS, name)) {
+		return TOOL_LABEL_KEYS[name];
+	}
+	for (const connector of BUILT_IN_CONNECTORS) {
+		if (Object.hasOwn(connector.tools, name)) {
+			return connector.tools[name];
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Each person's choices in Settings, by address, then by connector: on or off. A connector they never set has the
+ * catalog's default.
+ */
+type ConnectionsData = { people: Record<string, Record<string, boolean>> };
+
+/** A few switches, changed now and then: every change is stored whole. */
+export const Connections = defineDoc<ConnectionsData>({
+	kind: "app.connections",
+	version: 1,
+	scope: "session",
+	initial: () => ({ people: {} }),
+	checkpointWhen: () => true,
+});
+
+/**
+ * The sign-ins to the connectors each person signs in to, which `signin.ts` alone writes:
+ * - `people`, by address then connector, what a sign-in keeps (its tokens) sealed with CONNECTOR_KEY, and whether it
+ *   holds a token now;
+ * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
+ *   from when, and the review it is for when the owner signs in to read a server.
+ * Apart from the switches, so a token's refresh rewrites no one's choices.
+ */
+type SignInsData = {
+	people: Record<string, Record<string, { sealed: Sealed; connected: boolean }>>;
+	pending: Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
+};
+
+export const SignInsDoc = defineDoc<SignInsData>({
+	kind: "app.sign-ins",
+	version: 1,
+	scope: "session",
+	initial: () => ({ people: {}, pending: {} }),
+	checkpointWhen: () => true,
+});
+
+/** Who allowed something in a conversation, by their address, and when. */
+export type Allowance = { by: string; at: number };
+
+/**
+ * What a conversation was allowed or given, which a fork keeps:
+ * - `connectors`, its own switches, on or off whatever its person chooses. Only a switch someone turned there is kept,
+ *   so a person's later choice reaches the others.
+ * - `tools`, the tools on Ask a person allowed for the rest of the conversation, by name (`modes.ts`).
+ * - `held`, the calls the app held for approval, by call id: their tool and their arguments as the tool received them,
+ *   which only the app writes, so a card's answer can only allow a call that was really held.
+ * - `calls`, the held calls a person allowed once, by call id, until the model makes the same call again.
+ * - `brought`, the extensions a skill brought into it, by name, which it has while their connector is on: the family's
+ *   builder, once it makes an app (`bringsOf` in `agent.ts`).
+ */
+type AllowedData = {
+	connectors: Record<string, boolean>;
+	brought?: string[];
+	tools?: Record<string, Allowance>;
+	held?: Record<string, HeldCall>;
+	calls?: Record<string, Allowance & HeldCall>;
+};
+
+/**
+ * A call held for approval: its tool, its arguments as one string (`argumentsKey` in `modes.ts`), and whether auto mode
+ * or a condition of the call asked (`auto`), whose card allows that call only.
+ */
+type HeldCall = { tool: string; arguments: string; auto?: boolean };
+
+export const Allowed = defineDoc<AllowedData>({
+	kind: "app.allowed",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "current",
+	initial: () => ({ connectors: {} }),
+	checkpointWhen: () => true,
+});
+
+/**
+ * Whether a conversation has connector `id`: its own switch, else its person's choice, else the catalog's default
+ * (`fallback`).
+ */
+export function connectorOn(
+	id: string,
+	own: AllowedData | undefined,
+	choices: ConnectionsData | undefined,
+	person: string,
+	fallback = true,
+): boolean {
+	const switched = own?.connectors;
+	if (switched !== undefined && Object.hasOwn(switched, id)) {
+		return switched[id] === true;
+	}
+	const chosen = choices?.people[person];
+	return chosen !== undefined && Object.hasOwn(chosen, id) ? chosen[id] === true : fallback;
+}
+
+/**
+ * A connector as the interface names it: a built-in one by the interface's copy, one the owner added by the words they
+ * gave it, which are never translated.
+ */
+export type ConnectorView =
+	| { id: string; builtIn: true; label: MessageKey; about: MessageKey }
+	| { id: string; builtIn: false; label: string; about: string; apps?: true };
+
+/** A connector as Settings shows it: whether it is set up, and the person's choice. */
+export type ConnectorSetting = {
+	connector: ConnectorView;
+	available: boolean;
+	on: boolean;
+	/** For a connector each person signs in to: whether they did. Until then, Settings offers Connect, not a switch. */
+	signIn?: { connected: boolean };
+};
+
+/** A connector's switch as the composer's + shows it: what the conversation, or the draft, has. */
+export type ConnectorSwitch = { connector: ConnectorView; on: boolean };
+
+/** Connector `view`'s name and sentence in `language`: the interface's copy, or the owner's own words. */
+export function connectorCopy(language: Language, view: ConnectorView): { label: string; about: string } {
+	return view.builtIn ? { label: t(language, view.label), about: t(language, view.about) } : view;
+}
+
+/** Built-in connector `connector` as the interface names it. */
+export function builtInView(connector: BuiltInConnector): ConnectorView {
+	return { id: connector.id, builtIn: true, label: connector.label, about: connector.about };
+}
+
+/** Every connector in the order Settings lists them: the built-in ones, then the catalog's, with their default. */
+function listedOf(state: CatalogState | undefined): Listed[] {
+	return [
+		...BUILT_IN_CONNECTORS.map((connector) => ({
+			view: builtInView(connector),
+			extensions: connectorExtensions(connector.id),
+			brought: [],
+			fallback: state?.builtIn[connector.id]?.on ?? true,
+			signIn: false,
+		})),
+		...Object.values(state?.entries ?? {}).map((entry) => ({
+			view: {
+				id: entry.id,
+				builtIn: false as const,
+				label: entry.label,
+				about: entry.sentence,
+				...(state?.appsService === entry.id ? { apps: true as const } : {}),
+			},
+			// The family's apps service brings the family's apps: the prompt's section on them goes with its switch.
+			extensions: [mcpExtensionName(entry.id), ...(state?.appsService === entry.id ? [APPS_EXTENSION] : [])],
+			// Its builder's tools come only once a conversation makes an app.
+			brought: state?.appsService === entry.id ? [appsBuilderExtension(entry.id)] : [],
+			fallback: entry.on,
+			signIn: entry.signIn !== undefined,
+		})),
+	];
+}
+
+/**
+ * A connector as the list gives it: how it is named, its extensions, those a skill brings into a conversation, its
+ * default, and whether each person signs in.
+ */
+type Listed = { view: ConnectorView; extensions: string[]; brought: string[]; fallback: boolean; signIn: boolean };
+
+/** Whether `person` signed in to connector `id`, and their sign-in holds a token now. */
+function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
+	return signIns?.people[person]?.[id]?.connected === true;
+}
+
+/**
+ * The selection change that gives a conversation each extension of `wanted` or takes it away, keeping every other
+ * choice it stored, a scheduled run's extension and the library's switch among them: one in the host's default list
+ * (`defaults`) is removed when off, any other added when on. `undefined` when the stored selection already says so,
+ * since a change costs the prompt's cache.
+ */
+export function reselect(
+	stored: AgentState["extensions"] | null | undefined,
+	wanted: ReadonlyMap<Extension, boolean>,
+	defaults: ReadonlySet<string>,
+	byName: (name: string) => Extension | undefined,
+): AgentChange["extensions"] | undefined {
+	// The app stores only edits of the host's selection, never a list of its own.
+	if (Array.isArray(stored)) {
+		return undefined;
+	}
+	const before = { add: stored?.add ?? [], remove: stored?.remove ?? [] };
+	let add = [...before.add];
+	let remove = [...before.remove];
+	for (const [extension, on] of wanted) {
+		const name = extension.name;
+		if (defaults.has(name)) {
+			remove = on ? remove.filter((listed) => listed !== name) : [...new Set([...remove, name])];
+		} else {
+			add = on ? [...new Set([...add, name])] : add.filter((listed) => listed !== name);
+		}
+	}
+	const same = (a: readonly string[], b: readonly string[]) =>
+		a.length === b.length && a.every((name, i) => name === b[i]);
+	if (same(add, before.add) && same(remove, before.remove)) {
+		return undefined;
+	}
+	return add.length === 0 && remove.length === 0
+		? null
+		: { add: installedOf(add, byName), remove: installedOf(remove, byName) };
+}
+
+/** The extensions of `names` that are installed, in order. */
+function installedOf(names: readonly string[], byName: (name: string) => Extension | undefined): Extension[] {
+	return names.map(byName).filter((extension): extension is Extension => extension !== undefined);
+}
+
+/** What the connectors are given to work with: the open Harness and its registry, and whose a conversation is. */
+type ConnectorDeps = {
+	harness: Harness;
+	context: Context;
+	/** Every installed extension by name: a connector none of whose extensions is installed is not set up. */
+	byName: (name: string) => Extension | undefined;
+	/** The names of the host's default extensions now, which a conversation removes; it adds any other. */
+	defaults: () => ReadonlySet<string>;
+	/** The catalog as it is now: the connectors the owner added, and the defaults they set. */
+	catalog: () => CatalogState | undefined;
+	/** Inside `tx`, whether conversation `id` is shared with the family. */
+	isShared(tx: Tx, id: ConversationId): Promise<boolean>;
+	/**
+	 * Whose conversation `id` is, the person its connectors follow, and whether it is shared with the family, where no
+	 * one's sign-in goes. Given a `reader`, throws NotYours unless they read it.
+	 */
+	audienceOf(id: ConversationId, reader?: string): Promise<{ owner: string; shared: boolean }>;
+};
+
+/** The connectors: a person's choices, a conversation's switches, and what a conversation runs with. */
+export function connectors(deps: ConnectorDeps) {
+	const { harness, context, byName, defaults, audienceOf } = deps;
+
+	/** Each set-up connector, with its installed extensions and its default, in the list's order. */
+	const installed = () =>
+		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, signIn }) => {
+			const present = installedOf(extensions, byName);
+			return present.length === 0
+				? []
+				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, signIn }];
+		});
+
+	/**
+	 * The connectors `person`'s conversations can have: every one set up, but one each person signs in to only once they
+	 * did, and never in a shared conversation, where nobody's sign-in may go.
+	 */
+	const offered = (
+		listed: ReturnType<typeof installed>,
+		signIns: SignInsData | undefined,
+		person: string,
+		shared: boolean,
+	) => listed.filter(({ connector, signIn }) => !signIn || (!shared && connected(signIns, person, connector.id)));
+	const isAvailable = (id: string) => installed().some(({ connector }) => connector.id === id);
+
+	/**
+	 * Inside commit `tx`, select or drop each extension of `change` for conversation `id` and, given its `person`, each
+	 * connector's as its own switches and that person's choices say; nothing when the stored selection already says so.
+	 * Every change to a conversation's extensions goes through here, so the library's switch, a scheduled run's
+	 * extension and the connectors keep each other.
+	 */
+	async function select(
+		tx: Tx,
+		id: ConversationId,
+		change: ReadonlyMap<Extension, boolean>,
+		person?: string,
+	): Promise<void> {
+		const wanted = new Map(change);
+		if (person !== undefined) {
+			const own = await tx.doc(Allowed, id);
+			const choices = await tx.doc(Connections);
+			const listed = installed();
+			// Whether it is shared matters only for a connector each person signs in to.
+			const signing = listed.some(({ signIn }) => signIn);
+			const shared = signing && (await deps.isShared(tx, id));
+			const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
+			const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
+			for (const { connector, extensions, brought, fallback } of listed) {
+				const on = allowed.has(connector.id) && connectorOn(connector.id, own, choices, person, fallback);
+				for (const extension of extensions) {
+					wanted.set(extension, on);
+				}
+				for (const extension of brought) {
+					wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
+				}
+			}
+		}
+		const selection = reselect((await tx.doc(AgentDoc, id)).extensions, wanted, defaults(), byName);
+		if (selection !== undefined) {
+			await configure(tx, id, { extensions: selection });
+		}
+	}
+
+	/**
+	 * Inside the commit that makes fork `to` of conversation `from`, give it `from`'s extensions as they are now, with
+	 * `change` made: Pi Durable copies them as they were where the fork starts, a scheduled run's or a library switched
+	 * since among them.
+	 */
+	async function inherit(
+		tx: Tx,
+		from: ConversationId,
+		to: ConversationId,
+		change: ReadonlyMap<Extension, boolean>,
+	): Promise<void> {
+		const stored = (await tx.doc(AgentDoc, from)).extensions;
+		if (Array.isArray(stored)) {
+			return;
+		}
+		const selection =
+			reselect(stored, change, defaults(), byName) ??
+			(stored === null || stored === undefined
+				? null
+				: { add: installedOf(stored.add ?? [], byName), remove: installedOf(stored.remove ?? [], byName) });
+		await configure(tx, to, { extensions: selection });
+	}
+
+	return {
+		/** Set conversation `id`'s agent to what its switches and its person's choices give, before a message of theirs. */
+		async sync(id: ConversationId): Promise<void> {
+			if (installed().length === 0) {
+				return;
+			}
+			const person = (await audienceOf(id)).owner;
+			await harness.commit((tx) => select(tx, id, new Map(), person), context);
+		},
+		select,
+		inherit,
+		/** What `person` sees and does with the connectors. */
+		of(person: string) {
+			return {
+				/** Every built-in connector, set up or not, with their choice, for Settings. */
+				async settings(): Promise<ConnectorSetting[]> {
+					const [choices, signIns] = await Promise.all([
+						harness.snapshot(Connections, context),
+						harness.snapshot(SignInsDoc, context),
+					]);
+					const set = new Set(installed().map(({ connector }) => connector.id));
+					return listedOf(deps.catalog()).map(({ view, fallback, signIn }) => ({
+						connector: view,
+						available: set.has(view.id),
+						on: connectorOn(view.id, undefined, choices, person, fallback),
+						...(signIn ? { signIn: { connected: connected(signIns, person, view.id) } } : {}),
+					}));
+				},
+				/** Their choice for connector `id`, which their conversations follow from their next message. */
+				async choose(id: string, on: boolean): Promise<boolean> {
+					if (!isAvailable(id)) {
+						return false;
+					}
+					await harness.commit(async (tx) => {
+						const doc = await tx.doc(Connections);
+						doc.people[person] = { ...doc.people[person], [id]: on };
+					}, context);
+					return true;
+				},
+				/** What a new chat's draft starts with: their choices. */
+				async draft(): Promise<ConnectorSwitch[]> {
+					const [choices, signIns] = await Promise.all([
+						harness.snapshot(Connections, context),
+						harness.snapshot(SignInsDoc, context),
+					]);
+					return offered(installed(), signIns, person, false).map(({ connector, fallback }) => ({
+						connector,
+						on: connectorOn(connector.id, undefined, choices, person, fallback),
+					}));
+				},
+				/** What conversation `id`, which they read, has: its own switches, else its owner's choices. */
+				async conversation(id: ConversationId): Promise<ConnectorSwitch[]> {
+					const { owner, shared } = await audienceOf(id, person);
+					const [own, choices, signIns] = await Promise.all([
+						harness.snapshot(Allowed, id, context),
+						harness.snapshot(Connections, context),
+						harness.snapshot(SignInsDoc, context),
+					]);
+					return offered(installed(), signIns, owner, shared).map(({ connector, fallback }) => ({
+						connector,
+						on: connectorOn(connector.id, own, choices, owner, fallback),
+					}));
+				},
+				/**
+				 * Turn connector `id` on or off in conversation `id`, which they write in, from its next request: the
+				 * switch is the conversation's own from now on.
+				 */
+				async toggle(conversation: ConversationId, id: string, on: boolean): Promise<boolean> {
+					if (!isAvailable(id)) {
+						return false;
+					}
+					const { owner } = await audienceOf(conversation, person);
+					await harness.commit(async (tx) => {
+						const doc = await tx.doc(Allowed, conversation);
+						doc.connectors = { ...doc.connectors, [id]: on };
+						await select(tx, conversation, new Map(), owner);
+					}, context);
+					return true;
+				},
+				/**
+				 * A new chat's switches, from its draft: those that differ from their choices become the conversation's own,
+				 * and the others follow them. The conversation may have been opened for another draft, so all are set. Its
+				 * first message then sets its agent to what they give.
+				 */
+				async start(conversation: ConversationId, drafted: Readonly<Record<string, boolean>>): Promise<void> {
+					await harness.commit(async (tx) => {
+						const choices = await tx.doc(Connections);
+						const own: Record<string, boolean> = {};
+						for (const { connector, fallback } of installed()) {
+							const on = drafted[connector.id];
+							if (on !== undefined && on !== connectorOn(connector.id, undefined, choices, person, fallback)) {
+								own[connector.id] = on;
+							}
+						}
+						(await tx.doc(Allowed, conversation)).connectors = own;
+					}, context);
+				},
+			};
+		},
+	};
+}
+
+export type Connectors = ReturnType<typeof connectors>;

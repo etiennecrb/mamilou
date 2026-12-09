@@ -1,0 +1,63 @@
+// The one-way layers of ARCHITECTURE.md, followed through every module each imports: an import that brings only types
+// costs nothing at run time and is left out, as TypeScript erases it.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { test } from "node:test";
+
+const SRC = resolve(import.meta.dirname, "../src");
+
+/** The modules `file` imports for their values, by path. */
+function valueImports(file: string): string[] {
+	const source = readFileSync(file, "utf8");
+	const found: string[] = [];
+	for (const match of source.matchAll(/^import\s+(type\s+)?([^;]*?)\s+from\s+"(\.[^"]+)";/gms)) {
+		const [, onlyTypes, names = "", path = ""] = match;
+		const braces = /^\{([^}]*)\}$/s.exec(names.trim());
+		const values = braces
+			? (braces[1] ?? "").split(",").filter((name) => name.trim() !== "" && !name.trim().startsWith("type "))
+			: [names];
+		if (onlyTypes === undefined && values.length > 0) {
+			found.push(resolve(dirname(file), path));
+		}
+	}
+	return found;
+}
+
+/** The chain of modules from `file` to the first one `forbidden` matches, or `undefined` when it reaches none. */
+function chainTo(file: string, forbidden: (path: string) => boolean, seen = new Set<string>()): string[] | undefined {
+	if (seen.has(file)) {
+		return undefined;
+	}
+	seen.add(file);
+	for (const next of valueImports(file)) {
+		if (forbidden(next)) {
+			return [file, next];
+		}
+		const chain = chainTo(next, forbidden, seen);
+		if (chain !== undefined) {
+			return [file, ...chain];
+		}
+	}
+	return undefined;
+}
+
+const modulesOf = (dir: string) =>
+	readdirSync(join(SRC, dir))
+		.filter((name) => /\.tsx?$/.test(name))
+		.map((name) => join(SRC, dir, name));
+const shown = (chain: string[]) => chain.map((path) => relative(SRC, path)).join(" -> ");
+
+test("no interface module reaches config.ts, not even through the agent modules it imports", () => {
+	for (const file of modulesOf("ui")) {
+		const chain = chainTo(file, (path) => path === join(SRC, "config.ts") || path.startsWith(join(SRC, "server")));
+		assert.equal(chain, undefined, chain && shown(chain));
+	}
+});
+
+test("no agent module reaches the server or the interface", () => {
+	for (const file of modulesOf("agent")) {
+		const chain = chainTo(file, (path) => path.startsWith(join(SRC, "server")) || path.startsWith(join(SRC, "ui")));
+		assert.equal(chain, undefined, chain && shown(chain));
+	}
+});

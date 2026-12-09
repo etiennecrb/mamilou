@@ -1,0 +1,401 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+	type ConversationId,
+	type ConversationRecord,
+	type Cursor,
+	defineDoc,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import { CURRENT_SQLITE_SCHEMA_VERSION, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { config } from "../config.ts";
+import { type Audience, FAMILY } from "./people.ts";
+
+/**
+ * Whether a thread is there, deleted for everyone until its data is purged, or the app's own, which nobody reads: the
+ * conversation that owns the clocks (`clocks.ts`). A `tombstone` is deleted too, but a branch still reads its history
+ * through it, so its data stays until no live conversation does; an older version of the app, which purges only
+ * `deleted`, keeps it as well, and hides it as it hides any thread that is not `visible`.
+ */
+type Visibility = "visible" | "deleted" | "tombstone" | "app";
+
+/**
+ * Whose a thread is, who reads it, how it shows in each person's list, and the project it belongs to: a note's id
+ * (`notes.ts`), which counts only while that note is a project (`projectNote`).
+ */
+export type ThreadState = {
+	/** Who started it, by address; absent for one started before Mamilou knew people, which is the owner's. */
+	owner?: string;
+	/** Whether the family reads and writes it, not only its owner. A family project's conversations are. */
+	shared?: boolean;
+	/** Who starred it, and who archived it: each person's list is their own. */
+	pinnedBy: string[];
+	archivedBy: string[];
+	visibility: Visibility;
+	project?: number;
+	/** The schedule it is a run of (`schedules.ts`). */
+	schedule?: number;
+	/** A run that had nothing to report: it stays out of the lists until someone writes in it. */
+	quiet?: boolean;
+};
+
+/** What the sidebar's thread menu can do to a thread, short of renaming or deleting it. */
+export const THREAD_CHANGES = ["pin", "unpin", "archive", "unarchive"] as const;
+export type ThreadChange = (typeof THREAD_CHANGES)[number];
+
+/** A thread as version 2 kept it, for one person: starred or not, and archived as one of its visibilities. */
+type ThreadV2 = { pinned: boolean; visibility: "visible" | "archived" | "deleted"; project?: number };
+
+/**
+ * A version 2 thread as version 3 keeps it: the owner's, who starred or archived it if it was. A version 1 value is a
+ * version 2 one without its project.
+ */
+export function threadFromV2(old: ThreadV2): ThreadState {
+	const owner = config.ownerEmail;
+	const thread: ThreadState = {
+		pinnedBy: old.pinned ? [owner] : [],
+		archivedBy: old.visibility === "archived" ? [owner] : [],
+		visibility: old.visibility === "deleted" ? "deleted" : "visible",
+	};
+	if (old.project !== undefined) {
+		thread.project = old.project;
+	}
+	return thread;
+}
+
+/**
+ * A conversation's title. The sidebar itself lists the conversation records in SQLite, so a conversation created
+ * by another instance or an older version still appears; only the title is app metadata.
+ */
+export const Title = defineDoc<{ title: string }>({
+	kind: "app.title",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "current",
+	initial: () => ({ title: "" }),
+	// A few bytes: store every change whole rather than as a delta, as Pi Durable's own `pi.agent` document does.
+	checkpointWhen: () => true,
+});
+
+/**
+ * How a conversation shows in the sidebar, whose it is, and its project. Read beside the title, so the list still
+ * comes from the conversation records alone; a conversation without the document is the owner's, private, in no project.
+ * A fork keeps its parent's owner, sharing and project. Version 3 made starring and archiving each person's and added
+ * the owner and the sharing (`threadFromV2`).
+ */
+export const Thread = defineDoc<ThreadState>({
+	kind: "app.thread",
+	version: 3,
+	scope: "conversation",
+	history: "latest",
+	fork: "current",
+	initial: () => ({ pinnedBy: [], archivedBy: [], visibility: "visible" }),
+	migrate: (value, fromVersion) =>
+		fromVersion >= 3 ? (value as unknown as ThreadState) : threadFromV2(value as unknown as ThreadV2),
+	// A few bytes, like `app.title`: every change is stored whole. The startup purge reads it with Pi Durable's own
+	// storage API either way, at whatever version it was stored: "deleted" means the same in both.
+	checkpointWhen: () => true,
+});
+
+/**
+ * What a fork of the app's is, written once, on the fork, in the commit that makes it: a `version` of a thread, which
+ * takes the thread's place in the lists while it holds its latest message, or a `branch`, a thread of its own. `of` is
+ * a version's thread: the conversation its first version is. `request` is the request that made it, which finds it
+ * again when that request is retried. A conversation the app did not fork has none, so a fork of a fork never inherits
+ * it, and an older version of the app, which ignores it, shows every version as a thread of its own.
+ *
+ * The same commit lists the fork where it comes from: a branch in `branches` on the conversation it was made from, a
+ * version in `versions` on its thread's first conversation. What was forked from a conversation, and a thread's
+ * versions, are read from there alone, never from every conversation.
+ */
+export type ForkState = {
+	kind?: "version" | "branch";
+	of?: ConversationId;
+	request?: string;
+	branches?: ConversationId[];
+	versions?: ConversationId[];
+};
+
+export const Fork = defineDoc<ForkState>({
+	kind: "app.fork",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({}),
+	checkpointWhen: () => true,
+});
+
+/** Whose a thread is: the person who started it, or the owner for one from before people. */
+export function threadOwner(state: ThreadState): string {
+	return state.owner ?? config.ownerEmail;
+}
+
+/** Who a thread's prompt and tools speak for: its owner while it is private, the family once it is shared. */
+export function audienceOf(state: ThreadState): Audience {
+	return state.shared === true ? FAMILY : { person: threadOwner(state) };
+}
+
+/** Whether `person` reads a thread: their own, or a shared one, unless it is deleted or the app's own. */
+export function readable(state: ThreadState, person: string): boolean {
+	return state.visibility === "visible" && (state.shared === true || threadOwner(state) === person);
+}
+
+/** `list` with `person` in it, or out of it. */
+function marked(list: readonly string[], person: string, on: boolean): string[] {
+	const without = list.filter((known) => known !== person);
+	return on ? [...without, person] : without;
+}
+
+/**
+ * `state` after `person` made `change` to their own list. Archiving unstars: an archived thread leaves the list, so it
+ * cannot sit at its top; starring brings it back.
+ */
+export function changeThread(state: ThreadState, change: ThreadChange, person: string): ThreadState {
+	switch (change) {
+		case "pin":
+			return {
+				...state,
+				pinnedBy: marked(state.pinnedBy, person, true),
+				archivedBy: marked(state.archivedBy, person, false),
+			};
+		case "unpin":
+			return { ...state, pinnedBy: marked(state.pinnedBy, person, false) };
+		case "archive":
+			return {
+				...state,
+				pinnedBy: marked(state.pinnedBy, person, false),
+				archivedBy: marked(state.archivedBy, person, true),
+			};
+		case "unarchive":
+			return { ...state, archivedBy: marked(state.archivedBy, person, false) };
+	}
+}
+
+/** Every conversation record, inside a commit, oldest first. */
+async function allRecords(tx: Tx): Promise<ConversationRecord[]> {
+	const records: ConversationRecord[] = [];
+	let cursor: Cursor | undefined;
+	do {
+		const page = await tx.scanConversations({}, 100, cursor);
+		records.push(...page.items);
+		cursor = page.next;
+	} while (cursor !== undefined);
+	return records;
+}
+
+/** Visit every conversation's thread inside a commit, oldest first, to read or change it. */
+export async function forEachThread(
+	tx: Tx,
+	visit: (thread: ThreadState, id: ConversationId) => void | Promise<void>,
+): Promise<void> {
+	for (const record of await allRecords(tx)) {
+		await visit(await tx.doc(Thread, record.id), record.id);
+	}
+}
+
+/** A conversation as the deletions read it: its record, its thread's visibility and what fork of the app's it is. */
+type Known = { record: ConversationRecord; visibility: Visibility; fork: ForkState };
+
+/** Whether `known` is a thread of its own that is still there: not deleted, and owned by no task. */
+function isLive(known: Known): boolean {
+	return known.record.owner === undefined && (known.visibility === "visible" || known.visibility === "app");
+}
+
+/** The conversations each of `live` reads its history through: its parent, the parent's, and so on. */
+function ancestorsOf(live: readonly ConversationRecord[], byId: ReadonlyMap<ConversationId, ConversationRecord>) {
+	const ancestors = new Set<ConversationId>();
+	for (const record of live) {
+		for (let parent = record.parent?.conversationId; parent !== undefined && !ancestors.has(parent); ) {
+			ancestors.add(parent);
+			parent = byId.get(parent)?.parent?.conversationId;
+		}
+	}
+	return ancestors;
+}
+
+/** Thread `id`'s versions: the conversation its first version is, and every version of that one. */
+function chainIn(all: readonly Known[], id: ConversationId): ConversationId[] {
+	const own = all.find((known) => known.record.id === id)?.fork;
+	const root = own?.kind === "version" && own.of !== undefined ? own.of : id;
+	return all
+		.filter((known) => known.record.id === root || (known.fork.kind === "version" && known.fork.of === root))
+		.map((known) => known.record.id);
+}
+
+/**
+ * Inside a commit, thread `id`'s versions, `id` among them: what the person stars, archives, names, shares or moves
+ * is the thread, so every one of its versions changes with it, whichever is shown.
+ */
+export async function versionsOf(tx: Tx, id: ConversationId): Promise<ConversationId[]> {
+	const own = await tx.doc(Fork, id);
+	const root = own.kind === "version" && own.of !== undefined ? own.of : id;
+	const versions = root === id ? own.versions : (await tx.doc(Fork, root)).versions;
+	return [root, ...(versions ?? [])];
+}
+
+/**
+ * Inside a commit, what deleting thread `id` does: every version of the thread, and every conversation already
+ * deleted, is `deleted`, or a `tombstone` while a live conversation reads its history through it (a branch made from
+ * it). A tombstone whose last such branch goes is `deleted` then. `forgotten` are the conversations whose links the
+ * notes drop: the thread's versions and the conversations their tasks own, never a branch that stays.
+ */
+export async function deletionOf(
+	tx: Tx,
+	id: ConversationId,
+): Promise<{ deleted: ConversationId[]; tombstones: ConversationId[]; forgotten: ConversationId[] }> {
+	const all: Known[] = [];
+	for (const record of await allRecords(tx)) {
+		all.push({
+			record,
+			visibility: (await tx.doc(Thread, record.id)).visibility,
+			fork: await tx.doc(Fork, record.id),
+		});
+	}
+	const chain = new Set(chainIn(all, id));
+	const live = all.filter((known) => isLive(known) && !chain.has(known.record.id)).map((known) => known.record);
+	const needed = ancestorsOf(live, new Map(all.map((known) => [known.record.id, known.record])));
+	const gone = all.filter(
+		(known) =>
+			known.record.owner === undefined &&
+			(chain.has(known.record.id) || known.visibility === "deleted" || known.visibility === "tombstone"),
+	);
+	const forgotten = new Set(chain);
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const { record } of all) {
+			const owner = record.owner?.conversationId;
+			if (owner !== undefined && forgotten.has(owner) && !forgotten.has(record.id)) {
+				forgotten.add(record.id);
+				grew = true;
+			}
+		}
+	}
+	const ids = (kept: boolean) =>
+		gone.filter((known) => needed.has(known.record.id) === kept).map((known) => known.record.id);
+	return { deleted: ids(false), tombstones: ids(true), forgotten: [...forgotten] };
+}
+
+/**
+ * Of `records`, what the purge erases: the conversations in `marked` that no live conversation reads its history
+ * through, and what lives off them, the conversations their tasks own and their forks that are not live, in turn.
+ */
+function doomedOf(records: readonly ConversationRecord[], marked: ReadonlySet<ConversationId>): ConversationId[] {
+	const byId = new Map(records.map((record) => [record.id, record]));
+	const isGone = (record: ConversationRecord) => record.owner !== undefined || marked.has(record.id);
+	const needed = ancestorsOf(
+		records.filter((record) => !isGone(record)),
+		byId,
+	);
+	const doomed = new Set([...marked].filter((id) => !needed.has(id)));
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const record of records) {
+			const owner = record.owner?.conversationId;
+			const parent = record.parent?.conversationId;
+			const livesOff =
+				(owner !== undefined && doomed.has(owner)) ||
+				(parent !== undefined && doomed.has(parent) && isGone(record) && !needed.has(record.id));
+			if (livesOff && !doomed.has(record.id)) {
+				doomed.add(record.id);
+				grew = true;
+			}
+		}
+	}
+	return [...doomed].sort((a, b) => a - b);
+}
+
+/**
+ * The Pi Durable schema the purge below was written against. Its SQL names Pi Durable's tables and columns, which is
+ * the one place the app reaches under Pi Durable's API: a release that migrates the schema stops the purge (deleted
+ * threads stay hidden, and their data stays) until this code is checked against the new schema.
+ */
+const PURGE_SCHEMA_VERSION = 2;
+
+/**
+ * Erase every ownerless conversation marked deleted, with everything stored for it: entries, tasks, submissions,
+ * documents and their revisions, and the conversations that live off it (the conversations its tasks own, and its
+ * forks that are deleted too). A tombstone goes the same way once no live conversation reads its history through it;
+ * until then it stays, and so does any deleted conversation a live one reads through, which only an older version of
+ * the app could have marked. Pi Durable has no delete, and its Session caches what it has loaded, so this runs at
+ * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the file.
+ *
+ * The marks are read through Pi Durable's storage API, and the rows go in one transaction with `secure_delete`, so the
+ * erased text is overwritten rather than left in free pages. Ids are never minted twice, so a deleted thread's URL does
+ * not open another conversation; the one exception is the root's id, 1, when every conversation is gone and the next
+ * start creates an empty root again. Returns the ids that were erased.
+ */
+export async function purgeDeleted(path: string): Promise<ConversationId[]> {
+	const context = BACKGROUND_CONTEXT;
+	const db = await openNodeSqliteDatabase(path);
+	// The storage owns the database from here, migrations included, and closing it checkpoints and truncates the WAL.
+	const storage = await SqliteStorage.open(db);
+	try {
+		const records: ConversationRecord[] = [];
+		const marked = new Set<ConversationId>();
+		let cursor: Cursor | undefined;
+		do {
+			const page = await storage.scanConversations({}, 100, cursor, context);
+			for (const record of page.items) {
+				records.push(record);
+				// A conversation a task owns goes with its owner's conversation, never on its own: the task may read it.
+				if (record.owner !== undefined) {
+					continue;
+				}
+				const scope = { kind: "conversation", conversationId: record.id } as const;
+				const found = await storage.findDocument({ kind: Thread.definition.kind, scope }, "current", context);
+				const stored = found === undefined ? undefined : await storage.document(found.id, "current", context);
+				const visibility = stored?.value.visibility;
+				if (visibility === "deleted" || visibility === "tombstone") {
+					marked.add(record.id);
+				}
+			}
+			cursor = page.next;
+		} while (cursor !== undefined);
+		const deleted = doomedOf(records, marked);
+		if (deleted.length === 0) {
+			return [];
+		}
+		if (CURRENT_SQLITE_SCHEMA_VERSION !== PURGE_SCHEMA_VERSION) {
+			console.error(
+				`not purging ${deleted.length} deleted conversation(s): Pi Durable's schema is version ` +
+					`${CURRENT_SQLITE_SCHEMA_VERSION}, the purge knows version ${PURGE_SCHEMA_VERSION}`,
+			);
+			return [];
+		}
+
+		await db.exec("PRAGMA secure_delete = ON");
+		const purged = await db.transaction(async (tx) => {
+			await tx.exec("CREATE TEMP TABLE doomed (id INTEGER PRIMARY KEY)");
+			for (const id of deleted) {
+				await tx.run("INSERT INTO doomed (id) VALUES (?)", id);
+			}
+			await tx.exec(`
+				CREATE TEMP TABLE doomed_tasks AS
+					SELECT id FROM tasks WHERE conversation_id IN (SELECT id FROM doomed);
+				CREATE TEMP TABLE doomed_documents AS
+					SELECT id FROM documents
+					WHERE (scope_kind = 'conversation' AND owner_id IN (SELECT id FROM doomed))
+						OR (scope_kind = 'task' AND owner_id IN (SELECT id FROM doomed_tasks));
+				DELETE FROM record_ids WHERE id IN (SELECT id FROM doomed)
+					OR id IN (SELECT id FROM doomed_tasks)
+					OR id IN (SELECT id FROM doomed_documents)
+					OR id IN (SELECT id FROM entries WHERE conversation_id IN (SELECT id FROM doomed))
+					OR id IN (SELECT id FROM submissions WHERE conversation_id IN (SELECT id FROM doomed));
+				DELETE FROM document_revisions WHERE document_id IN (SELECT id FROM doomed_documents);
+				DELETE FROM documents WHERE id IN (SELECT id FROM doomed_documents);
+				DELETE FROM entries WHERE conversation_id IN (SELECT id FROM doomed);
+				DELETE FROM submissions WHERE conversation_id IN (SELECT id FROM doomed);
+				DELETE FROM tasks WHERE id IN (SELECT id FROM doomed_tasks);
+				DELETE FROM conversations WHERE id IN (SELECT id FROM doomed);
+			`);
+			const rows = await tx.all<{ id: number }>("SELECT id FROM doomed ORDER BY id");
+			await tx.exec("DROP TABLE doomed; DROP TABLE doomed_tasks; DROP TABLE doomed_documents");
+			return rows.map((row) => row.id as ConversationId);
+		});
+		return purged;
+	} finally {
+		await storage.close(context);
+	}
+}
