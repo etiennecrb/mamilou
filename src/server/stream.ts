@@ -174,12 +174,19 @@ export function streamConversation(
 		let hadEntries: boolean | undefined;
 		// What the reader may fork, which the transcript's buttons and arrows draw. It changes only with what the chrome
 		// hears of (a message anywhere, a run starting or ending), so it is read with the chrome, never per entry; when
-		// it changes, the transcript is sent again: a version made in another tab gets its arrows here too.
+		// it changes, the transcript is sent again: a version made in another tab gets its arrows here too. The transcript
+		// that says a run started or ended reads them itself, since they change with it (no edit while a turn runs): a
+		// message's edit button then comes with the end of the turn, not a frame later, when it would push the version
+		// arrows beside it from under a pointer on its way to them.
 		let forks: ForkMarks | undefined;
+		let forksBusy: boolean | undefined;
 		let lastForks: string | undefined;
-		const forksNow = async () => {
-			forks ??= await chrome.forks();
-			lastForks ??= JSON.stringify(forks);
+		const forksNow = async (busy: boolean) => {
+			if (forks === undefined || busy !== forksBusy) {
+				forks = await chrome.forks();
+				forksBusy = busy;
+				lastForks = JSON.stringify(forks);
+			}
 			return forks;
 		};
 
@@ -257,7 +264,7 @@ export function streamConversation(
 				await stream.writeSSE({
 					event: "entries",
 					data: await Entries({
-						view: { ...value, forks: await forksNow() },
+						view: { ...value, forks: await forksNow(isBusy(value)) },
 						language,
 						labels,
 						timeZone: config.timeZone,
