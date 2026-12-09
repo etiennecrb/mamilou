@@ -1,5 +1,4 @@
-import MarkdownIt from "markdown-it";
-import type Token from "markdown-it/lib/token.mjs";
+import MarkdownIt, { type Token } from "markdown-it";
 import { isChecklistLine } from "../agent/note-model.ts";
 import { addressKey } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
@@ -9,6 +8,9 @@ import { isMarkText } from "./sources.tsx";
 // Model output is untrusted: `html: false` escapes any raw HTML the model writes, and markdown-it's
 // default link validation refuses javascript:, vbscript: and data: (except images) URLs.
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographer: false });
+// linkify-it 6 finds only addresses with their scheme unless asked: `www.example.com` and `example.com` stay links, as
+// before markdown-it 15.
+md.linkify.set({ fuzzyLink: true });
 
 /**
  * A page of the app itself, such as a note the assistant links after saving it: it opens in place, which in the app
@@ -20,7 +22,7 @@ const defaultLinkOpen =
 	md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 	const token = tokens[idx];
-	if (token !== undefined && !APP_PAGE.test(token.attrGet("href") ?? "")) {
+	if (token !== undefined && !APP_PAGE.test(String(token.attrGet("href") ?? ""))) {
 		token.attrSet("target", "_blank");
 		token.attrSet("rel", "noopener noreferrer");
 		markSource(tokens, idx, env as Env);
@@ -38,7 +40,7 @@ function markSource(tokens: Token[], idx: number, env: Env) {
 	if (env.marks === undefined || open === undefined || text?.type !== "text" || close?.type !== "link_close") {
 		return;
 	}
-	const href = open.attrGet("href") ?? "";
+	const href = String(open.attrGet("href") ?? "");
 	const number = isMarkText(text.content) ? env.marks.get(addressKey(href) ?? "") : undefined;
 	if (number === undefined) {
 		return;
