@@ -353,9 +353,14 @@ async function sweep(
 				errors.push(`${page.url()} console: ${message.text()}`);
 			}
 		});
-		// Closing a tab ends its stream and aborts a conversation's reading beacon.
-		page.on("requestfailed", (request) => {
-			if (!/\/(reading|stream)$/.test(new URL(request.url()).pathname)) {
+		// Closing a tab ends its stream and aborts a conversation's reading beacon. A request the server had answered, such
+		// as a first message whose answer sends htmx to the new conversation, is aborted when the page leaves: since
+		// Playwright 1.65 that is a failed request too, but nothing was lost.
+		page.on("requestfailed", async (request) => {
+			if (/\/(reading|stream)$/.test(new URL(request.url()).pathname)) {
+				return;
+			}
+			if ((await request.response().catch(() => null)) === null) {
 				errors.push(`${request.url()} failed: ${request.failure()?.errorText}`);
 			}
 		});
