@@ -266,7 +266,7 @@ The name Mamilou and its logo are not licensed.
 
 A personal project, mostly written with coding agents following [AGENTS.md](./AGENTS.md). Pi Durable is experimental, so the app pins exact versions of it.
 
-Running your own is not simple yet. It runs locally with a faux model, as [Try it](#try-it) shows. For a family, you deploy the image yourself, behind Cloudflare Access, with the settings above: there is no guide for it yet.
+Running your own is not simple yet. It runs locally with a faux model, as [Try it](#try-it) shows. For a family, you deploy the image yourself, behind Cloudflare Access, with the settings above: there is no guide for it yet ([#22](https://github.com/etiennecrb/mamilou/issues/22)).
 
 ## Further reading
 
