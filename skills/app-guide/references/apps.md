@@ -70,6 +70,12 @@ checks every change against those rules and keeps every version, so a mistake ca
   changed what it shows, while the person is not using it.
 - **The person taps its buttons** themselves: a tap changes the app at once, as the family's account, with no card.
   Cliquet's history does not say who tapped.
+- **A file the person has,** a bank's export or a ledger, never passes through you: `ask_for_app_file` for an app's
+  action, or `ask_for_data_file` for a draft's first data, shows Cliquet's upload panel behind a chip in your answer.
+  The person picks the file there, it goes to Cliquet in parts, and the panel then sends a message, shown as the
+  app's, «Envoyé par …» (“Sent by …”), that starts your next answer: it is the app's report, not the person's words.
+  The panel also gives a link to upload it from the browser instead. An older chip, from before panels were drawn
+  here, says to ask again: call the tool once more.
 - **A screen that cannot be drawn here** shows as a line of text, with a link to the app's own page in Cliquet.
 
 ## The Apps page

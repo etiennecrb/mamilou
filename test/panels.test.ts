@@ -13,7 +13,7 @@ process.env.MODEL = "faux/faux-1";
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { DEV_APPS_ENDPOINT } = await import("../src/agent/dev-apps.ts");
+const { DEV_APPS_ENDPOINT, DEV_PANEL_HTML, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
 
 const OWNER = "me@localhost";
@@ -32,7 +32,7 @@ const ASKED = {
 };
 
 /** The family's apps over a stand-in endpoint, which records what it was asked. */
-async function panelApps() {
+async function panelApps(listed: Record<string, string> = {}, gone: readonly string[] = []) {
 	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
 	const { buildModels } = await import("../src/agent/models.ts");
@@ -53,10 +53,18 @@ async function panelApps() {
 			},
 			read: async (uri: string) => {
 				read.push(uri);
+				if (gone.includes(uri)) {
+					throw new Error(`there is no resource ${uri}`);
+				}
 				return { contents: [{ uri, mimeType: APP_PAGE_TYPE, text: `<p>${uri}</p>` }] };
 			},
 			list: async () => [
 				{ name: "show_app", inputSchema: { type: "object" as const }, _meta: { ui: { resourceUri: RENDERER } } },
+				...Object.entries(listed).map(([name, uri]) => ({
+					name,
+					inputSchema: { type: "object" as const },
+					_meta: { ui: { resourceUri: uri } },
+				})),
 			],
 		},
 	};
@@ -123,6 +131,18 @@ test("a panel is drawn as its call kept it, with its own page, which never stand
 	// And the panel's page is read once.
 	await apps.screen(call);
 	assert.deepEqual(read, [PANEL, RENDERER]);
+});
+
+test("a panel is drawn with the page its tool names now: the service serves only its latest", async () => {
+	const NEWER = "ui://cliquet/upload-5678.html";
+	const { apps, read } = await panelApps({ ask_for_data_file: NEWER }, [PANEL]);
+	const drawn = await apps.screen({
+		app: "family/compta",
+		panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
+	});
+	assert.ok("renderer" in drawn, JSON.stringify(drawn));
+	assert.deepEqual(read, [NEWER], "never the one its call named, gone since");
+	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
 });
 
 test("a panel shown before panels were kept says so, with the link its call gave when there is one", async () => {
@@ -273,19 +293,20 @@ test("a screen given `message` says so when it starts, and its messages go there
 	assert.equal((await bare.answered(2))?.error?.code, -32601);
 });
 
-test("a chip's screen sends a message for the person: it starts a turn as the app's, once, and nobody else's goes", async () => {
+test("the model's request for a file leaves a chip whose panel uploads in parts through the app, then starts a turn as the app's", async () => {
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openAgent();
 	const app = createApp(agent);
 	const stranger = createApp(agent, { identify: async () => "you@localhost" });
-	const post = (via: typeof app, path: string, body: unknown, headers: Record<string, string> = {}) =>
+	const post = (via: typeof app, path: string, body: string) =>
 		via.fetch(
 			new Request(`http://localhost${path}`, {
 				method: "POST",
-				headers: { "hx-request": "true", "content-type": "application/json", ...headers },
-				body: JSON.stringify(body),
+				headers: { "hx-request": "true", "content-type": "application/json" },
+				body,
 			}),
 		);
+	const json = (via: typeof app, path: string, body: unknown) => post(via, path, JSON.stringify(body));
 	try {
 		const me = agent.as(OWNER);
 		const catalog = me.catalog;
@@ -297,28 +318,85 @@ test("a chip's screen sends a message for the person: it starts a turn as the ap
 		);
 		await catalog.mark(endpoint);
 		await me.apps.list();
-		const conversation = await me.start({ text: "show the shopping app", files: [] }, "panel-message", "en");
+		const conversation = await me.start(
+			{ text: "send a file to import_items in the shopping app", files: [] },
+			"panel-upload",
+			"en",
+		);
 		await (await me.get(conversation))?.waitForIdle(context);
 		const page = await (await app.fetch(new Request(`http://localhost/c/${conversation}`))).text();
-		const target = /data-screen-message="([^"]+)"/.exec(page)?.[1] ?? "";
-		assert.match(target, new RegExp(`^/c/${conversation}/screens/[^/]+/message$`), "the chip names where it goes");
+		const src = /data-screen-src="([^"]+)"/.exec(page)?.[1] ?? "";
+		assert.match(src, new RegExp(`^/c/${conversation}/screens/`), "the request left a chip");
+		assert.equal(/data-screen-message="([^"]+)"/.exec(page)?.[1], `${src}/message`, "which names where it says so");
 
-		const text = "I uploaded data/book.beancount to the draft of compta: 1.9 MB.";
-		assert.equal((await post(app, target, { text })).status, 204);
+		// Drawn as its call kept it, with the panel's own page.
+		const opened = await app.fetch(new Request(`http://localhost${src}`));
+		assert.equal(opened.status, 200, await opened.clone().text());
+		const screen = (await opened.json()) as {
+			renderer: string;
+			layout?: unknown;
+			result: { structuredContent: { reference: string; action: string; link: string } };
+		};
+		assert.equal(screen.layout, undefined);
+		assert.equal(screen.result.structuredContent.action, "import_items");
+		const reference = screen.result.structuredContent.reference;
+		assert.match(reference, /^faux-file-/);
+		assert.equal(await (await app.fetch(new Request(`http://localhost${screen.renderer}`))).text(), DEV_PANEL_HTML);
+		assert.equal((await stranger.fetch(new Request(`http://localhost${src}`))).status, 404);
+
+		// A part of a file, past the app's usual limit for a request, goes to the panel's one tool.
+		const data = Buffer.alloc(1536 * 1024, 7).toString("base64");
+		const part = { reference, name: "items.csv", size: 2 * 1536 * 1024, offset: 0, data };
+		const first = await json(app, `${src}/call`, { name: "upload_app_file", arguments: part });
+		assert.equal(first.status, 200, await first.clone().text());
+		assert.deepEqual(((await first.json()) as { structuredContent: unknown }).structuredContent, {
+			done: false,
+			upload: "faux-upload",
+			received: 1536 * 1024,
+		});
+		assert.deepEqual(fauxApps.calls.at(-1), { tool: "upload_app_file", args: part }, "as the panel sent it");
+		const last = await json(app, `${src}/call`, {
+			name: "upload_app_file",
+			arguments: { ...part, offset: 1536 * 1024, upload: "faux-upload" },
+		});
+		assert.equal(((await last.json()) as { structuredContent: { done: boolean } }).structuredContent.done, true);
+
+		const calls = fauxApps.calls.length;
+		const other = await json(app, `${src}/call`, {
+			name: "upload_app_file",
+			arguments: { ...part, reference: "faux-file-0" },
+		});
+		assert.equal(other.status, 409, "nor to another request's reference");
+		const relay = await json(app, `${src}/call`, {
+			name: "screen_call",
+			arguments: { app: "shopping", kind: "action", name: "add_item", arguments: { item: "x" } },
+		});
+		assert.equal(relay.status, 409, "nor any other tool");
+		assert.equal(fauxApps.calls.length, calls, "neither reached the service");
+		const huge = await post(app, `${src}/call`, "x".repeat(3 * 1024 * 1024 + 1));
+		assert.equal(huge.status, 413, "and nothing past a part's size is read");
+		const big = await json(app, `/c/${conversation}/messages`, { text: "x".repeat(300 * 1024) });
+		assert.equal(big.status, 413, "while every other route keeps its limit");
+
+		// Its message: a turn, as the app's, once for a retry, again for a new one.
+		const target = `${src}/message`;
+		const text = "I uploaded items.csv for import_items. Call import_items with file <faux>.";
+		assert.equal((await json(app, target, { text, sent: "message-0001" })).status, 204);
 		await (await me.get(conversation))?.waitForIdle(context);
-		assert.equal((await post(app, target, { text })).status, 204, "a retried message is the same message");
+		assert.equal((await json(app, target, { text, sent: "message-0001" })).status, 204, "a retry is the same");
 		await (await me.get(conversation))?.waitForIdle(context);
 		const handle = await me.get(conversation);
 		assert.ok(handle);
-		const entries = (await handle.entries({ order: "ascending" }, 200, undefined, context)).items;
+		let entries = (await handle.entries({ order: "ascending" }, 200, undefined, context)).items;
 		const sent = entries.filter((entry) => entry.kind === SCREEN_MESSAGE);
 		assert.equal(sent.length, 1, "it went once");
 		assert.deepEqual(
 			{ ...(sent[0]?.data as object) },
-			{ call: decodeURIComponent(target.split("/")[4] ?? ""), app: "shopping", text, by: OWNER },
+			{ call: decodeURIComponent(src.split("/").at(-1) ?? ""), app: "shopping", text, by: OWNER },
 		);
 		const input = JSON.stringify(sent[0]?.model ?? []);
 		assert.match(input, /<app_message app=\\"shopping\\">/, "the model reads it as the app's");
+		assert.match(input, /file ‹faux>/, "its words can't close the tag");
 		assert.match(input, /not the person's/);
 		const index = entries.indexOf(sent[0] as (typeof entries)[number]);
 		assert.ok(
@@ -327,16 +405,23 @@ test("a chip's screen sends a message for the person: it starts a turn as the ap
 		);
 		const after = await (await app.fetch(new Request(`http://localhost/c/${conversation}`))).text();
 		assert.match(after, /Sent by Shopping for Me</, "the transcript shows it as the app's");
+		assert.equal((await json(app, target, { text, sent: "message-0002" })).status, 204, "the same words, sent again");
+		await (await me.get(conversation))?.waitForIdle(context);
+		entries = (await handle.entries({ order: "ascending" }, 200, undefined, context)).items;
+		assert.equal(entries.filter((entry) => entry.kind === SCREEN_MESSAGE).length, 2, "go again");
 
-		assert.equal((await post(app, target, { text: "" })).status, 400);
-		assert.equal((await post(app, target, { text: "x".repeat(2_001) })).status, 400);
-		assert.equal((await post(app, target, { words: text })).status, 400);
-		assert.equal((await post(stranger, target, { text })).status, 404, "someone who does not read it sends nothing");
-		assert.equal(
-			(await post(app, `/c/${conversation}/screens/nope/message`, { text })).status,
-			404,
-			"nor a call that showed no screen",
-		);
+		assert.equal((await json(app, target, { text: "", sent: "message-0003" })).status, 400);
+		assert.equal((await json(app, target, { text: "x".repeat(2_001), sent: "message-0003" })).status, 400);
+		assert.equal((await json(app, target, { text })).status, 400, "a message the page did not name");
+		assert.equal((await json(stranger, target, { text, sent: "message-0003" })).status, 404);
+
+		// A view's chip sends none: only a panel says so, for now.
+		const shown = await me.start({ text: "show the shopping app", files: [] }, "panel-view", "en");
+		await (await me.get(shown))?.waitForIdle(context);
+		const view = /data-screen-src="([^"]+)"/.exec(
+			await (await app.fetch(new Request(`http://localhost/c/${shown}`))).text(),
+		)?.[1];
+		assert.equal((await json(app, `${view}/message`, { text, sent: "message-0004" })).status, 404);
 	} finally {
 		await agent.close();
 	}

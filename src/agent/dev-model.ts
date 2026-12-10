@@ -349,6 +349,16 @@ export function devModelProvider() {
 		const asked = question.trim().replace(/^[^:\n]{1,40}:\s+/, "");
 		const adding = /^add\s+(.+?)\s+to\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		const showing = /^show\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		const filing = /^send\s+a\s+file\s+to\s+([a-z_]+)\s+in\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		if (service !== undefined && last?.role === "user" && filing !== null) {
+			calls += 1;
+			const call = fauxToolCall(
+				mcpToolName(service, "ask_for_app_file"),
+				{ app: filing[2] ?? "", action: filing[1] ?? "" },
+				{ id: `dev-call-${calls}` },
+			);
+			return fauxAssistantMessage([call], { stopReason: "toolUse" });
+		}
 		if (service !== undefined && last?.role === "user" && (adding !== null || showing !== null)) {
 			calls += 1;
 			const call =
