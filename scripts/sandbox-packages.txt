@@ -1,0 +1,39 @@
+# The programs the assistant's commands use, as Ubuntu packages: `scripts/sprite.sh bootstrap` installs them in a
+# Sprite, and docker/sandbox.Dockerfile in the local sandbox's image. One package per line; a line starting with # is a
+# comment. Add one here, re-run bootstrap and rebuild the image, and say what it is for below.
+#
+# Installed without their recommends, so each one needed is named: the files people attach and the artifacts the
+# assistant makes need PDF tools (text and page images, page surgery, OCR'd scans, images to PDF, HTML to PDF, forms and
+# overlays), pandoc and the Python libraries for Word, Excel and data, charts, LibreOffice without its interface to
+# render an Office file to PDF and recalculate a spreadsheet (and so check one it made) with its Python bridge to fill
+# in a document's fields, the fonts Office documents expect, and HEIC conversion for iPhone photos. python3-venv makes
+# the environment of sandbox-requirements.txt, whose pinned Pillow, first in every conversation's PATH, is what the app
+# runs to shrink every image `read` brings back, since the app decodes none itself (src/agent/workspace.ts);
+# python3-pil is Ubuntu's, for the rest.
+jq
+poppler-utils
+qpdf
+img2pdf
+ocrmypdf
+ghostscript
+weasyprint
+tesseract-ocr
+tesseract-ocr-eng
+tesseract-ocr-fra
+pandoc
+python3-docx
+python3-openpyxl
+python3-pandas
+python3-pypdf
+python3-reportlab
+python3-matplotlib
+python3-pil
+python3-venv
+libreoffice-writer-nogui
+libreoffice-calc-nogui
+libreoffice-impress-nogui
+python3-uno
+fonts-liberation2
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+libheif-examples
