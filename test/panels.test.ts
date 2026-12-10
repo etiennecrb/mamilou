@@ -404,7 +404,7 @@ test("the model's request for a file leaves a chip whose panel uploads in parts 
 			"and answers it",
 		);
 		const after = await (await app.fetch(new Request(`http://localhost/c/${conversation}`))).text();
-		assert.match(after, /Sent by Shopping for Me</, "the transcript shows it as the app's");
+		assert.match(after, /Sent by Shopping</, "the transcript shows it as the app's, never naming its reader");
 		assert.equal((await json(app, target, { text, sent: "message-0002" })).status, 204, "the same words, sent again");
 		await (await me.get(conversation))?.waitForIdle(context);
 		entries = (await handle.entries({ order: "ascending" }, 200, undefined, context)).items;

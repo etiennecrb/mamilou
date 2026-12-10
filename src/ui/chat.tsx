@@ -1527,13 +1527,7 @@ export function Entries({
 				const data = entry.data as ScreenMessageData;
 				blocks.push({
 					kind: "node",
-					node: (
-						<ScreenMessageBubble
-							data={data}
-							by={data.by === undefined || authors === undefined ? undefined : nameOf(authors.people, data.by)}
-							language={language}
-						/>
-					),
+					node: <ScreenMessageBubble data={data} by={authorName(authors, data.by)?.name} language={language} />,
 				});
 				break;
 			}

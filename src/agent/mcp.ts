@@ -98,8 +98,11 @@ export type McpHooks = {
 	keepsScreen?(tool: string): boolean;
 };
 
-/** The longest result of a screen kept with its call, as JSON: a panel's few fields, never an app's data. */
-export const KEPT_SCREEN_MAX = 16 * 1024;
+/**
+ * The longest result of a screen kept with its call, as JSON: a panel's few fields, with the draft's list of data files
+ * the upload panel shows, never an app's data.
+ */
+const KEPT_SCREEN_MAX = 128 * 1024;
 
 /** A screen kept with its call: the `ui://` page that draws it, and the structured result it was handed. */
 export type KeptScreen = { page: string; result: JsonObject };
