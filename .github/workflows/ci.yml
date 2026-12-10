@@ -1,7 +1,7 @@
-# Check every pull request, then every push to main: the code, the scripts, the commit messages, the image built and
-# smoke-tested, and the pages in Chromium and WebKit. Nothing here deploys: a deployment pins a commit of main in a
-# repository of its own, with its fly.toml and its secrets. Never add one here: a variable passed to a step is printed
-# in its log, which anyone can read.
+# Check every pull request, then every push to main: the code, the scripts, the commit messages, the app's image built
+# and smoke-tested, the local sandbox's image built and checked, and the pages in Chromium and WebKit. Nothing here
+# deploys: a deployment pins a commit of main in a repository of its own, with its fly.toml and its secrets. Never add
+# one here: a variable passed to a step is printed in its log, which anyone can read.
 name: CI
 
 # Every pull request runs every job, whatever it changes: main's ruleset requires `check`, and a workflow a path filter
@@ -97,6 +97,20 @@ jobs:
           docker exec app cloudflared --version
           docker rm -f app
 
+  # The local sandbox's image, beside the app's: the Sprite's programs, each made to work in a container shut in as the
+  # app makes one.
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --platform linux/amd64 -f docker/sandbox.Dockerfile -t mamilou-sandbox:ci .
+      - name: Its programs work with no network, a read-only root and a user of their own
+        run: scripts/sandbox-check.sh mamilou-sandbox:ci
+
   # One job per engine, side by side: each checks every page in its own browser.
   browsers:
     name: browsers (${{ matrix.engine }})
@@ -162,7 +176,7 @@ jobs:
   # renamed without changing the ruleset.
   check:
     if: always()
-    needs: [lint, test, image, browsers, commits]
+    needs: [lint, test, image, sandbox, browsers, commits]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
