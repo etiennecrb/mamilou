@@ -92,6 +92,12 @@ python3 -c 'from PIL import Image; assert Image.open("photo.jpg").size == (64, 4
 echo "heif-convert: photo.heic to photo.jpg"
 echo '{"total": 6}' | jq -e '.total == 6' >/dev/null
 echo "jq reads JSON"
+# The everyday tools that stand in for a Sprite's base image.
+file -b hello.pdf >/dev/null && zip -q notes.zip notes.md && unzip -tq notes.zip >/dev/null && xz -k notes.md &&
+	sqlite3 :memory: 'select 1' >/dev/null && less -V >/dev/null && echo 1+1 | bc >/dev/null &&
+	git --version >/dev/null && ps -o pid= -p $$ >/dev/null && killall --version 2>/dev/null ||
+	{ echo "an everyday tool is missing or fails"; exit 1; }
+echo "file, zip, unzip, xz, sqlite3, less, bc, git, ps and killall run"
 # The fonts Office documents expect, each found under its own name rather than a fallback.
 for font in "Liberation Sans" "Carlito" "Caladea"; do
 	fc-match "${font}" | grep -q "\"${font}\""
