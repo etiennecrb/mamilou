@@ -62,9 +62,9 @@ The family's apps live in Cliquet, outside the app's database and backups, under
 
 An app's screen is code from the Cliquet server. The app refuses one that loads anything from elsewhere, serves it itself under a policy that lets it fetch nothing, and runs it in a sandboxed frame with no origin, so it reaches neither the app's pages nor its cookies. A browser's WebRTC is outside any page's policy.
 
-A screen calls only its own app's relay. One of Cliquet's panels, the upload panel say, calls only the one tool it exists for, and only for the draft or the reference its request named; the tools Cliquet keeps for its screens alone, a token's or a preview's, stay out of reach. A screen in a conversation may send a message for the person, a panel's "the file is in": it starts a turn, shown and read as the app's, never as the person's words.
+A screen calls only its own app's relay. One of Cliquet's panels, the upload panel say, calls only the one tool it exists for, and only for the draft or the reference its request named; the tools Cliquet keeps for its screens alone, a token's or a preview's, stay out of reach. A panel in a conversation may send a message for the person, its "the file is in": it starts a turn, shown and read as the app's, never as the person's words, and auto mode's guard never counts it as what the person asked. Other screens send none.
 
-**Limits.** Whoever holds the family's Cliquet token reads and changes every app. A tap on a screen acts at once as the family's account, and Cliquet's history does not say who tapped. A screen's message wakes the assistant without the person typing anything.
+**Limits.** Whoever holds the family's Cliquet token reads and changes every app. A tap on a screen acts at once as the family's account, and Cliquet's history does not say who tapped. A panel's message wakes the assistant without the person typing anything.
 
 ## Calendar and scheduled tasks
 

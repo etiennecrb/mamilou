@@ -66,13 +66,16 @@ test("the apps service's endpoint is told by its tools, and they start in its mo
 		reviewed({ tools: endpoint }, "cliquet").tools.map((tool) => [tool.name, tool.mode]),
 	);
 	// A program would be on Ask as any other server's destructive tool is: the service's goes. Accepting or declining
-	// a share and deleting an app are a person's, a screen's relay is the screen's, and a token is never the model's.
+	// a share and deleting an app are a person's, a screen's relay and a panel's upload are theirs alone, and a token is
+	// never the model's.
 	assert.deepEqual(modes, {
 		list_apps: "always",
 		describe_app: "always",
 		execute: "always",
 		show_app: "always",
 		screen_call: "never",
+		ask_for_app_file: "always",
+		upload_app_file: "never",
 		accept_share: "never",
 		decline_share: "never",
 		docs: "always",

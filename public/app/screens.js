@@ -127,7 +127,7 @@ async function messageFor(box, text) {
 		response = await fetch(box.dataset.screenMessage, {
 			method: "POST",
 			headers: { "content-type": "application/json", "hx-request": "true" },
-			body: JSON.stringify({ text }),
+			body: JSON.stringify({ text, sent: crypto.randomUUID() }),
 		});
 	} catch (error) {
 		fetchFailed(error);

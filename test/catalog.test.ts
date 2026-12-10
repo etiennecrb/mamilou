@@ -445,7 +445,7 @@ test("the family's apps service follows what its endpoint lists, with the owner'
 						.map((listed) =>
 							listed.name === "describe_app" ? { ...listed, description: "Describe an app, anew." } : listed,
 						),
-					tool("ask_for_app_file"),
+					tool("ask_for_data_file"),
 					tool("grant_access", { annotations: { readOnlyHint: true } }),
 				],
 				instructions: "Use the apps, anew.",
@@ -460,7 +460,7 @@ test("the family's apps service follows what its endpoint lists, with the owner'
 				"Describe an app, anew.",
 			);
 			assert.equal(modes.describe_app, "ask", "the owner's mode stays");
-			assert.equal(modes.ask_for_app_file, "always", "a new tool the service's table knows takes its mode");
+			assert.equal(modes.ask_for_data_file, "always", "a new tool the service's table knows takes its mode");
 			assert.equal(modes.grant_access, "never", "one it does not know is Never, whatever the server says of it");
 			assert.equal(modes.create_token, undefined, "a tool the service dropped goes");
 			assert.deepEqual(entry?.modesKept, { docs: "never" }, "with the owner's mode, when it is not the table's");
@@ -468,7 +468,7 @@ test("the family's apps service follows what its endpoint lists, with the owner'
 			assert.deepEqual(entry?.followed, {
 				at: 1_000,
 				changes: {
-					added: ["ask_for_app_file", "grant_access"],
+					added: ["ask_for_data_file", "grant_access"],
 					removed: ["docs", "create_token"],
 					changed: ["describe_app"],
 					guidance: true,
@@ -501,7 +501,7 @@ test("the family's apps service follows what its endpoint lists, with the owner'
 			// the review's.
 			apps = { tools: service, instructions: "Use the apps." };
 			const again = await owned.review(await owned.reread("me@localhost", id));
-			assert.deepEqual(again?.changes?.removed, ["ask_for_app_file", "grant_access"]);
+			assert.deepEqual(again?.changes?.removed, ["ask_for_data_file", "grant_access"]);
 			await owned.confirm("me@localhost", again?.id ?? "", { modes: { execute: "ask" }, sentence: "yours" });
 			const reviewed = (await owned.state()).entries[id];
 			assert.equal(reviewed?.followed, undefined);

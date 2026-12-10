@@ -374,6 +374,7 @@ export function messenger(deps: MessengerDeps) {
 		person: string,
 		content: string,
 		replaces?: readonly string[],
+		named = true,
 	): Promise<{ content: string; changes: NoteChange[]; saw(): Promise<void> }> {
 		// Its page from the first message, so a note that records a decision links it in the edit that records it.
 		const lines = [
@@ -392,7 +393,8 @@ export function messenger(deps: MessengerDeps) {
 			lines.push(replacesLine(replaces));
 		}
 		const shared = (await threadOf(conversation.id)).shared === true;
-		const name = shared ? `${nameOf(people, person)}: ` : "";
+		// A message of a screen's is the app's, never put in the person's mouth.
+		const name = shared && named ? `${nameOf(people, person)}: ` : "";
 		return { content: `<context>\n${lines.join("\n")}\n</context>\n${name}${content}`, changes, saw };
 	}
 
@@ -469,17 +471,18 @@ export function messenger(deps: MessengerDeps) {
 
 	/**
 	 * Send the person's decision on a card as their next message: `text` for the model, framed with what changed in the
-	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry. The question the
+	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry; `fromApp`, for
+	 * a screen's message, which is never named as the person's in a shared conversation. The question the
 	 * conversation waited on is closed, and the answer watched, `preview` being what a notice about it quotes.
 	 */
 	async function sendDecision(
 		conversation: Conversation,
 		person: string,
 		language: Language,
-		decision: { requestId: string; text: string; entry: InputEntry; preview: string },
+		decision: { requestId: string; text: string; entry: InputEntry; preview: string; fromApp?: boolean },
 	): Promise<"sent"> {
 		await beforeMessage(conversation.id);
-		const framing = await framed(conversation, person, decision.text);
+		const framing = await framed(conversation, person, decision.text, undefined, decision.fromApp !== true);
 		// Read before the message goes: its turn may ask again before the mark is cleared.
 		const waitedOn = await askedNow(conversation.id);
 		const submission = await conversation.submit(

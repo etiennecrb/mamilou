@@ -4,7 +4,7 @@
 // builder's after them as for an account that may build, keeps the family's apps in memory, runs a program's calls of
 // an app's functions as Cliquet's `execute` would (`app.add_item(item="milk")`, one call a line), and draws its
 // screens with a stand-in renderer: a page of inline script that speaks MCP Apps as Cliquet's renderer does, small
-// enough to read. As Cliquet's, every call of a screen goes through `screen_call`, with the app and the role it was
+// enough to read; its file panel, for `ask_for_app_file`, sends a file in parts to `upload_app_file`, then says so. As Cliquet's, every call of a screen goes through `screen_call`, with the app and the role it was
 // shown as: its button calls an action, then lays the screen out again as a call of kind `view`, with the view's
 // arguments, which a filter changes; its link asks the host to open it. It never runs with a real model.
 //
@@ -26,6 +26,9 @@ const LOGIN = "family";
 const DEV_RENDERER_URI = "ui://faux/screen-0000faux.html";
 /** Where the stand-in screen's link goes. */
 export const DEV_SCREEN_LINK = "https://faux.invalid/help";
+/** The stand-in file panel's address, named by its content as Cliquet's is, and where its link goes. */
+export const DEV_PANEL_URI = "ui://faux/file-0000faux.html";
+const DEV_UPLOAD_LINK = "https://faux.invalid/upload";
 
 /** One faux app: its description, its roles, its lines, and what each role may call. */
 type FauxApp = { description: string; roles: string[]; items: { item: string; done: boolean }[]; readOnly?: boolean };
@@ -104,6 +107,35 @@ const ENDPOINT_TOOLS: Tool[] = [
 		_meta: { ui: { visibility: ["app"] } },
 	},
 	{
+		name: "ask_for_app_file",
+		description: "Let the person upload a file an app's action takes, so you never copy it: it answers a reference.",
+		inputSchema: {
+			type: "object",
+			properties: { app: APP, action: { type: "string", description: "The action." }, role: ROLE },
+			required: ["app", "action"],
+		},
+		annotations: READ_ONLY,
+		_meta: { ui: { resourceUri: DEV_PANEL_URI } },
+	},
+	{
+		name: "upload_app_file",
+		description: "Used by the panel ask_for_app_file shows. Don't call it yourself.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				reference: { type: "string" },
+				name: { type: "string" },
+				size: { type: "integer" },
+				offset: { type: "integer" },
+				data: { type: "string" },
+				upload: { anyOf: [{ type: "string" }, { type: "null" }] },
+			},
+			required: ["reference", "name", "size", "offset", "data"],
+		},
+		annotations: WRITES,
+		_meta: { ui: { visibility: ["app"] } },
+	},
+	{
 		name: "accept_share",
 		description: "Accept an app someone shared with the person, as list_apps shows it waiting. Only when asked.",
 		inputSchema: { type: "object", properties: { app: APP }, required: ["app"] },
@@ -167,6 +199,78 @@ function answer(text: string, structured?: unknown, isError = false): CallToolRe
 }
 
 const refused = (text: string) => answer(text, undefined, true);
+
+/**
+ * The stand-in file panel: MCP Apps' view side as Cliquet's file panel speaks it, small enough to read. It shows the
+ * action its call asked a file for, sends the file the person chose to `upload_app_file` in parts, then sends the
+ * person's message that it is in.
+ */
+export const DEV_PANEL_HTML = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Faux file panel</title></head>
+<body>
+<p id="lead">Waiting for the assistant…</p>
+<input id="file" type="file"><button id="send" type="button">Upload</button>
+<p id="said"></p>
+<script>
+(() => {
+	let next = 0;
+	let asked = null;
+	const waiting = new Map();
+	const send = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+	const request = (method, params) =>
+		new Promise((resolve, reject) => {
+			next += 1;
+			waiting.set(next, { resolve, reject });
+			send({ id: next, method, params });
+		});
+	window.addEventListener("message", (event) => {
+		const message = event.data;
+		if (message && message.id !== undefined && waiting.has(message.id)) {
+			const { resolve, reject } = waiting.get(message.id);
+			waiting.delete(message.id);
+			message.error ? reject(new Error(message.error.message)) : resolve(message.result);
+		} else if (message && message.method === "ui/notifications/tool-result") {
+			asked = message.params.structuredContent;
+			document.getElementById("lead").textContent = "A file for " + asked.action;
+		}
+	});
+	const said = (text) => (document.getElementById("said").textContent = text);
+	document.getElementById("send").addEventListener("click", async () => {
+		const file = document.getElementById("file").files[0];
+		if (!file || !asked) return;
+		const part = 1024 * 1024;
+		let offset = 0;
+		let upload = null;
+		try {
+			for (;;) {
+				const bytes = new Uint8Array(await file.slice(offset, offset + part).arrayBuffer());
+				const data = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+				const call = { reference: asked.reference, name: file.name, size: file.size, offset, data };
+				if (upload) call.upload = upload;
+				const result = await request("tools/call", { name: "upload_app_file", arguments: call });
+				if (result.isError) throw new Error(result.content[0].text);
+				if (result.structuredContent.done) break;
+				upload = result.structuredContent.upload;
+				offset = result.structuredContent.received;
+			}
+			said("Uploaded.");
+			await request("ui/message", {
+				role: "user",
+				content: [{ type: "text", text: "I uploaded " + file.name + " for " + asked.action + "." }],
+			});
+		} catch (error) {
+			said("Refused: " + error.message);
+		}
+	});
+	request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "Faux file panel", version: "1" } }).then(
+		() => send({ method: "ui/notifications/initialized" }),
+	);
+})();
+</script>
+</body>
+</html>
+`;
 
 /**
  * The stand-in renderer: MCP Apps' view side, drawing a faux screen's rows, each with a button that calls an action
@@ -471,6 +575,25 @@ function fauxAppsService() {
 
 	/** One call of the person's endpoint. */
 	function endpoint(name: string, args: Record<string, unknown>): CallToolResult {
+		if (name === "ask_for_app_file") {
+			const reference = `faux-file-${calls.length}`;
+			const asked = {
+				app: String(args.app ?? ""),
+				action: String(args.action ?? ""),
+				argument: "file",
+				reference,
+				link: `${DEV_UPLOAD_LINK}?reference=${reference}`,
+				limit: 5_000_000,
+			};
+			return answer(JSON.stringify(asked), asked);
+		}
+		if (name === "upload_app_file") {
+			const size = Number(args.size);
+			const received = Number(args.offset) + atob(String(args.data ?? "")).length;
+			return received >= size
+				? answer("Uploaded.", { done: true, name: String(args.name ?? ""), reference: args.reference })
+				: answer("Part taken.", { done: false, upload: "faux-upload", received });
+		}
 		if (name === "list_apps") {
 			const data = {
 				apps: [...apps].map(([id, app]) => ({
@@ -652,6 +775,9 @@ function fauxAppsService() {
 				return endpoint(name, args);
 			},
 			readResource: async (uri): Promise<ReadResourceResult> => {
+				if (uri === DEV_PANEL_URI) {
+					return { contents: [{ uri, mimeType: APP_PAGE_TYPE, text: DEV_PANEL_HTML }] };
+				}
 				if (uri !== DEV_RENDERER_URI) {
 					throw new Error(`there is no resource ${uri}`);
 				}

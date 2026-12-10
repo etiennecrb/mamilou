@@ -202,24 +202,30 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		}),
 	);
 
-	// A message a chip's screen sends for the person, a panel's "the file is in" say: their next input, as the app's.
+	// A message a chip's screen sends for the person, a panel's "the file is in" say: their next input, as the app's,
+	// named by the page (`sent`), so a retry goes once.
 	app.post(
 		"/c/:id/screens/:call/message",
 		onConversation(async (c, conversation) => {
+			// Only a panel sends one for now: the upload panel's "the file is in".
 			const call = await shownCall(c, conversation);
-			if (call === undefined) {
+			if (call?.panel === undefined) {
 				return c.notFound();
 			}
-			let text: unknown;
+			let body: Record<string, unknown> | undefined;
 			try {
-				text = objectOf(await c.req.json())?.text;
+				body = objectOf(await c.req.json());
 			} catch {
-				text = undefined;
+				body = undefined;
 			}
+			const { text, sent } = body ?? {};
 			if (typeof text !== "string" || text.trim() === "" || text.length > SCREEN_MESSAGE_MAX) {
 				return c.text("Bad request", 400);
 			}
-			await me(c).apps.message(conversation, c.req.param("call") ?? "", call.app, text.trim(), languageOf(c));
+			if (typeof sent !== "string" || !/^[\w-]{8,64}$/.test(sent)) {
+				return c.text("Bad request", 400);
+			}
+			await me(c).apps.message(conversation, c.req.param("call") ?? "", call.app, text.trim(), sent, languageOf(c));
 			return c.body(null, 204);
 		}),
 	);

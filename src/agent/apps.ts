@@ -557,19 +557,14 @@ export function familyApps(deps: AppsDeps) {
 	}
 
 	/**
-	 * The `ui://` page each endpoint's `show` names now, by its catalog entry, asked once a minute at most; `undefined`
-	 * when it names none or cannot be listed, which is kept as long, so a service that is down is not listed again at
+	 * The `ui://` pages each endpoint's tools name now, by tool, by its catalog entry, asked once a minute at most;
+	 * `undefined` when it cannot be listed, which is kept as long, so a service that is down is not listed again at
 	 * every screen.
 	 */
-	const listedUris = new Map<string, ReturnType<typeof remembered<string | undefined>>>();
+	const listedUris = new Map<string, ReturnType<typeof remembered<Map<string, string> | undefined>>>();
 
-	/**
-	 * The `ui://` page the family's `endpoint` draws its screens with: the one its `show` names now, not the one the
-	 * owner's review kept, since the service changes that page with its versions and the screens it sends follow the
-	 * new one. The page is held to the same rules whichever it is: it loads nothing from elsewhere, and it runs with no
-	 * origin and no network. When the endpoint cannot be listed, the page last read, else the reviewed one.
-	 */
-	async function rendererUri(endpoint: AppsServerInstalled): Promise<string | undefined> {
+	/** The `ui://` page tool `tool` of the family's `endpoint` names now (`listedUris`); `undefined` when unknown. */
+	async function pageNow(endpoint: AppsServerInstalled, tool: string): Promise<string | undefined> {
 		const id = endpoint.entry.id;
 		let listed = listedUris.get(id);
 		if (listed === undefined) {
@@ -579,25 +574,44 @@ export function familyApps(deps: AppsDeps) {
 					// changed, has a connection of its own, and the one before is closed.
 					const installed = deps.service()?.endpoint;
 					const current = installed?.entry.id === id ? installed : endpoint;
-					const show = (await current.direct.list()).find((tool) => tool.name === APP_SHOW_TOOL);
-					return show === undefined ? undefined : resourceUriOf(show);
+					const pages = new Map<string, string>();
+					for (const listedTool of await current.direct.list()) {
+						const uri = resourceUriOf(listedTool);
+						if (uri !== undefined) {
+							pages.set(listedTool.name, uri);
+						}
+					}
+					return pages;
 				} catch (error) {
-					console.error("listing the family's endpoint for its screens' page failed; the last one draws", error);
+					console.error("listing the family's endpoint for its screens' pages failed; the last ones draw", error);
 					return undefined;
 				}
 			});
 			listedUris.clear();
 			listedUris.set(id, listed);
 		}
+		return (await listed.get())?.get(tool);
+	}
+
+	/**
+	 * The `ui://` page the family's `endpoint` draws its screens with: the one its `show` names now, not the one the
+	 * owner's review kept, since the service changes that page with its versions and the screens it sends follow the
+	 * new one. The page is held to the same rules whichever it is: it loads nothing from elsewhere, and it runs with no
+	 * origin and no network. When the endpoint cannot be listed, the page last read, else the reviewed one.
+	 */
+	async function rendererUri(endpoint: AppsServerInstalled): Promise<string | undefined> {
 		const last = Object.keys((await kept()).renderers ?? {}).at(-1);
 		return (
-			(await listed.get()) ?? last ?? endpoint.entry.tools?.find((tool) => tool.name === APP_SHOW_TOOL)?.resourceUri
+			(await pageNow(endpoint, APP_SHOW_TOOL)) ??
+			last ??
+			endpoint.entry.tools?.find((tool) => tool.name === APP_SHOW_TOOL)?.resourceUri
 		);
 	}
 
 	/**
-	 * A panel's screen, drawn as its call kept it: its own page, and the result it was handed, which names what the
-	 * panel's one call may reach (`PANELS`). A panel kept without its page, from before the app kept them, says so.
+	 * A panel's screen, drawn as its call kept it: with the page its tool names now, and the result it was handed, which
+	 * names what the panel's one call may reach (`PANELS`). A panel kept without its page, from before the app kept
+	 * them, says so.
 	 */
 	async function panelScreen(panel: NonNullable<ScreenCall["panel"]>): Promise<ScreenAnswer> {
 		const link = typeof panel.kept?.result.link === "string" ? linkOf(panel.kept.result.link) : undefined;
@@ -605,12 +619,16 @@ export function familyApps(deps: AppsDeps) {
 		if (panel.kept === undefined) {
 			return { fallback: "gone", ...withLink };
 		}
+		let endpoint: AppsServerInstalled;
 		try {
-			endpointNow();
+			endpoint = endpointNow();
 		} catch {
 			return { fallback: "unreachable", ...withLink };
 		}
-		const renderer = await rendererOf(panel.kept.page, "panels");
+		// The page its tool names now, as for the screens: the service names a panel's page by its content, and serves
+		// only its latest. The one its call named when the endpoint cannot be listed.
+		const page = (await pageNow(endpoint, panel.tool)) ?? panel.kept.page;
+		const renderer = await rendererOf(page, "panels");
 		if (renderer === "outside" || renderer === "unreadable") {
 			return { fallback: renderer === "outside" ? "outside" : "unreachable", ...withLink };
 		}
