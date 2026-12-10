@@ -20,7 +20,7 @@ import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
 
 /**
- * The libraries, which the interface calls documents (`ui/documents.tsx`), with a Sprite to read them in: every
+ * The libraries, which the interface calls documents (`ui/documents.tsx`), with a sandbox to read them in: every
  * change to a file answers with this page's content when it comes from here, and the stream sends it again as
  * Mamilou describes them.
  */

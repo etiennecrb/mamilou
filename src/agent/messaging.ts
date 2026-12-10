@@ -196,7 +196,7 @@ type MessengerDeps = {
 	/** The Harness clock. */
 	now(): number;
 	timeZone: string;
-	/** Whether a Sprite runs the coding tools: a message's files then go in its workspace, and its project's library. */
+	/** Whether a sandbox runs the coding tools: a message's files then go in its workspace, and its project's library. */
 	computer: boolean;
 	/** The model titles and recaps are asked of. */
 	models: Models;

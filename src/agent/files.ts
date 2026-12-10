@@ -5,7 +5,7 @@
 // the libraries that list it.
 //
 // Uploads, assets and granted files go into the conversation's workspace, in `attachments/`, `assets/`, `library/` and
-// `project/`: the Sprite has no network, so a file from elsewhere reaches it only through the app, which lists it first.
+// `project/`: the sandbox has no network, so a file from elsewhere reaches it only through the app, which lists it first.
 //
 // The bytes are under DATA_DIR/files, one file per content, named by its SHA-256: outside SQLite, which Pi Durable
 // owns, and stored once however often they are attached. Which files a conversation has is its `app.files` document,

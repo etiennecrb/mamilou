@@ -1584,7 +1584,7 @@ function projectPrompt(note: Note | undefined): string | undefined {
 /**
  * The `people` section, who the model talks with; the `notes` section, with the notes the conversation's audience sees;
  * the `project` section of a conversation in a project; and the two note tools. Every conversation selects it: notes
- * need no Sprite.
+ * need no sandbox.
  */
 export function notesExtension(): Extension {
 	return defineExtension({

@@ -309,7 +309,7 @@ export async function openAgent(clock?: AgentClock) {
 	const computer = config.sandbox !== undefined;
 	// What it says of the web, maps and the calendar follows each conversation's extensions (`tools.ts`).
 	const Assistant = assistantExtension({ timeZone: config.timeZone, computer, connectors: () => host.any() });
-	// Notes need nothing but their documents, so every conversation has them, with or without a Sprite (`notes.ts`), and
+	// Notes need nothing but their documents, so every conversation has them, with or without a sandbox (`notes.ts`), and
 	// so do schedules. `nothing_to_report` is installed but no conversation selects it: a run adds it, and drops it once
 	// done (`settleRun` in `scheduling.ts`).
 	const NotesExtension = notesExtension();
@@ -338,18 +338,18 @@ export async function openAgent(clock?: AgentClock) {
 	const Commons = commonsExtension(store, { computer, contact: config.wikimediaContact });
 	registry.install(Commons);
 	extensions.push(Commons);
-	// `read`, `write`, `edit` and `bash` exist only with a Sprite to run them in (`sandbox.ts`); without one there is no
+	// `read`, `write`, `edit` and `bash` exist only with a sandbox to run them in (`sandbox.ts`); without one there is no
 	// environment, and they would only fail with "No execution environment is configured". `create_artifact` and the
 	// copying of attachments into the workspace go with them (`workspace.ts`).
 	if (computer) {
-		// Without an image processor: the app decodes no image, `read` gets them shrunk in the Sprite (`workspace.ts`).
+		// Without an image processor: the app decodes no image, `read` gets them shrunk in the sandbox (`workspace.ts`).
 		const coding = createCodingTools();
 		const workspace = workspaceExtension(store);
 		registry.install(coding);
 		registry.install(workspace);
 		extensions.push(coding, workspace);
 	}
-	// The libraries are read in the Sprite, so they exist only with one (`library.ts`); a chat started without the
+	// The libraries are read in the sandbox, so they exist only with one (`library.ts`); a chat started without the
 	// library removes this extension from its agent.
 	const LibraryExtension = computer ? libraryExtension() : undefined;
 	if (LibraryExtension !== undefined) {
@@ -357,7 +357,7 @@ export async function openAgent(clock?: AgentClock) {
 		extensions.push(LibraryExtension);
 	}
 	// Read once: a skill added or changed takes effect at the next start. One that needs the computer is offered only
-	// with a Sprite, which gets every skill's files (`skills.ts`).
+	// with a sandbox, which gets every skill's files (`skills.ts`).
 	const skills = await loadSkills(SKILLS_DIR);
 	const offered = offeredSkills(skills, computer);
 	if (offered.length > 0) {
@@ -485,7 +485,7 @@ export async function openAgent(clock?: AgentClock) {
 				},
 			},
 			// Asked for at every model turn and before every tool call; building it calls nothing, and only the coding
-			// tools' operations reach the Sprite (`sandbox.ts`). `undefined` without a Sprite.
+			// tools' operations reach the sandbox (`sandbox.ts`). `undefined` without a sandbox.
 			env: (target) => sandbox?.env(target),
 			// The kind says what happened: a faulted task, or one cut off by crashes `restartLimit` (5) times in a row,
 			// which then ends rather than taking the app down at every start.
@@ -495,7 +495,7 @@ export async function openAgent(clock?: AgentClock) {
 		},
 		context,
 	);
-	// The erased conversations' users and directories leave the Sprite too. Recorded now, before the root opens, because
+	// The erased conversations' users and directories leave the sandbox too. Recorded now, before the root opens, because
 	// the root's ID comes back when every conversation was erased (see sandbox.ts).
 	const { owner, forget } = await sandboxState(harness, purged, context);
 	// For the same reason, the notes stop naming them and linking to them now. Deleting a thread already did; this
@@ -762,7 +762,7 @@ export async function openAgent(clock?: AgentClock) {
 			listed.add(file.sha);
 		}
 	}
-	// And the libraries' files, earlier versions included, with or without a Sprite to read them: a deployment that
+	// And the libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that
 	// goes without one for a while keeps them.
 	for (const note of (await readNotes(harness, context)).notes) {
 		for (const sha of libraryShas((await harness.snapshot(Library, String(note.id), context)) ?? emptyLibrary())) {
@@ -1865,7 +1865,7 @@ export async function openAgent(clock?: AgentClock) {
 		mcpServers: host.servers().map((server) => server.label),
 		/** The skills conversations are offered, by name. */
 		skills: offered.map((skill) => skill.name),
-		/** Whether there is a Sprite: the libraries exist only with one. */
+		/** Whether there is a sandbox: the libraries exist only with one. */
 		computer,
 		/** Whether a catalog entry is the family's apps service now: the Apps page and the screens exist only then. */
 		appsOn: () => host.appsService() !== undefined,

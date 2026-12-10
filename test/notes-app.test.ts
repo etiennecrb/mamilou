@@ -86,7 +86,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		assert.ok(!index.includes("new-note-dialog"), "Mamilou starts notes; the page has no New");
 		assert.match(index, /<a href="\/notes" aria-current="page">/);
 		assert.doesNotMatch(index, /data-library-upload/, "the documents have their own page");
-		assert.equal((await app.fetch(new Request("http://localhost/library"))).status, 404, "none without a Sprite");
+		assert.equal((await app.fetch(new Request("http://localhost/library"))).status, 404, "none without a sandbox");
 		assert.match(index, /<div class="panel-pane" data-panel-note="true">/, "a note opens in the panel");
 		assert.match(
 			index,

@@ -1,6 +1,6 @@
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 
-/** An image a request carries, base64-encoded: a page or a photo, shrunk in the Sprite (`describe.ts`). */
+/** An image a request carries, base64-encoded: a page or a photo, shrunk in the sandbox (`describe.ts`). */
 export type RequestImage = { data: string; mimeType: string };
 
 /**

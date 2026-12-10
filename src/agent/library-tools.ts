@@ -208,7 +208,7 @@ const requestFiles = defineTool({
 });
 
 /**
- * The `library` section and the two library tools. Installed only with a Sprite, where the files are read; a
+ * The `library` section and the two library tools. Installed only with a sandbox, where the files are read; a
  * conversation started without the library has it removed from its agent.
  */
 export function libraryExtension(): Extension {

@@ -43,7 +43,7 @@ import { openCall, sentBefore } from "./transcript.ts";
 const context = BACKGROUND_CONTEXT;
 
 /**
- * What a conversation's panel shows of its libraries, with a Sprite: the family's, the files it was granted, and
+ * What a conversation's panel shows of its libraries, with a sandbox: the family's, the files it was granted, and
  * whether it reads them.
  */
 export type LibraryContext = {
@@ -55,7 +55,7 @@ export type LibraryContext = {
 };
 
 /**
- * What a conversation's panel shows beside its transcript: its project, with a Sprite its libraries, the files the
+ * What a conversation's panel shows beside its transcript: its project, with a sandbox its libraries, the files the
  * person deleted, by `removedKey`, which the transcript shows as deleted too, and the tools allowed there.
  */
 export type PanelContext = {
@@ -70,7 +70,7 @@ export type PanelContext = {
 type LibrarianDeps = {
 	harness: Harness;
 	store: FileStore;
-	/** The library's extension, none without a Sprite. */
+	/** The library's extension, none without a sandbox. */
 	extensions: { library: Extension | undefined };
 	/**
 	 * Give a conversation extensions or take them away inside a commit, keeping its other choices: a scheduled run's
@@ -90,7 +90,7 @@ export function librarian(deps: LibrarianDeps) {
 	const { harness, store, extensions, select } = deps;
 	const { threadOf, readThread, describeUpload, sendDecision } = deps.conversations;
 
-	/** Whether conversation `id` reads the library: it does, unless it was started without it, or there is no Sprite. */
+	/** Whether conversation `id` reads the library: it does, unless it was started without it, or there is no sandbox. */
 	async function libraryAccess(id: ConversationId): Promise<boolean> {
 		if (extensions.library === undefined) {
 			return false;
@@ -100,7 +100,7 @@ export function librarian(deps: LibrarianDeps) {
 
 	/**
 	 * Give a conversation the library, or take it away: its agent removes the library's extension, so its prompt has no
-	 * index and the model no library tool. Nothing without a Sprite.
+	 * index and the model no library tool. Nothing without a sandbox.
 	 */
 	async function setLibraryAccess(conversation: Conversation, on: boolean): Promise<void> {
 		const library = extensions.library;
@@ -266,7 +266,7 @@ export function librarian(deps: LibrarianDeps) {
 					return { sha, name: found.name, size: version.size, type: version.type };
 				},
 				/**
-				 * What conversation `id`'s panel shows beside it, one they read: its project, with a Sprite the family's
+				 * What conversation `id`'s panel shows beside it, one they read: its project, with a sandbox the family's
 				 * library, the files it was granted, and whether it reads them, and the files deleted from it.
 				 */
 				async context(id: ConversationId): Promise<PanelContext> {

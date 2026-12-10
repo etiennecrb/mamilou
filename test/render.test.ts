@@ -2394,7 +2394,7 @@ test("the sidebar links the Notes page, and deleting a thread names the notes it
 	const out = await html(
 		Sidebar({ conversations, pageOpen: "notes", language: "en", timeZone: "UTC", assetVersion: "test-build" }),
 	);
-	// The Notes page is a row under the search, marked while it is open: no tab, and no note listed. Without a Sprite
+	// The Notes page is a row under the search, marked while it is open: no tab, and no note listed. Without a sandbox
 	// there are no documents, and no row for them.
 	assert.match(out, /<a href="\/notes" aria-current="page"><svg[^>]*>.*?<\/svg><span>Notes<\/span><\/a>/);
 	assert.ok(!out.includes('href="/library"'));

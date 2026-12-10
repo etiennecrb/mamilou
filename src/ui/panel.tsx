@@ -224,7 +224,7 @@ function FileMenu({
 	id: string;
 	conversation: ConversationId;
 	file: StoredFile;
-	/** The family's library, where Add to documents puts the file; none without a Sprite. */
+	/** The family's library, where Add to documents puts the file; none without a sandbox. */
 	library?: LibraryContext;
 	language: Language;
 }) {
@@ -320,7 +320,7 @@ function PanelFile({
 	id: string;
 	conversation: ConversationId;
 	file: StoredFile;
-	/** The family's library, where its menu adds the file; none without a Sprite. */
+	/** The family's library, where its menu adds the file; none without a sandbox. */
 	library?: LibraryContext;
 	language: Language;
 }) {
@@ -536,7 +536,7 @@ export function PanelBody({
 	data: PanelData;
 	/** The notes as they are now, which name the ones listed. */
 	notes?: NotesData;
-	/** The conversation's project, and with a Sprite its library files and the family's library. */
+	/** The conversation's project, and with a sandbox its library files and the family's library. */
 	context?: PanelContext;
 	busy: boolean;
 	language: Language;

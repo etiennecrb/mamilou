@@ -384,7 +384,7 @@ test("the preamble adds web guidance only while the conversation has the web, wi
 	assert.match(guide, /current_time/);
 });
 
-test("the app section says where the coding tools work only when there is a Sprite to run them", async () => {
+test("the app section says where the coding tools work only when there is a sandbox to run them", async () => {
 	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const render = async (computer: boolean) => {
 		const sections = assistantExtension({ timeZone: "UTC", computer }).sections ?? [];

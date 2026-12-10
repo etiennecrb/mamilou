@@ -322,7 +322,7 @@ test("a project collects its conversations' uploads and artifacts, an artifact o
 	});
 });
 
-test("a file is described by the dev model from what the Sprite read of it, the request naming its language", async () => {
+test("a file is described by the dev model from what the sandbox read of it, the request naming its language", async () => {
 	const { models, model } = buildModels();
 	const described = await describeFile(
 		models,
@@ -341,7 +341,7 @@ test("a file is described by the dev model from what the Sprite read of it, the 
 	assert.equal(tidied, "Dev summary: refaire cuisine");
 });
 
-test("the Sprite reads a file in a directory of its own, removed after, as an argument array", async () => {
+test("the sandbox reads a file in a directory of its own, removed after, as an argument array", async () => {
 	const calls: string[][] = [];
 	const removed: string[] = [];
 	const ok = <T>(value: T) => ({ ok: true as const, value });

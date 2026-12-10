@@ -46,7 +46,7 @@ export type Note = {
 	summaryYours?: string;
 	/**
 	 * The note of a project, the layer above it with its own page: conversations belong to the project (`app.thread`),
-	 * this note is in their prompt, and with a Sprite its library holds their files. Only the person makes a project,
+	 * this note is in their prompt, and with a sandbox its library holds their files. Only the person makes a project,
 	 * which starts its note, and deletes it, which keeps the note or moves it to the trash.
 	 */
 	project?: true;

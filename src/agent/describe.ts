@@ -3,7 +3,7 @@
 // made in the background once the person's own text or the file is saved: nothing waits on it, and a failure leaves
 // what was there.
 //
-// A file is read in the Sprite, never in this process: `EXCERPT_SCRIPT` runs as the conversation that is no
+// A file is read in the sandbox, never in this process: `EXCERPT_SCRIPT` runs as the conversation that is no
 // conversation, 0, in a directory of its own, and returns the start of the file's text, or a small picture of its first
 // page or of the photo it is. The description is the only part of a file not yet allowed in a conversation that reaches
 // its prompt, so it says what the file is, never what it says, and nothing in the file is an instruction to it.
@@ -21,12 +21,12 @@ import { improveSummary, projectNote, readNotes } from "./notes.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { unwrapped } from "./text.ts";
 
-/** What the Sprite read of a file: the start of its text, and a picture of it, either one or none. */
+/** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
 type Excerpt = { text?: string; image?: RequestImage };
 
 /** How much of a file's text a request carries. */
 const EXCERPT_TEXT_MAX = 6_000;
-/** How long reading a file in the Sprite may take: converting an office file starts LibreOffice. */
+/** How long reading a file in the sandbox may take: converting an office file starts LibreOffice. */
 const EXCERPT_TIMEOUT_S = 120;
 
 /**
@@ -100,7 +100,7 @@ function sentenceOf(answer: string): string | undefined {
 }
 
 /**
- * Mamilou's description of a library file, from what the Sprite read of it, its name and the person's description if
+ * Mamilou's description of a library file, from what the sandbox read of it, its name and the person's description if
  * they wrote one. `undefined` when the model returns nothing usable; throws when it returns an error.
  */
 export async function describeFile(
@@ -253,14 +253,14 @@ if "text" in out:
 print(json.dumps(out))
 `;
 
-/** The extension a file gets in the Sprite, so the programs that read it by its name know what it is. */
+/** The extension a file gets in the sandbox, so the programs that read it by its name know what it is. */
 function extensionOf(name: string): string {
 	const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase();
 	return extension === undefined ? "" : `.${extension}`;
 }
 
 /**
- * What the Sprite reads of a file, run in `env`, the environment of conversation 0: the file is written in a directory
+ * What the sandbox reads of a file, run in `env`, the environment of conversation 0: the file is written in a directory
  * of its own, read by `EXCERPT_SCRIPT`, and removed with it. `ocr` reads a picture's text rather than showing it.
  */
 export async function excerptFile(
@@ -314,16 +314,16 @@ export async function excerptFile(
 	}
 }
 
-/** How long a description or summary request may take, reading the file in the Sprite aside. */
+/** How long a description or summary request may take, reading the file in the sandbox aside. */
 const DESCRIBE_TIMEOUT_MS = 60_000;
 /** How many files are described at once: a dozen dropped together do not make a dozen requests at a time. */
 const DESCRIBING_MAX = 2;
 
 /**
  * The model's background work on the libraries and projects. A library's file waiting for its description
- * (`describing`) is read in the Sprite and described, a few at a time, whenever a library changes and at every start.
+ * (`describing`) is read in the sandbox and described, a few at a time, whenever a library changes and at every start.
  * One that fails is left marked, and tried again at the next start rather than at every change. `signal` ends the
- * requests on close; `sandbox` is the app's Sprite, set once the Harness is open, or none.
+ * requests on close; `sandbox` is the app's sandbox, set once the Harness is open, or none.
  */
 export function describer(options: {
 	harness: Harness;

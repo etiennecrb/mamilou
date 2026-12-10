@@ -5,7 +5,7 @@
 // beside it (`scripts/`, `references/`, `assets/`). They are read once at startup and kept in memory. The prompt lists
 // every skill's name and description, the same text at every request so the prompt cache holds; the `skill` tool
 // returns a skill's instructions, or one of its files, from what the loader kept, never from the disk, so it cannot
-// be steered into reading anything else. With a Sprite the setup also copies every skill there, read-only, so the
+// be steered into reading anything else. With a sandbox the setup also copies every skill there, read-only, so the
 // model runs their scripts with `bash` (`sandbox.ts`). Without one, a skill that needs the computer is left out: one
 // with `scripts/`, or one whose frontmatter says so, as `metadata: { mamilou-needs: computer }` (the spec's place for
 // a client's own keys), for instructions that only run commands. A skill that says `mamilou-needs: apps` is listed only
@@ -47,7 +47,7 @@ const COMPATIBILITY_MAX = 500;
 const NEEDS_KEY = "mamilou-needs";
 const NEEDS = new Set(["computer", "apps"]);
 
-/** Kept in memory and sent to the Sprite when they change: a skill past these is left out. */
+/** Kept in memory and sent to the sandbox when they change: a skill past these is left out. */
 const FILE_BYTES_MAX = 1_000_000;
 const SKILL_BYTES_MAX = 5_000_000;
 /** All the skills together; past it, the skills that come later by name are left out. */
@@ -63,7 +63,7 @@ export type Skill = {
 	instructions: string;
 	/** Every file, `SKILL.md` included, sorted by path. */
 	files: readonly SkillFile[];
-	/** It has scripts, or says it runs commands: it is offered only with a Sprite. */
+	/** It has scripts, or says it runs commands: it is offered only with a sandbox. */
 	needsComputer: boolean;
 	/** It is about the family's apps: listed only in a conversation that has them. */
 	needsApps: boolean;
@@ -237,13 +237,13 @@ export async function loadSkills(
 
 /**
  * The skills a conversation is offered: the ones that need the computer (scripts, or `mamilou-needs: computer`) only
- * when there is a Sprite to run them.
+ * when there is a sandbox to run them.
  */
 export function offeredSkills(skills: readonly Skill[], computer: boolean): Skill[] {
 	return skills.filter((skill) => computer || !skill.needsComputer);
 }
 
-/** What the setup copies to the Sprite: every skill's files, under its name. */
+/** What the setup copies to the sandbox: every skill's files, under its name. */
 export function sandboxFiles(skills: readonly Skill[]): SandboxFile[] {
 	return skills.flatMap((skill) =>
 		skill.files.map((file) => ({ path: `${skill.name}/${file.path}`, bytes: file.bytes, executable: file.executable })),

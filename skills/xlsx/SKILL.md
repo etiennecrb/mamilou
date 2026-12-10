@@ -1,7 +1,7 @@
 ---
 name: xlsx
 description: Create, read, edit and fix spreadsheets (.xlsx, .xlsm, .xls, .ods) and CSV or TSV files. Use whenever a spreadsheet is attached or wanted, such as a budget, expense tracker, schedule, invoice, inventory, price comparison, loan or savings table, or sign-up list; for formulas, totals, charts or conditional formats; for cleaning up or converting exported data such as a bank statement; or to turn a table from a message, a PDF or a web page into a spreadsheet.
-compatibility: Needs the assistant's computer, with openpyxl, pandas and LibreOffice, as the Sprite's bootstrap installs them.
+compatibility: Needs the assistant's computer, with openpyxl, pandas and LibreOffice, as the sandbox installs them.
 metadata:
   mamilou-needs: computer
 ---

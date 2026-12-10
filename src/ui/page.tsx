@@ -201,7 +201,7 @@ function Shell({
 	notes?: NotesData;
 	/** Which of the sidebar's pages, under its search, the view is, which its row marks. */
 	pageOpen?: PageOpen;
-	/** Whether there are documents, with a Sprite: the sidebar links their page. */
+	/** Whether there are documents, with a sandbox: the sidebar links their page. */
 	documents?: boolean;
 	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
 	apps?: boolean;
@@ -389,10 +389,10 @@ export function Page({
 	active?: ConversationId;
 	/** The open conversation's committed state; absent on the draft page. */
 	view?: ConversationView;
-	/** What the open conversation's panel shows beside it: its project, and with a Sprite its libraries. */
+	/** What the open conversation's panel shows beside it: its project, and with a sandbox its libraries. */
 	panel?: PanelContext;
 	/**
-	 * What the draft page's chat starts in: a project, and, with a Sprite, the switch that starts it without the
+	 * What the draft page's chat starts in: a project, and, with a sandbox, the switch that starts it without the
 	 * library.
 	 */
 	draft?: { project?: { id: number; title: string }; library: boolean };
@@ -404,7 +404,7 @@ export function Page({
 	timeZone: string;
 	/** The browser key the assistant's maps are drawn with, when it can show any. */
 	mapsKey?: string;
-	/** Whether there are documents, with a Sprite: the sidebar links their page. */
+	/** Whether there are documents, with a sandbox: the sidebar links their page. */
 	documents?: boolean;
 	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
 	apps?: boolean;
@@ -421,7 +421,7 @@ export function Page({
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
 	const isEmpty = view === undefined || view.entries.length === 0;
-	// The composer's library switch, with a Sprite: a draft's goes with its first message, a conversation's posts at once.
+	// The composer's library switch, with a sandbox: a draft's goes with its first message, a conversation's posts at once.
 	let librarySwitch: { on: boolean; post?: string } | undefined;
 	if (active === undefined) {
 		librarySwitch = draft?.library === true ? { on: true } : undefined;

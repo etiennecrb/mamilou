@@ -195,7 +195,7 @@ test("a need Mamilou does not know, or one that is not text, refuses the skill, 
 	assert.match(log.find((line) => line.startsWith("skill flat ")) ?? "", /metadata must be a mapping/);
 });
 
-test("the Sprite gets every skill's files under its name, executable where they were", async () => {
+test("the sandbox gets every skill's files under its name, executable where they were", async () => {
 	const dir = await skillsDir({ "xlsx/SKILL.md": skillMd("xlsx", "Spreadsheets."), "xlsx/scripts/recalc.py": "" });
 	try {
 		await chmod(join(dir, "xlsx", "scripts", "recalc.py"), 0o755);
@@ -345,7 +345,7 @@ test("every skill that renders pages ships the same render script, so a fix reac
 	}
 });
 
-test("every skill's Python script parses, as the Sprite's python3 will read it", async () => {
+test("every skill's Python script parses, as the sandbox's python3 will read it", async () => {
 	const { spawnSync } = await import("node:child_process");
 	const skills = await loadSkills(SKILLS_DIR);
 	const scripts = skills.flatMap((skill) =>

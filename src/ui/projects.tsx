@@ -1,5 +1,5 @@
 // A project's page (`/projects/:id`): the layer above its note. Its name and summary, the button that starts a chat in
-// it, its conversations, its schedules when it has any, its library with a Sprite, and its note, which Mamilou keeps as the work goes and the person
+// it, its conversations, its schedules when it has any, its library with a sandbox, and its note, which Mamilou keeps as the work goes and the person
 // corrects in the panel. The header's menu archives it, or deletes it, keeping its note or moving it to the trash with
 // it (the page's dialog, `ProjectDeleteDialog` in `ui/sidebar.tsx`, which the sidebar's project menus open too).
 
@@ -207,7 +207,7 @@ export function ProjectView({
 	/** The project's note, which holds its name and summary. */
 	note: Note;
 	conversations: readonly ChatSummary[];
-	/** Its library, with a Sprite. */
+	/** Its library, with a sandbox. */
 	library?: LibraryData;
 	/** Its schedules, as the Scheduled page lists them (`ui/scheduled.tsx`), when it has any. */
 	schedules?: Child;

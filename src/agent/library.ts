@@ -2,7 +2,7 @@
 // the family's library to Family, which everyone in the family fills, and a project's to its note, which its
 // conversations fill as they go (their uploads and the files the assistant hands over). A library is read by those who
 // read its note: the family's by everyone, a project's by its owner, or by everyone once it is the family's. Only with a
-// Sprite: the files are read there.
+// sandbox: the files are read there.
 //
 // Every conversation's prompt holds the family library's index, each file's path and what it is, and a conversation
 // reads one of its files only once the person allowed it there: `library_request` shows them a card, and their answer,

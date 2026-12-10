@@ -1,7 +1,7 @@
 ---
 name: pptx
 description: Create, read and edit PowerPoint presentations (.pptx, and .ppt or .odp once converted). Use whenever a deck or slides are attached or wanted, such as a talk, a school or club presentation, a project pitch, a photo slideshow, a family event or a training session; to pull a deck's text, notes or figures out; or to change a deck's wording, slides, pictures or charts while keeping its design.
-compatibility: Needs the assistant's computer, with python-pptx and LibreOffice, as the Sprite's bootstrap installs them.
+compatibility: Needs the assistant's computer, with python-pptx and LibreOffice, as the sandbox installs them.
 metadata:
   mamilou-needs: computer
 ---
