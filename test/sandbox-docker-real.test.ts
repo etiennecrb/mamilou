@@ -1,12 +1,14 @@
-// The Docker sandbox on a real Docker, end to end: what `sandbox.test.ts` checks against a fake Engine API, here with
-// the kernel's own answers. Opt-in, since it needs Docker and the sandbox image:
+// The Docker sandbox on a real Docker, end to end, through the app's own backend: what `sandbox.test.ts` checks against
+// a fake Engine API, here with the kernel's own answers, and the skills' programs at work in a container shut in as the
+// app makes one. Opt-in, since it needs Docker and the sandbox image; CI's `sandbox` job runs it on the image it built:
 //
 //   MAMILOU_DOCKER_TEST=1 DOCKER_SOCKET=/var/run/docker.sock SANDBOX_IMAGE=mamilou-sandbox:latest \
 //     node --test --import tsx test/sandbox-docker-real.test.ts
 //
-// It makes its own volumes and containers, under a name of its own, and removes them at the end.
+// Asked for, it never skips: without Docker or the image, its first test fails and says which. It makes its own
+// volumes and containers, under a name of its own, and removes them at the end.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import http from "node:http";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,6 +17,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Sandbox } from "../src/agent/sandbox.ts";
 import { openDockerSandbox } from "../src/agent/sandbox-docker.ts";
+import { loadSkills, SKILLS_DIR, sandboxFiles } from "../src/agent/skills.ts";
 
 const socket = process.env.DOCKER_SOCKET || "/var/run/docker.sock";
 const image = process.env.SANDBOX_IMAGE || "mamilou-sandbox:latest";
@@ -22,7 +25,8 @@ const skip = process.env.MAMILOU_DOCKER_TEST ? false : "set MAMILOU_DOCKER_TEST=
 const name = `mamilou-test-${randomUUID().slice(0, 8)}`;
 const owner = randomUUID();
 const IDLE_MS = 1500;
-const skills = [{ path: "pdf/SKILL.md", bytes: Buffer.from("# PDF\n"), executable: false }];
+/** The repository's skills, as the app sends them. */
+const skills = sandboxFiles(await loadSkills(SKILLS_DIR));
 
 const opened: Sandbox[] = [];
 function open(options: { owner?: string; forget?: number[] } = {}): Sandbox {
@@ -83,7 +87,16 @@ after(async () => {
 	}
 });
 
-test("each conversation runs as its own user, in its own folder, with the skills read-only and none of the app's environment", {
+test("asked for, it finds Docker and the sandbox image, so it cannot pass by skipping", { skip }, async () => {
+	const ping = await docker("GET", "/_ping").catch((error: Error) =>
+		assert.fail(`MAMILOU_DOCKER_TEST is set, and Docker does not answer at ${socket}: ${error.message}`),
+	);
+	assert.equal(ping.status, 200, `MAMILOU_DOCKER_TEST is set, and Docker at ${socket} answered ${ping.status}`);
+	const found = await docker("GET", `/images/${image}/json`);
+	assert.equal(found.status, 200, `MAMILOU_DOCKER_TEST is set, and Docker has no image ${image}: build it first`);
+});
+
+test("each conversation runs as its own user, in its own folder, with none of the app's environment", {
 	skip,
 }, async () => {
 	for (const conversation of [1, 2, 0]) {
@@ -97,30 +110,94 @@ test("each conversation runs as its own user, in its own folder, with the skills
 			String(conversation),
 		]);
 	}
-	assert.deepEqual(await sh(env(1), "cat /opt/mamilou/skills/pdf/SKILL.md"), { code: 0, out: "# PDF" });
-	assert.notEqual((await sh(env(1), "touch /opt/mamilou/skills/x")).code, 0);
-	assert.notEqual((await sh(env(1), "touch /opt/mamilou/bin/x")).code, 0);
 	const environment = (await sh(env(1), "env | cut -d= -f1 | sort")).out.split("\n");
 	assert.ok(!environment.some((variable) => /TOKEN|KEY|SECRET|DOCKER/.test(variable)), environment.join(" "));
 });
 
-test("a conversation cannot reach another's folder, which is not even mounted in its container", { skip }, async () => {
+test("a conversation cannot read another's files, by its path, through /proc, or as its user", { skip }, async () => {
 	assert.equal((await sh(env(2), "echo private > /work/2/secret; echo $?")).out, "0");
-	assert.notEqual((await sh(env(1), "ls /work/2")).code, 0);
-	assert.notEqual((await sh(env(1), "cat /work/2/secret")).code, 0);
-	const read = await env(1).readTextFile("/work/2/secret", context);
-	assert.equal(read.ok, false);
+	const one = env(1);
+	for (const guess of [
+		"/work/2/secret",
+		"/work/../work/2/secret",
+		"/work/1/../2/secret",
+		"/proc/1/root/work/2/secret",
+		"/proc/1/cwd/../2/secret",
+	]) {
+		assert.notEqual((await sh(one, `cat ${guess}`)).code, 0, guess);
+		assert.equal((await one.readTextFile(guess, context)).ok, false, guess);
+	}
+	// Only its own folder of the work volume is mounted, and only its own processes, all its user's, are in sight.
+	assert.equal((await sh(one, "ls -A /work")).out, "1");
+	assert.equal((await sh(one, "awk '$5 ~ \"^/work\" { print $5 }' /proc/self/mountinfo")).out, "/work/1");
+	assert.equal((await sh(one, "ps -e -o uid= | sort -u | tr -d ' '")).out, "100001");
+	assert.equal((await sh(one, "grep -rls private /proc/[0-9]*/root/work /tmp 2>/dev/null; true")).out, "");
+	// And the other conversation's folder is its own user's alone, should it ever be mounted beside.
+	assert.equal((await sh(env(2), "stat -c '%u %a' /work/2; stat -c %u /work/2/secret")).out, "100002 700\n100002");
 });
 
-test("a conversation has no network: no address, no name, no route", { skip }, async () => {
+test("a conversation has no network: only loopback, no name resolves, and no connection leaves", { skip }, async () => {
 	assert.equal((await sh(env(1), "ls /sys/class/net")).out, "lo");
 	assert.notEqual((await sh(env(1), "getent hosts example.com")).code, 0);
-	assert.notEqual((await sh(env(1), "timeout 5 bash -c 'echo > /dev/tcp/1.1.1.1/53'")).code, 0);
+	assert.notEqual((await sh(env(1), "timeout 5 bash -c 'echo > /dev/tcp/1.1.1.1/443'")).code, 0);
 	const python = await sh(
 		env(1),
-		"command -v python3 >/dev/null || exit 0; python3 -c 'import socket; socket.create_connection((\"1.1.1.1\", 53), 3)'",
+		`python3 -c '
+import socket
+for attempt in (lambda: socket.getaddrinfo("example.com", 443), lambda: socket.create_connection(("1.1.1.1", 443), 3)):
+    try:
+        attempt()
+        print("reached")
+    except OSError as error:
+        print(type(error).__name__)
+'`,
 	);
-	assert.ok(python.code !== 0 || python.out === "", "python3 cannot connect either");
+	assert.equal(python.code, 0, python.out);
+	const failures = python.out.split("\n");
+	assert.equal(failures.length, 2, python.out);
+	assert.ok(!failures.includes("reached"), python.out);
+});
+
+test("the skills are in place, read-only, as is the daemon", { skip }, async () => {
+	const render = skills.find((file) => file.path === "docx/scripts/render.py") ?? assert.fail("no docx skill");
+	const sum = createHash("sha256").update(render.bytes).digest("hex");
+	assert.equal((await sh(env(1), "sha256sum /opt/mamilou/skills/docx/scripts/render.py | cut -d' ' -f1")).out, sum);
+	for (const place of ["/opt/mamilou/skills", "/opt/mamilou/skills/docx", "/opt/mamilou/bin"]) {
+		assert.notEqual((await sh(env(1), `touch ${place}/x`)).code, 0, place);
+	}
+	assert.notEqual((await sh(env(1), "rm -f /opt/mamilou/skills/docx/SKILL.md")).code, 0);
+	assert.notEqual((await sh(env(1), "echo > /opt/mamilou/bin/pi-env")).code, 0);
+	assert.equal((await env(1).writeFile("/opt/mamilou/skills/docx/SKILL.md", "mine", context)).ok, false);
+	const mounts = await sh(env(1), "awk '$5 ~ \"^/opt/mamilou\" { print $5, substr($6, 1, 2) }' /proc/self/mountinfo");
+	assert.deepEqual(mounts.out.split("\n").sort(), ["/opt/mamilou/bin ro", "/opt/mamilou/skills ro"]);
+});
+
+test("the docx skill makes a Word file, LibreOffice renders it, and the PDF reads back", { skip }, async () => {
+	const three = env(3);
+	const made = await sh(
+		three,
+		`python3 -c '
+from docx import Document
+document = Document()
+document.add_heading("Mamilou", 0)
+document.add_paragraph("Bonjour from the sandbox")
+document.save("letter.docx")
+' && python3 /opt/mamilou/skills/docx/scripts/render.py letter.docx`,
+	);
+	assert.equal(made.code, 0, made.out);
+	assert.deepEqual(made.out.split("\n"), ["render-letter/page-1.png"]);
+	assert.match((await sh(three, "pdftotext render-letter/letter.pdf -")).out, /Bonjour from the sandbox/);
+	// What `read` gets of them, through the conversation's daemon.
+	const pdf = await three.readBinaryFile("/work/3/render-letter/letter.pdf", context);
+	assert.ok(pdf.ok && Buffer.from(pdf.value.subarray(0, 5)).toString() === "%PDF-", "the PDF reads back");
+	const page = await three.readBinaryFile("render-letter/page-1.png", context);
+	assert.ok(page.ok && Buffer.from(page.value.subarray(1, 4)).toString() === "PNG", "the page reads back");
+	// And LibreOffice by hand, as the skill tells the model to convert a file.
+	const converted = await sh(
+		three,
+		"soffice --headless --convert-to pdf letter.docx >/dev/null && pdftotext letter.pdf -",
+	);
+	assert.match(converted.out, /Bonjour from the sandbox/);
 });
 
 test("the root is read-only, every capability is dropped, and /tmp is the conversation's own", { skip }, async () => {
@@ -139,7 +216,11 @@ test("read and write work on the conversation's files, and edit's changes stay",
 });
 
 test("an idle conversation's container is removed, and its folder stays for the next one", { skip }, async () => {
-	await delay(IDLE_MS + 2000);
+	// Idle, then the daemon's exit or its removal by force, then Docker's own removal: polled, for a slow machine.
+	const deadline = Date.now() + IDLE_MS + 20_000;
+	while ((await containers()).length > 0 && Date.now() < deadline) {
+		await delay(250);
+	}
 	assert.deepEqual(await containers(), [], "every container went once its daemon was idle");
 	assert.equal((await sh(env(1), "cat notes/today.md")).out, "one\ntwo");
 });
