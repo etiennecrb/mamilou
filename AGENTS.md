@@ -20,7 +20,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `public/` | The page's client modules (`app/`), the service worker, the icons and the manifest |
 | `styles/` | Tailwind and Basecoat entry, and the palette |
 | `skills/` | The assistant's skills, in the Agent Skills format |
-| `scripts/` | `sprite.sh`, the Sprites and the programs installed in them; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
+| `scripts/` | `sprite.sh`, the Sprites and how the programs get into them; `sandbox-packages.txt` and `sandbox-requirements.txt`, those programs and Python libraries; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
 | `docker/` | The image: `Dockerfile` and the entrypoint that runs the app beside the Cloudflare Tunnel connector |
 | `test/` | `node:test` files, one per area |
 

@@ -18,9 +18,11 @@
 #
 # bootstrap installs Ubuntu packages under /usr, where every conversation's PATH looks, and the Python libraries Ubuntu
 # does not package from PyPI, at pinned versions, into /opt/mamilou/python: a virtual environment that sees the
-# Ubuntu ones too and comes first in every conversation's PATH, so its `python3` has both. A conversation can use what
-# is installed from its next command. It is meant to be re-run: what is installed is left alone, and when nothing is
-# missing the Sprite is not touched. On a new Sprite it takes about three minutes.
+# Ubuntu ones too and comes first in every conversation's PATH, so its `python3` has both. Both are listed beside this
+# script, in sandbox-packages.txt and sandbox-requirements.txt, which the local sandbox's image installs too
+# (docker/sandbox.Dockerfile). A conversation can use what is installed from its next command. It is meant to be
+# re-run: what is installed is left alone, and when nothing is missing the Sprite is not touched. On a new Sprite it
+# takes about three minutes.
 #
 # The Sprite's egress is deny-all. An install allows the apt mirrors its sources name, and PyPI when a Python library is
 # missing, for the length of the install only, and denies everything again on the way out, failure included.
@@ -28,63 +30,19 @@
 # The app also sets deny-all again at its next start.
 set -Eeuo pipefail
 
-# The programs, as Ubuntu packages. Add one here, re-run bootstrap, and say what it is for below. Installed
-# without their recommends, so each one needed is named: the files people attach and the artifacts the assistant makes
-# need PDF tools (text and page images, page surgery, OCR'd scans, images to PDF, HTML to PDF, forms and overlays),
-# pandoc and the Python libraries for Word, Excel and data, charts, LibreOffice without its interface to render an
-# Office file to PDF and recalculate a spreadsheet (and so check one it made) with its Python bridge to fill in a
-# document's fields, the fonts Office documents expect, and HEIC conversion for iPhone photos. python3-venv makes the
-# environment below, whose pinned Pillow, first in every conversation's PATH, is what the app runs to shrink every image
-# `read` brings back, since the app decodes none itself (src/agent/workspace.ts); python3-pil is Ubuntu's, for the rest.
-packages=(
-	jq
-	poppler-utils
-	qpdf
-	img2pdf
-	ocrmypdf
-	ghostscript
-	weasyprint
-	tesseract-ocr
-	tesseract-ocr-eng
-	tesseract-ocr-fra
-	pandoc
-	python3-docx
-	python3-openpyxl
-	python3-pandas
-	python3-pypdf
-	python3-reportlab
-	python3-matplotlib
-	python3-pil
-	python3-venv
-	libreoffice-writer-nogui
-	libreoffice-calc-nogui
-	libreoffice-impress-nogui
-	python3-uno
-	fonts-liberation2
-	fonts-crosextra-carlito
-	fonts-crosextra-caladea
-	libheif-examples
-)
-
-# The Python libraries the skills use that Ubuntu does not package, pinned. python-pptx writes and edits PowerPoint
-# decks, pdfplumber reads a PDF's words and tables with their positions. So are the dependencies of theirs that no
-# Ubuntu package here satisfies, which pip would otherwise take at their latest, a different one on each Sprite:
-# Pillow above all, since this environment comes first in every conversation's PATH, the app's image shrinking
-# included (Ubuntu's is older than pdfplumber needs). Ubuntu's pdfminer.six is the one pdfplumber pins.
-#
-# Each is pinned to the one wheel Ubuntu 26.04's Python 3.14 installs on the Sprite's x86_64, by its sha256: pip
-# installs nothing else, and builds nothing from source. A new Ubuntu Python fails the install on its hashes. To bump
-# one, or after that, take its new version's wheel and hash from https://pypi.org/pypi/<name>/<version>/json, and the
-# dependencies pip then installs beyond these (`pip install --dry-run --report -` in the Sprite's environment lists
-# them); then re-run bootstrap.
+# The programs and the Python libraries, from the lists the image shares, so the two cannot drift. One item per line,
+# comments and blank lines skipped, a last line without its newline kept; a loop rather than mapfile, which macOS's bash
+# lacks.
+lists=$(dirname "${BASH_SOURCE[0]}")
+packages=()
+python_packages=()
+while IFS= read -r line || [[ -n "${line}" ]]; do
+	[[ "${line}" =~ ^(#|$) ]] || packages+=("${line}")
+done <"${lists}/sandbox-packages.txt"
+while IFS= read -r line || [[ -n "${line}" ]]; do
+	[[ "${line}" =~ ^(#|$) ]] || python_packages+=("${line}")
+done <"${lists}/sandbox-requirements.txt"
 python_dir=/opt/mamilou/python
-python_packages=(
-	"python-pptx==1.0.2 --hash=sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba"
-	"pdfplumber==0.11.10 --hash=sha256:7741ea81bf165b474b153e6789d10d18e06b6ddcf3ec84289c3ef2fed6802580"
-	"pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d"
-	"pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37"
-	"xlsxwriter==3.3.1 --hash=sha256:8e2c89e59d733fe59e112317218c64fbbc276d90a8c144ebd6f7fa15e7ab184a"
-)
 pypi_hosts=(pypi.org files.pythonhosted.org)
 
 sprite_cli=${SPRITE_CLI:-sprite}
