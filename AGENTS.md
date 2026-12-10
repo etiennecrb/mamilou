@@ -20,8 +20,8 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `public/` | The page's client modules (`app/`), the service worker, the icons and the manifest |
 | `styles/` | Tailwind and Basecoat entry, and the palette |
 | `skills/` | The assistant's skills, in the Agent Skills format |
-| `scripts/` | `sprite.sh`, the Sprites and how the programs get into them; `sandbox-packages.txt` and `sandbox-requirements.txt`, those programs and Python libraries; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
-| `docker/` | The image: `Dockerfile` and the entrypoint that runs the app beside the Cloudflare Tunnel connector |
+| `scripts/` | `sprite.sh`, the Sprites and how the programs get into them; `sandbox-packages.txt` and `sandbox-requirements.txt`, those programs and Python libraries, which the local sandbox's image installs too; `sandbox-check.sh`, that image checked as the app runs it; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
+| `docker/` | The images: `Dockerfile` and the entrypoint that runs the app beside the Cloudflare Tunnel connector; `sandbox.Dockerfile`, the local sandbox's, one container per conversation |
 | `test/` | `node:test` files, one per area |
 
 ## Commands
@@ -37,6 +37,7 @@ npm run lint:scripts # Ruff and ShellCheck on the skills' Python and the shell s
 npm run build:assets # CSS and vendored scripts, after a new Tailwind class or a change in styles/
 npm run build && node scripts/browser-check.mjs chromium   # every page in a real browser
 docker build --platform linux/amd64 -f docker/Dockerfile .
+docker build --platform linux/amd64 -f docker/sandbox.Dockerfile -t mamilou-sandbox . && scripts/sandbox-check.sh
 ```
 
 ### A local instance

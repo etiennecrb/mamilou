@@ -9,13 +9,14 @@
 # app's image shrinking included (Ubuntu's is older than pdfplumber needs). Ubuntu's pdfminer.six is the one pdfplumber
 # pins.
 #
-# Each is pinned to the one wheel Ubuntu 26.04's Python 3.14 installs on x86_64, the Sprite's and the image's, by its
-# sha256: pip installs nothing else, and builds nothing from source. A new Ubuntu Python fails the install on its
-# hashes. To bump one, or after that, take its new version's wheel and hash from
+# Each is pinned to the wheels Ubuntu 26.04's Python 3.14 installs, by their sha256: one for every machine where it is
+# pure Python, else the x86_64 one (a Sprite's, and the image's on most machines) and the aarch64 one (the image's
+# on a Raspberry Pi or Apple Silicon). pip installs nothing else, and builds nothing from source. A new Ubuntu Python
+# fails the install on its hashes. To bump one, or after that, take its new version's wheels and hashes from
 # https://pypi.org/pypi/<name>/<version>/json, and the dependencies pip then installs beyond these
 # (`pip install --dry-run --report -` in the environment lists them); then re-run bootstrap and rebuild the image.
 python-pptx==1.0.2 --hash=sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba
 pdfplumber==0.11.10 --hash=sha256:7741ea81bf165b474b153e6789d10d18e06b6ddcf3ec84289c3ef2fed6802580
-pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
-pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37
+pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d --hash=sha256:5933fcea5a5ba64c686f55c886a115cbfd92f2900460784a1e79909fdbafd7b6
+pypdfium2==5.15.2 --hash=sha256:dc31aea5b0fb9fefc9b537a65f4113980b2c40798445736a7e6565bc85161e37 --hash=sha256:dd46e93c0c3a73f6cea8489baff6d77a5d0759dd53fbbce0aeb49c91830176fc
 xlsxwriter==3.3.1 --hash=sha256:8e2c89e59d733fe59e112317218c64fbbc276d90a8c144ebd6f7fa15e7ab184a
