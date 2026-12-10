@@ -2,7 +2,7 @@
 // the question cards' answers, the composer's switches and its place on the page and above a phone's keyboard.
 
 import { requestFailed } from "./connection.js";
-import { followFrom, questions, scroller } from "./transcript.js";
+import { enter, followFrom, questions, scroller } from "./transcript.js";
 
 export const newRequestId = () =>
 	crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -48,12 +48,14 @@ function readDraft(raw) {
 	return { text: raw, at: undefined };
 }
 
+// A message on its way stays in the draft, before what is typed meanwhile, until the server has it: a page closed or
+// reloaded in between still has it.
 function saveDraft() {
 	const form = composer();
 	if (!form) {
 		return;
 	}
-	const text = form.elements.text.value;
+	const text = withSent(form.elements.text.value);
 	try {
 		if (text.trim() === "") {
 			localStorage.removeItem(draftKey());
@@ -384,17 +386,33 @@ document.addEventListener("keydown", (event) => {
 // The questions on the page when a message leaves: the one sent comes next, before or after the response. An answer to
 // a question card is a message too.
 let questionsAtSend = 0;
-// What the composer's message carried, its text and its files' chips: once it is sent, only that is cleared, and what
-// the reader typed or attached while it was on its way stays.
+// What the composer's message carried, its text, its files' chips and its request ID. It leaves the composer as it is
+// sent, for a pending copy at the end of the transcript, so what the reader types or attaches meanwhile is a new message.
 let sentMessage;
+/** `typed` after the text of the message on its way, if there is one: what the composer held before it was sent. */
+const withSent = (typed) => [sentMessage?.text ?? "", typed].filter((text) => text.trim() !== "").join("\n");
 const isAnswerForm = (elt) => elt.matches?.("form[data-ask]") === true;
 document.addEventListener("htmx:beforeRequest", (event) => {
-	if (event.detail.elt === composer() || isAnswerForm(event.detail.elt)) {
+	const form = composer();
+	if (event.detail.elt === form || isAnswerForm(event.detail.elt)) {
 		questionsAtSend = questions().length;
 	}
-	if (event.detail.elt === composer()) {
-		sentMessage = { text: composer().elements.text.value, chips: [...(fileList()?.children ?? [])] };
+	if (event.detail.elt !== form) {
+		return;
 	}
+	// htmx has read the form by now: emptying it changes nothing of what is sent.
+	sentMessage = {
+		text: form.elements.text.value,
+		chips: [...(fileList()?.children ?? [])],
+		requestId: form.elements.requestId.value,
+	};
+	showPending(sentMessage);
+	form.elements.text.value = "";
+	for (const chip of sentMessage.chips) {
+		chip.remove();
+	}
+	saveDraft();
+	followFrom(questionsAtSend + 1);
 });
 
 // While a message is on its way, Send is a spinner (app.css) that takes no second tap: htmx would queue it, and send
@@ -416,22 +434,28 @@ document.addEventListener("htmx:afterRequest", (event) => {
 	const status = event.detail.xhr?.status ?? 0;
 	const successful = event.detail.successful ?? (status >= 200 && status < 300);
 	document.body.dataset.sendError = successful ? "false" : "true";
-	if (successful) {
-		if (!answered) {
-			const typed = form.elements.text.value;
-			if (typed === sentMessage?.text) {
-				form.reset();
-			} else if (sentMessage !== undefined && typed.startsWith(sentMessage.text)) {
-				// Words added after what was sent stay, without it.
-				form.elements.text.value = typed.slice(sentMessage.text.length).trimStart();
-			}
-			for (const chip of sentMessage?.chips ?? []) {
-				chip.remove();
-			}
-			sentMessage = undefined;
+	if (!answered) {
+		// A message the stream already brought was sent, whatever the answer says: its pending copy is gone, and it does
+		// not come back to the composer. One that failed does, before what the reader typed or attached meanwhile, as the
+		// composer held it; with something added, it is a new message.
+		if (!successful && dropPending(sentMessage?.requestId)) {
+			const added = isWriting();
+			form.elements.text.value = withSent(form.elements.text.value);
+			fileList()?.prepend(...sentMessage.chips);
+			form.elements.requestId.value = added ? newRequestId() : sentMessage.requestId;
+		} else if (successful) {
 			freshRequestId();
-			saveDraft();
+			// A message sent again that had landed already brings no snapshot: the transcript holds it.
+			settlePending();
+			// Accepted, it shows in the next transcript snapshot, or the notice of a Stop that withdrew it does.
+			if (sentMessage !== undefined) {
+				pendingOf(sentMessage.requestId)?.setAttribute("data-sent", "");
+			}
 		}
+		sentMessage = undefined;
+		saveDraft();
+	}
+	if (successful) {
 		followFrom(questionsAtSend + 1);
 		if (!answered) {
 			focusComposer();
@@ -440,6 +464,94 @@ document.addEventListener("htmx:afterRequest", (event) => {
 	// Sent or not, Send is the arrow again; after the draft page's first message it spins on until the thread opens.
 	if (!answered) {
 		syncSend();
+	}
+});
+
+// --- Pending messages -----------------------------------------------------------------------------------------
+// A message shows at the end of the transcript as it leaves, faded like a queued one, from the server's template. It
+// stays through every snapshot until one holds a message with its request ID, so an answer streaming meanwhile does not
+// make it flicker; a failed send takes it away. On the draft page, which has no stream, it stays until the thread opens.
+const pendingList = () => document.getElementById("pending-messages");
+
+function showPending({ text, chips, requestId }) {
+	const list = pendingList();
+	const template = document.getElementById("pending-message");
+	if (!list || !template) {
+		return;
+	}
+	const message = template.content.firstElementChild.cloneNode(true);
+	message.dataset.requestId = requestId;
+	const said = message.querySelector("[data-pending-text]");
+	if (text.trim() === "") {
+		said.closest(".bubble-own").remove();
+	} else {
+		said.textContent = text.trim();
+	}
+	// The files it takes, as their chips without the button that takes them off.
+	const files = message.querySelector("[data-pending-files]");
+	for (const chip of chips.filter((candidate) => candidate.matches("[data-upload]"))) {
+		const copy = chip.cloneNode(true);
+		copy.querySelector("[data-remove-file]")?.remove();
+		files.append(copy);
+	}
+	if (files.children.length === 0) {
+		files.remove();
+	}
+	list.append(message);
+	enter(message);
+	syncEmpty();
+}
+
+/** The pending copy of the message sent with `requestId`, if it still shows. */
+const pendingOf = (requestId) =>
+	[...(pendingList()?.children ?? [])].find((message) => message.dataset.requestId === requestId);
+
+/** Takes away the pending copy of the message sent with `requestId`; whether it still showed. */
+function dropPending(requestId) {
+	const message = pendingOf(requestId);
+	message?.remove();
+	syncEmpty();
+	return message !== undefined;
+}
+
+/** Whether the reader is writing something: text or files in the composer. */
+function isWriting() {
+	// A page with no composer has nothing being written.
+	const text = composer()?.elements.text.value.trim() ?? "";
+	return text !== "" || (fileList()?.children.length ?? 0) > 0;
+}
+
+/**
+ * Whether reloading would lose what the reader wrote: what the composer holds, or a message on its way, which a failed
+ * send puts back. One the server has shows again after a reload.
+ */
+export const wouldLose = () => isWriting() || sentMessage !== undefined;
+
+/** Whether `node`, a message a snapshot drew or what holds it, was showing as pending: it is not new to the reader. */
+export function wasPending(node) {
+	const message = node.matches("[data-request-id]") ? node : node.querySelector("[data-request-id]");
+	return message !== null && pendingOf(message.dataset.requestId) !== undefined;
+}
+
+/**
+ * After a snapshot of `region`: the pending messages it brought go, the transcript's own taking their place. A
+ * transcript snapshot also takes away those the server accepted that it does not show: withdrawn by a Stop, say.
+ */
+export function settlePending(region) {
+	for (const message of [...(pendingList()?.children ?? [])]) {
+		const id = CSS.escape(message.dataset.requestId);
+		const shown = document.querySelector(`#entries [data-request-id="${id}"], #live [data-request-id="${id}"]`);
+		if (shown || (region?.id === "entries" && message.dataset.sent !== undefined)) {
+			message.remove();
+		}
+	}
+}
+
+// A page the browser kept (Back to the draft after it opened its thread) shows no message on its way any more.
+addEventListener("pageshow", (event) => {
+	if (event.persisted) {
+		pendingList()?.replaceChildren();
+		syncEmpty();
 	}
 });
 
@@ -473,9 +585,11 @@ const welcomeComposer = document.getElementById("welcome-composer");
 const footerComposer = document.getElementById("footer-composer");
 
 export function syncEmpty() {
-	// The new chat's draft page has no transcript at all, so it is empty by definition.
+	// The new chat's draft page has no transcript at all, so it is empty by definition, until a message leaves it.
 	const entries = document.getElementById("entries");
-	const empty = entries === null || entries.querySelector("[data-empty]")?.dataset.empty === "true";
+	const empty =
+		(entries === null || entries.querySelector("[data-empty]")?.dataset.empty === "true") &&
+		!pendingList()?.firstElementChild;
 	document.body.dataset.empty = empty ? "true" : "false";
 	if (welcome) {
 		welcome.classList.toggle("hidden", !empty);

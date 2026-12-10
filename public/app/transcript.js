@@ -1,6 +1,6 @@
 // The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying,
 // the busy state and the live region that says an answer finished.
-import { focusComposer, newRequestId } from "./composer.js";
+import { focusComposer, newRequestId, wasPending } from "./composer.js";
 
 // --- Live region --------------------------------------------------------------------------------------------
 // One polite region for the whole page. The live part changes ten times a second while an answer streams, so it is
@@ -96,7 +96,7 @@ seeTranscript();
  * After a snapshot of `region`, before the page reads the live part's new state: marks what it brought that the reader
  * has not seen. A transcript block is new only at the end, past every block seen, and only while no run is going: the
  * run's own steps and text, which reach the transcript as it goes and when it ends, were in the live part already. A
- * reader's message is new unless it waited there as a queued one.
+ * reader's message is new unless it waited there as a queued one, or showed as pending.
  */
 export function enterNew(region) {
 	const live = document.getElementById("live");
@@ -109,9 +109,10 @@ export function enterNew(region) {
 		const running = document.body.dataset.busy === "true";
 		for (const [index, block] of all.entries()) {
 			if (!seenBlocks.has(block) && index >= after && (!running || block.matches(".own-message"))) {
-				// A queued message taken by the run is drawn in the transcript before the live part lets it go.
+				// A queued message taken by the run is drawn in the transcript before the live part lets it go, and one that
+				// left the composer showed as pending.
 				const queued = block.matches(".own-message") && live?.querySelector("[id^='queued-'] .own-message");
-				if (!queued) {
+				if (!queued && !wasPending(block)) {
 					enter(block);
 				}
 			}
@@ -126,7 +127,7 @@ export function enterNew(region) {
 	for (const node of markedIds(region)) {
 		if (!seenIds.has(node.id)) {
 			seenIds.add(node.id);
-			if (!node.parentElement?.closest("[data-enter]")) {
+			if (!node.parentElement?.closest("[data-enter]") && !wasPending(node)) {
 				enter(node);
 			}
 		}

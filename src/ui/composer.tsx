@@ -1,6 +1,7 @@
 import type { Child } from "hono/jsx";
 import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
 import { type Language, t } from "../i18n.ts";
+import { PendingMessageTemplate } from "./chat.tsx";
 import { UploadTemplate } from "./files.tsx";
 import {
 	ArrowUpIcon,
@@ -183,6 +184,7 @@ export function Composer({
 				</div>
 			</form>
 			<UploadTemplate language={language} />
+			<PendingMessageTemplate language={language} />
 			<p class="send-error mt-2 px-4 text-sm text-destructive" role="status">
 				{t(language, "sendError")}
 			</p>

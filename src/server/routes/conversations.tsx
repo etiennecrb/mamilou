@@ -153,6 +153,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 				authors: () => authorsOf(my, conversation.id),
 				versions: (entries) => versionsOf(my, entries),
 				forks: () => my.forkMarks(conversation.id),
+				requests: () => my.requestIds(conversation.id),
 				// Made private, or deleted, while the page was open: the stream ends, and its next connection 404s.
 				allowed: async () => (await my.get(conversation.id)) !== undefined,
 				subscribe: (listener) => {

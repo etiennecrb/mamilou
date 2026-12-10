@@ -17,6 +17,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { isMessageEntry } = await import("../src/agent/files.ts");
+const { Entries, Live } = await import("../src/ui/chat.tsx");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -81,6 +82,44 @@ test("Send now on a message that is no longer queued changes nothing", async () 
 		// The first message was taken up at once: its request ID finds its submission, but nothing waits in the inbox.
 		const submission = await conversation.submit({ type: "input", content: "hello", requestId: "queue-gone" }, context);
 		assert.equal(await agent.as(OWNER).steer(conversation, submission.id, "en"), "gone");
+	} finally {
+		await conversation?.abort(context);
+		await agent.close();
+	}
+});
+
+test("the reader's messages carry the request IDs they were sent with, queued and once placed", async () => {
+	const agent = await openAgent();
+	const me = agent.as(OWNER);
+	let conversation: Conversation | undefined;
+	try {
+		// The dev model reads the clock twice before it answers, so a second message waits in the inbox meanwhile.
+		const id = await me.start({ text: "check the time twice", files: [] }, "request-first", "en");
+		conversation = await me.get(id);
+		assert.ok(conversation);
+		await me.send(conversation, { text: "and then hi", files: [] }, "request-second", "en");
+		const view = await viewState(conversation, context);
+		try {
+			const queued = await me.requestIds(id);
+			const live = String(await Live({ view: view.value, language: "en", requests: queued }).toString());
+			assert.match(live, /id="queued-\d+"[^>]*><div class="own-message[^"]*" data-request-id="request-second">/);
+			const shown = String(await Entries({ view: view.value, language: "en", requests: queued }).toString());
+			assert.match(shown, /<div class="own-message[^"]*" data-request-id="request-first">/);
+
+			const deadline = Date.now() + 10_000;
+			while ((await me.list("en")).find((chat) => chat.id === id)?.running) {
+				assert.ok(Date.now() < deadline, "the run did not end within 10 s");
+				await sleep(50);
+			}
+			const placed = await me.requestIds(id);
+			const entries = String(await Entries({ view: view.value, language: "en", requests: placed }).toString());
+			assert.deepEqual(
+				[...entries.matchAll(/data-request-id="([^"]+)"/g)].map((match) => match[1]),
+				["request-first", "request-second"],
+			);
+		} finally {
+			view.dispose();
+		}
 	} finally {
 		await conversation?.abort(context);
 		await agent.close();
