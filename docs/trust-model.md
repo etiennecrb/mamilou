@@ -1,0 +1,81 @@
+# Trust model
+
+Mamilou is built for one family, behind Cloudflare Access or on a trusted network. Each section says what holds, then where it stops.
+
+## Who someone is
+
+Behind Access, every request carries Access's signed token. The app checks its signature, audience and expiry before reading the person's address, and refuses a request without one, even from inside the Fly network.
+
+Without Access, every request is the owner's and `<name>.localhost` is anyone's to type. Keep it on `127.0.0.1` unless you trust the network.
+
+## What each person sees
+
+- Another person's private conversation, note, project or document answers as if it did not exist, to the page and to the model.
+- A conversation's prompt and tools reach only what all its readers may see, so a shared conversation sees only the family's things.
+- Sharing is a person's act on a page, never the model's. Sharing a conversation shows all of it, and a project or note given to the family is everyone's for good.
+
+**Limits.** This holds against a mistake or a curious look, not against someone with the Fly or Cloudflare account, who can read the database. The Family note is read by everyone, so the assistant keeps a present or a surprise in a person's own note.
+
+## Untrusted content
+
+Model output, web pages, files and the family's apps' own words are all untrusted.
+
+- Markdown renders without HTML, and a strict Content Security Policy loads only the app's own scripts and images. Pictures from Commons are fetched and served by the app.
+- A file's type comes from its bytes. Pictures open in the page under a sandbox, text is rendered by the server like an answer, and HTML, SVG and anything unknown only download.
+- Writes need a header another site cannot send.
+
+**Limits.** A hostile page or file can still try to steer the model. What it can reach is set by the sections below.
+
+## The sandbox
+
+Commands run in a Fly Sprite, a separate VM with no key, no database and no network. Each conversation runs as its own Unix user, with its own directory, network, process list and `/tmp`, no way to gain privileges and no view of the Sprite's own controls.
+
+**Limits.** A kernel exploit could reach the other conversations' files, never the keys or the database. A conversation's working files in the Sprite are not backed up; its attachments and returned files are stored, and backed up, beside the database.
+
+## What leaves the app
+
+Each tool has a mode. **Ask** waits on a card that shows what would be sent, and the app records the answer from the card, never from the model. **Auto** is judged by a guard model that reads only the people's own messages and the call, never the pages or files the conversation brought in. When the judge does not answer, a person is asked; a call never goes by default.
+
+A connector turned off leaves the conversation's tools and prompt entirely, so a conversation about a private document with the web off has no web tool to send it with. Calls made before stay in the transcript.
+
+**Limits.** Web search and maps go without asking by default, so a document could lead the model to put its contents in a search. Auto lowers the odds without closing the door: a call that looks like what you asked can still carry data out, in a subdomain for instance.
+
+## Notes and documents
+
+Family, and the title and summary of every note a conversation may see, are in its prompt. The assistant is told to save only what you said, and what comes from a page or file only when asked. Every save shows as a step, every note keeps its history, and only a person deletes a note for good.
+
+Every prompt lists the family's documents by name and a one-sentence description of what each is, never what it says. A document's content reaches a conversation only once someone allows it there, on a card that says when the conversation has used web tools. The app, never the model, lists what was allowed. A project's conversations read all its files without asking.
+
+**Limits.** A page that got the assistant to save something would steer later conversations too. Keep in a project only what all its conversations may see.
+
+## Connectors and keys
+
+The owner adds each connector after reading what its server lists and says. Its address must be a public https host, checked against every address its name resolves to at each connection, and a redirect is never followed. The prompt holds what the owner confirmed, never what the server says later, except for the family's apps service, whose tools are re-read, cleaned and capped, with unknown tools on Never.
+
+Typed keys and each person's sign-ins are stored sealed with `CONNECTOR_KEY`. A key goes only to its server, in the header the owner named; a sign-in's tokens only to its server and the authorization server it names. Neither reaches the model, a page or the log. A sign-in returns to `APP_URL`, never to an address read from a request, and its state is bound to its person, used once and only within ten minutes. Disconnect forgets it, and revokes it where the server allows. A person's own sign-in is used only in their private conversations and their own scheduled runs.
+
+**Limits.** An added connector sees what the model sends it: each one is a new way out. Someone with the Fly account can read both the sealed keys and `CONNECTOR_KEY`.
+
+## The family's apps
+
+The family's apps live in Cliquet, outside the app's database and backups, under one family account. Every conversation reaches them, like Family. Cliquet checks each change against the app's rules and keeps every version, and the app adds the name of the person who asked to each change, never the model. A program over an app goes without a card unless the owner sets Cliquet's `execute` to Ask, but a new version of an app that holds data always waits on one. Accepting a share, deleting an app and handing out access are never the assistant's, and a share from outside shows only its name, owner and role until a person accepts it, so a stranger's words reach no prompt.
+
+An app's screen is code from the Cliquet server. The app refuses one that loads anything from elsewhere, serves it itself under a policy that lets it fetch nothing, and runs it in a sandboxed frame with no origin, so it reaches neither the app's pages nor its cookies. A browser's WebRTC is outside any page's policy.
+
+**Limits.** Whoever holds the family's Cliquet token reads and changes every app. A tap on a screen acts at once as the family's account, and Cliquet's history does not say who tapped.
+
+## Calendar and scheduled tasks
+
+The assistant reads the family calendar freely and changes it only through a card that shows the event before and after; the change is written only if the event did not change meanwhile. The key is a service account's, which sees only the calendars shared with it and can invite nobody.
+
+A scheduled task is set up only once a person approves its card. A run sees what its audience may see, and what it would change still waits on a card.
+
+**Limits.** A hostile page in the same conversation could lead the assistant to put calendar events in a search. A scheduled run can be steered by a page it reads.
+
+## Notifications and outside services
+
+Each notification is encrypted for its device: the browser's push service sees when one goes, not what it says. The device shows the conversation's title and the answer's first line, on the lock screen too unless previews are hidden. Only the message's writer is notified (for a scheduled run, its person or the family), and never while one of their pages shows the conversation.
+
+The app calls the model provider and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and Access's signing keys. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with a model provider that neither stores nor trains on them.
+
+The app's only cookies remember the language and the theme.

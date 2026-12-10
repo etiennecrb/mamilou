@@ -1576,7 +1576,7 @@ test("a catalog read from Cliquet's first version still opens, and reading its e
 		const catalog = me.catalog;
 		assert.ok(catalog && endpoint && builder);
 
-		// What the README asks of the owner: read the endpoint again, then remove the builder, which is gone.
+		// What the owner does after Cliquet's change to one endpoint: read the endpoint again, then remove the builder, which is gone.
 		await catalog.confirm(OWNER, await catalog.reread(OWNER, endpoint), { modes: {}, sentence: "yours" });
 		await assert.rejects(catalog.reread(OWNER, builder), "the first version's builder cannot be read again");
 		await catalog.remove(builder);

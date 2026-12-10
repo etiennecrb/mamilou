@@ -4,13 +4,14 @@ Instructions for coding agents working in this repository. This is the only agen
 
 ## What Mamilou is
 
-Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what a person sees and the configuration, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, and the code for the how.
+Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what Mamilou is, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, [docs/](docs) for the configuration and the trust model, and the code for the how.
 
 ## Repository map
 
 | Path | Contents |
 | --- | --- |
 | `ARCHITECTURE.md` | The main architectural decisions, each with its reason |
+| `docs/` | `configuration.md`, every environment variable; `trust-model.md`, each boundary and its limits; `assets/`, the README's pictures |
 | `SECURITY.md`, `CONTRIBUTING.md` | How to report a vulnerability, and why pull requests are closed for now |
 | `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (`views.tsx`) and the live updates (`stream.ts`) |
 | `src/agent/` | The assistant on Pi Durable: conversations, notes, schedules, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP |
@@ -47,7 +48,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 ```
 
 - The URL is the `mamilou listening on …` line in `<dir>/server.log`. Stop only what you started, with `kill -- -<pgid>`, never `pkill` on a shared pattern.
-- With the README's variables in its environment, the same command runs with the real services, which are billed. A Sprite of its own comes from `scripts/sprite.sh new` and goes with `scripts/sprite.sh rm`: never another instance's or a deployment's.
+- With the variables of `docs/configuration.md` in its environment, the same command runs with the real services, which are billed. A Sprite of its own comes from `scripts/sprite.sh new` and goes with `scripts/sprite.sh rm`: never another instance's or a deployment's.
 - **Never read, print or store a secret yourself.** When a key is missing, say which.
 - Without `MODEL`, the faux model answers: it thinks, writes Markdown and calls a tool, and asks with a card for "ask me", saves for "remember that …", fails for "fail", makes a plan for "make a plan", proposes a task for "schedule: …". `src/agent/dev-model.ts` lists the rest.
 
@@ -56,7 +57,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 - Strict TypeScript, Biome only, with the rules `biome.json` adds. `noUncheckedIndexedAccess` is on. Export only what another module uses.
 - The skills' Python follows `ruff.toml`, and the shell scripts ShellCheck. A disabled check says why, on the line before.
 - Exact dependency versions, `package-lock.json` committed. `@earendil-works/*` and the Sprites packages are pinned on purpose: read their changelogs before a bump, and their `README.md` and `.d.ts` files before using an API, since they are newer than your training. A Pi Durable upgrade may migrate the database forward only: tell the user to copy `./data` first.
-- A new environment variable goes in `src/config.ts` and the README's table; `process.env` is read nowhere else.
+- A new environment variable goes in `src/config.ts` and the table in `docs/configuration.md`; `process.env` is read nowhere else.
 - All interface text goes through `src/i18n.ts`, in English and in French with **tu**. The assistant's name is `{assistant}` in the copy and `assistantName()` in code, never written in.
 - No inline style, event handler or CDN: the CSP allows only the app's own files. Basecoat components first, Tailwind classes otherwise. Check a layout at desktop width, at 390 px and on an emulated phone.
 - A third-party service comes in through its MCP server. A hand-written tool never has a credential in reach.
@@ -98,7 +99,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 
 - `npm run check:ci` and `npm run lint:scripts` pass, and every CI job with them: `check` passes only when all do.
 - A change a person sees is tried in a browser, in an instance of your own.
-- `README.md` changes with what a person sees or configures, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision.
+- `docs/configuration.md` changes with what a person configures, `docs/trust-model.md` with a boundary, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision. `README.md` is the project's front page: it changes only with what Mamilou is, never with each feature.
 
 ## Data and writing
 

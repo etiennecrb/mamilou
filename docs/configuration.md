@@ -1,0 +1,58 @@
+# Configuration
+
+Mamilou reads its configuration from the environment. The [README](../README.md#try-it) runs it with none.
+
+## Locally
+
+- **Two people locally:** open the app on `localhost` and on `marie.localhost`. Any `<name>.localhost` is the person `<name>@localhost`, in a browser that sends those names to your machine, as Chrome does.
+- **Start over:** stop the app and delete `./data`.
+- **The real services:** set the variables below in the app's environment. For the shell, `scripts/sprite.sh new` makes a throwaway Sprite to name in `SPRITE_NAME`, with the `sprite` CLI logged in; the script's header says how Sprites are made and checked.
+
+## Variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ASSISTANT_NAME` | `Mamilou` | What the family calls the assistant, in the interface, the installed app's name, notifications and her prompt: up to 40 letters, digits, spaces and the marks a name has. French copy writes it after « de » and « à », so a name that starts with a vowel reads « de Amélie » |
+| `MODEL` | `faux/faux-1` | The model, as `fireworks/<model-id>` from the pinned `pi-ai` catalog; `faux/faux-1` is the local fake |
+| `GUARD_MODEL` | `MODEL` | The model that judges each call of a tool on auto mode, as `MODEL` is written: a stronger one than the chat's may be worth it |
+| `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
+| `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in |
+| `THINKING_LEVEL` | `max` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; pi-ai lowers it to what the model offers, and anything else stops the start |
+| `FIREWORKS_API_KEY` | — | Required when `MODEL` is a Fireworks model |
+| `EXA_API_KEY` | — | Exa's MCP server: the web tools |
+| `GOOGLE_MAPS_API_KEY` | — | Google's Maps Grounding Lite MCP server: places, weather and routes ([how to make it](#the-google-keys)) |
+| `GOOGLE_MAPS_EMBED_KEY` | — | The Maps Embed key maps are drawn with. It reaches the browser: restrict it to that API and the app's domain |
+| `GOOGLE_CALENDAR_KEY` | — | A Google service account's JSON key, on one line: the family calendar ([how to make it](#the-google-keys)) |
+| `GOOGLE_CALENDAR_ID` | — | Required with `GOOGLE_CALENDAR_KEY`: the calendar's ID, shared with the service account with "Make changes to events" |
+| `SPRITES_TOKEN` | — | Fly Sprites token: `bash`, `read`, `write` and `edit` in a Sprite |
+| `SPRITE_NAME` | — | Required with `SPRITES_TOKEN`: this database's own Sprite, created if missing. Never share one between two databases, a restored backup included |
+| `PORT` | `8080` | Port to listen on |
+| `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` to reach it from another device |
+| `DATA_DIR` | `data/` in the app folder | The SQLite database (`app.sqlite`) and the stored files (`files/`); a relative path is read from the current directory |
+| `TZ` | `Europe/Paris` | The time zone of the clock tool, the sidebar's days and the scheduled tasks |
+| `ACCESS_TEAM` | — | The Cloudflare Access team, the start of `<team>.cloudflareaccess.com`. With `ACCESS_AUD`, each request is the person Access's signed token names, and one without a token is refused |
+| `ACCESS_AUD` | — | The Access application's Application Audience (AUD) tag; set with `ACCESS_TEAM` or not at all |
+| `OWNER_EMAIL` | `me@localhost` | The owner's address, as Access gives it: whose every request is without Access, and whose are the things from before Mamilou knew people. Required with Access. Also the contact Wikimedia's policy asks for (without it Commons allows 10 requests a minute instead of 200). Printable ASCII with one `@` and no parentheses, or the start stops |
+
+A change to `MODEL` or `THINKING_LEVEL` applies to every conversation at the next start.
+
+## The Google keys
+
+**Maps.** `GOOGLE_MAPS_API_KEY`: in a Google Cloud project with billing, enable the Maps Grounding Lite API (`mapstools.googleapis.com`), then create an API key restricted to it. Each search, weather or route request is billed. Google allows Maps results only with a model provider that neither stores them nor trains on them: check the model's terms first.
+
+`GOOGLE_MAPS_EMBED_KEY` reaches the browser, in each map's URL: make it a key of its own, restricted to the Maps Embed API (`maps-embed-backend.googleapis.com`) and to the app's website, plus `http://127.0.0.1:<port>` for a local instance on a fixed `PORT`. Embed requests are free.
+
+**The family calendar.** The app reaches the Calendar API as a service account (`src/agent/google-calendar.ts`), because Google's Calendar MCP server takes only a person's sign-in. The account sees only the calendars shared with it, and Google lets it invite nobody.
+
+1. In a Google Cloud project of your own, enable the **Google Calendar API** (`calendar-json.googleapis.com`).
+2. **IAM & Admin → Service accounts → Create service account**, with no role, then **Keys → Add key → JSON**. Keep the file outside the repository: `.gitignore` and `.dockerignore` refuse `key.json` and Google's `<project>-<12 hex>.json` names in case.
+3. In Google Calendar, as the calendar's owner: **Settings → the calendar → Share with specific people**, and add the service account's address with **Make changes to events**.
+4. `GOOGLE_CALENDAR_ID` is the calendar's ID, under **Integrate calendar**, and `GOOGLE_CALENDAR_KEY` the key on one line (`jq -c . key.json`). Then delete the file.
+
+The key never expires. Whoever has it can read and change that calendar, and nothing else, until it is deleted in the Cloud console.
+
+## The family's apps
+
+The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet), as one account for the whole family. The owner makes an API token in Cliquet's console and adds Cliquet's endpoint, `https://<server>/me/mcp`, on the connectors page, with the header `Authorization` and the key `Bearer cliquet_…` (typing a key needs `CONNECTOR_KEY`). Then they switch The family's apps service on its card. Everyone acts as that account, so every app is the family's, and nobody else signs in to Cliquet. When the account may build apps, the same endpoint has the builder's tools, which a conversation has only once it makes an app; its card says whether it may.
+
+After Cliquet's change to one endpoint, an older catalog needs one step from the owner: removing the builder's connector (`/builder/mcp`), which Cliquet no longer serves. The endpoint's card takes in its new tools by itself.
