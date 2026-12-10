@@ -1,7 +1,7 @@
 # Check every pull request, then every push to main: the code, the scripts, the commit messages, the app's image built
-# and smoke-tested, the local sandbox's image built and checked, and the pages in Chromium and WebKit. Nothing here
-# deploys: a deployment pins a commit of main in a repository of its own, with its fly.toml and its secrets. Never add
-# one here: a variable passed to a step is printed in its log, which anyone can read.
+# and smoke-tested, the local sandbox's image built and checked with the app's backend on it, and the pages in Chromium
+# and WebKit. Nothing here deploys: a deployment pins a commit of main in a repository of its own, with its fly.toml and
+# its secrets. Never add one here: a variable passed to a step is printed in its log, which anyone can read.
 name: CI
 
 # Every pull request runs every job, whatever it changes: main's ruleset requires `check`, and a workflow a path filter
@@ -98,18 +98,33 @@ jobs:
           docker rm -f app
 
   # The local sandbox's image, beside the app's: the Sprite's programs, each made to work in a container shut in as the
-  # app makes one.
+  # app makes one, then the app's own Docker backend on it.
   sandbox:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # npm ci runs the dependencies' install scripts: they get no token to push with.
           persist-credentials: false
       - name: Build the image
         run: docker build --platform linux/amd64 -f docker/sandbox.Dockerfile -t mamilou-sandbox:ci .
       - name: Its programs work with no network, a read-only root and a user of their own
         run: scripts/sandbox-check.sh mamilou-sandbox:ci
+      - name: Use the Node .node-version names
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      # Each conversation's container as the app makes it: kept apart, without network, the skills read-only, and a
+      # Word file made and rendered. Asked for, the test fails rather than skip when Docker or the image is missing.
+      - name: The app's Docker backend runs conversations on the image
+        env:
+          MAMILOU_DOCKER_TEST: "1"
+          DOCKER_SOCKET: /var/run/docker.sock
+          SANDBOX_IMAGE: mamilou-sandbox:ci
+        run: node --test --import tsx test/sandbox-docker-real.test.ts
 
   # One job per engine, side by side: each checks every page in its own browser.
   browsers:
