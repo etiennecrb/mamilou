@@ -25,8 +25,8 @@ const { openNodeSqliteDatabase } = await import("@earendil-works/pi-durable/stor
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /**
- * The erased conversations whose Sprite directories are still to remove, read with Pi Durable's storage API while no
- * agent is open. No Sprite is configured here, so the list only grows: it waits for one.
+ * The erased conversations whose sandbox directories are still to remove, read with Pi Durable's storage API while no
+ * agent is open. No sandbox is configured here, so the list only grows: it waits for one.
  */
 async function sandboxForgetList(): Promise<number[]> {
 	const storage = await SqliteStorage.open(
@@ -213,7 +213,7 @@ test("the next start erases what was deleted, and does not bring the root back w
 	assert.deepEqual(
 		await sandboxForgetList(),
 		[1, first],
-		"their Sprite directories are left to remove, even without a Sprite",
+		"their sandbox directories are left to remove, even without a sandbox",
 	);
 });
 
@@ -227,7 +227,7 @@ test("once every thread is erased, the app's own conversation stays, so no id co
 	} finally {
 		await agent.close();
 	}
-	// Conversation 1 is in the list until a Sprite removes its old directory, so the new root never opens it.
+	// Conversation 1 is in the list until a sandbox removes its old directory, so the new root never opens it.
 	assert.deepEqual(
 		await sandboxForgetList(),
 		[1, first, second, third].sort((a, b) => a - b),

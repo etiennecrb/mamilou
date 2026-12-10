@@ -11,7 +11,7 @@ import { PLAN_TOOL, planTool } from "./plan.ts";
 import { dayNumber } from "./zone.ts";
 
 // Tools run inside this process, next to your API keys and the database, so only add tools here
-// that cannot be steered into reading or leaking them. Shell and file tools run in the Sprite
+// that cannot be steered into reading or leaking them. Shell and file tools run in the sandbox
 // instead (`read`, `write`, `edit`, `bash`: see sandbox.ts), never here.
 // A third-party web service arrives through MCP instead: see mcp.ts.
 
@@ -170,7 +170,7 @@ const SOURCES_GUIDE = [
 type AssistantOptions = {
 	/** The family's time zone, which the clock reads in. */
 	timeZone: string;
-	/** Whether the coding tools have a Sprite to run in (`sandbox.ts`), and with them the documents. */
+	/** Whether the coding tools have a sandbox to run in (`sandbox.ts`), and with them the documents. */
 	computer: boolean;
 	/** Whether any connector is set up now (`connectors.ts`): only then is there a switch to send the person to. */
 	connectors?: () => boolean;

@@ -1,7 +1,7 @@
 ---
 name: pdf
 description: Read, fill in, assemble and create PDF files. Use whenever a PDF is attached or wanted, such as a bill, statement, payslip, tax notice, contract, ticket, school or administrative form, or scanned letter; to pull out its text or tables; to read a scan; to fill in a form, fillable or printed; to merge, split, reorder, rotate, compress, unlock or protect pages; to turn photos into a PDF; or to produce a well laid-out PDF such as a letter, invoice, CV or report.
-compatibility: Needs the assistant's computer, with poppler, qpdf, pdfplumber, pypdf, ocrmypdf, Ghostscript and WeasyPrint, as the Sprite's bootstrap installs them.
+compatibility: Needs the assistant's computer, with poppler, qpdf, pdfplumber, pypdf, ocrmypdf, Ghostscript and WeasyPrint, as the sandbox installs them.
 metadata:
   mamilou-needs: computer
 ---

@@ -1,5 +1,5 @@
 // Files: what the store keeps and sweeps, what a file's bytes say it is, how uploads and assets are named in the
-// workspace, how they reach it and artifacts leave it, and a message with files sent through the agent without a Sprite.
+// workspace, how they reach it and artifacts leave it, and a message with files sent through the agent without a sandbox.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -438,7 +438,7 @@ test("create_artifact keeps a snapshot of a workspace file and lists it once, as
 	await assert.rejects(tool.execute({ path: "missing.txt" }, toolApi(env, doc), context), /Cannot open missing.txt/);
 });
 
-test("without a Sprite, a text file goes in the message, and a file the model cannot read is refused", async () => {
+test("without a sandbox, a text file goes in the message, and a file the model cannot read is refused", async () => {
 	const { context: agentContext, openAgent } = await import("../src/agent/agent.ts");
 	const { BadFile } = await import("../src/agent/files.ts");
 	const agent = await openAgent();

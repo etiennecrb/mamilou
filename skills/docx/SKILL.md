@@ -1,7 +1,7 @@
 ---
 name: docx
 description: Create, read and edit Word documents (.docx, and .doc or .odt once converted). Use whenever a Word file is attached or wanted, such as a letter, CV, report, certificate, form, contract or template; to pull text or tables out of one; to change its wording while keeping its look; to add comments or tracked changes for someone to review; or to turn notes or Markdown into a formatted document.
-compatibility: Needs the assistant's computer, with python-docx, pandoc and LibreOffice, as the Sprite's bootstrap installs them.
+compatibility: Needs the assistant's computer, with python-docx, pandoc and LibreOffice, as the sandbox installs them.
 metadata:
   mamilou-needs: computer
 ---

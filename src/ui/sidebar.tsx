@@ -77,7 +77,7 @@ export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "connector
 
 /**
  * Static sidebar chrome: the button that hides it, New chat and the way into the search (`search.tsx`), then the Notes
- * page, with a Sprite the Documents page, and the Scheduled page, as rows above the list, which is replaced over SSE,
+ * page, with a sandbox the Documents page, and the Scheduled page, as rows above the list, which is replaced over SSE,
  * and at its foot who is signed in, with the settings.
  */
 export function Sidebar({
@@ -101,7 +101,7 @@ export function Sidebar({
 	projectOpen?: number;
 	/** Which of the pages under the search the page is, which its row marks. */
 	pageOpen?: PageOpen;
-	/** Whether there are documents, with a Sprite: a row links their page. */
+	/** Whether there are documents, with a sandbox: a row links their page. */
 	documents?: boolean;
 	/** Whether a catalog entry is the family's apps service: a row links the Apps page. */
 	apps?: boolean;

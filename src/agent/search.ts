@@ -65,7 +65,7 @@ export type SearchSources = {
 	conversations: readonly ChatSummary[];
 	notes: NotesData;
 	schedules: readonly ScheduleItem[];
-	/** Each library they read, by its note, with what its page names it after; absent without a Sprite. */
+	/** Each library they read, by its note, with what its page names it after; absent without a sandbox. */
 	libraries?: readonly { note: number; owner: string; data: LibraryData }[];
 	/** The family's apps, when there is an apps service. */
 	apps?: AppsData;

@@ -2,7 +2,7 @@
 // its summary is tidied in the background, a chat started in it belongs to it and shows it, a conversation moves out of
 // it, its note is never merged or trashed while it lasts, only its page archives it and brings it back, and deleting
 // it keeps the note or trashes it.
-// Without a Sprite there is no library, and a request card that is not open takes no answer. Household, renamed Family,
+// Without a sandbox there is no library, and a request card that is not open takes no answer. Household, renamed Family,
 // is read as Family from what an earlier version stored.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -97,7 +97,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 			"its note opens in the panel",
 		);
 		assert.match(pageHtml, /<div class="panel-pane" data-panel-note="true">/);
-		assert.doesNotMatch(pageHtml, /data-library-upload/, "no library without a Sprite");
+		assert.doesNotMatch(pageHtml, /data-library-upload/, "no library without a sandbox");
 		// Its note links the project, and has no Archive or Delete: the project's page deletes it.
 		const notePage = await (await app.fetch(new Request(`http://localhost/notes/${id}/panel`))).text();
 		assert.match(notePage, new RegExp(`<a href="/projects/${id}">Open the project</a>`));

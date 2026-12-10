@@ -687,7 +687,7 @@ test("an answer's fields are checked before it reaches the agent, and a question
 	assert.equal((await answer([["call", "c1"]])).status, 400);
 });
 
-test("the Documents page lists every library with a Sprite, and a description edited there comes back to it", async () => {
+test("the Documents page lists every library with a sandbox, and a description edited there comes back to it", async () => {
 	const { addToLibrary, emptyLibrary } = await import("../src/agent/library.ts");
 	const notes = initialNotes();
 	const you = notes.notes[0];

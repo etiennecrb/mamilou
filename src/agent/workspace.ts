@@ -1,14 +1,14 @@
-// Files between the conversation and its workspace in the Sprite (`sandbox.ts`): the person's attachments and the
+// Files between the conversation and its workspace in the sandbox (`sandbox.ts`): the person's attachments and the
 // assets the app's tools fetched go in, the files the assistant makes come back as artifacts, and the images it reads
 // come back shrunk.
 //
 // Attachments and assets are copied in by the conversation's own daemon, so they belong to its user and no other
 // conversation can read them, and only before a `read`, `write`, `edit` or `bash` call: never when a message is sent or
-// an asset fetched, so a sleeping or unreachable Sprite fails neither. Not through `sprite.filesystem()` either, which
-// acts as the Sprite's `sprite` user, outside the launcher.
+// an asset fetched, so a sleeping or unreachable sandbox fails neither. Nor, on a Sprite, through `sprite.filesystem()`,
+// which acts as the Sprite's `sprite` user, outside the launcher.
 //
 // The app decodes no image: a phone photo takes several hundred MB to decode, more than the deployment's Machine has to
-// spare. `read` gets an image as a copy Pillow makes in the Sprite, upright and within the size models take, which Pi
+// spare. `read` gets an image as a copy Pillow makes in the sandbox, upright and within the size models take, which Pi
 // Durable's `read` then sends as it is.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -107,7 +107,7 @@ async function removeOwned(env: ExecutionEnv, path: string, context: Context) {
 /**
  * The workspace's files: `create_artifact`, and the coding tools wrapped so that the conversation's attachments are in
  * `attachments/` and its assets in `assets/` before they run. Installed beside the coding tools, only when there is a
- * Sprite.
+ * sandbox.
  */
 export function workspaceExtension(store: FileStore): Extension {
 	// The attachments, assets and library files each conversation has in its workspace, as far as this process knows, by

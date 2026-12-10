@@ -67,10 +67,10 @@ export async function emptyTrash(tx: Tx, at: number): Promise<void> {
 	}
 }
 
-/** What the notebook works with: the open Harness, whether there is a Sprite, and two of the agent's own. */
+/** What the notebook works with: the open Harness, whether there is a sandbox, and two of the agent's own. */
 type NotebookDeps = {
 	harness: Harness;
-	/** With a Sprite, a conversation moved into a project brings its files into the project's library. */
+	/** With a sandbox, a conversation moved into a project brings its files into the project's library. */
 	computer: boolean;
 	/** Conversation `id`'s thread, for what only its owner does; NotYours for anyone else. */
 	ownThread(id: ConversationId, person: string): Promise<ThreadState>;
@@ -163,7 +163,7 @@ export function notebook(deps: NotebookDeps) {
 					/**
 					 * Put their conversation `id` in project `project`, or in none. In a family project it is shared, and in one
 					 * of their own it is private again: a project's conversations are read by those who read its note. With a
-					 * Sprite, the files it was given and made go into the project's library, for its other conversations, described
+					 * sandbox, the files it was given and made go into the project's library, for its other conversations, described
 					 * in `language`.
 					 */
 					async move(id: ConversationId, project: number | undefined, language?: Language): Promise<void> {

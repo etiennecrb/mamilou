@@ -294,7 +294,7 @@ async function read<T>(conversation: Conversation, look: (tx: Tx) => Promise<T>)
 	return conversation.commit(look, context);
 }
 
-/** A text file uploaded as a person would, without a Sprite: it goes in the message. */
+/** A text file uploaded as a person would, without a sandbox: it goes in the message. */
 async function uploaded(agent: Agent, text: string, name: string) {
 	const file = await agent.upload(
 		(async function* () {

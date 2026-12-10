@@ -5,7 +5,7 @@
 // - always: a call goes through.
 //
 // Where a tool starts, so only the exceptions are written down: a query to a fixed service, a note, the clock, the
-// Sprite (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
+// sandbox (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
 // A catalog connector's tool starts as the owner confirmed it at the review. What is closed by construction has no
 // mode (CLOSED_TOOLS): a calendar change, asking for a document and a schedule already wait on their own cards.
 //

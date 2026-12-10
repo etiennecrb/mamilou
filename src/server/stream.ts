@@ -101,7 +101,7 @@ export type ChromeSource = {
 	/** The notes, which name those the panel lists. */
 	notes(): Promise<NotesData>;
 	/**
-	 * The conversation's project, and with a Sprite its libraries: what the panel shows of them, and the family's
+	 * The conversation's project, and with a sandbox its libraries: what the panel shows of them, and the family's
 	 * files the transcript's requests name.
 	 */
 	panel(): Promise<PanelContext>;

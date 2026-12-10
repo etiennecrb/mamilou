@@ -35,7 +35,7 @@ export function Composer({
 	/** The project a new chat's draft starts in. */
 	project?: { id: number; title: string };
 	/**
-	 * The library switch, with a Sprite: whether the chat reads the library, and where a conversation's switch posts
+	 * The library switch, with a sandbox: whether the chat reads the library, and where a conversation's switch posts
 	 * (none on a draft, whose first message carries it).
 	 */
 	library?: { on: boolean; post?: string };
