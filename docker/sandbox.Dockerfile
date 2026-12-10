@@ -24,6 +24,11 @@ FROM ubuntu:${UBUNTU_VERSION}@${UBUNTU_DIGEST}
 
 COPY scripts/sandbox-packages.txt scripts/sandbox-requirements.txt /tmp/lists/
 
+# The everyday tools a Sprite's own base image already has, so not in the shared list: they stand in for it here, where
+# the base is Docker's bare Ubuntu. Only those that work offline: no curl, wget or ssh, since a conversation has no
+# network. No editor either: the model edits files with its own tool, and has no terminal to run one in.
+ARG BASE_TOOLS="file unzip zip xz-utils sqlite3 less bc git procps psmisc"
+
 # The same install as bootstrap's: the packages without their recommends, then the venv by Ubuntu's own Python, which
 # sees the Ubuntu libraries too, and every pin by its hash, from wheels only. The font cache is built here, since the
 # root is read-only when a conversation runs, LibreOffice's own fonts included. LibreOffice looks for its profile in the
@@ -31,7 +36,7 @@ COPY scripts/sandbox-packages.txt scripts/sandbox-requirements.txt /tmp/lists/
 # the same folder on a Sprite. The mount points are empty, owned by root.
 RUN apt-get update -q \
 	&& sed -e '/^#/d' -e '/^$/d' /tmp/lists/sandbox-packages.txt \
-		| DEBIAN_FRONTEND=noninteractive xargs apt-get install -y -q --no-install-recommends \
+		| DEBIAN_FRONTEND=noninteractive xargs apt-get install -y -q --no-install-recommends ${BASE_TOOLS} \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& fc-cache -s \
 	&& fc-cache -s /usr/lib/libreoffice/share/fonts/truetype /usr/lib/libreoffice/program/resource/common/fonts \
