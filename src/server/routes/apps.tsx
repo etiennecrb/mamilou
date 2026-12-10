@@ -4,13 +4,13 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
 import { AppsError, type ScreenAnswer } from "../../agent/apps.ts";
-import { AppsDoc, appName, namePart, objectOf, type ScreenCall } from "../../agent/apps-model.ts";
+import { AppsDoc, appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
 import { isSha } from "../../agent/files.ts";
 import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
 import { type Language, t } from "../../i18n.ts";
 import { type AppsPageData, AppsView, AppView } from "../../ui/apps.tsx";
 import { AppPage, AppsPage } from "../../ui/page.tsx";
-import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
+import { type Context, type Env, field, languageOf, type Me, pageResponse, SCREEN_CALL_BODY } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
 
@@ -40,10 +40,11 @@ function screenJson(answer: ScreenAnswer, language: Language) {
 			layout: answer.layout,
 		};
 	}
+	const keys = { outside: "screenOutside", unreachable: "screenUnreachable", gone: "screenGone" } as const;
 	const text =
 		answer.fallback === "refused"
 			? t(language, "screenRefused", { reason: answer.text ?? "" })
-			: t(language, answer.fallback === "outside" ? "screenOutside" : "screenUnreachable");
+			: t(language, keys[answer.fallback]);
 	return {
 		fallback: {
 			text,
@@ -183,7 +184,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		const view = c.req.param("view");
 		return screenResponse(c, { app: appOf(c), ...(view === undefined ? {} : { view }) });
 	});
-	app.post("/apps/:owner/:name/call", (c) => clickResponse(c, appOf(c)));
+	app.post("/apps/:owner/:name/call", (c) => clickResponse(c, { app: appOf(c) }));
 
 	// A conversation's chip: the screen its call showed, laid out afresh from the call's arguments.
 	app.get(
@@ -197,7 +198,29 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		"/c/:id/screens/:call/call",
 		onConversation(async (c, conversation) => {
 			const call = await shownCall(c, conversation);
-			return call === undefined ? c.notFound() : clickResponse(c, call.app);
+			return call === undefined ? c.notFound() : clickResponse(c, call);
+		}),
+	);
+
+	// A message a chip's screen sends for the person, a panel's "the file is in" say: their next input, as the app's.
+	app.post(
+		"/c/:id/screens/:call/message",
+		onConversation(async (c, conversation) => {
+			const call = await shownCall(c, conversation);
+			if (call === undefined) {
+				return c.notFound();
+			}
+			let text: unknown;
+			try {
+				text = objectOf(await c.req.json())?.text;
+			} catch {
+				text = undefined;
+			}
+			if (typeof text !== "string" || text.trim() === "" || text.length > SCREEN_MESSAGE_MAX) {
+				return c.text("Bad request", 400);
+			}
+			await me(c).apps.message(conversation, c.req.param("call") ?? "", call.app, text.trim(), languageOf(c));
+			return c.body(null, 204);
 		}),
 	);
 
@@ -236,10 +259,13 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		return c.json(screenJson(answer, languageOf(c)));
 	}
 
-	/** A tap on a screen of app `app`: the call its button makes, as the family's account, the result handed back. */
-	async function clickResponse(c: Context, screenApp: string) {
+	/**
+	 * A tap on screen `screen`: the call its button makes, as the family's account, the result handed back; or the one
+	 * call a panel makes, a part of the file the person chose say.
+	 */
+	async function clickResponse(c: Context, screen: ScreenCall) {
 		const text = await c.req.text();
-		if (text.length > CALL_MAX) {
+		if (text.length > (screen.panel === undefined ? CALL_MAX : SCREEN_CALL_BODY)) {
 			return c.text("Too large", 413);
 		}
 		let body: Record<string, unknown> | undefined;
@@ -252,7 +278,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			return c.text("Bad request", 400);
 		}
 		try {
-			const result = await me(c).apps.click(screenApp, String(body.name ?? ""), body.arguments);
+			const result = await me(c).apps.click(screen, String(body.name ?? ""), body.arguments);
 			c.header("Cache-Control", "no-store");
 			return c.json(result);
 		} catch (error) {

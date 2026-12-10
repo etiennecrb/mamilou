@@ -3,7 +3,9 @@
 // initializes, and is told the look of the page (light or dark, the language, the width); then it gets the call's
 // arguments and its result, which holds the screen to draw; it says how tall it is; its buttons call tools, which the
 // host sends on; and its links ask the host to open them. What it tells the model of itself is taken and dropped: the
-// model learns of a screen from the call that showed it. Anything else it asks is refused. No DOM: app/screens.js gives
+// model learns of a screen from the call that showed it; but where the page gives `message`, a message the screen sends
+// for the person, a panel's "the file is in" say, goes to the conversation as the app's. Anything else it asks is
+// refused. No DOM: app/screens.js gives
 // it the frame and the page.
 //
 // From the result on, the screen keeps what it shows in its own state, what the person is typing included, and reads
@@ -23,6 +25,19 @@ function openable(value) {
 	}
 }
 
+/** The text of a screen's `ui/message`: the person's role, its text parts joined; `undefined` for anything else. */
+function messageText(params) {
+	if (params?.role !== "user" || !Array.isArray(params.content)) {
+		return undefined;
+	}
+	const parts = params.content.filter((part) => part?.type === "text" && typeof part.text === "string");
+	const text = parts
+		.map((part) => part.text)
+		.join("\n")
+		.trim();
+	return parts.length === params.content.length && text !== "" ? text : undefined;
+}
+
 /** The protocol versions of MCP Apps this host speaks, its own first. */
 const VERSIONS = ["2026-01-26", "2025-11-21"];
 
@@ -40,11 +55,12 @@ export const SCREEN_MAX_HEIGHT = 8000;
  * The host of one screen. `post` sends a message to its frame; `context()` is the page's look now; `input` the arguments
  * it was shown with and `result` the call's result; `call(name, args)` sends one of its buttons' calls on and resolves
  * with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web or mail address it links
- * to. Its answer takes the frame's messages
+ * to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went. Its
+ * answer takes the frame's messages
  * (`receive`), a screen laid out again (`update`), what the screen read itself (`known`) and a change of the page's
  * look (`changed`).
  */
-export function screenHost({ post, context, input, result, call, resize, open, host }) {
+export function screenHost({ post, context, input, result, call, resize, open, host, message: tell }) {
 	let ready = false;
 	/** The result the screen shows, as JSON: handed to it, or read again by the screen itself. */
 	let shown = JSON.stringify(result ?? null);
@@ -73,7 +89,7 @@ export function screenHost({ post, context, input, result, call, resize, open, h
 				reply(id, {
 					protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
 					hostInfo: host,
-					hostCapabilities: { serverTools: {} },
+					hostCapabilities: { serverTools: {}, ...(tell ? { message: { text: {} } } : {}) },
 					hostContext: context(),
 				});
 			} else if (method === "ui/notifications/initialized") {
@@ -94,6 +110,16 @@ export function screenHost({ post, context, input, result, call, resize, open, h
 					open(url);
 					reply(id, {});
 				}
+			} else if (method === "ui/message" && request && tell) {
+				const text = messageText(params);
+				if (text === undefined) {
+					refuse(id, REFUSED, "A message is the person's, in text.");
+					return;
+				}
+				tell(text).then(
+					() => reply(id, {}),
+					(error) => reply(id, { isError: true, content: [{ type: "text", text: error?.message ?? String(error) }] }),
+				);
 			} else if (method === "tools/call" && request) {
 				const name = params?.name;
 				if (typeof name !== "string") {

@@ -40,6 +40,8 @@ import {
 	APP_RUN_TOOL,
 	APP_SHOW_TOOL,
 	APPS_LIST_TOOL,
+	isPanelTool,
+	PANELS,
 	REMARK_MAX,
 	SCREEN_CALL_TOOL,
 	SHARE_ACCEPT_TOOL,
@@ -255,11 +257,12 @@ export type ScreenLayout = { tool: string; match: Record<string, string>; view: 
 /**
  * A screen to draw: the page that draws it, kept by its hash, the arguments it was shown with, the call's result, whose
  * structured content is the screen, and how the screen lays itself out again. Or why it cannot be drawn here, with the
- * service's words when it said why, and the app's own page in the service to open instead.
+ * service's words when it said why, and the app's own page in the service to open instead. A panel lays itself out
+ * never (no `layout`); one shown before the app kept panels is "gone", with the link its call gave when there was one.
  */
 export type ScreenAnswer =
-	| { renderer: string; input: Record<string, unknown>; result: CallToolResult; layout: ScreenLayout }
-	| { fallback: "outside" | "unreachable" | "refused"; text?: string; link?: string };
+	| { renderer: string; input: Record<string, unknown>; result: CallToolResult; layout?: ScreenLayout }
+	| { fallback: "outside" | "unreachable" | "refused" | "gone"; text?: string; link?: string };
 
 /**
  * A screen of the service lays itself out with its relay, as a call of kind `view`, named by `name`, as the role its
@@ -323,13 +326,29 @@ function remembered<T>(now: () => number, ttlMs: number, ask: () => Promise<T>) 
  * a moment ago may still load. The service names each version of its page anew, so the older ones draw no screen it
  * sends now: they go, and the start's sweep removes their files.
  */
-function latestPages<T>(pages: Record<string, T> | undefined, uri: string, page: T): Record<string, T> {
+function latestPages<T>(pages: Record<string, T> | undefined, uri: string, page: T, others = 1): Record<string, T> {
 	const before = Object.entries(pages ?? {}).filter(([kept]) => kept !== uri);
-	return { ...Object.fromEntries(before.slice(-1)), [uri]: page };
+	return { ...Object.fromEntries(before.slice(-others)), [uri]: page };
 }
+
+/**
+ * How many panels' pages are kept beside the latest: the upload panel's and the file panel's, each with the one it
+ * replaced, which a chip shown before the service's last version still draws.
+ */
+const PANEL_PAGES_KEPT = 3;
 
 /** A screens' page as the app has it: kept, by its hash; refused for loading code from elsewhere; or unreadable now. */
 type Renderer = { sha: string } | "outside" | "unreadable";
+
+/** A web address a panel's result gives, to open instead of the panel: only http(s); `undefined` for anything else. */
+function linkOf(text: string): string | undefined {
+	try {
+		const url = new URL(text);
+		return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** Refuses `app` unless it is an app's id as the service names one, `owner/name`, which a page posted. */
 function checkedApp(app: string): void {
@@ -485,10 +504,12 @@ export function familyApps(deps: AppsDeps) {
 	/**
 	 * The screens' page at `uri`, read once from the family's endpoint and kept by its address: its hash in the file
 	 * store, or "outside" when it loads code from elsewhere, which is kept too. One that could not be read is tried again
-	 * at the next screen.
+	 * at the next screen. A panel's page (`kind` "panels") is held to the same rules, and kept apart.
 	 */
-	async function rendererOf(uri: string): Promise<Renderer> {
-		const known = (await kept()).renderers?.[uri];
+	async function rendererOf(uri: string, kind: "renderers" | "panels" = "renderers"): Promise<Renderer> {
+		const keep = (pages: AppsData["renderers"], page: { sha: string } | { refused: "outside" }) =>
+			kind === "panels" ? latestPages(pages, uri, page, PANEL_PAGES_KEPT) : latestPages(pages, uri, page);
+		const known = (await kept())[kind]?.[uri];
 		if (known !== undefined && "refused" in known) {
 			return "outside";
 		}
@@ -499,7 +520,7 @@ export function familyApps(deps: AppsDeps) {
 		if (store === undefined) {
 			return "unreadable";
 		}
-		let pending = rendering.get(uri);
+		let pending = rendering.get(`${kind} ${uri}`);
 		if (pending === undefined) {
 			pending = (async () => {
 				const read = await endpointNow().direct.read(uri);
@@ -515,13 +536,13 @@ export function familyApps(deps: AppsDeps) {
 				if (loadsFromElsewhere(html)) {
 					console.error(`the screens' page ${uri} loads code from elsewhere: its screens show as a link instead`);
 					await changeKept((doc) => {
-						doc.renderers = latestPages(doc.renderers, uri, { refused: "outside" });
+						doc[kind] = keep(doc[kind], { refused: "outside" });
 					});
 					return "outside" as const;
 				}
 				const { sha } = await store.put([bytes], RENDERER_MAX);
 				await changeKept((doc) => {
-					doc.renderers = latestPages(doc.renderers, uri, { sha });
+					doc[kind] = keep(doc[kind], { sha });
 				});
 				return { sha };
 			})()
@@ -529,8 +550,8 @@ export function familyApps(deps: AppsDeps) {
 					console.error(`reading the screens' page ${uri} failed; the next screen tries again`, error);
 					return "unreadable" as const;
 				})
-				.finally(() => rendering.delete(uri));
-			rendering.set(uri, pending);
+				.finally(() => rendering.delete(`${kind} ${uri}`));
+			rendering.set(`${kind} ${uri}`, pending);
 		}
 		return pending;
 	}
@@ -572,6 +593,55 @@ export function familyApps(deps: AppsDeps) {
 		return (
 			(await listed.get()) ?? last ?? endpoint.entry.tools?.find((tool) => tool.name === APP_SHOW_TOOL)?.resourceUri
 		);
+	}
+
+	/**
+	 * A panel's screen, drawn as its call kept it: its own page, and the result it was handed, which names what the
+	 * panel's one call may reach (`PANELS`). A panel kept without its page, from before the app kept them, says so.
+	 */
+	async function panelScreen(panel: NonNullable<ScreenCall["panel"]>): Promise<ScreenAnswer> {
+		const link = typeof panel.kept?.result.link === "string" ? linkOf(panel.kept.result.link) : undefined;
+		const withLink = link === undefined ? {} : { link };
+		if (panel.kept === undefined) {
+			return { fallback: "gone", ...withLink };
+		}
+		try {
+			endpointNow();
+		} catch {
+			return { fallback: "unreachable", ...withLink };
+		}
+		const renderer = await rendererOf(panel.kept.page, "panels");
+		if (renderer === "outside" || renderer === "unreadable") {
+			return { fallback: renderer === "outside" ? "outside" : "unreachable", ...withLink };
+		}
+		return {
+			renderer: renderer.sha,
+			input: panel.input,
+			result: { content: [], structuredContent: { ...panel.kept.result } },
+		};
+	}
+
+	/**
+	 * A panel's call, made now as the family's account: only the one tool its panel calls (`PANELS`), naming again what
+	 * its kept result named, so the upload panel fills the draft its call asked for and no other, and the file panel
+	 * the reference its call made. The panel's own tool only, never the model's: it is "never" to the model.
+	 */
+	async function panelCall(
+		panel: NonNullable<ScreenCall["panel"]>,
+		name: string,
+		given: Record<string, unknown> | undefined,
+	): Promise<CallToolResult> {
+		const rule = PANELS[panel.tool];
+		if (rule === undefined || panel.kept === undefined || name !== rule.calls || given === undefined) {
+			throw new AppsError("refused", `This panel calls ${rule?.calls ?? "nothing"}, not ${name}.`);
+		}
+		for (const field of rule.pinned) {
+			const asked = panel.kept.result[field];
+			if (typeof asked !== "string" || given[field] !== asked) {
+				throw new AppsError("refused", `This panel sends only what its request named: ${field}.`);
+			}
+		}
+		return screenResult(await direct(endpointNow(), rule.calls, given));
 	}
 
 	/** App `app`'s row of the list kept. */
@@ -651,6 +721,9 @@ export function familyApps(deps: AppsDeps) {
 		 * the transcript keeps the call, and the screen is asked for again each time it is opened.
 		 */
 		async screen(call: ScreenCall): Promise<ScreenAnswer> {
+			if (call.panel !== undefined) {
+				return panelScreen(call.panel);
+			}
 			const link = await pageOf(call.app);
 			const withLink = { ...(link === undefined ? {} : { link }) };
 			let endpoint: AppsServerInstalled;
@@ -694,8 +767,11 @@ export function familyApps(deps: AppsDeps) {
 		 * A tap on screen `screen`: its call of the endpoint's `screen_call`, made now as the family's account, to one of
 		 * its app's actions, queries or views. Nothing else a screen asks for goes: another tool, or another app's.
 		 */
-		async click(screen: Pick<ScreenCall, "app">, name: string, args: unknown): Promise<CallToolResult> {
+		async click(screen: Pick<ScreenCall, "app" | "panel">, name: string, args: unknown): Promise<CallToolResult> {
 			const given = objectOf(args);
+			if (screen.panel !== undefined) {
+				return panelCall(screen.panel, name, given);
+			}
 			if (name !== SCREEN_CALL_TOOL || given === undefined) {
 				throw new AppsError("refused", `A screen calls ${SCREEN_CALL_TOOL}, not ${name}.`);
 			}
@@ -709,7 +785,10 @@ export function familyApps(deps: AppsDeps) {
 		},
 		/** The hashes of the screens' pages kept, which the start's sweep keeps. */
 		async renderers(): Promise<string[]> {
-			return Object.values((await kept()).renderers ?? {}).flatMap((kept) => ("sha" in kept ? [kept.sha] : []));
+			const { renderers, panels } = await kept();
+			return [...Object.values(renderers ?? {}), ...Object.values(panels ?? {})].flatMap((page) =>
+				"sha" in page ? [page.sha] : [],
+			);
 		},
 		/** Whether `sha` is a screens' page kept, the only stored file the screens' route serves. */
 		async isRenderer(sha: string): Promise<boolean> {
@@ -722,6 +801,7 @@ export function familyApps(deps: AppsDeps) {
 		 */
 		hooks(): McpHooks {
 			return {
+				keepsScreen: isPanelTool,
 				prepare: async (tool, args, id) =>
 					tool === APP_RUN_TOOL ? { ...args, remark: remarkFor(await deps.askerOf(id)) } : args,
 				settled: async (tool, args, result) => {

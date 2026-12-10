@@ -10,6 +10,7 @@ import {
 	defineExtension,
 	defineTool,
 	type Extension,
+	type JsonObject,
 	section,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
@@ -90,7 +91,43 @@ export type McpServerOptions = {
 export type McpHooks = {
 	prepare?(tool: string, args: Record<string, unknown>, id: ConversationId): Promise<Record<string, unknown>>;
 	settled?(tool: string, args: Record<string, unknown>, result: CallToolResult, id: ConversationId): Promise<void>;
+	/**
+	 * Whether the screen a call of `tool` showed is kept with the call, its page and its result, to draw as it was: a
+	 * panel such as an upload's, which no later call lays out again. Otherwise the page draws it again when opened.
+	 */
+	keepsScreen?(tool: string): boolean;
 };
+
+/** The longest result of a screen kept with its call, as JSON: a panel's few fields, never an app's data. */
+export const KEPT_SCREEN_MAX = 16 * 1024;
+
+/** A screen kept with its call: the `ui://` page that draws it, and the structured result it was handed. */
+export type KeptScreen = { page: string; result: JsonObject };
+
+/** The screen a call's `details` kept (`keptScreen`), when they kept one whole; `undefined` otherwise. */
+export function keptScreenOf(details: unknown): KeptScreen | undefined {
+	const panel = (details as { panel?: unknown } | undefined)?.panel as Partial<KeptScreen> | undefined;
+	const result = panel?.result;
+	return typeof panel?.page === "string" &&
+		panel.page.startsWith("ui://") &&
+		typeof result === "object" &&
+		result !== null &&
+		!Array.isArray(result)
+		? { page: panel.page, result: result as JsonObject }
+		: undefined;
+}
+
+/** The screen `tool`'s call showed, to keep with it, when it is short enough; `undefined` otherwise. */
+function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult): KeptScreen | undefined {
+	const page = screenPageOf(tool);
+	const structured = result.structuredContent;
+	if (page === undefined || typeof structured !== "object" || structured === null || Array.isArray(structured)) {
+		return undefined;
+	}
+	// Parsed again from its JSON: the transcript keeps JSON only.
+	const json = JSON.stringify(structured);
+	return json.length > KEPT_SCREEN_MAX ? undefined : { page, result: JSON.parse(json) as JsonObject };
+}
 
 /**
  * A server the app itself calls, outside any conversation: a page's list or a person's click. Each goes through the
@@ -445,13 +482,14 @@ function mcpExtension(
 				}
 				await hooks?.settled?.(tool.name, sent, result, api.conversationId);
 				// A screen the server drew for this call, for a connection that said the app draws them: the page draws it
-				// again from the call's arguments when the person opens it. The transcript keeps that there is one, never
-				// what it showed.
+				// again from the call's arguments when the person opens it, and the transcript keeps that there is one,
+				// never what it showed; but a panel the hooks keep is kept, its page and its few fields, to draw as it was.
 				const screen =
 					screens &&
 					screenPageOf(tool) !== undefined &&
 					result.isError !== true &&
 					result.structuredContent !== undefined;
+				const panel = screen && hooks?.keepsScreen?.(tool.name) === true ? keptScreen(tool, result) : undefined;
 				const content = toLlmContent(result);
 				return {
 					output:
@@ -467,7 +505,12 @@ function mcpExtension(
 									},
 								],
 					...(result.isError === true ? { isError: true } : {}),
-					details: { server, tool: tool.name, ...(screen ? { screen: true } : {}) },
+					details: {
+						server,
+						tool: tool.name,
+						...(screen ? { screen: true } : {}),
+						...(panel === undefined ? {} : { panel }),
+					},
 				};
 			},
 		});

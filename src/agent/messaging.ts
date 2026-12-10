@@ -1,6 +1,7 @@
 // What a person's messages and decisions become: the input the model reads, framed with when it was sent and the notes
 // changed meanwhile; the first message's title; a card's answer, and a queued message moved up; then the watch on each
 // answer, which explains one that never came, recaps the turn and tells its writer.
+
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 import {
@@ -20,6 +21,7 @@ import {
 	type UserInput,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { SCREEN_MESSAGE, type ScreenMessageData } from "./apps-model.ts";
 import {
 	ANSWER,
 	type AnswerData,
@@ -151,6 +153,9 @@ export function textOfUserEntry(entry: EntryRecord): string {
 	if (entry.kind === SCHEDULED || entry.kind === SCHEDULING) {
 		return (entry.data as ScheduledData | SchedulingData).title;
 	}
+	if (entry.kind === SCREEN_MESSAGE) {
+		return (entry.data as ScreenMessageData).text;
+	}
 	const message = entry.model?.find((candidate) => candidate.role === "user");
 	return message === undefined ? "" : contentText(message.content, " ");
 }
@@ -171,6 +176,9 @@ function textOfQueued(item: Extract<InboxItem, { content: unknown }>): string {
 	}
 	if (item.entry?.kind === SCHEDULED || item.entry?.kind === SCHEDULING) {
 		return (item.entry.data as ScheduledData | SchedulingData).title;
+	}
+	if (item.entry?.kind === SCREEN_MESSAGE) {
+		return (item.entry.data as ScreenMessageData).text;
 	}
 	return contentText(item.content as UserInput, " ");
 }

@@ -17,6 +17,7 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, utimes } from "node:f
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type EntryRecord, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import { SCREEN_MESSAGE } from "./apps-model.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar.ts";
 import { SCHEDULED, SCHEDULING } from "./schedules.ts";
@@ -130,7 +131,7 @@ export type NoteChangeShown = { id: number; title: string; ticked: number; untic
 /**
  * Whether an entry is a message from the person, with files or without, or their answer to a question card, to a
  * request to read the library's files, to a proposed change to the calendar, to a proposed schedule or to a call held
- * for approval; or a scheduled run's message, which stands for the person's.
+ * for approval; or a scheduled run's message, or a screen's, which stand for the person's.
  */
 export function isMessageEntry(entry: Pick<EntryRecord, "kind">): boolean {
 	return (
@@ -141,7 +142,8 @@ export function isMessageEntry(entry: Pick<EntryRecord, "kind">): boolean {
 		entry.kind === APPROVAL ||
 		entry.kind === CALENDAR_ANSWER ||
 		entry.kind === SCHEDULED ||
-		entry.kind === SCHEDULING
+		entry.kind === SCHEDULING ||
+		entry.kind === SCREEN_MESSAGE
 	);
 }
 

@@ -57,6 +57,23 @@ const BUILDER_TOOLS = new Set([
 	"choose_login",
 ]);
 
+/**
+ * The service's panels: tools whose screen is a panel of the service's own, kept with the call and drawn as it was, by
+ * the one tool the panel calls, with the fields of its kept result that call must name again. Nothing else a
+ * panel asks for goes: the upload panel sends the file the person chose to the draft their assistant asked it for, and
+ * the file panel to the reference its call made. The service marks other tools for its screens alone, such as the
+ * preview's or a token's, which no panel here reaches.
+ */
+export const PANELS: Readonly<Record<string, { calls: string; pinned: readonly string[] }>> = {
+	ask_for_data_file: { calls: "upload_file", pinned: ["app", "path"] },
+	ask_for_app_file: { calls: "upload_app_file", pinned: ["reference"] },
+};
+
+/** Whether tool `name` of the family's endpoint shows a panel (`PANELS`). */
+export function isPanelTool(name: string): boolean {
+	return Object.hasOwn(PANELS, name);
+}
+
 /** Whether tool `name` of the family's endpoint is the builder's, offered only once a conversation makes an app. */
 export function isBuilderTool(name: string): boolean {
 	return BUILDER_TOOLS.has(name);
