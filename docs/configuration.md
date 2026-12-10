@@ -6,7 +6,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 
 - **Two people locally:** open the app on `localhost` and on `marie.localhost`. Any `<name>.localhost` is the person `<name>@localhost`, in a browser that sends those names to your machine, as Chrome does.
 - **Start over:** stop the app and delete `./data`.
-- **The real services:** set the variables below in the app's environment. For the shell, `scripts/sprite.sh new` makes a throwaway Sprite to name in `SPRITE_NAME`, with the `sprite` CLI logged in; the script's header says how Sprites are made and checked.
+- **The real services:** set the variables below in the app's environment. For the shell, `scripts/sprite.sh new` makes a throwaway Sprite to name in `SPRITE_NAME`, with the `sprite` CLI logged in; the script's header says how Sprites are made and checked. Or use [Docker](#the-shell-on-docker) on your own machine, with a `SANDBOX_NAME` of the instance's own.
 
 ## Variables
 
@@ -24,8 +24,11 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `GOOGLE_MAPS_EMBED_KEY` | — | The Maps Embed key maps are drawn with. It reaches the browser: restrict it to that API and the app's domain |
 | `GOOGLE_CALENDAR_KEY` | — | A Google service account's JSON key, on one line: the family calendar ([how to make it](#the-google-keys)) |
 | `GOOGLE_CALENDAR_ID` | — | Required with `GOOGLE_CALENDAR_KEY`: the calendar's ID, shared with the service account with "Make changes to events" |
-| `SPRITES_TOKEN` | — | Fly Sprites token: `bash`, `read`, `write` and `edit` in a Sprite |
+| `SPRITES_TOKEN` | — | Fly Sprites token: `bash`, `read`, `write` and `edit` in a Sprite. Not with `DOCKER_SOCKET` |
 | `SPRITE_NAME` | — | Required with `SPRITES_TOKEN`: this database's own Sprite, created if missing. Never share one between two databases, a restored backup included |
+| `DOCKER_SOCKET` | — | The path of Docker's unix socket, such as `/var/run/docker.sock`: `bash`, `read`, `write` and `edit` in a container per conversation on that Docker ([how to set it up](#the-shell-on-docker)). Not with `SPRITES_TOKEN`. Whoever can use the socket is root on the machine, unless Docker is rootless |
+| `SANDBOX_IMAGE` | `mamilou-sandbox:latest` | With `DOCKER_SOCKET`: the image the containers run, built from `docker/sandbox.Dockerfile`. Docker never pulls it |
+| `SANDBOX_NAME` | `mamilou` | With `DOCKER_SOCKET`: names the volumes (`<name>-work`, `<name>-app`) and the containers (`<name>-<id>`). This database's own: another one is refused |
 | `PORT` | `8080` | Port to listen on |
 | `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` to reach it from another device |
 | `DATA_DIR` | `data/` in the app folder | The SQLite database (`app.sqlite`) and the stored files (`files/`); a relative path is read from the current directory |
@@ -50,6 +53,20 @@ A change to `MODEL` or `THINKING_LEVEL` applies to every conversation at the nex
 4. `GOOGLE_CALENDAR_ID` is the calendar's ID, under **Integrate calendar**, and `GOOGLE_CALENDAR_KEY` the key on one line (`jq -c . key.json`). Then delete the file.
 
 The key never expires. Whoever has it can read and change that calendar, and nothing else, until it is deleted in the Cloud console.
+
+## The shell on Docker
+
+Without a Fly account, the shell runs on the machine's own Docker, Engine 26 or later, on x86-64 or ARM64 (a Raspberry Pi, Apple Silicon). Build the sandbox image from the repository, then set `DOCKER_SOCKET`:
+
+```bash
+docker build -f docker/sandbox.Dockerfile -t mamilou-sandbox:latest .
+```
+
+Each conversation gets a throwaway container, with 1 GB of memory and no swap, two CPUs and 1,024 processes, and its folder in the `<SANDBOX_NAME>-work` volume, which stays. A second instance on the same machine, a local copy say, needs its own `SANDBOX_NAME`.
+
+Each conversation runs as user 100,000 plus its number. Rootless Docker, or Docker with `userns-remap`, maps only its user's subordinate IDs, 65,536 by default, which is too few: give Docker's user a range of 1,000,000 in both `/etc/subuid` and `/etc/subgid` (a line such as `alice:200000:1000000`, not overlapping another user's), then restart Docker. Rootless Docker maps a container's user _n_ to the range's _n_-th ID, so a million covers 900,000 conversations; the app says so if the range is too small.
+
+The app needs the socket, and whoever can use it is root on the machine unless Docker is rootless: the [trust model](trust-model.md#the-sandbox) says what that costs.
 
 ## The family's apps
 

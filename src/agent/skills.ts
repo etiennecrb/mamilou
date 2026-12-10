@@ -156,7 +156,7 @@ async function loadSkill(dir: string, folder: string): Promise<Skill> {
 	}
 	const unfit = files.find((file) => !fitsArchive(`${folder}/${file.path}`));
 	if (unfit !== undefined) {
-		throw new InvalidSkill(`${unfit.path}: a path or a name too long to copy to the Sprite`);
+		throw new InvalidSkill(`${unfit.path}: a path or a name too long to copy to the sandbox`);
 	}
 	const text = files.find((file) => file.path === INSTRUCTIONS)?.text;
 	if (text === undefined) {

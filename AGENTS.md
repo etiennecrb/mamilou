@@ -4,7 +4,7 @@ Instructions for coding agents working in this repository. This is the only agen
 
 ## What Mamilou is
 
-Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what Mamilou is, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, [docs/](docs) for the configuration and the trust model, and the code for the how.
+Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite or a Docker container on the same machine. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what Mamilou is, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, [docs/](docs) for the configuration and the trust model, and the code for the how.
 
 ## Repository map
 
@@ -49,7 +49,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 ```
 
 - The URL is the `mamilou listening on …` line in `<dir>/server.log`. Stop only what you started, with `kill -- -<pgid>`, never `pkill` on a shared pattern.
-- With the variables of `docs/configuration.md` in its environment, the same command runs with the real services, which are billed. A Sprite of its own comes from `scripts/sprite.sh new` and goes with `scripts/sprite.sh rm`: never another instance's or a deployment's.
+- With the variables of `docs/configuration.md` in its environment, the same command runs with the real services, which are billed. A Sprite of its own comes from `scripts/sprite.sh new` and goes with `scripts/sprite.sh rm`: never another instance's or a deployment's. On Docker, a `SANDBOX_NAME` of its own does the same; its containers and the `<name>-work` and `<name>-app` volumes go with `docker rm` and `docker volume rm`.
 - **Never read, print or store a secret yourself.** When a key is missing, say which.
 - Without `MODEL`, the faux model answers: it thinks, writes Markdown and calls a tool, and asks with a card for "ask me", saves for "remember that …", fails for "fail", makes a plan for "make a plan", proposes a task for "schedule: …". `src/agent/dev-model.ts` lists the rest.
 
@@ -63,7 +63,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 - No inline style, event handler or CDN: the CSP allows only the app's own files. Basecoat components first, Tailwind classes otherwise. Check a layout at desktop width, at 390 px and on an emulated phone.
 - A third-party service comes in through its MCP server. A hand-written tool never has a credential in reach.
 - `skills/app-guide/` is how the assistant explains the app: it changes with what a person sees. A skill that runs commands uses only what `scripts/sprite.sh bootstrap` installs; check a changed script in a throwaway Sprite (`scripts/sprite.sh new --bootstrap`).
-- Tests are `node:test`, named as a sentence about behaviour. They render JSX, call routes through `createApp`, and fake Pi Durable, MCP servers, Cliquet and the Sprite. No test reaches the network.
+- Tests are `node:test`, named as a sentence about behaviour. They render JSX, call routes through `createApp`, and fake Pi Durable, MCP servers, Cliquet, the Sprite and Docker's Engine API. No test reaches the network; `test/sandbox-docker-real.test.ts` runs against a real Docker only when asked.
 - Never edit or commit what is generated: `public/app.css`, `public/vendor/`, `dist/`, `data/`.
 
 ## Commits
@@ -85,7 +85,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
   - `schedules`: scheduled tasks: proposals, approval, runs and the Scheduled page;
   - `connectors`: MCP servers, the catalog, per-person sign-ins, and the built-in web, maps and calendar;
   - `apps`: the family's apps in Cliquet: using, making and showing them;
-  - `sandbox`: the Sprite: shell and file tools, the launcher, the skills' programs and `scripts/sprite.sh`;
+  - `sandbox`: the Sprite and the Docker sandbox: shell and file tools, the launcher, the containers, the skills' programs and `scripts/sprite.sh`;
   - `skills`: the assistant's skills in `skills/`, `app-guide` included;
   - `auth`: sign-in through Cloudflare Access, the family's people and the owner;
   - `ui`: the rest of the interface: layout, sidebar, settings, theme, phone and installed app, and the copy;

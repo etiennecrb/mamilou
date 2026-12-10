@@ -107,6 +107,7 @@ import {
 import { isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
 import { notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
+import { openDockerSandbox } from "./sandbox-docker.ts";
 import { openSpriteSandbox } from "./sandbox-sprite.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
 import { type Rule, SCHEDULED, ScheduleRuns, Schedules } from "./schedules.ts";
@@ -305,7 +306,7 @@ export async function openAgent(clock?: AgentClock) {
 		console.log(`erased ${purged.length} deleted conversation(s): ${purged.join(", ")}`);
 	}
 
-	const computer = config.sprite !== undefined;
+	const computer = config.sandbox !== undefined;
 	// What it says of the web, maps and the calendar follows each conversation's extensions (`tools.ts`).
 	const Assistant = assistantExtension({ timeZone: config.timeZone, computer, connectors: () => host.any() });
 	// Notes need nothing but their documents, so every conversation has them, with or without a Sprite (`notes.ts`), and
@@ -694,25 +695,28 @@ export async function openAgent(clock?: AgentClock) {
 		conversations: { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision },
 	});
 
-	if (config.sprite !== undefined) {
-		sandbox = openSpriteSandbox({
-			...config.sprite,
+	if (config.sandbox !== undefined) {
+		const shared = {
 			owner,
 			forget,
 			skills: sandboxFiles(skills),
-			onForgotten: (removed) => {
+			onForgotten: (removed: readonly ConversationId[]) => {
 				sandboxForgotten(harness, removed, context).catch((error) =>
 					console.error("sandbox: removed conversations not recorded; the next start removes them again", error),
 				);
 			},
-		});
+		};
+		sandbox =
+			config.sandbox.kind === "sprite"
+				? openSpriteSandbox({ ...config.sandbox, ...shared })
+				: openDockerSandbox({ ...config.sandbox, ...shared });
 		if (forget.length > 0) {
-			// Not awaited: the start never waits on the Sprite or fails because of it. The next command or start tries again.
+			// Not awaited: the start never waits on the sandbox or fails because of it. The next command or start tries again.
 			sandbox
 				.prepare()
 				.catch((error) =>
 					console.error(
-						`sandbox: ${forget.length} erased conversation(s) still in Sprite ${config.sprite?.name}; the next command or start tries again`,
+						`sandbox: ${forget.length} erased conversation(s) still in ${config.sandbox?.kind} ${config.sandbox?.name}; the next command or start tries again`,
 						error,
 					),
 				);

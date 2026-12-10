@@ -38,18 +38,48 @@ function timeZoneOf(value: string | undefined): string {
 	return zone;
 }
 
+/** Where the assistant's commands run (`agent/sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
+type SandboxConfig =
+	| { kind: "sprite"; token: string; name: string }
+	| { kind: "docker"; socket: string; image: string; name: string };
+
 /**
- * The Sprite the assistant's commands run in (`agent/sandbox.ts`), or none. A token needs a name, and there is no
- * default: conversation IDs start at 1 in every database, so two databases sharing a Sprite would share directories.
+ * The sandbox from SPRITES_TOKEN or DOCKER_SOCKET, or none: then there is no shell. Both stop the start, since the
+ * conversations' files would be split between two places. A Sprite token needs a name, and there is no default:
+ * conversation IDs start at 1 in every database, so two databases sharing a Sprite would share directories. Docker's
+ * name has one, since its volumes are this machine's: a second database on it is refused until it gets its own.
  */
-function spriteOf(token: string | undefined, name: string | undefined): { token: string; name: string } | undefined {
-	if (token === undefined) {
+function sandboxOf(values: {
+	token: string | undefined;
+	spriteName: string | undefined;
+	socket: string | undefined;
+	image: string | undefined;
+	name: string | undefined;
+}): SandboxConfig | undefined {
+	const { token, socket } = values;
+	if (token !== undefined && socket !== undefined) {
+		throw new Error(
+			"SPRITES_TOKEN and DOCKER_SOCKET each pick where commands run: set one, the Sprite or the local Docker",
+		);
+	}
+	if (token !== undefined) {
+		if (values.spriteName === undefined) {
+			throw new Error("SPRITE_NAME must name this database's own Sprite when SPRITES_TOKEN is set");
+		}
+		return { kind: "sprite", token, name: values.spriteName };
+	}
+	if (socket === undefined) {
 		return undefined;
 	}
-	if (name === undefined) {
-		throw new Error("SPRITE_NAME must name this database's own Sprite when SPRITES_TOKEN is set");
+	if (!socket.startsWith("/")) {
+		throw new Error(`DOCKER_SOCKET is the path of Docker's unix socket, such as /var/run/docker.sock, got "${socket}"`);
 	}
-	return { token, name };
+	const name = values.name ?? "mamilou";
+	// What Docker takes as a container's and a volume's name, with room for `-work` and a conversation's ID.
+	if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}$/.test(name)) {
+		throw new Error(`SANDBOX_NAME must be up to 40 letters, digits, dots, dashes and underscores, got "${name}"`);
+	}
+	return { kind: "docker", socket, image: values.image ?? "mamilou-sandbox:latest", name };
 }
 
 /**
@@ -226,8 +256,14 @@ export const config = {
 	connectorKey: connectorKeyOf(env.CONNECTOR_KEY?.trim() || undefined),
 	/** The app's own address, which a connector's sign-in comes back to; without it no connector takes a sign-in. */
 	appUrl: appUrlOf(env.APP_URL?.trim() || undefined),
-	/** Fly Sprites token and Sprite name: give the assistant `bash`, `read`, `write` and `edit` there. */
-	sprite: spriteOf(env.SPRITES_TOKEN?.trim() || undefined, env.SPRITE_NAME?.trim() || undefined),
+	/** Where `bash`, `read`, `write` and `edit` run: a Fly Sprite, this machine's Docker, or nowhere. */
+	sandbox: sandboxOf({
+		token: env.SPRITES_TOKEN?.trim() || undefined,
+		spriteName: env.SPRITE_NAME?.trim() || undefined,
+		socket: env.DOCKER_SOCKET?.trim() || undefined,
+		image: env.SANDBOX_IMAGE?.trim() || undefined,
+		name: env.SANDBOX_NAME?.trim() || undefined,
+	}),
 	/**
 	 * The contact the Commons tools give Wikimedia in their User-Agent (`agent/commons.ts`): the owner's address. Without
 	 * it, Commons counts the app as unidentified and allows it 10 requests a minute instead of 200.

@@ -65,14 +65,60 @@ test("the app listens on loopback unless HOST says otherwise", async () => {
 	assert.equal((await configWith({ HOST: "0.0.0.0" })).host, "0.0.0.0");
 });
 
-test("a Sprites token needs the name of this database's own Sprite, and without a token there is no sandbox", async () => {
-	assert.equal((await configWith({ SPRITES_TOKEN: undefined, SPRITE_NAME: "mamilou" })).sprite, undefined);
-	assert.equal((await configWith({ SPRITES_TOKEN: " ", SPRITE_NAME: undefined })).sprite, undefined);
-	assert.deepEqual((await configWith({ SPRITES_TOKEN: " token ", SPRITE_NAME: " mamilou " })).sprite, {
+/** No sandbox variable set, but those given. */
+const noSandbox = {
+	SPRITES_TOKEN: undefined,
+	SPRITE_NAME: undefined,
+	DOCKER_SOCKET: undefined,
+	SANDBOX_IMAGE: undefined,
+	SANDBOX_NAME: undefined,
+};
+
+test("a Sprites token needs the name of this database's own Sprite, and without a token or a socket there is no sandbox", async () => {
+	assert.equal((await configWith({ ...noSandbox, SPRITE_NAME: "mamilou" })).sandbox, undefined);
+	assert.equal((await configWith({ ...noSandbox, SPRITES_TOKEN: " " })).sandbox, undefined);
+	assert.equal((await configWith({ ...noSandbox, SANDBOX_NAME: "mamilou" })).sandbox, undefined);
+	assert.deepEqual((await configWith({ ...noSandbox, SPRITES_TOKEN: " token ", SPRITE_NAME: " mamilou " })).sandbox, {
+		kind: "sprite",
 		token: "token",
 		name: "mamilou",
 	});
-	await assert.rejects(configWith({ SPRITES_TOKEN: "token", SPRITE_NAME: undefined }), /SPRITE_NAME must name/);
+	await assert.rejects(configWith({ ...noSandbox, SPRITES_TOKEN: "token" }), /SPRITE_NAME must name/);
+});
+
+test("Docker's socket picks the local sandbox, with its image and name, and the Sprite and Docker together stop the start", async () => {
+	assert.deepEqual((await configWith({ ...noSandbox, DOCKER_SOCKET: " /var/run/docker.sock " })).sandbox, {
+		kind: "docker",
+		socket: "/var/run/docker.sock",
+		image: "mamilou-sandbox:latest",
+		name: "mamilou",
+	});
+	assert.deepEqual(
+		(
+			await configWith({
+				...noSandbox,
+				DOCKER_SOCKET: "/run/user/1000/docker.sock",
+				SANDBOX_IMAGE: "registry.example/sandbox:1",
+				SANDBOX_NAME: "mamilou-dev",
+			})
+		).sandbox,
+		{ kind: "docker", socket: "/run/user/1000/docker.sock", image: "registry.example/sandbox:1", name: "mamilou-dev" },
+	);
+	await assert.rejects(
+		configWith({ ...noSandbox, SPRITES_TOKEN: "token", SPRITE_NAME: "mamilou", DOCKER_SOCKET: "/var/run/docker.sock" }),
+		/SPRITES_TOKEN and DOCKER_SOCKET each pick where commands run: set one/,
+	);
+	await assert.rejects(
+		configWith({ ...noSandbox, DOCKER_SOCKET: "unix:///var/run/docker.sock" }),
+		/DOCKER_SOCKET is the path of Docker's unix socket/,
+	);
+	for (const name of ["-mamilou", "mamilou dev", "x".repeat(41)]) {
+		await assert.rejects(
+			configWith({ ...noSandbox, DOCKER_SOCKET: "/var/run/docker.sock", SANDBOX_NAME: name }),
+			/SANDBOX_NAME must be/,
+			name,
+		);
+	}
 });
 
 test("the owner's address is how Wikimedia reaches whoever runs the app, and anything but one stops the start", async () => {
