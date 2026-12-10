@@ -15,19 +15,15 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
 import { buildModels } from "../src/agent/models.ts";
+import { conversationDir, fitsArchive, sandboxForgotten, sandboxState, tarArchive } from "../src/agent/sandbox.ts";
 import {
-	conversationDir,
 	ENTER_SCRIPT,
-	fitsArchive,
 	launchCommand,
-	openSandbox,
-	type SandboxOptions,
+	openSpriteSandbox,
 	SETUP_SCRIPT,
 	SKILLS_SCRIPT,
-	sandboxForgotten,
-	sandboxState,
-	tarArchive,
-} from "../src/agent/sandbox.ts";
+	type SpriteSandboxOptions,
+} from "../src/agent/sandbox-sprite.ts";
 
 const context = BACKGROUND_CONTEXT;
 const DAEMON = "/home/sprite/.pi/env/pi-env-0123456789abcdef";
@@ -91,10 +87,10 @@ function fakeSprite() {
 function sandboxWith(
 	sprite: Sprite,
 	getSprite?: () => Promise<Sprite>,
-	erased: Pick<SandboxOptions, "forget" | "onForgotten"> = {},
+	erased: Pick<SpriteSandboxOptions, "forget" | "onForgotten"> = {},
 ) {
 	const calls = { get: 0, create: 0 };
-	const sandbox = openSandbox({
+	const sandbox = openSpriteSandbox({
 		token: "test-token",
 		name: "mamilou-test",
 		owner: "owner-1",
@@ -346,11 +342,11 @@ test("the skills install checks the owner again, then unpacks beside the old cop
 });
 
 /** A sandbox on a fresh fake Sprite that holds the skills version `installed`, set up once. */
-async function setUpWith(skills: SandboxOptions["skills"], installed: string, uploadExit = 0) {
+async function setUpWith(skills: SpriteSandboxOptions["skills"], installed: string, uploadExit = 0) {
 	const { sprite, state } = fakeSprite();
 	state.installed = installed;
 	state.uploadExit = uploadExit;
-	const sandbox = openSandbox({
+	const sandbox = openSpriteSandbox({
 		token: "test-token",
 		name: "mamilou-test",
 		owner: "owner-1",
