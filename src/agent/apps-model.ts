@@ -40,13 +40,15 @@ type RendererKept = { sha: string } | { refused: "outside" };
  * What the app keeps of the family's apps:
  * - `apps` and `waiting`, the list as Mamilou last read it, in the service's order;
  * - `hidden`, the apps a person hid from Mamilou: out of the prompt and the Apps page's list, still in the service;
- * - `renderers`, each screens' page by its `ui://` address, read once and kept.
+ * - `renderers`, each screens' page by its `ui://` address, read once and kept;
+ * - `panels`, the service's panels' pages likewise (`PANELS`), apart, so a panel's never stands for the screens'.
  */
 export type AppsData = {
 	apps: AppRow[];
 	waiting: WaitingShare[];
 	hidden: string[];
 	renderers?: Record<string, RendererKept>;
+	panels?: Record<string, RendererKept>;
 };
 
 /** Changed when the list does, which is seldom: every change is stored whole. */
@@ -58,8 +60,29 @@ export const AppsDoc = defineDoc<AppsData>({
 	checkpointWhen: () => true,
 });
 
+/**
+ * A message a screen of the family's apps sent for the person, a panel's "the file is in" say: the transcript shows it
+ * as the app's, and the model reads it as the app's, never as the person's words. `call` is the chip's call, `by` the
+ * person who used the screen.
+ */
+export const SCREEN_MESSAGE = "app.screenMessage";
+export type ScreenMessageData = { call: string; app: string; text: string; by?: string };
+
+/** The longest message a screen may send: a few lines. */
+export const SCREEN_MESSAGE_MAX = 2_000;
+
 /** A screen as a call names it: the app, the role, the view (the role's first when none is named) and its arguments. */
-export type ScreenCall = { app: string; role?: string; view?: string; arguments?: Record<string, unknown> };
+export type ScreenCall = {
+	app: string;
+	role?: string;
+	view?: string;
+	arguments?: Record<string, unknown>;
+	/**
+	 * For a panel's call (`PANELS`): its tool, its arguments, and its page and result as the call kept them, drawn as
+	 * they were rather than laid out again; none for a call made before the app kept them.
+	 */
+	panel?: { tool: string; input: Record<string, unknown>; kept?: { page: string; result: Record<string, unknown> } };
+};
 
 /** The apps a person sees in the list and the prompt holds: every one but those hidden from Mamilou. */
 export function shownApps(data: AppsData | undefined): AppRow[] {

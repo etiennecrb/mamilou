@@ -12,6 +12,7 @@ import {
 	appPath,
 	namePart,
 	ownerPart,
+	type ScreenMessageData,
 	screenCallOf,
 	shownApps,
 	type WaitingShare,
@@ -292,10 +293,38 @@ export function ScreenChip({
 			data-screen-open
 			data-screen-src={screen}
 			data-screen-call={`${screen}/call`}
+			data-screen-message={`${screen}/message`}
 			data-screen-title={label}
 		>
 			<LayoutGridIcon />
 			<span>{label}</span>
 		</a>
+	);
+}
+
+/**
+ * A message a screen sent for the person, a panel's "the file is in" say, where they would have written: the app's,
+ * not theirs, said so above it, with who used the screen in a shared conversation.
+ */
+export function ScreenMessageBubble({
+	data,
+	by,
+	language,
+}: {
+	data: ScreenMessageData;
+	by?: string;
+	language: Language;
+}) {
+	const app = appName(data.app);
+	return (
+		<div class="own-message flex flex-col items-end gap-2">
+			<div class="message-author">
+				<LayoutGridIcon />
+				{by === undefined
+					? t(language, "screenMessageBubble", { app })
+					: t(language, "screenMessageBubbleBy", { app, name: by })}
+			</div>
+			<div class="bubble-own scheduled-prompt">{data.text}</div>
+		</div>
 	);
 }

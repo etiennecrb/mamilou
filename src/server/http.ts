@@ -36,6 +36,14 @@ export const MAX_BODY = 256 * 1024;
 export const UPLOAD_PATH = "/files";
 
 /**
+ * A conversation's chip's calls, where a panel sends a part of a file, which the service takes up to 2 MB at a time in
+ * base64: the one route read in memory past MAX_BODY, up to SCREEN_CALL_BODY (`routes/apps.tsx` refuses a screen's
+ * longer than a button's).
+ */
+export const SCREEN_CALL_PATH = /^\/c\/[^/]+\/screens\/[^/]+\/call$/;
+export const SCREEN_CALL_BODY = 3 * 1024 * 1024;
+
+/**
  * `Content-Disposition` for a download under `name`: `filename*` carries it whole, and `filename` an ASCII stand-in for
  * the clients that only read that one.
  */

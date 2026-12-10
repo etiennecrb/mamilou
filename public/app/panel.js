@@ -743,6 +743,7 @@ function closeScreen() {
 		unmountScreen(box);
 		delete box.dataset.screenSrc;
 		delete box.dataset.screenCall;
+		delete box.dataset.screenMessage;
 	}
 }
 
@@ -762,6 +763,9 @@ function openScreen(chip) {
 		closeScreen();
 		box.dataset.screenSrc = chip.dataset.screenSrc;
 		box.dataset.screenCall = chip.dataset.screenCall;
+		if (chip.dataset.screenMessage) {
+			box.dataset.screenMessage = chip.dataset.screenMessage;
+		}
 		box.dataset.screenTitle = chip.dataset.screenTitle ?? "";
 		showLine(box, box.dataset.loading ?? "");
 		// Until the screen is drawn, or says it could not be, the line pulses.

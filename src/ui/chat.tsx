@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationView, EntryRecord, InboxState, LiveState } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
 import {
 	ANSWER,
 	type AnswerData,
@@ -77,7 +78,7 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import { WEB_TOOLS } from "../agent/web.ts";
 import { isMessageKey, type Language, type MessageKey, t } from "../i18n.ts";
 import { ApprovalCard, approvalLine } from "./approval.tsx";
-import { ScreenChip } from "./apps.tsx";
+import { ScreenChip, ScreenMessageBubble } from "./apps.tsx";
 import { AnswerLines, QuestionCard } from "./ask.tsx";
 import { CalendarCard, calendarLine } from "./calendar.tsx";
 import { dateFormat } from "./dates.ts";
@@ -1520,6 +1521,22 @@ export function Entries({
 					),
 				});
 				break;
+			case SCREEN_MESSAGE: {
+				turn = undefined;
+				messageAt = firstMessage(entry, "user")?.timestamp;
+				const data = entry.data as ScreenMessageData;
+				blocks.push({
+					kind: "node",
+					node: (
+						<ScreenMessageBubble
+							data={data}
+							by={data.by === undefined || authors === undefined ? undefined : nameOf(authors.people, data.by)}
+							language={language}
+						/>
+					),
+				});
+				break;
+			}
 			case SCHEDULED: {
 				turn = undefined;
 				messageAt = firstMessage(entry, "user")?.timestamp;
@@ -1772,6 +1789,8 @@ function Queued({
 		);
 	} else if (item.entry?.kind === ANSWER) {
 		bubble = <OwnBubble answer={item.entry.data as AnswerData} queued={item.mode} language={language} />;
+	} else if (item.entry?.kind === SCREEN_MESSAGE) {
+		bubble = <ScreenMessageBubble data={item.entry.data as ScreenMessageData} language={language} />;
 	} else {
 		const text = textOf(item.content as UserMessage["content"], language);
 		bubble = <OwnBubble text={text} queued={item.mode} language={language} />;

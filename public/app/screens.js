@@ -120,6 +120,24 @@ async function callFor(box, name, args) {
 	return response.json();
 }
 
+/** A screen's message for the person, sent to the box's route, which adds it to the conversation as the app's. */
+async function messageFor(box, text) {
+	let response;
+	try {
+		response = await fetch(box.dataset.screenMessage, {
+			method: "POST",
+			headers: { "content-type": "application/json", "hx-request": "true" },
+			body: JSON.stringify({ text }),
+		});
+	} catch (error) {
+		fetchFailed(error);
+		throw new Error(box.dataset.failed ?? "No answer.");
+	}
+	if (!response.ok) {
+		throw new Error((await response.text().catch(() => "")) || `HTTP ${response.status}`);
+	}
+}
+
 /**
  * The screen at the box's `data-screen-src`, as JSON: its page, its arguments and its result, or a line of text. Laid
  * out where the screen laid itself out last, when it did.
@@ -186,7 +204,7 @@ function draw(box, screen) {
 				}
 				// As the box's route answers it, the screen's route's shape, so the next read of the same screen is no news.
 				drawn.host.known(answer);
-			} else {
+			} else if (screen.layout) {
 				settle(box, frame, drawn.calls);
 			}
 			return answer;
@@ -197,6 +215,8 @@ function draw(box, screen) {
 		},
 		// With no opener, `open` answers nothing either way: a blocked tab is the browser's to say.
 		open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
+		// A conversation's chip takes the screen's messages to its conversation; the Apps page's screens send none.
+		...(box.dataset.screenMessage ? { message: (text) => messageFor(box, text) } : {}),
 		host: HOST,
 	});
 	// A new size is news to the screen: its width, and its height when it fills the page; otherwise the box grows with

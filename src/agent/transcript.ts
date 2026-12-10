@@ -244,6 +244,18 @@ export function toolCallIn(conversation: Conversation, call: string, limit: numb
 	);
 }
 
+/** The result of call `call`, read back from the transcript's end over `limit` entries at most. */
+export function toolResultIn(
+	conversation: Conversation,
+	call: string,
+	limit: number,
+): Promise<ReturnType<typeof firstMessage<"toolResult">> | undefined> {
+	return lookBack(conversation, limit, (entry) => {
+		const result = firstMessage(entry, "toolResult");
+		return result?.toolCallId === call ? result : undefined;
+	});
+}
+
 /**
  * Call `call` of `tool`, a card's (a question, a request to read the library), while it is open: its card was shown,
  * and the person has sent nothing since. The transcript is read from its end, so this stops at the person's last

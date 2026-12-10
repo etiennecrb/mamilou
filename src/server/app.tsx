@@ -17,7 +17,7 @@ import { APP_PAGE } from "../ui/markdown.ts";
 import { OfflinePage } from "../ui/offline.tsx";
 import { APP_MODULES } from "../ui/page.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
-import { type Env, languageOf, MAX_BODY, themeOf, UPLOAD_PATH } from "./http.ts";
+import { type Env, languageOf, MAX_BODY, SCREEN_CALL_BODY, SCREEN_CALL_PATH, themeOf, UPLOAD_PATH } from "./http.ts";
 import { accessIdentity, type Identify, localIdentity } from "./identity.ts";
 import { manifestBody } from "./manifest.ts";
 import { appRoutes } from "./routes/apps.tsx";
@@ -116,7 +116,13 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		await next();
 	});
 	const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.text("Message too large", 413) });
-	app.use("*", (c, next) => (c.req.path === UPLOAD_PATH ? next() : limit(c, next)));
+	const screenLimit = bodyLimit({ maxSize: SCREEN_CALL_BODY, onError: (c) => c.text("Message too large", 413) });
+	app.use("*", (c, next) => {
+		if (c.req.path === UPLOAD_PATH) {
+			return next();
+		}
+		return SCREEN_CALL_PATH.test(c.req.path) ? screenLimit(c, next) : limit(c, next);
+	});
 
 	// The versioned folders first: their path carries the version, which the files' own paths do not.
 	for (const folder of VERSIONED_FOLDERS) {
