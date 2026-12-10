@@ -781,7 +781,7 @@ function StepRow({ step, draw, working }: { step: StepItem; draw: Draw; working:
 	return (
 		<details class="activity-step" id={step.id}>
 			<summary>
-				<span class={working && status === "running" ? "activity-step-label shimmer" : "activity-step-label"}>
+				<span class={working && status === "running" ? "activity-step-label label-shimmer" : "activity-step-label"}>
 					{stepLabel(step, draw)}
 				</span>
 				{status === "error" && <ErrorBadge language={draw.language} />}
@@ -864,7 +864,7 @@ function Activity({ steps, draw, working }: { steps: StepItem[]; draw: Draw; wor
 				{working ? <Spinner /> : <ToolIcons steps={steps} />}
 				{recap === undefined ? (
 					<>
-						<span class={working ? "activity-label shimmer" : "activity-label"}>{label}</span>
+						<span class={working ? "activity-label label-shimmer" : "activity-label"}>{label}</span>
 						{counts}
 					</>
 				) : (
@@ -1830,7 +1830,7 @@ function PendingLine({
 	return (
 		<div class="activity-pending">
 			<Spinner />
-			{!writing && <span class="activity-label shimmer">{statusText(live, language, labels)}</span>}
+			{!writing && <span class="activity-label label-shimmer">{statusText(live, language, labels)}</span>}
 		</div>
 	);
 }

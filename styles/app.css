@@ -1196,8 +1196,9 @@
 		@apply mt-2;
 	}
 
-	/* What is under way shimmers, a light passing over the muted text; without motion, it stays still. */
-	.shimmer {
+	/* What is under way shimmers, a light passing over the muted text; without motion, it stays still. Not Basecoat's own
+	   `.shimmer`, which draws its light from the text's colour and so vanishes over this transparent text. */
+	.label-shimmer {
 		@apply bg-clip-text text-transparent;
 		background-image: linear-gradient(
 			90deg,
@@ -1209,7 +1210,7 @@
 		animation: shimmer 2s linear infinite;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.shimmer,
+		.label-shimmer,
 		.spinner > svg {
 			animation: none;
 		}

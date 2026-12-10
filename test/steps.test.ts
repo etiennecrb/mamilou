@@ -221,11 +221,14 @@ test("while a run goes on, its trailing steps are drawn by the live part, as one
 	// The line spins and shimmers with the tool under way, without what it printed; no badge says it runs.
 	assert.match(
 		live,
-		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label shimmer">Checking the time…<\/span><span class="activity-counts"><span>4 steps<\/span><\/span><svg/,
+		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label label-shimmer">Checking the time…<\/span><span class="activity-counts"><span>4 steps<\/span><\/span><svg/,
 	);
 	assert.ok(!live.includes('data-variant="outline"'));
 	// Open, the running call's row shimmers too, with its output so far; the block replaces the pending line.
-	assert.match(live, /<details class="activity-step" id="tool-b"><summary><span class="activity-step-label shimmer">/);
+	assert.match(
+		live,
+		/<details class="activity-step" id="tool-b"><summary><span class="activity-step-label label-shimmer">/,
+	);
 	assert.ok(live.includes(">reading the clock</pre>"));
 	assert.ok(!live.includes("activity-pending"));
 
@@ -245,14 +248,14 @@ test("while a run goes on, its trailing steps are drawn by the live part, as one
 	const thinkingNow = await html(Live({ view: view(withResult, thinkingDocs), language: "en" }));
 	assert.match(
 		thinkingNow,
-		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label shimmer">Thinking…<\/span><span class="activity-counts"><span>5 steps<\/span><\/span><svg/,
+		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label label-shimmer">Thinking…<\/span><span class="activity-counts"><span>5 steps<\/span><\/span><svg/,
 	);
 
 	// Between two steps, while the model starts its next response, the block says it thinks again.
 	const between = await html(Live({ view: view(withResult, running), language: "en" }));
 	assert.match(
 		between,
-		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label shimmer">Thinking…<\/span><span class="activity-counts"><span>4 steps<\/span><\/span><svg/,
+		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label label-shimmer">Thinking…<\/span><span class="activity-counts"><span>4 steps<\/span><\/span><svg/,
 	);
 
 	// A retry says so on the block, rather than on a line of its own.
@@ -260,7 +263,7 @@ test("while a run goes on, its trailing steps are drawn by the live part, as one
 		"pi.live": { run: { taskId: 1, inputs: [] }, generation: { retry: { at: 0, error: "overloaded" } } },
 	};
 	const retrying = await html(Live({ view: view(withResult, retryDocs), language: "en" }));
-	assert.match(retrying, /<span class="activity-label shimmer">Retrying after an error: overloaded<\/span>/);
+	assert.match(retrying, /<span class="activity-label label-shimmer">Retrying after an error: overloaded<\/span>/);
 	assert.ok(!retrying.includes("activity-pending"));
 
 	// When the run ends, the transcript is sent again and the group goes back into it.
