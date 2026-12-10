@@ -106,7 +106,8 @@ import {
 } from "./notes.ts";
 import { isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
 import { notifier, Push } from "./push.ts";
-import { openSandbox, type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
+import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
+import { openSpriteSandbox } from "./sandbox-sprite.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
 import { type Rule, SCHEDULED, ScheduleRuns, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
@@ -694,7 +695,7 @@ export async function openAgent(clock?: AgentClock) {
 	});
 
 	if (config.sprite !== undefined) {
-		sandbox = openSandbox({
+		sandbox = openSpriteSandbox({
 			...config.sprite,
 			owner,
 			forget,

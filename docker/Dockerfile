@@ -26,7 +26,7 @@ RUN npm run build
 FROM node:${NODE_VERSION}-bookworm-slim@${NODE_DIGEST} AS runtime
 
 # sqlite3 is for consistent backups of the database; the app does not call it. No sandbox backend is
-# installed: the assistant's commands run off-box, in a Fly Sprite (src/agent/sandbox.ts), not in an in-guest
+# installed: the assistant's commands run off-box, in a Fly Sprite (src/agent/sandbox-sprite.ts), not in an in-guest
 # bubblewrap. cloudflared is pinned by version and checked by digest: bump both together.
 ARG CLOUDFLARED_VERSION=2026.10.2
 ARG TARGETARCH
