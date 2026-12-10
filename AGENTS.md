@@ -63,7 +63,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 - No inline style, event handler or CDN: the CSP allows only the app's own files. Basecoat components first, Tailwind classes otherwise. Check a layout at desktop width, at 390 px and on an emulated phone.
 - A third-party service comes in through its MCP server. A hand-written tool never has a credential in reach.
 - `skills/app-guide/` is how the assistant explains the app: it changes with what a person sees. A skill that runs commands uses only what `scripts/sprite.sh bootstrap` installs; check a changed script in a throwaway Sprite (`scripts/sprite.sh new --bootstrap`).
-- Tests are `node:test`, named as a sentence about behaviour. They render JSX, call routes through `createApp`, and fake Pi Durable, MCP servers, Cliquet, the Sprite and Docker's Engine API. No test reaches the network; `test/sandbox-docker-real.test.ts` runs against a real Docker only when asked.
+- Tests are `node:test`, named as a sentence about behaviour. They render JSX, call routes through `createApp`, and fake Pi Durable, MCP servers, Cliquet, the Sprite and Docker's Engine API. No test reaches the network; `test/sandbox-docker-real.test.ts` runs against a real Docker only when asked, as CI's `sandbox` job does on the image it builds.
 - Never edit or commit what is generated: `public/app.css`, `public/vendor/`, `dist/`, `data/`.
 
 ## Commits
