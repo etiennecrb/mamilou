@@ -28,9 +28,12 @@ Model output, web pages, files and the family's apps' own words are all untruste
 
 ## The sandbox
 
-Commands run in a Fly Sprite, a separate VM with no key, no database and no network. Each conversation runs as its own Unix user, with its own directory, network, process list and `/tmp`, no way to gain privileges and no view of the Sprite's own controls.
+Commands run in a sandbox with no key, no database and no network: a Fly Sprite, a separate VM, or a throwaway container per conversation on the machine's own Docker.
 
-**Limits.** A kernel exploit could reach the other conversations' files, never the keys or the database. A conversation's working files in the Sprite are not backed up; its attachments and returned files are stored, and backed up, beside the database.
+- In the Sprite, each conversation runs as its own Unix user, with its own directory, network, process list and `/tmp`, no way to gain privileges and no view of the Sprite's own controls.
+- On Docker, each conversation's container runs as its own user, with no network, every capability dropped, no way to gain privileges, a read-only system, its own `/tmp` in memory, 1 GB of memory and no swap, two CPUs and 1,024 processes. Only its own folder is mounted, so it cannot even see another's. The container goes after a minute idle; the folder stays.
+
+**Limits.** In the Sprite, a kernel exploit could reach the other conversations' files, never the keys or the database. On Docker, the containers share the machine's kernel with the app and everything else on it, so a kernel exploit reaches the whole machine, the keys and the database included. And the app holds Docker's socket, which is root on the machine unless Docker runs rootless: whoever takes over the app takes the machine. A conversation's working files in the sandbox are not backed up; its attachments and returned files are stored, and backed up, beside the database.
 
 ## What leaves the app
 
@@ -78,6 +81,6 @@ A scheduled task is set up only once a person approves its card. A run sees what
 
 Each notification is encrypted for its device: the browser's push service sees when one goes, not what it says. The device shows the conversation's title and the answer's first line, on the lock screen too unless previews are hidden. Only the message's writer is notified (for a scheduled run, its person or the family), and never while one of their pages shows the conversation.
 
-The app calls the model provider and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and Access's signing keys. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with a model provider that neither stores nor trains on them.
+The app calls the model provider and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and Access's signing keys. With `DOCKER_SOCKET` it calls the machine's own Docker, which never pulls an image. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with a model provider that neither stores nor trains on them.
 
 The app's only cookies remember the language and the theme.

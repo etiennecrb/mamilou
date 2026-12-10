@@ -84,6 +84,7 @@ process.env.GOOGLE_CALENDAR_ID = CALENDAR_ID;
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.SPRITES_TOKEN;
+delete process.env.DOCKER_SOCKET;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");

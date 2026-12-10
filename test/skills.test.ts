@@ -113,7 +113,7 @@ test("a folder that breaks the spec is logged and left out, and the others still
 	assert.equal(log.length, 10);
 });
 
-test("a skill with a path too long to copy to the Sprite is left out, and the start goes on", async () => {
+test("a skill with a path too long to copy to the sandbox is left out, and the start goes on", async () => {
 	const { skills, log } = await load({
 		"good/SKILL.md": skillMd("good", "Fine."),
 		"long/SKILL.md": skillMd("long", "Has a long asset name."),

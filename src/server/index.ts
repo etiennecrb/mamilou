@@ -24,7 +24,7 @@ void agent.closed.then((end) => {
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
 	const mcp = agent.mcpServers.length === 0 ? "off" : agent.mcpServers.join(" ");
-	const shell = config.sprite === undefined ? "off" : `sprite ${config.sprite.name}`;
+	const shell = config.sandbox === undefined ? "off" : `${config.sandbox.kind} ${config.sandbox.name}`;
 	const skills = agent.skills.length === 0 ? "none" : agent.skills.join(" ");
 	const calendar = agent.calendar ? "on" : "off";
 	console.log(

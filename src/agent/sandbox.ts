@@ -3,8 +3,9 @@
 // Model-driven commands never run in this process, which holds the API keys and the database. Each conversation's
 // operations reach pi-env, Pi's remote-environment daemon, started for that conversation as its own user, over its
 // stdin and stdout (`DaemonConnection` from `@flydotio/pi-durable-sprites`). Where that daemon runs is the backend's:
-// one Fly Sprite for the whole app (`sandbox-sprite.ts`). This module holds what they share: the state in the database,
-// the setup run once per process, the daemons' lifetime, and the skills' archive.
+// one Fly Sprite for the whole app (`sandbox-sprite.ts`), or a container per conversation on this machine's Docker
+// (`sandbox-docker.ts`). This module holds what they share: the state in the database, the setup run once per process,
+// the daemons' lifetime, and the skills' archive.
 
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -21,7 +22,7 @@ export const SANDBOX_SKILLS_DIR = "/opt/mamilou/skills";
  */
 export const PYTHON_DIR = "/opt/mamilou/python";
 
-/** How long a conversation's daemon stays up with nothing to do, so the Sprite can pause. */
+/** How long a conversation's daemon stays up with nothing to do, so the Sprite can pause, or its container go. */
 const IDLE_MS = 60_000;
 
 /** The setup exits with this when the sandbox already belongs to another database. */
@@ -184,6 +185,9 @@ export type SandboxOptions = {
 	skills?: readonly SandboxFile[];
 };
 
+/** What a backend's `open` throws when what its setup made is gone, such as a volume: the next operation sets up again. */
+export class SandboxLost extends Error {}
+
 /**
  * A sandbox from its backend's three parts: `prepare` sets it up (and removes the `forget` conversations, named in
  * `where` in the log), `open` starts a conversation's daemon, and `env` makes a conversation's environment on its
@@ -228,7 +232,14 @@ export function conversationSandbox(
 				// process has not done it yet, then the daemon starts. A failure fails that operation only.
 				open: async (token) => {
 					await setUp();
-					return backend.open(id, token);
+					try {
+						return await backend.open(id, token);
+					} catch (error) {
+						if (error instanceof SandboxLost) {
+							ready = undefined;
+						}
+						throw error;
+					}
 				},
 				idleTimeoutMs: backend.idleMs ?? IDLE_MS,
 				onLog: (text) => console.error(`[sandbox ${id}] ${text.trimEnd()}`),

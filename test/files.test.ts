@@ -18,6 +18,7 @@ process.env.MODEL = "faux/faux-1";
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.SPRITES_TOKEN;
+delete process.env.DOCKER_SOCKET;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const files = await import("../src/agent/files.ts");
