@@ -262,6 +262,11 @@ export async function mountScreen(box) {
 			return;
 		}
 		const drawn = mounted.get(box);
+		if (drawn && !screen.layout && screen.renderer && box.contains(drawn.frame)) {
+			// A panel draws what its call kept, which never changes: the frame stays, an upload under way in it too, even
+			// when the service names a newer page meanwhile.
+			return;
+		}
 		if (drawn && screen.renderer === drawn.renderer && box.contains(drawn.frame)) {
 			// They may have gone into the frame while it was read.
 			if (inFrame(drawn)) {
