@@ -416,7 +416,7 @@ test("live status and notices follow the interface language", async () => {
 	const out = await html(Live({ view: view([], { "pi.live": { run: { taskId: 1, inputs: [] } } }), language: "fr" }));
 	assert.match(
 		out,
-		/<div class="activity-pending"><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label shimmer">Réflexion…<\/span><\/div>/,
+		/<div class="activity-pending"><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label label-shimmer">Réflexion…<\/span><\/div>/,
 	);
 	// The pending line names the tool as the interface does, not as the model sees it.
 	assert.ok(
@@ -556,7 +556,7 @@ test("the pending line says a retry before a running tool", async () => {
 		tools: [{ callId: "c1", name: "current_time", status: "running" }],
 	};
 	const out = await html(Live({ view: view([], { "pi.live": live }), language: "en" }));
-	assert.ok(out.includes('<span class="activity-label shimmer">Retrying after an error: overloaded</span>'));
+	assert.ok(out.includes('<span class="activity-label label-shimmer">Retrying after an error: overloaded</span>'));
 	assert.ok(!out.includes("Checking the time…"));
 });
 
@@ -585,7 +585,7 @@ test("the pending line says what the run does only while nothing else does, and 
 	assert.ok(!thinking.includes("activity-pending"));
 	assert.match(
 		thinking,
-		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label shimmer">Thinking…<\/span>/,
+		/<summary><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><span class="activity-label label-shimmer">Thinking…<\/span>/,
 	);
 	assert.ok(
 		/<div class="activity-pending"><span class="spinner"><svg[^>]*><path d="M21 12a9 9 0 1 1-6\.219-8\.56"><\/path><\/svg><\/span><\/div>/.test(
