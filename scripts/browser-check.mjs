@@ -3,10 +3,10 @@
 // in each engine named (chromium, webkit; both by default), at desktop and phone width and on an emulated phone, loads
 // every page and fails on any page error, console error or failed request, and tries what the modules do: the
 // shortcut hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap
-// and by number keys, a note's change undone from its chip, what rises into place on a send, and a menu as a
-// popover or, on a touch screen, a sheet, and an answer's timing on a tap; the home composer's text at the left; and,
-// on a phone, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
-// foreground while its stream reconnects.
+// and by number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it
+// leaves on a slow network and put back when it fails, and a menu as a popover or, on a touch screen, a sheet, and an
+// answer's timing on a tap; the home composer's text at the left; and, on a phone, a conversation with long content
+// that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects.
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -334,6 +334,7 @@ async function sweep(
 	pages,
 	{ withFile, withScreen, withLong, withLength, overflowing },
 	workers,
+	options,
 ) {
 	const name = `${engine} ${label}`;
 	const errors = [];
@@ -884,8 +885,9 @@ async function sweep(
 	const own = await asking.locator("#entries .own-message").count();
 	check(`${name}: a question card is answered`, own >= 2, `${own} messages of the reader's`);
 
-	// What is new rises into place once: nothing as the page opens, and on a send the reader's message and the answer
-	// starting, never the blocks already there, nor the answer again as it moves from the live part to the transcript.
+	// What is new rises into place once: nothing as the page opens, and on a send the reader's message as it leaves, and
+	// the answer starting, never the blocks already there, nor the message again as the transcript brings it, nor the
+	// answer as it moves from the live part to the transcript.
 	at("watching what rises into place");
 	await asking.addInitScript(() => {
 		window.entrances = [];
@@ -893,7 +895,7 @@ async function sweep(
 			"animationstart",
 			(event) => {
 				if (event.animationName === "enter") {
-					const where = event.target.closest("#entries") ? "entries" : "live";
+					const where = ["entries", "pending-messages", "live"].find((id) => event.target.closest(`#${id}`));
 					window.entrances.push(`${where} ${event.target.matches(".own-message") ? "message" : "block"}`);
 				}
 			},
@@ -916,9 +918,87 @@ async function sweep(
 	const marked = await asking.locator("[data-enter]").count();
 	check(
 		`${name}: only a new message and answer rise into place, once`,
-		onLoad === 0 && entrances === "entries message, live block" && marked === 0,
+		onLoad === 0 && entrances === "live block, pending-messages message" && marked === 0,
 		JSON.stringify({ onLoad, entrances, marked }),
 	);
+
+	// On a slow network, a message shows faded as it leaves and the composer clears at once; it stays put through the
+	// snapshots of the answer streaming meanwhile, then gives way to the transcript's, once. One that fails goes back to
+	// the composer. In a tab of its own, unwatched: the failure is a 500 on purpose. Playwright's routes miss what a page
+	// under a service worker sends in WebKit (the emulated iPhone: the message left at once, and the 500 never came), so
+	// a context with the worker lends the tab to one like it without.
+	at("sending on a slow network");
+	const unworked = workers ? await context.browser().newContext({ ...options, serviceWorkers: "block" }) : context;
+	const slow = await open(unworked, asking.url());
+	const sending = async (text) => {
+		await slow.fill("#composer textarea[name=text]", text);
+		if (await slow.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+			await slow.locator("#composer button[type=submit]").click();
+		} else {
+			await slow.keyboard.press("Enter");
+		}
+		await slow.waitForTimeout(300);
+		return slow.evaluate(() => ({
+			pending: [...document.querySelectorAll("#pending-messages > .own-message")].map((node) => node.textContent),
+			left: document.querySelector("#composer textarea[name=text]").value,
+		}));
+	};
+	const posts = `**${new URL(asking.url()).pathname}/messages`;
+	await slow.route(posts, async (route) => {
+		await sleep(1500);
+		await route.continue();
+	});
+	await slow.evaluate(() => {
+		window.pendingChanges = 0;
+		new MutationObserver((records) => {
+			window.pendingChanges += records.length;
+		}).observe(document.getElementById("pending-messages"), { childList: true });
+	});
+	const leaving = await sending("check the time twice");
+	// Send waits for the first message's answer: a second Enter before it would send nothing.
+	await slow.waitForFunction(() => !document.getElementById("composer").classList.contains("htmx-request"), null, {
+		timeout: 10_000,
+	});
+	await slow.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 10_000 }).catch(() => {});
+	const meanwhile = await sending("and then hi");
+	await slow.waitForFunction(() => document.getElementById("pending-messages").childElementCount === 0, null, {
+		timeout: 20_000,
+	});
+	await idle(slow);
+	const bubbles = await slow.evaluate(() =>
+		[...document.querySelectorAll("#entries .bubble-own, #live .bubble-own")].map((node) => node.textContent.trim()),
+	);
+	const changes = await slow.evaluate(() => window.pendingChanges);
+	check(
+		`${name}: a message shows as it leaves, through an answer streaming, then once in the transcript`,
+		leaving.pending.join() === "check the time twice" &&
+			meanwhile.pending.includes("and then hi") &&
+			leaving.left === "" &&
+			meanwhile.left === "" &&
+			changes === 4 &&
+			bubbles.filter((text) => text === "check the time twice" || text === "and then hi").length === 2,
+		JSON.stringify({ leaving, meanwhile, changes, bubbles }),
+	);
+	await slow.unroute(posts);
+	await slow.route(posts, async (route) => {
+		await sleep(800);
+		await route.fulfill({ status: 500, body: "" });
+	});
+	const failing = await sending("this one fails");
+	await slow.waitForFunction(() => document.body.dataset.sendError === "true", null, { timeout: 5000 }).catch(() => {});
+	const failed = await slow.evaluate(() => ({
+		pending: document.getElementById("pending-messages").childElementCount,
+		text: document.querySelector("#composer textarea[name=text]").value,
+	}));
+	check(
+		`${name}: a message that fails to leave goes back to the composer`,
+		failing.pending.join() === "this one fails" && failed.pending === 0 && failed.text === "this one fails",
+		JSON.stringify({ failing, failed }),
+	);
+	await slow.close();
+	if (unworked !== context) {
+		await unworked.close();
+	}
 
 	// On a touch screen, which has no hover, a tap on an answer's timer shows its tooltip, sliding nothing sideways, and
 	// a tap elsewhere hides it.
@@ -1565,7 +1645,7 @@ try {
 					300_000,
 					`${engine} ${label}`,
 					context,
-					sweep(engine, label, context, base, pages, seeded, options.serviceWorkers !== "block"),
+					sweep(engine, label, context, base, pages, seeded, options.serviceWorkers !== "block", options),
 				);
 			} catch (error) {
 				check(`${engine} ${label}: the checks run`, false, error.message.split("\n")[0]);

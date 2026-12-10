@@ -184,6 +184,7 @@ export function createViews(agent: Agent) {
 				viewer={await viewerOf(my)}
 				authors={await authorsOf(my, open?.id)}
 				versions={open === undefined ? undefined : await versionsOf(my, open.view.entries)}
+				requests={open === undefined ? undefined : await my.requestIds(open.id)}
 				connectors={open === undefined ? await my.connectors.draft() : await my.connectors.conversation(open.id)}
 				draft={{
 					project: inProject === undefined ? undefined : { id: inProject.id, title: inProject.title },

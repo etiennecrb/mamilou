@@ -1,6 +1,6 @@
 // The connection to Mamilou: the stream's updates, phones that sleep, and what the page says when she cannot be
 // reached or the device is offline.
-import { composer, fileList, syncAsk, syncEmpty, syncSend } from "./composer.js";
+import { composer, settlePending, syncAsk, syncEmpty, syncSend, wouldLose } from "./composer.js";
 import { applyPageFilter } from "./notes.js";
 import { markOpenNote } from "./panel.js";
 import { syncThreadList, syncTitle } from "./sidebar.js";
@@ -10,6 +10,7 @@ import { enterNew, followSoon, holdEnd, reopenDetails, syncBusy } from "./transc
 document.addEventListener("htmx:sseMessage", (event) => {
 	reopenDetails();
 	enterNew(event.target);
+	settlePending(event.target);
 	syncAsk();
 	syncBusy();
 	holdEnd(event.target);
@@ -77,20 +78,13 @@ document.addEventListener("htmx:sseError", (event) => {
 	}
 });
 
-/** Whether reloading would lose something the reader is writing: text or files in the composer. */
-function isWriting() {
-	// A page with no composer has nothing being written.
-	const text = composer()?.elements.text.value.trim() ?? "";
-	return text !== "" || (fileList()?.children.length ?? 0) > 0;
-}
-
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
 	if (document.visibilityState === "hidden") {
 		hiddenAt = Date.now();
 		return;
 	}
-	if (hiddenAt && Date.now() - hiddenAt > 30_000 && streamDown && !isWriting()) {
+	if (hiddenAt && Date.now() - hiddenAt > 30_000 && streamDown && !wouldLose()) {
 		location.reload();
 	}
 });
@@ -249,7 +243,7 @@ addEventListener("online", () => {
 	syncOnline();
 	resumed();
 	hideUnreachable();
-	if (streamDown && !isWriting()) {
+	if (streamDown && !wouldLose()) {
 		location.reload();
 	}
 });

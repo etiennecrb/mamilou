@@ -75,6 +75,7 @@ import {
 	stepId,
 } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import type { RequestIds } from "../agent/transcript.ts";
 import { WEB_TOOLS } from "../agent/web.ts";
 import { isMessageKey, type Language, type MessageKey, t } from "../i18n.ts";
 import { ApprovalCard, approvalLine } from "./approval.tsx";
@@ -388,7 +389,8 @@ function changeLabel(change: NoteChangeShown, language: Language): string {
 /**
  * A message from the person reading, on the right, under the files it came with: its text, or an answer to a question
  * card (`answer`). A message of files alone has no bubble. `own-message` marks the whole of it, files included: app/transcript.js
- * follows a new one only until it reaches the top.
+ * follows a new one only until it reaches the top. The request ID it was sent with lets the page tell it is the one it
+ * showed as pending (`PendingMessageTemplate`).
  */
 function OwnBubble({
 	text = "",
@@ -397,6 +399,7 @@ function OwnBubble({
 	removed,
 	conversation,
 	queued,
+	requestId,
 	author,
 	since,
 	edit,
@@ -409,8 +412,13 @@ function OwnBubble({
 	/** The files the person deleted since. */
 	removed?: ReadonlySet<string>;
 	conversation?: ConversationId;
-	/** How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). */
-	queued?: "followUp" | "steer";
+	/**
+	 * How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). A `pending`
+	 * one is the page's own copy of a message on its way, empty for app/composer.js to fill, and says nothing of it.
+	 */
+	queued?: "followUp" | "steer" | "pending";
+	/** The request ID the reader sent it with: on their own messages only. */
+	requestId?: string;
 	/** Who wrote it, when it is not the reader: someone in a conversation shared with the family. */
 	author?: Author;
 	/** The notes changed meanwhile that it told the model of, said above it: what the model was told, in counts. */
@@ -426,6 +434,7 @@ function OwnBubble({
 		<div
 			class={`own-message flex flex-col items-end gap-2 ${queued ? "opacity-60" : ""}`}
 			id={edit === undefined ? undefined : `message-${edit.entry}`}
+			data-request-id={requestId}
 		>
 			{since !== undefined && since.length > 0 && (
 				<p class="message-since">
@@ -443,11 +452,13 @@ function OwnBubble({
 			{files.length > 0 && conversation !== undefined && (
 				<MessageFiles conversation={conversation} files={files} removed={removed} language={language} />
 			)}
+			{queued === "pending" && <ul class="message-files" data-pending-files />}
 			{(said || queued) && (
 				<div class="bubble-own">
 					{answer !== undefined && <AnswerLines data={answer} language={language} />}
 					{text !== "" && <OwnText text={text} />}
-					{queued && (
+					{queued === "pending" && <div class="whitespace-pre-wrap break-words" data-pending-text />}
+					{queued !== undefined && queued !== "pending" && (
 						<div class={said ? "mt-1 text-xs opacity-80" : "text-xs opacity-80"}>
 							{t(language, queued === "steer" ? "queuedSteer" : "queued")}
 						</div>
@@ -478,6 +489,19 @@ function OwnBubble({
 				</div>
 			)}
 		</div>
+	);
+}
+
+/**
+ * The reader's message as it leaves, before the transcript has it: app/composer.js fills a copy with its text and its
+ * files' chips and shows it at the end of the transcript, faded like a queued message, until a snapshot brings the
+ * message with the same request ID, or the send fails.
+ */
+export function PendingMessageTemplate({ language }: { language: Language }) {
+	return (
+		<template id="pending-message">
+			<OwnBubble queued="pending" language={language} />
+		</template>
 	);
 }
 
@@ -1324,6 +1348,7 @@ export function Entries({
 	authors,
 	notes,
 	versions,
+	requests,
 	now,
 }: {
 	view: PageView;
@@ -1343,6 +1368,8 @@ export function Entries({
 	notes?: NotesData;
 	/** The versions of the notes the answers changed, for their chips' undo. */
 	versions?: NoteVersions;
+	/** The request IDs its messages were sent with (`requestIdsOf`). */
+	requests?: RequestIds;
 	/** The time now, which a proposed schedule's next runs count from; the clock's when absent. */
 	now?: number;
 }) {
@@ -1450,6 +1477,7 @@ export function Entries({
 							removed={draw.removed}
 							conversation={conversation}
 							author={author}
+							requestId={author === undefined ? requests?.entries.get(entry.id) : undefined}
 							since={data.since}
 							edit={
 								view.forks?.edit === true && !busy && author === undefined
@@ -1760,10 +1788,13 @@ export function entriesKey(view: ConversationView): string {
 function Queued({
 	item,
 	conversation,
+	requestId,
 	language,
 }: {
 	item: InboxState["items"][number];
 	conversation: ConversationId;
+	/** The request ID it was sent with. */
+	requestId?: string;
 	language: Language;
 }) {
 	if (item.mode === "write") {
@@ -1778,6 +1809,7 @@ function Queued({
 				files={data.files}
 				conversation={conversation}
 				queued={item.mode}
+				requestId={requestId}
 				language={language}
 			/>
 		);
@@ -1865,7 +1897,18 @@ function lastTurnEntries(entries: readonly EntryRecord[]): EntryRecord[] {
  * Re-rendered often. The Stop button is not in here but in the composer (a button replaced 10 times a second is hard
  * to tap on a phone); `data-busy` tells the page whether to show it.
  */
-export function Live({ view, language, labels }: { view: ConversationView; language: Language; labels?: ToolLabels }) {
+export function Live({
+	view,
+	language,
+	labels,
+	requests,
+}: {
+	view: ConversationView;
+	language: Language;
+	labels?: ToolLabels;
+	/** The request IDs its queued messages were sent with (`requestIdsOf`). */
+	requests?: RequestIds;
+}) {
 	const live = (view.docs["pi.live"] ?? {}) as LiveState;
 	const inbox = (view.docs["pi.inbox"] ?? { items: [] }) as InboxState;
 	const busy = live.run !== undefined;
@@ -1914,7 +1957,12 @@ export function Live({ view, language, labels }: { view: ConversationView; langu
 			    them out of the page and put them back, under a pointer that may be on their Send now. */}
 			<div class="space-y-3 empty:hidden">{drawItems(items, draw, busy)}</div>
 			{inbox.items.map((item) => (
-				<Queued item={item} conversation={view.conversation.id} language={language} />
+				<Queued
+					item={item}
+					conversation={view.conversation.id}
+					requestId={requests?.queued.get(item.id)}
+					language={language}
+				/>
 			))}
 			{compacting && <Divider label={t(language, "summarizing")} />}
 			{busy && !onBlock && (

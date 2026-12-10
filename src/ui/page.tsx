@@ -5,6 +5,7 @@ import type { ConnectorSwitch } from "../agent/connectors.ts";
 import type { PanelContext } from "../agent/librarian.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import type { RequestIds } from "../agent/transcript.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
 import { type Authors, Entries, isBusy, Live, type NoteVersions } from "./chat.tsx";
@@ -380,6 +381,7 @@ export function Page({
 	viewer,
 	authors,
 	versions,
+	requests,
 	connectors,
 }: {
 	conversations: readonly ChatSummary[];
@@ -416,6 +418,8 @@ export function Page({
 	authors?: Authors;
 	/** The versions of the notes its answers changed, for their chips' undo. */
 	versions?: NoteVersions;
+	/** The request IDs its messages were sent with (`requestIdsOf`). */
+	requests?: RequestIds;
 	/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
 	connectors?: readonly ConnectorSwitch[];
 }) {
@@ -512,13 +516,17 @@ export function Page({
 									authors={authors}
 									notes={notes}
 									versions={versions}
+									requests={requests}
 								/>
 							</div>
 							<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">
-								<Live view={view} language={language} labels={labels} />
+								<Live view={view} language={language} labels={labels} requests={requests} />
 							</div>
 						</>
 					)}
+					{/* The reader's messages on their way (`PendingMessageTemplate`), after the transcript and outside what its
+					    snapshots morph, so each stays put until one brings it; on the draft page, alone. */}
+					<div id="pending-messages" class="mt-5 space-y-5 empty:hidden" />
 				</div>
 			</main>
 

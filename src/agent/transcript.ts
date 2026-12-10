@@ -13,7 +13,10 @@ import {
 	type EntryId,
 	type EntryRecord,
 	type Harness,
+	type InboxState,
 	ResetEntry,
+	type Storage,
+	type SubmissionId,
 } from "@earendil-works/pi-durable";
 import { isMessageEntry } from "./files.ts";
 import { firstLineOf } from "./push.ts";
@@ -194,6 +197,50 @@ export function oneDecisionAtATime() {
 			deciding.delete(call);
 		}
 	};
+}
+
+/**
+ * The request IDs a conversation's messages were sent with, which the page finds the message it shows as pending by:
+ * by the entry each became, and by the submission of each still queued.
+ */
+export type RequestIds = {
+	readonly entries: ReadonlyMap<EntryId, string>;
+	readonly queued: ReadonlyMap<SubmissionId, string>;
+};
+
+/** The messages waiting in `view`'s inbox. */
+export const inboxOf = (view: ConversationView): InboxState["items"] =>
+	((view.docs["pi.inbox"] ?? { items: [] }) as InboxState).items;
+
+/** How many submissions one read of a conversation's takes. */
+const REQUESTS_PAGE = 100;
+
+/**
+ * The request IDs of conversation `id`'s latest messages, queued or placed, read from its newest REQUESTS_PAGE
+ * submissions: Pi Durable keeps each input's request ID with its submission, never with its entry. The page needs them
+ * only to find a message it showed as pending, always among the latest, so an older message, or one a fork inherited
+ * from its parent, has none.
+ */
+export async function requestIdsOf(storage: Storage, id: ConversationId): Promise<RequestIds> {
+	const entries = new Map<EntryId, string>();
+	const queued = new Map<SubmissionId, string>();
+	const page = await storage.scanSubmissions(
+		{ conversationId: id, order: "descending" },
+		REQUESTS_PAGE,
+		undefined,
+		context,
+	);
+	for (const { type, id: submission, entry, requestId } of page.items) {
+		if (type !== "input" || requestId === undefined) {
+			continue;
+		}
+		if (entry === undefined) {
+			queued.set(submission, requestId);
+		} else {
+			entries.set(entry, requestId);
+		}
+	}
+	return { entries, queued };
 }
 
 /** One entry of a conversation's transcript, as its pages give it. */

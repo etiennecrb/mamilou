@@ -8,7 +8,7 @@ import type { PanelContext } from "../agent/librarian.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import { editsIn } from "../agent/notes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { viewState, wholeView } from "../agent/transcript.ts";
+import { inboxOf, type RequestIds, viewState, wholeView } from "../agent/transcript.ts";
 import { config } from "../config.ts";
 import type { Language } from "../i18n.ts";
 import { type Authors, Entries, entriesKey, isBusy, Live, type NoteVersions } from "../ui/chat.tsx";
@@ -111,6 +111,8 @@ export type ChromeSource = {
 	versions(entries: ConversationView["entries"]): Promise<NoteVersions>;
 	/** What the reader may fork in the conversation, for the transcript's buttons. */
 	forks(): Promise<ForkMarks>;
+	/** The request IDs of the latest messages, which the page finds the one it shows as pending by. */
+	requests(): Promise<RequestIds>;
 	/** Whether the reader still reads the conversation: one made private or deleted meanwhile ends the stream. */
 	allowed(): Promise<boolean>;
 	/** Calls `listener` when the list may have changed; returns an unsubscribe function. */
@@ -188,6 +190,19 @@ export function streamConversation(
 				lastForks = JSON.stringify(forks);
 			}
 			return forks;
+		};
+
+		// The request IDs of the messages drawn: read again with the transcript, and when a message is queued that the last
+		// read did not see, not at every frame of the live part. An entry the inbox writes (a recap, a notice) has none.
+		let requests: RequestIds | undefined;
+		let seen = new Set<number>();
+		const requestsNow = async (value: ConversationView, transcript: boolean) => {
+			const waiting = inboxOf(value).flatMap((item) => (item.mode === "write" ? [] : [item.id]));
+			if (transcript || requests === undefined || waiting.some((id) => !seen.has(id))) {
+				requests = await chrome.requests();
+				seen = new Set(waiting);
+			}
+			return requests;
 		};
 
 		const sendPanel = async (value: ConversationView) => {
@@ -274,6 +289,7 @@ export function streamConversation(
 						authors: await chrome.authors(),
 						notes,
 						versions: await chrome.versions(value.entries),
+						requests: await requestsNow(value, true),
 					}).toString(),
 				});
 				// Listing every conversation is the costly part of a frame. This transcript only changes the list
@@ -288,7 +304,7 @@ export function streamConversation(
 				}
 				hadEntries = hasEntries;
 			}
-			const live = await Live({ view: value, language, labels }).toString();
+			const live = await Live({ view: value, language, labels, requests: await requestsNow(value, false) }).toString();
 			if (live !== lastLive) {
 				lastLive = live;
 				await stream.writeSSE({ event: "live", data: live });

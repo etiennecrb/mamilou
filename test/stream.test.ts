@@ -53,6 +53,7 @@ function fixture(entries: unknown[]) {
 		authors: async () => ({ viewer: "me@localhost", owner: "me@localhost", people: { names: {} } }),
 		versions: async () => new Map(),
 		forks: async () => ({ branch: true }),
+		requests: async () => ({ entries: new Map(), queued: new Map() }),
 		allowed: async () => true,
 		subscribe: () => () => {},
 	};
@@ -63,7 +64,14 @@ function fixture(entries: unknown[]) {
 			void listener({ kind: "value", value, ops: [], retired: false });
 		}
 	};
-	return { conversation, chrome, add, listings: () => listings };
+	/** Commits a change to the conversation's documents alone, as a queued message or a streaming answer does. */
+	const setDocs = (docs: Record<string, unknown>) => {
+		value = { ...value, docs };
+		for (const listener of listeners) {
+			void listener({ kind: "value", value, ops: [], retired: false });
+		}
+	};
+	return { conversation, chrome, add, setDocs, listings: () => listings };
 }
 
 /** A committed response that sets a plan of `steps`, the first `done` of them completed. */
@@ -321,5 +329,36 @@ test("a page's stream sends every part first, then only the parts that changed, 
 	while (!unsubscribed) {
 		assert.ok(Date.now() < deadline, "the stream stopped listening when the browser went");
 		await sleep(10);
+	}
+});
+
+test("the queued messages' request IDs are read once each, not at every frame, and never for an entry the inbox writes", async () => {
+	const fixtures = fixture([user("hello")]);
+	let reads = 0;
+	fixtures.chrome.requests = async () => {
+		reads += 1;
+		return { entries: new Map(), queued: new Map() };
+	};
+	const stream = await open(fixtures);
+	const frame = async (items: unknown[], frameNumber: number) => {
+		fixtures.setDocs({ "pi.inbox": { items }, frame: { frameNumber } });
+		await sleep(250);
+	};
+	try {
+		await stream.until("live", 1);
+		assert.equal(reads, 1, "read with the transcript");
+		const write = { id: 50, mode: "write", entry: { kind: "app.recap", data: {} } };
+		await frame([write], 1);
+		await frame([write], 2);
+		assert.equal(reads, 1, "an entry the inbox writes has no request ID to read");
+		const followUp = { id: 51, mode: "followUp", content: "and then" };
+		await frame([write, followUp], 3);
+		await stream.until("live", 2);
+		assert.equal(reads, 2, "a message queued is read once");
+		await frame([write, followUp], 4);
+		await frame([write, followUp], 5);
+		assert.equal(reads, 2, "and not again at the frames after, even when it has no request ID");
+	} finally {
+		await stream.close();
 	}
 });

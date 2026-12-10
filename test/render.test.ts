@@ -3089,3 +3089,23 @@ test("a chip of a note the answer started puts it in the trash, and brings it ba
 	const undone = await draw(list(2, "- [ ] milk", "trashed"), [list(1, "- [ ] milk")]);
 	assert.match(undone, /data-state="undone".*>Redo<\/button>/);
 });
+
+test("the composer brings an empty, faded copy of a message for the page to show while it is on its way", async () => {
+	const { Composer } = await import("../src/ui/composer.tsx");
+	const composer = await html(Composer({ post: "/c/1/messages", language: "fr" }));
+	const template = composer.match(/<template id="pending-message">(.*?)<\/template>/s)?.[1];
+	assert.ok(template, "the composer has the template");
+	assert.match(
+		template,
+		/^<div class="own-message flex flex-col items-end gap-2 opacity-60">/,
+		"faded as a queued one",
+	);
+	assert.match(template, /<ul class="message-files" data-pending-files="true"><\/ul>/, "room for its files' chips");
+	assert.match(
+		template,
+		/<div class="bubble-own"><div class="whitespace-pre-wrap break-words" data-pending-text="true"><\/div><\/div><\/div>$/,
+		"and for its text, with nothing else in the bubble",
+	);
+	assert.ok(!template.includes(t("fr", "queued")), "it says nothing of being queued");
+	assert.ok(!template.includes("data-request-id"), "app/composer.js gives it the request ID it is sent with");
+});

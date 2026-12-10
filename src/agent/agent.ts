@@ -142,6 +142,8 @@ import {
 	latestMessage,
 	oneDecisionAtATime,
 	openProposals,
+	type RequestIds,
+	requestIdsOf,
 	sentBefore,
 	toolCallIn,
 	toolResultIn,
@@ -473,8 +475,10 @@ export async function openAgent(clock?: AgentClock) {
 	const agent = { model: ref, thinkingLevel: parseThinkingLevel(config.thinkingLevel) };
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
+	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`).
+	const storage = await openNodeSqliteStorage(config.databasePath);
 	const harness = await Harness.open(
-		await openNodeSqliteStorage(config.databasePath),
+		storage,
 		{
 			models,
 			registry,
@@ -1507,6 +1511,11 @@ export async function openAgent(clock?: AgentClock) {
 					made.steps,
 				);
 				return made.id;
+			},
+			/** The request IDs of conversation `id`'s latest messages, for its page (`requestIdsOf`). */
+			async requestIds(id: ConversationId): Promise<RequestIds> {
+				await readThread(id, person);
+				return requestIdsOf(storage, id);
 			},
 			/** What they may fork in conversation `id`, for its page. */
 			async forkMarks(id: ConversationId): Promise<ForkMarks> {
