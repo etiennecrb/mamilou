@@ -48,10 +48,14 @@ import { audienceOf, Thread } from "./threads.ts";
 const PROPOSED =
 	"The person sees your proposal in a card. Nothing changes unless they approve; their decision comes as their next message.";
 
-/** The rules of `schedule_propose` and `schedule_delete`, with the zone the family's times are in. */
+/**
+ * The rules of `schedule_propose` and `schedule_delete`, with the zone the family's times are in. A yes to a reminder
+ * the model offered counts as asking: the notes' guide has it offer one for a to-do with a date, in words first, since
+ * a card nobody asked for would end the turn on a question they never had.
+ */
 function guide(timeZone: string): string {
 	return [
-		`You can schedule a task: a prompt you run at a set time with nobody watching, such as a morning summary, or a reminder when the month's statements are due. ${SCHEDULE_PROPOSE_TOOL} shows the person a card; nothing is scheduled unless they approve. Propose one only when the person asks for something to happen at a time or regularly, say in a sentence what you propose before calling, and make one proposal per turn: it ends your turn. ${SCHEDULE_PROPOSE_TOOL} with an existing schedule's id proposes changing it, and ${SCHEDULE_DELETE_TOOL} deleting it, on a card too.`,
+		`You can schedule a task: a prompt you run at a set time with nobody watching, such as a morning summary, or a reminder when the month's statements are due. ${SCHEDULE_PROPOSE_TOOL} shows the person a card; nothing is scheduled unless they approve. Propose one only when the person asks for something to happen at a time or regularly, or says yes to a reminder you offered, say in a sentence what you propose before calling, and make one proposal per turn: it ends your turn. ${SCHEDULE_PROPOSE_TOOL} with an existing schedule's id proposes changing it, and ${SCHEDULE_DELETE_TOOL} deleting it, on a card too.`,
 		`Times are the family's local time (${timeZone}), at most once a day. A repeating task can run between two days, both included: give "from" when it starts later than tomorrow and "until" when it has an end, rather than telling the prompt to stay quiet before or after. Write the prompt as instructions to yourself for a run you do alone, which starts a new conversation each time: what to look at, with the addresses to read, what to say, in which language, when there is nothing worth saying, and when its job is done. What should carry over between runs goes in a note.`,
 	].join("\n\n");
 }
