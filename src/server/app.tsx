@@ -1,3 +1,4 @@
+import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -18,7 +19,7 @@ import { OfflinePage } from "../ui/offline.tsx";
 import { APP_MODULES } from "../ui/page.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
 import { type Env, languageOf, MAX_BODY, SCREEN_CALL_BODY, SCREEN_CALL_PATH, themeOf, UPLOAD_PATH } from "./http.ts";
-import { accessIdentity, type Identify, localIdentity } from "./identity.ts";
+import { accessIdentity, headerIdentity, type Identify, localIdentity } from "./identity.ts";
 import { manifestBody } from "./manifest.ts";
 import { appRoutes } from "./routes/apps.tsx";
 import { connectorRoutes } from "./routes/connectors.tsx";
@@ -39,15 +40,46 @@ function nextPath(value: string | undefined): string {
 /** The folders whose path carries the asset version: `<folder><version>/<file>`. */
 const VERSIONED_FOLDERS = [APP_MODULES, PDFJS_FILES];
 
+/** The app's static files, on `app`: its styles, scripts and icons. */
+function serveFiles(app: Hono<Env>): void {
+	// The versioned folders first: their path carries the version, which the files' own paths do not.
+	for (const folder of VERSIONED_FOLDERS) {
+		app.use(
+			`${folder}:version/*`,
+			serveStatic({
+				root: PUBLIC_DIR,
+				rewriteRequestPath: (path) => folder + path.slice(folder.length).replace(/^[^/]+\//, ""),
+			}),
+		);
+	}
+	for (const route of ASSET_ROUTES) {
+		app.use(route, serveStatic({ root: PUBLIC_DIR }));
+	}
+}
+
+/** The static files alone, all someone outside the family gets beside the page that tells them so. */
+const files = new Hono<Env>();
+serveFiles(files);
+
+/** Who each request is from, as SIGN_IN says (`identity.ts`). */
+function identityOf(signIn: typeof config.signIn): Identify {
+	switch (signIn.mode) {
+		case "access":
+			return accessIdentity(signIn);
+		case "header":
+			return headerIdentity(signIn, config.ownerEmail);
+		case "local":
+			return localIdentity(config.ownerEmail);
+	}
+}
+
 /**
- * The app, for `agent`. `identify` says who each request is from: by default Cloudflare Access's token when
- * `ACCESS_TEAM` is set, the owner otherwise (`identity.ts`).
+ * The app, for `agent`. `identify` says who each request is from, given the address the connection comes from (Node's
+ * socket, in `c.env`): by default as SIGN_IN says (`identity.ts`).
  */
 export function createApp(agent: Agent, options: { identify?: Identify } = {}): Hono<Env> {
 	const app = new Hono<Env>();
-	const identify =
-		options.identify ??
-		(config.access === undefined ? localIdentity(config.ownerEmail) : accessIdentity(config.access));
+	const identify = options.identify ?? identityOf(config.signIn);
 
 	// The page references its assets and icons with `?v=<content hash>`: those URLs are cached for a year, while
 	// an unversioned request (an old page, or someone opening the file directly) revalidates instead.
@@ -102,15 +134,24 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		await next();
 	});
 	// Every request names its person, but the health check, which Fly's proxy sends with no token. One that names
-	// nobody is refused before any route, the assets' too: Access lets nobody through without a token, so such a request
-	// came another way in.
+	// nobody is refused before any route, the assets' too: the sign-in lets nobody through unnamed, so such a request
+	// came another way in. Someone the sign-in names who is not in the family gets a page that says so when they open
+	// one, and the app's static files that page is drawn with, which are no secret, but never a route.
 	app.use("*", async (c, next) => {
 		if (c.req.path === "/healthz") {
 			return next();
 		}
-		const person = await identify(c.req.raw);
+		const peer = (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket.remoteAddress;
+		const person = await identify(c.req.raw, peer);
 		if (person === undefined) {
 			return c.text("Forbidden", 403);
+		}
+		if (typeof person !== "string") {
+			const file = isAssetPath(c.req.path) ? await files.fetch(c.req.raw) : undefined;
+			if (file !== undefined && file.status !== 404) {
+				return file;
+			}
+			return isNavigation(c) ? pageOf(c, 403, person.outsider) : c.text("Forbidden", 403);
 		}
 		c.set("person", person);
 		await next();
@@ -124,19 +165,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		return SCREEN_CALL_PATH.test(c.req.path) ? screenLimit(c, next) : limit(c, next);
 	});
 
-	// The versioned folders first: their path carries the version, which the files' own paths do not.
-	for (const folder of VERSIONED_FOLDERS) {
-		app.use(
-			`${folder}:version/*`,
-			serveStatic({
-				root: PUBLIC_DIR,
-				rewriteRequestPath: (path) => folder + path.slice(folder.length).replace(/^[^/]+\//, ""),
-			}),
-		);
-	}
-	for (const route of ASSET_ROUTES) {
-		app.use(route, serveStatic({ root: PUBLIC_DIR }));
-	}
+	serveFiles(app);
 	// The page asks for it with credentials (`crossorigin="use-credentials"`): behind Cloudflare Access, a request
 	// without its cookie would get the sign-in page instead. The cookies also give it the interface language.
 	app.get("/manifest.webmanifest", (c) =>
@@ -219,15 +248,28 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
  * requests, a file or anything else, which keep the plain status text and show it where they were made.
  */
 function errorPage(c: Context<Env>, status: 404 | 500): Promise<Response> | undefined {
-	const navigation =
+	return isNavigation(c) ? pageOf(c, status) : undefined;
+}
+
+/** Whether a request is a person's own navigation to a page, rather than htmx's, a script's or a file's. */
+function isNavigation(c: Context<Env>): boolean {
+	return (
 		c.req.method === "GET" &&
 		c.req.header("HX-Request") === undefined &&
-		(c.req.header("Accept") ?? "").includes("text/html");
-	if (!navigation) {
-		return undefined;
-	}
-	const page = <ErrorPage status={status} language={languageOf(c)} theme={themeOf(c)} assetVersion={assetVersion()} />;
-	return Promise.resolve(page.toString()).then((html) =>
-		c.html(`<!doctype html>${html}`, status, { "Cache-Control": "no-store" }),
+		(c.req.header("Accept") ?? "").includes("text/html")
 	);
+}
+
+/** The app's error page for `status`; for 403, the one that tells `address` it is not in the family. */
+async function pageOf(c: Context<Env>, status: 403 | 404 | 500, address?: string): Promise<Response> {
+	const page = (
+		<ErrorPage
+			status={status}
+			address={address}
+			language={languageOf(c)}
+			theme={themeOf(c)}
+			assetVersion={assetVersion()}
+		/>
+	);
+	return c.html(`<!doctype html>${await page.toString()}`, status, { "Cache-Control": "no-store" });
 }

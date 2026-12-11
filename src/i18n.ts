@@ -390,6 +390,9 @@ const en = {
 	serverErrorTitle: "Something went wrong",
 	serverErrorDetail: "{assistant} couldn't show this page. Try again in a moment.",
 	backHome: "Back to {assistant}",
+	notInFamilyTitle: "You're not in this family",
+	notInFamilyDetail:
+		"You're signed in as {address}, which isn't on this family's list. Ask whoever runs {assistant} to add it.",
 	offlineDetail: "Check your connection. This page reloads by itself once {assistant} answers again.",
 	tryAgain: "Try again",
 	queued: "Queued, sent when the agent is free",
@@ -1097,6 +1100,9 @@ const fr: Record<MessageKey, string> = {
 	serverErrorTitle: "Quelque chose s’est mal passé",
 	serverErrorDetail: "{assistant} n’a pas pu afficher cette page. Réessaie dans un instant.",
 	backHome: "Retour à {assistant}",
+	notInFamilyTitle: "Tu ne fais pas partie de cette famille",
+	notInFamilyDetail:
+		"Ton adresse, {address}, n’est pas dans la liste de cette famille. Demande à qui s’occupe de {assistant} de l’ajouter.",
 	offlineDetail: "Vérifie ta connexion. Cette page se recharge d’elle-même dès que {assistant} répond de nouveau.",
 	tryAgain: "Réessayer",
 	queued: "En attente, envoyé dès que l’agent est libre",

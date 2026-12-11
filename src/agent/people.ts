@@ -1,5 +1,6 @@
-// People: whoever Cloudflare Access lets in is family, known by the address they signed in with (`server/identity.ts`).
-// The app keeps no list of them and manages nobody: it keeps the name each gave themselves, and what is whose.
+// People: whoever the sign-in lets in is family, known by the address they signed in with (`server/identity.ts`).
+// The app stores no list of them, beyond what FAMILY says, and manages nobody: it keeps the name each gave themselves,
+// and what is whose.
 //
 // Something is a person's, by their address, or the family's. A conversation is the person's who started it until they
 // share it (`threads.ts`). A note is its owner's, or the family's when it names none: Family itself, the family's

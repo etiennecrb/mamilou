@@ -31,10 +31,10 @@ On an app's page, the swipe goes back to the Apps page instead.
   branch, which opens the conversation it was made from.
 - At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on
   a wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards,
-  each with its control at the end: «Toi» (“You”), their name and picture and «Se déconnecter» (“Sign out”) on a shared
-  laptop; «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”),
-  and «Langue» (“Language”); «Notifications» (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a
-  switch each.
+  each with its control at the end: «Toi» (“You”), their name and picture and, behind Cloudflare Access only, «Se
+  déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”),
+  «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications» (“Notifications”) for the
+  device; and «Connecteurs» (“Connectors”), a switch each.
 
 ## A conversation
 

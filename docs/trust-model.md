@@ -1,12 +1,18 @@
 # Trust model
 
-Mamilou is built for one family, behind Cloudflare Access or on a trusted network. Each section says what holds, then where it stops.
+Mamilou is built for one family, behind Cloudflare Access, behind a proxy that signs people in, or on a trusted network. Each section says what holds, then where it stops.
 
 ## Who someone is
 
-Behind Access, every request carries Access's signed token. The app checks its signature, audience and expiry before reading the person's address, and refuses a request without one, even from inside the Fly network.
+`SIGN_IN` picks one way, and the app never guesses it: a variable of another way stops the start.
 
-Without Access, every request is the owner's and `<name>.localhost` is anyone's to type. Keep it on `127.0.0.1` unless you trust the network.
+**Cloudflare Access.** Every request carries Access's signed token. The app checks its signature, audience and expiry before reading the person's address, and refuses a request without one, even from inside the Fly network. Access's policy decides who comes in.
+
+**A proxy's header.** The app believes the header only on a connection whose own address, the socket's, is in `TRUSTED_PROXIES`. `X-Forwarded-For` and other headers never count. Every other request is refused. The address must be an email address, and the owner's or one in `FAMILY`: anyone else the proxy lets in, on a tailnet shared with friends say, gets a page that says they are not in this family, and nothing else but the app's static files, its styles, scripts and icons, which are no secret.
+
+**Locally.** Every request is the owner's and `<name>.localhost` is anyone's to type. Keep it on `127.0.0.1` unless you trust the network.
+
+**Limits.** The header is a claim, not a signature. Whoever can connect from a trusted address can be anyone, so the app must be reachable only through the proxy, and the proxy must replace or drop a header the client sent with the same name; Tailscale Serve does. With `TRUSTED_PROXIES=127.0.0.1`, any program on the machine can be anyone. So trust only the proxy that sets the header: never cloudflared's loopback, whose tunnel anyone may reach, nor Fly's private range, which every Machine of the organisation shares. The Docker image runs cloudflared beside the app, so it refuses `SIGN_IN=header`. With Tailscale, only `tailscale serve` sets the header: the app reached at its plain tailnet address names nobody, so keep it on loopback and trust only `127.0.0.1`. Locally, reaching the app is the only boundary.
 
 ## What each person sees
 
@@ -81,6 +87,6 @@ A scheduled task is set up only once a person approves its card. A run sees what
 
 Each notification is encrypted for its device: the browser's push service sees when one goes, not what it says. The device shows the conversation's title and the answer's first line, on the lock screen too unless previews are hidden. Only the message's writer is notified (for a scheduled run, its person or the family), and never while one of their pages shows the conversation.
 
-The app calls the model provider and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and Access's signing keys. With `DOCKER_SOCKET` it calls the machine's own Docker, which never pulls an image. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with a model provider that neither stores nor trains on them.
+The app calls the model provider and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and, with `SIGN_IN=access`, Access's signing keys. With `DOCKER_SOCKET` it calls the machine's own Docker, which never pulls an image. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with a model provider that neither stores nor trains on them.
 
 The app's only cookies remember the language and the theme.

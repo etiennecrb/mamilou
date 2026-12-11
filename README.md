@@ -58,7 +58,7 @@ To see two people, open `localhost` and `marie.localhost` side by side. To use a
 
 Mamilou is a personal project, used every day by one family, and mostly written with coding agents following [AGENTS.md](AGENTS.md).
 
-Running it for your own family is possible but not simple yet. Today it expects Cloudflare Access in front of it, a Fly Sprite or Docker on the same machine for the sandbox, and a model from Fireworks, and there is no install guide ([#22](https://github.com/etiennecrb/mamilou/issues/22)). Pi Durable, which keeps the conversations, is experimental, so the app pins exact versions of it.
+Running it for your own family is possible but not simple yet. Today it expects Cloudflare Access or a proxy that signs people in, such as Tailscale Serve, in front of it, a Fly Sprite or Docker on the same machine for the sandbox, and a model from Fireworks, and there is no install guide ([#22](https://github.com/etiennecrb/mamilou/issues/22)). Pi Durable, which keeps the conversations, is experimental, so the app pins exact versions of it.
 
 ## Built with
 

@@ -1,3 +1,4 @@
+import { BlockList, isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -82,40 +83,134 @@ function sandboxOf(values: {
 	return { kind: "docker", socket, image: values.image ?? "mamilou-sandbox:latest", name };
 }
 
+/** A variable as set: trimmed, and unset when empty. */
+function setting(name: string): string | undefined {
+	return env[name]?.trim() || undefined;
+}
+
+/** Whether `value` is an email address: one line of printable ASCII with one `@` and no parentheses. */
+export function isEmailAddress(value: string): boolean {
+	return /^[^@()]+@[^@()]+$/.test(value) && /^[\x21-\x7e]+$/.test(value);
+}
+
+/** The variables each sign-in takes, and no other. */
+const SIGN_IN_VARIABLES = {
+	access: ["ACCESS_TEAM", "ACCESS_AUD"],
+	header: ["IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"],
+} as const;
+
+/** How the app tells people apart (`server/identity.ts`). */
+type SignIn =
+	| { mode: "local" }
+	| { mode: "access"; team: string; aud: string }
+	| { mode: "header"; header: string; trustedProxies: BlockList; family: ReadonlySet<string> };
+
 /**
- * The Cloudflare Access application every request comes through, or none: its team, the start of
- * `<team>.cloudflareaccess.com`, and its Application Audience (AUD) tag. With both, a request is the person its signed
- * token names (`server/identity.ts`); with neither, every request is the owner's. One without the other stops the start.
+ * SIGN_IN, how each request names its person: `access`, Cloudflare Access's signed token, with its team, the start of
+ * `<team>.cloudflareaccess.com`, and its Application Audience (AUD) tag; `header`, the header a proxy in front names
+ * them in, believed only from the addresses it connects from, and only for the owner and the FAMILY listed; unset, a
+ * local instance, where every request is the owner's. Another mode's variable beside it stops the start, Access's
+ * without SIGN_IN too: it is never guessed, and never falls back to every request being the owner's.
  */
-function accessOf(team: string | undefined, aud: string | undefined): { team: string; aud: string } | undefined {
-	if (team === undefined && aud === undefined) {
-		return undefined;
+function signInOf(mode: string | undefined): SignIn {
+	if (mode !== undefined && mode !== "access" && mode !== "header") {
+		throw new Error(`SIGN_IN must be access or header, or unset for a local instance, got "${mode}"`);
 	}
-	if (team === undefined || aud === undefined) {
-		throw new Error("ACCESS_TEAM and ACCESS_AUD go together: set both to check Cloudflare Access's token, or neither");
+	for (const [other, names] of Object.entries(SIGN_IN_VARIABLES)) {
+		const stray = other === mode ? undefined : names.find((name) => setting(name) !== undefined);
+		if (stray !== undefined) {
+			throw new Error(
+				mode === undefined
+					? `${stray} goes with SIGN_IN=${other}: set SIGN_IN=${other} to use it, as an instance from before SIGN_IN must`
+					: `${stray} goes with SIGN_IN=${other}, not SIGN_IN=${mode}`,
+			);
+		}
 	}
-	if (!/^[a-z0-9-]+$/i.test(team)) {
-		throw new Error(`ACCESS_TEAM is the team's name, the start of <team>.cloudflareaccess.com, got "${team}"`);
+	if (mode === "access") {
+		const team = setting("ACCESS_TEAM");
+		const aud = setting("ACCESS_AUD");
+		if (team === undefined || aud === undefined) {
+			throw new Error("SIGN_IN=access needs ACCESS_TEAM and ACCESS_AUD, the team's name and the application's AUD tag");
+		}
+		if (!/^[a-z0-9-]+$/i.test(team)) {
+			throw new Error(`ACCESS_TEAM is the team's name, the start of <team>.cloudflareaccess.com, got "${team}"`);
+		}
+		return { mode, team, aud };
 	}
-	return { team, aud };
+	if (mode === "header") {
+		const header = setting("IDENTITY_HEADER");
+		const proxies = setting("TRUSTED_PROXIES");
+		if (header === undefined || proxies === undefined) {
+			throw new Error(
+				"SIGN_IN=header needs IDENTITY_HEADER, the header the proxy names the person in, and TRUSTED_PROXIES, the addresses it connects from",
+			);
+		}
+		// A header's name, as HTTP has it (a token).
+		if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(header)) {
+			throw new Error(`IDENTITY_HEADER must be a header's name, such as Remote-Email, got "${header}"`);
+		}
+		return { mode, header, trustedProxies: proxiesOf(proxies), family: familyOf(setting("FAMILY")) };
+	}
+	return { mode: "local" };
+}
+
+/** TRUSTED_PROXIES: addresses and CIDR ranges, IPv4 or IPv6, comma-separated. One that is not stops the start. */
+function proxiesOf(value: string): BlockList {
+	const list = new BlockList();
+	for (const entry of value.split(",").map((part) => part.trim())) {
+		const [address = "", prefix, ...rest] = entry.split("/");
+		const family = isIP(address);
+		const bits = family === 4 ? 32 : 128;
+		if (
+			family === 0 ||
+			rest.length > 0 ||
+			(prefix !== undefined && !(/^\d{1,3}$/.test(prefix) && Number(prefix) <= bits))
+		) {
+			throw new Error(
+				`TRUSTED_PROXIES must be addresses or CIDR ranges, comma-separated, such as 127.0.0.1,10.0.0.0/8, got "${entry}"`,
+			);
+		}
+		// A range of every address would believe the header from anyone.
+		if (prefix !== undefined && Number(prefix) === 0) {
+			throw new Error(`TRUSTED_PROXIES must name the proxy's addresses, not every address, got "${entry}"`);
+		}
+		const type = family === 4 ? "ipv4" : "ipv6";
+		if (prefix === undefined) {
+			list.addAddress(address, type);
+		} else {
+			list.addSubnet(address, Number(prefix), type);
+		}
+	}
+	return list;
+}
+
+/** FAMILY: the addresses let in beside the owner, comma-separated, in lower case. One that is not stops the start. */
+function familyOf(value: string | undefined): ReadonlySet<string> {
+	const family = new Set<string>();
+	for (const entry of value?.split(",") ?? []) {
+		const address = entry.trim().toLowerCase();
+		if (!isEmailAddress(address)) {
+			throw new Error(`FAMILY must be email addresses, comma-separated, got "${entry.trim()}"`);
+		}
+		family.add(address);
+	}
+	return family;
 }
 
 /**
- * The owner's address, or none: the person every request is without Access, whose are the conversations, notes and
- * projects made before the app knew people, and how Wikimedia reaches whoever runs this instance, as its User-Agent
- * policy asks of every client. Behind Access it must be an address the policy lets in, or nobody would see the owner's
- * things. It goes in a header, so it is one line of ASCII, with no parentheses, which the User-Agent gives a meaning.
+ * The owner's address, or none: the person every request is locally, whose are the conversations, notes and projects
+ * made before the app knew people, and how Wikimedia reaches whoever runs this instance, as its User-Agent policy asks
+ * of every client. With a sign-in it must be an address the sign-in gives, or nobody would see the owner's things. It
+ * goes in a header, so it is one line of ASCII, with no parentheses, which the User-Agent gives a meaning.
  */
-function ownerOf(value: string | undefined, access: boolean): string | undefined {
+function ownerOf(value: string | undefined, required: boolean): string | undefined {
 	if (value === undefined) {
-		if (access) {
-			throw new Error(
-				"OWNER_EMAIL must name the owner's address, as Cloudflare Access gives it, when ACCESS_TEAM is set",
-			);
+		if (required) {
+			throw new Error("OWNER_EMAIL must name the owner's address, as the sign-in gives it, when SIGN_IN is set");
 		}
 		return undefined;
 	}
-	if (!/^[^@()]+@[^@()]+$/.test(value) || !/^[\x21-\x7e]+$/.test(value)) {
+	if (!isEmailAddress(value)) {
 		throw new Error(`OWNER_EMAIL must be an email address, got "${value}"`);
 	}
 	return value.toLowerCase();
@@ -133,8 +228,8 @@ function assistantNameOf(value: string | undefined): string | undefined {
 	return value;
 }
 
-const access = accessOf(env.ACCESS_TEAM?.trim() || undefined, env.ACCESS_AUD?.trim() || undefined);
-const owner = ownerOf(env.OWNER_EMAIL?.trim() || undefined, access !== undefined);
+const signIn = signInOf(setting("SIGN_IN"));
+const owner = ownerOf(setting("OWNER_EMAIL"), signIn.mode !== "local");
 
 /**
  * The family calendar (`agent/google-calendar.ts`, its proposals in `agent/calendar.ts`): a Google service account's
@@ -270,8 +365,8 @@ export const config = {
 	 */
 	wikimediaContact: owner,
 	timeZone: timeZoneOf(env.TZ),
-	/** Cloudflare Access's team and AUD tag, whose token names the person behind each request; none locally. */
-	access,
+	/** How each request names its person: Cloudflare Access's token, a trusted proxy's header, or, locally, the owner. */
+	signIn,
 	/** The owner's address, `me@localhost` when none is set, which reaches nobody and so is never Wikimedia's contact. */
 	ownerEmail: owner ?? "me@localhost",
 } as const;

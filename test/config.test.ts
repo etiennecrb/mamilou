@@ -121,8 +121,19 @@ test("Docker's socket picks the local sandbox, with its image and name, and the 
 	}
 });
 
+/** No sign-in variable set: a local instance. */
+const noSignIn = {
+	SIGN_IN: undefined,
+	ACCESS_TEAM: undefined,
+	ACCESS_AUD: undefined,
+	IDENTITY_HEADER: undefined,
+	TRUSTED_PROXIES: undefined,
+	FAMILY: undefined,
+	OWNER_EMAIL: undefined,
+};
+
 test("the owner's address is how Wikimedia reaches whoever runs the app, and anything but one stops the start", async () => {
-	const none = { OWNER_EMAIL: undefined, ACCESS_TEAM: undefined, ACCESS_AUD: undefined };
+	const none = noSignIn;
 	assert.equal((await configWith(none)).wikimediaContact, undefined, "the local owner's address reaches nobody");
 	assert.equal((await configWith({ ...none, OWNER_EMAIL: " " })).wikimediaContact, undefined);
 	const set = await configWith({ ...none, OWNER_EMAIL: " Family@Example.org " });
@@ -164,22 +175,165 @@ test("a calendar key needs the calendar's ID and must be a service account's key
 	);
 });
 
-test("Cloudflare Access is checked with both its team and AUD tag, behind an owner the policy lets in", async () => {
-	const none = { ACCESS_TEAM: undefined, ACCESS_AUD: undefined, OWNER_EMAIL: undefined };
+test("SIGN_IN=access checks Cloudflare Access with both its team and AUD tag, behind an owner the policy lets in", async () => {
+	const none = noSignIn;
 	const local = await configWith(none);
-	assert.equal(local.access, undefined);
-	assert.equal(local.ownerEmail, "me@localhost", "locally, without Access, every request is the owner's");
-	const behind = await configWith({ ACCESS_TEAM: "family", ACCESS_AUD: "tag", OWNER_EMAIL: "Etienne@Example.org" });
-	assert.deepEqual(behind.access, { team: "family", aud: "tag" });
+	assert.deepEqual(local.signIn, { mode: "local" });
+	assert.equal(local.ownerEmail, "me@localhost", "locally every request is the owner's");
+	const access = { ...none, SIGN_IN: "access", ACCESS_TEAM: "family", ACCESS_AUD: "tag" };
+	const behind = await configWith({ ...access, OWNER_EMAIL: "Etienne@Example.org" });
+	assert.deepEqual(behind.signIn, { mode: "access", team: "family", aud: "tag" });
 	assert.equal(behind.ownerEmail, "etienne@example.org", "as Access gives it, in lower case");
-	await assert.rejects(configWith({ ...none, ACCESS_TEAM: "family" }), /ACCESS_TEAM and ACCESS_AUD go together/);
-	await assert.rejects(configWith({ ...none, ACCESS_AUD: "tag" }), /ACCESS_TEAM and ACCESS_AUD go together/);
-	await assert.rejects(configWith({ ACCESS_TEAM: "family", ACCESS_AUD: "tag", OWNER_EMAIL: undefined }), /OWNER_EMAIL/);
 	await assert.rejects(
-		configWith({ ...none, ACCESS_TEAM: "family.cloudflareaccess.com", ACCESS_AUD: "tag" }),
+		configWith({ ...access, ACCESS_AUD: undefined }),
+		/SIGN_IN=access needs ACCESS_TEAM and ACCESS_AUD/,
+	);
+	await assert.rejects(
+		configWith({ ...access, ACCESS_TEAM: undefined }),
+		/SIGN_IN=access needs ACCESS_TEAM and ACCESS_AUD/,
+	);
+	await assert.rejects(configWith(access), /OWNER_EMAIL must name the owner's address/);
+	await assert.rejects(
+		configWith({ ...access, ACCESS_TEAM: "family.cloudflareaccess.com", OWNER_EMAIL: "e@example.org" }),
 		/team's name/,
 	);
 	await assert.rejects(configWith({ ...none, OWNER_EMAIL: "etienne" }), /OWNER_EMAIL must be an email address/);
+});
+
+test("Access's variables without SIGN_IN stop the start rather than being guessed or ignored", async () => {
+	for (const name of ["ACCESS_TEAM", "ACCESS_AUD"]) {
+		await assert.rejects(
+			configWith({ ...noSignIn, [name]: "family", OWNER_EMAIL: "e@example.org" }),
+			new RegExp(`${name} goes with SIGN_IN=access: set SIGN_IN=access`),
+		);
+	}
+	await assert.rejects(
+		configWith({ ...noSignIn, ACCESS_TEAM: "family", ACCESS_AUD: "tag", OWNER_EMAIL: "e@example.org" }),
+		/set SIGN_IN=access/,
+	);
+});
+
+/** A header sign-in, complete. */
+const header = {
+	...noSignIn,
+	SIGN_IN: "header",
+	IDENTITY_HEADER: "Remote-Email",
+	TRUSTED_PROXIES: "127.0.0.1, ::1, 10.0.0.0/8, fd7a:115c:a1e0::/48",
+	OWNER_EMAIL: "Owner@Example.org",
+};
+
+test("SIGN_IN=header names its header, the proxies it trusts and the family, in lower case", async () => {
+	const { signIn, ownerEmail } = await configWith({ ...header, FAMILY: " Alex@Example.org ,sam@example.org" });
+	assert.equal(signIn.mode, "header");
+	assert.equal(signIn.header, "Remote-Email");
+	assert.deepEqual([...signIn.family], ["alex@example.org", "sam@example.org"]);
+	assert.equal(ownerEmail, "owner@example.org");
+	assert.equal(signIn.trustedProxies.check("127.0.0.1", "ipv4"), true);
+	assert.equal(signIn.trustedProxies.check("10.20.30.40", "ipv4"), true);
+	assert.equal(signIn.trustedProxies.check("fd7a:115c:a1e0::1", "ipv6"), true);
+	assert.equal(signIn.trustedProxies.check("192.168.1.1", "ipv4"), false);
+	assert.deepEqual([...(await configWith(header)).signIn.family], [], "the owner alone");
+});
+
+test("a sign-in missing one of its own variables stops the start", async () => {
+	await assert.rejects(configWith({ ...header, IDENTITY_HEADER: undefined }), /SIGN_IN=header needs IDENTITY_HEADER/);
+	await assert.rejects(configWith({ ...header, TRUSTED_PROXIES: " " }), /SIGN_IN=header needs IDENTITY_HEADER/);
+	await assert.rejects(configWith({ ...header, OWNER_EMAIL: undefined }), /OWNER_EMAIL must name the owner's address/);
+});
+
+test("two sign-ins' variables together stop the start", async () => {
+	await assert.rejects(
+		configWith({ ...header, ACCESS_TEAM: "family" }),
+		/ACCESS_TEAM goes with SIGN_IN=access, not SIGN_IN=header/,
+	);
+	await assert.rejects(
+		configWith({ ...header, ACCESS_AUD: "tag" }),
+		/ACCESS_AUD goes with SIGN_IN=access, not SIGN_IN=header/,
+	);
+	const access = {
+		...noSignIn,
+		SIGN_IN: "access",
+		ACCESS_TEAM: "family",
+		ACCESS_AUD: "tag",
+		OWNER_EMAIL: "e@example.org",
+	};
+	for (const name of ["IDENTITY_HEADER", "TRUSTED_PROXIES"]) {
+		await assert.rejects(
+			configWith({ ...access, [name]: "x" }),
+			new RegExp(`${name} goes with SIGN_IN=header, not SIGN_IN=access`),
+		);
+		await assert.rejects(
+			configWith({ ...noSignIn, [name]: "x" }),
+			new RegExp(`${name} goes with SIGN_IN=header: set SIGN_IN=header`),
+		);
+	}
+});
+
+test("FAMILY is header mode's alone, and stops the start beside Access or locally", async () => {
+	const access = {
+		...noSignIn,
+		SIGN_IN: "access",
+		ACCESS_TEAM: "family",
+		ACCESS_AUD: "tag",
+		OWNER_EMAIL: "e@example.org",
+	};
+	await assert.rejects(
+		configWith({ ...access, FAMILY: "alex@example.org" }),
+		/FAMILY goes with SIGN_IN=header, not SIGN_IN=access/,
+	);
+	await assert.rejects(configWith({ ...noSignIn, FAMILY: "alex@example.org" }), /FAMILY goes with SIGN_IN=header: set/);
+});
+
+test("a TRUSTED_PROXIES entry that is not an address or a CIDR range stops the start", async () => {
+	for (const value of [
+		"proxy.local",
+		"10.0.0.0/33",
+		"::/129",
+		"10.0.0.0/8/1",
+		"/8",
+		"10.0.0.1,",
+		"10.0.0.0/x",
+		"10.0.0.0/-1",
+	]) {
+		await assert.rejects(
+			configWith({ ...header, TRUSTED_PROXIES: value }),
+			/TRUSTED_PROXIES must be addresses or CIDR ranges/,
+			value,
+		);
+	}
+});
+
+test("a TRUSTED_PROXIES range of every address stops the start", async () => {
+	for (const value of ["0.0.0.0/0", "::/0", "127.0.0.1,0.0.0.0/0"]) {
+		await assert.rejects(configWith({ ...header, TRUSTED_PROXIES: value }), /not every address/, value);
+	}
+});
+
+test("a FAMILY entry that is not an email address stops the start", async () => {
+	for (const value of [
+		"alex",
+		"alex@example.org,,sam@example.org",
+		"alex@example.org sam@example.org",
+		"(alex)@example.org",
+	]) {
+		await assert.rejects(configWith({ ...header, FAMILY: value }), /FAMILY must be email addresses/, value);
+	}
+});
+
+test("an IDENTITY_HEADER that is not a header's name stops the start", async () => {
+	for (const value of ["Remote Email", "Remote-Email:", "Rémote"]) {
+		await assert.rejects(
+			configWith({ ...header, IDENTITY_HEADER: value }),
+			/IDENTITY_HEADER must be a header's name/,
+			value,
+		);
+	}
+});
+
+test("an unknown SIGN_IN stops the start", async () => {
+	for (const value of ["oidc", "Access", "local"]) {
+		await assert.rejects(configWith({ ...noSignIn, SIGN_IN: value }), /SIGN_IN must be access or header/, value);
+	}
 });
 
 test("APP_URL is the app's https origin, http only on the loopback, and anything else stops the start", async () => {

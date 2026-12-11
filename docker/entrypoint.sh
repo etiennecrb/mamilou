@@ -8,6 +8,15 @@ if [[ -z "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
 	exit 1
 fi
 
+# The tunnel is the only way in, and the connector reaches the app over loopback, where Fly's private network reaches
+# it too: a proxy's identity header could not come from an address that only the proxy uses, so whoever reaches the
+# tunnel or another Machine could name anyone. This image signs people in with Cloudflare Access alone.
+if [[ "${SIGN_IN:-}" == header ]]; then
+	echo "SIGN_IN=header is refused in this image: the tunnel's connector reaches the app over loopback, so anyone" \
+		"reaching the tunnel could name anyone. Use SIGN_IN=access with the tunnel." >&2
+	exit 1
+fi
+
 children=()
 stop() {
 	local pid

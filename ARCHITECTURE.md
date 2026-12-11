@@ -17,7 +17,7 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 
 ## Who sees what
 
-- **Identity comes from an external system, never from the app.** The app verifies a signed identity on every request. It holds no passwords and no sessions, and who may come in is that system's policy.
+- **Identity comes from an external system, never from the app.** On every request the app verifies Cloudflare Access's signed identity, or reads the header of a sign-in proxy, which it believes only on a connection from the proxy's own address. It holds no passwords and no sessions. Who may come in is that system's policy, and behind a proxy also the family's list. The way is chosen explicitly, never guessed.
 - **What a person keeps is theirs.** Every thing has an owner, a person or the family. Routes reach the agent only as a person, and another person's things read as missing. Sharing is a person's act, never the model's.
 - **A conversation sees only what all its readers may see,** so a shared conversation's prompt and tools hold only the family's things.
 
