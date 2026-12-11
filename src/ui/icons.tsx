@@ -710,6 +710,16 @@ export function FolderIcon() {
 	);
 }
 
+/** Lucide's folders: the Projects page, where every project is. */
+export function FoldersIcon() {
+	return (
+		<Lucide>
+			<path d="M20 5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h2.5a1.5 1.5 0 0 1 1.2.6l.6.8a1.5 1.5 0 0 0 1.2.6z" />
+			<path d="M3 8.268a2 2 0 0 0-1 1.738V19a2 2 0 0 0 2 2h11a2 2 0 0 0 1.73-1" />
+		</Lucide>
+	);
+}
+
 /** Lucide's folder-plus: add a conversation to a project. */
 export function FolderPlusIcon() {
 	return (

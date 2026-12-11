@@ -170,7 +170,7 @@ test("the sidebar lists conversations and marks the active one", async () => {
 	assert.ok(!out.includes('role="tablist"'), "no tabs: the notes have a page of their own");
 	// The pages are rows under the search, before the list; Settings is at the foot, past a border, and the header has
 	// only the button that hides the sidebar.
-	assert.match(out, /<\/header><section class="scrollbar"><ul class="sidebar-pages"><li><a href="\/notes">/);
+	assert.match(out, /<\/header><section class="scrollbar gap-0"><ul class="sidebar-pages"><li><a href="\/notes">/);
 	assert.match(out, /Mamilou<\/span><button class="btn ms-auto"[^>]*data-sidebar-toggle/);
 	assert.match(
 		out,
@@ -857,6 +857,7 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 	]);
 	const rows = [...out.matchAll(/<span>([^<]+)<\/span><\/a>/g)].map((match) => match[1]);
 	assert.deepEqual(rows, [
+		"Projects",
 		"Starred one",
 		"This morning",
 		"Last night",
@@ -874,11 +875,12 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 		/<div class="thread-group" hidden=""><h3[^>]*>Wednesday 21 October<\/h3><ul><li data-thread="true" data-archived="true" hidden="">/,
 	);
 	assert.ok(!out.includes("Archived"));
-	// With no project yet, the Projects group is there, to make one from its + or its row.
+	// With no project yet, the Projects page's row is a link, with nothing to unfold, and its + makes one.
 	assert.match(
 		out,
-		/<button class="project-fold-new" type="button" data-new-project="".*?<span>New project<\/span><\/button>/,
+		/<div class="thread-list px-2 pb-2"><ul><li><a href="\/projects"><svg[^>]*>.*?<\/svg><span>Projects<\/span><\/a><span class="projects-new"><button class="btn size-6" data-variant="ghost" type="button" aria-label="New project"[^>]*data-new-project=""/,
 	);
+	assert.doesNotMatch(out, /projects-fold/);
 	// The archived row, its group, and Show more, with fewer than ten threads to show.
 	assert.equal(out.match(/hidden=""/g)?.length, 3);
 	assert.match(out, /<li data-more-row="true" hidden=""><button class="thread-more" type="button" data-more="threads"/);

@@ -17,7 +17,7 @@ import { DocumentsView } from "../ui/documents.tsx";
 import { type BodyForm, NoteGone, NoteRegion, NotesIndex, NoteView } from "../ui/notes.tsx";
 import { Page, ThreadActions, ThreadHeader } from "../ui/page.tsx";
 import { FilePreview, isPreviewable, PREVIEW_BYTES } from "../ui/preview.tsx";
-import { ProjectView } from "../ui/projects.tsx";
+import { ProjectsView, ProjectView } from "../ui/projects.tsx";
 import { type ProjectOption, ScheduledView, ScheduleList, type ScheduleListProps } from "../ui/scheduled.tsx";
 import type { Viewer } from "../ui/settings.tsx";
 import { ThreadList } from "../ui/sidebar.tsx";
@@ -68,13 +68,16 @@ export function createViews(agent: Agent) {
 		};
 	}
 
-	/** The sidebar's conversations, with `active` marked, or project `project` when its page is open. */
+	/**
+	 * The sidebar's conversations, with `active` marked, or project `project` when its page is open, or the Projects
+	 * page's row on that page (`all`).
+	 */
 	async function renderThreads(
 		my: Me,
 		conversations: readonly ChatSummary[],
 		active: ConversationId | undefined,
 		language: Language,
-		project?: number,
+		project?: number | "all",
 	): Promise<string> {
 		const list = (
 			<ThreadList
@@ -94,7 +97,8 @@ export function createViews(agent: Agent) {
 		const language = languageOf(c);
 		const my = me(c);
 		const open = openOn(c);
-		return c.html(await renderThreads(my, await my.list(language, open), open, language, projectOn(c)));
+		const project = projectOn(c) ?? (pathOn(c) === "/projects" ? "all" : undefined);
+		return c.html(await renderThreads(my, await my.list(language, open), open, language, project));
 	}
 
 	/**
@@ -361,6 +365,9 @@ export function createViews(agent: Agent) {
 		if (pathOn(c) === "/library") {
 			return c.html((await documentsView(my, language, error)).main);
 		}
+		if (pathOn(c) === "/projects") {
+			return c.html((await projectsView(my, language, await my.list(language), error)).main);
+		}
 		return c.html((await notesIndex(my, language, error)).main);
 	}
 
@@ -462,6 +469,26 @@ export function createViews(agent: Agent) {
 		return { main: main ?? "", data };
 	}
 
+	/** The Projects page's content, and why the last change failed when it did. */
+	async function projectsView(
+		my: Me,
+		language: Language,
+		conversations: readonly ChatSummary[],
+		error?: string,
+	): Promise<{ main: string; data: NotesData }> {
+		const data = await my.notes.read();
+		const main = await (
+			<ProjectsView
+				notes={data}
+				conversations={conversations}
+				language={language}
+				timeZone={config.timeZone}
+				error={error}
+			/>
+		).toString();
+		return { main: main ?? "", data };
+	}
+
 	/** A project's page title and content, or `undefined` when `id` is not a project. */
 	async function projectView(
 		my: Me,
@@ -521,6 +548,7 @@ export function createViews(agent: Agent) {
 		schedulesChanged,
 		projectOptions,
 		scheduledView,
+		projectsView,
 		projectView,
 	};
 }

@@ -15,6 +15,7 @@ import { ImageViewer } from "./files.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, PanelLeftIcon, SearchIcon, UsersIcon, XIcon } from "./icons.tsx";
 import { Panel, PanelToggle, panelOf, ViewerPanel } from "./panel.tsx";
 import { PersonMark } from "./person.tsx";
+import { NewProjectButton } from "./projects.tsx";
 import { SearchDialog } from "./search.tsx";
 import { SettingsDialog, type Viewer } from "./settings.tsx";
 import { type PageOpen, projectsOf, Sidebar, ThreadDialogs, ThreadMenu } from "./sidebar.tsx";
@@ -206,7 +207,7 @@ function Shell({
 	documents?: boolean;
 	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
 	apps?: boolean;
-	/** The project the view shows, which the sidebar's Projects group marks. */
+	/** The project the view shows, which the sidebar's projects mark. */
 	projectOpen?: number;
 	language: Language;
 	theme: Theme;
@@ -557,10 +558,17 @@ export function Page({
  * A page's title, large, over the line that says what the page is for: outside what its stream replaces, since neither
  * changes. The header's small title gives way to it (app.css), so the page is named once.
  */
-function PageTitle({ title, lead }: { title: string; lead: string }) {
+function PageTitle({ title, lead, action }: { title: string; lead: string; action?: Child }) {
 	return (
 		<header class="page-head">
-			<h1 class="page-title">{title}</h1>
+			{action === undefined ? (
+				<h1 class="page-title">{title}</h1>
+			) : (
+				<div class="library-header">
+					<h1 class="page-title">{title}</h1>
+					{action}
+				</div>
+			)}
 			<p class="page-lead">{lead}</p>
 		</header>
 	);
@@ -621,6 +629,7 @@ function ListPage({
 	dialogs,
 	title,
 	lead,
+	action,
 	main,
 	...frame
 }: ListPageProps & {
@@ -628,6 +637,8 @@ function ListPage({
 	open: { pageOpen: PageOpen } | { projectOpen: number };
 	/** The page's line under its title, which says what it is for: the page then shows its title large, over it. */
 	lead?: string;
+	/** A button beside that large title, such as the Projects page's New project. */
+	action?: Child;
 	search?: Child;
 	panel?: Child;
 	panelOpen?: "note";
@@ -651,7 +662,7 @@ function ListPage({
 				main={main}
 				refresh={`${path}/main`}
 				search={search}
-				heading={lead === undefined ? undefined : <PageTitle title={title} lead={lead} />}
+				heading={lead === undefined ? undefined : <PageTitle title={title} lead={lead} action={action} />}
 			/>
 		</Shell>
 	);
@@ -698,6 +709,22 @@ export function DocumentsPage(props: ListPageProps) {
 export function ScheduledPage(props: ListPageProps) {
 	return (
 		<ListPage {...props} path="/scheduled" open={{ pageOpen: "scheduled" }} lead={t(props.language, "scheduledLead")} />
+	);
+}
+
+/**
+ * The Projects page (`/projects`): the active projects and the archived ones, which change as projects and their
+ * conversations do. New project, beside its title, opens the sidebar's dialog, which every page has.
+ */
+export function ProjectsPage(props: ListPageProps) {
+	return (
+		<ListPage
+			{...props}
+			path="/projects"
+			open={{ pageOpen: "projects" }}
+			lead={t(props.language, "projectsLead")}
+			action={<NewProjectButton language={props.language} />}
+		/>
 	);
 }
 

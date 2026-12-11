@@ -1,3 +1,6 @@
+// The Projects page (`/projects`): the active projects as tiles, the one written in most recently first, then the
+// archived ones, folded. Each tile opens its project's page, and its menu does what the sidebar row's does.
+//
 // A project's page (`/projects/:id`): the layer above its note. Its name and summary, the button that starts a chat in
 // it, its conversations, its schedules when it has any, its library with a sandbox, and its note, which Mamilou keeps as the work goes and the person
 // corrects in the panel. The header's menu archives it, or deletes it, keeping its note or moving it to the trash with
@@ -6,13 +9,14 @@
 import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/agent.ts";
 import type { LibraryData } from "../agent/library.ts";
-import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, notePath } from "../agent/note-model.ts";
+import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath } from "../agent/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { dayOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
+	FolderIcon,
 	MessageSquareIcon,
 	PencilIcon,
 	PlusIcon,
@@ -22,7 +26,100 @@ import {
 import { InlineEdit, LibrarySection } from "./library.tsx";
 import { markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
-import { ErrorAlert } from "./notes.tsx";
+import { ErrorAlert, Fold } from "./notes.tsx";
+import { activeProjects, lastActive, ProjectRowMenu } from "./sidebar.tsx";
+
+/** The Projects page's New project, beside its title: the sidebar's + opens the same dialog (app/sidebar.js). */
+export function NewProjectButton({ language }: { language: Language }) {
+	return (
+		<button class="btn" data-variant="outline" data-size="sm" type="button" data-new-project="">
+			<PlusIcon />
+			{t(language, "newProject")}
+		</button>
+	);
+}
+
+/**
+ * A project as a tile, like an app's: its mark, the family's or a folder, its name, which opens its page over the whole
+ * tile, its summary in two lines at most, how many conversations it has and when it was last written in, and its menu
+ * in the corner.
+ */
+function ProjectTile({
+	note,
+	conversations,
+	language,
+	timeZone,
+}: {
+	note: Note;
+	conversations: readonly ChatSummary[];
+	language: Language;
+	timeZone: string;
+}) {
+	const family = note.owner === undefined;
+	const count = conversations.filter((chat) => chat.project?.id === note.id).length;
+	const line =
+		count === 0
+			? t(language, "projectNoConversations")
+			: [
+					count === 1 ? t(language, "projectChatsOne") : t(language, "projectChatsMany", { count }),
+					dayOf(lastActive(note, conversations), language, timeZone),
+				].join(" · ");
+	return (
+		<li class="app-tile" id={`project-tile-${note.id}-item`}>
+			<span class="app-tile-icon">{family ? <UsersIcon /> : <FolderIcon />}</span>
+			<a class="app-tile-link" href={`/projects/${note.id}`}>
+				{note.title}
+			</a>
+			{note.summary !== "" && <p class="app-tile-description">{note.summary}</p>}
+			<p class="app-tile-address">{family ? `${t(language, "noteFamilys")} · ${line}` : line}</p>
+			<ProjectRowMenu note={note} tile language={language} />
+		</li>
+	);
+}
+
+/**
+ * The Projects page's content, which its stream sends again as the projects and their conversations change: the
+ * active projects, the one written in most recently first, then the archived ones, by name, folded; without any
+ * project, what one is for. `error` says why a change was refused.
+ */
+export function ProjectsView({
+	notes,
+	conversations,
+	language,
+	timeZone,
+	error,
+}: {
+	notes: NotesData;
+	conversations: readonly ChatSummary[];
+	language: Language;
+	timeZone: string;
+	error?: string;
+}) {
+	const active = activeProjects(notes, conversations);
+	const archived = notes.notes
+		.filter((note) => note.project === true && note.state === "archived")
+		.sort((a, b) => a.title.localeCompare(b.title));
+	// The active ones' list is named; the archived ones' fold names theirs.
+	const tiles = (projects: readonly Note[], label?: string) => (
+		<ul class="app-tiles" aria-label={label}>
+			{projects.map((note) => (
+				<ProjectTile note={note} conversations={conversations} language={language} timeZone={timeZone} />
+			))}
+		</ul>
+	);
+	return (
+		<div class="flex flex-col gap-6">
+			<ErrorAlert error={error} />
+			{active.length + archived.length === 0 && <EmptyState icon={<FolderIcon />} text={t(language, "projectsNone")} />}
+			{active.length > 0 && tiles(active, t(language, "projects"))}
+			{archived.length > 0 && (
+				<Fold id="projects-archived" label={t(language, "archivedProjects", { count: archived.length })}>
+					{tiles(archived)}
+				</Fold>
+			)}
+		</div>
+	);
+}
 
 /** A project's name and summary, each with its pencil, and whether it is archived. */
 function ProjectDetails({ note, language }: { note: Note; language: Language }) {

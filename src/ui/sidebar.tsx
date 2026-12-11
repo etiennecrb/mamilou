@@ -14,6 +14,7 @@ import {
 	FolderIcon,
 	FolderMinusIcon,
 	FolderPlusIcon,
+	FoldersIcon,
 	GitBranchIcon,
 	LayoutGridIcon,
 	LoaderIcon,
@@ -72,13 +73,13 @@ export function Person({ viewer, language, oob }: { viewer?: Viewer; language: L
 	);
 }
 
-/** The pages under the search, as rows above the list. */
-export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "connectors";
+/** The pages under the search, as rows above the list; the Projects page's row is the list's first (`ProjectGroup`). */
+export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "projects" | "connectors";
 
 /**
  * Static sidebar chrome: the button that hides it, New chat and the way into the search (`search.tsx`), then the Notes
- * page, with a sandbox the Documents page, and the Scheduled page, as rows above the list, which is replaced over SSE,
- * and at its foot who is signed in, with the settings.
+ * page, with a sandbox the Documents page, the Scheduled page and the Apps page, as rows above the list, which is
+ * replaced over SSE and starts with the Projects page's row, and at its foot who is signed in, with the settings.
  */
 export function Sidebar({
 	conversations,
@@ -172,7 +173,8 @@ export function Sidebar({
 				</button>
 			</header>
 
-			<section class="scrollbar">
+			{/* No gap: the list goes on with the Projects page's row right under the pages, as one more of them. */}
+			<section class="scrollbar gap-0">
 				{/* Pages, as rows like the list's, under the search. */}
 				<ul class="sidebar-pages">
 					<li>
@@ -208,7 +210,7 @@ export function Sidebar({
 					<ThreadList
 						conversations={conversations}
 						active={active}
-						projectOpen={projectOpen}
+						projectOpen={pageOpen === "projects" ? "all" : projectOpen}
 						notes={notes}
 						language={language}
 						timeZone={timeZone}
@@ -277,39 +279,31 @@ function groupThreads(
 	return [...groups.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
 }
 
-/**
- * A project the sidebar lists and the project dialog offers: its note's id and title, whether it is the family's, and
- * whether it is the reader's own, which only they give to the family. A list's notes are the reader's own and the
- * family's, so a note with an owner is theirs.
- */
-type ProjectSummary = { id: number; title: string; family: boolean; mine: boolean };
+/** A project the project dialog offers: its note's id and title, and whether it is the family's. */
+type ProjectSummary = { id: number; title: string; family: boolean };
 
 function projectSummary(note: Note): ProjectSummary {
-	return { id: note.id, title: note.title, family: note.owner === undefined, mine: note.owner !== undefined };
+	return { id: note.id, title: note.title, family: note.owner === undefined };
 }
 
-/** The archived projects, by name: the sidebar folds them at the end of its projects, and offers them to no conversation. */
-function archivedProjectsOf(notes: NotesData | undefined): ProjectSummary[] {
-	return (notes?.notes ?? [])
-		.filter((note) => note.project === true && note.state === "archived")
-		.sort((a, b) => a.title.localeCompare(b.title))
-		.map(projectSummary);
+/** When a project was last written in: its conversations' last message, or its note's last change when that is later. */
+export function lastActive(note: Note, conversations: readonly ChatSummary[]): number {
+	return Math.max(
+		note.changed.at,
+		...conversations.filter((chat) => chat.project?.id === note.id).map((chat) => chat.lastMessageAt),
+	);
 }
 
-/**
- * The active projects, the one written in most recently first: by their conversations' last message, or their note's
- * last change when that is later.
- */
-export function projectsOf(notes: NotesData | undefined, conversations: readonly ChatSummary[]): ProjectSummary[] {
-	const latest = (note: Note) =>
-		Math.max(
-			note.changed.at,
-			...conversations.filter((chat) => chat.project?.id === note.id).map((chat) => chat.lastMessageAt),
-		);
+/** The active projects' notes, the one written in most recently first. Archived ones are on the Projects page only. */
+export function activeProjects(notes: NotesData | undefined, conversations: readonly ChatSummary[]): Note[] {
 	return (notes?.notes ?? [])
 		.filter((note) => note.project === true && note.state === "active")
-		.sort((a, b) => latest(b) - latest(a))
-		.map(projectSummary);
+		.sort((a, b) => lastActive(b, conversations) - lastActive(a, conversations));
+}
+
+/** The active projects, as the sidebar lists them and the project dialog offers them. */
+export function projectsOf(notes: NotesData | undefined, conversations: readonly ChatSummary[]): ProjectSummary[] {
+	return activeProjects(notes, conversations).map(projectSummary);
 }
 
 /** How many conversations the list shows before Show more, after the starred ones, which always show. */
@@ -366,40 +360,36 @@ function limited(
 }
 
 /**
- * A project's actions, a Basecoat dropdown at the end of its row, like a thread's: a new chat in it, archive (or bring
- * back) and delete, which asks first (`ProjectDeleteDialog`, app/sidebar.js). A touch screen opens it with a long press.
+ * A project's actions, a Basecoat dropdown: at the end of its sidebar row, like a thread's, or in the corner of its tile
+ * on the Projects page (`tile`). A new chat in it, give it to the family, archive (or bring back) and delete, which asks
+ * first (`ProjectDeleteDialog`, app/sidebar.js). A row's answer is the sidebar's list; a tile's, the page's content,
+ * which its buttons inherit from `#notes-main`. A touch screen opens a row's with a long press.
  */
-function ProjectRowMenu({
-	project,
-	archived,
-	language,
-}: {
-	project: ProjectSummary;
-	archived?: boolean;
-	language: Language;
-}) {
-	const id = `project-${project.id}`;
+export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: boolean; language: Language }) {
+	const archived = note.state === "archived";
+	const id = tile ? `project-tile-${note.id}` : `project-${note.id}`;
+	const target = tile ? undefined : "#threads";
 	return (
 		<ActionsMenu
 			id={id}
 			menu={`${id}-menu`}
-			label={t(language, "threadActionsFor", { title: project.title })}
-			class="thread-menu project-menu"
-			keepSidebar
+			label={t(language, "threadActionsFor", { title: note.title })}
+			class={tile ? "app-tile-menu" : "thread-menu project-menu"}
+			keepSidebar={tile ? undefined : true}
 		>
 			{!archived && (
-				<a role="menuitem" href={`/projects/${project.id}/new`}>
+				<a role="menuitem" href={`/projects/${note.id}/new`}>
 					<PlusIcon />
 					{t(language, "newConversation")}
 				</a>
 			)}
-			{project.mine && (
+			{note.owner !== undefined && (
 				<button
 					type="button"
 					role="menuitem"
-					hx-post={`/notes/${project.id}/share`}
-					hx-target="#threads"
-					hx-confirm={t(language, "shareProjectQuestion", { title: project.title })}
+					hx-post={`/notes/${note.id}/share`}
+					hx-target={target}
+					hx-confirm={t(language, "shareProjectQuestion", { title: note.title })}
 					data-confirm-label={t(language, "shareProjectConfirm")}
 					data-confirm-variant="primary"
 				>
@@ -410,8 +400,8 @@ function ProjectRowMenu({
 			<button
 				type="button"
 				role="menuitem"
-				hx-post={`/projects/${project.id}/${archived ? "unarchive" : "archive"}`}
-				hx-target="#threads"
+				hx-post={`/projects/${note.id}/${archived ? "unarchive" : "archive"}`}
+				hx-target={target}
 			>
 				{archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
 				{t(language, archived ? "unarchiveProject" : "archiveProject")}
@@ -422,8 +412,8 @@ function ProjectRowMenu({
 				type="button"
 				role="menuitem"
 				data-variant="destructive"
-				data-project-delete={String(project.id)}
-				data-title={project.title}
+				data-project-delete={String(note.id)}
+				data-title={note.title}
 			>
 				<TrashIcon />
 				{t(language, "deleteProject")}
@@ -433,134 +423,112 @@ function ProjectRowMenu({
 }
 
 /**
- * The Projects group atop the conversations, with New project, which a row offers too while there is none. Each
- * project is a fold: its name goes to its page, and the rest of its row unfolds its latest conversations, Show more,
- * then a new chat in it; its menu is at its end. A fold stays as the reader left it in the tab (app/transcript.js), and starts
- * open on the project's page or one of its conversations. The archived projects come last, folded together.
+ * The Projects page's row atop the conversations, as the pages' rows above it are, with New project (its +) at its end.
+ * While there are active projects it is a fold: its name goes to the Projects page, and the rest of its row unfolds
+ * them, each a fold of its own whose name goes to its page and whose row unfolds its latest conversations, Show more,
+ * then a new chat in it; its menu is at its end. Archived projects are on the Projects page only. A fold stays as the
+ * reader left it in the tab (app/transcript.js), and starts open on a project's page or one of its conversations.
  */
 function ProjectGroup({
 	projects,
-	archived,
 	conversations,
 	active,
 	open,
 	language,
 }: {
-	projects: readonly ProjectSummary[];
-	archived: readonly ProjectSummary[];
+	projects: readonly Note[];
 	conversations: readonly ChatSummary[];
 	active?: ConversationId;
-	/** The project whose page is open. */
-	open?: number;
+	/** The project whose page is open, or the Projects page (`all`). */
+	open?: number | "all";
 	language: Language;
 }) {
-	return (
-		<div class="thread-group project-group">
-			<h3 class="mb-1 flex items-center px-1 text-xs font-medium text-muted-foreground">
-				<span class="flex-1">{t(language, "projects")}</span>
-				<button
-					class="btn size-6"
-					data-variant="ghost"
-					type="button"
-					aria-label={t(language, "newProject")}
-					data-tooltip={t(language, "newProject")}
-					data-side="bottom"
-					data-align="end"
-					data-new-project=""
-					data-keep-mobile-sidebar-open
-				>
-					<PlusIcon />
-				</button>
-			</h3>
-			<ul>
-				{/* With no project yet, the group still offers to make one. */}
-				{projects.length + archived.length === 0 && (
-					<li>
-						<button class="project-fold-new" type="button" data-new-project="" data-keep-mobile-sidebar-open>
-							<FolderPlusIcon />
-							<span>{t(language, "newProject")}</span>
-						</button>
-					</li>
-				)}
-				{projects.map((project) => {
-					const chats = conversations
-						.filter((chat) => chat.project?.id === project.id && !chat.archived)
-						.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-					const here = project.id === open || chats.some((chat) => chat.id === active);
-					// Starred or not, a project's conversations all count: the fold is in order of the last message.
-					const { hidden, more } = limited(chats, PROJECT_THREADS_SHOWN, active, false);
-					return (
-						<li data-thread data-project>
-							<details id={`project-fold-${project.id}`} class="project-fold" open={here}>
-								<summary>
-									{project.family ? <UsersIcon /> : <FolderIcon />}
-									<a
-										class="project-fold-name"
-										href={`/projects/${project.id}`}
-										aria-current={project.id === open ? "page" : undefined}
-										title={project.title}
-									>
-										{project.title}
+	const folds = projects.map((note) => {
+		const chats = conversations
+			.filter((chat) => chat.project?.id === note.id && !chat.archived)
+			.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+		const here = note.id === open || chats.some((chat) => chat.id === active);
+		// Starred or not, a project's conversations all count: the fold is in order of the last message.
+		const { hidden, more } = limited(chats, PROJECT_THREADS_SHOWN, active, false);
+		return {
+			here,
+			row: (
+				<li data-thread data-project>
+					<details id={`project-fold-${note.id}`} class="project-fold" open={here}>
+						<summary>
+							{note.owner === undefined ? <UsersIcon /> : <FolderIcon />}
+							<a
+								class="project-fold-name"
+								href={`/projects/${note.id}`}
+								aria-current={note.id === open ? "page" : undefined}
+								title={note.title}
+							>
+								{note.title}
+							</a>
+						</summary>
+						<ul>
+							{chats.map((chat) => (
+								<li data-project-chat hidden={hidden.has(chat.id)}>
+									<a href={`/c/${chat.id}`} aria-current={chat.id === active ? "page" : undefined} title={chat.title}>
+										<BranchMark conversation={chat} language={language} />
+										<span>{chat.title}</span>
+										<WhoseMark conversation={chat} language={language} />
 									</a>
-								</summary>
-								<ul>
-									{chats.map((chat) => (
-										<li data-project-chat hidden={hidden.has(chat.id)}>
-											<a
-												href={`/c/${chat.id}`}
-												aria-current={chat.id === active ? "page" : undefined}
-												title={chat.title}
-											>
-												<BranchMark conversation={chat} language={language} />
-												<span>{chat.title}</span>
-												<WhoseMark conversation={chat} language={language} />
-											</a>
-										</li>
-									))}
-									<ShowMore
-										list={`project-${project.id}`}
-										shown={PROJECT_THREADS_SHOWN}
-										more={more}
-										language={language}
-									/>
-									<li>
-										<a class="project-fold-new" href={`/projects/${project.id}/new`}>
-											<PlusIcon />
-											<span>{t(language, "newChat")}</span>
-										</a>
-									</li>
-								</ul>
-							</details>
-							<ProjectRowMenu project={project} language={language} />
-						</li>
-					);
-				})}
-				{archived.length > 0 && (
-					<li data-thread data-project>
-						<details id="projects-archived" class="project-fold">
-							<summary>
-								<ArchiveIcon />
-								<span class="project-fold-name">{t(language, "archivedProjects", { count: archived.length })}</span>
-							</summary>
-							<ul>
-								{archived.map((project) => (
-									<li>
-										<a
-											href={`/projects/${project.id}`}
-											aria-current={project.id === open ? "page" : undefined}
-											title={project.title}
-										>
-											<span>{project.title}</span>
-										</a>
-										<ProjectRowMenu project={project} archived language={language} />
-									</li>
-								))}
-							</ul>
-						</details>
-					</li>
+								</li>
+							))}
+							<ShowMore list={`project-${note.id}`} shown={PROJECT_THREADS_SHOWN} more={more} language={language} />
+							<li>
+								<a class="project-fold-new" href={`/projects/${note.id}/new`}>
+									<PlusIcon />
+									<span>{t(language, "newChat")}</span>
+								</a>
+							</li>
+						</ul>
+					</details>
+					<ProjectRowMenu note={note} language={language} />
+				</li>
+			),
+		};
+	});
+	const current = open === "all" ? "page" : undefined;
+	return (
+		<ul>
+			<li>
+				{folds.length === 0 ? (
+					// Nothing to unfold: the row is the page's link alone, as the pages' rows above it are.
+					<a href="/projects" aria-current={current}>
+						<FoldersIcon />
+						<span>{t(language, "projects")}</span>
+					</a>
+				) : (
+					<details id="projects-fold" class="project-fold" open={folds.some((fold) => fold.here)}>
+						<summary data-active={current === undefined ? undefined : "true"}>
+							<FoldersIcon />
+							<a class="project-fold-name" href="/projects" aria-current={current}>
+								{t(language, "projects")}
+							</a>
+						</summary>
+						<ul>{folds.map((fold) => fold.row)}</ul>
+					</details>
 				)}
-			</ul>
-		</div>
+				{/* In a box of its own: Basecoat makes a row of a button that is the row's child. */}
+				<span class="projects-new">
+					<button
+						class="btn size-6"
+						data-variant="ghost"
+						type="button"
+						aria-label={t(language, "newProject")}
+						data-tooltip={t(language, "newProject")}
+						data-side="bottom"
+						data-align="end"
+						data-new-project=""
+						data-keep-mobile-sidebar-open
+					>
+						<PlusIcon />
+					</button>
+				</span>
+			</li>
+		</ul>
 	);
 }
 
@@ -580,8 +548,8 @@ export function ThreadList({
 }: {
 	conversations: readonly ChatSummary[];
 	active?: ConversationId;
-	/** The project whose page is open. */
-	projectOpen?: number;
+	/** The project whose page is open, or the Projects page (`all`). */
+	projectOpen?: number | "all";
 	/** The notes, whose projects the list starts with. */
 	notes?: NotesData;
 	language: Language;
@@ -589,8 +557,7 @@ export function ThreadList({
 	/** What "today" is; a test sets it. */
 	now?: number;
 }) {
-	const projects = projectsOf(notes, conversations);
-	const archived = archivedProjectsOf(notes);
+	const projects = activeProjects(notes, conversations);
 	const groups = groupThreads(conversations, language, timeZone, now);
 	const { hidden, more } = limited(
 		groups.flatMap((group) => group.threads),
@@ -600,10 +567,9 @@ export function ThreadList({
 	// A group whose rows all start hidden, archived or past Show more, starts hidden too: app/sidebar.js shows it as Show
 	// more reaches them.
 	return (
-		<div class="thread-list px-2 py-2">
+		<div class="thread-list px-2 pb-2">
 			<ProjectGroup
 				projects={projects}
-				archived={archived}
 				conversations={conversations}
 				active={active}
 				open={projectOpen}
@@ -886,7 +852,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 			</Dialog>
 
 			{/* Add to a project, from a thread's menu: pick one in the combobox, or make one (New project, which the
-			    sidebar's Projects group opens directly). app/sidebar.js shows one mode or the other and posts the pick. */}
+			    sidebar's Projects row and the Projects page open directly). app/sidebar.js shows one mode or the other and posts the pick. */}
 			<Dialog
 				id="project-dialog"
 				labelledBy="project-dialog-title"

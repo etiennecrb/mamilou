@@ -295,7 +295,10 @@ function apps(sources: SearchSources, words: readonly string[]): SearchResult[] 
 	return best(ranked, () => 0);
 }
 
-/** What the dialog offers to do: a new conversation, in each active project too, the pages, Settings and the theme. */
+/**
+ * What the dialog offers to do: a new conversation, in each active project too, the pages, the Projects page last as
+ * the sidebar has it, Settings and the theme.
+ */
 function actions(sources: SearchSources, words: readonly string[], language: Language): SearchResult[] {
 	const all: SearchResult[] = [
 		{ key: "new", icon: "new", title: t(language, "newConversation"), href: "/" },
@@ -317,6 +320,7 @@ function actions(sources: SearchSources, words: readonly string[], language: Lan
 		...(sources.apps === undefined
 			? []
 			: [{ key: "apps", icon: "app", title: t(language, "apps"), href: "/apps" } as const]),
+		{ key: "projects", icon: "project", title: t(language, "projects"), href: "/projects" },
 		{ key: "settings", icon: "settings", title: t(language, "settings"), action: "settings" },
 		{ key: "light", icon: "light", title: t(language, "searchThemeLight"), action: "theme-light" },
 		{ key: "dark", icon: "dark", title: t(language, "searchThemeDark"), action: "theme-dark" },

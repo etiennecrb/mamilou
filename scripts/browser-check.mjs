@@ -306,8 +306,8 @@ async function seed(browser, base) {
 }
 
 /**
- * Every page the seeded instance has: the new chat, each conversation, the notes, the schedules, each project, and the
- * owner's connectors page, which everyone is without Access.
+ * Every page the seeded instance has: the new chat, each conversation, the notes, the schedules, the projects, each
+ * project, and the owner's connectors page, which everyone is without Access.
  */
 async function pagesOf(base) {
 	const listing = await (await fetch(`${base}/notes`)).text();
@@ -318,6 +318,7 @@ async function pagesOf(base) {
 		...ids(/href="\/c\/(\d+)"/g).map((id) => `/c/${id}`),
 		"/notes",
 		"/scheduled",
+		"/projects",
 		"/connectors",
 		"/apps",
 		...ids(/href="(\/apps\/[^"/]+\/[^"/]+)"/g, apps),

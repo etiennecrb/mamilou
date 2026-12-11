@@ -14,8 +14,10 @@ On an app's page, the swipe goes back to the Apps page instead.
   by their names and words. It also starts a conversation (in a project too), opens a page or Settings, and switches
   the theme. With nothing typed, it shows the latest conversations.
 - Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
-  programmées» (“Scheduled”) and «Apps» (“Apps”, only with the family's apps service, `apps.md`).
-- The projects, each unfolding to its three latest conversations, with «Nouveau projet» (“New project”) to make one.
+  programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps service, `apps.md`) and «Projets»
+  (“Projects”). The Projects row has a + at its end, «Nouveau projet» (“New project”), to make one, and an arrow that
+  unfolds the active projects, each unfolding to its three latest conversations. It starts folded, but in a project's
+  page or conversation. Archived projects are on the Projects page only.
 - The conversations: those that wait for the person's answer first, under «Attendent ta réponse» (“Waiting for
   you”), then the starred ones, then the rest grouped by the day someone last wrote in them. A spinner marks one you
   are working on, an amber dot one that waits for an answer, a clock a run of a scheduled task, and a branch's mark a
@@ -148,6 +150,10 @@ which the next one asks again.
 - [The Documents page](/library): the family's documents, then each project's.
 - [The scheduled tasks](/scheduled): the person's own, then the family's, then the archived ones, folded. See
   `scheduled-tasks.md`.
+- [The projects](/projects): «Nouveau projet» (“New project”) beside its title, then the active projects as tiles,
+  the one written in most recently first, each with its summary, how many conversations it has and when it was last
+  written in, the family's marked; then «Archivés (…)» (“Archived (…)”), folded. Each tile's menu starts a
+  conversation in it, gives it to the family, archives it or brings it back, and deletes it.
 - A project's page, /projects/<id>: its summary, «Nouvelle conversation» (“New conversation”) to start one in it
   («Commencer une conversation», “Start a conversation”, while it has none), its conversations, its scheduled tasks, its documents and its note. Its menu, «Actions du projet» (“Project actions”),
   gives it to the family, archives it or deletes it.
