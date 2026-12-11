@@ -814,6 +814,8 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 		);
 	}
 
+	/** Its text before this edit changes it. */
+	const before = note.body;
 	if (edit.text !== undefined) {
 		if (!created && edit.revision === undefined) {
 			throw new NoteError(
@@ -832,7 +834,6 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 				"Give the note's text alone, without the title, page, revision and summary lines note_open shows above it.",
 			);
 		}
-		const before = note.body;
 		note.body = visible(edit.text).trim();
 		if (note.body !== before) {
 			const dropped = droppedLines(before, note.body);
@@ -887,7 +888,7 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 	}
 	if (note.body.length > NOTE_BODY_MAX) {
 		throw new NoteError(
-			`A note's text is ${NOTE_BODY_MAX} characters at most: split it, or move part of it to another note.`,
+			`${note.title} would hold ${note.body.length} characters, over a note's ${NOTE_BODY_MAX}: it holds ${before.length} now. Split it, or move part of it to another note.`,
 		);
 	}
 	if (special !== undefined && note.body.length > SPECIAL_LIMITS[special]) {
