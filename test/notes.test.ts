@@ -52,6 +52,7 @@ import {
 	undoEdit,
 } from "../src/agent/notes.ts";
 import { FAMILY } from "../src/agent/people.ts";
+import { SCHEDULE_PROPOSE_TOOL } from "../src/agent/schedules.ts";
 import { visible, visibleLine } from "../src/agent/text.ts";
 import { audienceOf, Thread } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
@@ -227,6 +228,17 @@ test("the prompt holds Family whole with its revision, and the index, without wh
 	const more = applyEdit(data, { note: "Films to watch", append: "- [ ] Alien" }, chat(3)).data;
 	assert.equal(notesPrompt(more), prompt);
 	assert.notEqual(notesPrompt(applyEdit(more, { note: "Family", append: "- Tea" }, chat(3)).data), prompt);
+});
+
+test("the prompt has days kept as dates, and a dated to-do's reminder proposed by its real tool only after a yes", () => {
+	const prompt = notesPrompt(initialNotes());
+	assert.match(prompt, /as its date, from the <context> block[^\n]*never "tomorrow"/);
+	assert.match(
+		prompt,
+		new RegExp(
+			`to-do or an appointment with a date or a deadline, and only then[^\\n]*reminder[^\\n]*${SCHEDULE_PROPOSE_TOOL} only once they say yes`,
+		),
+	);
 });
 
 test("a person's changes on a page moments apart make one version, and so do an answer's edits", () => {

@@ -51,11 +51,11 @@ A connector turned off leaves the conversation's tools and prompt entirely, so a
 
 ## Notes and documents
 
-Family, and the title and summary of every note a conversation may see, are in its prompt. The assistant is told to save only what you said, and what comes from a page or file only when asked. Every save shows as a step, every note keeps its history, and only a person deletes a note for good.
+Family, and the title and summary of every note a conversation may see, are in its prompt. The assistant is told to save what a person says or decides, and facts about the family's own things, such as a booking or an appointment, from a file a person attached; what comes from a page, a tool or a library document only when asked; and nothing from a page, a file or a tool into Family. Every save shows as a step, every note keeps its history, and only a person deletes a note for good.
 
 Every prompt lists the family's documents by name and a one-sentence description of what each is, never what it says. A document's content reaches a conversation only once someone allows it there, on a card that says when the conversation has used web tools. The app, never the model, lists what was allowed. A project's conversations read all its files without asking.
 
-**Limits.** A page that got the assistant to save something would steer later conversations too. Keep in a project only what all its conversations may see.
+**Limits.** A page, or a file a person attached, that got the assistant to save something in a note would steer later conversations too. Keep in a project only what all its conversations may see.
 
 ## Connectors and keys
 
