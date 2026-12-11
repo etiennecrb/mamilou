@@ -118,6 +118,21 @@ test("note_edit states a title's and a summary's limits, and one too long is ref
 	assert.throws(() => applyEdit(data, { note: "Garden", title: "t".repeat(81) }, chat(3)), /yours has 81\./);
 });
 
+test("a text over a note's size is refused with what the note would hold and what it holds now", () => {
+	const data = notesAfter([{ note: "Garden", create: true, summary: "What we grow.", append: "x".repeat(15_000) }]);
+	assert.throws(
+		() => applyEdit(data, { note: "Garden", append: "y".repeat(6_000) }, chat(3)),
+		(error) =>
+			error instanceof NoteError &&
+			error.message ===
+				"Garden would hold 21002 characters, over a note's 20000: it holds 15000 now. Split it, or move part of it to another note.",
+	);
+	assert.throws(
+		() => applyEdit(data, { note: "Garden", text: "z".repeat(20_001), revision: 1 }, chat(3)),
+		/would hold 20001 characters, over a note's 20000: it holds 15000 now\./,
+	);
+});
+
 test("an edit applies whole or not at all, and an edit that changes nothing makes no version", () => {
 	const before = notesAfter([{ ...films, append: "- [ ] Dune" }]);
 	const snapshot = JSON.stringify(before);
