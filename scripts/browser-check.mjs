@@ -442,8 +442,8 @@ async function sweep(
 	at("clearing the draft");
 	await page.fill("#composer textarea[name=text]", "");
 	await page.waitForTimeout(700);
-	// The +'s switches flip in place: two in one opening, the menu still open, each ticked and counted on the +, and the
-	// new chat's fields set for its first message. Escape then closes the menu.
+	// The +'s switches flip in place: two in one opening, the menu still open, each ticked, and the new chat's fields set
+	// for its first message. Escape then closes the menu.
 	at("flipping two of the composer's switches");
 	const plus = page.locator("#composer-menu-trigger");
 	await plus.click();
@@ -466,21 +466,16 @@ async function sweep(
 				const field = form.elements[item.dataset.composerSwitch];
 				return field.disabled ? "unsent" : field.value;
 			}),
-			on: items.filter((item) => item.getAttribute("aria-checked") === "true").length,
-			badge: document.querySelector("[data-composer-count]")?.hidden
-				? "0"
-				: document.querySelector("[data-composer-count]")?.textContent,
 		};
 	});
 	const opposite = before.map((value) => (value === "true" ? "false" : "true"));
 	check(
-		`${name}: two of the composer's switches flip in one opening of its menu, counted on the +`,
+		`${name}: two of the composer's switches flip in one opening of its menu`,
 		before.length === 2 &&
 			flipped.open &&
 			flipped.shown &&
 			flipped.checked.join() === opposite.join() &&
-			flipped.fields.join() === opposite.map((value) => (value === "true" ? "on" : "off")).join() &&
-			flipped.badge === String(flipped.on),
+			flipped.fields.join() === opposite.map((value) => (value === "true" ? "on" : "off")).join(),
 		JSON.stringify({ before, ...flipped }),
 	);
 	await plus.focus();

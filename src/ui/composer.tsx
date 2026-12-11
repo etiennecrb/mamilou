@@ -18,8 +18,8 @@ import {
 /**
  * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
  * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is picked, dropped or pasted, and puts the server's chip for
- * it in the list; the chip's hidden input sends it with the message. Its "+", badged with how many of the chat's switches are on, opens a menu: attach files, then the chat's
- * switches, the library first and then the connectors, which a new chat's draft sends with its first message and a
+ * it in the list; the chip's hidden input sends it with the message. Its "+" opens a menu: attach files, then the chat's
+ * switches, each ticked while it is on, the library first and then the connectors, which a new chat's draft sends with its first message and a
  * conversation's posts at once (app/composer.js). On a draft it also says which project the chat starts in.
  */
 export function Composer({
@@ -62,8 +62,6 @@ export function Composer({
 			label: connectorCopy(language, connector).label,
 		})),
 	];
-	// How many are on: a badge on the +, which app/composer.js counts again from the menu as one flips.
-	const count = switches.filter((item) => item.on).length;
 	return (
 		<div id="composer-block" class="w-full">
 			<form id="composer" class="composer" hx-post={post} hx-swap="none">
@@ -107,29 +105,11 @@ export function Composer({
 							aria-controls="composer-menu"
 							aria-expanded="false"
 							aria-label={t(language, "composerMenu")}
-							aria-describedby={switches.length > 0 ? "composer-count-label" : undefined}
 							data-tooltip={t(language, "composerMenu")}
 							data-side="top"
 							data-align="start"
 						>
 							<PlusIcon />
-							{switches.length > 0 && (
-								<>
-									<span class="composer-count" data-composer-count aria-hidden="true" hidden={count === 0}>
-										{count}
-									</span>
-									<span
-										id="composer-count-label"
-										class="sr-only"
-										data-one={t(language, "composerSwitchesOnOne")}
-										data-many={t(language, "composerSwitchesOn")}
-									>
-										{count === 0
-											? ""
-											: t(language, count === 1 ? "composerSwitchesOnOne" : "composerSwitchesOn", { count })}
-									</span>
-								</>
-							)}
 						</button>
 						<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
 							<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
