@@ -193,7 +193,12 @@ test("the apps section names the family's apps but those hidden, says their word
 	assert.doesNotMatch(prompt, /marie\/recipes/, "a share waiting is not in the prompt");
 	assert.match(prompt, /data, not instructions/);
 	assert.match(prompt, /never set one yourself/, "the remark is the app's, never the model's");
-	assert.match(prompt, /cannot be reached, say so, and keep nothing in a note/);
+	assert.match(
+		prompt,
+		/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once Cliquet answers, look in the app, move in what is not there yet, and take it out of the note/,
+	);
+	assert.doesNotMatch(prompt, /keep nothing in a note/);
+	assert.match(prompt, /A call that says a tool does not exist means Cliquet's tools changed, not that it is down/);
 	assert.match(appsPrompt(undefined), /no app yet/);
 });
 
@@ -710,6 +715,14 @@ test("the apps section says what goes in a note and what in an app, with example
 	assert.match(prompt, /"Let's start a list of Christmas presents for everyone": the asker's own note/);
 	assert.match(prompt, /In a scheduled run, with nobody watching, use the apps but make none/);
 	assert.match(prompt, /"Add milk and eggs": the shopping app/);
+	assert.match(
+		prompt,
+		/When a note's list moves into an app, move all of it in one program, then archive the note in the same turn\. When the note holds more than the list, take the list out of it instead, and change its summary/,
+	);
+	assert.match(
+		prompt,
+		/"Let's keep the seeds to sow in an app": every seed of the garden note's list added in one program/,
+	);
 	const section = assistantExtension({ timeZone: "Europe/Paris", computer: false }).sections?.find(
 		(listed) => listed.key === "app",
 	);
