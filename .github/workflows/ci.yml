@@ -72,15 +72,41 @@ jobs:
       # The Dockerfile as Fly's builder runs it: its packages, cloudflared checked by digest, the app's build.
       - name: Build the image
         run: docker build --platform linux/amd64 -f docker/Dockerfile -t mamilou:ci .
-      # AGENTS.md's smoke test: without the tunnel token the entrypoint refuses to start, and the app itself answers.
-      - name: Without the tunnel token, the container exits 1
+      # The entrypoint refuses what would let anyone in: no way of signing in without the tunnel, and anything but
+      # Access with it. Then the app answers, from the entrypoint in header mode and from the image's own files.
+      - name: Without a sign-in, or with anything but Access behind the tunnel, the container exits 1
         run: |
-          status=0
-          docker run --rm mamilou:ci || status=$?
-          if [ "$status" -ne 1 ]; then
-            echo "::error::The container exited ${status} without CLOUDFLARE_TUNNEL_TOKEN; it should refuse with 1."
-            exit 1
-          fi
+          refuses() {
+            status=0
+            docker run --rm "$@" mamilou:ci || status=$?
+            if [ "$status" -ne 1 ]; then
+              echo "::error::The container exited ${status} with '$*'; it should refuse with 1."
+              exit 1
+            fi
+          }
+          refuses
+          refuses -e CLOUDFLARE_TUNNEL_TOKEN=dummy
+          refuses -e "SIGN_IN=header " -e CLOUDFLARE_TUNNEL_TOKEN=dummy
+      - name: Without the tunnel, header mode names the family and refuses the rest
+        run: |
+          trap 'docker rm -f header >/dev/null 2>&1 || true' EXIT
+          docker run -d --name header -e SIGN_IN=header -e IDENTITY_HEADER=Remote-Email -e TRUSTED_PROXIES=127.0.0.1 \
+            -e OWNER_EMAIL=owner@example.com -e FAMILY=alex@example.com mamilou:ci
+          docker exec header node -e '
+            const get = (email) => fetch("http://127.0.0.1:8080/", { headers: email ? { "Remote-Email": email } : {} });
+            const expect = { "owner@example.com": 200, "alex@example.com": 200, "stranger@example.com": 403, "": 403 };
+            const run = async () => {
+              for (let i = 0; i < 30 && !(await fetch("http://127.0.0.1:8080/healthz").then((r) => r.ok, () => false)); i++) {
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+              }
+              for (const [email, status] of Object.entries(expect)) {
+                const got = (await get(email)).status;
+                if (got !== status) throw new Error(`${email || "no header"}: ${got}, not ${status}`);
+              }
+            };
+            run().catch((error) => { console.error(error); process.exit(1); });'
+          docker stop -t 30 header
+          test "$(docker inspect -f '{{.State.ExitCode}}' header)" = 0
       - name: The app answers from the image, with its page's modules
         run: |
           docker run -d --name app -p 127.0.0.1:8080:8080 -e DATA_DIR=/tmp/data --entrypoint node mamilou:ci dist/server/index.js

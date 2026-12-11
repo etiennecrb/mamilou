@@ -1,20 +1,42 @@
 #!/usr/bin/env bash
-# Runs the app and its Cloudflare Tunnel connector in one container, because the Fly Machine has no public IP.
-# The connector is the only way in, so a missing token is a startup failure rather than an open port.
+# Runs the app, and its Cloudflare Tunnel connector when CLOUDFLARE_TUNNEL_TOKEN is set, in one container: on Fly the
+# Machine has no public IP, so the tunnel is the way in. Without the token the app runs alone, for a proxy in front of
+# it that is not this image's, such as a Tailscale container sharing its network.
 set -Eeuo pipefail
 
-if [[ -z "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
-	echo "CLOUDFLARE_TUNNEL_TOKEN is not set: the app would have no ingress." >&2
-	exit 1
-fi
+# SIGN_IN as the app reads it, trimmed (src/config.ts). Each check below names the modes it allows, so a value the
+# two read differently is refused here rather than let through.
+sign_in=${SIGN_IN:-}
+sign_in=${sign_in#"${sign_in%%[![:space:]]*}"}
+sign_in=${sign_in%"${sign_in##*[![:space:]]}"}
 
-# The tunnel is the only way in, and the connector reaches the app over loopback, where Fly's private network reaches
-# it too: a proxy's identity header could not come from an address that only the proxy uses, so whoever reaches the
-# tunnel or another Machine could name anyone. This image signs people in with Cloudflare Access alone.
-if [[ "${SIGN_IN:-}" == header ]]; then
-	echo "SIGN_IN=header is refused in this image: the tunnel's connector reaches the app over loopback, so anyone" \
-		"reaching the tunnel could name anyone. Use SIGN_IN=access with the tunnel." >&2
-	exit 1
+if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
+	# Anyone may reach the tunnel, and its connector reaches the app over loopback, where Fly's private network
+	# reaches it too. The local mode would make them all the owner, and a proxy's identity header could not come from
+	# an address only the proxy uses, so they could name anyone. Behind the tunnel, only Access's signed token counts.
+	if [[ "${sign_in}" != access ]]; then
+		echo "SIGN_IN must be access with CLOUDFLARE_TUNNEL_TOKEN, got \"${sign_in}\". Anyone may reach the tunnel," \
+			"and its connector reaches the app over loopback: unset, every request would be the owner's, and with" \
+			"header anyone could name anyone." >&2
+		exit 1
+	fi
+else
+	# Without the tunnel the app's port is the way in. Unset, SIGN_IN is the local mode, where every request is the
+	# owner's: whoever reached the port would be the owner, so this image needs a way of signing in.
+	case "${sign_in}" in
+		header) ;;
+		access)
+			# On Fly, a deployment that lost its tunnel secret starts with no way in: this line in its logs says why.
+			echo "No CLOUDFLARE_TUNNEL_TOKEN is set, so no tunnel runs: the app is reachable only on its own network." >&2
+			;;
+		*)
+			echo "SIGN_IN must be header or access without CLOUDFLARE_TUNNEL_TOKEN, got \"${sign_in}\". Unset, every" \
+				"request is the owner's, so whoever reached the port would be the owner. Set SIGN_IN=header behind a" \
+				"proxy that signs people in, SIGN_IN=access behind Cloudflare Access, or CLOUDFLARE_TUNNEL_TOKEN to run" \
+				"the tunnel." >&2
+			exit 1
+			;;
+	esac
 fi
 
 children=()
@@ -45,37 +67,39 @@ as_node=(setpriv --reuid=node --regid=node --init-groups)
 as_connector=(setpriv --reuid=cloudflared --regid=cloudflared --init-groups --no-new-privs)
 
 # HOST and PORT come from the image. The app binds every interface so Fly's health check reaches it over the
-# private network; cloudflared connects over loopback. Only the connector needs the tunnel token, so the app gets it
-# under neither name, the secret's or the TUNNEL_TOKEN that cloudflared reads: nothing the model can steer inside the
-# app can print it. `env` execs in place too.
+# private network; cloudflared, or a proxy sharing the container's network, connects over loopback. Only the connector
+# needs the tunnel token, so the app gets it under neither name, the secret's or the TUNNEL_TOKEN that cloudflared
+# reads: nothing the model can steer inside the app can print it. `env` execs in place too.
 "${as_node[@]}" env -u CLOUDFLARE_TUNNEL_TOKEN -u TUNNEL_TOKEN node dist/server/index.js &
-app=$!
-children+=("${app}")
+children+=("$!")
+running=app
 
 # Metrics stay on loopback; the connector's own log lines show up in `fly logs`. The connector keeps only the
 # variables it needs, so neither the API keys nor a secret added later ever reach it. Unsetting them in a subshell
 # that then execs keeps the token off any command line, and the PID below is still the connector's. cloudflared reads
 # its token from TUNNEL_TOKEN; the Fly secret has the longer name so that `fly secrets list` says what it is for.
-(
-	export TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
-	for name in $(compgen -e); do
-		case "${name}" in
-			PATH | TUNNEL_TOKEN) ;;
-			*) unset "${name}" 2>/dev/null || true ;;
-		esac
-	done
-	export HOME=/nonexistent
-	exec "${as_connector[@]}" cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:9090 run
-) &
-tunnel=$!
-children+=("${tunnel}")
+if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
+	(
+		export TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+		for name in $(compgen -e); do
+			case "${name}" in
+				PATH | TUNNEL_TOKEN) ;;
+				*) unset "${name}" 2>/dev/null || true ;;
+			esac
+		done
+		export HOME=/nonexistent
+		exec "${as_connector[@]}" cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:9090 run
+	) &
+	children+=("$!")
+	running+=" or tunnel"
+fi
 
-# A signal interrupts this wait and runs the trap above, which exits; reaching the next line means one of the two
-# ended on its own.
+# A signal interrupts this wait and runs the trap above, which exits; reaching the next line means one of the
+# children ended on its own.
 status=0
-wait -n "${app}" "${tunnel}" || status=$?
+wait -n "${children[@]}" || status=$?
 
-echo "app or tunnel exited (status ${status}); stopping the other" >&2
+echo "${running} exited (status ${status}); stopping" >&2
 stop
 # An unexpected exit is a failure even if the process reported 0, so the on-failure policy restarts the Machine.
 exit "$((status == 0 ? 1 : status))"
