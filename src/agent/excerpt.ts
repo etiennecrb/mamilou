@@ -31,12 +31,22 @@ function headingText(line: string): string | undefined {
 	return heading?.[2] === undefined ? undefined : words(heading[2]);
 }
 
+/** An anchor no longer in a note's text, and a line there that holds its words, to name instead (a heading's text). */
+export type Miss = { anchor: keyof Anchors; near?: string };
+
+/** `anchor`, missed among `candidates` where it was looked for, with the first of them whose words hold `wanted`. */
+function missed(anchor: keyof Anchors, wanted: string, candidates: readonly string[]): Miss {
+	const near = wanted === "" ? undefined : candidates.find((candidate) => words(candidate).includes(wanted));
+	return near === undefined ? { anchor } : { anchor, near: near.trim() };
+}
+
 /**
  * Where `anchors` are in `body` now: the part under the heading `section` names, up to the next heading of its level
  * or above; within it, from the line `from` names to the one `to` names, or to the end of the list or paragraph `from`
- * starts; or the whole note. Blank lines around it are left out. `undefined` when an anchor is no longer in the note.
+ * starts; or the whole note. Blank lines around it are left out. When an anchor is no longer in the note, which one,
+ * with the first line where it was looked for whose words hold its own.
  */
-export function excerptOf(body: string, anchors: Anchors): Range | undefined {
+export function locateExcerpt(body: string, anchors: Anchors): Range | Miss {
 	const lines = body.split("\n");
 	let start = 0;
 	let end = lines.length;
@@ -44,7 +54,11 @@ export function excerptOf(body: string, anchors: Anchors): Range | undefined {
 		const wanted = words(anchors.section.replace(/^#+\s*/, ""));
 		const heading = lines.findIndex((line) => headingText(line) === wanted);
 		if (heading === -1) {
-			return undefined;
+			return missed(
+				"section",
+				wanted,
+				lines.flatMap((line) => HEADING.exec(line)?.[2] ?? []),
+			);
 		}
 		const level = HEADING.exec(lines[heading] ?? "")?.[1]?.length ?? 1;
 		const next = lines.findIndex((line, index) => {
@@ -58,7 +72,7 @@ export function excerptOf(body: string, anchors: Anchors): Range | undefined {
 		const from = words(anchors.from);
 		const first = lines.findIndex((line, index) => index >= start && index < end && words(line) === from);
 		if (first === -1) {
-			return undefined;
+			return missed("from", from, lines.slice(start, end));
 		}
 		if (anchors.to === undefined) {
 			const blank = lines.findIndex((line, index) => index > first && index < end && line.trim() === "");
@@ -67,7 +81,7 @@ export function excerptOf(body: string, anchors: Anchors): Range | undefined {
 			const to = words(anchors.to);
 			const last = lines.findIndex((line, index) => index >= first && index < end && words(line) === to);
 			if (last === -1) {
-				return undefined;
+				return missed("to", to, lines.slice(first, end));
 			}
 			end = last + 1;
 		}
@@ -80,6 +94,12 @@ export function excerptOf(body: string, anchors: Anchors): Range | undefined {
 		end -= 1;
 	}
 	return { start, end };
+}
+
+/** Where `anchors` are in `body` now (`locateExcerpt`), or `undefined` when one of them is no longer in the note. */
+export function excerptOf(body: string, anchors: Anchors): Range | undefined {
+	const found = locateExcerpt(body, anchors);
+	return "anchor" in found ? undefined : found;
 }
 
 /**

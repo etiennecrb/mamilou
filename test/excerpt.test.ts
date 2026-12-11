@@ -21,7 +21,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { excerptOf, excerptText, shownNotes } = await import("../src/agent/excerpt.ts");
+const { excerptOf, excerptText, locateExcerpt, shownNotes } = await import("../src/agent/excerpt.ts");
 const { applyEdit } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
@@ -74,6 +74,21 @@ test("an excerpt is found again by its heading, or its first and last lines, wha
 	assert.equal(excerptOf(TRIP, { section: "Hotel" }), undefined, "a heading no longer there");
 	assert.equal(excerptOf(TRIP, { from: "Sunscreen" }), undefined);
 	assert.equal(excerptOf(TRIP, { section: "Bags", from: "Eggs" }), undefined, "a line outside its heading's part");
+});
+
+test("an anchor that is no longer in the note says which it is, and the line where it was looked for that holds its words", () => {
+	assert.deepEqual(locateExcerpt(TRIP, { from: "Sandw" }), { anchor: "from", near: "- [ ] Sandwiches" });
+	assert.deepEqual(locateExcerpt(TRIP, { from: "Eggs", to: "napkins and" }), { anchor: "to" });
+	assert.deepEqual(locateExcerpt(TRIP, { from: "Eggs", to: "napk" }), { anchor: "to", near: "- [ ] Napkins" });
+	assert.deepEqual(locateExcerpt(TRIP, { from: "Napkins", to: "Eggs" }), { anchor: "to" }, "not a line above from");
+	assert.deepEqual(
+		locateExcerpt(TRIP, { section: "Bags", from: "Sandwiches" }),
+		{ anchor: "from" },
+		"nor one outside its heading's part",
+	);
+	assert.deepEqual(locateExcerpt(TRIP, { section: "pic" }), { anchor: "section", near: "Picnic" });
+	assert.deepEqual(locateExcerpt(TRIP, { from: "Sunscreen" }), { anchor: "from" });
+	assert.deepEqual(locateExcerpt(TRIP, { from: "- [ ] Napkins" }), { start: 8, end: 9 }, "a whole line is found");
 });
 
 test("an excerpt is drawn from the note as it is, its boxes ticked in place, and says when it cannot be", async () => {

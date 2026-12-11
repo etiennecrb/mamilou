@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { config } from "../config.ts";
-import { type Anchors, type ExcerptDetails, excerptOf, excerptText, SHOW_NOTE_TOOL } from "./excerpt.ts";
+import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import {
 	CHECKLIST_LINE,
 	type EditRevisions,
@@ -1466,12 +1466,24 @@ const openNote = defineTool({
 	},
 });
 
+/** Why show_note's `anchors` name no part of note `title`: which of them is not in it, and what to give instead. */
+function missedAnchor(title: string, anchors: Anchors, miss: Miss): string {
+	const given = `${miss.anchor} ${quote(anchors[miss.anchor] ?? "")}`;
+	const hint = miss.near === undefined ? "Open it to see its text as it is now." : `Did you mean ${quote(miss.near)}?`;
+	if (miss.anchor === "section") {
+		return `${given} is not a heading of ${title}. ${hint}`;
+	}
+	const under = anchors.section === undefined ? "" : ` under ${quote(anchors.section)}`;
+	const after = miss.anchor === "to" ? ", at or after the line from names" : "";
+	return `${given} is not a whole line of ${title}${under}${after}. ${hint} from and to each name one whole line as note_open shows it; its list marker and box may be left out.`;
+}
+
 const showNote = defineTool({
 	name: SHOW_NOTE_TOOL,
 	description: [
 		"Show the person a note, or a part of it, in your answer where you call it, for them to read or to tick its checklist there: each box they tick there is ticked in the note.",
 		"Use it whenever someone will act on a list: a list copied into your text cannot be ticked. It is drawn from the note as it is whenever they look, never as a copy, so do not repeat what it shows in your text.",
-		"Name the part by one of its headings, or by its first line and its last, copied from note_open; with neither, the whole note.",
+		"Name the part by one of its headings, or by its first and last lines, each a whole line of the note as note_open shows it, whose list marker and box may be left out; with neither, the whole note.",
 	].join(" "),
 	parameters: obj(
 		{
@@ -1482,8 +1494,13 @@ const showNote = defineTool({
 						"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
 				}),
 			),
-			from: opt(str({ description: "The first line to show. Without to, the list or paragraph it starts." })),
-			to: opt(str({ description: "With from, the last line to show." })),
+			from: opt(
+				str({
+					description:
+						"The first line to show: a whole line of the note as note_open shows it, whose list marker and box may be left out. Without to, the list or paragraph it starts.",
+				}),
+			),
+			to: opt(str({ description: "With from, the last line to show: a whole line too." })),
 		},
 		{ open: true },
 	),
@@ -1500,11 +1517,9 @@ const showNote = defineTool({
 		if (anchors.to !== undefined && anchors.from === undefined) {
 			throw new NoteError("Give from with to: the first line to show and the last.");
 		}
-		const range = excerptOf(note.body, anchors);
-		if (range === undefined) {
-			throw new NoteError(
-				`${note.title} has no ${anchors.from === undefined ? "such heading" : "such line"}: open it to see its text as it is now.`,
-			);
+		const range = locateExcerpt(note.body, anchors);
+		if ("anchor" in range) {
+			throw new NoteError(missedAnchor(note.title, anchors, range));
 		}
 		const part = anchors.section === undefined ? note.title : `${note.title} › ${anchors.section}`;
 		const shown = excerptText(note.body, range);

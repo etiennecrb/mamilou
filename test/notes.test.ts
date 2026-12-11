@@ -19,6 +19,7 @@ import {
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { SHOW_NOTE_TOOL } from "../src/agent/excerpt.ts";
 import { buildModels } from "../src/agent/models.ts";
 import {
 	editState,
@@ -432,6 +433,53 @@ test("the note tools read and write the notes, and a failed edit leaves them as 
 		assert.equal(films2?.project, undefined);
 		assert.notEqual(films2?.owner, undefined, "still the person's");
 		assert.match(films2?.body ?? "", /Alien/);
+	});
+});
+
+test("show_note says which of its lines is not a whole line of the note, and the line to give instead", async () => {
+	await withHarness(async (harness) => {
+		const conversation = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const api = toolApi(harness, conversation, 1_000);
+		const garden = "## Spring\n\n- [ ] Sow the beans\n- [ ] Water the tomatoes\n\n## Autumn\n\n- [ ] Rake the leaves";
+		await noteTool(NOTE_EDIT_TOOL).execute(
+			{ note: "Garden", create: true, summary: "What we grow.", append: garden },
+			api,
+			context,
+		);
+		const show = (anchors: { section?: string; from?: string; to?: string }) =>
+			noteTool(SHOW_NOTE_TOOL).execute({ note: "Garden", ...anchors }, api, context);
+		const refused = (message: string) => (error: unknown) => error instanceof NoteError && error.message === message;
+		const rule = "from and to each name one whole line as note_open shows it; its list marker and box may be left out.";
+		await assert.rejects(
+			show({ from: "Sow" }),
+			refused(`from "Sow" is not a whole line of Garden. Did you mean "- [ ] Sow the beans"? ${rule}`),
+		);
+		await assert.rejects(
+			show({ from: "Sow the beans", to: "tomatoes" }),
+			refused(
+				`to "tomatoes" is not a whole line of Garden, at or after the line from names. Did you mean "- [ ] Water the tomatoes"? ${rule}`,
+			),
+		);
+		await assert.rejects(
+			show({ section: "Spring", from: "Rake" }),
+			refused(
+				`from "Rake" is not a whole line of Garden under "Spring". Open it to see its text as it is now. ${rule}`,
+			),
+		);
+		await assert.rejects(
+			show({ section: "Autumn leaves" }),
+			refused('section "Autumn leaves" is not a heading of Garden. Open it to see its text as it is now.'),
+		);
+		await assert.rejects(
+			show({ section: "autum" }),
+			refused('section "autum" is not a heading of Garden. Did you mean "Autumn"?'),
+		);
+		// The line it suggests is one it takes.
+		const shown = await show({ from: "- [ ] Sow the beans", to: "Water the tomatoes" });
+		assert.match(JSON.stringify(shown.output), /- \[ \] Sow the beans\\n- \[ \] Water the tomatoes/);
 	});
 });
 
