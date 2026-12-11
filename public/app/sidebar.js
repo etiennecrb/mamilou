@@ -129,15 +129,11 @@ document.addEventListener("click", (event) => {
 		?.focus();
 });
 
-/**
- * Shows each list's first rows (`applyMore`), and hides a day's group left with nothing to show: the projects' stays,
- * offering New project while there is none.
- */
+/** Shows each list's first rows (`applyMore`), and hides a day's group left with nothing to show. */
 export function syncThreadList() {
 	applyMore();
 	for (const group of document.querySelectorAll("#threads .thread-group")) {
-		const empty = group.querySelector("li[data-thread]:not([hidden])") === null;
-		group.hidden = empty && !group.classList.contains("project-group");
+		group.hidden = group.querySelector("li[data-thread]:not([hidden])") === null;
 	}
 }
 
@@ -263,8 +259,9 @@ renameForm?.addEventListener("submit", (event) => {
 	closeDialog(renameDialog);
 });
 
-// A project's Delete, from its page's menu or its row's: the dialog asks whether its note stays, and posts the answer.
-// From its own page the answer is to go home; elsewhere it is the sidebar's list.
+// A project's Delete, from its page's menu, its row's or its tile's on the Projects page: the dialog asks whether its
+// note stays, and posts the answer. From its own page the answer is to go home; elsewhere it is the sidebar's list,
+// and the Projects page's stream sends its content again.
 const projectDeleteDialog = document.getElementById("project-delete-dialog");
 const projectDeleteForm = document.getElementById("project-delete-form");
 document.addEventListener("click", (event) => {
@@ -302,7 +299,7 @@ deleteDialog?.querySelector("[data-delete-confirm]")?.addEventListener("click", 
 // --- Projects -----------------------------------------------------------------------------------------------
 // The project dialog has two modes. Add to a project, from a thread's menu, picks one in its combobox (Basecoat's) and
 // posts it like the menu's other actions, putting the list it gets back into #threads; the project the conversation
-// is in already cannot be picked. New project, from there or from the sidebar's Projects group, posts the project's
+// is in already cannot be picked. New project, from there, the sidebar's Projects row or the Projects page, posts the project's
 // name and summary, and the conversation whose menu opened it, which goes into the new project. The server answers
 // with the page to go to; a name another note has is refused, and the dialog says why.
 const projectDialog = document.getElementById("project-dialog");

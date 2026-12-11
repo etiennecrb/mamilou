@@ -158,7 +158,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 			(error: unknown) => error instanceof NoteError,
 		);
 
-		// Archived from its page, it leaves the sidebar's projects for their archived fold, and the projects a
+		// Archived from its page, it leaves the sidebar, where no archived project shows, and the projects a
 		// conversation can be added to; its page says so, and starts no chat.
 		const archived = await app.fetch(post(`/projects/${id}/archive`, {}, `/projects/${id}`));
 		assert.equal(archived.status, 200);
@@ -171,25 +171,40 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		);
 		const sidebar = await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text();
 		assert.doesNotMatch(sidebar, new RegExp(`id="project-fold-${id}"`));
-		assert.match(
-			sidebar,
-			new RegExp(`<details id="projects-archived" class="project-fold">.*href="/projects/${id}"`, "s"),
-		);
-		assert.match(sidebar, new RegExp(`hx-post="/projects/${id}/unarchive" hx-target="#threads"`));
+		assert.doesNotMatch(sidebar, /projects-archived|\/unarchive"/, "the sidebar has no archived projects");
 		assert.doesNotMatch(sidebar, new RegExp(`<div role="option" data-value="${id}">`));
 		await assert.rejects(
 			agent.as(OWNER).notes.edit({ note: `#${id}`, state: "active" }),
 			(error: unknown) => error instanceof NoteError,
 			"only the project's page brings it back",
 		);
-		// Brought back from its row's menu, the answer is the sidebar's list, with the project in it again.
-		const back = await app.fetch(
-			new Request(`http://localhost/projects/${id}/unarchive`, {
+		// The Projects page folds it with the archived ones, and its tile's menu brings it back: the answer is the
+		// page's content, with the project among the active ones again, and the sidebar has it again.
+		const projectsPage = await (await app.fetch(new Request("http://localhost/projects"))).text();
+		assert.match(
+			projectsPage,
+			new RegExp(`<details id="projects-archived" class="notes-fold">.*href="/projects/${id}"`, "s"),
+		);
+		assert.match(projectsPage, new RegExp(`hx-post="/projects/${id}/unarchive">`));
+		const back = await app.fetch(post(`/projects/${id}/unarchive`, {}, "/projects"));
+		const backPage = await back.text();
+		assert.match(backPage, new RegExp(`^<div class="flex flex-col gap-6">.*?href="/projects/${id}"`, "s"));
+		assert.doesNotMatch(backPage, /projects-archived/);
+		assert.match(
+			await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text(),
+			new RegExp(`id="project-fold-${id}"`),
+		);
+		// Archived from its row's menu, the answer is the sidebar's list, without it.
+		const fromRow = await app.fetch(
+			new Request(`http://localhost/projects/${id}/archive`, {
 				method: "POST",
 				headers: { "hx-request": "true", "hx-current-url": `http://localhost/c/${chat}`, "hx-target": "threads" },
 			}),
 		);
-		assert.match(await back.text(), new RegExp(`^<div class="thread-list[^"]*">.*id="project-fold-${id}"`, "s"));
+		const rowAnswer = await fromRow.text();
+		assert.match(rowAnswer, /^<div class="thread-list[^"]*">/);
+		assert.doesNotMatch(rowAnswer, new RegExp(`id="project-fold-${id}"`));
+		await app.fetch(post(`/projects/${id}/unarchive`, {}, "/projects"));
 
 		// Deleted keeping its note: the note stays a topic note, its conversations leave it, and its page is gone.
 		await app.fetch(post(`/c/${chat}/project`, { project: String(id) }, `/c/${chat}`));
@@ -218,6 +233,100 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		// Without a library there is nothing to allow: a request card that is not open takes no answer.
 		const grant = await app.fetch(post(`/c/${chat}/grants`, { call: "no-such-call", decision: "allow" }));
 		assert.equal(grant.status, 409);
+	} finally {
+		await (await agent.as(OWNER).get(chat as never))?.abort(context);
+		await agent.close();
+	}
+});
+
+test("the Projects page tiles the active projects, latest first, folds the archived ones, and the sidebar's Projects row unfolds the active ones", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	const page = async (path: string) => (await app.fetch(new Request(`http://localhost${path}`))).text();
+	const create = async (title: string) =>
+		Number(
+			/(\d+)$/.exec((await app.fetch(post("/projects", { title, summary: "" }))).headers.get("hx-redirect") ?? "")?.[1],
+		);
+	let chat = 0;
+	try {
+		// New project sits beside the page's title, as the sidebar's + does; with none yet, the page says what a project
+		// is for. The sidebar marks the Projects row as the page open, a link with nothing to unfold.
+		const empty = await page("/projects");
+		assert.match(
+			empty,
+			/<div class="library-header"><h1 class="page-title">Projects<\/h1><button class="btn" data-variant="outline" data-size="sm" type="button" data-new-project="">.*?New project<\/button><\/div><p class="page-lead">A place for each long effort/,
+		);
+		assert.match(empty, /<div class="empty-state">.*?No project yet\./s);
+		assert.match(empty, /<div class="thread-list px-2 pb-2"><ul><li><a href="\/projects" aria-current="page">/);
+
+		const garden = await create("Garden");
+		const trip = await create("Trip");
+		const old = await create("Old plans");
+		await app.fetch(post(`/projects/${old}/archive`, {}, `/projects/${old}`));
+		await app.fetch(post(`/projects/${garden}/archive`, {}, `/projects/${garden}`));
+		await app.fetch(post(`/projects/${trip}/archive`, {}, `/projects/${trip}`));
+		// With every project archived, the page says nothing of having none: it folds them.
+		const allArchived = await page("/projects/main");
+		assert.doesNotMatch(allArchived, /No project yet|app-tiles" aria-label/);
+		assert.match(allArchived, /Archived \(3\)/);
+		await app.fetch(post(`/projects/${garden}/unarchive`, {}, "/projects"));
+		await app.fetch(post(`/projects/${trip}/unarchive`, {}, "/projects"));
+		const started = await app.fetch(
+			post("/new/messages", { text: "pack list", requestId: "projects-page-1", project: String(trip) }),
+		);
+		chat = Number(/^\/c\/(\d+)$/.exec(started.headers.get("hx-redirect") ?? "")?.[1]);
+
+		// Active tiles, the one written in most recently first, each with how many conversations it has; the archived
+		// one only in its fold, by name.
+		const full = await page("/projects");
+		const [active = "", archived = ""] = full.split('<details id="projects-archived"');
+		const tiles = [...active.matchAll(/<a class="app-tile-link" href="\/projects\/(\d+)">/g)].map((m) => Number(m[1]));
+		assert.deepEqual(tiles, [trip, garden]);
+		assert.match(
+			active,
+			/<ul class="app-tiles" aria-label="Projects"><li class="app-tile"/,
+			"with no heading over them",
+		);
+		// The summary, tidied in the background, may or may not be there yet.
+		const line = (title: string) =>
+			new RegExp(
+				`${title}</a>(?:<p class="app-tile-description">[^<]*</p>)?<p class="app-tile-address">([^<]*)</p>`,
+			).exec(active)?.[1];
+		assert.match(line("Trip") ?? "", /^1 conversation · \d/);
+		assert.equal(line("Garden"), "No conversation yet.");
+		assert.match(archived, /^ class="notes-fold"><summary>.*?Archived \(1\).*?href="\/projects\/\d+">Old plans<\/a>/s);
+		assert.match(archived, new RegExp(`hx-post="/projects/${old}/unarchive">`));
+		assert.doesNotMatch(active, /Old plans/);
+		// Its tiles' menus answer with the page's content, inherited from where it is morphed in.
+		assert.match(active, new RegExp(`hx-post="/projects/${garden}/archive">`));
+
+		// The sidebar's Projects row unfolds the active projects only: closed on the Projects page, which it marks, and
+		// open on a conversation in one of them.
+		assert.match(
+			full,
+			/<details id="projects-fold" class="project-fold"><summary data-active="true"><svg[^>]*>.*?<\/svg><a class="project-fold-name" href="\/projects" aria-current="page">Projects<\/a><\/summary>/,
+		);
+		const sidebar = /<div id="threads"[^>]*>(.*?)<footer/s.exec(full)?.[1] ?? "";
+		assert.match(sidebar, new RegExp(`id="project-fold-${trip}".*id="project-fold-${garden}"`, "s"));
+		assert.doesNotMatch(sidebar, new RegExp(`/projects/${old}"`));
+		assert.match(await page(`/c/${chat}`), /<details id="projects-fold" class="project-fold" open="">/);
+
+		// Given to the family from its tile, the answer is the page again, with the tile marked as the family's.
+		const shared = await (await app.fetch(post(`/notes/${garden}/share`, {}, "/projects"))).text();
+		assert.match(
+			shared,
+			/Garden<\/a>(?:<p class="app-tile-description">[^<]*<\/p>)?<p class="app-tile-address">The family&#39;s · No conversation yet\.<\/p>/,
+		);
+		// Deleted from its tile, the dialog's answer is the sidebar's list, which still marks the Projects page.
+		const removed = await app.fetch(
+			new Request(`http://localhost/projects/${garden}/delete`, {
+				method: "POST",
+				headers: { "hx-request": "true", "hx-current-url": "http://localhost/projects", "hx-target": "threads" },
+				body: new URLSearchParams({ note: "keep" }),
+			}),
+		);
+		assert.match(await removed.text(), /^<div class="thread-list[^"]*">.*href="\/projects" aria-current="page"/s);
+		assert.doesNotMatch(await page("/projects/main"), new RegExp(`href="/projects/${garden}"`));
 	} finally {
 		await (await agent.as(OWNER).get(chat as never))?.abort(context);
 		await agent.close();

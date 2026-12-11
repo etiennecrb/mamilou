@@ -236,4 +236,9 @@ test("documents, scheduled tasks and apps are found by name, then by their words
 	);
 	const pages = (await find(sources, "", "en")).groups.find((each) => each.group === "actions")?.results ?? [];
 	assert.ok(pages.some((result) => result.href === "/library") && pages.some((result) => result.href === "/apps"));
+	assert.deepEqual(
+		(await find(sources, "proj", "en")).groups.find((each) => each.group === "actions")?.results.map((r) => r.href),
+		["/projects"],
+		"the Projects page is one of them",
+	);
 });

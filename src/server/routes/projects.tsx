@@ -2,7 +2,8 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { projectNote } from "../../agent/notes.ts";
-import { NotesHeader, ProjectPage } from "../../ui/page.tsx";
+import { t } from "../../i18n.ts";
+import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";
 import {
 	type Context,
@@ -19,8 +20,9 @@ import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
 
 /**
- * A project's page (`ui/projects.tsx`), the layer over its note. It behaves like a note's: every change answers with
- * its content, which htmx morphs into `#notes-main`, and its stream sends it again as the project changes.
+ * The Projects page and a project's page (`ui/projects.tsx`), the layer over its note. They behave like the Notes
+ * page: every change answers with the content, which htmx morphs into `#notes-main`, and the stream sends it again as
+ * the projects change.
  */
 export function projectRoutes(app: Hono<Env>, views: Views): void {
 	const {
@@ -28,13 +30,45 @@ export function projectRoutes(app: Hono<Env>, views: Views): void {
 		frameOf,
 		me,
 		noteForm,
+		notesChanged,
 		notesResponse,
+		projectsView,
 		projectView,
 		renderPage,
 		renderThreads,
 		schedulesChanged,
 		threadsResponse,
 	} = views;
+
+	app.get("/projects", async (c) => {
+		const language = languageOf(c);
+		const my = me(c);
+		const conversations = await my.list(language);
+		const [view, frame] = await Promise.all([projectsView(my, language, conversations), frameOf(c, my, conversations)]);
+		const html = await (
+			<ProjectsPage {...frame} notes={view.data} title={t(language, "projects")} main={raw(view.main)} />
+		).toString();
+		return pageResponse(c, html);
+	});
+	app.get("/projects/main", async (c) => {
+		const language = languageOf(c);
+		const my = me(c);
+		return c.html((await projectsView(my, language, await my.list(language))).main);
+	});
+	app.get("/projects/stream", (c) => {
+		const language = languageOf(c);
+		const my = me(c);
+		return streamSnapshots(c, "the projects", {
+			render: async () => {
+				const conversations = await my.list(language);
+				return {
+					sidebar: await renderThreads(my, conversations, undefined, language, "all"),
+					notes: (await projectsView(my, language, conversations)).main,
+				};
+			},
+			subscribe: notesChanged,
+		});
+	});
 
 	// A new project, from the sidebar's dialog: its note, then its page.
 	app.post("/projects", async (c) => {

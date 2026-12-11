@@ -666,6 +666,10 @@ const en = {
 	archiveProject: "Archive the project",
 	unarchiveProject: "Bring the project back",
 	archivedProjects: "Archived ({count})",
+	projectsLead: "A place for each long effort: its conversations, its documents and the note {assistant} keeps on it.",
+	projectsNone: "No project yet. Make one for a trip, work on the house or anything that spans several conversations.",
+	projectChatsOne: "1 conversation",
+	projectChatsMany: "{count} conversations",
 	projectArchivedBadge: "Archived",
 	projectArchived:
 		"This project is archived: it is out of the sidebar, and its conversations, documents and note stay as they are.",
@@ -1378,6 +1382,12 @@ const fr: Record<MessageKey, string> = {
 	archiveProject: "Archiver le projet",
 	unarchiveProject: "Désarchiver le projet",
 	archivedProjects: "Archivés ({count})",
+	projectsLead:
+		"Une place pour chaque effort au long cours : ses conversations, ses documents et la note que {assistant} en tient.",
+	projectsNone:
+		"Aucun projet pour l’instant. Crées-en un pour un voyage, des travaux ou tout ce qui s’étend sur plusieurs conversations.",
+	projectChatsOne: "1 conversation",
+	projectChatsMany: "{count} conversations",
 	projectArchivedBadge: "Archivé",
 	projectArchived:
 		"Ce projet est archivé : il n’est plus dans la barre latérale, et ses conversations, ses documents et sa note restent tels quels.",
