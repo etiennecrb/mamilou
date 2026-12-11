@@ -1398,7 +1398,6 @@
 	.md table {
 		@apply block overflow-x-auto text-sm;
 	}
-	/* biome-ignore lint/style/noDescendingSpecificity: a file preview's table (`.file-preview-table`) is never inside `.md`. */
 	.md th,
 	.md td {
 		@apply border px-2 py-1 text-left;
