@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import {
 	createRegistry,
 	defineDoc,
@@ -426,7 +427,8 @@ test("the note tools read and write the notes, and a failed edit leaves them as 
 			family,
 			/It holds 0 of its 6000 characters\.[\s\S]*The family's: everyone in it reads it\.[\s\S]*No text yet/,
 		);
-		// Fields only a page sends are not the model's to send: they are left out, not tried.
+		// Fields only a page sends are not the model's to send: the schema refuses them (below), and one that reached the
+		// tool all the same would be left out, not tried.
 		const pageOnly = { note: "Films to watch", append: "- [ ] Alien", lines: 5, project: true, family: true };
 		await edit.execute(pageOnly as never, toolApi(harness, first ?? 0, 2_500), context);
 		const films2 = (await readNotes(harness, context)).notes.find((candidate) => candidate.id === 3);
@@ -434,6 +436,33 @@ test("the note tools read and write the notes, and a failed edit leaves them as 
 		assert.notEqual(films2?.owner, undefined, "still the person's");
 		assert.match(films2?.body ?? "", /Alien/);
 	});
+});
+
+test("the note tools refuse an argument they do not take, naming it, a page's own fields included", () => {
+	/** Arguments as Pi checks a model's call before running it. */
+	const call = (name: string, args: JsonObject) =>
+		validateToolArguments(noteTool(name), { type: "toolCall", id: "call-1", name, arguments: args });
+	assert.throws(() => call(NOTE_OPEN_TOOL, { note: "Garden", archived: true }), /- archived: unknown field/);
+	assert.throws(() => call(SHOW_NOTE_TOOL, { note: "Garden", line: "- [ ] Sow" }), /- line: unknown field/);
+	assert.throws(() => call(NOTE_EDIT_TOOL, { note: "Garden", body: "- [ ] Sow" }), /- body: unknown field/);
+	assert.throws(
+		() => call(NOTE_EDIT_TOOL, { note: "Garden", replace: [{ old: "Sow", new: "Sowed", all: true }] }),
+		/- replace\.0\.all: unknown field/,
+	);
+	for (const field of ["lines", "project", "family"]) {
+		assert.throws(
+			() => call(NOTE_EDIT_TOOL, { note: "Garden", [field]: true }),
+			new RegExp(`- ${field}: unknown field`),
+		);
+	}
+	assert.deepEqual(call(NOTE_OPEN_TOOL, {}), {});
+	assert.deepEqual(call(SHOW_NOTE_TOOL, { note: "Garden", from: "Sow", to: "Water" }), {
+		note: "Garden",
+		from: "Sow",
+		to: "Water",
+	});
+	const edit = { note: "Garden", summary: "What we grow.", replace: [{ old: "Sow", new: "Sowed" }], state: "active" };
+	assert.deepEqual(call(NOTE_EDIT_TOOL, edit), edit);
 });
 
 test("show_note says which of its lines is not a whole line of the note, and the line to give instead", async () => {
