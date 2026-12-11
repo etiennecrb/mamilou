@@ -705,7 +705,7 @@ const en = {
 	noteActions: "Note actions",
 	shareNote: "Give to the family",
 	shareNoteQuestion:
-		"Give “{title}” to the family? Everyone will read it, its earlier versions too, and {assistant} will keep it in their conversations. This can't be undone.",
+		"Give “{title}” to the family? Everyone will read it, and {assistant} will keep it in their conversations. Its earlier versions stay yours. This can't be undone.",
 	shareNoteConfirm: "Give it",
 	itemsToDo: "{count} to do",
 	noteChanged: "Changed {date}",
@@ -1425,7 +1425,7 @@ const fr: Record<MessageKey, string> = {
 	noteActions: "Actions de la note",
 	shareNote: "Partager avec la famille",
 	shareNoteQuestion:
-		"Partager « {title} » avec la famille ? Tout le monde la lira, ses versions précédentes aussi, et {assistant} la tiendra dans leurs conversations. C’est définitif.",
+		"Partager « {title} » avec la famille ? Tout le monde la lira, et {assistant} la tiendra dans leurs conversations. Ses versions précédentes restent à toi. C’est définitif.",
 	shareNoteConfirm: "Partager",
 	itemsToDo: "{count} à faire",
 	noteChanged: "Modifiée le {date}",
