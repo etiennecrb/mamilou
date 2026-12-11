@@ -44,7 +44,9 @@ On an app's page, the swipe goes back to the Apps page instead.
   group, which says what you are doing and then what you did, with small icons of the kinds of tools used (web,
   map, calendar, notes…); the person opens it only if curious. A note you changed shows as a chip under your
   answer, «Enregistré dans …» (“Saved to …”), which opens it, and whose «Annuler» (“Undo”) puts the note back as it
-  was before that answer; it then reads «Annulé dans …» (“Undone in …”), with «Rétablir» (“Redo”).
+  was before that answer; it then reads «Annulé dans …» (“Undone in …”), with «Rétablir» (“Redo”). A note of the
+  person's own that the answer started also has «Partager avec la famille» (“Give to the family”) on its chip, which
+  asks first, as on the Notes page.
 - Cards appear in your answer and end your turn: a question to tap or tick, a calendar change, a request to read
   documents, a scheduled task. While it waits, a card has an amber edge and «À toi» (“Your turn”) atop it. Once
   decided, it stays as a record of what was chosen. A card of several questions numbers them, 1 of 3, and on a

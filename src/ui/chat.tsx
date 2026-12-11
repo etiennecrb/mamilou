@@ -98,6 +98,7 @@ import {
 	RotateCcwIcon,
 	Spinner,
 	TimerIcon,
+	UsersIcon,
 } from "./icons.tsx";
 import { GrantCard, type GrantDraw, grantLine, libraryPaths } from "./library.tsx";
 import { MapEmbed } from "./map.tsx";
@@ -1715,7 +1716,9 @@ function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Draw }) {
 /**
  * One note's chip: "Saved to" with Undo, which asks first once the note changed since, or "Undone in" with Redo, read
  * from what the note holds now (`editState`). Without its versions, or for an edit that cannot be undone, the chip only
- * opens the note.
+ * opens the note. A note of the reader's own the answer started, a topic's, has Give to the family too, which asks as
+ * the Notes page does: the reader sees only their own notes and the family's (`notesFor`), so one with an owner is
+ * theirs, and the server checks it all again.
  */
 function NoteReceipt({ id, receipt, draw }: { id: number; receipt: Receipt; draw: Draw }) {
 	const { language } = draw;
@@ -1735,6 +1738,14 @@ function NoteReceipt({ id, receipt, draw }: { id: number; receipt: Receipt; draw
 					after: String(receipt.edit.after),
 					seen: String(note.revision),
 				};
+	const giving =
+		note !== undefined &&
+		draw.conversation !== undefined &&
+		receipt.edit !== undefined &&
+		receipt.edit.before === undefined &&
+		note.owner !== undefined &&
+		note.project !== true &&
+		note.state !== "trashed";
 	return (
 		<span class="receipt" id={`receipt-${receipt.call}`} data-state={state}>
 			<a class="receipt-link" href={notePath(id)}>
@@ -1761,6 +1772,21 @@ function NoteReceipt({ id, receipt, draw }: { id: number; receipt: Receipt; draw
 						: {})}
 				>
 					{t(language, state === "undone" ? "noteRedo" : "noteUndo")}
+				</button>
+			)}
+			{giving && (
+				<button
+					type="button"
+					class="receipt-action"
+					hx-post={`/c/${draw.conversation}/notes/${id}/share`}
+					hx-vals={JSON.stringify({ seen: String(note.revision) })}
+					hx-swap="none"
+					hx-confirm={t(language, "shareNoteQuestion", { title: note.title })}
+					data-confirm-label={t(language, "shareNoteConfirm")}
+					data-confirm-variant="primary"
+				>
+					<UsersIcon />
+					<span class="receipt-action-label">{t(language, "shareNote")}</span>
 				</button>
 			)}
 		</span>

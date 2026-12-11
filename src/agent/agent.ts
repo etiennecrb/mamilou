@@ -1358,6 +1358,19 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		const visibleNotes = async () => notesFor(await readNotes(harness, context), audience);
 		const by = () => fromPage(person, now());
 		const theirNotes = notebooks.of(person, visibleNotes, by);
+		/**
+		 * The revisions of each call of conversation `id`'s transcript that changed note `note`, which its chip acts on:
+		 * NotYours unless they read both.
+		 */
+		async function chipEdits(id: ConversationId, note: number): Promise<EditRevisions[]> {
+			await readThread(id, person);
+			const conversation = await harness.conversation(id, context);
+			if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
+				throw new NotYours(`note ${note} is not one ${person} reads`);
+			}
+			const { entries } = await wholeView(conversation, await conversation.context(context));
+			return editsIn(entries).get(note) ?? [];
+		}
 		return {
 			/** Their address. */
 			person,
@@ -1829,19 +1842,24 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				seen: number,
 				redo: boolean,
 			): Promise<void> {
-				await readThread(id, person);
-				const conversation = await harness.conversation(id, context);
-				if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
-					throw new NotYours(`note ${note} is not one ${person} reads`);
-				}
-				const { entries } = await wholeView(conversation, await conversation.context(context));
-				const calls = editsIn(entries).get(note) ?? [];
+				const calls = await chipEdits(id, note);
 				const made = calls.some((call) => call.after === edit.after);
 				const from = calls.some((call) => call.before === edit.before);
 				if (!made || !from) {
 					throw new NotYours(`conversation ${id} made no such edit of note ${note}`);
 				}
 				await theirNotes.notes.undo(note, edit, seen, redo);
+			},
+			/**
+			 * Give note `note` to the family from its chip under an answer of conversation `id`, as the chip drew it at
+			 * revision `seen`: only for a conversation and a note they read, which its transcript started. A NoteError says why
+			 * it cannot be given: the family's already, a project, in the trash, or changed since (`shareFromChip`).
+			 */
+			async shareNote(id: ConversationId, note: number, seen: number): Promise<void> {
+				if (!(await chipEdits(id, note)).some((call) => call.before === undefined)) {
+					throw new NotYours(`conversation ${id} did not start note ${note}`);
+				}
+				await theirNotes.notes.shareFromChip(note, seen);
 			},
 			/**
 			 * Delete one of conversation `id`'s own files, from the panel of a conversation they read and write in: an

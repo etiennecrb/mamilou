@@ -18,7 +18,7 @@ Mamilou is built for one family, behind Cloudflare Access, behind a proxy that s
 
 - Another person's private conversation, note, project or document answers as if it did not exist, to the page and to the model.
 - A conversation's prompt and tools reach only what all its readers may see, so a shared conversation sees only the family's things.
-- Sharing is a person's act on a page, never the model's. Sharing a conversation shows all of it, and a project or note given to the family is everyone's for good.
+- Sharing is a person's act on a page, never the model's. A note a private conversation started can also be given from its chip under the answer, by its owner only, after the same confirmation as on its page; the server checks the owner, the conversation and the note's revision again. Sharing a conversation shows all of it, and a project or note given to the family is everyone's for good, though a note's earlier versions stay its owner's.
 
 **Limits.** This holds against a mistake or a curious look, not against someone with the Fly or Cloudflare account, who can read the database. The Family note is read by everyone, so the assistant keeps a present or a surprise in a person's own note.
 

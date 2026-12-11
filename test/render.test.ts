@@ -2993,7 +2993,7 @@ test("a note's chip offers Undo, asks first once the note changed since, and off
 			}),
 		);
 	const chip = (out: string) =>
-		/<span class="receipt"[^>]*>.*?<\/a>(?:<button.*?<\/button>)?<\/span>/.exec(out)?.[0] ?? "";
+		/<span class="receipt"[^>]*>.*?<\/a>(?:<button.*?<\/button>)*<\/span>/.exec(out)?.[0] ?? "";
 
 	// The note as the answer left it: one chip for both calls, which undoes them together.
 	const saved = chip(await draw(made.note, [before.note, between.note]));
@@ -3090,6 +3090,102 @@ test("a chip of a note the answer started puts it in the trash, and brings it ba
 	);
 	const undone = await draw(list(2, "- [ ] milk", "trashed"), [list(1, "- [ ] milk")]);
 	assert.match(undone, /data-state="undone".*>Redo<\/button>/);
+});
+
+test("a chip offers to give the family a note of the reader's own the answer started, asking first, and no other", async () => {
+	const { initialNotes } = await import("../src/agent/note-model.ts");
+	type Note = import("../src/agent/note-model.ts").Note;
+	const source = { by: "page" as const, at: 1 };
+	const own = (changes: Partial<Note> = {}): Note => ({
+		id: 7,
+		owner: "paul@example.com",
+		title: "Garden",
+		summary: "What to plant.",
+		aliases: [],
+		body: "- [ ] lavender",
+		revision: 1,
+		conversations: [3],
+		state: "active",
+		created: source,
+		changed: source,
+		...changes,
+	});
+	const entries = (revision: { before?: number; after: number }) => [
+		user("start a garden list"),
+		calls([toolCall("e1", "note_edit")]),
+		toolResult("e1", "note_edit", { note: { id: 7, title: "Garden" }, revision }),
+		assistant("Started it."),
+	];
+	const draw = async (
+		note: Note,
+		language: "en" | "fr" = "en",
+		revision: { before?: number; after: number } = { after: 1 },
+	) =>
+		/<span class="receipt"[^>]*>.*?<\/a>(?:<button.*?<\/button>)*<\/span>/.exec(
+			await html(
+				Entries({
+					view: { ...view(entries(revision)), conversation: { id: 3 } },
+					language,
+					notes: { ...initialNotes(), notes: [note] },
+					versions: new Map([[7, []]]),
+				}),
+			),
+		)?.[0] ?? "";
+
+	const chip = await draw(own());
+	assert.match(
+		chip,
+		/>Undo<\/button><button type="button" class="receipt-action" hx-post="\/c\/3\/notes\/7\/share" hx-vals="\{&quot;seen&quot;:&quot;1&quot;\}" hx-swap="none"/,
+		"after Undo, naming the revision it was drawn at",
+	);
+	assert.match(
+		chip,
+		/hx-confirm="Give “Garden” to the family\? Everyone will read it, and Mamilou will keep it in their conversations\. Its earlier versions stay yours\. This can&#39;t be undone\." data-confirm-label="Give it" data-confirm-variant="primary"><svg[^>]*>.*?<\/svg><span class="receipt-action-label">Give to the family<\/span><\/button><\/span>$/,
+	);
+	assert.match(
+		await draw(own({ revision: 2, body: "- [ ] lavender\n- [ ] thyme" }), "fr"),
+		/hx-vals="\{&quot;seen&quot;:&quot;2&quot;\}"[^>]*hx-confirm="Partager « Garden » avec la famille \?[^"]*Ses versions précédentes restent à toi\. C’est définitif\." data-confirm-label="Partager" data-confirm-variant="primary"><svg[^>]*>.*?<\/svg><span class="receipt-action-label">Partager avec la famille<\/span><\/button>/,
+		"changed since, it still gives the note as it is now",
+	);
+
+	// The family's already, a project, in the trash, or a note the answer only changed: nothing to give from here.
+	for (const [note, revision, why] of [
+		[own({ owner: undefined }), { after: 1 }, "the family's"],
+		[own({ project: true }), { after: 1 }, "a project"],
+		[own({ state: "trashed", revision: 2 }), { after: 1 }, "in the trash"],
+		[own({ revision: 2 }), { before: 1, after: 2 }, "only changed"],
+	] as const) {
+		const other = await draw(note, "en", revision);
+		assert.match(other, /Garden/);
+		assert.doesNotMatch(other, /\/share"/, why);
+	}
+	// Given to the family since: its start is not undone from here, which would take it from everyone, whether the
+	// reader sees the version it started as (its owner) or not (anyone else).
+	const given = own({ owner: undefined, revision: 2 });
+	for (const versions of [[{ by: source, note: own() }], []]) {
+		const out = await html(
+			Entries({
+				view: { ...view(entries({ after: 1 })), conversation: { id: 3 } },
+				language: "en",
+				notes: { ...initialNotes(), notes: [given] },
+				versions: new Map([[7, versions]]),
+			}),
+		);
+		assert.match(out, /Saved to Garden/);
+		assert.doesNotMatch(out, /receipt-action/);
+	}
+	// One the family's from its start, as a shared conversation's: its start is still undone.
+	assert.match(await draw(own({ owner: undefined })), /\/undo"/);
+	// A note the reader does not see: Family's is drawn, this one is not theirs to give.
+	const unseen = await html(
+		Entries({
+			view: { ...view(entries({ after: 1 })), conversation: { id: 3 } },
+			language: "en",
+			notes: initialNotes(),
+			versions: new Map(),
+		}),
+	);
+	assert.doesNotMatch(unseen, /\/share"/);
 });
 
 test("the composer brings an empty, faded copy of a message for the page to show while it is on its way", async () => {

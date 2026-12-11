@@ -175,7 +175,9 @@ async function seed(browser, base) {
 	// and comes back.
 	const listed = await send(context, base, "add milk to my shopping list");
 	const receipt = listed.locator("#entries .receipt");
-	await receipt.locator(".receipt-action").click();
+	// Undo, not Give to the family, which the chip of a note of one's own the answer started has too.
+	const action = receipt.locator(".receipt-action[hx-post$='/undo']");
+	await action.click();
 	const undone = await listed
 		.waitForFunction(() => document.querySelector("#entries .receipt")?.dataset.state === "undone", null, {
 			timeout: 10_000,
@@ -184,9 +186,9 @@ async function seed(browser, base) {
 		.catch(() => false);
 	check(
 		"chromium: Undo on a note's chip puts it back, and the chip offers Redo",
-		undone && (await receipt.locator(".receipt-action").textContent()) === "Redo",
+		undone && (await action.textContent()) === "Redo",
 	);
-	await receipt.locator(".receipt-action").click();
+	await action.click();
 	await listed
 		.waitForFunction(() => document.querySelector("#entries .receipt")?.dataset.state === "saved", null, {
 			timeout: 10_000,

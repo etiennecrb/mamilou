@@ -8,7 +8,8 @@
 // A note is a person's or the family's (`people.ts`). Family is the family's, and so are the family's projects and the
 // notes shared conversations start; a note a private conversation starts is its owner's. A conversation's prompt and
 // tools see only the notes of its audience: its owner's and the family's while it is private, the family's once it is
-// shared (`notesFor`). Only the person who owns a note gives it to the family, on the page, and nothing takes it back.
+// shared (`notesFor`). Only the person who owns a note gives it to the family, on its page or from its chip under the
+// answer that started it, and nothing takes it back.
 //
 // Notes are Session-wide documents beside the transcripts, backed up with them: `app.notes` holds every note, and
 // `app.note-history` one document per note with its last versions, which the page restores. Nothing the assistant does
@@ -42,6 +43,7 @@ import {
 	CHECKLIST_LINE,
 	type EditRevisions,
 	editRevisionsOf,
+	givenSince,
 	initialNotes,
 	NOTE_BODY_MAX,
 	NOTE_EDIT_TOOL,
@@ -630,7 +632,7 @@ export type NoteEdit = {
 	state?: NoteState;
 	/** Make the note a project's, or no longer one: only the person does, from the project's page (`by.by` is "page"). */
 	project?: boolean;
-	/** Give the note to the family: only its owner does, on the page, and it stays the family's. */
+	/** Give the note to the family: only its owner does, on its page or its chip, and it stays the family's. */
 	family?: true;
 };
 
@@ -809,7 +811,9 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 	}
 	if (edit.family === true && note.owner !== undefined) {
 		if (by.by !== "page" || by.person !== note.owner) {
-			throw new NoteError(`Only the person whose note ${note.title} is gives it to the family, on its page.`);
+			throw new NoteError(
+				`Only the person whose note ${note.title} is gives it to the family, on its page or from its chip under the answer that started it.`,
+			);
 		}
 		note = withoutKey(note, "owner");
 		said.push(`${note.title} is the family's now: everyone in it reads it.`);
@@ -1134,7 +1138,8 @@ async function restoreWhere(
  * version from before it, or the one it made, by `restoreVersion`'s rules, so what the note holds now becomes a version
  * in turn and nothing is lost. A note the answer created goes to the trash, and comes back from it. Refused when the
  * note changed since the chip was drawn at revision `seen`: the person confirmed what the chip said, and a click sent
- * twice finds the note already moved.
+ * twice finds the note already moved. A note the answer started that was given to the family since stays
+ * (`givenSince`): its start undone would take it from everyone, after a question that said nothing of it.
  */
 export async function undoEdit(
 	tx: Tx,
@@ -1153,6 +1158,12 @@ export async function undoEdit(
 		throw new NoteError(`${current.title} changed meanwhile: look at it again before undoing.`);
 	}
 	if (edit.before === undefined) {
+		const kept = (await tx.doc(NoteHistory, String(id), null)).versions;
+		if (!redo && givenSince(current, kept, edit.after)) {
+			throw new NoteError(
+				`${current.title} was given to the family since: undoing its start would take it from everyone. Move it to the trash on its page if it should go.`,
+			);
+		}
 		return (await editNotes(tx, { note: `#${id}`, state: redo ? "active" : "trashed" }, by, audience)).note;
 	}
 	const revision = redo ? edit.after : edit.before;
@@ -1160,6 +1171,34 @@ export async function undoEdit(
 		return current;
 	}
 	return restoreWhere(tx, id, (version) => version.note.revision === revision, by, audience);
+}
+
+/**
+ * Give note `id` to the family from its chip under the answer that started it, as its owner (`editNotes` refuses anyone
+ * else): only a topic note of theirs, never a project, whose conversations would go with it, and not one in the trash.
+ * Refused when the note changed since the chip was drawn at revision `seen`, as an undo is. Its earlier versions, each
+ * saved while it was theirs, stay theirs (`reaches`).
+ */
+export async function shareFromChip(tx: Tx, id: number, seen: number, by: Source, audience: Audience): Promise<Note> {
+	const current = notesFor(await tx.doc(Notes), audience).notes.find((note) => note.id === id);
+	if (current === undefined) {
+		throw new NoteError("There is no such note.");
+	}
+	if (current.revision !== seen) {
+		throw new NoteError(`${current.title} changed meanwhile: look at it again before giving it to the family.`);
+	}
+	if (current.owner === undefined) {
+		throw new NoteError(`${current.title} is the family's already.`);
+	}
+	if (current.project === true) {
+		throw new NoteError(
+			`${current.title} is a project: it is given to the family from its menu, with its conversations.`,
+		);
+	}
+	if (current.state === "trashed") {
+		throw new NoteError(`${current.title} is in the trash: restore it before giving it to the family.`);
+	}
+	return (await editNotes(tx, { note: `#${id}`, family: true }, by, audience)).note;
 }
 
 /** Each note the transcript's `note_edit` calls changed, by id, with each call's revisions, in order. */

@@ -358,6 +358,22 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		}),
 	);
 
+	// A note an answer started given to the family from its chip, by its owner, who confirmed as on the Notes page. The
+	// chip names the revision it was drawn at, and a note changed since, or no longer theirs to give, is a conflict; the
+	// stream sends the transcript again, whose chip no longer offers it.
+	app.post(
+		"/c/:id/notes/:note/share",
+		onConversation(async (c, conversation) => {
+			const note = numberParam(c, "note");
+			const seen = wholeNumber(field(await c.req.parseBody(), "seen"));
+			if (note === undefined || seen === undefined) {
+				return c.text("Bad request", 400);
+			}
+			await me(c).shareNote(conversation.id, note, seen);
+			return c.body(null, 204);
+		}),
+	);
+
 	// One of the conversation's own files deleted, from its panel's menu, which asked first: the stream shows it gone.
 	app.post(
 		"/c/:id/files/delete",
