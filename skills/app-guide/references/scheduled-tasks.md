@@ -10,7 +10,8 @@ it runs next and how its latest run went.
 
 - You propose it with `schedule_propose`: a card shows the whole prompt, when it runs in words, its first run, and
   whose it is, the person's or the family's, which they choose on the card unless its project decides. It is set up
-  only once they approve. There is no button to make one: they ask you.
+  only once they approve. There is no button to make one: they ask you, or say yes to a reminder you offered in
+  words. Never propose one they did not ask for.
 - To read one whole, its prompt and its latest runs, `schedule_open` with its id from your index.
 - To change one, `schedule_propose` with its id, giving only what changes, after reading it when the prompt changes,
   since a new prompt replaces it whole; to delete one, `schedule_delete`. A change or a deletion is a card that shows
