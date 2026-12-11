@@ -39,6 +39,87 @@ function timeZoneOf(value: string | undefined): string {
 	return zone;
 }
 
+/** What each MODELS entry says: a model as "provider/modelId", and the thinking level of the conversations it runs. */
+type ModelEntry = { model: string; thinking: string };
+
+/** MODELS: the named models, and the entry each role uses (`agent/models.ts` checks them against the catalog). */
+export type ModelsSetting = {
+	models: Record<string, ModelEntry>;
+	/** Every conversation's. */
+	default: string;
+	/** The judge of the calls of a tool on auto mode (`agent/guard.ts`). */
+	guard: string;
+	/** The one-shot requests: titles, tool labels, file descriptions, step recaps and tidied sentences. */
+	light: string;
+};
+
+/** What MODELS may hold, at its top and in each entry. */
+const MODELS_KEYS = ["models", "default", "guard", "light"];
+const MODEL_ENTRY_KEYS = ["model", "thinking"];
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+function jsonOf(value: string): unknown {
+	try {
+		return JSON.parse(value);
+	} catch (error) {
+		throw new Error(`MODELS must be JSON: ${(error as Error).message}`);
+	}
+}
+
+/** The local fake model in every role: MODELS when it is not set, and what tests run. */
+export const FAUX_MODELS: ModelsSetting = {
+	models: { faux: { model: "faux/faux-1", thinking: "max" } },
+	default: "faux",
+	guard: "faux",
+	light: "faux",
+};
+
+/**
+ * MODELS, the JSON map of named models and the roles that use them; `guard` and `light` fall back to `default`, and an
+ * entry's thinking to `max`. Absent, the faux model is every role. A mistake stops the start, never the first message.
+ */
+function modelsOf(value: string | undefined): ModelsSetting {
+	if (value === undefined) {
+		return FAUX_MODELS;
+	}
+	const parsed = jsonOf(value);
+	if (!isObject(parsed) || !isObject(parsed.models)) {
+		throw new Error('MODELS must be an object whose "models" maps a name to each model, such as {"main": {...}}');
+	}
+	const unknown = Object.keys(parsed).find((key) => !MODELS_KEYS.includes(key));
+	if (unknown !== undefined) {
+		throw new Error(`MODELS has "${unknown}", which is none of ${MODELS_KEYS.join(", ")}`);
+	}
+	// Without a prototype, so an entry named `__proto__` or `toString` is one like any other.
+	const models: Record<string, ModelEntry> = Object.create(null);
+	for (const [name, entry] of Object.entries(parsed.models)) {
+		const extra = isObject(entry) ? Object.keys(entry).find((key) => !MODEL_ENTRY_KEYS.includes(key)) : undefined;
+		if (
+			!isObject(entry) ||
+			typeof entry.model !== "string" ||
+			!(entry.thinking === undefined || typeof entry.thinking === "string") ||
+			extra !== undefined
+		) {
+			throw new Error(`MODELS entry "${name}" must be {"model": "provider/modelId"}, with an optional "thinking"`);
+		}
+		models[name] = { model: entry.model, thinking: entry.thinking ?? "max" };
+	}
+	const role = (key: "default" | "guard" | "light", fallback?: string): string => {
+		const name = parsed[key] ?? fallback;
+		if (name === undefined) {
+			throw new Error(`MODELS must name its "${key}" entry, the model of every conversation`);
+		}
+		if (typeof name !== "string" || !Object.hasOwn(models, name)) {
+			throw new Error(`MODELS "${key}" must name an entry of "models", got ${JSON.stringify(name)}`);
+		}
+		return name;
+	};
+	const main = role("default");
+	return { models, default: main, guard: role("guard", main), light: role("light", main) };
+}
+
 /** Where the assistant's commands run (`agent/sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
 type SandboxConfig =
 	| { kind: "sprite"; token: string; name: string }
@@ -324,15 +405,8 @@ export const config = {
 	databasePath: join(dataDir, DATABASE_FILE),
 	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/files.ts`). */
 	filesDir: join(dataDir, "files"),
-	/** Default model, as "provider/modelId". "faux/faux-1" runs a local fake model. */
-	model: env.MODEL ?? "faux/faux-1",
-	/** Thinking level of every conversation, one of pi-ai's levels (checked at startup in `agent/models.ts`). */
-	thinkingLevel: env.THINKING_LEVEL ?? "max",
-	/**
-	 * The model that judges the calls of a tool on auto mode (`agent/guard.ts`), as "provider/modelId"; absent, the
-	 * conversations' own model.
-	 */
-	guardModel: env.GUARD_MODEL?.trim() || undefined,
+	/** The named models and the role of each; without MODELS, the local fake model, "faux/faux-1", is every role. */
+	models: modelsOf(env.MODELS?.trim() || undefined),
 	/** Exa API key: connects Exa's MCP server, which supplies the web tools. Without it there are none. */
 	exaApiKey: env.EXA_API_KEY?.trim() || undefined,
 	/** Google Maps Platform API key: connects Google's Maps Grounding Lite MCP server (places, weather, routes). */

@@ -54,6 +54,7 @@ import {
 import { FAMILY } from "../src/agent/people.ts";
 import { visible, visibleLine } from "../src/agent/text.ts";
 import { audienceOf, Thread } from "../src/agent/threads.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The owner, as every request is without Cloudflare Access, and what their private conversations see. */
@@ -271,7 +272,11 @@ test("a note kept as a list of items becomes Markdown: its items a list after it
 async function withHarness(run: (harness: Harness) => Promise<void>) {
 	const registry = createRegistry();
 	registry.install(notesExtension());
-	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels(FAUX_MODELS).models, registry },
+		context,
+	);
 	try {
 		await run(harness);
 	} finally {
@@ -504,7 +509,7 @@ test("notes stored as lists of items open as Markdown, with their versions, and 
 	};
 	const old = await Harness.open(
 		await storage(),
-		{ models: buildModels().models, registry: createRegistry() },
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	await old.commit(async (tx) => {
@@ -517,7 +522,7 @@ test("notes stored as lists of items open as Markdown, with their versions, and 
 
 	const registry = createRegistry();
 	registry.install(notesExtension());
-	const harness = await Harness.open(await storage(), { models: buildModels().models, registry }, context);
+	const harness = await Harness.open(await storage(), { models: buildModels(FAUX_MODELS).models, registry }, context);
 	try {
 		const data = await readNotes(harness, context);
 		assert.equal(data.notes[0]?.body, "- Prefers short answers");

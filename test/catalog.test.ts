@@ -16,6 +16,7 @@ import { storedMcpServer } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
 import { sealer } from "../src/agent/seal.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { ConnectorsView, ReviewView } from "../src/ui/connectors.tsx";
 
@@ -127,7 +128,7 @@ async function withCatalog(
 ) {
 	const harness = await Harness.open(
 		new MemoryStorage(),
-		{ models: buildModels().models, registry: createRegistry() },
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	const changes = { count: 0 };

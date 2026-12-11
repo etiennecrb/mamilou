@@ -36,6 +36,7 @@ import type { Source } from "../src/agent/note-model.ts";
 import { editNotes, notesExtension } from "../src/agent/notes.ts";
 import { isGrantRequest, isStep } from "../src/agent/steps.ts";
 import { Thread } from "../src/agent/threads.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { GrantCard, grantLine, LibrarySection, libraryPaths } from "../src/ui/library.tsx";
 
@@ -135,7 +136,11 @@ async function withHarness(run: (harness: Harness) => Promise<void>) {
 	const registry = createRegistry();
 	registry.install(notesExtension());
 	registry.install(libraryExtension());
-	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels(FAUX_MODELS).models, registry },
+		context,
+	);
 	try {
 		await run(harness);
 	} finally {
@@ -323,7 +328,8 @@ test("a project collects its conversations' uploads and artifacts, an artifact o
 });
 
 test("a file is described by the dev model from what the sandbox read of it, the request naming its language", async () => {
-	const { models, model } = buildModels();
+	const { models, roles } = buildModels(FAUX_MODELS);
+	const model = roles.light.model;
 	const described = await describeFile(
 		models,
 		model,

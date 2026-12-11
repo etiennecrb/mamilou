@@ -13,12 +13,10 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | Variable | Default | Meaning |
 |---|---|---|
 | `ASSISTANT_NAME` | `Mamilou` | What the family calls the assistant, in the interface, the installed app's name, notifications and her prompt: up to 40 letters, digits, spaces and the marks a name has. French copy writes it after « de » and « à », so a name that starts with a vowel reads « de Amélie » |
-| `MODEL` | `faux/faux-1` | The model, as `fireworks/<model-id>` from the pinned `pi-ai` catalog; `faux/faux-1` is the local fake |
-| `GUARD_MODEL` | `MODEL` | The model that judges each call of a tool on auto mode, as `MODEL` is written: a stronger one than the chat's may be worth it |
+| `MODELS` | `faux/faux-1` | The models, as JSON: named entries and the entry of each role ([how to write it](#models)). Without it, the local fake model answers |
 | `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
 | `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in |
-| `THINKING_LEVEL` | `max` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; pi-ai lowers it to what the model offers, and anything else stops the start |
-| `FIREWORKS_API_KEY` | — | Required when `MODEL` is a Fireworks model |
+| The provider's own key | — | Required for each provider a role of `MODELS` uses, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `FIREWORKS_API_KEY`. Without it the start stops and names the variable |
 | `EXA_API_KEY` | — | Exa's MCP server: the web tools |
 | `GOOGLE_MAPS_API_KEY` | — | Google's Maps Grounding Lite MCP server: places, weather and routes ([how to make it](#the-google-keys)) |
 | `GOOGLE_MAPS_EMBED_KEY` | — | The Maps Embed key maps are drawn with. It reaches the browser: restrict it to that API and the app's domain |
@@ -41,7 +39,36 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `FAMILY` | — | With `SIGN_IN=header` only: the other people let in, by email address, comma-separated. The owner is always in. Anyone else the proxy names gets a page that says they are not in this family |
 | `OWNER_EMAIL` | `me@localhost` | The owner's address, as the sign-in gives it: whose every request is locally, and whose are the things from before Mamilou knew people. Required with `SIGN_IN`. Also the contact Wikimedia's policy asks for (without it Commons allows 10 requests a minute instead of 200). Printable ASCII with one `@` and no parentheses, or the start stops |
 
-A change to `MODEL` or `THINKING_LEVEL` applies to every conversation at the next start.
+## Models
+
+`MODELS` names the models the app may use, and gives each role one of them:
+
+```json
+{
+  "models": {
+    "cheap":    { "model": "fireworks/<model-id>", "thinking": "low" },
+    "precise":  { "model": "anthropic/<model-id>", "thinking": "high" },
+    "frontier": { "model": "openai/<model-id>" }
+  },
+  "default": "precise",
+  "guard": "frontier",
+  "light": "cheap"
+}
+```
+
+- **Entries.** Their names are yours. `model` is `provider/<model-id>` from the pinned `pi-ai` catalog, with any of its providers. `faux/faux-1` is the local fake: any role but `guard` beside a real `default`.
+- **Thinking.** `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, and `max` when left out. pi-ai lowers it to what the model offers. It shapes the conversations only. The guard and the one-shot requests always think as little as the model allows: not at all when it can stop thinking, else at its lowest level.
+- **`default`**, required: every conversation.
+- **`guard`**: judges each call of a tool on auto mode. A stronger model than the chat's may be worth it.
+- **`light`**: the one-shot requests, namely titles, tool labels, file descriptions, step recaps and tidied sentences.
+- `guard` and `light` fall back to `default` when left out.
+- In one line, as an environment variable takes it: `MODELS='{"models":{"main":{"model":"anthropic/<model-id>"}},"default":"main"}'`.
+
+The start stops with an error when `MODELS` is not JSON of this shape, when a role names a missing entry, when an entry's model is not in the catalog or its thinking is not a level, and when the provider of a role's model has no key. A change applies to every conversation at the next start.
+
+Models known to work well:
+
+- `fireworks/accounts/fireworks/routers/deepseek-flash-latest`, which a deployment runs.
 
 ## Signing in
 

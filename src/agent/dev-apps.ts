@@ -1,5 +1,5 @@
 // A faux apps service, a stand-in for Cliquet, for local development and tests, beside the faux MCP server
-// (`dev-mcp.ts`): with no MODEL set, the catalog's address `https://faux.invalid/apps/me/mcp` reaches this instead of
+// (`dev-mcp.ts`): with the faux model, the catalog's address `https://faux.invalid/apps/me/mcp` reaches this instead of
 // the network. It lists the tools of Cliquet's person's endpoint, `/me/mcp`, as Cliquet names and marks them, the
 // builder's after them as for an account that may build, keeps the family's apps in memory, runs a program's calls of
 // an app's functions as Cliquet's `execute` would (`app.add_item(item="milk")`, one call a line), and draws its

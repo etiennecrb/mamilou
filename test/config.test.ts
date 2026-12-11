@@ -1,4 +1,4 @@
-// Configuration: where the database lives, which port and interface the app listens on.
+// Configuration: where the database lives, which port and interface the app listens on, and which models it runs.
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -55,9 +55,65 @@ test("TZ is an IANA time zone, Europe/Paris unless set, and a misspelt one stops
 	await assert.rejects(configWith({ TZ: "Europe/Pariss" }), /TZ must be an IANA time zone/);
 });
 
-test("conversations think at max unless THINKING_LEVEL says otherwise", async () => {
-	assert.equal((await configWith({ THINKING_LEVEL: undefined })).thinkingLevel, "max");
-	assert.equal((await configWith({ THINKING_LEVEL: "low" })).thinkingLevel, "low");
+test("MODELS parses into named entries and the entry of each role, guard and light falling back to default", async () => {
+	const models = {
+		cheap: { model: "fireworks/<cheap>", thinking: "low" },
+		precise: { model: "anthropic/<precise>", thinking: "high" },
+		frontier: { model: "openai/<frontier>" },
+	};
+	const full = await configWith({
+		MODELS: JSON.stringify({ models, default: "precise", guard: "frontier", light: "cheap" }),
+	});
+	assert.deepEqual(
+		{ ...full.models, models: { ...full.models.models } },
+		{
+			models: { ...models, frontier: { model: "openai/<frontier>", thinking: "max" } },
+			default: "precise",
+			guard: "frontier",
+			light: "cheap",
+		},
+	);
+	const fallback = await configWith({ MODELS: JSON.stringify({ models, default: "precise" }) });
+	assert.equal(fallback.models.guard, "precise");
+	assert.equal(fallback.models.light, "precise");
+});
+
+test("without MODELS the faux model is every role, thinking at max", async () => {
+	for (const value of [undefined, " "]) {
+		assert.deepEqual((await configWith({ MODELS: value })).models, {
+			models: { faux: { model: "faux/faux-1", thinking: "max" } },
+			default: "faux",
+			guard: "faux",
+			light: "faux",
+		});
+	}
+});
+
+test("MODELS that is not JSON of its shape, or whose roles name no entry, stops the start", async () => {
+	const main = { main: { model: "anthropic/<model-id>" } };
+	const refusals: [unknown, RegExp][] = [
+		["{models:", /MODELS must be JSON/],
+		[[], /MODELS must be an object whose "models" maps a name to each model/],
+		[{ default: "main" }, /MODELS must be an object whose "models"/],
+		[{ models: main, default: "main", fallback: "main" }, /MODELS has "fallback", which is none of models/],
+		[{ models: { main: "anthropic/<model-id>" }, default: "main" }, /MODELS entry "main" must be \{"model"/],
+		[{ models: { main: { model: "anthropic/<model-id>", thinking: 3 } }, default: "main" }, /entry "main" must be/],
+		[{ models: { main: { model: "anthropic/<model-id>", temperature: 0 } }, default: "main" }, /entry "main" must/],
+		[{ models: main }, /MODELS must name its "default" entry/],
+		[{ models: main, default: "other" }, /MODELS "default" must name an entry of "models", got "other"/],
+		[{ models: main, default: "main", guard: "judge" }, /MODELS "guard" must name an entry of "models", got "judge"/],
+		[{ models: main, default: "main", light: "toString" }, /MODELS "light" must name an entry/],
+	];
+	for (const [value, message] of refusals) {
+		const text = typeof value === "string" ? value : JSON.stringify(value);
+		await assert.rejects(configWith({ MODELS: text }), message, text);
+	}
+});
+
+test("an entry may be named __proto__ like any other", async () => {
+	const parsed = await configWith({ MODELS: '{"models":{"__proto__":{"model":"faux/faux-1"}},"default":"__proto__"}' });
+	assert.deepEqual(Object.entries(parsed.models.models), [["__proto__", { model: "faux/faux-1", thinking: "max" }]]);
+	assert.equal(parsed.models.light, "__proto__");
 });
 
 test("the app listens on loopback unless HOST says otherwise", async () => {

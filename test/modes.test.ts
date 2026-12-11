@@ -21,6 +21,7 @@ import { type ApprovalDetails, Asking, isApprovalRequest } from "../src/agent/as
 import type { Guard, GuardCall, Verdict } from "../src/agent/guard.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { allow, approvalExtension, modeOf } from "../src/agent/modes.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 
 const FETCH = "mcp__exa__web_fetch_exa";
@@ -56,7 +57,11 @@ const search = defineTool({
 async function withHarness(use: (harness: Harness, id: ConversationId) => Promise<void>) {
 	const registry = createRegistry();
 	registry.install(defineExtension({ name: "mcp-exa", tools: [fetchTool, search] }));
-	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels(FAUX_MODELS).models, registry },
+		context,
+	);
 	try {
 		const id = await harness.commit(
 			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,

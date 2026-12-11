@@ -89,7 +89,7 @@ import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { keptScreenOf, mcpToolName } from "./mcp.ts";
 import { messenger, type OutgoingMessage, textOfUserEntry } from "./messaging.ts";
-import { buildModels, namedModel, parseThinkingLevel } from "./models.ts";
+import { type BuiltModels, buildModels, checkKeys, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
@@ -297,7 +297,18 @@ export async function handOver(harness: Harness, to: string): Promise<void> {
 	}
 }
 
-export async function openAgent(clock?: AgentClock) {
+/**
+ * Open the agent: its database, its connectors and its clocks. `built` is the model of each role, MODELS's unless a
+ * test gives its own; a provider a role uses without a key stops the start before anything opens.
+ */
+export async function openAgent(clock?: AgentClock, built: BuiltModels = buildModels()) {
+	const { models, roles } = built;
+	await checkKeys(built);
+	// The one-shot requests, titles, tool labels, recaps, descriptions and tidied sentences, ask the light model. They
+	// and the guard's think as little as the model allows (`complete.ts`): an entry's thinking is its conversations'.
+	const light = roles.light.model;
+	// With the faux model in the conversations, the faux addresses reach the faux servers (`dev-mcp.ts`).
+	const faux = isFaux(roles.default.model);
 	const now = clock?.now ?? Date.now;
 	mkdirSync(config.dataDir, { recursive: true });
 	const store = openFileStore(config.filesDir);
@@ -368,10 +379,6 @@ export async function openAgent(clock?: AgentClock) {
 		extensions.push(Skills);
 	}
 
-	const { models, model, ref } = buildModels();
-	// The guard's model: the conversations' own unless GUARD_MODEL names another, which a typo stops at the start.
-	const guardModel = config.guardModel === undefined ? model : namedModel(models, config.guardModel);
-
 	// The interface's names for the tools it has no copy for (see `ui/tool-name.ts`). One request for a built-in server's
 	// tools each time it connects, only for the tools `i18n.ts` does not name, and not awaited: the fallback name shows
 	// until the labels land, so a slow or failing model never holds up the app. The map is filled in place and read on
@@ -385,7 +392,7 @@ export async function openAgent(clock?: AgentClock) {
 		}
 		void generateToolLabels(
 			models,
-			model,
+			light,
 			unnamed,
 			AbortSignal.any([namingTools.signal, AbortSignal.timeout(TOOL_LABEL_TIMEOUT_MS)]),
 		)
@@ -413,10 +420,10 @@ export async function openAgent(clock?: AgentClock) {
 		tail: extensions,
 		extras,
 		guard: (call, callContext) =>
-			screen({ harness, models, model: guardModel, closing: closing.signal }, call, callContext),
+			screen({ harness, models, model: roles.guard.model, closing: closing.signal }, call, callContext),
 		...(seal === undefined ? {} : { sealer: seal }),
 		// With the faux model, the faux address reaches the faux MCP server (`dev-mcp.ts`), never the network.
-		...(ref.provider === "faux"
+		...(faux
 			? {
 					connectionFor: (address: string) =>
 						address === DEV_MCP_ADDRESS || address === DEV_SIGN_IN_ADDRESS
@@ -470,9 +477,12 @@ export async function openAgent(clock?: AgentClock) {
 	} satisfies ClockHost);
 	registry.install(Clock.extension);
 
-	// Every conversation runs at THINKING_LEVEL, `max` by default; pi-ai clamps it for a model that does not offer that
-	// level. Title and tool-label requests are separate one-shot completions and stay cheap.
-	const agent = { model: ref, thinkingLevel: parseThinkingLevel(config.thinkingLevel) };
+	// Every conversation runs the default entry's model at its thinking level, `max` unless it says otherwise; pi-ai
+	// clamps it for a model that does not offer that level.
+	const agent = {
+		model: { provider: roles.default.model.provider, modelId: roles.default.model.id },
+		thinkingLevel: roles.default.thinking,
+	};
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
 	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`).
@@ -548,7 +558,7 @@ export async function openAgent(clock?: AgentClock) {
 	});
 	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
 	// sign-in goes to the faux authorization server (`dev-mcp.ts`), never the network.
-	const devSignIn = ref.provider === "faux" ? config.appUrl : undefined;
+	const devSignIn = faux ? config.appUrl : undefined;
 	signing = signIns({
 		harness,
 		context,
@@ -569,7 +579,7 @@ export async function openAgent(clock?: AgentClock) {
 		tidy: (label, sentence) =>
 			tidyConnectorSentence(
 				models,
-				model,
+				light,
 				{ label, sentence },
 				AbortSignal.any([closing.signal, AbortSignal.timeout(TIDY_TIMEOUT_MS)]),
 			),
@@ -670,7 +680,7 @@ export async function openAgent(clock?: AgentClock) {
 		timeZone: config.timeZone,
 		computer,
 		models,
-		model,
+		model: light,
 		closing: closing.signal,
 		notifications,
 		conversations: { threadOf, openingOf, describeUpload, refusalOf, beforeMessage: keeper.sync },
@@ -750,7 +760,7 @@ export async function openAgent(clock?: AgentClock) {
 	// After the root, which a first run makes before any other conversation: then the app's own, and the clocks.
 	await Clock.startClocks(harness, context);
 
-	// Conversations store their model. Re-apply the current configuration on every start, so changing MODEL
+	// Conversations store their model. Re-apply the current configuration on every start, so changing MODELS
 	// takes effect with the next restart. The files they list are kept; the others go below.
 	// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
 	const listed = new Set<string>();
@@ -1112,7 +1122,7 @@ export async function openAgent(clock?: AgentClock) {
 		}
 		// The text is sent again with every later turn: at most about a quarter of the context window, at four bytes or
 		// so a token.
-		if (file.size > model.contextWindow) {
+		if (file.size > roles.default.model.contextWindow) {
 			return "too_long";
 		}
 		try {
@@ -1297,7 +1307,14 @@ export async function openAgent(clock?: AgentClock) {
 	}
 
 	// Library files described in the background, and project summaries tidied (`describe.ts`).
-	const descriptions = describer({ harness, store, models, model, sandbox: () => sandbox, signal: closing.signal });
+	const descriptions = describer({
+		harness,
+		store,
+		models,
+		model: light,
+		sandbox: () => sandbox,
+		signal: closing.signal,
+	});
 	// What a person does with notes and projects on the pages (`notebook.ts`).
 	const notebooks = notebook({
 		harness,

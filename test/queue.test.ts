@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Conversation, InboxState } from "@earendil-works/pi-durable";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-queue-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));

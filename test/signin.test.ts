@@ -14,6 +14,7 @@ import { personalMcpServer } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { sealer } from "../src/agent/seal.ts";
 import { signIns } from "../src/agent/signin.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 
 const APP = "http://127.0.0.1:8765";
 
@@ -23,7 +24,7 @@ async function withSignIns(
 ) {
 	const harness = await Harness.open(
 		new MemoryStorage(),
-		{ models: buildModels().models, registry: createRegistry() },
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	await harness.commit(async (tx) => {
@@ -93,7 +94,7 @@ test("a sign-in comes back only to its own person, once, while recent, and keeps
 test("without APP_URL or CONNECTOR_KEY nobody signs in", async () => {
 	const harness = await Harness.open(
 		new MemoryStorage(),
-		{ models: buildModels().models, registry: createRegistry() },
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	try {
