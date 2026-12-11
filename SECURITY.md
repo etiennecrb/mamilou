@@ -11,7 +11,7 @@ Say what you found, how to reproduce it, and what it lets someone do. You get an
 ## In scope
 
 - A person who reads or changes what is another's: their conversations, notes, documents, schedules or sign-ins, or what a shared conversation should not see.
-- Getting round Cloudflare Access's signed token, or passing as another person.
+- Getting round Cloudflare Access's signed token or a trusted proxy's header, or passing as another person.
 - A conversation's command that leaves its sandbox: another conversation's files, the sandbox's own controls (the Sprite's API, or Docker's socket), the app's keys or the network.
 - Model output, a page or a tool's result that runs as script in the page, or makes a tool call go without the card or the guard its mode asks for.
 - A key, a token or a sealed value that leaks to the model, a page or the log.

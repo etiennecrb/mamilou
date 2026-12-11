@@ -4,7 +4,7 @@ Instructions for coding agents working in this repository. This is the only agen
 
 ## What Mamilou is
 
-Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite or a Docker container on the same machine. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what Mamilou is, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, [docs/](docs) for the configuration and the trust model, and the code for the how.
+Mamilou is a family AI assistant: each person of one family signs in through Cloudflare Access or a sign-in proxy and talks with a model, in conversations grouped in projects. The assistant keeps notes between conversations, reads the family's documents once a person allows it, runs scheduled tasks a person approved, uses the family's apps in Cliquet, the web, maps and the family calendar, and runs commands in a Fly Sprite or a Docker container on the same machine. It is one TypeScript process on Node 24: Hono, server-rendered Hono JSX with Basecoat and htmx, and Pi Durable on SQLite. Read [README.md](README.md) for what Mamilou is, [ARCHITECTURE.md](ARCHITECTURE.md) for the decisions and their reasons, [docs/](docs) for the configuration and the trust model, and the code for the how.
 
 ## Repository map
 
@@ -87,7 +87,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
   - `apps`: the family's apps in Cliquet: using, making and showing them;
   - `sandbox`: the Sprite and the Docker sandbox: shell and file tools, the launcher, the containers, the skills' programs and `scripts/sprite.sh`;
   - `skills`: the assistant's skills in `skills/`, `app-guide` included;
-  - `auth`: sign-in through Cloudflare Access, the family's people and the owner;
+  - `auth`: sign-in through Cloudflare Access or a proxy's header, the family's people and the owner;
   - `ui`: the rest of the interface: layout, sidebar, settings, theme, phone and installed app, and the copy;
   - `server`: the rest: settings, database, HTTP, the Docker image and self-hosting.
 

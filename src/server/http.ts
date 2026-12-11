@@ -7,7 +7,7 @@ import { BadFile, isSha } from "../agent/files.ts";
 import { isLanguage, type Language, preferredLanguage } from "../i18n.ts";
 import { isTheme, type Theme } from "../ui/theme.ts";
 
-/** The person a request is from, by address: set before any route runs, from Cloudflare Access's token or locally. */
+/** The person a request is from, by address: set before any route runs, as SIGN_IN says (`identity.ts`). */
 export type Env = { Variables: { person: string } };
 export type Context = HonoContext<Env>;
 

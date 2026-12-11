@@ -121,7 +121,7 @@ export function createViews(agent: Agent) {
 			email: my.person,
 			name: nameOf(people, my.person),
 			picture: pictureOf(people, my.person),
-			signOut: config.access === undefined ? undefined : SIGN_OUT_PATH,
+			signOut: config.signIn.mode === "access" ? SIGN_OUT_PATH : undefined,
 			pushKey: my.push.key,
 			connectors: await my.connectors.settings(),
 			owner: my.catalog !== undefined,

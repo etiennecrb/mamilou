@@ -33,11 +33,45 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` to reach it from another device |
 | `DATA_DIR` | `data/` in the app folder | The SQLite database (`app.sqlite`) and the stored files (`files/`); a relative path is read from the current directory |
 | `TZ` | `Europe/Paris` | The time zone of the clock tool, the sidebar's days and the scheduled tasks |
-| `ACCESS_TEAM` | — | The Cloudflare Access team, the start of `<team>.cloudflareaccess.com`. With `ACCESS_AUD`, each request is the person Access's signed token names, and one without a token is refused |
-| `ACCESS_AUD` | — | The Access application's Application Audience (AUD) tag; set with `ACCESS_TEAM` or not at all |
-| `OWNER_EMAIL` | `me@localhost` | The owner's address, as Access gives it: whose every request is without Access, and whose are the things from before Mamilou knew people. Required with Access. Also the contact Wikimedia's policy asks for (without it Commons allows 10 requests a minute instead of 200). Printable ASCII with one `@` and no parentheses, or the start stops |
+| `SIGN_IN` | — | How each request names its person ([signing in](#signing-in)): `access`, Cloudflare Access's signed token; `header`, a header set by a proxy in front. Unset, a local instance: every request is the owner's. Anything else, or another mode's variable beside it, stops the start |
+| `ACCESS_TEAM` | — | Required with `SIGN_IN=access`, and refused otherwise: the Cloudflare Access team, the start of `<team>.cloudflareaccess.com` |
+| `ACCESS_AUD` | — | Required with `SIGN_IN=access`, and refused otherwise: the Access application's Application Audience (AUD) tag |
+| `IDENTITY_HEADER` | — | Required with `SIGN_IN=header`, and refused otherwise: the header the proxy names the person in, such as `Remote-Email` |
+| `TRUSTED_PROXIES` | — | Required with `SIGN_IN=header`, and refused otherwise: the addresses or CIDR ranges the proxy connects from, comma-separated, such as `127.0.0.1,::1`. A request from any other address is refused |
+| `FAMILY` | — | With `SIGN_IN=header` only: the other people let in, by email address, comma-separated. The owner is always in. Anyone else the proxy names gets a page that says they are not in this family |
+| `OWNER_EMAIL` | `me@localhost` | The owner's address, as the sign-in gives it: whose every request is locally, and whose are the things from before Mamilou knew people. Required with `SIGN_IN`. Also the contact Wikimedia's policy asks for (without it Commons allows 10 requests a minute instead of 200). Printable ASCII with one `@` and no parentheses, or the start stops |
 
 A change to `MODEL` or `THINKING_LEVEL` applies to every conversation at the next start.
+
+## Signing in
+
+The app holds no passwords. Something in front of it signs people in, and `SIGN_IN` says what. [The trust model](trust-model.md#who-someone-is) says what each mode guarantees.
+
+**Cloudflare Access.** `SIGN_IN=access`, with `ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL`. Access's policy says who comes in. Each request is the person Access's signed token names, and one without a token is refused. An Access deployment from before `SIGN_IN` must add `SIGN_IN=access` before upgrading: without it, the start stops.
+
+**A proxy that signs people in.** `SIGN_IN=header`, with `IDENTITY_HEADER`, `TRUSTED_PROXIES`, `OWNER_EMAIL` and, for everyone else, `FAMILY`. The header must hold an email address. It is believed only on a connection from an address in `TRUSTED_PROXIES`, never from `X-Forwarded-For` or any other header. So the app must be reachable only through the proxy: keep it on `127.0.0.1` behind a proxy on the same machine, or on a network only the proxy reaches. Trust only the proxy that sets the header, never something else that connects from the same address: not cloudflared's loopback, nor Fly's private network range, or whoever reaches the tunnel or another Machine of the organisation could name anyone. For that reason the Docker image, which always runs a Cloudflare Tunnel connector beside the app, refuses `SIGN_IN=header`. The header each proxy sets:
+
+| Proxy | `IDENTITY_HEADER` |
+|---|---|
+| Tailscale Serve | `Tailscale-User-Login` |
+| Authelia | `Remote-Email`, which the proxy in front copies from Authelia's answer, as Authelia's guide for each proxy shows |
+| Authentik's proxy provider | `X-authentik-email` |
+| oauth2-proxy, in front of the app | `X-Forwarded-Email`, sent with `--pass-user-headers`, on by default |
+| oauth2-proxy, behind nginx's `auth_request` | `X-Auth-Request-Email` (with `--set-xauthrequest`), which nginx must copy onto the request it sends the app |
+
+**With Tailscale.** Only `tailscale serve` sets the header, for a person signed in to the tailnet, not for a tagged device or a Funnel request. Keep the app on loopback, the default `HOST`, with these variables:
+
+```bash
+SIGN_IN=header
+IDENTITY_HEADER=Tailscale-User-Login
+TRUSTED_PROXIES=127.0.0.1
+OWNER_EMAIL=you@example.com
+FAMILY=partner@example.com
+```
+
+Then `tailscale serve --bg 8080` serves the app's port to the tailnet over https.
+
+Should the app listen on its tailnet address too (`HOST=0.0.0.0`), a request that reaches it there carries no header and is refused. Never put the tailnet's addresses in `TRUSTED_PROXIES`: every device on the tailnet could then name anyone.
 
 ## The Google keys
 

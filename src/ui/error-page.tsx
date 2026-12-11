@@ -1,22 +1,33 @@
 import { assistantName, type Language, t } from "../i18n.ts";
 import type { Theme } from "./theme.ts";
 
+/** Each status's title and detail. */
+const COPY = {
+	403: ["notInFamilyTitle", "notInFamilyDetail"],
+	404: ["notFoundTitle", "notFoundDetail"],
+	500: ["serverErrorTitle", "serverErrorDetail"],
+} as const;
+
 /**
  * What a full-page navigation gets when the page is missing (404) or failed (500): the app's look and a way back
- * home, instead of the bare status text. htmx's requests keep the plain answer, shown where they were made.
+ * home, instead of the bare status text. htmx's requests keep the plain answer, shown where they were made. And what
+ * someone the sign-in names gets when they are not in the family (403), by their `address`, with no way home, since
+ * home is refused too.
  */
 export function ErrorPage({
 	status,
+	address = "",
 	language,
 	theme,
 	assetVersion,
 }: {
-	status: 404 | 500;
+	status: 403 | 404 | 500;
+	address?: string;
 	language: Language;
 	theme: Theme;
 	assetVersion: string;
 }) {
-	const missing = status === 404;
+	const [title, detail] = COPY[status];
 	return (
 		<html lang={language} data-theme={theme} class={theme === "dark" ? "dark" : undefined}>
 			<head>
@@ -33,13 +44,13 @@ export function ErrorPage({
 						<img src={`/icon.svg?v=${assetVersion}`} alt="" />
 					</span>
 					<p class="text-sm font-medium text-muted-foreground tabular-nums">{status}</p>
-					<h1 class="font-display text-2xl font-semibold tracking-tight">
-						{t(language, missing ? "notFoundTitle" : "serverErrorTitle")}
-					</h1>
-					<p class="text-muted-foreground">{t(language, missing ? "notFoundDetail" : "serverErrorDetail")}</p>
-					<a class="btn" href="/">
-						{t(language, "backHome")}
-					</a>
+					<h1 class="font-display text-2xl font-semibold tracking-tight">{t(language, title)}</h1>
+					<p class="text-muted-foreground">{t(language, detail, { address })}</p>
+					{status === 403 ? null : (
+						<a class="btn" href="/">
+							{t(language, "backHome")}
+						</a>
+					)}
 				</main>
 			</body>
 		</html>

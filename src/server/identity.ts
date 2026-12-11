@@ -1,19 +1,34 @@
-// Who a request is from, by address (`agent/people.ts`). Behind Cloudflare Access, the person its signed token names:
-// Access puts the token in `Cf-Access-Jwt-Assertion` on every request it lets through, signed with the team's key, and
-// this checks the signature, the issuer (the team), the audience (the Access application's AUD tag) and the expiry,
-// then takes the address from its `email` claim. A token without one, such as a service token's, names nobody. The
-// unsigned `Cf-Access-Authenticated-User-Email` header is never read: on Fly the app listens on `0.0.0.0`, where
-// another Machine on the organisation's private network can send any header it likes.
+// Who a request is from, by address (`agent/people.ts`), as SIGN_IN picks it (`config.ts`).
 //
-// Without Access, every request is the owner's, as before Mamilou knew people, but on a host named `<name>.localhost`,
-// which is the person `<name>@localhost`: two windows on two such names are two people, with no cookie for identity.
-// Without Access, reachability is the only boundary anyway: whoever reaches the app could be anyone.
+// Behind Cloudflare Access, the person its signed token names: Access puts the token in `Cf-Access-Jwt-Assertion` on
+// every request it lets through, signed with the team's key, and this checks the signature, the issuer (the team), the
+// audience (the Access application's AUD tag) and the expiry, then takes the address from its `email` claim. A token
+// without one, such as a service token's, names nobody. The unsigned `Cf-Access-Authenticated-User-Email` header is
+// never read: on Fly the app listens on `0.0.0.0`, where another Machine on the organisation's private network can send
+// any header it likes.
+//
+// Behind a proxy that signs people in (Tailscale Serve, Authelia, Authentik, oauth2-proxy), the address in the header it
+// names them in, believed only when the connection itself comes from the proxy's address: the socket's peer, never
+// `X-Forwarded-For` or any other header, which a client writes as it likes. Someone the proxy let in who is not the
+// owner or in FAMILY is told so, since a tailnet or a proxy may let in more people than the family.
+//
+// Locally, every request is the owner's, as before Mamilou knew people, but on a host named `<name>.localhost`, which
+// is the person `<name>@localhost`: two windows on two such names are two people, with no cookie for identity.
+// Reachability is then the only boundary: whoever reaches the app could be anyone.
 
+import { type BlockList, isIP } from "node:net";
 import { Jwt } from "hono/utils/jwt";
 import type { HonoJsonWebKey } from "hono/utils/jwt/jws";
+import { isEmailAddress } from "../config.ts";
 
-/** The address a request comes from, or `undefined` when it names nobody: it is then refused. */
-export type Identify = (request: Request) => Promise<string | undefined>;
+/** Someone the sign-in names, by `address`, who is not in the family: refused with a page that says so. */
+type Outsider = { outsider: string };
+
+/**
+ * The address a request comes from, given the address of the connection it came on (`peer`, when known); an
+ * `Outsider`; or `undefined` when it names nobody: it is then refused.
+ */
+export type Identify = (request: Request, peer?: string) => Promise<string | Outsider | undefined>;
 
 /** Where Access puts its token. */
 const TOKEN_HEADER = "cf-access-jwt-assertion";
@@ -107,6 +122,28 @@ export function accessIdentity(
 		} catch {
 			return undefined;
 		}
+	};
+}
+
+/**
+ * The person a proxy names in `header`, when the connection comes from one of `trustedProxies`: an IPv4 address that
+ * Node gives as IPv6 (`::ffff:10.0.0.1`) is checked as the IPv4 one. The address is lower-cased, as Access's is. The
+ * owner and `family` are let in; anyone else is an `Outsider`.
+ */
+export function headerIdentity(
+	{ header, trustedProxies, family }: { header: string; trustedProxies: BlockList; family: ReadonlySet<string> },
+	owner: string,
+): Identify {
+	return async (request, peer) => {
+		const version = peer === undefined ? 0 : isIP(peer);
+		if (peer === undefined || version === 0 || !trustedProxies.check(peer, version === 4 ? "ipv4" : "ipv6")) {
+			return undefined;
+		}
+		const address = request.headers.get(header)?.trim().toLowerCase();
+		if (address === undefined || !isEmailAddress(address)) {
+			return undefined;
+		}
+		return address === owner || family.has(address) ? address : { outsider: address };
 	};
 }
 

@@ -19,8 +19,9 @@ delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-delete process.env.ACCESS_AUD;
+for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
+	delete process.env[name];
+}
 delete process.env.OWNER_EMAIL;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 

@@ -1,7 +1,9 @@
 # Sharing and who sees what
 
-Each person signs in with their own address, through the family's sign-in page. What a person keeps is theirs until
-they share it.
+Each person signs in with their own address, through the sign-in whoever runs {assistant} put in front of it:
+Cloudflare Access, or a proxy such as Tailscale's. Behind a proxy, only the addresses on the family's list come in, and
+whoever runs {assistant} adds them to it (`FAMILY`); anyone else sees a page «Tu ne fais pas partie de cette famille»
+(“You're not in this family”) with the address they signed in with. What a person keeps is theirs until they share it.
 
 - **A conversation** is its owner's alone. Its menu shares it with the family, «Partager avec la famille» (“Share with
   the family”): everyone then reads all of it, from the start, and writes in it, each message under its writer's name.
