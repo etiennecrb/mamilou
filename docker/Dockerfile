@@ -1,7 +1,8 @@
-# The image a deployment runs: on Fly.io, one Machine behind a Cloudflare Tunnel. The app itself is unchanged: one Node process,
-# one SQLite file, no build-time configuration. Never bake a secret into this file; the model provider's key,
-# EXA_API_KEY, GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_EMBED_KEY, GOOGLE_CALENDAR_KEY, SPRITES_TOKEN and
-# CLOUDFLARE_TUNNEL_TOKEN are Fly secrets, and MODELS and the other settings are in fly.toml's [env].
+# The image a deployment runs: on Fly.io, one Machine behind a Cloudflare Tunnel; elsewhere, the app alone behind a
+# proxy that signs people in. The app itself is unchanged: one Node process, one SQLite file, no build-time
+# configuration. Never bake a secret into this file; the model provider's key, EXA_API_KEY, GOOGLE_MAPS_API_KEY,
+# GOOGLE_MAPS_EMBED_KEY, GOOGLE_CALENDAR_KEY, SPRITES_TOKEN and CLOUDFLARE_TUNNEL_TOKEN are Fly secrets, and MODELS and
+# the other settings are in fly.toml's [env].
 
 ARG NODE_VERSION=24.21.0
 # The digest that version's bookworm-slim tag names, so a rebuild gets the same base image. Bump both together:
@@ -59,13 +60,14 @@ COPY skills ./skills
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
-# The Fly Machine has no public IP: ingress is the Cloudflare Tunnel that the entrypoint starts. Its health
-# check still reaches the app over the private network, which requires binding every interface, not loopback.
+# The Fly Machine has no public IP: ingress is the Cloudflare Tunnel that the entrypoint starts when it has a token.
+# Without one, ingress is a proxy in front, and the app's port must be reachable only by it. Fly's health check reaches
+# the app over the private network, which requires binding every interface, not loopback.
 ENV HOST=0.0.0.0 PORT=8080 DATA_DIR=/data
 VOLUME ["/data"]
 
 # CMD, not ENTRYPOINT: `fly console` replaces the container command with `sleep inf` so that the app does not
 # start during a restore. With ENTRYPOINT the restore machine would run the app against the volume.
 # No `USER`: the entrypoint starts as root to give the root-owned volume to `node`, then runs the app as `node` and
-# the tunnel connector as `cloudflared`, a user of its own, so the app's processes cannot read the connector's token.
+# any tunnel connector as `cloudflared`, a user of its own, so the app's processes cannot read the connector's token.
 CMD ["/usr/local/bin/entrypoint.sh"]

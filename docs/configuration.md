@@ -38,6 +38,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `TRUSTED_PROXIES` | — | Required with `SIGN_IN=header`, and refused otherwise: the addresses or CIDR ranges the proxy connects from, comma-separated, such as `127.0.0.1,::1`. A request from any other address is refused |
 | `FAMILY` | — | With `SIGN_IN=header` only: the other people let in, by email address, comma-separated. The owner is always in. Anyone else the proxy names gets a page that says they are not in this family |
 | `OWNER_EMAIL` | `me@localhost` | The owner's address, as the sign-in gives it: whose every request is locally, and whose are the things from before Mamilou knew people. Required with `SIGN_IN`. Also the contact Wikimedia's policy asks for (without it Commons allows 10 requests a minute instead of 200). Printable ASCII with one `@` and no parentheses, or the start stops |
+| `CLOUDFLARE_TUNNEL_TOKEN` | — | The Docker image only ([how](#signing-in)): the Cloudflare Tunnel's token. Set, the image runs the tunnel's connector beside the app, and `SIGN_IN` must be `access`. Unset, the app runs alone, and `SIGN_IN` must be `header` or `access`. The app never sees it |
 
 ## Models
 
@@ -76,7 +77,7 @@ The app holds no passwords. Something in front of it signs people in, and `SIGN_
 
 **Cloudflare Access.** `SIGN_IN=access`, with `ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL`. Access's policy says who comes in. Each request is the person Access's signed token names, and one without a token is refused. An Access deployment from before `SIGN_IN` must add `SIGN_IN=access` before upgrading: without it, the start stops.
 
-**A proxy that signs people in.** `SIGN_IN=header`, with `IDENTITY_HEADER`, `TRUSTED_PROXIES`, `OWNER_EMAIL` and, for everyone else, `FAMILY`. The header must hold an email address. It is believed only on a connection from an address in `TRUSTED_PROXIES`, never from `X-Forwarded-For` or any other header. So the app must be reachable only through the proxy: keep it on `127.0.0.1` behind a proxy on the same machine, or on a network only the proxy reaches. Trust only the proxy that sets the header, never something else that connects from the same address: not cloudflared's loopback, nor Fly's private network range, or whoever reaches the tunnel or another Machine of the organisation could name anyone. For that reason the Docker image, which always runs a Cloudflare Tunnel connector beside the app, refuses `SIGN_IN=header`. The header each proxy sets:
+**A proxy that signs people in.** `SIGN_IN=header`, with `IDENTITY_HEADER`, `TRUSTED_PROXIES`, `OWNER_EMAIL` and, for everyone else, `FAMILY`. The header must hold an email address. It is believed only on a connection from an address in `TRUSTED_PROXIES`, never from `X-Forwarded-For` or any other header. So the app must be reachable only through the proxy: keep it on `127.0.0.1` behind a proxy on the same machine, or on a network only the proxy reaches. Trust only the proxy that sets the header, never something else that connects from the same address: not cloudflared's loopback, nor Fly's private network range, or whoever reaches the tunnel or another Machine of the organisation could name anyone. For that reason the Docker image allows only `SIGN_IN=access` when it runs a Cloudflare Tunnel connector. The header each proxy sets:
 
 | Proxy | `IDENTITY_HEADER` |
 |---|---|
@@ -99,6 +100,20 @@ FAMILY=partner@example.com
 Then `tailscale serve --bg 8080` serves the app's port to the tailnet over https.
 
 Should the app listen on its tailnet address too (`HOST=0.0.0.0`), a request that reaches it there carries no header and is refused. Never put the tailnet's addresses in `TRUSTED_PROXIES`: every device on the tailnet could then name anyone.
+
+**The Docker image.** `docker/Dockerfile` runs the app, and a Cloudflare Tunnel connector beside it only when `CLOUDFLARE_TUNNEL_TOKEN` is set. With the tunnel, `SIGN_IN` must be `access`: anyone may reach the tunnel, so unset or `header` stops the start. Without the token, the app runs alone, and `SIGN_IN` must be `header` or `access`: unset, the start stops, since whoever reached the port would be the owner. The image listens on every interface (`HOST=0.0.0.0`) for Fly's health check. In header mode, the app's port must then be reachable only by the proxy: never publish it to the internet. In access mode, the app checks Access's signed token on every request, whatever the route.
+
+With Tailscale, run the app in the network of a Tailscale container, where `tailscale serve` reaches it over loopback. `HOST=127.0.0.1` keeps it there. Put an auth key from Tailscale's admin console in a file outside the repository, such as `~/tailscale.env` holding `TS_AUTHKEY=tskey-auth-...`. A one-off key is enough: the container keeps its sign-in in its state volume.
+
+```bash
+docker build -f docker/Dockerfile -t mamilou .
+docker run -d --name tailscale -v tailscale:/var/lib/tailscale --env-file ~/tailscale.env \
+  -e TS_STATE_DIR=/var/lib/tailscale -e TS_HOSTNAME=mamilou tailscale/tailscale
+docker run -d --name mamilou --network container:tailscale -v mamilou:/data -e HOST=127.0.0.1 \
+  -e SIGN_IN=header -e IDENTITY_HEADER=Tailscale-User-Login -e TRUSTED_PROXIES=127.0.0.1 \
+  -e OWNER_EMAIL=you@example.com -e FAMILY=partner@example.com mamilou
+docker exec tailscale tailscale serve --bg 8080
+```
 
 ## The Google keys
 

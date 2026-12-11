@@ -21,7 +21,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `styles/` | Tailwind and Basecoat entry, and the palette |
 | `skills/` | The assistant's skills, in the Agent Skills format |
 | `scripts/` | `sprite.sh`, the Sprites and how the programs get into them; `sandbox-packages.txt` and `sandbox-requirements.txt`, those programs and Python libraries, which the local sandbox's image installs too; `sandbox-check.sh`, that image checked as the app runs it; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
-| `docker/` | The images: `Dockerfile` and the entrypoint that runs the app beside the Cloudflare Tunnel connector; `sandbox.Dockerfile`, the local sandbox's, one container per conversation |
+| `docker/` | The images: `Dockerfile` and the entrypoint that runs the app, beside the Cloudflare Tunnel connector when a tunnel token is set; `sandbox.Dockerfile`, the local sandbox's, one container per conversation |
 | `test/` | `node:test` files, one per area |
 
 ## Commands
