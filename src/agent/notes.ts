@@ -1437,12 +1437,9 @@ const openNote = defineTool({
 	name: NOTE_OPEN_TOOL,
 	description:
 		"Read a note in full: its Markdown text, and the revision a whole new text names. Without a note, list the archived notes, which the index leaves out.",
-	parameters: obj(
-		{
-			note: opt(str({ description: NOTE_REF })),
-		},
-		{ open: true },
-	),
+	parameters: obj({
+		note: opt(str({ description: NOTE_REF })),
+	}),
 	// It only reads: running it again returns the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
@@ -1485,25 +1482,22 @@ const showNote = defineTool({
 		"Use it whenever someone will act on a list: a list copied into your text cannot be ticked. It is drawn from the note as it is whenever they look, never as a copy, so do not repeat what it shows in your text.",
 		"Name the part by one of its headings, or by its first and last lines, each a whole line of the note as note_open shows it, whose list marker and box may be left out; with neither, the whole note.",
 	].join(" "),
-	parameters: obj(
-		{
-			note: str({ description: NOTE_REF }),
-			section: opt(
-				str({
-					description:
-						"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
-				}),
-			),
-			from: opt(
-				str({
-					description:
-						"The first line to show: a whole line of the note as note_open shows it, whose list marker and box may be left out. Without to, the list or paragraph it starts.",
-				}),
-			),
-			to: opt(str({ description: "With from, the last line to show: a whole line too." })),
-		},
-		{ open: true },
-	),
+	parameters: obj({
+		note: str({ description: NOTE_REF }),
+		section: opt(
+			str({
+				description:
+					"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
+			}),
+		),
+		from: opt(
+			str({
+				description:
+					"The first line to show: a whole line of the note as note_open shows it, whose list marker and box may be left out. Without to, the list or paragraph it starts.",
+			}),
+		),
+		to: opt(str({ description: "With from, the last line to show: a whole line too." })),
+	}),
 	// It only reads: running it again shows the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
@@ -1539,63 +1533,57 @@ const showNote = defineTool({
 });
 
 /** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
-const NOTE_EDIT_PARAMETERS = obj(
-	{
-		note: str({
-			description: `${NOTE_REF} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,
+const NOTE_EDIT_PARAMETERS = obj({
+	note: str({
+		description: `${NOTE_REF} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,
+	}),
+	create: opt(bool({ description: "Create the note, with its summary." })),
+	title: opt(
+		str({
+			description: `A new title, at most ${NOTE_TITLE_MAX} characters; the old one stays another name for it.`,
 		}),
-		create: opt(bool({ description: "Create the note, with its summary." })),
-		title: opt(
-			str({
-				description: `A new title, at most ${NOTE_TITLE_MAX} characters; the old one stays another name for it.`,
+	),
+	summary: opt(
+		str({
+			description: `Its line in the index: what it holds and when it helps, in one sentence of at most ${NOTE_SUMMARY_MAX} characters.`,
+		}),
+	),
+	aliases: opt(arr(str(), { description: "The other names it answers to, replacing those it has." })),
+	append: opt(str({ description: "Markdown added at the end of its text: a line of a list, a new section." })),
+	replace: opt(
+		arr(
+			obj({
+				old: str({ description: "Text of the note exactly as it is, found once." }),
+				new: str({ description: "What replaces it; empty to delete it." }),
 			}),
+			{ description: "Changes to parts of its text: a line ticked, a fact corrected, a section brought up to date." },
 		),
-		summary: opt(
-			str({
-				description: `Its line in the index: what it holds and when it helps, in one sentence of at most ${NOTE_SUMMARY_MAX} characters.`,
-			}),
-		),
-		aliases: opt(arr(str(), { description: "The other names it answers to, replacing those it has." })),
-		append: opt(str({ description: "Markdown added at the end of its text: a line of a list, a new section." })),
-		replace: opt(
-			arr(
-				obj(
-					{
-						old: str({ description: "Text of the note exactly as it is, found once." }),
-						new: str({ description: "What replaces it; empty to delete it." }),
-					},
-					{ open: true },
-				),
-				{ description: "Changes to parts of its text: a line ticked, a fact corrected, a section brought up to date." },
-			),
-		),
-		text: opt(
-			str({
-				description:
-					"Its whole new text, replacing all it holds: to reorganize it or bring a plan up to date. Give revision with it.",
-			}),
-		),
-		revision: opt(
-			int({
-				description:
-					"With text: the revision you read the note at, from note_open, or from the prompt for Family. A note changed since is refused, so nothing saved meanwhile is lost.",
-			}),
-		),
-		mergeInto: opt(
-			str({
-				description: "Another note that takes this one's text and names; this one is archived.",
-			}),
-		),
-		state: opt(
-			unsafe<NoteState>({
-				type: "string",
-				enum: [...NOTE_STATES],
-				description: "active; archived once its topic is over; trashed only when someone asks to delete it.",
-			}),
-		),
-	},
-	{ open: true },
-);
+	),
+	text: opt(
+		str({
+			description:
+				"Its whole new text, replacing all it holds: to reorganize it or bring a plan up to date. Give revision with it.",
+		}),
+	),
+	revision: opt(
+		int({
+			description:
+				"With text: the revision you read the note at, from note_open, or from the prompt for Family. A note changed since is refused, so nothing saved meanwhile is lost.",
+		}),
+	),
+	mergeInto: opt(
+		str({
+			description: "Another note that takes this one's text and names; this one is archived.",
+		}),
+	),
+	state: opt(
+		unsafe<NoteState>({
+			type: "string",
+			enum: [...NOTE_STATES],
+			description: "active; archived once its topic is over; trashed only when someone asks to delete it.",
+		}),
+	),
+});
 
 /**
  * The answer a call is part of: its run, and the latest message the run answers, so a message placed while it goes on
@@ -1615,7 +1603,7 @@ const editNote = defineTool({
 	].join(" "),
 	parameters: NOTE_EDIT_PARAMETERS,
 	execute: async (args, api, context) => {
-		// The arguments are checked against the schema, which lets other keys through: only its own fields go on.
+		// The schema refuses other keys, the page's own fields among them; only its own fields go on all the same.
 		const { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state } = args;
 		const edit: NoteEdit = { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state };
 		const { result, before } = await api.commit(async (tx) => {
