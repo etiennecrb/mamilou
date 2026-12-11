@@ -80,8 +80,8 @@ On an app's page, the swipe goes back to the Apps page instead.
   empty, it is one rounded row, which opens into the card once tapped.
 - The composer's + button attaches files, up to 25 MB each, and holds the conversation's switches: «Utiliser les
   documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.
-  A switch flips in place and the menu stays open, so several can be flipped at once. A small number on the + counts
-  the switches that are on, the documents' included; with none on, it is gone.
+  A switch flips in place and the menu stays open, so several can be flipped at once. A tick marks each switch that is
+  on.
 
 ## Connectors
 

@@ -2403,17 +2403,6 @@
 	.composer-menu [aria-checked="false"] .composer-switch-mark {
 		@apply invisible;
 	}
-	/* How many switches are on, a small green-tinted pill on the +'s top-end corner like a notification's: quiet, since
-	   it is a state and not something waiting. Placed from the glyph's centre, so it sits on the + at either button
-	   size, the ghost button having no box to see at rest. */
-	.composer-count {
-		top: calc(50% - 1.125rem);
-		inset-inline-start: calc(50% + 0.125rem);
-		@apply pointer-events-none absolute flex h-4 min-w-4 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--primary)_16%,var(--background))] px-1 text-[0.625rem] font-semibold leading-none text-primary tabular-nums;
-	}
-	.composer-count[hidden] {
-		display: none;
-	}
 	/* A description's pencil, at the end of its line. */
 	.inline-edit {
 		@apply ms-1 inline-flex size-6 align-middle text-muted-foreground hover:text-foreground;

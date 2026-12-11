@@ -417,13 +417,10 @@ test("the composer's + switches each connector, with the draft's sent with its f
 	assert.match(draft, /<input type="hidden" name="connector-web" value="off" disabled=""\/>/);
 	assert.match(draft, /<input type="hidden" name="connector-maps" value="on" disabled=""\/>/, "sent once flipped");
 	assert.match(draft, /role="menuitemcheckbox" aria-checked="false" data-composer-switch="connector-web"/);
-	assert.match(
-		draft,
-		/data-composer-count="true" aria-hidden="true">1<\/span>/,
-		"the + counts the switches that are on",
-	);
-	assert.match(draft, /aria-describedby="composer-count-label"/);
-	assert.match(draft, /id="composer-count-label"[^>]*>1 on<\/span>/, "and says it to a screen reader");
+	assert.match(draft, /role="menuitemcheckbox" aria-checked="true" data-composer-switch="connector-maps"/);
+	const plus = /<button class="btn composer-attach"[^>]*>(.*?)<\/button>/.exec(draft)?.[1] ?? "";
+	assert.match(plus, /^<svg[^>]*>.*<\/svg>$/, "the + is its glyph alone, with no count of the switches on");
+	assert.doesNotMatch(draft, /aria-describedby/);
 
 	const open = await html(
 		Composer({ post: "/c/4/messages", language: "fr", connectors: { switches, post: "/c/4/connectors" } }),
@@ -432,43 +429,33 @@ test("the composer's + switches each connector, with the draft's sent with its f
 	assert.match(open, /data-composer-switch="connector-maps" data-post="\/c\/4\/connectors\/maps"/);
 	assert.match(open, /Google Maps/);
 
-	const counted = (on: boolean[]) =>
-		html(
-			Composer({
-				post: "/new/messages",
-				language: "fr",
-				library: { on: on[0] ?? false },
-				connectors: {
-					switches: ["wiki", "recipes", "cliquet"].map((id, i) => ({
-						connector: {
-							id,
-							builtIn: false as const,
-							label: id,
-							about: ".",
-							...(id === "cliquet" ? { apps: true as const } : {}),
-						},
-						on: on[i + 1] ?? false,
-					})),
-				},
-			}),
-		);
-	const four = await counted([true, true, true, true]);
+	const four = await html(
+		Composer({
+			post: "/new/messages",
+			language: "fr",
+			library: { on: true },
+			connectors: {
+				switches: ["wiki", "recipes", "cliquet"].map((id) => ({
+					connector: {
+						id,
+						builtIn: false as const,
+						label: id,
+						about: ".",
+						...(id === "cliquet" ? { apps: true as const } : {}),
+					},
+					on: true,
+				})),
+			},
+		}),
+	);
 	const itemOf = (id: string) =>
 		new RegExp(`data-composer-switch="connector-${id}">(.*?)</button>`).exec(four)?.[1] ?? "";
 	assert.match(itemOf("cliquet"), /<rect width="7"/, "the menu keeps each switch's icon: the apps' grid");
 	assert.doesNotMatch(itemOf("wiki"), /<rect/, "another connector's plug");
-	assert.match(
-		four,
-		/data-composer-count="true" aria-hidden="true">4<\/span>/,
-		"the library counts as a connector does",
-	);
-	assert.match(four, />4 activés<\/span>/);
-	const none = await counted([false, false, false, false]);
-	assert.match(none, /data-composer-count="true" aria-hidden="true" hidden="">0<\/span>/, "nothing on, no badge");
-	assert.match(none, /id="composer-count-label"[^>]*><\/span>/, "and nothing to say");
+	assert.equal(four.match(/aria-checked="true"/g)?.length, 4, "the library ticks as a connector does");
 
 	const bare = await html(Composer({ post: "/new/messages", language: "en" }));
-	assert.doesNotMatch(bare, /composer-count|menuitemcheckbox/, "no switch, no count");
+	assert.doesNotMatch(bare, /menuitemcheckbox/, "no switch, only Attach files");
 });
 
 /** A fake agent whose every person is `me@localhost`, recording what the connector routes ask of it. */

@@ -622,7 +622,6 @@ function flip(item) {
 	const name = item.dataset.composerSwitch;
 	const on = item.getAttribute("aria-checked") !== "true";
 	item.setAttribute("aria-checked", on ? "true" : "false");
-	countSwitches();
 	const field = composer()?.elements[name];
 	if (field) {
 		field.value = on ? "on" : "off";
@@ -667,21 +666,6 @@ document.addEventListener(
 	},
 	true,
 );
-
-// The +'s badge: how many of the menu's switches are on, and the button's description, which says it in words.
-function countSwitches() {
-	const count = composer()?.querySelectorAll('[data-composer-switch][aria-checked="true"]').length ?? 0;
-	const badge = composer()?.querySelector("[data-composer-count]");
-	if (badge) {
-		badge.textContent = String(count);
-		badge.hidden = count === 0;
-	}
-	const label = document.getElementById("composer-count-label");
-	if (label) {
-		const words = count === 1 ? label.dataset.one : label.dataset.many;
-		label.textContent = count === 0 ? "" : words.replace("{count}", String(count));
-	}
-}
 
 // --- Libraries ----------------------------------------------------------------------------------------------
 // A library's section (the Documents page's, a project's) takes files picked or dropped on it: each is uploaded like an
