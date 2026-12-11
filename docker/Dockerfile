@@ -1,7 +1,7 @@
 # The image a deployment runs: on Fly.io, one Machine behind a Cloudflare Tunnel. The app itself is unchanged: one Node process,
-# one SQLite file, no build-time configuration. Never bake a secret into this file; FIREWORKS_API_KEY,
+# one SQLite file, no build-time configuration. Never bake a secret into this file; the model provider's key,
 # EXA_API_KEY, GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_EMBED_KEY, GOOGLE_CALENDAR_KEY, SPRITES_TOKEN and
-# CLOUDFLARE_TUNNEL_TOKEN are Fly secrets, and MODEL and the other settings are in fly.toml's [env].
+# CLOUDFLARE_TUNNEL_TOKEN are Fly secrets, and MODELS and the other settings are in fly.toml's [env].
 
 ARG NODE_VERSION=24.21.0
 # The digest that version's bookworm-slim tag names, so a rebuild gets the same base image. Bump both together:

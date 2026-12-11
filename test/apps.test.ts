@@ -10,7 +10,7 @@ import { after, test } from "node:test";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-apps-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.GOOGLE_CALENDAR_KEY;

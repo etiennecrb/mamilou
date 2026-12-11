@@ -73,7 +73,7 @@ const google = fakeGoogle((sent) => {
 	return undefined;
 });
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-calendar-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 process.env.TZ = ZONE;
 process.env.GOOGLE_CALENDAR_KEY = JSON.stringify({
 	type: "service_account",

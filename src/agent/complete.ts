@@ -1,7 +1,24 @@
-import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
+import {
+	type Api,
+	clampThinkingLevel,
+	contentText,
+	type Model,
+	type Models,
+	type ThinkingLevel,
+} from "@earendil-works/pi-ai";
 
 /** An image a request carries, base64-encoded: a page or a photo, shrunk in the sandbox (`describe.ts`). */
 export type RequestImage = { data: string; mimeType: string };
+
+/**
+ * The thinking level of a one-shot request: as little as `model` allows, so it answers within its few tokens and the
+ * guard's timeout. `undefined`, which sends none, turns thinking off; a model that cannot turn it off, as recent
+ * Claude, GPT-5 and Gemini 3 models, would otherwise think at its provider's default, so it gets its lowest level.
+ */
+export function leastThinking(model: Model<Api>): ThinkingLevel | undefined {
+	const level = clampThinkingLevel(model, "off");
+	return level === "off" ? undefined : level;
+}
 
 /**
  * One plain completion beside the transcript, as the title and tool-label requests are: not a durable task, and
@@ -29,7 +46,7 @@ export async function completeText(
 			systemPrompt: request.systemPrompt,
 			messages: [{ role: "user", content, timestamp: Date.now() }],
 		},
-		{ maxTokens: request.maxTokens, cacheRetention: "none", signal },
+		{ maxTokens: request.maxTokens, cacheRetention: "none", signal, reasoning: leastThinking(model) },
 	);
 	if (message.stopReason === "error" || message.stopReason === "aborted") {
 		throw new Error(message.errorMessage ?? `${request.what} ${message.stopReason}`);

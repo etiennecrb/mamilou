@@ -45,6 +45,7 @@ import {
 	SKILLS_SCRIPT,
 	type SpriteSandboxOptions,
 } from "../src/agent/sandbox-sprite.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -973,7 +974,7 @@ test("the root scripts on Docker do what they say, run here as this user in a sc
 test("the database's owner ID is made once, and erased conversations wait in a list until they are removed", async () => {
 	const harness = await Harness.open(
 		new MemoryStorage(),
-		{ models: buildModels().models, registry: createRegistry() },
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	try {

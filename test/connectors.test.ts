@@ -27,6 +27,7 @@ import {
 	toolLabelKey,
 } from "../src/agent/connectors.ts";
 import { buildModels } from "../src/agent/models.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { Composer } from "../src/ui/composer.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
@@ -118,7 +119,7 @@ async function withConnectors(
 	}
 	const harness = await Harness.open(
 		new MemoryStorage(),
-		{ models: buildModels().models, registry, settings: { extensions: [web, maps, map, library] } },
+		{ models: buildModels(FAUX_MODELS).models, registry, settings: { extensions: [web, maps, map, library] } },
 		context,
 	);
 	const keeper = connectors({

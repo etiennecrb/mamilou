@@ -92,8 +92,13 @@ function lastUserText(messages: readonly Message[]): string {
 	return "";
 }
 
-export function devModelProvider() {
-	const faux = fauxProvider({ tokensPerSecond: 80, tokenSize: { min: 2, max: 6 } });
+/** The fake model as `faux-1`, or as each of `ids`, all answering alike: a test tells the roles apart by the ID. */
+export function devModelProvider(ids?: readonly string[]) {
+	const faux = fauxProvider({
+		tokensPerSecond: 80,
+		tokenSize: { min: 2, max: 6 },
+		...(ids === undefined ? {} : { models: ids.map((id) => ({ id })) }),
+	});
 	let calls = 0;
 	const reply: FauxResponseFactory = (context) => {
 		// Keep one response queued at all times, so the fake model never runs dry.

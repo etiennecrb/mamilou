@@ -12,7 +12,7 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 // The settings are read once, by the first module that needs them, which the dev model's imports reach: the last test
 // opens the agent in a directory of its own, so it is set before anything is imported.
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-title-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));

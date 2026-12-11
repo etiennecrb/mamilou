@@ -51,7 +51,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 - The URL is the `mamilou listening on …` line in `<dir>/server.log`. Stop only what you started, with `kill -- -<pgid>`, never `pkill` on a shared pattern.
 - With the variables of `docs/configuration.md` in its environment, the same command runs with the real services, which are billed. A Sprite of its own comes from `scripts/sprite.sh new` and goes with `scripts/sprite.sh rm`: never another instance's or a deployment's. On Docker, a `SANDBOX_NAME` of its own does the same; its containers and the `<name>-work` and `<name>-app` volumes go with `docker rm` and `docker volume rm`.
 - **Never read, print or store a secret yourself.** When a key is missing, say which.
-- Without `MODEL`, the faux model answers: it thinks, writes Markdown and calls a tool, and asks with a card for "ask me", saves for "remember that …", fails for "fail", makes a plan for "make a plan", proposes a task for "schedule: …". `src/agent/dev-model.ts` lists the rest.
+- Without `MODELS`, the faux model answers: it thinks, writes Markdown and calls a tool, and asks with a card for "ask me", saves for "remember that …", fails for "fail", makes a plan for "make a plan", proposes a task for "schedule: …". `src/agent/dev-model.ts` lists the rest.
 
 ## Coding conventions
 

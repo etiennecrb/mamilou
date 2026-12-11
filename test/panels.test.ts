@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-panels-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");

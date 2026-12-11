@@ -14,7 +14,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, SetTimer } from "@earendil-works/pi-durable";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedules-"));
-process.env.MODEL = "faux/faux-1";
+delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
 delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;

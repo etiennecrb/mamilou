@@ -1,4 +1,4 @@
-// A faux MCP server for local development and tests, beside the faux model: with no MODEL set, the catalog's addresses
+// A faux MCP server for local development and tests, beside the faux model: while it runs, the catalog's addresses
 // `https://faux.invalid/mcp` and `https://faux.invalid/signin`, which takes each person's sign-in through a faux
 // authorization server, reach this instead of the network (`.invalid` never resolves anywhere). It lists a tool
 // that only reads, one that changes something and one that would send a message, so a review proposes each mode, and

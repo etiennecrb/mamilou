@@ -9,6 +9,24 @@ if (config.assistantName !== undefined) {
 	setAssistantName(config.assistantName);
 }
 
+/**
+ * MODELS as the start line says it: each entry, its model and the roles it has, with the conversations' thinking
+ * level, as `main=anthropic/<model-id> (default, guard, thinking high) cheap=fireworks/<model-id> (light)`.
+ */
+function modelsLine(): string {
+	const { models, ...roles } = config.models;
+	return Object.entries(models)
+		.map(([name, entry]) => {
+			const has = Object.entries(roles)
+				.filter(([, named]) => named === name)
+				.map(([role]) => role);
+			const thinking = roles.default === name ? [`thinking ${entry.thinking}`] : [];
+			const said = [...has, ...thinking];
+			return `${name}=${entry.model}${said.length === 0 ? "" : ` (${said.join(", ")})`}`;
+		})
+		.join(" ");
+}
+
 const agent = await openAgent();
 const app = createApp(agent);
 
@@ -28,7 +46,7 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 	const skills = agent.skills.length === 0 ? "none" : agent.skills.join(" ");
 	const calendar = agent.calendar ? "on" : "off";
 	console.log(
-		`mamilou listening on http://${info.address}:${info.port} (model ${config.model}, thinking ${config.thinkingLevel}, mcp ${mcp}, calendar ${calendar}, shell ${shell}, skills ${skills})`,
+		`mamilou listening on http://${info.address}:${info.port} (models ${modelsLine()}, mcp ${mcp}, calendar ${calendar}, shell ${shell}, skills ${skills})`,
 	);
 });
 
