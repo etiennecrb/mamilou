@@ -19,6 +19,7 @@ import {
 	readNotes,
 	readVersions,
 	restoreVersion,
+	shareFromChip,
 	undoEdit,
 } from "./notes.ts";
 import { reaches } from "./people.ts";
@@ -143,6 +144,9 @@ export function notebook(deps: NotebookDeps) {
 							});
 						}, context);
 					},
+					/** Their note given to the family from its chip under an answer, as it was at `seen` (`shareFromChip`). */
+					shareFromChip: (id: number, seen: number) =>
+						harness.commit((tx) => shareFromChip(tx, id, seen, by(), audience), context),
 				},
 				/**
 				 * Projects: a layer over a note, which conversations belong to (`notes.ts`, `app.thread`). A person makes them,

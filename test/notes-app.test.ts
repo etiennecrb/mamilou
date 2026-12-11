@@ -218,7 +218,7 @@ test("an answer's change to a note is undone from its chip, done again, and undo
 			const page = await (await app.fetch(new Request(`http://localhost/c/${id}`))).text();
 			return [
 				...page.matchAll(
-					/<span class="receipt" id="receipt-[^"]+"(?: data-state="(\w+)")?>.*?<\/a>(?:<button.*?<\/button>)?<\/span>/g,
+					/<span class="receipt" id="receipt-[^"]+"(?: data-state="(\w+)")?>.*?<\/a>(?:<button.*?<\/button>)*<\/span>/g,
 				),
 			];
 		};
@@ -295,6 +295,112 @@ test("an answer's change to a note is undone from its chip, done again, and undo
 		const refused = await app.fetch(undo(path, { ...milk, seen, action: "undo" }, "marie.localhost"));
 		assert.equal(refused.status, 403);
 		assert.equal((await list())?.revision, Number(seen), "nothing changed");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a note an answer started is given to the family from its chip by its owner alone, once, and nothing else is", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const me = agent.as(OWNER);
+		const started = await chat(agent, "Please add a rake to my garden list");
+		const added = await chat(agent, "Please add seeds to my garden list");
+		const noted = await chat(agent, "Remember that I like green tea");
+		const camping = await chat(agent, "Please add a tent to my camping list");
+		const note = async (title: string) => (await me.notes.read()).notes.find((each) => each.title === title);
+		const garden = await note("Garden list");
+		assert.ok(garden);
+		assert.equal(garden.owner, OWNER, "a private conversation's note is its owner's");
+		assert.equal(garden.body, "- [ ] a rake\n\n- [ ] seeds");
+		const path = (conversation: ConversationId, id: number) => `/c/${conversation}/notes/${id}/share`;
+		const give = (conversation: ConversationId, id: number, seen: number | string, host = "localhost") =>
+			app.fetch(undo(path(conversation, id), { seen: String(seen) }, host));
+		const offers = async (conversation: ConversationId, id: number, host = "localhost") =>
+			(await (await app.fetch(new Request(`http://${host}/c/${conversation}`))).text()).includes(
+				`hx-post="${path(conversation, id)}"`,
+			);
+
+		// The chip of the answer that started it offers it; the one that only added to it does not.
+		assert.ok(await offers(started, garden.id));
+		assert.ok(!(await offers(added, garden.id)));
+		assert.equal((await give(added, garden.id, garden.revision)).status, 403, "this conversation did not start it");
+		// Family was only changed, as notes the family has are: nothing to give.
+		assert.equal(
+			(await give(noted, 2, (await me.notes.read()).notes.find((each) => each.id === 2)?.revision ?? 0)).status,
+			403,
+		);
+		// Another person does not read the conversation, nor the note once it is shared.
+		assert.equal((await give(started, garden.id, garden.revision, "marie.localhost")).status, 404);
+		await me.share(started, true);
+		assert.ok(!(await offers(started, garden.id, "marie.localhost")));
+		assert.equal((await give(started, garden.id, garden.revision, "marie.localhost")).status, 403);
+		await me.share(started, false);
+		// A chip drawn before the note changed, and a request that names no revision.
+		assert.equal((await give(started, garden.id, garden.revision - 1)).status, 409);
+		assert.equal((await give(started, garden.id, "")).status, 400);
+		// A note it started that the person made a project since: given from the project's menu, with its conversations.
+		const tent = await note("Camping list");
+		assert.ok(tent);
+		await me.notes.edit({ note: `#${tent.id}`, project: true });
+		const project = await note("Camping list");
+		assert.ok(!(await offers(camping, tent.id)));
+		assert.equal((await give(camping, tent.id, project?.revision ?? 0)).status, 409);
+		assert.equal((await note("Camping list"))?.owner, OWNER, "nothing changed");
+		// A note it started that is in the trash, its start undone from the chip.
+		const toys = await chat(agent, "Please add a ball to my toys list");
+		const box = await note("Toys list");
+		assert.ok(box);
+		const undoToys = undo(`/c/${toys}/notes/${box.id}/undo`, {
+			after: "1",
+			seen: String(box.revision),
+			action: "undo",
+		});
+		assert.equal((await app.fetch(undoToys)).status, 204);
+		const trashed = await note("Toys list");
+		assert.equal(trashed?.state, "trashed");
+		assert.ok(!(await offers(toys, box.id)));
+		assert.equal((await give(toys, box.id, trashed?.revision ?? 0)).status, 409);
+		assert.equal((await note("Toys list"))?.owner, OWNER);
+		assert.equal((await note("Garden list"))?.owner, OWNER, "nothing was given on the way");
+
+		// Its owner gives it: the family reads it now, its earlier versions stay theirs, and the chip offers it no more.
+		assert.equal((await give(started, garden.id, garden.revision)).status, 204);
+		const given = await note("Garden list");
+		assert.equal(given?.owner, undefined);
+		assert.equal(given?.body, garden.body);
+		assert.ok((given?.revision ?? 0) > garden.revision, "a new revision, which sends the transcript again");
+		const hers = await (await app.fetch(new Request(`http://marie.localhost/notes/${garden.id}/panel`))).text();
+		assert.match(hers, /Garden list/);
+		assert.equal((await agent.as("marie@localhost").notes.versions(garden.id)).length, 0);
+		assert.ok((await me.notes.versions(garden.id)).length > 0);
+		assert.ok(!(await offers(started, garden.id)));
+		assert.match(await (await app.fetch(new Request(`http://localhost/c/${started}`))).text(), /Saved to Garden list/);
+		assert.equal((await give(started, garden.id, given?.revision ?? 0)).status, 409, "a click sent twice is refused");
+
+		// Its start is no longer undone from that chip, which would take it from everyone; a later answer's change still is.
+		const undoes = async (conversation: ConversationId) =>
+			(await (await app.fetch(new Request(`http://localhost/c/${conversation}`))).text()).includes(
+				`hx-post="/c/${conversation}/notes/${garden.id}/undo"`,
+			);
+		assert.ok(!(await undoes(started)));
+		assert.ok(await undoes(added));
+		const seen = String(given?.revision);
+		const unstart = await app.fetch(
+			undo(`/c/${started}/notes/${garden.id}/undo`, { after: "1", seen, action: "undo" }),
+		);
+		assert.equal(unstart.status, 409, "a page drawn before it was given cannot do it either");
+		assert.match(await unstart.text(), /Garden list was given to the family since/);
+		assert.equal((await note("Garden list"))?.state, "active");
+		assert.equal(
+			(await app.fetch(undo(`/c/${added}/notes/${garden.id}/undo`, { before: "1", after: "2", seen, action: "undo" })))
+				.status,
+			204,
+		);
+		const undone = await note("Garden list");
+		assert.equal(undone?.body, "- [ ] a rake");
+		assert.equal(undone?.owner, undefined, "and it stays the family's");
 	} finally {
 		await agent.close();
 	}

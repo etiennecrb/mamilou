@@ -1119,7 +1119,8 @@
 		@apply cursor-pointer transition-colors hover:text-foreground;
 	}
 	/* What an answer saved, as chips at its end that open it in the panel, with Undo or Redo at their end behind a
-	   hairline. An undone change's chip is quieter, its notebook grey. */
+	   hairline, and Give to the family after them for a note of the reader's own the answer started. An undone change's
+	   chip is quieter, its notebook grey. */
 	.receipts {
 		@apply flex flex-wrap gap-2;
 	}
@@ -1133,7 +1134,11 @@
 		@apply min-w-0 truncate;
 	}
 	.receipt-action {
-		@apply h-full shrink-0 cursor-pointer rounded-e-full border-s ps-2.5 pe-3 text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+		@apply inline-flex h-full shrink-0 cursor-pointer items-center gap-1.5 border-s ps-2.5 pe-3 text-foreground transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring last:rounded-e-full [&>svg]:size-3.5 [&>svg]:shrink-0;
+	}
+	/* Give to the family shows its people icon, and on a phone the icon alone, so the note's name keeps its room. */
+	.receipt-action-label {
+		@apply max-sm:sr-only;
 	}
 	/* What the steps touched, as small icons before the line: the web, a map, the calendar, a note. */
 	.activity-icons {

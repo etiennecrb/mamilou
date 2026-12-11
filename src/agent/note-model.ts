@@ -149,11 +149,25 @@ export function editRevisionsOf(details: unknown): EditRevisions | undefined {
  * Where an answer's edits of a note stand now, from the note as the reader sees it and its versions, which its chip
  * says and acts on: `saved` while the note holds what they made, `undone` while it holds what was there before (a note
  * they created is in the trash), `changed` once anything else changed it since. `undefined` when it cannot be undone
- * or done again: the note is not the reader's, a note that was there before is in the trash, or the version to put
- * back is no longer kept. Nothing is stored: the state is read from what the note holds, its text and summary, since a
- * version put back can leave out a name another note took meanwhile.
+ * or done again: the note is not the reader's, a note that was there before is in the trash, the version to put
+ * back is no longer kept, or a note the answer started was given to the family since (`givenSince`). Nothing is
+ * stored: the state is read from what the note holds, its text and summary, since a version put back can leave out a
+ * name another note took meanwhile.
  */
 export type EditState = "saved" | "undone" | "changed";
+
+/**
+ * Whether `note`, which an answer started at revision `started`, is the family's now though it started as someone's
+ * own: it was given to the family since, and undoing its start would take it from everyone. `versions` are those kept,
+ * or those the reader sees; without the version it started as, a note of the family's counts as given, as it may be.
+ */
+export function givenSince(note: Note, versions: readonly Version[], started: number): boolean {
+	if (note.owner !== undefined || note.revision === started) {
+		return false;
+	}
+	const first = versions.find((version) => version.note.revision === started)?.note;
+	return first === undefined || first.owner !== undefined;
+}
 
 export function editState(
 	note: Note | undefined,
@@ -171,6 +185,9 @@ export function editState(
 	if (edit.before === undefined) {
 		if (note.state === "trashed") {
 			return "undone";
+		}
+		if (givenSince(note, versions, edit.after)) {
+			return undefined;
 		}
 		return holds(after) ? "saved" : "changed";
 	}
