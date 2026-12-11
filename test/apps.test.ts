@@ -30,6 +30,7 @@ const { Allowed, connectors } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { DEV_MCP_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { APP_PAGE_TYPE, storedMcpServer } = await import("../src/agent/mcp.ts");
+const { McpError, McpHttpError } = await import("@earendil-works/pi-mcp");
 const { isAppsEndpoint, isBuilderTool, splitGuidance } = await import("../src/agent/apps-service.ts");
 const { toolLabel } = await import("../src/ui/tool-name.ts");
 type CatalogState = import("../src/agent/catalog.ts").CatalogState;
@@ -240,6 +241,127 @@ test("every program the model runs carries the name of the person asking as its 
 	assert.equal(result?.isError, true);
 	assert.match(JSON.stringify(result?.output), /Refused: milk is already on the list\./);
 	assert.equal(remarkFor("x".repeat(300)).length, 200, "a remark fits what the service keeps");
+	await server.close();
+});
+
+test("a call naming a tool the service no longer has reads its tools again once a minute, waits for them, and says so; only no answer at all says the service could not be reached", async () => {
+	let clock = 0;
+	let follows = 0;
+	/** What a reading of the tools waits on, when a test holds it. */
+	let reading: Promise<void> | undefined;
+	const apps = familyApps({
+		harness: {} as never,
+		context,
+		service: () => undefined,
+		askerOf: async () => "Marie",
+		now: () => clock,
+		follow: async () => {
+			follows += 1;
+			await reading;
+		},
+	});
+	const refusal = "Refused: in execute, tool 'add_item' not found in shopping";
+	const failing: Record<string, () => CallToolResult> = {
+		open_app: () => ({ content: [{ type: "text", text: "Unknown tool: 'open_app'" }], isError: true }),
+		execute: () => ({ content: [{ type: "text", text: refusal }], isError: true }),
+		describe_app: () => {
+			throw new McpError(-32602, "Unknown tool: describe_app");
+		},
+		docs: () => {
+			throw new McpError(-32601, "Method not found");
+		},
+		build_app: () => {
+			throw new McpHttpError(503, "Service Unavailable");
+		},
+		accept_share: () => {
+			throw new Error("a bug of the bridge");
+		},
+		show_app: () => {
+			throw new TypeError("fetch failed", {
+				cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+			});
+		},
+	};
+	const server = storedMcpServer(
+		{
+			name: "cliquet",
+			url: DEV_APPS_ENDPOINT,
+			connect: async () => ({
+				listTools: async () => [],
+				callTool: async (name: string) => (failing[name] ?? (() => ({ content: [] })))(),
+				close: async () => undefined,
+			}),
+		},
+		{
+			tools: Object.keys(failing).map((name) => ({ name, description: name, inputSchema: { type: "object" } })),
+		},
+		"Cliquet: the family's apps.",
+		apps.hooks(),
+	);
+	const call = async (name: string) => {
+		const tool = server.extension.tools?.find((listed) => listed.name === `mcp__cliquet__${name}`);
+		assert.ok(tool);
+		return tool.execute({ app: "family/chores" }, { conversationId: 7 } as never, context);
+	};
+	const read =
+		/Cliquet answered, but it no longer has the tool open_app: its tools changed, and were read again: go on with the tools you are offered from your next step\. Cliquet is up, so this is not an outage\./;
+
+	const first = await call("open_app");
+	assert.equal(first?.isError, true);
+	assert.match(JSON.stringify(first?.output), read);
+	assert.doesNotMatch(
+		JSON.stringify(first?.output),
+		/Unknown tool/,
+		"the model reads the explanation, not the bare answer",
+	);
+	assert.doesNotMatch(
+		JSON.stringify(first?.output),
+		/list_apps|describe_app/,
+		"it names no tool that may be renamed too",
+	);
+	assert.equal(follows, 1, "the tools are read again");
+
+	clock = 30_000;
+	assert.match(JSON.stringify((await call("open_app"))?.output), read, "every such call is explained");
+	assert.equal(follows, 1, "but read again once within the minute");
+
+	// A reading that takes too long: the call answers after a few seconds all the same, promising nothing.
+	clock = 60_000;
+	let release = () => undefined as void;
+	reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const started = Date.now();
+	const late = await call("open_app");
+	assert.ok(Date.now() - started >= 4_500, "the call waited for the reading");
+	assert.match(
+		JSON.stringify(late?.output),
+		/its tools changed, and are being read again: try again in a moment, with the tools you are offered then/,
+	);
+	assert.equal(follows, 2, "and read them again once the minute passed");
+	release();
+	reading = undefined;
+
+	await assert.rejects(call("describe_app"), /no longer has the tool describe_app/, "MCP's invalid-params answer");
+	// An app's refusal or a program's traceback that speaks of a tool is the app's, as the service wrote it.
+	assert.match(
+		JSON.stringify((await call("execute"))?.output),
+		/Refused: in execute, tool 'add_item' not found in shopping/,
+	);
+	clock = 200_000;
+	const unchanged = (message: string) => (error: Error) => error.message === message;
+	await assert.rejects(call("docs"), unchanged("Method not found"), "a method the server lacks is left as it is");
+	await assert.rejects(
+		call("build_app"),
+		unchanged("Service Unavailable"),
+		"an HTTP error is an answer, left as it is",
+	);
+	await assert.rejects(call("accept_share"), unchanged("a bug of the bridge"), "and so is a bug");
+	await assert.rejects(call("show_app"), (error: Error) => {
+		assert.match(error.message, /^Cliquet could not be reached, or did not answer in time \(fetch failed\)/);
+		return true;
+	});
+	assert.equal(follows, 2, "nothing but a gone tool reads the tools again");
 	await server.close();
 });
 
@@ -1702,6 +1824,66 @@ test("a call under way on the family's endpoint finishes across a reading of its
 		const listed = await listing;
 		assert.equal(listed?.read, true, "the list asked of the old connection is answered");
 		assert.ok(listed?.data.apps.some((row) => row.app === "family/shopping"));
+	} finally {
+		fauxApps.reset();
+		await agent.close();
+	}
+});
+
+test("a conversation whose call names a tool the service dropped is told the tools changed, and its very next step has them as read again", async () => {
+	fauxApps.reset();
+	const agent = await openAgent();
+	try {
+		const me = agent.as(OWNER);
+		const catalog = await onlyFauxApps(agent, "Renamed");
+		const id = (await catalog.state()).appsService;
+		assert.ok(id);
+		await catalog.follow();
+		// A new version of the service: a tool goes, and another has new words. The catalog still offers the old ones, and
+		// listing the new ones takes a moment, longer than the model's next step would wait for.
+		fauxApps.upgrade({
+			listsAfterMs: 300,
+			tools: (tools) =>
+				tools
+					.filter((tool) => tool.name !== "ask_for_app_file")
+					.map((tool) =>
+						tool.name === "describe_app" ? { ...tool, description: "Describe an app, as the new version does." } : tool,
+					),
+		});
+		const conversation = await me.start(
+			{ text: "send a file to add_item in the shopping app", files: [] },
+			"apps-tool-gone",
+			"en",
+		);
+		const opened = await me.get(conversation);
+		assert.ok(opened);
+		await opened.waitForIdle(context);
+		const read = async () => {
+			const view = await viewState(opened, context);
+			const said = JSON.stringify(view.value.entries);
+			view.dispose();
+			return said;
+		};
+		assert.ok(
+			fauxApps.calls.some((call) => call.tool === "ask_for_app_file"),
+			"the old tool was called",
+		);
+		const answered = await read();
+		assert.match(
+			answered,
+			/Cliquet answered, but it no longer has the tool ask_for_app_file: its tools changed, and were read again/,
+		);
+		assert.doesNotMatch(answered, /Unknown tool: 'ask_for_app_file'/);
+		assert.ok(
+			(await catalog.state()).entries[id]?.followed?.changes.removed.includes("ask_for_app_file"),
+			"the tools were read again before the call answered",
+		);
+		// The step after the call, in the same turn, was asked with the tools as read again: only it can have their words.
+		assert.match(answered, /Describe an app, as the new version does\./, "the turn's next step has the new words");
+
+		await me.send(opened, { text: "add jam to the shopping app", files: [] }, "apps-tool-gone-next", "en");
+		await opened.waitForIdle(context);
+		assert.equal(fauxApps.calls.at(-1)?.args.code, 'app.add_item(item="jam")', "and the app works");
 	} finally {
 		fauxApps.reset();
 		await agent.close();

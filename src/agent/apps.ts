@@ -19,7 +19,7 @@ import {
 	type Harness,
 	section,
 } from "@earendil-works/pi-durable";
-import type { CallToolResult } from "@earendil-works/pi-mcp";
+import { type CallToolResult, JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
 import {
 	APPS_EXTENSION,
@@ -48,7 +48,7 @@ import {
 } from "./apps-service.ts";
 import { type CatalogEntry, resourceUriOf } from "./catalog.ts";
 import type { FileStore } from "./files.ts";
-import { type McpDirect, type McpHooks, mcpToolName } from "./mcp.ts";
+import { type McpDirect, type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
 import type { AskWhen } from "./modes.ts";
 import { loadsFromElsewhere } from "./screens.ts";
 import { cut, oneLine, visible } from "./text.ts";
@@ -279,6 +279,61 @@ const RENDERER_MAX = 16_000_000;
  */
 const RENDERER_URI_TTL_MS = 60_000;
 
+/**
+ * How often a call that names a tool the service no longer has reads the service's tools and the apps again, at most:
+ * a conversation that calls several gone tools in a row, or several conversations at once, read them once.
+ */
+const TOOLS_READ_AGAIN_MS = 60_000;
+
+/**
+ * How long a call that names a tool the service no longer has waits for that reading, so the model's next step has the
+ * tools as read again; past it, the call answers all the same, and the reading goes on.
+ */
+const TOOLS_READ_WAIT_MS = 5_000;
+
+/**
+ * Whether `failure` of a call of `tool` is the service's own answer that it has no such tool, its tools changed since
+ * they were read, as when a version of the service renames them: the whole answer is `Unknown tool: '<tool>'`, as an
+ * error result or a JSON-RPC invalid-params error, as MCP's own example answers one. Nothing else is, so an app's
+ * refusal or a program's traceback that speaks of a tool is never taken for it.
+ */
+function toolGone(tool: string, failure: McpFailure): boolean {
+	if (!failure.answered || (failure.code !== undefined && failure.code !== JSON_RPC_ERROR_CODES.invalidParams)) {
+		return false;
+	}
+	const name = tool.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return new RegExp(`^unknown tool:?\\s*(['"\`]?)${name}\\1\\.?$`, "i").test(failure.text.trim());
+}
+
+/**
+ * What the model reads when the service no longer has tool `tool`, instead of the service's bare answer: once its
+ * tools were read again (`read`), or while they still are.
+ */
+function toolGoneText(tool: string, read: boolean): string {
+	const tools = read
+		? "its tools changed, and were read again: go on with the tools you are offered from your next step"
+		: "its tools changed, and are being read again: try again in a moment, with the tools you are offered then";
+	return `${APPS_SERVICE} answered, but it no longer has the tool ${tool}: ${tools}. ${APPS_SERVICE} is up, so this is not an outage.`;
+}
+
+/** Whether `promise` settled within `ms`; it goes on either way. */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<false>((resolve) => {
+		timer = setTimeout(() => resolve(false), ms);
+	});
+	try {
+		return await Promise.race([promise.then(() => true), late]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** What the model reads when a call of the service got no answer: a lost connection or a timeout. */
+function unreachableText(failure: McpFailure): string {
+	return `${APPS_SERVICE} could not be reached, or did not answer in time (${failure.text}). If the call made a change, it may or may not have been made: look in the app before you make it again.`;
+}
+
 /** The text of a result, as the service wrote it, cleaned of what a reader cannot see and cut. */
 function textOf(result: CallToolResult): string {
 	const text = result.content
@@ -373,6 +428,8 @@ type AppsDeps = {
 	askerOf(id: ConversationId): Promise<string>;
 	/** The Harness clock. */
 	now(): number;
+	/** Read the service's tools again, as the catalog follows them (`follow` in `catalog.ts`). Never throws. */
+	follow?(): Promise<void>;
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
 	store?: Pick<FileStore, "put" | "size">;
 };
@@ -442,6 +499,11 @@ export function familyApps(deps: AppsDeps) {
 		});
 		return reading;
 	}
+
+	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
+	const readAgain = remembered(deps.now, TOOLS_READ_AGAIN_MS, async () => {
+		await Promise.all([deps.follow?.(), refresh()]);
+	});
 
 	/**
 	 * A new version of an app that holds data waits for a person's yes: a program of `build_app` that publishes an app
@@ -815,7 +877,9 @@ export function familyApps(deps: AppsDeps) {
 		/**
 		 * What the app adds around the model's calls of the family's apps service: every program carries the name of the
 		 * person asking; a `build_app` that published, and a deletion, read the list again once they went, so a new app
-		 * is in the next request's prompt.
+		 * is in the next request's prompt. A call that names a tool the service no longer has reads its tools and the
+		 * apps again, waiting a few seconds at most so the model's next step has them, and tells the model so; one that
+		 * got no answer says the service could not be reached.
 		 */
 		hooks(): McpHooks {
 			return {
@@ -826,6 +890,15 @@ export function familyApps(deps: AppsDeps) {
 					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
 						await refresh();
 					}
+				},
+				failed: async (tool, failure) => {
+					if (!failure.answered) {
+						return unreachableText(failure);
+					}
+					if (!toolGone(tool, failure)) {
+						return undefined;
+					}
+					return toolGoneText(tool, await settlesWithin(readAgain.get(), TOOLS_READ_WAIT_MS));
 				},
 			};
 		},

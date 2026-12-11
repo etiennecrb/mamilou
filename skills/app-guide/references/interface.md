@@ -118,8 +118,9 @@ The first use: a conversation about a private document with the web off, so noth
 - A key typed there replaces the deployment's, only once the deployment has the key it is sealed with.
 - A Cliquet endpoint has «Le service d’apps de la famille» (“The family's apps service”): switched on, its apps are
   the family's, which `references/apps.md` describes, and its builder comes with them. Its tools follow Cliquet's:
-  read again at each start, each night and when the Apps page opens, a tool keeps its mode and a new one {assistant} does
-  not know starts on «Jamais» (“Never”). Its card says when they were last read and what last changed.
+  read again at each start, each night, when the Apps page opens and when a call names a tool Cliquet no longer has,
+  a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). Its card says when they
+  were last read and what last changed.
 - A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
   «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
   «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When

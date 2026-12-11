@@ -554,6 +554,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		service: () => host.appsService(),
 		askerOf,
 		now,
+		// The catalog is made below; a call that names a tool the service no longer has comes after.
+		follow: () => owned.follow(),
 		store,
 	});
 	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's

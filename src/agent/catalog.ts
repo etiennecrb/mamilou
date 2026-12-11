@@ -799,7 +799,8 @@ export function catalog(deps: CatalogDeps) {
 
 		/**
 		 * Bring the family's apps service's tools in line with what its endpoint lists now (`followService`): at the
-		 * start, at night, and when the Apps page opens. Never throws: a reading that fails is logged, and changes nothing.
+		 * start, at night, when the Apps page opens, and when a call names a tool the service no longer has (`apps.ts`).
+		 * Never throws: a reading that fails is logged, and changes nothing.
 		 */
 		follow,
 
