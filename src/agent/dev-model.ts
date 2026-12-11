@@ -410,7 +410,7 @@ export function devModelProvider(ids?: readonly string[]) {
 			const edit: Record<string, string | boolean> =
 				known === undefined
 					? { note: title, create: true, summary: `What we keep in our ${list} list.`, append: `- [ ] ${text}` }
-					: { note: `#${known[1]}`, append: `- [ ] ${text}` };
+					: { note: known[0], append: `- [ ] ${text}` };
 			calls += 1;
 			return fauxAssistantMessage(
 				[
@@ -429,7 +429,7 @@ export function devModelProvider(ids?: readonly string[]) {
 				return fauxAssistantMessage(
 					[
 						fauxThinking(`It is ${known[0]}: show it, for ticking.`),
-						fauxToolCall(SHOW_NOTE_TOOL, { note: `#${known[1]}` }, { id: `dev-call-${calls}` }),
+						fauxToolCall(SHOW_NOTE_TOOL, { note: known[0] }, { id: `dev-call-${calls}` }),
 					],
 					{ stopReason: "toolUse" },
 				);

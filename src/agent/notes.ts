@@ -1421,6 +1421,38 @@ export function noteText(note: Note): string {
 const NOTE_REF =
 	"The note: its title, another of its names, or its #number, as the index gives them. Family is a note too.";
 
+/** What `note_edit` and `show_note` add to NOTE_REF (`refuseUnseenNumber`). */
+const NUMBER_SEEN =
+	"Its #number alone names only Family, this conversation's project, or a note you opened or wrote in this conversation.";
+
+/**
+ * Refuse the note of `data` that `ref` names by its number alone when the conversation has not read it: it neither
+ * opened nor wrote it (`seen`, its NotesSeen), and its prompt does not give it, as it gives Family whole and the note
+ * of the project it belongs to (`project`) by its number. A number copied wrong reaches another note, as one did,
+ * which only the result's title told. A note named by its title or another of its names is never refused, nor one
+ * note_open opens, nor a number that names no note, which the edit then refuses as such.
+ */
+function refuseUnseenNumber(
+	data: NotesData,
+	ref: string | undefined,
+	seen: Readonly<Record<string, Seen>>,
+	project: number | undefined,
+) {
+	const id = ref === undefined ? undefined : numberOf(ref);
+	const note = id === undefined ? undefined : data.notes.find((candidate) => candidate.id === id);
+	if (
+		note === undefined ||
+		note.special !== undefined ||
+		note.id === projectNote(data, project)?.id ||
+		seen[String(note.id)] !== undefined
+	) {
+		return;
+	}
+	throw new NoteError(
+		`#${note.id} is ${quote(note.title)}, which this conversation has not opened or written: name it by its title, or open it first.`,
+	);
+}
+
 /**
  * Who conversation `id`'s notes are for (`audienceOf`): its owner while it is private, the family once it is shared.
  * A conversation without its thread document is the owner's, as one from before people is.
@@ -1483,7 +1515,7 @@ const showNote = defineTool({
 		"Name the part by one of its headings, or by its first and last lines, each a whole line of the note as note_open shows it, whose list marker and box may be left out; with neither, the whole note.",
 	].join(" "),
 	parameters: obj({
-		note: str({ description: NOTE_REF }),
+		note: str({ description: `${NOTE_REF} ${NUMBER_SEEN}` }),
 		section: opt(
 			str({
 				description:
@@ -1501,8 +1533,11 @@ const showNote = defineTool({
 	// It only reads: running it again shows the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
-		const audience = await conversationAudience(api, api.conversationId, context);
-		const note = noteOf(notesFor(await readNotes(api, context), audience), args.note);
+		const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
+		const data = notesFor(await readNotes(api, context), audienceOf(thread));
+		const seen = (await api.snapshot(NotesSeen, api.conversationId, context))?.notes ?? {};
+		refuseUnseenNumber(data, args.note, seen, thread.project);
+		const note = noteOf(data, args.note);
 		if (note.state === "trashed") {
 			throw new NoteError(`${note.title} is in the trash: nothing of it can be shown.`);
 		}
@@ -1535,7 +1570,7 @@ const showNote = defineTool({
 /** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
 const NOTE_EDIT_PARAMETERS = obj({
 	note: str({
-		description: `${NOTE_REF} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,
+		description: `${NOTE_REF} ${NUMBER_SEEN} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,
 	}),
 	create: opt(bool({ description: "Create the note, with its summary." })),
 	title: opt(
@@ -1614,7 +1649,13 @@ const editNote = defineTool({
 				...turnOf(await tx.doc(LiveDoc, api.conversationId)),
 			};
 			// Read in the commit, so a conversation shared meanwhile edits with the family's audience, not its owner's.
-			const audience = audienceOf(await tx.doc(Thread, api.conversationId));
+			const thread = await tx.doc(Thread, api.conversationId);
+			const audience = audienceOf(thread);
+			// The note it changes, and the one it merges into, which takes its text and names.
+			const visible = notesFor(await tx.doc(Notes), audience);
+			const seen = (await tx.doc(NotesSeen, api.conversationId)).notes;
+			refuseUnseenNumber(visible, create === true ? undefined : note, seen, thread.project);
+			refuseUnseenNumber(visible, mergeInto, seen, thread.project);
 			const revisions = new Map((await tx.doc(Notes)).notes.map((note) => [note.id, note.revision]));
 			const edited = await editNotes(tx, edit, by, audience);
 			await seeNote(tx, api.conversationId, edited.note, by.at);

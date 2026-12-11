@@ -40,6 +40,7 @@ import {
 	makesVersion,
 	type NoteEdit,
 	NoteError,
+	NotesSeen,
 	noteFromV1,
 	notesChangedBy,
 	notesExtension,
@@ -463,6 +464,93 @@ test("the note tools refuse an argument they do not take, naming it, a page's ow
 	});
 	const edit = { note: "Garden", summary: "What we grow.", replace: [{ old: "Sow", new: "Sowed" }], state: "active" };
 	assert.deepEqual(call(NOTE_EDIT_TOOL, edit), edit);
+});
+
+test("a bare number names only a note this conversation opened or wrote, and a title or another name always does", async () => {
+	await withHarness(async (harness) => {
+		const create = () =>
+			harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
+		const [writer, stranger, reader, named, shared] = [
+			await create(),
+			await create(),
+			await create(),
+			await create(),
+			await create(),
+		];
+		const edit = (conversation: number, args: JsonObject) =>
+			noteTool(NOTE_EDIT_TOOL).execute(args, toolApi(harness, conversation, 1_000), context);
+		const show = (conversation: number, note: string) =>
+			noteTool(SHOW_NOTE_TOOL).execute({ note }, toolApi(harness, conversation, 1_000), context);
+		const open = (conversation: number, note: string) =>
+			noteTool(NOTE_OPEN_TOOL).execute({ note }, toolApi(harness, conversation, 1_000), context);
+		const unseen = (id: number, title: string) => (error: unknown) =>
+			error instanceof NoteError &&
+			error.message ===
+				`#${id} is "${title}", which this conversation has not opened or written: name it by its title, or open it first.`;
+
+		await edit(writer, { note: "Garden", create: true, summary: "What we grow.", aliases: ["Vegetables"] });
+		await edit(writer, { note: "#3", append: "- [ ] Sow the beans" });
+		await edit(writer, { note: "3", append: "- [ ] Water the tomatoes" });
+
+		assert.equal(await harness.snapshot(NotesSeen, stranger, context), undefined, "it has seen no note at all");
+		await assert.rejects(edit(stranger, { note: "#3", append: "- [ ] Rake" }), unseen(3, "Garden"));
+		await assert.rejects(edit(stranger, { note: " 3 ", state: "archived" }), unseen(3, "Garden"));
+		await assert.rejects(show(stranger, "#3"), unseen(3, "Garden"));
+		await assert.rejects(edit(stranger, { note: "#9", append: "- [ ] Rake" }), /There is no note "#9"/);
+		// Nor into a note it has not seen, which would take another note's text and names.
+		await edit(writer, { note: "Beds", create: true, summary: "Raised beds.", append: "- [ ] Paint" });
+		await assert.rejects(edit(stranger, { note: "Beds", mergeInto: "#3" }), unseen(3, "Garden"));
+		assert.equal((await readNotes(harness, context)).notes.find((note) => note.id === 4)?.state, "active");
+		await edit(stranger, { note: "garden", append: "- [ ] Rake the leaves" });
+		await edit(stranger, { note: "#3", append: "- [ ] Weed" });
+		await edit(stranger, { note: "Beds", mergeInto: "#3" });
+
+		await open(reader, "#3");
+		await show(reader, "#3");
+		await edit(reader, { note: "#3", append: "- [ ] Pick the beans" });
+
+		await edit(named, { note: "vegetables", append: "- [ ] Mulch" });
+		await show(named, "Vegetables");
+		const garden = (await readNotes(harness, context)).notes.find((note) => note.id === 3);
+		assert.equal(garden?.body.split("\n").filter((line) => line.startsWith("- [ ]")).length, 7);
+
+		// In a conversation shared with the family, the same: by number once it wrote it, by title always.
+		await harness.commit(async (tx) => {
+			(await tx.doc(Thread, shared)).shared = true;
+			await editNotes(tx, { note: "Chores", create: true, summary: "Who does what at home." }, page(), FAMILY);
+		}, context);
+		await assert.rejects(edit(shared, { note: "#5", append: "- [ ] Dishes" }), unseen(5, "Chores"));
+		await assert.rejects(show(shared, "#3"), /There is no note "#3"/, "not a note of the family's");
+		await edit(shared, { note: "Chores", append: "- [ ] Dishes" });
+		await edit(shared, { note: "#5", append: "- [ ] Laundry" });
+	});
+});
+
+test("Family and a conversation's own project, which its prompt gives, are named by number without being opened", async () => {
+	await withHarness(async (harness) => {
+		const create = () =>
+			harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
+		const [inProject, elsewhere] = [await create(), await create()];
+		const edit = (conversation: number, args: JsonObject) =>
+			noteTool(NOTE_EDIT_TOOL).execute(args, toolApi(harness, conversation, 1_000), context);
+		const show = (conversation: number, note: string) =>
+			noteTool(SHOW_NOTE_TOOL).execute({ note }, toolApi(harness, conversation, 1_000), context);
+		const kitchen = await harness.commit(async (tx) => {
+			const project = { note: "Kitchen", create: true, summary: "Redoing the kitchen.", project: true } as const;
+			const { note } = await editNotes(tx, project, { ...page(), person: OWNER }, ME);
+			(await tx.doc(Thread, inProject)).project = note.id;
+			return note.id;
+		}, context);
+
+		await show(inProject, "#2");
+		await show(inProject, `#${kitchen}`);
+		assert.equal(await harness.snapshot(NotesSeen, inProject, context), undefined, "nothing recorded as opened");
+		await edit(inProject, { note: `#${kitchen}`, append: "- [ ] Choose the tiles" });
+		await edit(elsewhere, { note: "#2", append: "- Likes tea" });
+		const unseen = new RegExp(`#${kitchen} is "Kitchen", which this conversation has not opened or written`);
+		await assert.rejects(edit(elsewhere, { note: `#${kitchen}`, append: "- [ ] Paint" }), unseen);
+		await assert.rejects(show(elsewhere, `#${kitchen}`), unseen, "another conversation's project");
+	});
 });
 
 test("show_note says which of its lines is not a whole line of the note, and the line to give instead", async () => {
