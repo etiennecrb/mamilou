@@ -52,4 +52,6 @@ account.
 ## When something fails
 
 - A check that fails says why: fix the draft and check again. When the same failure comes back, tell the person.
-- When the builder cannot be reached, say so, and keep what the person said in a note only if they ask.
+- When the builder cannot be reached, say so plainly. Never lose what the person asked the app to keep: keep its
+  first lines in a note meanwhile, the topic's note or a note of what waits for the apps, and move them into the app
+  once it is published, taking them out of the note.
