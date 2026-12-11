@@ -59,7 +59,7 @@ Every prompt lists the family's documents by name and a one-sentence description
 
 ## Connectors and keys
 
-The owner adds each connector after reading what its server lists and says. Its address must be a public https host, checked against every address its name resolves to at each connection, and a redirect is never followed. The prompt holds what the owner confirmed, never what the server says later, except for the family's apps service, whose tools are re-read, cleaned and capped, with unknown tools on Never.
+The owner adds each connector after reading what its server lists and says. Its address must be a public https host, checked against every address its name resolves to at each connection, and a redirect is never followed. The prompt holds what the owner confirmed, never what the server says later, except for the family's apps service, whose tools are re-read, cleaned and capped, with unknown tools on Never. They are re-read at each start, each night, when the Apps page opens or the owner changes the entry, and, at most once a minute, when a call names a tool the service no longer has.
 
 Typed keys and each person's sign-ins are stored sealed with `CONNECTOR_KEY`. A key goes only to its server, in the header the owner named; a sign-in's tokens only to its server and the authorization server it names. Neither reaches the model, a page or the log. A sign-in returns to `APP_URL`, never to an address read from a request, and its state is bound to its person, used once and only within ten minutes. Disconnect forgets it, and revokes it where the server allows. A person's own sign-in is used only in their private conversations and their own scheduled runs.
 

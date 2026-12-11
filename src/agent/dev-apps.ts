@@ -10,7 +10,8 @@
 //
 // The family's account is `family`. It has a shopping list and a draft it never published; Marie shared her recipes,
 // which wait to be accepted. `build_app` publishes an app of the same shape under any name, when its program calls
-// `builder.publish(…)`. `fauxApps.calls` keeps every call, for a test to read.
+// `builder.publish(…)`. A tool it no longer lists, after a test's `upgrade`, answers `Unknown tool`, as Cliquet's
+// does. `fauxApps.calls` keeps every call, for a test to read.
 
 import type { CallToolResult, ReadResourceResult, Tool } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
@@ -457,14 +458,20 @@ const firstTools = (names: string[]): Tool[] =>
 const FIRST_ENDPOINT_TOOLS = firstTools(["list_my_apps", "open_app", "read", "write", "show", "accept_share"]);
 const FIRST_BUILDER_TOOLS = firstTools(["read_guide", "create_app", "check_app", "publish"]);
 
+/**
+ * A new version of the faux Cliquet, for a test: its tools as `tools` changes them, its guidance, and how long it takes
+ * to list them, as a slow network would.
+ */
+type Version = { tools?: (tools: Tool[]) => Tool[]; instructions?: string; listsAfterMs?: number };
+
 /** The faux Cliquet: one family's apps in memory, reached by the person's endpoint. */
 function fauxAppsService() {
 	let { apps, waiting } = startingApps();
 	const calls: FauxCall[] = [];
 	/** Whether it answers as Cliquet's first version did, for a test of a catalog read then. */
 	let first = false;
-	/** A new version of the service, for a test: its tools as `version` changes them, and its guidance. */
-	let version: { tools?: (tools: Tool[]) => Tool[]; instructions?: string } = {};
+	/** A new version of the service, for a test (`Version`). */
+	let version: Version = {};
 	/** A tool whose calls wait, for a test, until it lets them go. */
 	let held: { tool: string; until: Promise<void> } | undefined;
 
@@ -754,6 +761,12 @@ function fauxAppsService() {
 		return answer(`Deleted ${name} and its data.`, { app: name, deleted: true });
 	}
 
+	/** The tools the endpoint lists now. */
+	function listed(): Tool[] {
+		const tools = structuredClone(first ? FIRST_ENDPOINT_TOOLS : ENDPOINT_TOOLS);
+		return version.tools?.(tools) ?? tools;
+	}
+
 	/** A connection to the person's endpoint. */
 	function connection(): McpConnection {
 		// A call on a connection closed while it ran gets no answer, as over the network.
@@ -761,11 +774,17 @@ function fauxAppsService() {
 		return {
 			instructions: version.instructions ?? INSTRUCTIONS,
 			listTools: async () => {
-				const tools = structuredClone(first ? FIRST_ENDPOINT_TOOLS : ENDPOINT_TOOLS);
-				return version.tools?.(tools) ?? tools;
+				if (version.listsAfterMs !== undefined) {
+					await new Promise((resolve) => setTimeout(resolve, version.listsAfterMs));
+				}
+				return listed();
 			},
 			callTool: async (name, args = {}) => {
 				calls.push({ tool: name, args: structuredClone(args) });
+				// As Cliquet's MCP server answers a tool it does not list, one a new version renamed or dropped.
+				if (!first && !listed().some((tool) => tool.name === name)) {
+					return refused(`Unknown tool: '${name}'`);
+				}
 				if (held?.tool === name) {
 					await held.until;
 				}
@@ -818,7 +837,7 @@ function fauxAppsService() {
 		 * List the tools as `tools` changes them, and say `instructions`, as a new version of the service would, for the
 		 * connections opened after it.
 		 */
-		upgrade(next: { tools?: (tools: Tool[]) => Tool[]; instructions?: string }) {
+		upgrade(next: Version) {
 			version = next;
 		},
 		/** Hold the calls of tool `tool` until the function returned is called. */

@@ -20,8 +20,11 @@ import {
 	type ClientCapabilities,
 	McpClient,
 	McpConnectionClosedError,
+	McpError,
 	type McpFetch,
+	McpHttpError,
 	McpSessionExpiredError,
+	McpTimeoutError,
 	type ReadResourceResult,
 	StreamableHttpTransport,
 	type Tool,
@@ -96,7 +99,57 @@ export type McpHooks = {
 	 * panel such as an upload's, which no later call lays out again. Otherwise the page draws it again when opened.
 	 */
 	keepsScreen?(tool: string): boolean;
+	/**
+	 * What the model reads instead of a call of `tool` that failed, or `undefined` to keep the failure as it is: an
+	 * error result the server answered replaces its content, and an error thrown before or instead of an answer is
+	 * thrown again with that text, its cause kept. The call's answer waits for it, so it may do something first.
+	 */
+	failed?(tool: string, failure: McpFailure): Promise<string | undefined> | string | undefined;
 };
+
+/**
+ * A call that failed, as `McpHooks.failed` hears it: the text the server answered with, as an error result, a JSON-RPC
+ * error (with its `code`) or an HTTP error (with its status in the text), or the error thrown when it gave no answer: a
+ * lost connection, a timeout or the network's failure.
+ */
+export type McpFailure = { answered: true; text: string; code?: number } | { answered: false; text: string };
+
+/** A deadline the bridge itself set (`within`) passed: the server gave no answer in time. */
+class TimedOutError extends Error {
+	override name = "TimedOutError";
+}
+
+/** The network's own errors, as Node names them, on fetch's error or its causes. */
+const NETWORK_CODE = /^(?:ECONN\w+|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR_\w+)$/;
+
+/** Whether `error` says the server gave no answer: a lost connection, a timeout, or a request the network failed. */
+function unanswered(error: unknown): boolean {
+	if (error instanceof McpConnectionClosedError || error instanceof McpTimeoutError || error instanceof TimedOutError) {
+		return true;
+	}
+	for (let cause: unknown = error, depth = 0; cause instanceof Error && depth < 5; cause = cause.cause, depth++) {
+		const code = (cause as { code?: unknown }).code;
+		if (typeof code === "string" && NETWORK_CODE.test(code)) {
+			return true;
+		}
+	}
+	// fetch's own failure, whatever its cause.
+	return error instanceof TypeError && error.message === "fetch failed";
+}
+
+/**
+ * The failure `error`, thrown by a call: the server's JSON-RPC or HTTP error, or no answer at all; `undefined` for
+ * anything else, such as a bug, which goes on as it is.
+ */
+function failureOf(error: unknown): McpFailure | undefined {
+	if (error instanceof McpError) {
+		return { answered: true, text: error.message, code: error.code };
+	}
+	if (error instanceof McpHttpError) {
+		return { answered: true, text: `HTTP ${error.status}: ${error.message}` };
+	}
+	return unanswered(error) ? { answered: false, text: (error as Error).message } : undefined;
+}
 
 /**
  * The longest result of a screen kept with its call, as JSON: a panel's few fields, with the draft's list of data files
@@ -235,11 +288,16 @@ function parametersOf(tool: Tool) {
 	});
 }
 
+/** The text of `result`'s content. */
+function textOf(result: CallToolResult): string {
+	return result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
+}
+
 /** Resolves like `promise`, or rejects once `ms` pass, so a silent server cannot hold up startup. */
 async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 	let timer: NodeJS.Timeout | undefined;
 	const deadline = new Promise<never>((_resolve, reject) => {
-		timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms);
+		timer = setTimeout(() => reject(new TimedOutError(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms);
 	});
 	try {
 		return await Promise.race([promise, deadline]);
@@ -481,9 +539,15 @@ function mcpExtension(
 					if (error instanceof McpOAuthAuthorizationRequiredError) {
 						return { output: [{ type: "text" as const, text: SIGN_IN_ENDED }], isError: true };
 					}
-					throw error;
+					const failure = failureOf(error);
+					const instead = failure === undefined ? undefined : await hooks?.failed?.(tool.name, failure);
+					throw instead === undefined ? error : new Error(instead, { cause: error });
 				}
 				await hooks?.settled?.(tool.name, sent, result, api.conversationId);
+				const instead =
+					result.isError === true
+						? await hooks?.failed?.(tool.name, { answered: true, text: textOf(result) })
+						: undefined;
 				// A screen the server drew for this call, for a connection that said the app draws them: the page draws it
 				// again from the call's arguments when the person opens it, and the transcript keeps that there is one,
 				// never what it showed; but a panel the hooks keep is kept, its page and its few fields, to draw as it was.
@@ -493,7 +557,7 @@ function mcpExtension(
 					result.isError !== true &&
 					result.structuredContent !== undefined;
 				const panel = screen && hooks?.keepsScreen?.(tool.name) === true ? keptScreen(tool, result) : undefined;
-				const content = toLlmContent(result);
+				const content = instead === undefined ? toLlmContent(result) : [{ type: "text" as const, text: instead }];
 				return {
 					output:
 						content.length > 0
