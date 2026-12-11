@@ -87,6 +87,37 @@ test("a note is created with its summary and its first text, and answers to its 
 	assert.equal(next.note.id, note?.id);
 });
 
+/** The notes extension's tool named `name`. */
+function noteTool(name: string) {
+	const tool = (notesExtension().tools ?? []).find((candidate) => candidate.name === name);
+	assert.ok(tool);
+	return tool;
+}
+
+test("note_edit states a title's and a summary's limits, and one too long is refused with its length", () => {
+	const fields = (noteTool(NOTE_EDIT_TOOL).parameters as { properties: Record<string, { description?: string }> })
+		.properties;
+	assert.match(fields.title?.description ?? "", /at most 80 characters/);
+	assert.match(fields.note?.description ?? "", /With create, the new note's title, at most 80 characters/);
+	assert.match(fields.summary?.description ?? "", /one sentence of at most 200 characters/);
+	const garden = { note: "Garden", create: true, summary: "What we grow and when." };
+	assert.throws(
+		() => applyEdit(initialNotes(), { ...garden, summary: "s".repeat(230) }, chat(3)),
+		/A summary is one sentence of 200 characters at most: yours has 230\./,
+	);
+	assert.throws(
+		() => applyEdit(initialNotes(), { ...garden, note: "t".repeat(95) }, chat(3)),
+		/A title is 80 characters at most: yours has 95\./,
+	);
+	const data = notesAfter([garden]);
+	assert.throws(
+		() => applyEdit(data, { note: "Garden", summary: `${"s".repeat(201)} ` }, chat(3)),
+		/yours has 201\./,
+		"counted as it would be kept, without the spaces around it",
+	);
+	assert.throws(() => applyEdit(data, { note: "Garden", title: "t".repeat(81) }, chat(3)), /yours has 81\./);
+});
+
 test("an edit applies whole or not at all, and an edit that changes nothing makes no version", () => {
 	const before = notesAfter([{ ...films, append: "- [ ] Dune" }]);
 	const snapshot = JSON.stringify(before);

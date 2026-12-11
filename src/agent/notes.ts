@@ -467,7 +467,7 @@ function titleOf(value: string): string {
 		throw new NoteError("A note needs a title.");
 	}
 	if (title.length > NOTE_TITLE_MAX) {
-		throw new NoteError(`A title is ${NOTE_TITLE_MAX} characters at most.`);
+		throw new NoteError(`A title is ${NOTE_TITLE_MAX} characters at most: yours has ${title.length}.`);
 	}
 	if (numberOf(title) !== undefined) {
 		throw new NoteError("A title cannot be a number: a number names a note by its id.");
@@ -478,7 +478,9 @@ function titleOf(value: string): string {
 function summaryOf(value: string): string {
 	const summary = visibleLine(value);
 	if (summary.length > NOTE_SUMMARY_MAX) {
-		throw new NoteError(`A summary is ${NOTE_SUMMARY_MAX} characters at most: one sentence.`);
+		throw new NoteError(
+			`A summary is one sentence of ${NOTE_SUMMARY_MAX} characters at most: yours has ${summary.length}.`,
+		);
 	}
 	return summary;
 }
@@ -1499,10 +1501,20 @@ const showNote = defineTool({
 /** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
 const NOTE_EDIT_PARAMETERS = obj(
 	{
-		note: str({ description: `${NOTE_REF} With create, the new note's title.` }),
+		note: str({
+			description: `${NOTE_REF} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,
+		}),
 		create: opt(bool({ description: "Create the note, with its summary." })),
-		title: opt(str({ description: "A new title; the old one stays another name for it." })),
-		summary: opt(str({ description: "Its line in the index: what it holds and when it helps, in one sentence." })),
+		title: opt(
+			str({
+				description: `A new title, at most ${NOTE_TITLE_MAX} characters; the old one stays another name for it.`,
+			}),
+		),
+		summary: opt(
+			str({
+				description: `Its line in the index: what it holds and when it helps, in one sentence of at most ${NOTE_SUMMARY_MAX} characters.`,
+			}),
+		),
 		aliases: opt(arr(str(), { description: "The other names it answers to, replacing those it has." })),
 		append: opt(str({ description: "Markdown added at the end of its text: a line of a list, a new section." })),
 		replace: opt(
