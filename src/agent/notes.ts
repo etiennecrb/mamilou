@@ -301,6 +301,14 @@ function lineDiff(
 	return { added, removed };
 }
 
+/** `body` with every box left empty: two texts that differ only by what is ticked are the same once unboxed. */
+function unboxed(body: string): string {
+	return body
+		.split("\n")
+		.map((line) => line.replace(CHECKLIST_LINE, "$1[ ]"))
+		.join("\n");
+}
+
 /** A checklist line's box and text, or `undefined` for a line that is not one. */
 function checklistLine(line: string): { done: boolean; text: string } | undefined {
 	const box = CHECKLIST_LINE.exec(line);
@@ -959,6 +967,22 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 
 	if (!leaving) {
 		changeState();
+	}
+	// A summary left as it was while the text changed went on announcing what a note no longer held: the model is told
+	// what it says. Not for boxes ticked or unticked alone, which leave what the note holds as it was, nor ever to the
+	// person: the page shows the summary beside the text.
+	if (
+		by.by === "chat" &&
+		!created &&
+		special === undefined &&
+		edit.mergeInto === undefined &&
+		edit.summary === undefined &&
+		unboxed(note.body) !== unboxed(before) &&
+		note.summary !== ""
+	) {
+		said.push(
+			`Its summary still says ${quote(note.summary)}: change it with summary only if that no longer says what the note holds.`,
+		);
 	}
 
 	if (said.length === 0) {

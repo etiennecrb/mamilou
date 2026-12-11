@@ -133,6 +133,39 @@ test("a text over a note's size is refused with what the note would hold and wha
 	);
 });
 
+test("a conversation that changes what a note says is told what its summary still says, but not for ticks alone", () => {
+	const garden = { note: "Garden", create: true, summary: "What we grow and when." };
+	const stale =
+		'Its summary still says "What we grow and when.": change it with summary only if that no longer says what the note holds.';
+	const data = notesAfter([{ ...garden, append: "- [ ] Sow the beans" }]);
+	const sown = { note: "Garden", replace: [{ old: "- [ ] Sow the beans", new: "- [x] Sow the beans" }] };
+	const report = (edit: NoteEdit, by: Source = chat(4), from = data) => applyEdit(from, edit, by).report;
+
+	assert.equal(
+		report({ note: "Garden", append: "- [ ] Water the tomatoes" }),
+		`Garden (#3, page /notes/3, revision 2): Added to its text. ${stale} This conversation's page: /c/4.`,
+	);
+	assert.ok(!report(sown).includes("still says"), "a box ticked leaves what the note holds as it was");
+	const unsown = applyEdit(data, sown, chat(4)).data;
+	assert.ok(!report({ note: "Garden", replace: [{ old: "[x]", new: "[ ]" }] }, chat(4), unsown).includes("still says"));
+	const resown = { note: "Garden", replace: [{ old: "- [ ] Sow the beans", new: "- [x] Sow the peas" }] };
+	assert.ok(report(resown).includes(stale), "a box ticked as its line changes");
+	assert.ok(report({ note: "Garden", text: "Moved the beds.", revision: 1 }).includes(stale));
+
+	assert.ok(!report({ ...garden, append: "- [ ] Sow the beans" }, chat(4), initialNotes()).includes("still says"));
+	assert.ok(!report({ ...sown, summary: "The beds, and what to sow." }).includes("still says"), "a new summary");
+	assert.ok(!report({ ...sown, summary: garden.summary }).includes("still says"), "the same summary, given");
+	assert.ok(!report({ note: "Garden", append: "  " }).includes("still says"), "a text that did not change");
+	assert.ok(!report({ note: "Garden", title: "Vegetable garden" }).includes("still says"));
+	assert.ok(!report(sown, page()).includes("still says"), "never on the page");
+	assert.ok(!report({ note: "Family", append: "- Likes gardening" }).includes("still says"), "Family has none");
+	const beds = applyEdit(data, { note: "Beds", create: true, summary: "Raised beds." }, chat(4)).data;
+	assert.ok(
+		!report({ note: "Beds", append: "- [ ] Paint", mergeInto: "Garden" }, chat(4), beds).includes("still says"),
+		"a note merged away",
+	);
+});
+
 test("an edit applies whole or not at all, and an edit that changes nothing makes no version", () => {
 	const before = notesAfter([{ ...films, append: "- [ ] Dune" }]);
 	const snapshot = JSON.stringify(before);
