@@ -15,8 +15,8 @@ On an app's page, the swipe goes back to the Apps page instead.
   the theme. With nothing typed, it shows the latest conversations.
 - Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
   programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps service, `apps.md`) and «Projets»
-  (“Projects”). The Projects row has a + at its end, «Nouveau projet» (“New project”), to make one, and an arrow that
-  unfolds the active projects, each unfolding to its three latest conversations. It starts folded, but in a project's
+  (“Projects”). The Projects row opens the Projects page, where «Nouveau projet» (“New project”) makes one, and its
+  arrow unfolds the active projects, each unfolding to its three latest conversations. It starts folded, but in a project's
   page or conversation. Archived projects are on the Projects page only.
 - The conversations: those that wait for the person's answer first, under «Attendent ta réponse» (“Waiting for
   you”), then the starred ones, then the rest grouped by the day someone last wrote in them. A spinner marks one you

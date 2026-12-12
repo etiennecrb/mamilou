@@ -1692,16 +1692,10 @@
 	#threads li > :is(.thread-more, .project-fold-new) {
 		@apply text-muted-foreground hover:text-sidebar-accent-foreground;
 	}
-	/* Under a finger, every row is 40px tall, and New project's small + answers a tap 40px around it. */
+	/* Under a finger, every row is 40px tall. */
 	@media (pointer: coarse) {
 		.sidebar nav li > :is(a, button, details > summary) {
 			@apply h-auto min-h-10;
-		}
-		.projects-new {
-			@apply h-10;
-		}
-		.projects-new > .btn {
-			@apply relative after:absolute after:-inset-2 after:content-[""];
 		}
 	}
 
@@ -1918,14 +1912,6 @@
 	}
 	.panel-list > li:has(> .panel-item-action) > .panel-item {
 		@apply min-w-0 flex-1;
-	}
-	/* The Projects page's row: New project's + at its end, before the chevron that unfolds the projects when there are
-	   any. */
-	.projects-new {
-		@apply absolute end-1 top-0 flex h-8 items-center;
-	}
-	#projects-fold ~ .projects-new {
-		@apply end-7;
 	}
 	/* The projects under it, a step in, without the line a project's conversations have under it. */
 	#projects-fold::details-content {

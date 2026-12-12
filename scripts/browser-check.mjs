@@ -305,11 +305,11 @@ async function seed(browser, base) {
 	}
 	const withLength = new URL(lengthy.url()).pathname;
 	await lengthy.close();
-	const home = await open(context, `${base}/`);
-	await home.locator("[data-new-project]").first().click();
-	await home.fill("#project-form input[name=title]", "Trip to Lisbon");
-	await home.locator("button[form=project-form]").click();
-	await home.waitForURL(/\/projects\/\d+$/, { timeout: 10_000 });
+	const projects = await open(context, `${base}/projects`);
+	await projects.locator("[data-new-project]").first().click();
+	await projects.fill("#project-form input[name=title]", "Trip to Lisbon");
+	await projects.locator("button[form=project-form]").click();
+	await projects.waitForURL(/\/projects\/\d+$/, { timeout: 10_000 });
 	await context.close();
 	return { withFile, withScreen, withLong, withLength, overflowing: await overflowingEntries() };
 }

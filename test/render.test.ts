@@ -908,11 +908,13 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 		/<div class="thread-group" hidden=""><h3[^>]*>Wednesday 21 October<\/h3><ul><li data-thread="true" data-archived="true" hidden="">/,
 	);
 	assert.ok(!out.includes("Archived"));
-	// With no project yet, the Projects page's row is a link, with nothing to unfold, and its + makes one.
+	// With no project yet, the Projects page's row is a link, with nothing to unfold. A project is made from that page,
+	// not from the sidebar, where a + beside the row was too easily tapped.
 	assert.match(
 		out,
-		/<div class="thread-list px-2 pb-2"><ul><li><a href="\/projects"><svg[^>]*>.*?<\/svg><span>Projects<\/span><\/a><span class="projects-new"><button class="btn size-6" data-variant="ghost" type="button" aria-label="New project"[^>]*data-new-project=""/,
+		/<div class="thread-list px-2 pb-2"><ul><li><a href="\/projects"><svg[^>]*>.*?<\/svg><span>Projects<\/span><\/a><\/li><\/ul>/,
 	);
+	assert.doesNotMatch(out, /data-new-project/);
 	assert.doesNotMatch(out, /projects-fold/);
 	// The archived row, its group, and Show more, with fewer than ten threads to show.
 	assert.equal(out.match(/hidden=""/g)?.length, 3);
