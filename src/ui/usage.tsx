@@ -203,7 +203,8 @@ export function UsageView({
 					<h2 id="usage-limits" class="library-title">
 						{t(language, "usageLimits")}
 					</h2>
-					<form class="notes-form" data-note-form hx-post="/usage/limits">
+					{/* Always on the page, not sent in place of what it edits: live updates wait only while it is unsaved. */}
+					<form class="notes-form" data-live-form hx-post="/usage/limits">
 						<ErrorAlert error={unclaimed} />
 						<p class="text-xs text-muted-foreground">{t(language, "usageLimitsHint")}</p>
 						<div class="grid items-start gap-4 sm:grid-cols-2">
