@@ -1,6 +1,6 @@
 // What people see of the family's usage: the owner's usage page, which nobody else reaches, its figures by person, by
-// day and by month, its budget alerts and the forms that set the limits; the owner's way to it in Settings. On the
-// agent at set prices (`costly-model.ts`), through the app's routes.
+// day and by month, its budget alerts and the forms that set the limits; the owner's way to it in Settings; and the
+// line above a costly conversation's composer. On the agent at set prices (`costly-model.ts`), through the routes.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -301,6 +301,42 @@ test("each limit is set from its form in dollars, an empty field clears it, and 
 		assert.deepEqual((await limits()).personCaps, { [OTHER]: 3 }, "a refused cap changes nothing");
 		await post(owner, { [`cap:${OTHER}`]: " " });
 		assert.deepEqual((await limits()).personCaps, {});
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a conversation that has cost its warning's amount says so above its composer, to everyone who reads it, and not below", async () => {
+	const { agent } = await open("2027-08-10T09:00:00Z");
+	try {
+		const me = agent.as(OWNER);
+		const usage = me.usage;
+		assert.ok(usage);
+		const id = await chat(agent, "hello");
+		await me.share(id, true);
+		const { spent } = await me.conversationSpend(id);
+		assert.ok(spent > 0);
+		const warning = (html: string) => /<div id="spend-warning" sse-swap="spend">(.*?)<\/div>/s.exec(html)?.[1];
+
+		await usage.setLimits({ warnAt: spent });
+		for (const person of [OWNER, OTHER]) {
+			const page = shown(await (await get(appAs(agent, person), `/c/${id}`)).text());
+			assert.match(
+				warning(page) ?? "",
+				new RegExp(
+					`<p class="spend-warning"><svg.*?</svg><span>This conversation has become expensive: about \\${moneyOf(spent, "en")} so far\\. A new conversation costs less\\.</span></p>`,
+				),
+				`${person} is warned at the amount itself`,
+			);
+		}
+		const french = shown(await (await get(appAs(agent, OTHER), `/c/${id}`, "fr")).text());
+		assert.ok(
+			warning(french)?.includes(`Cette conversation coûte cher : environ ${moneyOf(spent, "fr")} jusqu’ici.`),
+			"in French too",
+		);
+
+		await usage.setLimits({ warnAt: spent + 0.01 });
+		assert.equal(warning(await (await get(appAs(agent, OWNER), `/c/${id}`)).text()), "", "below it, nothing");
 	} finally {
 		await agent.close();
 	}

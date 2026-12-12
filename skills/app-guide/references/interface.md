@@ -153,6 +153,11 @@ used elsewhere.
 
 - **Each person** sees their own month in «Préférences» (“Settings”), «Toi» (“You”), «Ta consommation» (“Your
   usage”): their conversations and their scheduled tasks.
+- **A costly conversation.** Each answer costs more as a conversation grows. Once one has cost the owner's warning
+  amount, a line above the composer says so to everyone who reads it: «Cette conversation coûte cher : environ …
+  jusqu’ici. Une nouvelle conversation coûte moins.» (“This conversation has become expensive: about … so far. A new
+  conversation costs less.”). It stops nothing. If the person goes on, offer to start afresh with what matters in a
+  few lines they can paste into a new conversation.
 - **The owner's usage page.** Only the owner has «Consommation et limites de la famille» (“Family usage and limits”)
   there, which opens /usage. At the top, the budget alerts this month sent; then the month's name, a menu of every
   month with records, with arrows to the month before and after, an earlier month's page showing its figures alone;

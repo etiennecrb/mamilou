@@ -38,6 +38,8 @@ function fixture(entries: unknown[]) {
 		}),
 	} as unknown as Conversation;
 	let listings = 0;
+	let spend = "";
+	const chromeListeners = new Set<() => void>();
 	const chrome: ChromeSource = {
 		panel: async () => ({ removed: [] }),
 		render: async () => {
@@ -55,8 +57,12 @@ function fixture(entries: unknown[]) {
 		forks: async () => ({ branch: true }),
 		requests: async () => ({ entries: new Map(), queued: new Map() }),
 		model: async () => ({ options: [], current: "Normal" }),
+		spend: async () => spend,
 		allowed: async () => true,
-		subscribe: () => () => {},
+		subscribe: (listener) => {
+			chromeListeners.add(listener);
+			return () => chromeListeners.delete(listener);
+		},
 	};
 	/** Commits one more entry, as Pi Durable would. */
 	const add = (entry: unknown) => {
@@ -72,7 +78,14 @@ function fixture(entries: unknown[]) {
 			void listener({ kind: "value", value, ops: [], retired: false });
 		}
 	};
-	return { conversation, chrome, add, setDocs, listings: () => listings };
+	/** Sets the line above the composer, then says the chrome changed, as a run starting or ending does. */
+	const setSpend = (line: string) => {
+		spend = line;
+		for (const listener of chromeListeners) {
+			listener();
+		}
+	};
+	return { conversation, chrome, add, setDocs, setSpend, listings: () => listings };
 }
 
 /** A committed response that sets a plan of `steps`, the first `done` of them completed. */
@@ -263,6 +276,31 @@ test("the transcript that ends a turn draws the message's edit button, so nothin
 		fixtures.add({ id: nextId++, kind: "pi.assistant", model: [{ role: "assistant", content: [], timestamp: 0 }] });
 		await stream.until("entries", 2);
 		assert.match(stream.text().split("event: entries").at(-1) ?? "", /data-edit-open/);
+	} finally {
+		await stream.close();
+	}
+});
+
+test("the line above the composer goes with the first snapshot, empty too, then as a run ends only when it changed", async () => {
+	const fixtures = fixture([user("hello")]);
+	const stream = await open(fixtures);
+	try {
+		await stream.until("spend", 1);
+		assert.match(stream.text(), /^event: spend\ndata: $/m, "nothing is sent too, over an older line");
+
+		fixtures.setSpend('<p class="spend-warning">Expensive</p>');
+		await stream.until("spend", 2);
+		assert.match(stream.text(), /^event: spend\ndata: <p class="spend-warning">Expensive<\/p>$/m);
+
+		const listed = fixtures.listings();
+		fixtures.setSpend('<p class="spend-warning">Expensive</p>');
+		const deadline = Date.now() + 3_000;
+		while (fixtures.listings() === listed) {
+			assert.ok(Date.now() < deadline, "the chrome is sent again");
+			await sleep(10);
+		}
+		await sleep(50);
+		assert.equal(stream.count("spend"), 2, "the same line is not sent again");
 	} finally {
 		await stream.close();
 	}

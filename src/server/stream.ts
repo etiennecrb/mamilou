@@ -116,6 +116,11 @@ export type ChromeSource = {
 	requests(): Promise<RequestIds>;
 	/** The entries of MODELS, and the one the conversation answers with, which a new schedule's card offers. */
 	model(): Promise<ModelPicker>;
+	/**
+	 * The line above the composer once the conversation has become expensive (`SpendWarning`), empty below its warning's
+	 * amount: read once the requests answered so far are recorded.
+	 */
+	spend(): Promise<string>;
 	/** Whether the reader still reads the conversation: one made private or deleted meanwhile ends the stream. */
 	allowed(): Promise<boolean>;
 	/** Calls `listener` when the list may have changed; returns an unsubscribe function. */
@@ -142,6 +147,8 @@ function shownKey(view: ConversationView, notes: NotesData): string {
  * - `live` carries what is happening now (the answer being written, running tools, queued messages).
  * - `sidebar` carries the conversation list, and `title` the header title, so a stored title appears in both at once;
  *   `thread-actions` the header's actions menu, which says whether the conversation is starred or archived.
+ * - `spend` carries the line above the composer once the conversation has become expensive, sent with the chrome, so
+ *   as a run starts and ends.
  * - `panel` carries the panel's overview (the plan, files, notes and sources), and `progress` the plan's count on the
  *   header's button: sent when an entry is added or a run starts or ends, with the transcript, and when the notes may
  *   have changed, with the chrome. A file the person deleted sends the transcript again too, which shows it gone.
@@ -167,6 +174,8 @@ export function streamConversation(
 		let lastThreads = "";
 		let lastTitle = "";
 		let lastActions: string | undefined;
+		// Sent first whatever it holds, nothing too: a page that reconnects may show an older one.
+		let lastSpend: string | undefined;
 		let lastLive = "";
 		// The files the person deleted, which the transcript draws as gone: when they change, it is sent again.
 		let lastRemoved: string | undefined;
@@ -248,6 +257,11 @@ export function streamConversation(
 			if (actions !== lastActions) {
 				lastActions = actions;
 				await stream.writeSSE({ event: "thread-actions", data: actions });
+			}
+			const spend = await chrome.spend();
+			if (spend !== lastSpend) {
+				lastSpend = spend;
+				await stream.writeSSE({ event: "spend", data: spend });
 			}
 			const value = await wholeView(conversation, view.value);
 			const removed = (await chrome.panel()).removed.join("\n");

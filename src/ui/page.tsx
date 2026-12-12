@@ -7,10 +7,11 @@ import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
+import type { ConversationCost } from "../agent/usage.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
 import { type Authors, Entries, isBusy, Live, MessageMenu, type NoteVersions } from "./chat.tsx";
-import { Composer } from "./composer.tsx";
+import { Composer, SpendWarning } from "./composer.tsx";
 import { Dialog } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, PanelLeftIcon, SearchIcon, UsersIcon, XIcon } from "./icons.tsx";
@@ -386,6 +387,7 @@ export function Page({
 	requests,
 	connectors,
 	model,
+	spend,
 }: {
 	conversations: readonly ChatSummary[];
 	/** The notes, whose projects the sidebar lists. */
@@ -430,6 +432,8 @@ export function Page({
 	 * so does a new schedule's card.
 	 */
 	model?: ModelPicker;
+	/** What the open conversation cost so far, with its warning's amount: past it, a line above the composer says so. */
+	spend?: ConversationCost;
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
 	const isEmpty = view === undefined || view.entries.length === 0;
@@ -551,6 +555,12 @@ export function Page({
 					<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
 				</button>
 				<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
+					{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}
+					{active !== undefined && (
+						<div id="spend-warning" sse-swap="spend">
+							<SpendWarning cost={spend} language={language} />
+						</div>
+					)}
 					{!isEmpty && active !== undefined && (
 						<Composer
 							post={`/c/${active}/messages`}

@@ -1,6 +1,7 @@
 import type { Child } from "hono/jsx";
 import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
+import type { ConversationCost } from "../agent/usage.ts";
 import { type Language, t } from "../i18n.ts";
 import { PendingMessageTemplate } from "./chat.tsx";
 import { UploadTemplate } from "./files.tsx";
@@ -8,6 +9,7 @@ import {
 	ArrowUpIcon,
 	CheckIcon,
 	ChevronDownIcon,
+	CircleDollarSignIcon,
 	ConnectorIcon,
 	FileTextIcon,
 	FolderIcon,
@@ -16,6 +18,7 @@ import {
 	PlusIcon,
 	StopIcon,
 } from "./icons.tsx";
+import { moneyOf } from "./money.ts";
 
 /**
  * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
@@ -249,5 +252,22 @@ function ModelMenu({ picker, post, language }: { picker: ModelPicker; post?: str
 				</div>
 			</div>
 		</div>
+	);
+}
+
+/**
+ * The line above a conversation's composer once it has cost its warning's amount (`warnAt`, which the owner sets), for
+ * everyone who reads it: it has become expensive, and a new one costs less. It stops nothing and is not stored in the
+ * transcript. Nothing below the amount, so its region, which the stream fills again (`spend`), takes no room.
+ */
+export function SpendWarning({ cost, language }: { cost?: ConversationCost; language: Language }) {
+	if (cost === undefined || cost.spent < cost.warnAt) {
+		return null;
+	}
+	return (
+		<p class="spend-warning">
+			<CircleDollarSignIcon />
+			<span>{t(language, "spendWarning", { amount: moneyOf(cost.spent, language) })}</span>
+		</p>
 	);
 }
