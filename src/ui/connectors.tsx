@@ -233,7 +233,7 @@ function AppsServiceSwitch({
 }
 
 /** One input of a form, with its label and an optional hint under it. */
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: Child }) {
+export function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: Child }) {
 	return (
 		<div class="schedule-field">
 			<label class="label" for={id}>

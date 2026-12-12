@@ -810,6 +810,14 @@ export function ConnectorsPage({ path, ...props }: ListPageProps & { path: strin
 }
 
 /**
+ * The owner's usage page, this month's at `/usage` or an earlier month's at `/usage/YYYY-MM` (`ui/usage.tsx`): no list
+ * of the sidebar's.
+ */
+export function UsagePage({ path, ...props }: ListPageProps & { path: string }) {
+	return <ListPage {...props} path={path} open={{ pageOpen: "usage" }} lead={t(props.language, "usageLead")} />;
+}
+
+/**
  * The content of the Notes page, the Documents page, the Scheduled page and a project's, morphed in from its stream, which `refresh`
  * fetches again once the reader stops editing (app/notes.js). They behave alike, forms and libraries included, so they share
  * the id: what a button or form inside posts or fetches comes back here.

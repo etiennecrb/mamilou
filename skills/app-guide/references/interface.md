@@ -145,6 +145,30 @@ The first use: a conversation about a private document with the web off, so noth
 Asked to connect a new service, say the owner adds it there, if the service offers a remote MCP server: you cannot add
 one yourself.
 
+## What it costs
+
+Every request to the model costs the owner money, at the model's catalog price. The amounts are in US dollars and are
+estimates, from what the provider reports: they can drift from the provider's bill, and they leave out the same key
+used elsewhere.
+
+- **Each person** sees their own month in «Préférences» (“Settings”), «Toi» (“You”), «Ta consommation» (“Your
+  usage”): their conversations and their scheduled tasks.
+- **The owner's usage page.** Only the owner has «Consommation et limites de la famille» (“Family usage and limits”)
+  there, which opens /usage. At the top, the budget alerts this month sent; then the month's name, a menu of every
+  month with records, with arrows to the month before and after, an earlier month's page showing its figures alone;
+  the month's total, with the budget and the family cap when they are set; «Par personne» (“By person”), what each
+  person spent, the family's own requests apart (family tasks, and requests nobody's message started), with each
+  person's «Plafond mensuel» (“Monthly cap”), each with a bar: green, amber from 80% of their cap and red from 100%
+  (without a cap, from $5 and $20); «Les 12 derniers mois» (“Last 12 months”), a grid of the year's days to today,
+  darker the more a day cost, each day's amount on hover, each month's name a link to its page; and «Limites»
+  (“Limits”). The owner sees totals by person, never anyone's conversations.
+- **The limits,** in dollars with decimals, an empty field clearing one: «Avertissement dans une conversation»
+  (“Warning in a conversation”), $2 by default; «Plafond d’une conversation» (“Ceiling of a conversation”), $10 by
+  default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la famille»
+  (“Monthly family cap”); and each person's cap. The budget and the caps are off until the owner sets them.
+
+Asked what the family spends, send the owner to that page, and suggest a spend limit in the provider's console too.
+
 ## The panel
 
 Beside a conversation on a computer, or a sheet over it on a phone (a swipe to the left opens it, to the right closes
