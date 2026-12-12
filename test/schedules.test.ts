@@ -2,9 +2,9 @@
 // writes a schedule whose clock opens a run at its time, in a conversation of its own that tells its person; a run with
 // nothing to report tells nobody and stays out of the list; a clock that wakes too late skips its run and says so; a
 // family schedule tells everyone who did not mute it; and the notes' trash is emptied at night. The push service is a
-// stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose private key decrypts it here.
+// stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose private key decrypts it
+// (`push-service.ts`).
 import assert from "node:assert/strict";
-import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, SetTimer } from "@earendil-works/pi-durable";
+import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedules-"));
 delete process.env.MODELS;
@@ -36,12 +37,6 @@ const { Sidebar } = await import("../src/ui/sidebar.tsx");
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
 const TZ = "Europe/Paris";
-const KEYS = {
-	p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
-	auth: "BTBZMqHH6r4Tts7J_aSIgg",
-};
-const PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
-const ENDPOINT = "https://fcm.googleapis.com/fcm/send/";
 
 test("a time the clocks skip runs at the first that exists, and one they repeat runs once", () => {
 	const daily = ruleOf({ repeat: "daily", time: "02:30" });
@@ -313,25 +308,6 @@ test("the sidebar links the Scheduled page, and a run's row starts with a clock"
 	assert.match(sidebar, /<span class="thread-scheduled" role="img" aria-label="Scheduled run">/);
 });
 
-/** What the device would show of a push request's body: the message, decrypted with its private key. */
-function decrypt(body: Buffer) {
-	const salt = body.subarray(0, 16);
-	const serverPublic = body.subarray(21, 21 + (body[20] ?? 0));
-	const record = body.subarray(21 + serverPublic.length);
-	const ecdh = createECDH("prime256v1");
-	ecdh.setPrivateKey(Buffer.from(PRIVATE, "base64url"));
-	const info = Buffer.concat([Buffer.from("WebPush: info\0"), Buffer.from(KEYS.p256dh, "base64url"), serverPublic]);
-	const ikm = Buffer.from(
-		hkdfSync("sha256", ecdh.computeSecret(serverPublic), Buffer.from(KEYS.auth, "base64url"), info, 32),
-	);
-	const cek = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: aes128gcm\0", 16));
-	const nonce = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: nonce\0", 12));
-	const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
-	decipher.setAuthTag(record.subarray(-16));
-	const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()]);
-	return JSON.parse(plain.subarray(0, -1).toString()).notification as { title: string; body: string; tag: string };
-}
-
 /** The push service: whose device each message went to, its urgency and what it says. */
 const pushed: { device: string; urgency: string | null; title: string; body: string; tag: string }[] = [];
 const realFetch = globalThis.fetch;
@@ -342,7 +318,7 @@ globalThis.fetch = async (input, init) => {
 	pushed.push({
 		device: String(input).slice(ENDPOINT.length),
 		urgency: new Headers(init?.headers).get("urgency"),
-		...decrypt(Buffer.from(init?.body as Uint8Array)),
+		...(decrypt(Buffer.from(init?.body as Uint8Array)).notification as { title: string; body: string; tag: string }),
 	});
 	return new Response(null, { status: 201 });
 };
