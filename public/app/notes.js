@@ -1,5 +1,6 @@
 // The Notes page, a project's and the note pane: their live updates while the reader edits, the page search, and
 // checklists.
+import { unsaved } from "./forms.js";
 import { markOpenNote } from "./panel.js";
 import { isTyping } from "./sidebar.js";
 
@@ -16,8 +17,9 @@ document.addEventListener("htmx:afterRequest", (event) => {
 
 // --- Notes ---------------------------------------------------------------------------------------------------
 // The Notes page's content, a project's, and the note in the panel are morphed in from their streams, as a transcript
-// is. While the reader edits something in one (a form the server sent in place of what it edits, or words typed in an
-// empty field) a snapshot would take it away: it waits, and once they are done that part is fetched again.
+// is. While the reader edits something in one (a form the server sent in place of what it edits, a form always there
+// that they changed or that shows a refusal, or words typed in an empty field) a snapshot would take it away: it
+// waits, and once they are done that part is fetched again.
 const LIVE_NOTES = ["notes-main", "note-panel"];
 const staleNotes = new Set();
 
@@ -32,7 +34,11 @@ function refreshOf(region) {
 function editingIn(region) {
 	const active = document.activeElement;
 	const typing = isTyping(active) && region.contains(active) && active.value !== "";
-	return typing || region.querySelector("[data-note-form]") !== null;
+	return (
+		typing ||
+		region.querySelector("[data-note-form]") !== null ||
+		[...region.querySelectorAll("[data-live-form]")].some(unsaved)
+	);
 }
 
 function refreshNotes() {

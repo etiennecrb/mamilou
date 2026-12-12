@@ -181,6 +181,9 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.doesNotMatch(peopleOf(page), /<form|<input|<th>Monthly cap/, "the table has no field");
 		assert.doesNotMatch(peopleOf(page), /<meter|data-level/, "nor any bar or colour");
 		assert.equal((page.match(/<form /g) ?? []).length, 1, "one form, the limits'");
+		// Always there, it lets the page update live while it is as sent (notes.js), unlike an edit form.
+		assert.match(limitsOf(page), /<form class="notes-form" data-live-form="true" hx-post="\/usage\/limits">/);
+		assert.doesNotMatch(page, /data-note-form/);
 		// The year's grid ends today, the dearest day of it, ringed; May's day is there too, and each month's name links.
 		const day = `Thu 3 June 2027, today: \\${moneyOf(report.days[0]?.spent ?? 0, "en")}`;
 		assert.match(
