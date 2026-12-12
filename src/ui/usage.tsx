@@ -430,8 +430,9 @@ const NAMED_WEEKDAYS = new Set([1, 3, 5]);
  * The year's days as GitHub's grid: a column per week from Monday, each day shaded by `activityLevel` against the
  * year's dearest day (`app.css`), today ringed, nothing after it. A month's short name tops the week it starts in,
  * linked to its page when it has records, and marked when it is `shown`. The weeks are a list labelled by the
- * section's heading, each day with its date and amount in words, so a screen reader gets every figure. On a narrow
- * screen the newest weeks stay and the oldest are cut off on the left, without a scroll.
+ * section's heading, each day with its date and amount in words, so a screen reader gets every figure; a pointer's
+ * hover shows them in a tooltip (`app/usage.js`), which the grid's clip cannot cut. On a narrow screen the newest weeks
+ * stay and the oldest are cut off on the left, without a scroll.
  */
 function YearGrid({
 	year,
@@ -500,7 +501,6 @@ function YearGrid({
 														class="usage-day"
 														role="img"
 														aria-label={label}
-														title={label}
 														data-level={activityLevel(amount, most)}
 														data-today={day === today ? "" : undefined}
 													/>
