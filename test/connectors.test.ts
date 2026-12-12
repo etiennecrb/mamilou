@@ -527,7 +527,7 @@ test("the switches' posts reach the person's choices, a conversation's own, and 
 		["toggle", 4, "web", true],
 		["toggle", 4, "nope", false],
 		// A switch of any connector's id goes through, one the catalog added included; the start ignores one not set up.
-		["start", { project: undefined, library: true, connectors: { web: false, x: true } }],
+		["start", { project: undefined, library: true, connectors: { web: false, x: true }, model: undefined }],
 	]);
 });
 

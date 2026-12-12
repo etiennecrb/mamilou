@@ -1,11 +1,13 @@
 import type { Child } from "hono/jsx";
 import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
+import type { ModelPicker } from "../agent/model-choice.ts";
 import { type Language, t } from "../i18n.ts";
 import { PendingMessageTemplate } from "./chat.tsx";
 import { UploadTemplate } from "./files.tsx";
 import {
 	ArrowUpIcon,
 	CheckIcon,
+	ChevronDownIcon,
 	ConnectorIcon,
 	FileTextIcon,
 	FolderIcon,
@@ -20,7 +22,8 @@ import {
  * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is picked, dropped or pasted, and puts the server's chip for
  * it in the list; the chip's hidden input sends it with the message. Its "+" opens a menu: attach files, then the chat's
  * switches, each ticked while it is on, the library first and then the connectors, which a new chat's draft sends with its first message and a
- * conversation's posts at once (app/composer.js). On a draft it also says which project the chat starts in.
+ * conversation's posts at once (app/composer.js). Right of the "+", with more than one entry of MODELS, the model picker
+ * names the entry the next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in.
  */
 export function Composer({
 	post,
@@ -28,6 +31,7 @@ export function Composer({
 	project,
 	library,
 	connectors,
+	model,
 	language,
 	autofocus,
 }: {
@@ -45,6 +49,11 @@ export function Composer({
 	 * switches post, each at `<post>/<id>` (none on a draft, whose first message carries them as `connector-<id>`).
 	 */
 	connectors?: { switches: readonly ConnectorSwitch[]; post?: string };
+	/**
+	 * The entries of MODELS (`model-choice.ts`), and where a conversation's pick posts (none on a draft, whose first
+	 * message carries it as `model`). With one entry, there is nothing to pick and no picker.
+	 */
+	model?: { picker: ModelPicker; post?: string };
 	language: Language;
 	/** Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before it raises the keyboard. */
 	autofocus?: boolean;
@@ -62,6 +71,7 @@ export function Composer({
 			label: connectorCopy(language, connector).label,
 		})),
 	];
+	const picking = model !== undefined && model.picker.options.length > 1 ? model : undefined;
 	return (
 		<div id="composer-block" class="w-full">
 			<form id="composer" class="composer" hx-post={post} hx-swap="none">
@@ -81,6 +91,10 @@ export function Composer({
 						// Sent only once the person flips it (app/composer.js): until then, the new chat follows Settings.
 						<input type="hidden" name={item.name} value={item.on ? "on" : "off"} disabled />
 					))}
+				{picking !== undefined && picking.post === undefined && (
+					// Sent only once the person picks (app/composer.js): until then, the new chat follows `default`.
+					<input type="hidden" name="model" value={picking.picker.current} disabled />
+				)}
 				<ul id="composer-files" class="composer-files" />
 				<textarea
 					class="composer-input"
@@ -139,6 +153,7 @@ export function Composer({
 							</div>
 						</div>
 					</div>
+					{picking !== undefined && <ModelMenu {...picking} language={language} />}
 				</div>
 				<div class="composer-actions">
 					{/* Outside the live part on purpose: a button replaced 10 times a second is hard to tap on a phone. */}
@@ -171,6 +186,68 @@ export function Composer({
 			<p class="offline-notice mt-2 px-4 text-sm text-muted-foreground" role="status">
 				{t(language, "offlineNotice")}
 			</p>
+		</div>
+	);
+}
+
+/**
+ * The composer's model picker, right of its "+": a button that names the entry the next message goes out on, and a menu
+ * of every entry, its model's name in the catalog under it, that one ticked. While the entry picked is no longer in
+ * MODELS, `default` stands in for it, ticked, and the menu says so. A draft's pick goes in the hidden field its first
+ * message carries, a conversation's posts at once (app/composer.js). The names are the owner's words: text, never markup.
+ */
+function ModelMenu({ picker, post, language }: { picker: ModelPicker; post?: string; language: Language }) {
+	const { options, current, missing } = picker;
+	return (
+		<div class="dropdown-menu composer-model" data-post={post} data-label={t(language, "modelButton")}>
+			<button
+				class="btn composer-model-trigger"
+				data-variant="ghost"
+				type="button"
+				id="composer-model-trigger"
+				aria-haspopup="menu"
+				aria-controls="composer-model-menu"
+				aria-expanded="false"
+				aria-label={t(language, "modelButton", { entry: current })}
+				data-tooltip={t(language, "modelMenu")}
+				data-side="top"
+				data-align="start"
+			>
+				<span class="truncate" data-model-name>
+					{current}
+				</span>
+				<ChevronDownIcon />
+			</button>
+			<div data-popover id="composer-model-popover" aria-hidden="true" data-side="top" data-align="start">
+				{missing !== undefined && (
+					<p id="composer-model-missing" class="composer-model-missing">
+						{t(language, "modelMissing", { entry: missing })}
+					</p>
+				)}
+				<div
+					role="menu"
+					id="composer-model-menu"
+					aria-label={t(language, "modelMenu")}
+					aria-describedby={missing === undefined ? undefined : "composer-model-missing"}
+				>
+					{options.map((option) => (
+						<button
+							type="button"
+							role="menuitemradio"
+							aria-checked={option.name === current ? "true" : "false"}
+							data-model-option={option.name}
+						>
+							<span class="composer-model-option">
+								<span class="truncate">{option.name}</span>
+								<span class="truncate text-xs text-muted-foreground">{option.model}</span>
+							</span>
+							<span data-indicator>
+								<CheckIcon />
+							</span>
+						</button>
+					))}
+				</div>
+			</div>
 		</div>
 	);
 }

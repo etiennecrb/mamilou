@@ -42,7 +42,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 
 ## Models
 
-`MODELS` names the models the app may use, and gives each role one of them. In the composer, a person picks which entry answers each conversation:
+`MODELS` names the models the app may use, and gives each role one of them. In the composer, a person picks which entry answers each conversation, from a menu that shows only when there are two entries or more:
 
 ```json
 {

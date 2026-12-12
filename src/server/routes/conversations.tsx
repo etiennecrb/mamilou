@@ -1,6 +1,6 @@
 import type { EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
-import { type Agent, type ChatSummary, context, type NewChat } from "../../agent/agent.ts";
+import { type Agent, type ChatSummary, context, type NewChat, NotYours } from "../../agent/agent.ts";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
 import { CREATE_MAX } from "../../agent/calendar.ts";
 import { isConnectorId } from "../../agent/catalog.ts";
@@ -12,11 +12,13 @@ import { viewState, wholeView } from "../../agent/transcript.ts";
 import { RefusedChip, UploadChip } from "../../ui/files.tsx";
 import {
 	badFile,
+	type Context,
 	type Env,
 	FILE_NAME_FIELD_MAX,
 	field,
 	languageOf,
 	MAX_MESSAGE,
+	type Me,
 	numberParam,
 	openOn,
 	parseId,
@@ -60,11 +62,43 @@ function readMessage(
 		return undefined;
 	}
 	// What a new chat starts in, from the draft: its project, whether it reads the library (the composer menu's
-	// switch, on unless the person turned it off), and its connectors' switches.
+	// switch, on unless the person turned it off), its connectors' switches, and the entry of MODELS picked in its model
+	// menu, none unless the person picked one, which follows `default` (one that is no entry is refused, as a 400).
 	const project = wholeNumber(field(form, "project"));
 	const library = form.library !== "off";
 	const connectors = readConnectors(form);
-	return { text, files: files.filter((file) => file !== undefined), requestId, chat: { project, library, connectors } };
+	const model = field(form, "model") || undefined;
+	return {
+		text,
+		files: files.filter((file) => file !== undefined),
+		requestId,
+		chat: { project, library, connectors, model },
+	};
+}
+
+/**
+ * The entry of MODELS the message an upload is for would go out on, whose model must read the file: on a conversation's
+ * page (`HX-Current-URL`), the conversation's own, else the draft's pick (`X-Model`, URL-encoded), else none, which is
+ * `default`. The agent takes a name that is no entry for `default` too, as it does a conversation the person does not
+ * read here: the message checks its files again on the entry it goes out on.
+ */
+async function uploadEntry(c: Context, my: Me): Promise<string | undefined> {
+	const open = openOn(c);
+	if (open !== undefined) {
+		try {
+			return (await my.model.of(open)).current;
+		} catch (error) {
+			if (error instanceof NotYours) {
+				return undefined;
+			}
+			throw error;
+		}
+	}
+	try {
+		return decodeURIComponent(c.req.header("x-model") ?? "") || undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -478,6 +512,16 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		}),
 	);
 
+	// The composer's model picker, anyone's who writes in the conversation: from its next message, which a line in the
+	// transcript marks, it answers with the entry of MODELS named. A name that is no entry is a 400 (app.tsx).
+	app.post(
+		"/c/:id/model",
+		onConversation(async (c, conversation) => {
+			await me(c).model.choose(conversation.id, field(await c.req.parseBody(), "model"));
+			return c.body(null, 204);
+		}),
+	);
+
 	// The thread menu's Move to a project, or out of the one it is in (no `project`).
 	app.post(
 		"/c/:id/project",
@@ -521,8 +565,8 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 
 	// A file for the message being written, alone in the request body (app/composer.js), so it is hashed into the store as it
 	// arrives rather than held in memory; its name comes URL-encoded in a header. The answer is the composer's chip for
-	// it: the file, or why it was refused. The draft page uploads here too: a file belongs to no conversation until its
-	// message is sent.
+	// it: the file, or why it was refused, by the model its message would go out on (`uploadEntry`). The draft page
+	// uploads here too: a file belongs to no conversation until its message is sent.
 	app.post(UPLOAD_PATH, async (c) => {
 		const language = languageOf(c);
 		let name: string;
@@ -543,7 +587,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		if (Number(c.req.header("content-length") ?? 0) > FILE_MAX) {
 			return refused("too_large");
 		}
-		const result = await agent.upload(body, name);
+		const result = await agent.upload(body, name, await uploadEntry(c, me(c)));
 		if (!result.ok) {
 			return refused(result.reason);
 		}

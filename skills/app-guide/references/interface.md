@@ -86,6 +86,14 @@ On an app's page, the swipe goes back to the Apps page instead.
   documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.
   A switch flips in place and the menu stays open, so several can be flipped at once. A tick marks each switch that is
   on.
+- When the owner offers more than one model, a button right of the + names the one the conversation answers with, by
+  the name the owner gave it. It opens a menu of every model offered, each with its model's own name under it, a tick
+  on the current one. A pick applies from the next message sent once no answer is under way: a message sent while one
+  runs is answered by the same model as it. A line in the transcript, «… à partir d’ici» (“… from here”), marks where
+  the conversation goes on with another model, naming who picked it when it was someone else. A new conversation starts on the family's default unless the person picks
+  another before sending it. In a shared conversation, anyone who writes there may pick. When the model picked is no
+  longer offered, the conversation answers with the default meanwhile, and the menu says «… n’est plus proposé» (“… is
+  no longer offered”). On a phone, the button shows once the composer is opened.
 
 ## Connectors
 

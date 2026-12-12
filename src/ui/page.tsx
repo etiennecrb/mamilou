@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/agent.ts";
 import type { ConnectorSwitch } from "../agent/connectors.ts";
 import type { PanelContext } from "../agent/librarian.ts";
+import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
@@ -384,6 +385,7 @@ export function Page({
 	versions,
 	requests,
 	connectors,
+	model,
 }: {
 	conversations: readonly ChatSummary[];
 	/** The notes, whose projects the sidebar lists. */
@@ -423,6 +425,8 @@ export function Page({
 	requests?: RequestIds;
 	/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
 	connectors?: readonly ConnectorSwitch[];
+	/** The entries of MODELS the composer offers, and the one the open conversation, or the draft, answers with. */
+	model?: ModelPicker;
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
 	const isEmpty = view === undefined || view.entries.length === 0;
@@ -438,6 +442,9 @@ export function Page({
 		connectors === undefined
 			? undefined
 			: { switches: connectors, post: active === undefined ? undefined : `/c/${active}/connectors` };
+	// Its model picker: a draft's pick goes with its first message, a conversation's posts at once.
+	const modelPicker =
+		model === undefined ? undefined : { picker: model, post: active === undefined ? undefined : `/c/${active}/model` };
 	const busy = view !== undefined && isBusy(view);
 	// The draft has nothing to show beside it yet.
 	const conversation =
@@ -492,6 +499,7 @@ export function Page({
 										project={active === undefined ? draft?.project : undefined}
 										library={librarySwitch}
 										connectors={connectorSwitches}
+										model={modelPicker}
 										language={language}
 										autofocus
 									/>
@@ -544,6 +552,7 @@ export function Page({
 							abort={`/c/${active}/abort`}
 							library={librarySwitch}
 							connectors={connectorSwitches}
+							model={modelPicker}
 							language={language}
 							autofocus
 						/>
