@@ -864,6 +864,22 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 	);
 });
 
+test("Settings tells each person what they spent this month, in dollars written their language's way", async () => {
+	const viewer = { email: "marie@example.org", name: "Marie" };
+	const spendOf = async (spend: number | undefined, language: "en" | "fr") => {
+		const out = await html(SettingsDialog({ next: "/", language, theme: "system", viewer: { ...viewer, spend } }));
+		return /<span class="settings-row-label">(?:Your usage|Ta consommation)<\/span><div class="settings-row-hint">([^<]*)<\/div>/.exec(
+			out,
+		)?.[1];
+	};
+	assert.equal(await spendOf(4.2, "en"), "About $4.20 this month");
+	assert.equal(await spendOf(4.2, "fr"), "Environ 4,20 $ ce mois-ci");
+	assert.equal(await spendOf(1234.5, "fr"), "Environ 1 234,50 $ ce mois-ci");
+	assert.equal(await spendOf(0.004, "en"), "Less than $0.01 this month", "a spend that rounds to no cent still shows");
+	assert.equal(await spendOf(0, "fr"), "Rien encore ce mois-ci");
+	assert.equal(await spendOf(undefined, "en"), undefined, "nothing said without a spend to say");
+});
+
 test("the sidebar groups threads: starred, then by day for two weeks, then older; archived ones wait for a search", async () => {
 	const conversations = [
 		chat(9, "Starred one", { pinned: true, lastMessageAt: NOW - 40 * DAY }),

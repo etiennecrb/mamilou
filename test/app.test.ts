@@ -22,6 +22,7 @@ function fake(parts: Record<string, unknown>): Agent {
 		person: "me@localhost",
 		people: async () => ({ names: {} }),
 		push: { key: "BPushKey" },
+		spend: async () => 0,
 		// No connector is set up: Settings and the composer have no switch, and there are no apps. MODELS has one entry,
 		// so the composer has no model picker.
 		connectors: { settings: async () => [], draft: async () => [], conversation: async () => [] },

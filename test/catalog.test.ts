@@ -304,6 +304,7 @@ function fakeAgent(person: string) {
 		person,
 		people: async () => ({ names: {} }),
 		push: { key: "BPushKey" },
+		spend: async () => 0,
 		connectors: { settings: async () => [], draft: async () => [], conversation: async () => [] },
 		list: async () => [],
 		notes: { read: async () => ({ notes: [] }) },
