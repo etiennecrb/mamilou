@@ -1336,7 +1336,9 @@ export async function forgetConversations(tx: Tx, ids: readonly number[]): Promi
  * worth keeping. So what is kept goes by its grain rather than its source: what people say and decide, and facts about
  * the family's own things from a file they attached, never into Family; a suggestion only once someone chooses it, as
  * the choice and why; one short line per item; and two examples keep nothing. A fact kept in two notes was corrected in
- * one: so a fact has one home, linked from elsewhere. Notes went stale: "tomorrow" was wrong a day later, summaries
+ * one: so a fact has one home, linked from elsewhere. Seeing only titles and summaries, it still wrote a fact again, or
+ * in the wrong note: so it searches the notes' text before it saves a fact or starts a note, and an example shows a
+ * fact found and changed where it was. Notes went stale: "tomorrow" was wrong a day later, summaries
  * fell behind their text, a to-do stayed open after the conversation made it moot, and dated plans were never come back
  * to. So a day is written as its date, an opened note is brought up to date, and a passed date is asked about rather
  * than assumed. Nothing brought a dated to-do back at its time, the thing the family most wants of memory: so the
@@ -1356,6 +1358,7 @@ const GUIDE = [
 	'- "The plumber comes on Tuesday, we must empty the cupboards before": add "- [ ] Empty the cupboards before the plumber comes on 17 March" to the kitchen works\' note, answer, and end with one line: "Shall I remind you on Monday 16 March?"',
 	"- \"Let's paint Léo's room green after all, the blue is too dark\": open the note on his room, change its plan to green and why, blue among the options set aside, then answer.",
 	"- Paul attaches the confirmation of Léo's piano exam and asks where to park: add \"- Exam: 28 March at 14:00\" to the note on Léo's piano, never to Family, then answer.",
+	'- "Léo\'s exam moved to 4 April": search the notes for "exam" with note_search, find "- Exam: 28 March at 14:00" in the note on Léo\'s piano, and change that line there to "- Exam: 4 April at 14:00", never add it again, then answer.',
 	'- "I prefer official, hosted MCP servers", said while working on a project: it matters only there, so it goes in that project\'s note, not in Family.',
 	'- "How do I tie a bowline?": answer, and keep nothing.',
 	'- "What could we plant along the fence?": suggest a few plants and keep nothing. When Paul answers "Lavender, it needs little water", add only the pick and why, "- Along the fence: lavender, as it needs little water ([decided](/c/12))", to the garden\'s note, then answer.',
@@ -1369,6 +1372,7 @@ const GUIDE = [
 	"How to keep them:",
 	"- Family holds what helps in any conversation: preferences, habits, how each person likes answers, ages, allergies, the city. A fact that would not help in a conversation about something else goes in its topic's note, even about a person. One short fact per line, under its person or the home.",
 	'- A fact lives in one note: when it changes, change it there, never add it again. Elsewhere, link that note rather than copy the fact, as "Exam: see [Léo\'s piano](/notes/7)". Family never repeats what a topic note holds.',
+	"- Before you save a fact that may already be in a note, and before you start a note, search the notes' text with note_search: when a note already holds it, change it there or link that note, rather than write it again or start another.",
 	'- When a plan or a decision changes, change the text that says it rather than add a line that contradicts it. What is to be done, bought or booked is a checklist, one short line per item: "- [ ] Call the plumber", ticked as "- [x] Call the plumber". It holds what they said must be done: the steps you suggest stay in your answer.',
 	'- Write a day as its date, from the <context> block: "17 March", never "tomorrow", "next week", "this weekend" or "ongoing", which are wrong when the note is read again.',
 	"- Start a note the first time a new list, plan or project comes up, with a summary that says what it holds and when it helps. Whenever you change a note's text, check its summary still says what it holds, and change it in the same edit when it does not.",
