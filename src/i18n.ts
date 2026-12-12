@@ -32,6 +32,23 @@ export function preferredLanguage(header: string | undefined): Language {
 	return preferred ?? "en";
 }
 
+/** The locale dates and numbers are written in: French, or English with the day before the month. */
+export function locale(language: Language): string {
+	return language === "fr" ? "fr-FR" : "en-GB";
+}
+
+/**
+ * A month, `YYYY-MM`, named in `language` as a sentence names it: "December", "décembre"; "December 2026" with its
+ * year. The interface and the owner's budget alerts name months alike.
+ */
+export function monthName(month: string, language: Language, options: { year?: boolean } = {}): string {
+	return new Intl.DateTimeFormat(locale(language), {
+		month: "long",
+		year: options.year === true ? "numeric" : undefined,
+		timeZone: "UTC",
+	}).format(new Date(`${month}-01T00:00:00Z`));
+}
+
 /**
  * The service that keeps the family's apps, as the interface and the assistant's prompt name it. Its name may change, so it
  * is written here alone; what the app knows of its tools is in `agent/apps-service.ts`.
@@ -663,9 +680,9 @@ const en = {
 	pushScheduleFailed: "The scheduled task failed.",
 	pushScheduleCapped: "The scheduled task didn't run: this month's limit is reached.",
 	pushScheduleCeiling: "The scheduled task stopped: its conversation reached its spending limit.",
-	pushBudgetTitle: "Spending this month",
-	pushBudget80: "This month's spending passed 80% of the budget.",
-	pushBudget100: "This month's spending passed 100% of the budget.",
+	pushBudgetTitle: "Monthly budget",
+	pushBudget80: "{month}'s spending passed 80% of the budget.",
+	pushBudget100: "{month}'s spending passed 100% of the budget.",
 	spanFromUntil: ", from {from} to {until}",
 	spanFrom: ", from {from}",
 	spanUntil: ", until {until}",
@@ -1038,8 +1055,8 @@ const fr: Record<MessageKey, string> = {
 	usageLead: "Ce que coûtent les conversations et les tâches de la famille, et les limites qui les encadrent.",
 	usageEstimate:
 		"Ces chiffres sont des estimations : chaque requête au prix catalogue de son modèle, d’après ce que le fournisseur indique. Fixe aussi une limite de dépense dans la console du fournisseur.",
-	usageAlertNow: "Ce mois-ci, les dépenses ont passé {level}\u00a0% du budget le {day}.",
-	usageAlertThen: "Les dépenses ont passé {level}\u00a0% du budget le {day}.",
+	usageAlertNow: "Ce mois-ci, les dépenses ont dépassé {level}\u00a0% du budget le {day}.",
+	usageAlertThen: "Les dépenses ont dépassé {level}\u00a0% du budget le {day}.",
 	usageTotalNow: "Jusqu’ici ce mois-ci",
 	usageTotalThen: "Sur le mois",
 	usageBudgetLine: "Budget : {amount}, {percent}\u00a0% utilisés",
@@ -1464,9 +1481,9 @@ const fr: Record<MessageKey, string> = {
 	pushScheduleFailed: "La tâche programmée a échoué.",
 	pushScheduleCapped: "La tâche programmée n’a pas été lancée : la limite de ce mois est atteinte.",
 	pushScheduleCeiling: "La tâche programmée s’est arrêtée : sa conversation a atteint sa limite de dépense.",
-	pushBudgetTitle: "Dépenses du mois",
-	pushBudget80: "Les dépenses de ce mois ont dépassé 80\u00a0% du budget.",
-	pushBudget100: "Les dépenses de ce mois ont dépassé 100\u00a0% du budget.",
+	pushBudgetTitle: "Budget mensuel",
+	pushBudget80: "En {month}, les dépenses ont dépassé 80\u00a0% du budget.",
+	pushBudget100: "En {month}, les dépenses ont dépassé 100\u00a0% du budget.",
 	spanFromUntil: ", du {from} au {until}",
 	spanFrom: ", à partir du {from}",
 	spanUntil: ", jusqu’au {until}",

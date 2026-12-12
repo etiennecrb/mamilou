@@ -5,7 +5,7 @@
 
 import type { Child } from "hono/jsx";
 import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
 import { Field } from "./connectors.tsx";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleDollarSignIcon } from "./icons.tsx";
@@ -39,10 +39,8 @@ export function refusalText(language: Language, limit: LimitName, name?: string)
 }
 
 /** A month, `YYYY-MM`, as a heading or a link writes it: "December 2026", "Décembre 2026". */
-function monthName(month: string, language: Language): string {
-	const name = dateFormat(language, { month: "long", year: "numeric", timeZone: "UTC" }).format(
-		new Date(`${month}-01T00:00:00Z`),
-	);
+function monthHeading(month: string, language: Language): string {
+	const name = monthName(month, language, { year: true });
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -478,7 +476,7 @@ function YearGrid({
 										{month !== undefined && months.includes(month) ? (
 											<a
 												href={month === current ? "/usage" : `/usage/${month}`}
-												aria-label={monthName(month, language)}
+												aria-label={monthHeading(month, language)}
 												aria-current={month === shown ? "page" : undefined}
 											>
 												{name}
@@ -559,14 +557,14 @@ function MonthHeading({
 						aria-controls="usage-month-menu"
 						aria-expanded="false"
 					>
-						<span id="usage-month">{monthName(month, language)}</span>
+						<span id="usage-month">{monthHeading(month, language)}</span>
 						<ChevronDownIcon />
 					</button>
 					<span data-popover id="usage-month-popover" aria-hidden="true" data-align="start">
 						<span role="menu" id="usage-month-menu" aria-labelledby="usage-month-trigger">
 							{pages.map((page) => (
 								<a role="menuitem" href={href(page)} aria-current={page === month ? "page" : undefined}>
-									{monthName(page, language)}
+									{monthHeading(page, language)}
 									{page === month && <CheckIcon />}
 								</a>
 							))}

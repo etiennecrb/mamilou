@@ -1,12 +1,7 @@
 // How the interface writes dates and times, on every page alike: in the reader's language, English the British way
 // (13 Nov 2026), on a 24-hour clock.
 
-import type { Language } from "../i18n.ts";
-
-/** The locale dates are written in: French, or English with the day before the month. */
-export function locale(language: Language): string {
-	return language === "fr" ? "fr-FR" : "en-GB";
-}
+import { type Language, locale } from "../i18n.ts";
 
 /** A formatter in the reader's language, on a 24-hour clock whenever it writes the time. */
 export function dateFormat(language: Language, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
