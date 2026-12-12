@@ -217,7 +217,7 @@ const REQUESTS_PAGE = 100;
 
 /**
  * The request IDs of conversation `id`'s latest messages, queued or placed, read from its newest REQUESTS_PAGE
- * submissions: Pi Durable keeps each input's request ID with its submission, never with its entry. The page needs them
+ * submissions, writes placed included: Pi Durable keeps each input's request ID with its submission, never with its entry. The page needs them
  * only to find a message it showed as pending, always among the latest, so an older message, or one a fork inherited
  * from its parent, has none.
  */
@@ -231,7 +231,8 @@ export async function requestIdsOf(storage: Storage, id: ConversationId): Promis
 		context,
 	);
 	for (const { type, id: submission, entry, requestId } of page.items) {
-		if (type !== "input" || requestId === undefined) {
+		// A message a limit kept from the model is written, not sent (`caps.ts`), with the request ID it was sent with.
+		if (requestId === undefined || (type !== "input" && (type !== "write" || entry === undefined))) {
 			continue;
 		}
 		if (entry === undefined) {

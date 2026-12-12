@@ -609,8 +609,9 @@ test("the owner's limits take their defaults until set, refuse a bad number whol
 		assert.ok(
 			(await usage.people()).some((person) => person.email === OTHER && person.cap === 1 && person.spent === 0),
 		);
-		assert.equal((await agent.as(OWNER).conversationSpend(await chat(agent, "hello"))).warnAt, 2);
+		// Cleared before the owner writes: their cap of 0 would keep the message from the model (`caps.ts`).
 		await usage.setLimits({ familyCap: null, personCaps: { [OWNER]: null, [OTHER]: null } });
+		assert.equal((await agent.as(OWNER).conversationSpend(await chat(agent, "hello"))).warnAt, 2);
 	} finally {
 		await agent.close();
 	}

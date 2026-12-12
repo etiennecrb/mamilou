@@ -48,6 +48,7 @@ import {
 	proposedEvents,
 	writeProposal,
 } from "./calendar.ts";
+import { limitsExtension, withheldAt } from "./caps.ts";
 import {
 	Catalog,
 	CatalogError,
@@ -361,7 +362,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	registry.install(SchedulesExtension);
 	registry.install(ScheduledRun);
 	registry.install(AppsExtension);
-	const head = [Assistant, NotesExtension, SchedulesExtension];
+	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`): every conversation's.
+	const Limits = limitsExtension({ owner: config.ownerEmail, timeZone: config.timeZone });
+	registry.install(Limits);
+	const head = [Assistant, NotesExtension, SchedulesExtension, Limits];
 	// `show_map` only exists with a key for the page to draw the map with. It goes with the Maps connector.
 	const extras: Record<string, Extension[]> = {};
 	if (config.googleMapsEmbedKey !== undefined) {
@@ -705,6 +709,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	const {
 		sendMessage,
 		sendDecision,
+		withheld,
 		answer,
 		steer,
 		waitsOnAnswer,
@@ -721,6 +726,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		models,
 		model: light,
 		charge: costs.charge,
+		limits: { refusalIn: costs.refusalIn, recorded: costs.flush },
+		owner: config.ownerEmail,
 		closing: closing.signal,
 		notifications,
 		conversations: {
@@ -733,14 +740,14 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		},
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
-	const approving = approvals({ harness, context, now, sendDecision });
+	const approving = approvals({ harness, context, now, sendDecision, withheld });
 	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
 	const libraries = librarian({
 		harness,
 		store,
 		extensions: { library: LibraryExtension },
 		select: keeper.select,
-		conversations: { threadOf, readThread, describeUpload, sendDecision },
+		conversations: { threadOf, readThread, describeUpload, sendDecision, withheld },
 	});
 	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
 	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
@@ -753,7 +760,16 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		extensions: { run: ScheduledRun },
 		connectors: keeper,
 		notifications,
-		conversations: { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision },
+		conversations: {
+			threadOf,
+			peopleNow,
+			explainUnanswered,
+			recapTurn,
+			waitsOnAnswer,
+			questionWaiting,
+			sendDecision,
+			withheld,
+		},
 	});
 
 	if (config.sandbox !== undefined) {
@@ -913,7 +929,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	onCommit((publication) => {
 		for (const change of publication.changes) {
 			if (change.type === "entry" && isMessageEntry(change.value)) {
-				const at = firstMessage(change.value, "user")?.timestamp ?? now();
+				const at = firstMessage(change.value, "user")?.timestamp ?? withheldAt(change.value) ?? now();
 				const known = lastMessages.get(change.value.conversationId);
 				lastMessages.set(change.value.conversationId, known === undefined ? at : Math.max(known, at));
 			}
@@ -932,7 +948,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			const page = await conversation?.entries({ order: "descending" }, 100, cursor, context);
 			const message = page?.items.find(isMessageEntry);
 			if (message !== undefined) {
-				const at = firstMessage(message, "user")?.timestamp ?? now();
+				const at = firstMessage(message, "user")?.timestamp ?? withheldAt(message) ?? now();
 				// A message committed during the read is later than this one.
 				const latest = Math.max(lastMessages.get(id) ?? at, at);
 				lastMessages.set(id, latest);
@@ -1294,7 +1310,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	): Promise<"sent"> {
 		// The page's own id for the message: the same message retried goes once, the same words sent again go again.
 		const requestId = `screen:${call}:${sent}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
+		if ((await sentBefore(harness, conversation.id, requestId)) || (await withheld(conversation, person, requestId))) {
 			return "sent";
 		}
 		const data: ScreenMessageData = { call, app, text, by: person };
@@ -1341,6 +1357,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			const proposal = proposalOf(open.find((candidate) => candidate.call === call)?.details);
 			if (proposal === undefined) {
 				return "closed";
+			}
+			// Nothing is written while a limit keeps the decision from the model: the card waits for it to be raised.
+			if (await withheld(conversation, person, requestId)) {
+				return "sent";
 			}
 			const chosen = new Set(picked.filter((index) => index < proposedEvents(proposal).length));
 			let events = decidedAll(proposal, "refused");

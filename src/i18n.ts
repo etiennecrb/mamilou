@@ -825,6 +825,9 @@ const en = {
 	noticeModelError: "the model returned an error",
 	noticeNoAnswer: "No answer: {reason}.",
 	noticeAborted: 'Not sent because the assistant was stopped: "{preview}". Send it again if needed.',
+	noticeCapped: "This month's limit is reached, so this wasn't sent. Ask the administrator for more.",
+	noticeCappedOwner: "This month's limit is reached, so this wasn't sent. You can raise it on the usage page.",
+	noticeUsageLink: "Open the usage page",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1614,6 +1617,11 @@ const fr: Record<MessageKey, string> = {
 	noticeModelError: "le modèle a renvoyé une erreur",
 	noticeNoAnswer: "Pas de réponse : {reason}.",
 	noticeAborted: "Non envoyé car l’assistant a été arrêté : « {preview} ». Renvoie-le si besoin.",
+	noticeCapped:
+		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Demande à l’administrateur de l’augmenter.",
+	noticeCappedOwner:
+		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Tu peux l’augmenter sur la page des dépenses.",
+	noticeUsageLink: "Ouvrir la page des dépenses",
 };
 
 export const messages: Record<Language, Record<MessageKey, string>> = { en, fr };

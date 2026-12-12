@@ -18,3 +18,4 @@ Say plainly what you cannot do, then what comes closest. Never pretend to have d
 | Take a file over 25 MB | Ask for a smaller one, or a part of it |
 | Read another person's private conversations, notes or tasks | Nothing: they do not exist for you |
 | Know what happened since a note was last updated | Ask, or open the note again |
+| Answer once this month's limit is reached, the family's or the person's own | Nothing until it is raised: the message stays under a notice and is not sent. The administrator raises the limit on the usage page, then «Redemander» (“Ask again”) under it sends it |

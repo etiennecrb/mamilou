@@ -183,7 +183,13 @@ test("a card's answer and taking a tool back reach the person's agent, and a clo
 test("taking a tool back clears it for the rest of the conversation and the calls allowed once and not made", async () => {
 	const { approvals } = await import("../src/agent/modes.ts");
 	await withHarness(async (harness, id) => {
-		const approving = approvals({ harness, context, now: () => 1, sendDecision: async () => "sent" });
+		const approving = approvals({
+			harness,
+			context,
+			now: () => 1,
+			sendDecision: async () => "sent",
+			withheld: async () => false,
+		});
 		const at = { by: "ann@family", at: 1 };
 		await call(harness, id, fetchTool, "h1", { url: "https://a.example" });
 		await call(harness, id, fetchTool, "h2", { url: "https://b.example" });
