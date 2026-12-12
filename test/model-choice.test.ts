@@ -314,3 +314,35 @@ test("a restart keeps each entry, runs the default while MODELS lacks one, and t
 	assert.equal((await answers(conversation)).at(-1), "faux-2");
 	await agent.close();
 });
+
+test("a version of a later message runs the default while MODELS lacks its entry, says so, and the entry once it is back", async () => {
+	agent = await open(BOTH);
+	const id = await agent.as(OWNER).start({ text: "one", files: [] }, "gone-1", "en");
+	await settled(agent, id);
+	await agent.as(OWNER).model.choose(id, "Deep");
+	await send(agent, id, "two", "gone-2");
+	await send(agent, id, "three", "gone-3");
+	await agent.close();
+
+	agent = await open(QUICK_ONLY);
+	const me = agent.as(OWNER);
+	const source = await settled(agent, id);
+	const third = (await transcript(source)).findLast((entry) => entry.kind === MESSAGE);
+	assert.ok(third);
+	const version = await settled(agent, await me.edit(source, third.id as EntryId, "three again", "gone-edit", "en"));
+	assert.deepEqual(await answers(version), ["faux-1", "faux-2", "faux-1"]);
+	assert.deepEqual(await me.model.of(version.id), {
+		options: [{ name: "Quick", model: "faux-1", thinking: "off", default: true }],
+		current: "Quick",
+		missing: "Deep",
+	});
+	// As in any conversation whose entry MODELS lacks, the line names nobody.
+	assert.deepEqual(await switches(version), [{ entry: "Deep", by: OWNER }, { entry: "Quick" }]);
+	await agent.close();
+
+	agent = await open(BOTH);
+	const back = await send(agent, version.id, "four", "gone-4");
+	assert.deepEqual(await answers(back), ["faux-1", "faux-2", "faux-1", "faux-2"]);
+	assert.deepEqual((await switches(back)).at(-1), { entry: "Deep", by: OWNER });
+	await agent.close();
+});
