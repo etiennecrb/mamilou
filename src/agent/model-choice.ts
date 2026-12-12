@@ -10,6 +10,9 @@
 // each request: the pick waits for the next message sent while nothing runs. Between messages, at a start or a fork, a
 // conversation goes on with the entry its last message went out on, so a card answered meanwhile is answered as its
 // question was asked.
+//
+// A scheduled task keeps an entry the same way (`Schedule.entry`): each run's conversation starts on it, as if nobody
+// had picked it and its first message had gone out on it, so a restart and the composer see the same entry.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai/providers/model-schema";
@@ -121,6 +124,24 @@ export function modelChoices(deps: {
 				}
 			}
 			await configure(tx, id, between(choice));
+		},
+		/** The entry picked for conversation `id`, inside commit `tx`: none when nobody picked one. */
+		async pickedIn(tx: Tx, id: ConversationId): Promise<string | undefined> {
+			return (await tx.doc(ModelChoice, id)).entry;
+		},
+		/**
+		 * Inside commit `tx`, which made a scheduled run's conversation `id`, set it on its task's entry `name`, none
+		 * following `default`: its agent from the entry, the name kept as picked by nobody, and the entry its first
+		 * message goes out on, which the run sends itself, so a later message on another one says so.
+		 */
+		async runIn(tx: Tx, id: ConversationId, name: string | undefined): Promise<void> {
+			const entry = entryOf(built, name);
+			await configure(tx, id, agentOf(entry));
+			const choice = await tx.doc(ModelChoice, id);
+			if (name !== undefined) {
+				choice.entry = name;
+			}
+			choice.sent = entry.entry;
 		},
 		/** The agent conversation `id` goes on with at a start, as `configureIn` gives it. */
 		async atStart(id: ConversationId) {

@@ -3,20 +3,12 @@
 // schedule's card; and what a person changes on the Scheduled page.
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-	type AgentState,
-	type Conversation,
-	type ConversationId,
-	configure,
-	type Extension,
-	type Harness,
-	type TaskId,
-	type Tx,
-} from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, Extension, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import { type Language, t } from "../i18n.ts";
 import type { clocks, RunInput, RunOutcome } from "./clocks.ts";
 import type { Connectors } from "./connectors.ts";
 import type { Messenger } from "./messaging.ts";
+import type { modelChoices } from "./model-choice.ts";
 import type { NotesData } from "./note-model.ts";
 import { Notes, projectNote } from "./notes.ts";
 import { nameOf, type PeopleData } from "./people.ts";
@@ -64,8 +56,11 @@ type SchedulerDeps = {
 	/** The Harness clock. */
 	now(): number;
 	timeZone: string;
-	/** The model and thinking level of entry `name` of MODELS, `default`'s without one (`model-choice.ts`). */
-	agentFor(name?: string): Pick<AgentState, "model" | "thinkingLevel">;
+	/**
+	 * The entries of MODELS (`model-choice.ts`): a name checked, a conversation's picked one, and a run's conversation
+	 * set on its task's.
+	 */
+	models: Pick<ReturnType<typeof modelChoices>, "check" | "pickedIn" | "runIn">;
 	/** `nothing_to_report`'s extension, which a run offers until it ends. */
 	extensions: { run: Extension };
 	/** Selects a run's conversation's extensions: its own, and its connectors as its owner has them. */
@@ -78,7 +73,7 @@ type SchedulerDeps = {
 };
 
 export function scheduler(deps: SchedulerDeps) {
-	const { harness, clock: Clock, now, timeZone, agentFor, extensions, connectors } = deps;
+	const { harness, clock: Clock, now, timeZone, models, extensions, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
 	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision } =
 		deps.conversations;
@@ -93,13 +88,13 @@ export function scheduler(deps: SchedulerDeps) {
 	/**
 	 * The conversation of `schedule`'s run due at `due`, made inside the commit that opens it: its owner's, or for the
 	 * family's, shared, and owned by who ran it now or last changed it; in its project while that note is one, shared
-	 * when the family's; named after it, and offered `nothing_to_report` until the run ends (`settleRun`).
+	 * when the family's; on its entry of MODELS; named after it, and offered `nothing_to_report` until the run ends
+	 * (`settleRun`).
 	 */
 	async function runConversation(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId> {
 		const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
 		const owner = schedule.owner ?? by ?? schedule.changedBy;
-		// The default's model, as a conversation nobody switched has.
-		await configure(tx, record.id, agentFor());
+		await models.runIn(tx, record.id, schedule.entry);
 		// `nothing_to_report`, and the connectors its owner has today. Its later messages follow the owner's choices as
 		// any conversation's do.
 		await connectors.select(tx, record.id, new Map([[extensions.run, true]]), owner);
@@ -250,10 +245,13 @@ export function scheduler(deps: SchedulerDeps) {
 
 	/**
 	 * Decide on a proposed schedule. Approved, the app makes the card's change itself: a new schedule is theirs or the
-	 * family's as they chose on the card, or its project's, with its clock armed; a change or a deletion applies only to
-	 * the schedule as the card showed it (its version), one they reach. Then their decision is their next message, which
-	 * the model reads as text. Only an open card takes one, once: the request ID is the call's, and a new schedule keeps
-	 * the call it came from.
+	 * family's as they chose on the card, or its project's, with its clock armed, and on the entry of MODELS the card
+	 * posted (`entry`): a name, `null` to follow `default`, or, from a card that offered none, the one picked for the
+	 * conversation now. A change or a deletion applies only to the schedule as the card showed it (its version), one they
+	 * reach, and keeps its entry. Then their decision is their next message, which the model reads as text. Only an open
+	 * card takes one, once: the request ID is the call's, and a new schedule keeps the call it came from. A name that is
+	 * no entry, unless it is the conversation's own that MODELS no longer has, is refused with UnknownEntry, the card
+	 * left open.
 	 */
 	async function decideSchedule(
 		conversation: Conversation,
@@ -262,6 +260,7 @@ export function scheduler(deps: SchedulerDeps) {
 		family: boolean | undefined,
 		language: Language,
 		person: string,
+		entry?: string | null,
 	): Promise<"sent" | "closed"> {
 		const requestId = `scheduling:${call}`;
 		if (await sentBefore(harness, conversation.id, requestId)) {
@@ -280,7 +279,16 @@ export function scheduler(deps: SchedulerDeps) {
 			let missed: SchedulingData["missed"];
 			if (approved && action === "create") {
 				schedule = await harness.commit(async (tx) => {
-					const fields = { ...proposal, family: whose, project: proposal.project?.id };
+					const picked = await models.pickedIn(tx, conversation.id);
+					if (typeof entry === "string" && entry !== picked) {
+						models.check(entry);
+					}
+					const fields = {
+						...proposal,
+						family: whose,
+						project: proposal.project?.id,
+						entry: entry === undefined ? picked : (entry ?? undefined),
+					};
 					if (nextDue(fields.rule, now(), timeZone) === undefined) {
 						return undefined;
 					}
@@ -490,10 +498,14 @@ export function scheduler(deps: SchedulerDeps) {
 						return false;
 					}),
 				/**
-				 * Change schedule `id`: its name, prompt and rule, whose it is and its project, which decides whose it is. A
-				 * change of rule, or of a single run's day, gives it a new clock.
+				 * Change schedule `id`: its name, prompt and rule, whose it is and its project, which decides whose it is, and
+				 * its entry of MODELS when `fields` names one (UnknownEntry for a name that is none). A change of rule, or of
+				 * a single run's day, gives it a new clock.
 				 */
 				async edit(id: number, fields: ScheduleFields, language: Language): Promise<void> {
+					if (fields.entry !== undefined) {
+						models.check(fields.entry);
+					}
 					const project = fields.project === undefined ? undefined : projectNote(await visibleNotes(), fields.project);
 					if (fields.project !== undefined && project === undefined) {
 						throw new ScheduleError("There is no such project.");
@@ -515,6 +527,9 @@ export function scheduler(deps: SchedulerDeps) {
 							delete schedule.project;
 						} else {
 							schedule.project = project.id;
+						}
+						if (checked.entry !== undefined) {
+							schedule.entry = checked.entry;
 						}
 						return rearm;
 					});

@@ -425,7 +425,10 @@ export function Page({
 	requests?: RequestIds;
 	/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
 	connectors?: readonly ConnectorSwitch[];
-	/** The entries of MODELS the composer offers, and the one the open conversation, or the draft, answers with. */
+	/**
+	 * The entries of MODELS, and the one the open conversation, or the draft, answers with: the composer offers them, and
+	 * so does a new schedule's card.
+	 */
 	model?: ModelPicker;
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
@@ -526,6 +529,7 @@ export function Page({
 									notes={notes}
 									versions={versions}
 									requests={requests}
+									model={model}
 								/>
 							</div>
 							<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">

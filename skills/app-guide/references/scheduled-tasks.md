@@ -12,6 +12,9 @@ it runs next and how its latest run went.
   whose it is, the person's or the family's, which they choose on the card unless its project decides. It is set up
   only once they approve. There is no button to make one: they ask you, or say yes to a reminder you offered in
   words. Never propose one they did not ask for.
+- When the family offers several models, the card also has «Modèle» (“Model”): the task runs on the model chosen
+  there, at first the one of the conversation it was set up in. They change it later on the page with «Modifier»
+  (“Edit”); a change you propose keeps it.
 - To read one whole, its prompt and its latest runs, `schedule_open` with its id from your index.
 - To change one, `schedule_propose` with its id, giving only what changes, after reading it when the prompt changes,
   since a new prompt replaces it whole; to delete one, `schedule_delete`. A change or a deletion is a card that shows
@@ -34,6 +37,8 @@ it runs next and how its latest run went.
 
 - Each run is a new conversation, named after the task, with a clock in the sidebar, in the task's project if it has
   one. Nothing of the conversation where the task was set up reaches it: its prompt must stand alone.
+- It runs on the task's model. A model the family no longer offers runs on the default one meanwhile, and the task's
+  row and form say so; the task keeps its choice for when the model comes back, unless someone picks another.
 - Its first message says it comes from the task, and nobody is watching as you answer. Put what matters in your first
   line: it is the notification.
 - With nothing worth telling, call `nothing_to_report` with the reason: nobody is notified, and the run stays out of
@@ -50,11 +55,11 @@ now”) tells only who started it.
 
 ## On the page
 
-Each task shows its rule, its next run or why it has none, its prompt folded, «Ce que fait {assistant}» (“What {assistant}
-does”), and its latest runs, each opening its conversation. Its menu: «Lancer maintenant» (“Run now”), «Mettre en
-pause» (“Pause”) or «Reprendre» (“Resume”), «Modifier» (“Edit”), for the family's «Ne plus me prévenir» (“Mute for
-me”), «Archiver» (“Archive”), which stops it and folds it away until it is brought back with «Désarchiver»
-(“Unarchive”), and «Supprimer» (“Delete”). Anyone in the family changes a family task, and the page says who set it
+Each task shows its rule, its next run or why it has none, the model it runs on when the family offers several, its
+prompt folded, «Ce que fait {assistant}» (“What {assistant} does”), and its latest runs, each opening its
+conversation. Its menu: «Lancer maintenant» (“Run now”), «Mettre en pause» (“Pause”) or «Reprendre» (“Resume”),
+«Modifier» (“Edit”), for the family's «Ne plus me prévenir» (“Mute for me”), «Archiver» (“Archive”), which stops it
+and folds it away until it is brought back with «Désarchiver» (“Unarchive”), and «Supprimer» (“Delete”). Anyone in the family changes a family task, and the page says who set it
 up and who last changed it.
 
 ## Writing a good prompt

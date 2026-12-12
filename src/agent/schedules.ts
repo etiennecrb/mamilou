@@ -87,6 +87,11 @@ export type Schedule = {
 	call?: string;
 	/** The language of the page it was set up or last changed on: a run's notices are in it. */
 	language?: Language;
+	/**
+	 * The entry of MODELS its runs answer with, by name (`model-choice.ts`): none follows `default`, as does a name
+	 * MODELS no longer has, while it lacks it.
+	 */
+	entry?: string;
 };
 
 export type SchedulesData = { next: number; schedules: Schedule[] };
@@ -395,13 +400,17 @@ export function notifies(schedule: Pick<Schedule, "owner" | "muted">, person: st
 	return schedule.owner === undefined ? !(schedule.muted ?? []).includes(person) : schedule.owner === person;
 }
 
-/** What a person sets of a schedule: from a card they approve, or the page's form. `family` is whose it is. */
+/**
+ * What a person sets of a schedule: from a card they approve, or the page's form. `family` is whose it is, and
+ * `entry` the entry of MODELS its runs answer with, none following `default`.
+ */
 export type ScheduleFields = {
 	title: string;
 	prompt: string;
 	rule: Rule;
 	family: boolean;
 	project?: number;
+	entry?: string;
 };
 
 /** A schedule's fields checked: a name, a prompt, and a time to come. Throws what to give instead. */
@@ -447,6 +456,7 @@ export function addSchedule(
 		...(origin.from === undefined ? {} : { from: origin.from }),
 		...(origin.call === undefined ? {} : { call: origin.call }),
 		...(origin.language === undefined ? {} : { language: origin.language }),
+		...(fields.entry === undefined ? {} : { entry: fields.entry }),
 	};
 	data.next += 1;
 	data.schedules.push(schedule);
