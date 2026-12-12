@@ -14,12 +14,13 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
-import { completeText, type RequestImage } from "./complete.ts";
+import { type Charge, completeText, type RequestImage } from "./complete.ts";
 import type { FileStore } from "./files.ts";
 import { applyDescription, cleanDescription, emptyLibrary, Library } from "./library.ts";
 import { improveSummary, projectNote, readNotes } from "./notes.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { unwrapped } from "./text.ts";
+import type { Charger } from "./usage.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
 type Excerpt = { text?: string; image?: RequestImage };
@@ -78,6 +79,7 @@ export async function tidyConnectorSentence(
 	model: Model<Api>,
 	connector: { label: string; sentence: string },
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<string | undefined> {
 	const answer = await completeText(
 		models,
@@ -87,6 +89,7 @@ export async function tidyConnectorSentence(
 			text: `Connector: ${connector.label}\nSentence: ${connector.sentence}`,
 			maxTokens: 300,
 			what: "connector sentence request",
+			charge,
 		},
 		signal,
 	);
@@ -108,6 +111,7 @@ export async function describeFile(
 	model: Model<Api>,
 	file: { name: string; type: string; given?: string; excerpt: Excerpt; language?: Language },
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<string | undefined> {
 	const lines = [`File name: ${file.name}`, `Type: ${file.type}`];
 	if (file.given !== undefined && file.given !== "") {
@@ -133,6 +137,7 @@ export async function describeFile(
 			maxTokens: 400,
 			what: "description request",
 			images,
+			charge,
 		},
 		signal,
 	);
@@ -145,6 +150,7 @@ export async function tidySummary(
 	model: Model<Api>,
 	project: { title: string; summary: string },
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<string | undefined> {
 	const answer = await completeText(
 		models,
@@ -154,6 +160,7 @@ export async function tidySummary(
 			text: `Project: ${project.title}\nSummary: ${project.summary}`,
 			maxTokens: 300,
 			what: "summary request",
+			charge,
 		},
 		signal,
 	);
@@ -323,7 +330,8 @@ const DESCRIBING_MAX = 2;
  * The model's background work on the libraries and projects. A library's file waiting for its description
  * (`describing`) is read in the sandbox and described, a few at a time, whenever a library changes and at every start.
  * One that fails is left marked, and tried again at the next start rather than at every change. `signal` ends the
- * requests on close; `sandbox` is the app's sandbox, set once the Harness is open, or none.
+ * requests on close; `sandbox` is the app's sandbox, set once the Harness is open, or none. Descriptions and summaries
+ * are the family's to pay (`charge`).
  */
 export function describer(options: {
 	harness: Harness;
@@ -332,8 +340,9 @@ export function describer(options: {
 	model: Model<Api>;
 	sandbox: () => Sandbox | undefined;
 	signal: AbortSignal;
+	charge: Charger;
 }) {
-	const { harness, store, models, model, signal } = options;
+	const { harness, store, models, model, signal, charge } = options;
 	const describingNow = new Set<string>();
 	const failed = new Set<string>();
 	const queue: { note: number; id: number; key: string }[] = [];
@@ -367,6 +376,7 @@ export function describer(options: {
 				language: file.describing.language,
 			},
 			AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
+			charge("description"),
 		);
 		// Only on the version it was written for: a file changed meanwhile waits for its own.
 		await harness.commit(async (tx) => {
@@ -455,6 +465,7 @@ export function describer(options: {
 					model,
 					{ title: note.title, summary: note.summary },
 					AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
+					charge("summary"),
 				);
 				if (tidied !== undefined) {
 					await harness.commit((tx) => improveSummary(tx, id, note.summary, tidied), BACKGROUND_CONTEXT);

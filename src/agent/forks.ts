@@ -33,6 +33,7 @@ import { NotesSeen } from "./notes.ts";
 import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner } from "./threads.ts";
+import { carrySpend } from "./usage.ts";
 
 /** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
 export class ForkError extends Error {}
@@ -96,7 +97,8 @@ export function forkings(deps: ForkDeps) {
 	 * - of its files, the library's and those its history up to `at` names;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
 	 * - its extensions as they are now, without a scheduled run's;
-	 * - its entry of MODELS, and the model it gives.
+	 * - its entry of MODELS, and the model it gives;
+	 * - what it cost (`usage.ts`), whose ceiling it is held to.
 	 */
 	async function forkIn(
 		source: ConversationId,
@@ -162,14 +164,15 @@ export function forkings(deps: ForkDeps) {
 
 	/**
 	 * Inside the commit that creates conversation `id` as a version of `source`'s first message, what a fork would have
-	 * copied: its thread, its title, its switches, its files and its entry of MODELS. It is a new conversation, whose
-	 * first message goes out on that entry with no line before it, as if it had been picked for it.
+	 * copied: its thread, its title, its switches, its files, its entry of MODELS and its spend. It is a new
+	 * conversation, whose first message goes out on that entry with no line before it, as if it had been picked for it.
 	 */
 	async function copyOf(tx: Tx, source: ConversationId, id: ConversationId): Promise<void> {
 		Object.assign(await tx.doc(Thread, id), copied(await tx.doc(Thread, source)));
 		Object.assign(await tx.doc(Title, id), copied(await tx.doc(Title, source)));
 		Object.assign(await tx.doc(Allowed, id), copied(await tx.doc(Allowed, source)));
 		Object.assign(await tx.doc(Files, id), copied(await tx.doc(Files, source)));
+		await carrySpend(tx, source, id);
 		const { sent: _, ...choice } = copied(await tx.doc(ModelChoice, source));
 		if (choice.entry !== undefined) {
 			Object.assign(await tx.doc(ModelChoice, id), choice);

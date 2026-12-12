@@ -125,7 +125,7 @@ test("a one-shot request thinks as little as its model allows: not at all when i
 		{ ...quick, reasoning: true, thinkingLevelMap: { off: null, minimal: null } },
 	];
 	for (const model of variants) {
-		const request = { systemPrompt: TITLE_PROMPT, text: "Hello", maxTokens: 50, what: "title" };
+		const request = { systemPrompt: TITLE_PROMPT, text: "Hello", maxTokens: 50, what: "title", charge: () => {} };
 		await completeText(models, model, request, AbortSignal.timeout(5_000));
 	}
 	assert.deepEqual(

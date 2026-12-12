@@ -9,12 +9,13 @@
 import type { Context } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 import type { ConversationId, Cursor, Harness } from "@earendil-works/pi-durable";
-import { completeText } from "./complete.ts";
+import { type Charge, completeText } from "./complete.ts";
 import { MESSAGE } from "./files.ts";
 import { textOfUserEntry } from "./messaging.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { cleanAnswer, cut } from "./text.ts";
+import type { Charger } from "./usage.ts";
 import { addressKey, WEB_FETCH_TOOL, WEB_TOOLS, webSourcesOf } from "./web.ts";
 
 /** How long the judge may take before the call waits on a card instead. */
@@ -106,6 +107,7 @@ export async function judge(
 	model: Model<Api>,
 	input: GuardInput,
 	signals: readonly AbortSignal[],
+	charge: Charge,
 ): Promise<Verdict | undefined> {
 	const args = JSON.stringify(input.arguments ?? {});
 	// The judge reads every argument it allows, never a cut: a call too long to show whole waits on a card.
@@ -124,7 +126,7 @@ export async function judge(
 		const answer = await completeText(
 			models,
 			model,
-			{ systemPrompt: GUARD_PROMPT, text, maxTokens: ANSWER_TOKENS, what: "guard request" },
+			{ systemPrompt: GUARD_PROMPT, text, maxTokens: ANSWER_TOKENS, what: "guard request", charge },
 			AbortSignal.any([stopped, AbortSignal.timeout(GUARD_TIMEOUT_MS)]),
 		);
 		return parseVerdict(answer);
@@ -228,8 +230,11 @@ export type GuardCall = { conversationId: ConversationId; tool: string; argument
  */
 export type Guard = (call: GuardCall, context: Context) => Promise<Verdict | undefined>;
 
-/** What the guard works with: the Harness, the models and the judge's model, and the app's closing signal. */
-type GuardDeps = { harness: Harness; models: Models; model: Model<Api>; closing: AbortSignal };
+/**
+ * What the guard works with: the Harness, the models and the judge's model, the app's closing signal, and the ledger's
+ * charge, which bills a judgement to its conversation.
+ */
+type GuardDeps = { harness: Harness; models: Models; model: Model<Api>; closing: AbortSignal; charge: Charger };
 
 /**
  * Auto mode's screen of `call`: allowed without a request when it only sends addresses a search listed, otherwise as
@@ -241,5 +246,6 @@ export async function screen(deps: GuardDeps, call: GuardCall, context: Context)
 		return { decision: "allow" };
 	}
 	const signals = [deps.closing, ...(context.abortSignal === undefined ? [] : [context.abortSignal])];
-	return judge(deps.models, deps.model, { messages, tool: call.tool, arguments: call.arguments }, signals);
+	const charge = deps.charge("guard", { conversation: call.conversationId });
+	return judge(deps.models, deps.model, { messages, tool: call.tool, arguments: call.arguments }, signals, charge);
 }

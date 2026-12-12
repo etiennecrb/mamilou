@@ -1,6 +1,6 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
-import { completeText } from "./complete.ts";
+import { type Charge, completeText } from "./complete.ts";
 import { cleanAnswer, oneLine } from "./text.ts";
 import { CURRENT_TIME_TOOL } from "./tools.ts";
 
@@ -75,11 +75,12 @@ export async function generateRecap(
 	steps: readonly StepSummary[],
 	language: Language,
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<string | undefined> {
 	const answer = await completeText(
 		models,
 		model,
-		{ systemPrompt: RECAP_PROMPT, text: recapRequest(steps, language), maxTokens: 200, what: "recap request" },
+		{ systemPrompt: RECAP_PROMPT, text: recapRequest(steps, language), maxTokens: 200, what: "recap request", charge },
 		signal,
 	);
 	return cleanAnswer(answer, RECAP_MAX, true);

@@ -1,11 +1,18 @@
 import {
 	type Api,
+	type AssistantMessage,
 	clampThinkingLevel,
 	contentText,
 	type Model,
 	type Models,
 	type ThinkingLevel,
 } from "@earendil-works/pi-ai";
+
+/**
+ * Where a one-shot request's answer goes to be counted, its usage and model in it (`usage.ts`). Called once per answer,
+ * failed and aborted ones too; it returns at once and never throws, so counting never holds up or fails the request.
+ */
+export type Charge = (message: AssistantMessage) => void;
 
 /** An image a request carries, base64-encoded: a page or a photo, shrunk in the sandbox (`describe.ts`). */
 export type RequestImage = { data: string; mimeType: string };
@@ -24,12 +31,20 @@ export function leastThinking(model: Model<Api>): ThinkingLevel | undefined {
  * One plain completion beside the transcript, as the title and tool-label requests are: not a durable task, and
  * nothing stored but what the caller makes of the answer. Returns the answer's text; throws when the model returns
  * an error or the request is aborted, naming the request (`what`) when the model gave no message. `images` go after
- * the text, for a model that takes them.
+ * the text, for a model that takes them. Every answer is counted with `charge`: each one-shot request goes through
+ * here, so the family's usage misses none.
  */
 export async function completeText(
 	models: Models,
 	model: Model<Api>,
-	request: { systemPrompt: string; text: string; maxTokens: number; what: string; images?: readonly RequestImage[] },
+	request: {
+		systemPrompt: string;
+		text: string;
+		maxTokens: number;
+		what: string;
+		images?: readonly RequestImage[];
+		charge: Charge;
+	},
 	signal: AbortSignal,
 ): Promise<string> {
 	const images = request.images ?? [];
@@ -48,6 +63,7 @@ export async function completeText(
 		},
 		{ maxTokens: request.maxTokens, cacheRetention: "none", signal, reasoning: leastThinking(model) },
 	);
+	request.charge(message);
 	if (message.stopReason === "error" || message.stopReason === "aborted") {
 		throw new Error(message.errorMessage ?? `${request.what} ${message.stopReason}`);
 	}

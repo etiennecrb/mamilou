@@ -335,6 +335,7 @@ test("a file is described by the dev model from what the sandbox read of it, the
 		model,
 		{ name: "lease.pdf", type: "application/pdf", excerpt: { text: "Bail…" }, language: "fr" },
 		AbortSignal.timeout(5_000),
+		() => {},
 	);
 	assert.equal(described, "Dev description of lease.pdf.");
 	assert.match(FILE_DESCRIPTION_PROMPT, /never what it says/);
@@ -343,6 +344,7 @@ test("a file is described by the dev model from what the sandbox read of it, the
 		model,
 		{ title: "Kitchen", summary: "refaire cuisine" },
 		AbortSignal.timeout(5_000),
+		() => {},
 	);
 	assert.equal(tidied, "Dev summary: refaire cuisine");
 });
