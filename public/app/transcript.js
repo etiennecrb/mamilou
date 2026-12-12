@@ -410,7 +410,8 @@ const keepEditor = (name, node) =>
 	!(name === "data-editing" && node.classList?.contains("own-message")) &&
 	!(name === "value" && node.closest?.("form[data-edit]"));
 // A line that says why a limit refused a button keeps what it says while it shows (below): the server's HTML draws it
-// hidden and empty, and a snapshot of the transcript, a recap landing, morphs the turn it is in.
+// hidden and empty, a snapshot of the transcript, a recap landing, morphs the turn it is in, and the live part, where a
+// queued message's Send now is, is morphed ten times a second while an answer streams.
 const keepRefusal = (node) => !(node.classList?.contains("limit-refusal") && !node.hidden);
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
@@ -525,9 +526,10 @@ document.addEventListener("click", (event) => {
 });
 
 // --- A limit's refusal ----------------------------------------------------------------------------------------
-// Ask again is refused while a limit would keep its message from the model again: a conflict that names the limit in
-// Limit-Reached, whose words are the line to show. The line the button names (`data-refusal`) shows them, and the
-// region says them once; pressed again, the line goes until the answer. The route's other conflicts are not for the page.
+// Ask again is refused while a limit would keep its message from the model again, and a queued message's Send now while
+// one keeps its writer's: a conflict that names the limit in Limit-Reached, whose words are the line to show. The line
+// the button names (`data-refusal`) shows them, and the region says them once; pressed again, the line goes until the
+// answer. The route's other conflicts are not for the page.
 // Pressed in the last answer's menu, the menu closes, a phone's sheet with it, to show the line beside it: Basecoat leaves
 // it open, since htmx disables the item before the menu hears the click. A line below what the transcript shows, under a
 // button at its end, is brought into view.
