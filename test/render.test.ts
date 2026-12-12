@@ -1136,7 +1136,7 @@ test("rename and delete each have one dialog, and delete says it cannot be undon
 	assert.match(out, /data-variant="destructive" type="button" data-delete-confirm="true">Supprimer<\/button>/);
 });
 
-test("each answered turn has one copy button with its text, and code blocks have their own", async () => {
+test("each answered turn's menu copies its text, and code blocks have a copy button of their own", async () => {
 	const toolCall = { type: "toolCall", id: "call-copy", name: "current_time", arguments: {} };
 	const first = {
 		id: nextId++,
@@ -1170,7 +1170,11 @@ test("each answered turn has one copy button with its text, and code blocks have
 		"Let me check.\n\nIt is *noon*. &lt;b&gt;bold&lt;/b&gt;\n\n```js\nconst a = 1 &lt; 2;\n```",
 		"You&#39;re welcome.",
 	]);
-	assert.match(out, /data-copy="[^"]*" aria-label="Copy answer" data-tooltip="Copy answer" data-copied-label="Copied"/);
+	// In the answer's menu, not on its toolbar.
+	assert.match(
+		out,
+		/<button type="button" role="menuitem" data-copy="[^"]*" data-copied-label="Copied"><svg[^>]*>.*?<\/svg>Copy answer<\/button>/s,
+	);
 	// The code block's button sits beside markdown-it's escaped code, and is the app's markup, not the model's.
 	assert.match(
 		out,
@@ -1191,14 +1195,18 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 	const out = await branched({ branch: true });
 	const posts = [...out.matchAll(/hx-post="\/c\/4\/branch" hx-vals="([^"]*)"/g)].map((match) => match[1]);
 	assert.deepEqual(posts, [`{&quot;entry&quot;:${answer.id}}`, `{&quot;entry&quot;:${later.id}}`]);
-	assert.match(out, /hx-disabled-elt="this" aria-label="Branch from here" data-tooltip="Branch from here"/);
+	// In the answer's menu, not on its toolbar.
+	assert.match(
+		out,
+		/role="menuitem" hx-post="\/c\/4\/branch"[^>]*hx-disabled-elt="this"><svg[^>]*>.*?<\/svg>Branch from here<\/button>/s,
+	);
 	// It asks first, in the app's dialog, saying what happens: a new conversation, this one left as it is.
 	assert.match(
 		out,
 		/hx-post="\/c\/4\/branch" hx-vals="[^"]*" hx-confirm="Start a new conversation from this answer\?" data-confirm-detail="The new conversation goes on from here, and this one stays as it is." data-confirm-label="Branch" data-confirm-variant="primary"/,
 	);
 	const french = await branched({ branch: true }, "fr");
-	assert.match(french, /aria-label="Créer une branche ici"/);
+	assert.match(french, /<\/svg>Créer une branche ici<\/button>/);
 	assert.match(
 		french,
 		/hx-confirm="Commencer une nouvelle conversation à partir de cette réponse \?" data-confirm-detail="La nouvelle conversation reprend d’ici, et celle-ci reste telle qu’elle est." data-confirm-label="Créer la branche"/,
@@ -1228,8 +1236,12 @@ test("the last answer offers to ask its message again when the reader may, and n
 		["{&quot;entry&quot;:77}"],
 	);
 	assert.ok(out.lastIndexOf("/retry") > out.indexOf("Still noon."), "under the last answer only");
-	assert.match(out, /aria-label="Ask again" data-tooltip="Ask again"/);
-	assert.match(await draw({ branch: true, retry: 77 }, "fr"), /aria-label="Redemander"/);
+	// In the answer's menu, after Copy answer, above Branch from here.
+	assert.match(
+		out,
+		/role="menuitem" hx-post="\/c\/4\/retry"[^>]*><svg[^>]*>.*?<\/svg>Ask again<\/button><button type="button" role="menuitem" hx-post="\/c\/4\/branch"/s,
+	);
+	assert.match(await draw({ branch: true, retry: 77 }, "fr"), /<\/svg>Redemander<\/button>/);
 	assert.ok(!(await draw({ branch: true })).includes("/retry"));
 	assert.ok(!(await draw({ branch: true, retry: 77 }, "en", true)).includes("/retry"));
 });
@@ -1264,7 +1276,7 @@ test("a last turn that failed before answering offers to ask its message again u
 	// A failure after some text has the answer's toolbar, which offers it; a stopped answer is no failure.
 	const partial = await draw([assistant("It is", "error", "overloaded")], { retry: 77 });
 	assert.ok(!partial.includes("failed-retry"));
-	assert.match(partial, /hx-post="\/c\/4\/retry"[^>]*aria-label="Ask again"/);
+	assert.match(partial, /role="menuitem" hx-post="\/c\/4\/retry"[^>]*><svg[^>]*>.*?<\/svg>Ask again<\/button>/s);
 	assert.ok(!(await draw([assistant("", "aborted")], { retry: 77 })).includes("failed-retry"));
 	// Nor is the notice that a message queued behind a stopped answer was withdrawn: it is not about the last message.
 	assert.ok(!(await draw([assistant("", "aborted"), notice], { retry: 77 })).includes("failed-retry"));
@@ -1446,7 +1458,7 @@ test("the page has one polite live region and a jump-to-latest pill, hidden unti
 	assert.match(page, /id="header-thread-trigger"[^>]*aria-label="Actions"/);
 });
 
-test("an answered turn ends with a toolbar: copy, and a timer whose tooltip and label say how long the work took since the message and when it ended", async () => {
+test("an answered turn ends with a toolbar: back to its start, and a menu that copies it, atop which it says how long the work took since the message and when it ended", async () => {
 	const answer = (text: string, timestamp: number, durationMs?: number, stopReason = "stop") => ({
 		id: nextId++,
 		kind: "pi.assistant",
@@ -1466,21 +1478,25 @@ test("an answered turn ends with a toolbar: copy, and a timer whose tooltip and 
 	});
 	const start = Date.UTC(2026, 9, 23, 20, 29, 0);
 	// From the message, taken up 2 seconds before the first request, to the end of the last response: 36 seconds,
-	// ending at 22:29 in Paris, in the timer's label and, on two lines, its tooltip, never written out beside it.
+	// ending at 22:29 in Paris, each on its line atop the menu, which describes it, and which opens over the answer.
+	const done = answer("Done.", start + 20_000, 14_000);
 	const out = await html(
 		Entries({
-			view: view([user("q", start - 2_000), answer("Looking.", start, 4_000), answer("Done.", start + 20_000, 14_000)]),
+			view: view([user("q", start - 2_000), answer("Looking.", start, 4_000), done]),
 			language: "en",
 			timeZone: "Europe/Paris",
 		}),
 	);
 	assert.match(
 		out,
-		/<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-copy="Looking\.\n\nDone\."[^>]*>.*?<\/button><button[^>]*data-to-start[^>]*aria-label="Back to the start"[^>]*>.*?<\/button><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" data-timing="true" aria-label="Worked for 36 seconds · 23 Oct, 22:29" data-tooltip="Worked for 36 seconds\n23 Oct, 22:29" data-side="top"><svg[^>]*>.*?<\/svg><\/button><\/div><\/div>/s,
+		new RegExp(
+			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start"[^>]*>.*?</button><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="bottom" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button></div></div></div></div></div>`,
+			"s",
+		),
 	);
-	assert.ok(!/>[^<]*36 sec/.test(out), "the timing is not written out");
 	const fr = await html(Entries({ view: view([user("q", start), answer("Fini.", start, 1_000)]), language: "fr" }));
 	assert.ok(fr.includes(`aria-label="${t("fr", "backToStart")}"`));
+	assert.ok(fr.includes('aria-label="Plus"'));
 	// A first attempt that failed and was retried is not shown, but its time is part of the work.
 	const retried = await html(
 		Entries({
@@ -1489,7 +1505,7 @@ test("an answered turn ends with a toolbar: copy, and a timer whose tooltip and 
 			timeZone: "Europe/Paris",
 		}),
 	);
-	assert.match(retried, /data-tooltip="Worked for 5 min 5 sec\n23 Oct, 22:34"/);
+	assert.match(retried, />Worked for 5 min 5 sec\n23 Oct, 22:34<\/p>/);
 	assert.equal(retried.match(/class="turn /g)?.length, 1);
 	assert.ok(!retried.includes('data-variant="destructive"'));
 	const french = await html(
@@ -1499,17 +1515,12 @@ test("an answered turn ends with a toolbar: copy, and a timer whose tooltip and 
 			timeZone: "Europe/Paris",
 		}),
 	);
-	assert.match(french, /aria-label="A travaillé pendant 1\smin 5\ss · 23 oct\., 22:31"/);
-	assert.match(french, /data-tooltip="A travaillé pendant 1\smin 5\ss\n23 oct\., 22:31"/);
-	// The timer always means a duration: an answer from before pi-ai measured responses only says when, under a clock.
-	const timer = /data-timing="true"[^>]*><svg[^>]*>(?:(?!<\/svg>).)*<circle cx="12" cy="14" r="8"/s;
-	assert.match(out, timer);
+	assert.match(french, />A travaillé pendant 1\smin 5\ss\n23 oct\., 22:31<\/p>/);
+	// An answer from before pi-ai measured responses only says when.
 	const legacy = await html(
 		Entries({ view: view([user("q"), answer("Old.", start)]), language: "en", timeZone: "Europe/Paris" }),
 	);
-	assert.match(legacy, /data-timing="true" aria-label="23 Oct, 22:29" data-tooltip="23 Oct, 22:29"/);
-	assert.match(legacy, /data-timing="true"[^>]*><svg[^>]*><circle cx="12" cy="12" r="10"/);
-	assert.doesNotMatch(legacy, timer);
+	assert.match(legacy, /<p class="menu-note" id="answer-\d+-note">23 Oct, 22:29<\/p>/);
 });
 
 const photo = { sha: "a".repeat(64), name: "photo.png", size: 2048, type: "image/png", origin: "upload" };

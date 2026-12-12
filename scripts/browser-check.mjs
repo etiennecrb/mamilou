@@ -5,7 +5,8 @@
 // shortcut hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap
 // and by number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it
 // leaves on a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the
-// composer's model picker, and an answer's timing on a tap; the home composer's text at the left; and, on a phone, a conversation with long content
+// composer's model picker, an answer's menu with its timing, and a message's editor opened from its menu by a long
+// press on a touch screen; the home composer's text at the left; and, on a phone, a conversation with long content
 // that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects.
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
@@ -1038,33 +1039,62 @@ async function sweep(
 		await unworked.close();
 	}
 
-	// On a touch screen, which has no hover, a tap on an answer's timer shows its tooltip, sliding nothing sideways, and
-	// a tap elsewhere hides it.
-	if (await asking.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
-		at("tapping an answer's timer");
-		const timer = asking.locator("#entries [data-timing]").last();
-		const tooltip = () =>
-			timer.evaluate(async (button) => {
-				// Past the tooltip's transition.
-				await new Promise((resolve) => setTimeout(resolve, 400));
-				const style = getComputedStyle(button, "::before");
-				const scroller = document.getElementById("scroller");
-				return {
-					shown: style.display !== "none" && style.visibility === "visible" && style.opacity === "1",
-					text: button.dataset.tooltip,
-					wide: scroller.scrollWidth - scroller.clientWidth,
-				};
-			});
-		const hidden = await tooltip();
-		await timer.tap();
-		const tapped = await tooltip();
-		await asking.locator("#entries .bubble-own").first().tap();
-		const away = await tooltip();
+	// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
+	// nothing sideways: a sheet on a touch screen.
+	at("opening an answer's menu");
+	const more = asking.locator("#entries .answer-toolbar button[aria-haspopup]").last();
+	/** Where `button`'s answer menu shows: in a sheet, or above or below it, wholly in the transcript under its header. */
+	const answerMenuOf = (button) =>
+		button.evaluate((node) => {
+			const popover = node.parentElement.querySelector("[data-popover]");
+			const scroller = document.getElementById("scroller");
+			const box = popover.getBoundingClientRect();
+			const view = scroller.getBoundingClientRect();
+			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+			return {
+				shown: popover.getAttribute("aria-hidden") === "false",
+				sheet: popover.matches(":popover-open"),
+				above: box.bottom <= node.getBoundingClientRect().top,
+				below: box.top >= node.getBoundingClientRect().bottom,
+				inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
+				note: popover.querySelector(".menu-note")?.textContent ?? "",
+				wide: scroller.scrollWidth - scroller.clientWidth,
+			};
+		});
+	await more.click();
+	await asking.waitForTimeout(400);
+	const answerMenu = await answerMenuOf(more);
+	check(
+		`${name}: an answer's menu says how long it worked and when, ${answerMenu.sheet ? "in a sheet" : "above its button"}`,
+		answerMenu.shown &&
+			(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
+			answerMenu.note.includes("Worked for") &&
+			answerMenu.wide <= 0,
+		JSON.stringify(answerMenu),
+	);
+	await more.focus();
+	await asking.keyboard.press("Escape");
+	await asking.waitForTimeout(400);
+	if (!answerMenu.sheet) {
+		// An answer just under the header has too little of the transcript above it: its menu opens below instead.
+		const first = asking.locator("#entries .answer-toolbar button[aria-haspopup]").first();
+		await first.evaluate((button) => {
+			const scroller = document.getElementById("scroller");
+			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+			scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header - 16;
+		});
+		await asking.waitForTimeout(300);
+		await first.click();
+		await asking.waitForTimeout(400);
+		const nearTop = await answerMenuOf(first);
 		check(
-			`${name}: a tap on an answer's timer shows when and how long, and a tap elsewhere hides it`,
-			!hidden.shown && tapped.shown && tapped.text.includes("Worked for") && tapped.wide <= 0 && !away.shown,
-			JSON.stringify({ hidden, tapped, away }),
+			`${name}: an answer's menu just under the header opens where it shows whole`,
+			nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
+			JSON.stringify(nearTop),
 		);
+		await first.focus();
+		await asking.keyboard.press("Escape");
+		await asking.waitForTimeout(400);
 	}
 
 	// A conversation's menu: a popover by its button under a pointer, a sheet along the bottom edge on a touch screen,
