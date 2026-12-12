@@ -1,11 +1,11 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
-import { CEILING, type LimitsChange, LimitsError, WARN_AT } from "../../agent/usage.ts";
+import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from "../../agent/usage.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { UsagePage } from "../../ui/page.tsx";
-import { CAP_FIELD, LIMIT_FIELDS, refusalText, type UsageForm, UsageView, yearOf } from "../../ui/usage.tsx";
+import { CAP_FIELD, LIMIT_FIELDS, UsageView, yearOf } from "../../ui/usage.tsx";
 import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
@@ -69,7 +69,7 @@ function amountIn(text: string): number | null {
 }
 
 /**
- * The owner's usage page (`ui/usage.tsx`): this month's at `/usage`, with the forms that set the limits, and each earlier
+ * The owner's usage page (`ui/usage.tsx`): this month's at `/usage`, with the form that sets the limits, and each earlier
  * month's at `/usage/YYYY-MM`. Only the owner reaches them: for anyone else they are not found. A change answers with
  * the page's content, which htmx morphs into `#notes-main`; a refusal answers with the content, what was typed and why.
  * The stream sends the content again as conversations run, once their requests are recorded.
@@ -97,13 +97,13 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	/**
-	 * Month `month`'s content, this month's without one, or `undefined` for a month without records; with a refusal, which
-	 * form it answers, why, and what was typed.
+	 * Month `month`'s content, this month's without one, or `undefined` for a month without records; with a refusal, the
+	 * limit refused, whose cap for a person's, and what was typed.
 	 */
 	async function usageMain(
 		c: Context,
 		month?: string,
-		refused?: { form: UsageForm; text: string; typed: Record<string, string> },
+		refused?: { limit: LimitName; person?: string; typed: Record<string, string> },
 	): Promise<string | undefined> {
 		const usage = owned(c);
 		const [current, months] = await Promise.all([usage.report(), usage.months()]);
@@ -127,7 +127,7 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 				language={languageOf(c)}
 				timeZone={config.timeZone}
 				year={year}
-				error={refused && { form: refused.form, text: refused.text }}
+				refused={refused && { limit: refused.limit, person: refused.person }}
 				typed={refused?.typed}
 			/>
 		).toString();
@@ -174,8 +174,8 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	});
 	app.get(`/usage/${MONTH}/stream`, (c) => stream(c, c.req.param("month")));
 
-	// Either form: the family's limits, or the people's caps. Every number is read and checked before anything changes;
-	// a refusal says which, in the page's words, and shows what was typed again.
+	// The limits form: the family's limits, then each person's cap. Every number is read and checked before anything
+	// changes; a refusal says why under the field refused, in the page's words, and shows what was typed again.
 	app.post("/usage/limits", async (c) => {
 		const form = await c.req.parseBody();
 		const typed: Record<string, string> = {};
@@ -199,14 +199,8 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			await usage.setLimits(change);
 		} catch (error) {
 			if (error instanceof LimitsError) {
-				const language = languageOf(c);
-				const name =
-					error.person === undefined
-						? undefined
-						: ((await usage.people()).find((person) => person.email === error.person)?.name ?? error.person);
-				const text = refusalText(language, error.limit, name);
-				const form: UsageForm = error.limit === "personCap" ? "caps" : "limits";
-				return c.html((await usageMain(c, undefined, { form, text, typed })) ?? "");
+				const refused = { limit: error.limit, person: error.person, typed };
+				return c.html((await usageMain(c, undefined, refused)) ?? "");
 			}
 			throw error;
 		}

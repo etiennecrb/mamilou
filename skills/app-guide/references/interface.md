@@ -162,15 +162,19 @@ used elsewhere.
   there, which opens /usage. At the top, the budget alerts this month sent; then the month's name, a menu of every
   month with records, with arrows to the month before and after, an earlier month's page showing its figures alone;
   the month's total, with the budget and the family cap when they are set; «Par personne» (“By person”), what each
-  person spent, the family's own requests apart (family tasks, and requests nobody's message started), with each
-  person's «Plafond mensuel» (“Monthly cap”), each with a bar: green, amber from 80% of their cap and red from 100%
-  (without a cap, from $5 and $20); «Les 12 derniers mois» (“Last 12 months”), a grid of the year's days to today,
-  darker the more a day cost, each day's amount on hover, each month's name a link to its page; and «Limites»
-  (“Limits”). The owner sees totals by person, never anyone's conversations.
+  person spent, only those who did, the family's own requests apart (family tasks, and requests nobody's message
+  started), each with a bar: green, amber from 80% of their cap and red from 100% (without a cap, from $5 and $20),
+  and this month, under a capped amount, its share of the cap; «Les 12 derniers mois» (“Last 12 months”), a grid of
+  the year's days to today, darker the more a day cost, each day's amount on hover, each month's name a link to its
+  page; and «Limites» (“Limits”), this month only, one form with one «Enregistrer» (“Save”) for every limit and cap.
+  The owner sees totals by person, never anyone's conversations.
 - **The limits,** in dollars with decimals, an empty field clearing one: «Avertissement dans une conversation»
   (“Warning in a conversation”), $2 by default; «Plafond d’une conversation» (“Ceiling of a conversation”), $10 by
-  default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la famille»
-  (“Monthly family cap”); and each person's cap. The budget and the caps are off until the owner sets them.
+  default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la
+  famille» (“Monthly family cap”); then «Plafond mensuel de chaque personne» (“Each person’s monthly cap”), a field
+  for each person the owner may cap, whether they spent or not. The budget and the caps are off until the owner sets
+  them. A refused amount saves nothing: its field says why, right under it, and is brought into view, and the form
+  keeps what was typed.
 
 Asked what the family spends, send the owner to that page, and suggest a spend limit in the provider's console too.
 
