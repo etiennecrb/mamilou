@@ -89,7 +89,7 @@ import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { keptScreenOf, mcpToolName } from "./mcp.ts";
 import { messenger, type OutgoingMessage, textOfUserEntry } from "./messaging.ts";
-import { type BuiltModels, buildModels, checkKeys, isFaux } from "./models.ts";
+import { agentOf, type BuiltModels, buildModels, checkKeys, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
@@ -307,7 +307,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// The one-shot requests, titles, tool labels, recaps, descriptions and tidied sentences, ask the light model. They
 	// and the guard's think as little as the model allows (`complete.ts`): an entry's thinking is its conversations'.
 	const light = roles.light.model;
-	// With the faux model in the conversations, the faux addresses reach the faux servers (`dev-mcp.ts`).
+	// With the faux model as the default, the faux addresses reach the faux servers (`dev-mcp.ts`), never the network:
+	// beside a real default, a faux entry leaves its conversations' connectors and sign-ins to the real addresses.
 	const faux = isFaux(roles.default.model);
 	const now = clock?.now ?? Date.now;
 	mkdirSync(config.dataDir, { recursive: true });
@@ -477,12 +478,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	} satisfies ClockHost);
 	registry.install(Clock.extension);
 
-	// Every conversation runs the default entry's model at its thinking level, `max` unless it says otherwise; pi-ai
-	// clamps it for a model that does not offer that level.
-	const agent = {
-		model: { provider: roles.default.model.provider, modelId: roles.default.model.id },
-		thinkingLevel: roles.default.thinking,
-	};
+	// Every conversation runs the default entry's model at its thinking level, `max` unless it says otherwise.
+	const agent = agentOf(roles.default);
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
 	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`).

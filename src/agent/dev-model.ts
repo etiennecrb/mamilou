@@ -92,7 +92,10 @@ function lastUserText(messages: readonly Message[]): string {
 	return "";
 }
 
-/** The fake model as `faux-1`, or as each of `ids`, all answering alike: a test tells the roles apart by the ID. */
+/**
+ * The fake model as `faux-1`, or as each of `ids`, all answering alike but for the ID its default answer names: a test
+ * tells the roles apart by the ID, and a person trying the composer's models by hand by the answer.
+ */
 export function devModelProvider(ids?: readonly string[]) {
 	const faux = fauxProvider({
 		tokensPerSecond: 80,
@@ -100,7 +103,7 @@ export function devModelProvider(ids?: readonly string[]) {
 		...(ids === undefined ? {} : { models: ids.map((id) => ({ id })) }),
 	});
 	let calls = 0;
-	const reply: FauxResponseFactory = (context) => {
+	const reply: FauxResponseFactory = (context, _options, _state, model) => {
 		// Keep one response queued at all times, so the fake model never runs dry.
 		faux.appendResponses([reply]);
 		const messages = context.messages;
@@ -466,7 +469,7 @@ export function devModelProvider(ids?: readonly string[]) {
 				[
 					`You said: _${question.slice(0, 200)}_`,
 					"",
-					"This is the **development model** talking, so here is some Markdown to check the rendering:",
+					`This is the **development model** ${model.id} talking, so here is some Markdown to check the rendering:`,
 					"",
 					"- a list item with `inline code`",
 					"- a [link](https://example.com)",

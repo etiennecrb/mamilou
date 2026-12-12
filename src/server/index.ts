@@ -10,8 +10,9 @@ if (config.assistantName !== undefined) {
 }
 
 /**
- * MODELS as the start line says it: each entry, its model and the roles it has, with the conversations' thinking
- * level, as `main=anthropic/<model-id> (default, guard, thinking high) cheap=fireworks/<model-id> (light)`.
+ * MODELS as the start line says it: each entry, its model, the roles it has and the thinking level of the
+ * conversations it answers, as `main=anthropic/<model-id> (default, guard, thinking high) cheap=fireworks/<model-id>
+ * (light, thinking max)`.
  */
 function modelsLine(): string {
 	const { models, ...roles } = config.models;
@@ -20,9 +21,7 @@ function modelsLine(): string {
 			const has = Object.entries(roles)
 				.filter(([, named]) => named === name)
 				.map(([role]) => role);
-			const thinking = roles.default === name ? [`thinking ${entry.thinking}`] : [];
-			const said = [...has, ...thinking];
-			return `${name}=${entry.model}${said.length === 0 ? "" : ` (${said.join(", ")})`}`;
+			return `${name}=${entry.model} (${[...has, `thinking ${entry.thinking}`].join(", ")})`;
 		})
 		.join(" ");
 }

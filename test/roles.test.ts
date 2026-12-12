@@ -22,7 +22,7 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 const { completeText } = await import("../src/agent/complete.ts");
 const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { GUARD_PROMPT } = await import("../src/agent/guard.ts");
-const { rolesOf } = await import("../src/agent/models.ts");
+const { entriesOf } = await import("../src/agent/models.ts");
 const { RECAP, RECAP_PROMPT } = await import("../src/agent/recap.ts");
 const { TITLE_PROMPT } = await import("../src/agent/title.ts");
 
@@ -71,7 +71,7 @@ function recordingModels() {
 
 test("the conversations, the guard and the one-shot requests each ask the model of their role", async () => {
 	const { models, requests } = recordingModels();
-	const roles = rolesOf(models, {
+	const resolved = entriesOf(models, {
 		models: {
 			chat: { model: "faux/faux-chat", thinking: "low" },
 			judge: { model: "faux/faux-judge", thinking: "high" },
@@ -81,7 +81,7 @@ test("the conversations, the guard and the one-shot requests each ask the model 
 		guard: "judge",
 		light: "quick",
 	});
-	const agent = await openAgent(undefined, { models, roles });
+	const agent = await openAgent(undefined, { models, ...resolved });
 	const me = agent.as(OWNER);
 	try {
 		// Saving a note on auto mode: the guard judges the call before it runs.

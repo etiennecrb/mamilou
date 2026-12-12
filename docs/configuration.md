@@ -16,7 +16,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `MODELS` | `faux/faux-1` | The models, as JSON: named entries and the entry of each role ([how to write it](#models)). Without it, the local fake model answers |
 | `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
 | `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in |
-| The provider's own key | — | Required for each provider a role of `MODELS` uses, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `FIREWORKS_API_KEY`. Without it the start stops and names the variable |
+| The provider's own key | — | Required for each provider an entry of `MODELS` uses, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `FIREWORKS_API_KEY`. Without it the start stops and names the variable |
 | `EXA_API_KEY` | — | Exa's MCP server: the web tools |
 | `GOOGLE_MAPS_API_KEY` | — | Google's Maps Grounding Lite MCP server: places, weather and routes ([how to make it](#the-google-keys)) |
 | `GOOGLE_MAPS_EMBED_KEY` | — | The Maps Embed key maps are drawn with. It reaches the browser: restrict it to that API and the app's domain |
@@ -57,7 +57,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 }
 ```
 
-- **Entries.** Their names are yours. `model` is `provider/<model-id>` from the pinned `pi-ai` catalog, with any of its providers. `faux/faux-1` is the local fake: any role but `guard` beside a real `default`.
+- **Entries.** Their names are yours. `model` is `provider/<model-id>` from the pinned `pi-ai` catalog, with any of its providers. `faux/<id>` is the local fake, under any ID, such as `faux/faux-1`, and its answers say which: any role but `guard` when an entry is real.
 - **Thinking.** `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, and `max` when left out. pi-ai lowers it to what the model offers. It shapes the conversations only. The guard and the one-shot requests always think as little as the model allows: not at all when it can stop thinking, else at its lowest level.
 - **`default`**, required: every conversation.
 - **`guard`**: judges each call of a tool on auto mode. A stronger model than the chat's may be worth it.
@@ -65,7 +65,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 - `guard` and `light` fall back to `default` when left out.
 - In one line, as an environment variable takes it: `MODELS='{"models":{"main":{"model":"anthropic/<model-id>"}},"default":"main"}'`.
 
-The start stops with an error when `MODELS` is not JSON of this shape, when a role names a missing entry, when an entry's model is not in the catalog or its thinking is not a level, and when the provider of a role's model has no key. A change applies to every conversation at the next start.
+The start stops with an error when `MODELS` is not JSON of this shape, when a role names a missing entry, when an entry's model is not in the catalog or its thinking is not a level, and when the provider of an entry's model has no key, an entry no role uses included. A change applies to every conversation at the next start.
 
 Models known to work well:
 

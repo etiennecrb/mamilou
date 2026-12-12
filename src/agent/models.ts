@@ -2,20 +2,24 @@ import type { Api, AuthContext, Model, Models, Provider } from "@earendil-works/
 import type { CreateModelsOptions } from "@earendil-works/pi-ai/models";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { MODEL_THINKING_LEVELS, type ModelThinkingLevel } from "@earendil-works/pi-ai/providers/model-schema";
+import type { AgentState } from "@earendil-works/pi-durable";
 import { config, type ModelsSetting } from "../config.ts";
 import { devModelProvider } from "./dev-model.ts";
 
-/** What a role runs: its MODELS entry, that entry's model in the catalog, and its thinking level. */
-type RoleModel = { entry: string; model: Model<Api>; thinking: ModelThinkingLevel };
+/** A MODELS entry: its name, its model in the catalog, and its thinking level. */
+export type ModelEntry = { entry: string; model: Model<Api>; thinking: ModelThinkingLevel };
 
 /**
- * The model of each role: `default` every conversation's, `guard` the judge of the calls on auto mode, `light` the
- * one-shot requests'.
+ * The entry of each role: `default` that of every conversation nobody switched, `guard` the judge of the calls on auto
+ * mode, `light` the one-shot requests'.
  */
-type Roles = Record<"default" | "guard" | "light", RoleModel>;
+type Roles = Record<"default" | "guard" | "light", ModelEntry>;
 
-/** The model catalog, and the model of each role in it. */
-export type BuiltModels = { models: Models; roles: Roles };
+/** Every MODELS entry, by name in MODELS's order, and the entry of each role. */
+type Resolved = { entries: ReadonlyMap<string, ModelEntry>; roles: Roles };
+
+/** The model catalog, every MODELS entry in it, and the entry of each role. */
+export type BuiltModels = { models: Models } & Resolved;
 
 /** The provider of "provider/modelId" (the model ID may itself contain slashes). */
 function providerOf(value: string): string {
@@ -43,22 +47,37 @@ function thinkingOf(name: string, value: string): ModelThinkingLevel {
 	return level;
 }
 
-/** Each role's model in `models`, from MODELS; throws on an entry the catalog does not have, or a wrong level. */
-export function rolesOf(models: Models, setting: ModelsSetting): Roles {
-	const resolved = new Map(
+/**
+ * Every entry of MODELS in `models`, and each role's; throws on an entry the catalog does not have, or a wrong level.
+ */
+export function entriesOf(models: Models, setting: ModelsSetting): Resolved {
+	const entries = new Map(
 		Object.entries(setting.models).map(([entry, { model, thinking }]) => [
 			entry,
 			{ entry, model: modelOf(models, entry, model), thinking: thinkingOf(entry, thinking) },
 		]),
 	);
-	const role = (name: string): RoleModel => {
-		const found = resolved.get(name);
+	const role = (name: string): ModelEntry => {
+		const found = entries.get(name);
 		if (found === undefined) {
 			throw new Error(`MODELS names "${name}", which is not in "models"`);
 		}
 		return found;
 	};
-	return { default: role(setting.default), guard: role(setting.guard), light: role(setting.light) };
+	return { entries, roles: { default: role(setting.default), guard: role(setting.guard), light: role(setting.light) } };
+}
+
+/**
+ * The entry a conversation runs on: entry `name` while MODELS has it, else `default`, as for a conversation nobody
+ * switched or whose entry was taken out of MODELS.
+ */
+export function entryOf(built: Resolved, name?: string): ModelEntry {
+	return (name === undefined ? undefined : built.entries.get(name)) ?? built.roles.default;
+}
+
+/** What `pi.agent` stores of `entry`: its model, and its thinking level, which pi-ai clamps to what the model offers. */
+export function agentOf(entry: ModelEntry): Required<Pick<AgentState, "model" | "thinkingLevel">> {
+	return { model: { provider: entry.model.provider, modelId: entry.model.id }, thinkingLevel: entry.thinking };
 }
 
 /** Whether `model` is the faux one: local development and tests. With the default's, the faux servers answer too. */
@@ -68,20 +87,25 @@ export function isFaux(model: Model<Api>): boolean {
 
 /**
  * The catalog of every built-in provider, each reading its own key from the environment when a model is called, and
- * the model of each role in it, with the faux model when an entry names it. The faux guard allows nearly every call,
- * so it never judges a real model's conversations. Synchronous, so a mistake in MODELS stops the start, rather than
- * every answer; `checkKeys` checks the keys. `options` gives tests an environment of their own.
+ * every MODELS entry in it, with the faux model under each `faux/<id>` an entry names. Any entry may answer a
+ * conversation, and the faux guard allows nearly every call, so it is refused beside any real entry. Synchronous, so a
+ * mistake in MODELS stops the start, rather than every answer; `checkKeys` checks the keys. `options` gives tests an
+ * environment of their own.
  */
 export function buildModels(setting: ModelsSetting = config.models, options?: CreateModelsOptions): BuiltModels {
 	const models = builtinModels(options);
-	if (Object.values(setting.models).some((entry) => providerOf(entry.model) === "faux")) {
-		models.setProvider(devModelProvider());
+	const faux = Object.values(setting.models)
+		.filter((entry) => providerOf(entry.model) === "faux")
+		.map((entry) => entry.model.slice("faux/".length));
+	if (faux.length > 0) {
+		models.setProvider(devModelProvider([...new Set(faux)]));
 	}
-	const roles = rolesOf(models, setting);
-	if (isFaux(roles.guard.model) && !isFaux(roles.default.model)) {
-		throw new Error(`MODELS "guard" names "${roles.guard.entry}", the faux model, which judges no real conversation`);
+	const resolved = entriesOf(models, setting);
+	const { guard } = resolved.roles;
+	if (isFaux(guard.model) && [...resolved.entries.values()].some((entry) => !isFaux(entry.model))) {
+		throw new Error(`MODELS "guard" names "${guard.entry}", the faux model, which judges no real conversation`);
 	}
-	return { models, roles };
+	return { models, ...resolved };
 }
 
 /**
@@ -111,14 +135,14 @@ async function whereKeyOf(provider: Provider): Promise<string> {
 const KEY_CHECK_TIMEOUT_MS = 10_000;
 
 /**
- * Stops the start when the provider of a role's model has no key, naming the variables it reads, or fails to resolve
- * the one it has, such as an expired sign-in or a broken AWS profile, rather than every answer failing. Only the
- * providers the roles use, and never the faux one, which needs none. The resolved key itself is only compared with
- * nothing: never kept, logged nor quoted.
+ * Stops the start when the provider of an entry's model has no key, naming the variables it reads, or fails to resolve
+ * the one it has, such as an expired sign-in or a broken AWS profile, rather than every answer failing. Every entry's,
+ * since a person may pick any of them for a conversation, but never the faux one, which needs none. The resolved key
+ * itself is only compared with nothing: never kept, logged nor quoted.
  */
-export async function checkKeys({ models, roles }: BuiltModels): Promise<void> {
+export async function checkKeys({ models, entries }: BuiltModels): Promise<void> {
 	const checked = new Set<string>(["faux"]);
-	for (const { entry, model } of Object.values(roles)) {
+	for (const { entry, model } of entries.values()) {
 		const provider = models.getProvider(model.provider);
 		if (checked.has(model.provider) || provider === undefined) {
 			continue;
