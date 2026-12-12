@@ -46,6 +46,9 @@ it runs next and how its latest run went.
 - When the task's job is done, such as tickets on sale, call `schedule_pause` with the reason, then answer as usual:
   the task pauses once the run ends, and its page says why.
 - A card you show in a run, a question or a calendar change, waits until someone answers it.
+- Once this month's limit is reached, the task's person's own or, for the family's task, the family's, the run does not
+  start: its line and its notification say so. A run that reaches its conversation's spending limit stops between two
+  steps, and says so too.
 
 ## Who is told
 

@@ -266,9 +266,9 @@ function answerText(answer: ApprovalAnswer, tool: string): string {
 
 /** What the person decides on approval cards, one decision per card. */
 export function approvals(
-	deps: { harness: Harness; context: Context; now: () => number } & Pick<Messenger, "sendDecision">,
+	deps: { harness: Harness; context: Context; now: () => number } & Pick<Messenger, "sendDecision" | "withheld">,
 ) {
-	const { harness, context, now, sendDecision } = deps;
+	const { harness, context, now, sendDecision, withheld } = deps;
 	/** A second tap while the first answer is being written: it would allow the call twice. */
 	const onlyOnce = oneDecisionAtATime();
 
@@ -294,6 +294,10 @@ export function approvals(
 				const held = (await harness.snapshot(Allowed, conversation.id, context))?.held?.[call];
 				if (held?.tool !== tool || (await openCall(conversation, call, tool)) === undefined) {
 					return "closed";
+				}
+				// Nothing is allowed while a limit keeps the answer from the model: the card waits for it to be raised.
+				if (await withheld(conversation, person, requestId)) {
+					return "sent";
 				}
 				// Auto mode, or a condition of the call, asked because of what this call carries, which says nothing of the
 				// next: that call only.

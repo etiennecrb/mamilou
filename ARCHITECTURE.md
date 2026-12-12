@@ -14,6 +14,8 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 - **State lives in the runtime's documents, never in an index of the app's own.** An index beside them would drift from the transcript.
 - **Conversations are append-only.** Resume, versions and compaction rebuild from the transcript, so a deletion only marks a conversation until the next start erases it.
 - **Stored shapes change by migration.** A new shape is a new version that migrates the old one, never an edit of what is stored.
+- **What each model request costs is kept in the app's own documents, beside Pi Durable's `pi.usage`.** That record has no time and no person, and goes with its conversation, while the family's days and months must say who spent what, and when, after a conversation is erased. The app counts from `pi.usage`, so a response is charged once, and its records name no conversation.
+- **A limit keeps an input from the model by writing it, never by sending it and stopping the run.** A capped message is stored as its entry without a model message, with a notice, in the commit that would have admitted it, so no run starts and nothing reaches the model, not even a title. Sent while a run goes on, it is queued instead, so it never lands between that run's steps, and judged on every way the run ends: by a hook when it answers or when a round ends it on a card, since Pi Durable starts the next run in the commit that ends this one, and, left queued by a failed run, before the next input would place it. A conversation's ceiling is the one limit that stops a run: an `afterTools` hook ends it after the round that reached it, so a run stops only between requests, its tool calls all answered.
 
 ## Who sees what
 

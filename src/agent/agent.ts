@@ -48,6 +48,7 @@ import {
 	proposedEvents,
 	writeProposal,
 } from "./calendar.ts";
+import { limitsExtension, withheldAt } from "./caps.ts";
 import {
 	Catalog,
 	CatalogError,
@@ -151,6 +152,18 @@ import {
 	toolResultIn,
 	wholeView,
 } from "./transcript.ts";
+import {
+	type BudgetAlert,
+	type ConversationCost,
+	handOverSpend,
+	type Limits,
+	type LimitsChange,
+	ledger,
+	monthOf,
+	type PersonSpend,
+	startSpend,
+	type UsageReport,
+} from "./usage.ts";
 import { artifactPath, workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
@@ -232,10 +245,11 @@ function fromPage(person: string, at: number): Source {
 /**
  * Give the owner's things to `to`, when the owner's address of record is another: `OWNER_EMAIL` changed, as when a
  * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their schedules, their
- * conversations, the stars and archives in their list and their name follow. What has no owner written down is the owner's whoever that
+ * conversations, the stars and archives in their list and their name follow, and so do their cap and their part of
+ * this month's spend, as of `at` (`handOverSpend`). What has no owner written down is the owner's whoever that
  * is, so a first start only records the address. Runs at startup, before any request.
  */
-export async function handOver(harness: Harness, to: string): Promise<void> {
+export async function handOver(harness: Harness, to: string, at = Date.now()): Promise<void> {
 	const from = (await harness.snapshot(People, context))?.owner;
 	if (from === to) {
 		return;
@@ -271,7 +285,9 @@ export async function handOver(harness: Harness, to: string): Promise<void> {
 				schedule.muted = swap(schedule.muted);
 			}
 		}
-		await forEachThread(tx, (thread) => {
+		const conversations: ConversationId[] = [];
+		await forEachThread(tx, (thread, id) => {
+			conversations.push(id);
 			if (thread.owner === from) {
 				thread.owner = to;
 				count += 1;
@@ -293,6 +309,7 @@ export async function handOver(harness: Harness, to: string): Promise<void> {
 			people.pictures[to] ??= picture;
 			delete people.pictures[from];
 		}
+		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), conversations);
 		// And their devices, so their notifications go on without subscribing again.
 		const push = await tx.doc(Push);
 		if (push.devices.some((device) => device.person === from)) {
@@ -346,7 +363,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	registry.install(SchedulesExtension);
 	registry.install(ScheduledRun);
 	registry.install(AppsExtension);
-	const head = [Assistant, NotesExtension, SchedulesExtension];
+	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`): every conversation's.
+	const Limits = limitsExtension({ owner: config.ownerEmail, timeZone: config.timeZone });
+	registry.install(Limits);
+	const head = [Assistant, NotesExtension, SchedulesExtension, Limits];
 	// `show_map` only exists with a key for the page to draw the map with. It goes with the Maps connector.
 	const extras: Record<string, Extension[]> = {};
 	if (config.googleMapsEmbedKey !== undefined) {
@@ -404,6 +424,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			light,
 			unnamed,
 			AbortSignal.any([namingTools.signal, AbortSignal.timeout(TOOL_LABEL_TIMEOUT_MS)]),
+			costs.charge("labels"),
 		)
 			.then((written) => Object.assign(toolLabels, written))
 			.catch((error) => {
@@ -429,7 +450,11 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		tail: extensions,
 		extras,
 		guard: (call, callContext) =>
-			screen({ harness, models, model: roles.guard.model, closing: closing.signal }, call, callContext),
+			screen(
+				{ harness, models, model: roles.guard.model, closing: closing.signal, charge: costs.charge },
+				call,
+				callContext,
+			),
 		...(seal === undefined ? {} : { sealer: seal }),
 		// With the faux model, the faux address reaches the faux MCP server (`dev-mcp.ts`), never the network.
 		...(faux
@@ -509,9 +534,20 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			onReport: (report) => console.error(`[pi-durable] ${report.kind}`, report.error),
 			// A test's clock; the clocks' sleeps are stored on it.
 			...(clock === undefined ? {} : { now: clock.now, setTimer: clock.setTimer }),
+			// Every conversation counts its spend from the commit that makes it (`usage.ts`).
+			conversationCreated: (tx, conversation) => startSpend(tx, conversation.id),
 		},
 		context,
 	);
+	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
+	const costs = ledger({
+		harness,
+		storage,
+		context,
+		now,
+		timeZone: config.timeZone,
+		ownerOf: async (tx, id) => threadOwner(await tx.doc(Thread, id)),
+	});
 	// The entry of MODELS each conversation answers with, `default` unless someone picked another (`model-choice.ts`).
 	const choices = modelChoices({ harness, context, built });
 	// The erased conversations' users and directories leave the sandbox too. Recorded now, before the root opens, because
@@ -520,10 +556,39 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// For the same reason, the notes stop naming them and linking to them now. Deleting a thread already did; this
 	// catches a conversation that came to live off it since.
 	await harness.commit((tx) => forgetConversations(tx, purged), context);
-	await handOver(harness, config.ownerEmail);
+	await handOver(harness, config.ownerEmail, now());
 	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
 	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
 	const { readers } = notifications;
+	// The owner hears when the month's spending passes 80% and 100% of the budget, once each: one push at a time, each
+	// marked once delivered, or with no device to deliver to, so a start pushes those a stopped process reached and did
+	// not push, or whose push service failed (`usage.ts`).
+	let alerting: Promise<void> = Promise.resolve();
+	function pushBudgetAlert(alert: BudgetAlert): void {
+		alerting = alerting
+			.then(async () => {
+				if (await costs.pushed(alert)) {
+					return;
+				}
+				const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+				const sent = await notifications.deliver(
+					devices.filter((device) => device.person === config.ownerEmail),
+					(language) => ({
+						title: t(language, "pushBudgetTitle"),
+						body: t(language, alert.level === 100 ? "pushBudget100" : "pushBudget80"),
+						urgency: "normal",
+						path: "/usage",
+						tag: `usage-${alert.month}-${alert.level}`,
+					}),
+				);
+				if (sent.includes("failed") && !sent.includes("sent")) {
+					return;
+				}
+				await costs.markPushed(alert);
+			})
+			.catch((error) => console.error(`pushing the budget alert at ${alert.level}% of ${alert.month} failed`, error));
+	}
+	costs.onBudgetAlert((level, month) => pushBudgetAlert({ level, month }));
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -589,6 +654,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				light,
 				{ label, sentence },
 				AbortSignal.any([closing.signal, AbortSignal.timeout(TIDY_TIMEOUT_MS)]),
+				costs.charge("connector"),
 			),
 		validKey: (id, value) => id !== "calendar" || serviceAccountKeyOf(value) !== undefined,
 		signIn: () => signing.problem(),
@@ -673,6 +739,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	const {
 		sendMessage,
 		sendDecision,
+		withheld,
+		keptFromModel,
 		answer,
 		steer,
 		waitsOnAnswer,
@@ -688,6 +756,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		computer,
 		models,
 		model: light,
+		charge: costs.charge,
+		limits: { refusalIn: costs.refusalIn, recorded: costs.flush },
+		owner: config.ownerEmail,
 		closing: closing.signal,
 		notifications,
 		conversations: {
@@ -700,14 +771,14 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		},
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
-	const approving = approvals({ harness, context, now, sendDecision });
+	const approving = approvals({ harness, context, now, sendDecision, withheld });
 	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
 	const libraries = librarian({
 		harness,
 		store,
 		extensions: { library: LibraryExtension },
 		select: keeper.select,
-		conversations: { threadOf, readThread, describeUpload, sendDecision },
+		conversations: { threadOf, readThread, describeUpload, sendDecision, withheld },
 	});
 	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
 	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
@@ -720,7 +791,17 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		extensions: { run: ScheduledRun },
 		connectors: keeper,
 		notifications,
-		conversations: { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision },
+		conversations: {
+			threadOf,
+			peopleNow,
+			explainUnanswered,
+			recapTurn,
+			waitsOnAnswer,
+			questionWaiting,
+			sendDecision,
+			withheld,
+			keptFromModel,
+		},
 	});
 
 	if (config.sandbox !== undefined) {
@@ -790,6 +871,12 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		for (const file of files) {
 			listed.add(file.sha);
 		}
+		// What a crash left uncounted, and a conversation from before the ledger counted from now.
+		await costs.catchUp(record.id);
+	}
+	// And the budget alerts a stopped process reached without pushing them.
+	for (const alert of await costs.unpushedAlerts()) {
+		pushBudgetAlert(alert);
 	}
 	// And the libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that
 	// goes without one for a while keeps them.
@@ -878,7 +965,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	onCommit((publication) => {
 		for (const change of publication.changes) {
 			if (change.type === "entry" && isMessageEntry(change.value)) {
-				const at = firstMessage(change.value, "user")?.timestamp ?? now();
+				const at = firstMessage(change.value, "user")?.timestamp ?? withheldAt(change.value) ?? now();
 				const known = lastMessages.get(change.value.conversationId);
 				lastMessages.set(change.value.conversationId, known === undefined ? at : Math.max(known, at));
 			}
@@ -897,7 +984,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			const page = await conversation?.entries({ order: "descending" }, 100, cursor, context);
 			const message = page?.items.find(isMessageEntry);
 			if (message !== undefined) {
-				const at = firstMessage(message, "user")?.timestamp ?? now();
+				const at = firstMessage(message, "user")?.timestamp ?? withheldAt(message) ?? now();
 				// A message committed during the read is later than this one.
 				const latest = Math.max(lastMessages.get(id) ?? at, at);
 				lastMessages.set(id, latest);
@@ -1259,7 +1346,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	): Promise<"sent"> {
 		// The page's own id for the message: the same message retried goes once, the same words sent again go again.
 		const requestId = `screen:${call}:${sent}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
+		if ((await sentBefore(harness, conversation.id, requestId)) || (await withheld(conversation, person, requestId))) {
 			return "sent";
 		}
 		const data: ScreenMessageData = { call, app, text, by: person };
@@ -1307,6 +1394,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			if (proposal === undefined) {
 				return "closed";
 			}
+			// Nothing is written while a limit keeps the decision from the model: the card waits for it to be raised.
+			if (await withheld(conversation, person, requestId)) {
+				return "sent";
+			}
 			const chosen = new Set(picked.filter((index) => index < proposedEvents(proposal).length));
 			let events = decidedAll(proposal, "refused");
 			if (chosen.size > 0) {
@@ -1340,6 +1431,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		model: light,
 		sandbox: () => sandbox,
 		signal: closing.signal,
+		charge: costs.charge,
 	});
 	// What a person does with notes and projects on the pages (`notebook.ts`).
 	const notebooks = notebook({
@@ -1837,6 +1929,39 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 							setMode,
 						}
 					: undefined,
+			/** What they spent this month, in dollars, at the catalog's prices (`usage.ts`). */
+			spend: (): Promise<number> => costs.spentBy(person),
+			/**
+			 * What conversation `id` cost so far, its branches' and versions' source included, with the line above its
+			 * composer and its ceiling; NotYours for one they do not read.
+			 */
+			async conversationSpend(id: ConversationId): Promise<ConversationCost> {
+				await readThread(id, person);
+				return costs.conversation(id);
+			},
+			/** What the family's usage costs and its limits, for the owner alone (`usage.ts`): `undefined` for anyone else. */
+			usage:
+				person === config.ownerEmail
+					? {
+							/** Month `month`'s totals, `YYYY-MM`, this month's by default, each person named. */
+							report: async (month?: string): Promise<UsageReport> => costs.report(await peopleNow(), month),
+							/** The months that have records, newest first. */
+							months: (): Promise<string[]> => costs.months(),
+							/** The limits, with their defaults applied. */
+							limits: (): Promise<Limits> => costs.limits(),
+							/** Change the limits; a LimitsError, which says why, changes nothing. */
+							setLimits: (change: LimitsChange): Promise<Limits> => costs.setLimits(change),
+							/**
+							 * Everyone the owner may cap, with this month's spend and their cap: whoever spent, the named people,
+							 * the owner and FAMILY, even before they spend.
+							 */
+							people: async (): Promise<PersonSpend[]> =>
+								costs.people(await peopleNow(), [
+									config.ownerEmail,
+									...(config.signIn.mode === "header" ? config.signIn.family : []),
+								]),
+						}
+					: undefined,
 			/**
 			 * Their new chat's first message: opens its conversation, theirs, and submits it, and resolves with the
 			 * conversation id. Refused with UnknownEntry when the entry of MODELS it names (`options.model`) is none.
@@ -1991,6 +2116,13 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		},
 		subscribeThreads,
 		subscribeFiles,
+		/**
+		 * Call `listener` when a recorded request takes the month's total to 80% or 100% of the owner's budget, once each
+		 * per month, after the commit that marks it. It must return at once. Returns how to stop.
+		 */
+		onBudgetAlert: costs.onBudgetAlert,
+		/** Settles once every model request answered so far is in the family's usage. */
+		usageRecorded: costs.flush,
 		/** Call `listener` when the connectors' catalog is stored. It runs inside the commit: it must return at once. */
 		subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
 		/** Call `listener` when a schedule or its runs are stored. It runs inside the commit: it must return at once. */
@@ -2006,6 +2138,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			// The MCP servers first: a call in flight then ends as a failed tool result, where closing the Harness first
 			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
 			await host.close();
+			await costs.close();
+			await alerting;
 			await harness.close(context);
 			sandbox?.close();
 		},

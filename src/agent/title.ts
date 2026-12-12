@@ -1,5 +1,5 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { completeText } from "./complete.ts";
+import { type Charge, completeText } from "./complete.ts";
 import { cleanAnswer, oneLine } from "./text.ts";
 
 /** Longest title the sidebar shows; a longer one is cut and ends in an ellipsis. */
@@ -42,12 +42,13 @@ export async function generateTitle(
 	model: Model<Api>,
 	text: string,
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<string | undefined> {
 	const excerpt = text.length > TITLE_INPUT_MAX ? text.slice(0, TITLE_INPUT_MAX) : text;
 	const answer = await completeText(
 		models,
 		model,
-		{ systemPrompt: TITLE_PROMPT, text: excerpt, maxTokens: 200, what: "title request" },
+		{ systemPrompt: TITLE_PROMPT, text: excerpt, maxTokens: 200, what: "title request", charge },
 		signal,
 	);
 	return cleanTitle(answer);

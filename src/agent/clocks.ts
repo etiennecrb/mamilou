@@ -41,6 +41,7 @@ import {
 	withRun,
 } from "./schedules.ts";
 import { Thread } from "./threads.ts";
+import type { Limit } from "./usage.ts";
 
 /** The app's own conversation, which owns the clocks, by its id, once made. */
 const Clocks = defineDoc<{ conversation?: number }>({
@@ -64,7 +65,13 @@ export type RunInput = ScheduledData & { conversation: ConversationId; owner?: s
  * How a run that began went, with its line (`Run.text`), and why it paused its own schedule when it did
  * (`schedule_pause`).
  */
-export type RunOutcome = { state: Exclude<RunState, "running" | "skipped">; text?: string; paused?: string };
+export type RunOutcome = {
+	state: Exclude<RunState, "running" | "skipped">;
+	text?: string;
+	paused?: string;
+	/** The limit that kept a failed run from the model, or stopped it (`Run.limit`). */
+	limit?: Limit;
+};
 
 /** What the clocks need of the app. */
 export type ClockHost = {
@@ -202,6 +209,7 @@ export function clocks(host: ClockHost) {
 							...run,
 							state: outcome.state,
 							...(outcome.text === undefined ? {} : { text: outcome.text }),
+							...(outcome.limit === undefined ? {} : { limit: outcome.limit }),
 						});
 					}
 					return { status: "running", checkpoint: { phase: "notify", outcome } };

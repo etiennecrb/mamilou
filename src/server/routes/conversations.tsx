@@ -10,6 +10,7 @@ import type { OutgoingMessage } from "../../agent/messaging.ts";
 import { UnknownEntry } from "../../agent/model-choice.ts";
 import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
+import { SpendWarning } from "../../ui/composer.tsx";
 import { RefusedChip, UploadChip } from "../../ui/files.tsx";
 import {
 	badFile,
@@ -190,6 +191,11 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 				forks: () => my.forkMarks(conversation.id),
 				requests: () => my.requestIds(conversation.id),
 				model: () => my.model.of(conversation.id),
+				spend: async () => {
+					await agent.usageRecorded();
+					const cost = await my.conversationSpend(conversation.id);
+					return (await SpendWarning({ cost, language })?.toString()) ?? "";
+				},
 				// Made private, or deleted, while the page was open: the stream ends, and its next connection 404s.
 				allowed: async () => (await my.get(conversation.id)) !== undefined,
 				subscribe: (listener) => {

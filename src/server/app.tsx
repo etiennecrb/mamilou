@@ -31,6 +31,7 @@ import { projectRoutes } from "./routes/projects.tsx";
 import { scheduledRoutes } from "./routes/scheduled.tsx";
 import { searchRoutes } from "./routes/search.tsx";
 import { settingsRoutes } from "./routes/settings.tsx";
+import { usageRoutes } from "./routes/usage.tsx";
 import { createViews } from "./views.tsx";
 
 /** Where a language change goes back to: one of the app's own pages, the home page otherwise. */
@@ -214,6 +215,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	projectRoutes(app, views);
 	settingsRoutes(app, views, agent);
 	connectorRoutes(app, views, agent);
+	usageRoutes(app, views, agent);
 	appRoutes(app, views, agent);
 
 	// Sharing, moving or deleting someone else's conversation: the page offers it only to its owner, so this is a forged or

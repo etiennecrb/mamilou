@@ -129,6 +129,7 @@ export function createViews(agent: Agent) {
 			pushKey: my.push.key,
 			connectors: await my.connectors.settings(),
 			owner: my.catalog !== undefined,
+			spend: await my.spend(),
 		};
 	}
 
@@ -191,6 +192,7 @@ export function createViews(agent: Agent) {
 				requests={open === undefined ? undefined : await my.requestIds(open.id)}
 				connectors={open === undefined ? await my.connectors.draft() : await my.connectors.conversation(open.id)}
 				model={open === undefined ? await my.model.draft() : await my.model.of(open.id)}
+				spend={open === undefined ? undefined : await my.conversationSpend(open.id)}
 				draft={{
 					project: inProject === undefined ? undefined : { id: inProject.id, title: inProject.title },
 					library: agent.computer,

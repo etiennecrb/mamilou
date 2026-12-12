@@ -31,12 +31,13 @@ On an app's page, the swipe goes back to the Apps page instead.
 - Atop an open conversation, its project as a chip that opens the project's page, then its title, then «Partagée»
   (“Shared”) when the family reads it, with its owner's face when it is someone else's, and «Branche» (“Branch”) for a
   branch, which opens the conversation it was made from.
-- At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on
-  a wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards,
-  each with its control at the end: «Toi» (“You”), their name and picture and, behind Cloudflare Access only, «Se
-  déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”),
-  «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications» (“Notifications”) for the
-  device; and «Connecteurs» (“Connectors”), a switch each.
+- At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on a
+  wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards, each
+  with its control at the end: «Toi» (“You”), their name and picture, «Ta consommation» (“Your usage”), what their own
+  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), and, behind
+  Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème»
+  (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications»
+  (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch each.
 
 ## A conversation
 
@@ -143,6 +144,35 @@ The first use: a conversation about a private document with the web off, so noth
 
 Asked to connect a new service, say the owner adds it there, if the service offers a remote MCP server: you cannot add
 one yourself.
+
+## What it costs
+
+Every request to the model costs the owner money, at the model's catalog price. The amounts are in US dollars and are
+estimates, from what the provider reports: they can drift from the provider's bill, and they leave out the same key
+used elsewhere.
+
+- **Each person** sees their own month in «Préférences» (“Settings”), «Toi» (“You”), «Ta consommation» (“Your
+  usage”): their conversations and their scheduled tasks.
+- **A costly conversation.** Each answer costs more as a conversation grows. Once one has cost the owner's warning
+  amount, a line above the composer says so to everyone who reads it: «Cette conversation coûte cher : environ …
+  jusqu’ici. Une nouvelle conversation coûte moins.» (“This conversation has become expensive: about … so far. A new
+  conversation costs less.”). It stops nothing. If the person goes on, offer to start afresh with what matters in a
+  few lines they can paste into a new conversation.
+- **The owner's usage page.** Only the owner has «Consommation et limites de la famille» (“Family usage and limits”)
+  there, which opens /usage. At the top, the budget alerts this month sent; then the month's name, a menu of every
+  month with records, with arrows to the month before and after, an earlier month's page showing its figures alone;
+  the month's total, with the budget and the family cap when they are set; «Par personne» (“By person”), what each
+  person spent, the family's own requests apart (family tasks, and requests nobody's message started), with each
+  person's «Plafond mensuel» (“Monthly cap”), each with a bar: green, amber from 80% of their cap and red from 100%
+  (without a cap, from $5 and $20); «Les 12 derniers mois» (“Last 12 months”), a grid of the year's days to today,
+  darker the more a day cost, each day's amount on hover, each month's name a link to its page; and «Limites»
+  (“Limits”). The owner sees totals by person, never anyone's conversations.
+- **The limits,** in dollars with decimals, an empty field clearing one: «Avertissement dans une conversation»
+  (“Warning in a conversation”), $2 by default; «Plafond d’une conversation» (“Ceiling of a conversation”), $10 by
+  default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la famille»
+  (“Monthly family cap”); and each person's cap. The budget and the caps are off until the owner sets them.
+
+Asked what the family spends, send the owner to that page, and suggest a spend limit in the provider's console too.
 
 ## The panel
 

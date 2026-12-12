@@ -4,7 +4,8 @@
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Extension, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
-import { type Language, t } from "../i18n.ts";
+import { type Language, type MessageKey, t } from "../i18n.ts";
+import { limitAfter } from "./caps.ts";
 import type { clocks, RunInput, RunOutcome } from "./clocks.ts";
 import type { Connectors } from "./connectors.ts";
 import type { Messenger } from "./messaging.ts";
@@ -43,6 +44,7 @@ import { oneLine, PREVIEW_MAX, visible } from "./text.ts";
 import { readable, Thread, type ThreadState, Title } from "./threads.ts";
 import { sentLine } from "./tools.ts";
 import { oneDecisionAtATime, openProposals, reasonOf, sentBefore, turnEnd } from "./transcript.ts";
+import type { Limit } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -69,14 +71,32 @@ type SchedulerDeps = {
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		peopleNow(): Promise<PeopleData>;
-	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "sendDecision">;
+	} & Pick<
+		Messenger,
+		| "explainUnanswered"
+		| "recapTurn"
+		| "waitsOnAnswer"
+		| "questionWaiting"
+		| "sendDecision"
+		| "withheld"
+		| "keptFromModel"
+	>;
 };
 
 export function scheduler(deps: SchedulerDeps) {
 	const { harness, clock: Clock, now, timeZone, models, extensions, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
-	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision } =
-		deps.conversations;
+	const {
+		threadOf,
+		peopleNow,
+		explainUnanswered,
+		recapTurn,
+		waitsOnAnswer,
+		questionWaiting,
+		sendDecision,
+		withheld,
+		keptFromModel,
+	} = deps.conversations;
 	/** A schedule card's decision, one at a time. */
 	const onlyOnce = oneDecisionAtATime();
 
@@ -138,21 +158,25 @@ export function scheduler(deps: SchedulerDeps) {
 		});
 		const language =
 			(await schedulesNow()).schedules.find((schedule) => schedule.id === input.schedule)?.language ?? "en";
-		const submission = await conversation.submit(
-			{
-				type: "input",
-				content,
-				requestId: `schedule:${input.schedule}:${input.due}`,
-				entry: { kind: SCHEDULED, data },
-			},
-			runContext,
-		);
+		const requestId = `schedule:${input.schedule}:${input.due}`;
+		const entry = { kind: SCHEDULED, data };
+		// Its payer's cap reached, the run's message stays in its conversation under a notice, and goes no further.
+		const capped = await keptFromModel(conversation, input.family ? undefined : input.owner, { requestId, entry });
+		if (capped !== undefined) {
+			return { state: "failed", limit: capped };
+		}
+		const submission = await conversation.submit({ type: "input", content, requestId, entry }, runContext);
 		const settled = await submission.wait(runContext);
 		await explainUnanswered(conversation, settled, input.title, language);
 		if (settled.status === "unanswered" || settled.type !== "input") {
 			return settled.status === "unanswered" && settled.reason === "aborted"
 				? { state: "stopped" }
 				: { state: "failed" };
+		}
+		// Stopped at its conversation's ceiling (`caps.ts`): the notice says so, and no recap costs more there.
+		const stopped = await limitAfter(conversation, settled.answer, runContext);
+		if (stopped !== undefined) {
+			return { state: "failed", limit: stopped };
 		}
 		await recapTurn(conversation, settled.entry, settled.answer, language);
 		const end = await turnEnd(conversation, settled.entry, settled.answer);
@@ -198,6 +222,14 @@ export function scheduler(deps: SchedulerDeps) {
 		}
 	}
 
+	/** What a failed run's notification says: that it failed, or the limit that kept it from the model or stopped it. */
+	function failedKey(limit: Limit | undefined): MessageKey {
+		if (limit === undefined) {
+			return "pushScheduleFailed";
+		}
+		return limit === "ceiling" ? "pushScheduleCeiling" : "pushScheduleCapped";
+	}
+
 	/**
 	 * Tell whom a run concerns how it went, on their devices, each in its language. Someone's run now tells them alone; a
 	 * person's schedule tells them; the family's tells everyone who did not mute it, everyone when a card waits for an
@@ -232,7 +264,7 @@ export function scheduler(deps: SchedulerDeps) {
 				title: input.title,
 				body:
 					state === "failed"
-						? t(language, "pushScheduleFailed")
+						? t(language, failedKey(outcome.limit))
 						: (outcome.text ?? t(language, state === "waiting" ? "threadWaiting" : "pushAnswered")),
 				urgency: state === "waiting" ? "high" : "normal",
 				path: `/c/${input.conversation}`,
@@ -271,6 +303,10 @@ export function scheduler(deps: SchedulerDeps) {
 			const proposal = scheduleProposalOf(open.find((candidate) => candidate.call === call)?.details);
 			if (proposal === undefined) {
 				return "closed";
+			}
+			// Nothing changes while a limit keeps the decision from the model: the card waits for it to be raised.
+			if (await withheld(conversation, person, requestId)) {
+				return "sent";
 			}
 			const action = actionOf(proposal);
 			// A project's schedule is its project's: the card offers no choice then.

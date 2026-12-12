@@ -1554,6 +1554,120 @@
 	.connector-tool {
 		@apply flex min-w-0 items-center gap-3 py-2;
 	}
+	/* The owner's usage page: the month's total large, the people in a table, and bars that need no inline
+	   style: native meters in the palette, on the theme's muted track, coloured by how a spend stands (`spendLevel`),
+	   green, amber from a limit's 80%, red from its 100%. The browsers' own gradients are dropped. */
+	.usage-total {
+		@apply flex flex-col gap-0.5;
+	}
+	.usage-amount {
+		@apply font-display text-3xl font-semibold tracking-tight tabular-nums;
+	}
+	.usage-table {
+		@apply text-sm [&_td]:py-2 [&_td]:pe-3 [&_th]:py-2 [&_th]:pe-3 [&_th]:text-xs [&_th]:whitespace-normal [&_th]:text-muted-foreground;
+	}
+	.usage-table .input {
+		@apply h-8 w-20 sm:w-24;
+	}
+	.usage-person {
+		@apply flex max-w-32 min-w-0 flex-col gap-0.5 sm:max-w-72 [&>.usage-bar]:mt-1;
+	}
+	.usage-bar {
+		@apply block h-2 w-full min-w-16 appearance-none overflow-hidden rounded-full border-0 bg-muted bg-none;
+	}
+	.usage-bar::-webkit-meter-bar {
+		@apply h-2 rounded-full border-0 bg-muted bg-none;
+	}
+	.usage-bar::-webkit-meter-optimum-value {
+		@apply rounded-full bg-success bg-none;
+	}
+	.usage-bar::-moz-meter-bar {
+		@apply rounded-full bg-success bg-none;
+	}
+	.usage-bar[data-level="near"]::-webkit-meter-optimum-value {
+		@apply bg-attention;
+	}
+	.usage-bar[data-level="near"]::-moz-meter-bar {
+		@apply bg-attention;
+	}
+	.usage-bar[data-level="over"]::-webkit-meter-optimum-value {
+		@apply bg-destructive;
+	}
+	.usage-bar[data-level="over"]::-moz-meter-bar {
+		@apply bg-destructive;
+	}
+	/* The shown month's name, a menu of the months, and arrows to the one before and after: the page's heading. The
+	   menu's trigger keeps the heading's size, its text in line with the page's. */
+	.usage-heading {
+		@apply flex items-center gap-1;
+	}
+	.usage-heading .btn[aria-haspopup] {
+		@apply -ms-3 h-auto py-1 font-[inherit] text-[length:inherit] [&>svg]:text-muted-foreground;
+	}
+	.usage-heading [data-popover] {
+		@apply font-sans text-sm font-normal tracking-normal;
+	}
+	.usage-heading [role="menuitem"][aria-current] {
+		@apply font-medium;
+	}
+	/* The year's days as GitHub's activity grid: a column per week, a row per weekday, 10px square cells 3px apart as GitHub's (53 weeks then fit the page's column),
+	   shaded in one hue by `activityLevel`, the theme's green mixed into the page in 4 steps (checked light to dark,
+	   one hue, the lightest clear of the page), on the muted empty cell. Dark mode steps from its own green and page.
+	   Today is ringed. The weeks sit at the end of a box that clips: on a narrow screen the oldest are cut off on the
+	   left, the weekdays' names staying outside it. A month's name overhangs its week to the right. */
+	.usage-days {
+		--usage-1: color-mix(in srgb, var(--success) 50%, var(--background));
+		--usage-2: color-mix(in srgb, var(--success) 67%, var(--background));
+		--usage-3: color-mix(in srgb, var(--success) 83%, var(--background));
+		@apply grid max-w-full justify-start gap-2;
+	}
+	.usage-days:is(html.dark *) {
+		--usage-1: color-mix(in srgb, var(--success) 40%, var(--background));
+		--usage-2: color-mix(in srgb, var(--success) 60%, var(--background));
+		--usage-3: color-mix(in srgb, var(--success) 80%, var(--background));
+	}
+	.usage-year {
+		@apply flex max-w-full min-w-0 gap-1.5;
+	}
+	.usage-weekdays {
+		@apply mt-[19px] grid shrink-0 grid-rows-7 gap-[3px] text-[10px] text-muted-foreground [&>li]:h-2.5 [&>li]:leading-2.5;
+	}
+	.usage-weeks-clip {
+		@apply flex min-w-0 justify-end overflow-hidden;
+	}
+	.usage-weeks {
+		@apply flex shrink-0 gap-[3px] pe-4;
+	}
+	.usage-week {
+		@apply flex w-2.5 flex-col gap-[3px];
+	}
+	.usage-month {
+		@apply h-4 text-[10px] leading-4 whitespace-nowrap text-muted-foreground [&>a]:hover:text-foreground [&>a]:hover:underline [&>a[aria-current]]:font-semibold [&>a[aria-current]]:text-foreground [&>a[aria-current]]:underline;
+	}
+	.usage-week-days {
+		@apply grid grid-rows-7 gap-[3px];
+	}
+	.usage-key {
+		@apply flex items-center gap-[3px] text-[10px] text-muted-foreground [&>.usage-day]:first-of-type:ms-1 [&>.usage-day]:last-of-type:me-1;
+	}
+	.usage-day {
+		@apply block size-2.5 rounded-[2px] bg-muted;
+	}
+	.usage-day[data-level="1"] {
+		background-color: var(--usage-1);
+	}
+	.usage-day[data-level="2"] {
+		background-color: var(--usage-2);
+	}
+	.usage-day[data-level="3"] {
+		background-color: var(--usage-3);
+	}
+	.usage-day[data-level="4"] {
+		@apply bg-success;
+	}
+	.usage-day[data-today] {
+		@apply outline-1 outline-offset-1 outline-foreground;
+	}
 	.connector-guidance {
 		@apply max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words;
 	}
@@ -2092,6 +2206,13 @@
 	.schedule-last[data-state="failed"] .schedule-dot {
 		@apply bg-destructive;
 	}
+	/* A run a limit held back or stopped broke nothing: amber, as a limit's notice is. */
+	.schedule-last[data-limit] {
+		@apply text-attention-foreground;
+	}
+	.schedule-last[data-limit] .schedule-dot {
+		@apply bg-attention;
+	}
 	/* The schedule that runs next, atop the page: its time large, what it does, and Run now. */
 	.schedule-next {
 		@apply grid items-center gap-x-8 gap-y-3 rounded-xl border bg-card px-6 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto];
@@ -2146,6 +2267,9 @@
 	}
 	.schedule-run-text[data-state="failed"] {
 		@apply text-destructive;
+	}
+	.schedule-run-text[data-limit] {
+		@apply text-attention-foreground;
 	}
 	.schedule-run-by {
 		@apply text-muted-foreground;
@@ -2391,6 +2515,17 @@
 	}
 	#project-pick [role="option"] {
 		@apply gap-2;
+	}
+	/* The line above a conversation's composer once it has become expensive: a coin and a sentence, in amber. */
+	.spend-warning {
+		@apply mb-2 flex items-start gap-2 rounded-lg border border-attention/40 bg-attention-soft px-3 py-2 text-xs text-attention-foreground [&>svg]:mt-px [&>svg]:shrink-0;
+	}
+	/* A limit's notice in the transcript (`chat.tsx`): no error, so in the same amber as the line above. */
+	.alert[data-limit] {
+		@apply border-attention/40 bg-attention-soft text-attention-foreground;
+	}
+	.alert[data-limit] > section {
+		@apply text-pretty text-attention-foreground;
 	}
 	.composer-project {
 		@apply col-span-full row-1 flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground;
