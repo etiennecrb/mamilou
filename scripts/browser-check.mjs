@@ -1175,10 +1175,61 @@ async function sweep(
 	const original = new URL(editing.url()).pathname;
 	const message = editing.locator("#entries .own-message").first();
 	const coarse = await editing.evaluate(() => matchMedia("(pointer: coarse)").matches);
+	const touch = await editing.evaluate(() => matchMedia("(hover: none)").matches);
 	const tap = (locator) => (coarse ? locator.tap() : locator.click());
+	/** Presses and holds `mine`'s bubble, as a finger does, for longer than a long press takes. */
+	const hold = async (mine) => {
+		const bubble = mine.locator(".bubble-own");
+		const box = await bubble.boundingBox();
+		const point = { pointerType: "touch", isPrimary: true, clientX: box.x + 8, clientY: box.y + 8 };
+		await bubble.dispatchEvent("pointerdown", point);
+		await mine.page().waitForTimeout(700);
+		await bubble.dispatchEvent("pointerup", point);
+		await mine.page().waitForTimeout(400);
+	};
+	/** Edit in `page`'s message menu. */
+	const editItem = (page) => page.locator('.message-menu [role="menuitem"][data-message-edit]');
+	/** Opens `mine`'s editor: from its pencil under a pointer, from Edit in the menu its long press opens on a touch screen. */
+	const openEditor = async (mine) => {
+		if (touch) {
+			await hold(mine);
+			await tap(editItem(mine.page()));
+		} else {
+			await mine.hover().catch(() => {});
+			await tap(mine.locator(".message-toolbar > [data-edit-open]"));
+		}
+	};
+	/** The page's message menu: whether it shows, as a sheet, which items it offers, and which is active. */
+	const messageMenu = (page) =>
+		page.evaluate(() => {
+			const popover = document.querySelector(".message-menu > [data-popover]");
+			const items = [...popover.querySelectorAll('[role="menuitem"]')].filter((item) => item.checkVisibility());
+			return {
+				shown: popover.getAttribute("aria-hidden") === "false",
+				sheet: popover.matches(":popover-open"),
+				items: items.map((item) => item.textContent).join(),
+				active: popover.querySelector('[role="menuitem"].active')?.textContent ?? "",
+			};
+		});
 	at("opening a message's editor");
-	await message.hover().catch(() => {});
-	await tap(message.locator("[data-edit-open]"));
+	if (touch) {
+		// A touch screen shows no pencil: holding the message opens the page's message menu as a sheet, to copy it or
+		// edit it; Edit moves the focus into the editor.
+		const pencil = await message.locator(".message-toolbar > [data-edit-open]").isVisible();
+		await hold(message);
+		const held = await messageMenu(editing);
+		check(
+			`${name}: holding a message opens its menu as a sheet, to copy or edit it, and shows no pencil`,
+			!pencil && held.shown && held.sheet && held.items === "Copy message,Edit message",
+			JSON.stringify({ pencil, ...held }),
+		);
+		await tap(editItem(editing));
+		await editing.waitForTimeout(300);
+		const focused = await message.evaluate((node) => document.activeElement === node.querySelector("form textarea"));
+		check(`${name}: Edit in a message's menu puts the focus in its editor`, focused, String(focused));
+	} else {
+		await openEditor(message);
+	}
 	const box = message.locator("form[data-edit] textarea");
 	await box.fill("check the time once");
 	// The transcript as the stream sends it, morphed in as htmx does: the server draws every editor closed and empty.
@@ -1221,9 +1272,100 @@ async function sweep(
 		!reverted.open && reverted.bubble && reverted.text === "check the time twice",
 		JSON.stringify(reverted),
 	);
+	if (touch) {
+		// A screen reader opens the menu from the button under the message, which gets the focus back once it closes.
+		at("opening a message's menu from its button");
+		const opener = message.locator("[data-message-actions]");
+		await opener.focus();
+		await editing.keyboard.press("Enter");
+		await editing.waitForTimeout(400);
+		const fromButton = await messageMenu(editing);
+		const expanded = await opener.getAttribute("aria-expanded");
+		await editing.keyboard.press("Escape");
+		await editing.waitForTimeout(400);
+		const back = await opener.evaluate((button) => document.activeElement === button);
+		const collapsed = await opener.getAttribute("aria-expanded");
+		check(
+			`${name}: a message's button opens its menu, says it is open, and has the focus back once it closes`,
+			fromButton.shown &&
+				fromButton.items === "Copy message,Edit message" &&
+				expanded === "true" &&
+				collapsed === "false" &&
+				back,
+			JSON.stringify({ ...fromButton, expanded, collapsed, back }),
+		);
+		// A message without a pencil, as while an answer runs, or someone else's, is only copied, the first item active.
+		await message.evaluate((node) => {
+			const pencil = node.querySelector(":scope > .message-toolbar > [data-edit-open]");
+			window.pencilAt = [pencil, pencil.parentElement, pencil.nextSibling];
+			pencil.remove();
+		});
+		await hold(message);
+		const copyOnly = await messageMenu(editing);
+		check(
+			`${name}: holding a message with no pencil offers to copy it alone`,
+			copyOnly.shown && copyOnly.items === "Copy message" && copyOnly.active === "Copy message",
+			JSON.stringify(copyOnly),
+		);
+		await editing.keyboard.press("Escape");
+		await editing.evaluate(() => {
+			const [pencil, toolbar, next] = window.pencilAt;
+			toolbar.insertBefore(pencil, next);
+		});
+		await editing.waitForTimeout(400);
+		// A touch screen wide enough for a popover opens it at the message, inside the screen.
+		at("holding a message on a tablet");
+		const tablet = await context.browser().newContext({
+			viewport: { width: 1024, height: 768 },
+			hasTouch: true,
+			isMobile: true,
+		});
+		try {
+			const wide = await open(tablet, editing.url());
+			const first = wide.locator("#entries .own-message").first();
+			const placement = () =>
+				wide.evaluate(() => {
+					const popover = document.querySelector(".message-menu > [data-popover]").getBoundingClientRect();
+					const bubble = document.querySelector("#entries .bubble-own").getBoundingClientRect();
+					return {
+						beside: Math.min(Math.abs(popover.top - bubble.bottom), Math.abs(bubble.top - popover.bottom)) <= 8,
+						aligned: Math.abs(popover.right - bubble.right) <= 1,
+						inside:
+							popover.left >= 0 && popover.top >= 0 && popover.right <= innerWidth && popover.bottom <= innerHeight,
+					};
+				});
+			await hold(first);
+			const placed = await placement();
+			const tabletMenu = await messageMenu(wide);
+			check(
+				`${name}: on a tablet, holding a message opens its menu beside it, inside the screen`,
+				tabletMenu.shown && !tabletMenu.sheet && placed.beside && placed.aligned && placed.inside,
+				JSON.stringify({ ...tabletMenu, ...placed }),
+			);
+			// A message taller than the screen has room for, its start scrolled out of sight, has it inside the screen too.
+			await wide.keyboard.press("Escape");
+			await wide.waitForTimeout(300);
+			await wide.evaluate(() => {
+				const bubble = document.querySelector("#entries .bubble-own");
+				bubble.style.minHeight = `${innerHeight * 1.5}px`;
+				const scroller = document.getElementById("scroller");
+				scroller.scrollTop += bubble.getBoundingClientRect().bottom - innerHeight * 0.8;
+			});
+			await wide.waitForTimeout(300);
+			await hold(first);
+			const tall = await placement();
+			const tallMenu = await messageMenu(wide);
+			check(
+				`${name}: on a tablet, a message taller than the screen opens its menu inside the screen`,
+				tallMenu.shown && tall.aligned && tall.inside,
+				JSON.stringify({ ...tallMenu, ...tall }),
+			);
+		} finally {
+			await tablet.close();
+		}
+	}
 	at("sending an edit");
-	await message.hover().catch(() => {});
-	await tap(message.locator("[data-edit-open]"));
+	await openEditor(message);
 	await box.fill("check the time once");
 	if (coarse) {
 		await message.locator("form[data-edit] button[type=submit]").tap();
@@ -1265,8 +1407,7 @@ async function sweep(
 	const scrolled = () => lengthy.evaluate(() => Math.round(document.getElementById("scroller")?.scrollTop ?? -1));
 	const lastAsked = messages.last();
 	const atEnd = await topIn(lastAsked);
-	await lastAsked.hover().catch(() => {});
-	await tap(lastAsked.locator("[data-edit-open]"));
+	await openEditor(lastAsked);
 	await fetch(`${base}${withLength}/rename`, {
 		method: "POST",
 		headers: { "hx-request": "true" },
@@ -1288,8 +1429,7 @@ async function sweep(
 	});
 	await lengthy.waitForTimeout(300);
 	const up = await scrolled();
-	await early.hover().catch(() => {});
-	await tap(early.locator("[data-edit-open]"));
+	await openEditor(early);
 	await lengthy.waitForTimeout(300);
 	const whileEditing = await scrolled();
 	await tap(early.locator("[data-edit-cancel]"));

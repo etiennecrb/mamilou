@@ -1,6 +1,7 @@
 // The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying,
 // the busy state and the live region that says an answer finished.
 import { focusComposer, newRequestId, wasPending } from "./composer.js";
+import { openOnLongPress } from "./dialogs.js";
 
 // --- Live region --------------------------------------------------------------------------------------------
 // One polite region for the whole page. The live part changes ten times a second while an answer streams, so it is
@@ -561,10 +562,16 @@ function closeEditor(message) {
 	delete message.dataset.editing;
 }
 
-/** Closes `message`'s editor as the reader asked, the focus back on its pencil, where it was. */
+/**
+ * Closes `message`'s editor as the reader asked, the focus back where it opened from: its pencil, or on a touch screen
+ * the button that opens its menu.
+ */
 function cancelEditor(message) {
 	closeEditor(message);
-	message.querySelector("[data-edit-open]")?.focus({ preventScroll: true });
+	const opener = [
+		...message.querySelectorAll(":scope > .message-toolbar > :is([data-edit-open], [data-message-actions])"),
+	].find((button) => button.getClientRects().length > 0);
+	opener?.focus({ preventScroll: true });
 	const el = scroller();
 	if (el) {
 		follow = endOf(el) - el.scrollTop < 80;
@@ -617,6 +624,73 @@ document.addEventListener("click", (event) => {
 	revealEditor(form);
 	syncJump();
 });
+
+// --- A message's menu ---------------------------------------------------------------------------------------------
+// On a touch screen a message has no pencil: holding one of the reader's messages (app/dialogs.js), or the button a
+// screen reader reaches under it, opens the page's one message menu, filled for that message, to copy it or edit it.
+// The message is found again by its id when an item is chosen, since a snapshot may have replaced it meanwhile.
+const messageMenu = document.querySelector(".dropdown-menu.message-menu");
+const messagePopover = messageMenu?.querySelector(":scope > [data-popover]");
+let menuFor;
+let fromButton = false;
+const openerOf = (id) =>
+	document.getElementById(id)?.querySelector(":scope > .message-toolbar > [data-message-actions]");
+
+/** Opens the message menu for `message`; with `button`, from the message's button, which gets the focus back after. */
+function openMessageMenu(message, button = false) {
+	const bubble = message?.querySelector(":scope > .bubble-own");
+	if (!messageMenu?.open || !bubble) {
+		return undefined;
+	}
+	messageMenu.querySelector("[data-copy]").dataset.copy = bubble.dataset.text ?? "";
+	// Edit, for a message with no pencil, is disabled as well as hidden, so that the menu's keys skip it.
+	const edit = messageMenu.querySelector("[data-message-edit]");
+	edit.hidden = edit.disabled = !message.querySelector(":scope > .message-toolbar > [data-edit-open]");
+	// Where it opens on a screen wide enough for a popover: under the message, or over it where only there it fits; a
+	// message too tall for either has it at the screen's bottom.
+	const box = bubble.getBoundingClientRect();
+	const room = messagePopover.offsetHeight + 8;
+	const under = box.bottom + room <= innerHeight || box.top < room;
+	const y = under ? Math.min(box.bottom, innerHeight - room) : box.top;
+	messageMenu.style.setProperty("--held-y", `${Math.round(y)}px`);
+	messageMenu.style.setProperty("--held-end", `${Math.round(document.documentElement.clientWidth - box.right)}px`);
+	messagePopover.dataset.side = under ? "bottom" : "top";
+	menuFor = message.id;
+	fromButton = button;
+	openerOf(menuFor)?.setAttribute("aria-expanded", "true");
+	messageMenu.open();
+	return messageMenu;
+}
+
+openOnLongPress("#entries [data-hold]", (bubble) => openMessageMenu(bubble.closest(".own-message")));
+
+document.addEventListener("click", (event) => {
+	const message = event.target.closest?.("[data-message-actions]")?.closest(".own-message");
+	if (message) {
+		// Once this click is over: Basecoat's menu takes it for one outside it, which closes it.
+		setTimeout(() => openMessageMenu(message, true));
+	} else if (event.target.closest?.("[data-message-edit]")) {
+		document.getElementById(menuFor)?.querySelector(":scope > .message-toolbar > [data-edit-open]")?.click();
+	}
+});
+
+// The menu's own button never shows, so Basecoat cannot put the focus back on it, nor say on the message's button that
+// the menu closed: closed, the message's button says so, and has the focus back if the menu opened from it, unless the
+// focus went on somewhere, as into the editor.
+if (messagePopover) {
+	new MutationObserver(() => {
+		if (messagePopover.getAttribute("aria-hidden") !== "true") {
+			return;
+		}
+		const opener = openerOf(menuFor);
+		opener?.setAttribute("aria-expanded", "false");
+		const focus = document.activeElement;
+		if (fromButton && (focus === document.body || messageMenu.contains(focus))) {
+			opener?.focus({ preventScroll: true });
+		}
+		fromButton = false;
+	}).observe(messagePopover, { attributes: true, attributeFilter: ["aria-hidden"] });
+}
 
 document.addEventListener("keydown", (event) => {
 	const box = event.target;

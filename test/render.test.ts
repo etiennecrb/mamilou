@@ -10,7 +10,7 @@ import { preferredLanguage, t } from "../src/i18n.ts";
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
 
-const { Entries, Live } = await import("../src/ui/chat.tsx");
+const { Entries, Live, MessageMenu } = await import("../src/ui/chat.tsx");
 const { AppPage, ConnectorsPage, Page, ThreadActions, ThreadHeader } = await import("../src/ui/page.tsx");
 const { SearchDialog, SearchResultsList } = await import("../src/ui/search.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
@@ -1323,8 +1323,22 @@ test("the reader's own messages open an editor, and a message with other version
 		[theirs.id]: { index: 1, count: 2, next: 8 },
 	};
 	const out = await draw({ branch: true, edit: true, versions });
-	// One editor, on the reader's message, which posts its entry; its text escaped like the bubble's.
+	// One editor, on the reader's message, which posts its entry; its text escaped like the bubble's. Its pencil opens
+	// it. On a touch screen, which shows no pencil, holding a message, or its button for a screen reader, opens the
+	// page's message menu, which copies the text its bubble keeps as written, and edits a message that has a pencil:
+	// someone else's message is held too, to copy it.
 	assert.equal([...out.matchAll(/data-edit-open/g)].length, 1);
+	for (const [entry, text] of [
+		[mine.id, "for &lt;six&gt;"],
+		[theirs.id, "for two"],
+	]) {
+		assert.match(
+			out,
+			new RegExp(
+				`id="message-${entry}">[\\s\\S]*?<div class="bubble-own" data-hold="true" data-text="${text}">[\\s\\S]*?<button type="button" class="message-actions" data-message-actions="true" aria-haspopup="menu" aria-controls="message-menu" aria-expanded="false" aria-label="Message actions"></button>`,
+			),
+		);
+	}
 	assert.match(
 		out,
 		new RegExp(
@@ -1348,6 +1362,7 @@ test("the reader's own messages open an editor, and a message with other version
 	);
 	const french = await draw({ branch: true, edit: true, versions }, "fr");
 	assert.match(french, /aria-label="Modifier le message"/);
+	assert.match(french, /aria-label="Actions du message"/);
 	assert.match(french, /Version 2 sur 3/);
 	assert.match(french, /aria-label="Version précédente"/);
 	// Not while a run goes on, nor where the reader may not edit; the arrows stay.
@@ -1358,7 +1373,10 @@ test("the reader's own messages open an editor, and a message with other version
 		assert.ok(!shown.includes("data-edit"));
 		assert.ok(shown.includes('href="/c/9"'));
 	}
-	assert.ok(!(await draw({ branch: true, edit: false })).includes("message-toolbar"));
+	// Without versions or an editor, the row holds only the button that opens the menu.
+	const plain = await draw({ branch: true, edit: false });
+	assert.match(plain, /<div class="message-toolbar"><button type="button" class="message-actions"/);
+	assert.ok(!plain.includes("data-edit"));
 	// A message of files alone may be edited into one with no text, as the composer sends one.
 	const files = {
 		...mine,
@@ -1377,6 +1395,21 @@ test("the reader's own messages open an editor, and a message with other version
 		}),
 	);
 	assert.match(alone, /<textarea class="textarea" name="text" rows="3" aria-label="Edit message"><\/textarea>/);
+	// It has no bubble to hold, so no menu: its pencil, which a touch screen shows too, edits it.
+	assert.match(alone, /<div class="message-toolbar"><button class="btn"[^>]*data-edit-open/);
+	assert.ok(!alone.includes("data-hold") && !alone.includes("data-message-actions"));
+});
+
+test("the page's one message menu copies a message and edits it, in both languages", async () => {
+	const menu = await html(MessageMenu({ language: "en" }));
+	assert.match(
+		menu,
+		/<div class="dropdown-menu message-menu"><button[^>]*id="message-actions-trigger"[^>]*aria-controls="message-menu"[^>]*aria-label="Message actions">[\s\S]*?<div role="menu" id="message-menu"[^>]*><button type="button" role="menuitem" data-copy="" data-copied-label="Copied"><svg[^>]*>[\s\S]*?<\/svg>Copy message<\/button><button type="button" role="menuitem" data-message-edit="true"><svg[^>]*>[\s\S]*?<\/svg>Edit message<\/button><\/div>/,
+	);
+	const french = await html(MessageMenu({ language: "fr" }));
+	assert.match(french, /aria-label="Actions du message"/);
+	assert.match(french, /<\/svg>Copier le message<\/button>/);
+	assert.match(french, /<\/svg>Modifier le message<\/button>/);
 });
 
 test("a branch's header says so after its title, and links to its source while the reader reads it", async () => {
@@ -1565,8 +1598,8 @@ test("a message with files shows them above its text: an image opens in the view
 	assert.ok(filesOnly.includes("facture été.docx"));
 	assert.ok(!filesOnly.includes("bubble-own"), "a message of files alone has no empty bubble");
 	// The page follows a new message only until its top, files included, reaches the top of the screen.
-	assert.match(out, /<div class="own-message [^"]*"><ul class="message-files"/);
-	assert.match(filesOnly, /<div class="own-message [^"]*"><ul class="message-files"/);
+	assert.match(out, /<div class="own-message [^"]*" id="message-\d+"><ul class="message-files"/);
+	assert.match(filesOnly, /<div class="own-message [^"]*" id="message-\d+"><ul class="message-files"/);
 });
 
 test("the addresses in the person's message are links to a new tab, shown as their site and the start of their path", async () => {

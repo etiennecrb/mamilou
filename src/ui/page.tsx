@@ -9,7 +9,7 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
-import { type Authors, Entries, isBusy, Live, type NoteVersions } from "./chat.tsx";
+import { type Authors, Entries, isBusy, Live, MessageMenu, type NoteVersions } from "./chat.tsx";
 import { Composer } from "./composer.tsx";
 import { Dialog } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
@@ -473,6 +473,7 @@ export function Page({
 			header={<ThreadHeader conversation={open} language={language} />}
 			menu={<ThreadActions conversation={open} language={language} />}
 			actions={conversation !== undefined && <PanelToggle plan={conversation.panel.plan} language={language} />}
+			dialogs={view !== undefined && <MessageMenu language={language} />}
 			panel={
 				conversation !== undefined && (
 					<Panel

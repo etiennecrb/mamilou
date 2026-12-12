@@ -109,6 +109,8 @@ const en = {
 	branchDetail: "The new conversation goes on from here, and this one stays as it is.",
 	branchConfirm: "Branch",
 	editMessage: "Edit message",
+	messageActions: "Message actions",
+	copyMessage: "Copy message",
 	editKeepsChanges: "Sending starts a new version from here. What the earlier answer changed stays changed.",
 	versionOf: "Version {index} of {count}",
 	previousVersion: "Previous version",
@@ -819,6 +821,8 @@ const fr: Record<MessageKey, string> = {
 	branchDetail: "La nouvelle conversation reprend d’ici, et celle-ci reste telle qu’elle est.",
 	branchConfirm: "Créer la branche",
 	editMessage: "Modifier le message",
+	messageActions: "Actions du message",
+	copyMessage: "Copier le message",
 	editKeepsChanges:
 		"L’envoi crée une nouvelle version à partir d’ici. Ce que la réponse précédente a changé reste changé.",
 	versionOf: "Version {index} sur {count}",

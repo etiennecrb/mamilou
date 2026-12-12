@@ -420,9 +420,11 @@
 	.message-since {
 		@apply max-w-[85%] px-1 text-end text-xs text-muted-foreground;
 	}
-	/* Under the reader's own message: its versions' arrows, always, and its pencil. A pointer sees the pencil while it
-	   hovers the message or a key focuses it; a touch screen always does. Without arrows the row floats in the space
-	   before the answer, as the answer's toolbar does, so messages keep their rhythm. */
+	/* Under the reader's own message: its versions' arrows, always, and its pencil, which a pointer sees while it hovers
+	   the message or a key focuses it. A touch screen, which has no hover, shows no pencil: holding the message opens
+	   the page's message menu instead (app/transcript.js), but for a message of files alone, which has no bubble to
+	   hold. Without arrows the row floats in the space before the answer, as the answer's toolbar does, so messages keep
+	   their rhythm. */
 	.message-toolbar {
 		@apply -mt-1 -me-1.5 flex items-center gap-1 text-xs text-muted-foreground;
 	}
@@ -443,26 +445,54 @@
 	.version-count {
 		@apply min-w-8 text-center tabular-nums;
 	}
+	.own-message:has(> .message-toolbar) {
+		position: relative;
+	}
+	/* Above the answer it floats over, which comes later in the page. */
+	.message-toolbar:not(:has(.version-arrows)) {
+		position: absolute;
+		top: 100%;
+		right: 0;
+		z-index: 1;
+		margin-top: 0;
+	}
 	@media (hover: hover) {
-		.own-message:not(:hover) > .message-toolbar:not(:focus-within) [data-edit-open] {
+		.own-message:not(:hover) > .message-toolbar:not(:focus-within) > [data-edit-open] {
 			@apply opacity-0;
 		}
-		.own-message:has(> .message-toolbar) {
-			position: relative;
+		/* The pencil is a pointer's way in: the menu is a touch screen's. */
+		.message-actions {
+			display: none;
 		}
-		/* Above the answer it floats over, which comes later in the page. */
-		.message-toolbar:not(:has(.version-arrows)) {
-			position: absolute;
-			top: 100%;
-			right: 0;
-			z-index: 1;
-			margin-top: 0;
+	}
+	/* The button that opens the menu stays, out of sight, for a screen reader, which reaches it by moving through the
+	   page. A message of files alone shows its pencil, in the flow rather than over the answer. */
+	@media (hover: none) {
+		.bubble-own[data-hold] ~ .message-toolbar > [data-edit-open] {
+			display: none;
+		}
+		.message-actions {
+			@apply sr-only;
+		}
+		.own-message:not(:has(> .bubble-own[data-hold])) > .message-toolbar {
+			@apply static -mt-1;
 		}
 	}
 	@media (pointer: coarse) {
 		.message-toolbar {
 			@apply gap-3;
 		}
+	}
+	/* The page's one menu for the reader's messages (app/transcript.js), whose own button never shows. A phone's opens
+	   as a sheet; on a wider touch screen it opens at the message, under it or over it, where it fits. */
+	.dropdown-menu.message-menu {
+		position: fixed;
+		top: var(--held-y, 0);
+		right: var(--held-end, 0);
+		z-index: 50;
+	}
+	.message-menu > .btn {
+		display: none;
 	}
 	/* The editor takes the bubble's place while it is open (`data-editing`, which app/transcript.js sets). */
 	.message-editor {

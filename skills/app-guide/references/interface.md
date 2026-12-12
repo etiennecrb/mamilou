@@ -61,8 +61,10 @@ On an app's page, the swipe goes back to the Apps page instead.
   It lets the call go, blocks it with a reason you read in its result (change course rather than make the same call
   again), or asks the person on the same card with only «Autoriser une fois» (“Allow once”) and «Refuser» (“Refuse”),
   since it asked about that call alone. A page address you take as it is from a search result goes without a judge.
-- Under each of the person's own messages, «Modifier le message» (“Edit message”) opens it to rewrite; sending makes
-  a new version of the conversation from there, with the message's files, which you answer afresh, while the earlier
+- Under each of the person's own messages, «Modifier le message» (“Edit message”), the pencil a pointer sees on hover,
+  opens it to rewrite. A phone shows no pencil: holding the message opens a menu with «Copier le message» (“Copy
+  message”) and «Modifier le message» (“Edit message”); a message of files alone, with no text to hold, keeps its
+  pencil. Sending makes a new version of the conversation from there, with the message's files, which you answer afresh, while the earlier
   version stays. Arrows under the message, «Version précédente» (“Previous version”) and «Version suivante» (“Next
   version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
   read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
