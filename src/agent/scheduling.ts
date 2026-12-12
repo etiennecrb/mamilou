@@ -64,8 +64,8 @@ type SchedulerDeps = {
 	/** The Harness clock. */
 	now(): number;
 	timeZone: string;
-	/** The model and thinking level a run's conversation starts with. */
-	settings: Pick<AgentState, "model" | "thinkingLevel">;
+	/** The model and thinking level of entry `name` of MODELS, `default`'s without one (`model-choice.ts`). */
+	agentFor(name?: string): Pick<AgentState, "model" | "thinkingLevel">;
 	/** `nothing_to_report`'s extension, which a run offers until it ends. */
 	extensions: { run: Extension };
 	/** Selects a run's conversation's extensions: its own, and its connectors as its owner has them. */
@@ -78,7 +78,7 @@ type SchedulerDeps = {
 };
 
 export function scheduler(deps: SchedulerDeps) {
-	const { harness, clock: Clock, now, timeZone, settings, extensions, connectors } = deps;
+	const { harness, clock: Clock, now, timeZone, agentFor, extensions, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
 	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision } =
 		deps.conversations;
@@ -98,7 +98,8 @@ export function scheduler(deps: SchedulerDeps) {
 	async function runConversation(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId> {
 		const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
 		const owner = schedule.owner ?? by ?? schedule.changedBy;
-		await configure(tx, record.id, settings);
+		// The default's model, as a conversation nobody switched has.
+		await configure(tx, record.id, agentFor());
 		// `nothing_to_report`, and the connectors its owner has today. Its later messages follow the owner's choices as
 		// any conversation's do.
 		await connectors.select(tx, record.id, new Map([[extensions.run, true]]), owner);

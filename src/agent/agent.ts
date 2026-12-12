@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import {
 	AgentDoc,
 	type CommitPublication,
@@ -89,7 +90,8 @@ import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { keptScreenOf, mcpToolName } from "./mcp.ts";
 import { messenger, type OutgoingMessage, textOfUserEntry } from "./messaging.ts";
-import { agentOf, type BuiltModels, buildModels, checkKeys, isFaux } from "./models.ts";
+import { type ModelPicker, modelChoices } from "./model-choice.ts";
+import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
@@ -194,10 +196,16 @@ const TIDY_TIMEOUT_MS = 20_000;
 const NIGHTLY: Rule = { repeat: "daily", time: "04:00" };
 
 /**
- * What a new chat starts in: a project, whether it reads the library (it does unless the person said not to), and the
- * connectors the draft's switches set, by id (those it does not name follow the person's choices).
+ * What a new chat starts in: a project, whether it reads the library (it does unless the person said not to), the
+ * connectors the draft's switches set, by id (those it does not name follow the person's choices), and the entry of
+ * MODELS the person picked, by name (none follows `default`).
  */
-export type NewChat = { project?: number; library?: boolean; connectors?: Readonly<Record<string, boolean>> };
+export type NewChat = {
+	project?: number;
+	library?: boolean;
+	connectors?: Readonly<Record<string, boolean>>;
+	model?: string;
+};
 
 /**
  * Why an upload is refused: it is past FILE_MAX, or, without a computer, the model could only read it with one, or it
@@ -478,8 +486,6 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	} satisfies ClockHost);
 	registry.install(Clock.extension);
 
-	// Every conversation runs the default entry's model at its thinking level, `max` unless it says otherwise.
-	const agent = agentOf(roles.default);
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
 	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`).
@@ -506,6 +512,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		},
 		context,
 	);
+	// The entry of MODELS each conversation answers with, `default` unless someone picked another (`model-choice.ts`).
+	const choices = modelChoices({ harness, context, built });
 	// The erased conversations' users and directories leave the sandbox too. Recorded now, before the root opens, because
 	// the root's ID comes back when every conversation was erased (see sandbox.ts).
 	const { owner, forget } = await sandboxState(harness, purged, context);
@@ -536,7 +544,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	const forks = forkings({
 		harness,
 		context,
-		agent,
+		configureModel: choices.forkIn,
 		threadOf,
 		records: allConversations,
 		lastMessageOf,
@@ -682,7 +690,14 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		model: light,
 		closing: closing.signal,
 		notifications,
-		conversations: { threadOf, openingOf, describeUpload, refusalOf, beforeMessage: keeper.sync },
+		conversations: {
+			threadOf,
+			openingOf,
+			describeUpload,
+			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
+			beforeMessage: keeper.sync,
+			switchModel: choices.switchIn,
+		},
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
 	const approving = approvals({ harness, context, now, sendDecision });
@@ -701,7 +716,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		clock: Clock,
 		now,
 		timeZone: config.timeZone,
-		settings: agent,
+		agentFor: choices.agentFor,
 		extensions: { run: ScheduledRun },
 		connectors: keeper,
 		notifications,
@@ -754,18 +769,19 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// other conversations exist: a deleted root stays deleted.
 	const any = await harness.commit((tx) => tx.scanConversations({}, 1), context);
 	if (any.items.length === 0) {
-		await harness.root(context, { agent });
+		await harness.root(context, { agent: choices.agentFor() });
 	}
 	// After the root, which a first run makes before any other conversation: then the app's own, and the clocks.
 	await Clock.startClocks(harness, context);
 
-	// Conversations store their model. Re-apply the current configuration on every start, so changing MODELS
-	// takes effect with the next restart. The files they list are kept; the others go below.
+	// Conversations store their model. Each is set again at every start from its entry of MODELS, kept by name, so a
+	// change to MODELS reaches it, and one whose entry left MODELS runs on `default`. The files they list are kept; the
+	// others go below.
 	// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
 	const listed = new Set<string>();
 	for (const record of await allConversations()) {
 		const conversation = await harness.conversation(record.id, context);
-		await conversation?.configure(agent, context);
+		await conversation?.configure(await choices.atStart(record.id), context);
 		const files = (await harness.snapshot(Files, record.id, context))?.files ?? [];
 		const project = (await harness.snapshot(Thread, record.id, context))?.project;
 		if (holdsOtherProject(files, project)) {
@@ -1077,7 +1093,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				}
 			}
 		}
-		const conversation = await harness.createConversation({ ownership: { kind: "ownerless" }, agent }, context);
+		const conversation = await harness.createConversation(
+			{ ownership: { kind: "ownerless" }, agent: choices.agentFor() },
+			context,
+		);
 		await claim(conversation.id, person);
 		return conversation;
 	}
@@ -1109,10 +1128,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	}
 
 	/**
-	 * Without a computer, the model reads a file only in the message itself: UTF-8 text short enough. With one, any file
+	 * Without a computer, `model` reads a file only in the message itself: UTF-8 text short enough. With one, any file
 	 * goes in the workspace, images included, which the model sees by reading them there.
 	 */
-	async function refusalOf(file: Upload): Promise<UploadRefusal | undefined> {
+	async function refusalOf(file: Upload, model: Model<Api>): Promise<UploadRefusal | undefined> {
 		if (computer) {
 			return undefined;
 		}
@@ -1121,7 +1140,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		}
 		// The text is sent again with every later turn: at most about a quarter of the context window, at four bytes or
 		// so a token.
-		if (file.size > roles.default.model.contextWindow) {
+		if (file.size > model.contextWindow) {
 			return "too_long";
 		}
 		try {
@@ -1133,12 +1152,15 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	}
 
 	/**
-	 * Store a file for a message not sent yet. Refused past FILE_MAX, and when the model could not read it (`refusalOf`);
-	 * a refused file stays stored until the next start's sweep, since another conversation may list the same bytes.
+	 * Store a file for a message not sent yet. Refused past FILE_MAX, and when the model of entry `entry` of MODELS, the
+	 * one the composer has picked (`default` without one), could not read it (`refusalOf`); its message checks it again
+	 * on the entry it goes out on. A refused file stays stored until the next start's sweep, since another conversation
+	 * may list the same bytes.
 	 */
 	async function upload(
 		source: AsyncIterable<Uint8Array>,
 		name: string,
+		entry?: string,
 	): Promise<{ ok: true; file: Upload } | { ok: false; reason: UploadRefusal }> {
 		let stored: { sha: string };
 		try {
@@ -1150,7 +1172,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			throw error;
 		}
 		const file = await describeUpload({ sha: stored.sha, name });
-		const reason = await refusalOf(file);
+		const reason = await refusalOf(file, entryOf(built, entry).model);
 		return reason === undefined ? { ok: true, file } : { ok: false, reason };
 	}
 
@@ -1172,6 +1194,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		const begun = starting.get(key);
 		if (begun !== undefined) {
 			return begun;
+		}
+		if (options.model !== undefined) {
+			choices.check(options.model);
 		}
 		const opened = inFreshConversation(person, async (conversation) => {
 			// Before the message, so its first turn is already in the project, with or without the library, and shared in
@@ -1196,8 +1221,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				}, context);
 			}
 			await libraries.setAccess(conversation, options.library ?? true);
-			// Its connectors as the draft's switches left them; the message then sets its agent to what they give.
+			// Its connectors as the draft's switches left them, and its entry of MODELS; the message then sets its agent
+			// to what they give.
 			await keeper.of(person).start(conversation.id, options.connectors ?? {});
+			await choices.start(conversation.id, options.model, person);
 			await sendMessage(conversation, message, requestId, language, person);
 			return conversation.id;
 		});
@@ -1702,6 +1729,27 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 					return { review: target.review };
 				},
 			},
+			/**
+			 * The entries of MODELS the composer offers, and the one each conversation they write in answers with
+			 * (`model-choice.ts`). A name that is no entry is refused with UnknownEntry.
+			 */
+			model: {
+				/** The menu of a new chat's composer, which starts on `default`. */
+				draft: (): Promise<ModelPicker> => choices.picker(),
+				/** The menu of conversation `id`'s composer; NotYours for one they do not read. */
+				async of(id: ConversationId): Promise<ModelPicker> {
+					await readThread(id, person);
+					return choices.picker(id);
+				},
+				/**
+				 * Pick entry `name` for conversation `id`, which they write in, from its next message; NotYours for one they
+				 * do not read.
+				 */
+				async choose(id: ConversationId, name: string): Promise<void> {
+					await readThread(id, person);
+					await choices.choose(id, name, person);
+				},
+			},
 			/** The family's apps, in the family's apps service (`apps.ts`): the same for everyone in the family. */
 			apps: {
 				/** The list as last kept, without reading the service again. */
@@ -1791,7 +1839,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 					: undefined,
 			/**
 			 * Their new chat's first message: opens its conversation, theirs, and submits it, and resolves with the
-			 * conversation id.
+			 * conversation id. Refused with UnknownEntry when the entry of MODELS it names (`options.model`) is none.
 			 */
 			start: (message: OutgoingMessage, requestId: string, language: Language, options: NewChat = {}) =>
 				start(message, requestId, language, options, person),

@@ -121,6 +121,39 @@ test("a notice is shown to the reader", async () => {
 	assert.ok(out.includes("No answer: the model returned an error."));
 });
 
+test("a message that went out on another model entry has a line above it, naming who picked it for others", async () => {
+	// The entry's name is the owner's free text.
+	const message = (text: string, by?: string) => ({
+		id: nextId++,
+		kind: "app.message",
+		data: { text, files: [], by: "me@x", model: { entry: "<b>Deep</b>", ...(by === undefined ? {} : { by }) } },
+		model: [{ role: "user", content: text, timestamp: 0 }],
+	});
+	const switched = (by?: string) => [user("first question"), assistant("ok"), message("second question", by)];
+	const people = { names: { "me@x": "Me", "marie@x": "Marie" } };
+	const own = { viewer: "me@x", owner: "me@x", people } as never;
+	const shared = { viewer: "me@x", owner: "marie@x", people } as never;
+	const render = async (entries: unknown[], authors: never, language: "en" | "fr" = "en") =>
+		html(Entries({ view: view(entries), language, authors }));
+
+	const mine = await render(switched("me@x"), own);
+	assert.ok(mine.includes("<span>&lt;b&gt;Deep&lt;/b&gt; from here</span>"));
+	assert.ok(!mine.includes("<b>Deep</b>"));
+	assert.ok(mine.indexOf("first question") < mine.indexOf("from here"));
+	assert.ok(mine.indexOf("from here") < mine.indexOf("second question"));
+	// In a shared conversation, another person's pick names them; the reader's own, or MODELS's, names nobody.
+	assert.ok((await render(switched("marie@x"), shared)).includes("&lt;b&gt;Deep&lt;/b&gt; from here, chosen by Marie"));
+	assert.ok(
+		(await render(switched("marie@x"), shared, "fr")).includes(
+			"&lt;b&gt;Deep&lt;/b&gt; à partir d’ici, choisi par Marie",
+		),
+	);
+	assert.ok((await render(switched("me@x"), shared)).includes("<span>&lt;b&gt;Deep&lt;/b&gt; from here</span>"));
+	assert.ok((await render(switched(), shared)).includes("<span>&lt;b&gt;Deep&lt;/b&gt; from here</span>"));
+	// A message that stayed on its entry has none.
+	assert.ok(!(await render([user("first question"), assistant("ok")], own)).includes("from here"));
+});
+
 test("model output cannot inject HTML or script links", async () => {
 	const out = await html(
 		Entries({

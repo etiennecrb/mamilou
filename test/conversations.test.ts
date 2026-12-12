@@ -38,18 +38,6 @@ async function firstAnswer(conversation: Conversation): Promise<AssistantMessage
 	assert.fail("the dev model did not answer within 10 s");
 }
 
-test("every conversation runs at the model's maximum thinking level", async () => {
-	const agent = await openAgent();
-	try {
-		for (const chat of await agent.as(OWNER).list("en")) {
-			const conversation = await agent.as(OWNER).get(chat.id);
-			assert.equal((await conversation?.agent(context))?.thinkingLevel, "max");
-		}
-	} finally {
-		await agent.close();
-	}
-});
-
 test("a new chat exists only once its first message arrives", async () => {
 	const agent = await openAgent();
 	try {
@@ -244,6 +232,34 @@ test("a compacted conversation's page reads the entries before each compaction o
 			last.id,
 		]);
 		assert.ok(scans > read);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("every conversation runs at its entry's thinking level, the default's when nobody picked one", async () => {
+	const { buildModels } = await import("../src/agent/models.ts");
+	const agent = await openAgent(
+		undefined,
+		buildModels({
+			models: { faux: { model: "faux/faux-1", thinking: "max" }, calm: { model: "faux/faux-1", thinking: "low" } },
+			default: "faux",
+			guard: "faux",
+			light: "faux",
+		}),
+	);
+	try {
+		const me = agent.as(OWNER);
+		await me.start({ text: "as usual", files: [] }, "thinking-default", "en");
+		const calm = await me.start({ text: "take it easy", files: [] }, "thinking-calm", "en", { model: "calm" });
+		const chats = await me.list("en");
+		assert.ok(chats.length >= 2);
+		for (const chat of chats) {
+			const conversation = await me.get(chat.id);
+			await conversation?.waitForIdle(context);
+			const level = chat.id === calm ? "low" : "max";
+			assert.equal((await conversation?.agent(context))?.thinkingLevel, level, `conversation ${chat.id}`);
+		}
 	} finally {
 		await agent.close();
 	}

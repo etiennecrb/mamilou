@@ -18,6 +18,7 @@ import {
 	type Submission,
 	type SubmissionId,
 	type SubmissionRecord,
+	type Tx,
 	type UserInput,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, t } from "../i18n.ts";
@@ -48,6 +49,7 @@ import {
 	isText,
 	MESSAGE,
 	type MessageData,
+	type ModelSwitch,
 	type NoteChangeShown,
 	type StoredFile,
 	type Upload,
@@ -210,13 +212,19 @@ type MessengerDeps = {
 		openingOf(id: ConversationId): Promise<{ title: string | undefined } | undefined>;
 		/** A stored file named for a message; BadFile when it is not stored. */
 		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
-		/** Why the model could not read `file`, when it could not. */
-		refusalOf(file: Upload): Promise<string | undefined>;
+		/** Why the model conversation `id`'s next message goes out on could not read `file`, when it could not. */
+		refusalOf(file: Upload, id: ConversationId): Promise<string | undefined>;
 		/**
 		 * Set conversation `id`'s agent to what its connectors' switches and its person's choices give now, before a
 		 * message of theirs goes (`connectors.ts`).
 		 */
 		beforeMessage(id: ConversationId): Promise<void>;
+		/**
+		 * Inside the commit that admits message `requestId` to conversation `id`, set its agent to the entry of MODELS it
+		 * goes out on, and say which when it is another than the last message's (`model-choice.ts`). `earlier`: whether
+		 * the conversation already has messages.
+		 */
+		switchModel(tx: Tx, id: ConversationId, requestId: string, earlier: boolean): Promise<ModelSwitch | undefined>;
 	};
 };
 
@@ -226,7 +234,7 @@ export type Messenger = ReturnType<typeof messenger>;
 export function messenger(deps: MessengerDeps) {
 	const { harness, store, now, timeZone, computer, models, model, closing } = deps;
 	const { readers, notify } = deps.notifications;
-	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage } = deps.conversations;
+	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
 	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
 	const watched = new Set<SubmissionId>();
 
@@ -399,8 +407,9 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
-	 * Submit `person`'s message, naming the conversation when it is the first one. A version of an earlier message says,
-	 * for the model alone, what the answers it replaces did (`replaces`, the labels of their steps).
+	 * Submit `person`'s message, naming the conversation when it is the first one, on the entry of MODELS picked for
+	 * the conversation. A version of an earlier message says, for the model alone, what the answers it replaces did
+	 * (`replaces`, the labels of their steps).
 	 */
 	async function sendMessage(
 		conversation: Conversation,
@@ -413,7 +422,7 @@ export function messenger(deps: MessengerDeps) {
 		const uploads = await Promise.all(message.files.map(describeUpload));
 		// The page drops a refused upload's chip; a file named anyway would go in every later turn, too long or unread.
 		for (const upload of uploads) {
-			const reason = await refusalOf(upload);
+			const reason = await refusalOf(upload, conversation.id);
 			if (reason !== undefined) {
 				throw new BadFile(`${upload.sha} was refused (${reason})`);
 			}
@@ -440,18 +449,24 @@ export function messenger(deps: MessengerDeps) {
 		const stored = (await harness.snapshot(Title, conversation.id, context))?.title ?? "";
 		const first = stored === "" && (await openingOf(conversation.id))?.title === undefined;
 		await beforeMessage(conversation.id);
+		const earlier = (await lastMessageAt(conversation)) !== undefined;
 		const framing = await framed(conversation, person, await contentOf(message.text, files), replaces);
 		// Every message says who wrote it, for the transcript, shared now or later, and the notes changed meanwhile.
 		const since = framing.changes.map(shownChange);
 		const data: MessageData = { text: message.text, files, by: person, ...(since.length === 0 ? {} : { since }) };
-		const entry = { kind: MESSAGE, data };
 		// Read before the message goes: its turn may ask again before the mark is cleared.
 		const waitedOn = await askedNow(conversation.id);
-		// The request ID makes a retried POST (a flaky network) land only once.
-		const submission = await conversation.submit(
-			{ type: "input", content: framing.content, requestId, entry },
-			context,
-		);
+		// The request ID makes a retried POST (a flaky network) land only once. The entry it goes out on is set in the
+		// same commit, so the model, the message and what it says of the entry agree, or none of them is stored.
+		const admitted = await harness.commit(async (tx) => {
+			const model = await switchModel(tx, conversation.id, requestId, earlier);
+			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };
+			return conversation.admit(tx, { type: "input", content: framing.content, requestId, entry });
+		}, context);
+		const submission = await harness.submission(admitted, context);
+		if (submission === undefined) {
+			throw new Error(`message ${admitted} of conversation ${conversation.id} is gone`);
+		}
 		await framing.saw();
 		if (first) {
 			// The title is a background call: the answer must not wait for it.

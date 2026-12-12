@@ -42,7 +42,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 
 ## Models
 
-`MODELS` names the models the app may use, and gives each role one of them:
+`MODELS` names the models the app may use, and gives each role one of them. In the composer, a person picks which entry answers each conversation:
 
 ```json
 {
@@ -57,15 +57,17 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 }
 ```
 
-- **Entries.** Their names are yours. `model` is `provider/<model-id>` from the pinned `pi-ai` catalog, with any of its providers. `faux/<id>` is the local fake, under any ID, such as `faux/faux-1`, and its answers say which: any role but `guard` when an entry is real.
-- **Thinking.** `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, and `max` when left out. pi-ai lowers it to what the model offers. It shapes the conversations only. The guard and the one-shot requests always think as little as the model allows: not at all when it can stop thinking, else at its lowest level.
-- **`default`**, required: every conversation.
+- **Entries.** Their names are yours, and what the family reads in the composer's menu, so name them for what they do, such as `Normal`, `Thorough` or `Quick`. `model` is `provider/<model-id>` from the pinned `pi-ai` catalog, with any of its providers. `faux/<id>` is the local fake, under any ID, such as `faux/faux-1`, and its answers say which: any role but `guard` when an entry is real.
+- **Thinking.** `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, and `max` when left out. pi-ai lowers it to what the model offers. It shapes the conversations only, and goes with the entry a person picks. The guard and the one-shot requests always think as little as the model allows: not at all when it can stop thinking, else at its lowest level.
+- **`default`**, required: every new conversation, and every conversation nobody switched to another entry.
 - **`guard`**: judges each call of a tool on auto mode. A stronger model than the chat's may be worth it.
 - **`light`**: the one-shot requests, namely titles, tool labels, file descriptions, step recaps and tidied sentences.
 - `guard` and `light` fall back to `default` when left out.
 - In one line, as an environment variable takes it: `MODELS='{"models":{"main":{"model":"anthropic/<model-id>"}},"default":"main"}'`.
 
-The start stops with an error when `MODELS` is not JSON of this shape, when a role names a missing entry, when an entry's model is not in the catalog or its thinking is not a level, and when the provider of an entry's model has no key, an entry no role uses included. A change applies to every conversation at the next start.
+The start stops with an error when `MODELS` is not JSON of this shape, when a role names a missing entry, when an entry's model is not in the catalog or its thinking is not a level, and when the provider of an entry's model has no key, an entry no role uses included.
+
+A change applies at the next start, and a pick in the composer from the conversation's next message sent while no answer runs: one sent during an answer waits for it on its entry. A conversation keeps its entry by name, so a changed entry moves its conversations with it. A conversation whose entry was taken out runs on `default`, and goes back to the entry if it comes back. When a conversation goes on with another entry, its transcript says so before the message that went out on it.
 
 Models known to work well:
 
