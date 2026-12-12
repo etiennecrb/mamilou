@@ -22,9 +22,9 @@ import {
 } from "../agent/schedules.ts";
 import type { ScheduleItem } from "../agent/scheduling.ts";
 import { localDay } from "../agent/zone.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type Language, locale, type MessageKey, t } from "../i18n.ts";
 import { YourTurn } from "./ask.tsx";
-import { dateFormat, locale, wallDay, weekdayName } from "./dates.ts";
+import { dateFormat, wallDay, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import {
 	ArchiveIcon,

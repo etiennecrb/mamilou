@@ -20,7 +20,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { config, serviceAccountKeyOf } from "../config.ts";
-import { APPS_SERVICE, type Language, t } from "../i18n.ts";
+import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
 import { appsExtension, type FamilyApps, familyApps } from "./apps.ts";
 import {
@@ -562,7 +562,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	const { readers } = notifications;
 	// The owner hears when the month's spending passes 80% and 100% of the budget, once each: one push at a time, each
 	// marked once delivered, or with no device to deliver to, so a start pushes those a stopped process reached and did
-	// not push, or whose push service failed (`usage.ts`).
+	// not push, or whose push service failed (`usage.ts`). Each names its month, since a start on the 1st may push the
+	// month before's, and opens that month's page: `/usage/YYYY-MM` is the live page while it is this month, and that
+	// month's figures once it is not, whenever the push is opened.
 	let alerting: Promise<void> = Promise.resolve();
 	function pushBudgetAlert(alert: BudgetAlert): void {
 		alerting = alerting
@@ -575,9 +577,11 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 					devices.filter((device) => device.person === config.ownerEmail),
 					(language) => ({
 						title: t(language, "pushBudgetTitle"),
-						body: t(language, alert.level === 100 ? "pushBudget100" : "pushBudget80"),
+						body: t(language, alert.level === 100 ? "pushBudget100" : "pushBudget80", {
+							month: monthName(alert.month, language),
+						}),
 						urgency: "normal",
-						path: "/usage",
+						path: `/usage/${alert.month}`,
 						tag: `usage-${alert.month}-${alert.level}`,
 					}),
 				);

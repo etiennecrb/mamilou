@@ -603,7 +603,7 @@ test("the owner hears once when the month passes 80% and 100% of the budget, and
 		const { agent } = await open("2028-10-10T09:00:00Z");
 		try {
 			const me = agent.as(OWNER);
-			assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+			assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "fr", "https://mamilou.example"));
 			assert.ok(await agent.as(OTHER).push.add({ endpoint: `${ENDPOINT}yours`, ...KEYS }, "en", "https://x.example"));
 			// Each chat costs 0.28125, its answer and its title: the second passes 80% of 0.6, the third 100%.
 			await me.usage?.setLimits({ budget: 0.6 });
@@ -623,10 +623,11 @@ test("the owner hears once when the month passes 80% and 100% of the budget, and
 		alerts().map(({ device, title, body, tag, navigate }) => ({ device, title, body, tag, navigate })),
 		[80, 100].map((level) => ({
 			device: "mine",
-			title: "Spending this month",
-			body: `This month's spending passed ${level}% of the budget.`,
+			title: "Budget mensuel",
+			// A push is one line of plain spaces (`push.ts`): the copy's non-breaking one included.
+			body: `En octobre, les dépenses ont dépassé ${level} % du budget.`,
 			tag: `usage-2028-10-${level}`,
-			navigate: "https://mamilou.example/usage",
+			navigate: "https://mamilou.example/usage/2028-10",
 		})),
 		"the owner alone, once each",
 	);
@@ -660,11 +661,13 @@ test("the owner hears once when the month passes 80% and 100% of the budget, and
 	);
 });
 
-test("a budget alert reached at the end of a month and never pushed is pushed at the next start, in the next month", async () => {
+test("a budget alert reached at the end of a month and never pushed is pushed at the next start, naming its month", async () => {
 	{
 		const { agent } = await open("2029-01-01T00:30:00+01:00");
 		try {
-			assert.ok(await agent.as(OWNER).push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://x.example"));
+			const me = agent.as(OWNER);
+			assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://x.example"));
+			assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine-fr`, ...KEYS }, "fr", "https://x.example"));
 		} finally {
 			await agent.close();
 		}
@@ -687,8 +690,27 @@ test("a budget alert reached at the end of a month and never pushed is pushed at
 	const { agent } = await open("2029-01-01T00:30:00+01:00");
 	await agent.close();
 	assert.deepEqual(
-		pushed.filter((push) => push.tag.startsWith("usage-")).map(({ device, tag }) => ({ device, tag })),
-		[{ device: "mine", tag: "usage-2028-12-100" }],
+		pushed
+			.filter((push) => push.tag.startsWith("usage-"))
+			.map(({ device, title, body, tag, navigate }) => ({ device, title, body, tag, navigate }))
+			.sort((a, b) => a.device.localeCompare(b.device)),
+		[
+			{
+				device: "mine",
+				title: "Monthly budget",
+				body: "December's spending passed 100% of the budget.",
+				tag: "usage-2028-12-100",
+				navigate: "https://x.example/usage/2028-12",
+			},
+			{
+				device: "mine-fr",
+				title: "Budget mensuel",
+				body: "En décembre, les dépenses ont dépassé 100 % du budget.",
+				tag: "usage-2028-12-100",
+				navigate: "https://x.example/usage/2028-12",
+			},
+		],
+		"December's alert, pushed in January, names December and opens its page",
 	);
 });
 

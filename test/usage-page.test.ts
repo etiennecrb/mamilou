@@ -147,6 +147,9 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		);
 
 		const page = shown(await (await get(owner, "/usage/main")).text());
+		// This month's own address, which a budget alert opens, is its live page, forms and all.
+		assert.equal(shown(await (await get(owner, "/usage/2027-06/main")).text()), page);
+		assert.match(await (await get(owner, "/usage/2027-06")).text(), /sse-connect="\/usage\/2027-06\/stream"/);
 		assert.match(page, /This month passed 80% of the budget on 3 June\./);
 		assert.match(page, /This month passed 100% of the budget on 3 June\./);
 		assert.match(page, /<span id="usage-month">June 2027<\/span>/);
@@ -205,7 +208,7 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 
 		// In French, the amounts are written the French way.
 		const french = shown(await (await get(owner, "/usage/main", "fr")).text());
-		assert.match(french, /Ce mois-ci, les dépenses ont passé 80\u00a0% du budget le 3 juin\./);
+		assert.match(french, /Ce mois-ci, les dépenses ont dépassé 80\u00a0% du budget le 3 juin\./);
 		assert.ok(french.includes(`<span class="usage-amount">${moneyOf(report.total, "fr")}</span>`), "the French total");
 		assert.match(french, /Juin 2027/);
 	} finally {
