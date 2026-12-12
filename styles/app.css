@@ -2537,6 +2537,10 @@
 	.answer-toolbar > .limit-refusal {
 		@apply ms-1;
 	}
+	/* Under a queued message's Send now, on the reader's side, as wide as their bubble. */
+	#live .limit-refusal {
+		@apply max-w-[85%] text-end;
+	}
 	.composer-project {
 		@apply col-span-full row-1 flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground;
 	}

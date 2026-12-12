@@ -8,8 +8,8 @@
 // run ends, so its entry and its notice come after the run's, never between its steps: by an `onYield` hook that sees
 // the answer's cost before it is stored, and withdraws it before the final boundary places it; by an `afterTools` hook
 // when the round ends the run (a card, `nothing_to_report`); and, left queued by a run that failed, before the next
-// input would place it (`withdrawLeftovers`). A capped writer's queued message is not steered into a run; a steer
-// already in one goes with it: a cap never stops a run under way.
+// input would place it (`withdrawLeftovers`). A capped writer's queued message is not steered into a run, and its Send
+// now says why; a steer already in one goes with it: a cap never stops a run under way.
 //
 // A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
 // a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
@@ -61,15 +61,15 @@ import {
 const LIMITS: ReadonlySet<string> = new Set<Limit>(["family", "person", "ceiling"]);
 
 /**
- * What a person pressed, refused while limit `limit` keeps their input from the model: Ask again (`retry`), which would
- * make a version whose message it keeps. The page says so in their words (`refusalKey`), `owner` when they are the
- * owner, who can raise it.
+ * What a person pressed, refused while limit `limit` keeps an input from the model: Ask again (`retry`), which would
+ * make a version whose message it keeps, or a queued message's Send now (`steer`), which stays queued for the run's end
+ * to judge. The page says so in their words (`refusalKey`), `owner` when they are the owner, who can raise it.
  */
 export class LimitReached extends Error {
 	constructor(
 		readonly limit: Limit,
 		readonly owner: boolean,
-		readonly action: "retry",
+		readonly action: "retry" | "steer",
 	) {
 		super(`${action} refused: the ${limit} limit is reached`);
 	}

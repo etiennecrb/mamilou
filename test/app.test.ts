@@ -142,24 +142,55 @@ test("the language switch only returns to the app's own pages", async () => {
 	assert.equal(await next("//example.com"), "/");
 });
 
-test("Send now steers a queued message by its id, and one no longer queued is a conflict", async () => {
+test("Send now steers a queued message by its id, and one no longer queued, or kept by a limit, is a conflict", async () => {
+	const { LimitReached } = await import("../src/agent/caps.ts");
 	const steered: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
 		steer: async (_conversation: unknown, id: number) => {
 			steered.push(id);
+			if (id === 5) {
+				throw new LimitReached("family", false, "steer");
+			}
+			if (id === 6) {
+				throw new LimitReached("ceiling", true, "steer");
+			}
 			return id === 3 ? "steered" : "gone";
 		},
 	});
 	const app = createApp(agent);
-	const steer = async (path: string) =>
-		(await app.fetch(new Request(`http://localhost${path}`, { method: "POST", headers: { "hx-request": "true" } })))
-			.status;
-	assert.equal(await steer("/c/1/queue/3/steer"), 204);
-	assert.equal(await steer("/c/1/queue/4/steer"), 409);
-	assert.equal(await steer("/c/1/queue/x/steer"), 404);
-	assert.equal(await steer("/c/1/queue/0/steer"), 404);
-	assert.deepEqual(steered, [3, 4]);
+	const steer = (path: string, language = "en") =>
+		app.fetch(
+			new Request(`http://localhost${path}`, {
+				method: "POST",
+				headers: { "hx-request": "true", cookie: `lang=${language}` },
+			}),
+		);
+	assert.equal((await steer("/c/1/queue/3/steer")).status, 204);
+	const gone = await steer("/c/1/queue/4/steer");
+	assert.equal(gone.status, 409);
+	assert.equal(gone.headers.get("limit-reached"), null, "not a limit's: the page says nothing");
+	assert.equal((await steer("/c/1/queue/x/steer")).status, 404);
+	assert.equal((await steer("/c/1/queue/0/steer")).status, 404);
+	const capped = await steer("/c/1/queue/5/steer", "fr");
+	assert.deepEqual(
+		[capped.status, capped.headers.get("limit-reached"), await capped.text()],
+		[
+			409,
+			"family",
+			"La limite de ce mois est atteinte : ceci ne peut pas être envoyé maintenant. Demande à l’administrateur de l’augmenter.",
+		],
+	);
+	const ceiling = await steer("/c/1/queue/6/steer");
+	assert.deepEqual(
+		[ceiling.status, ceiling.headers.get("limit-reached"), await ceiling.text()],
+		[
+			409,
+			"ceiling",
+			"This conversation has reached its spending limit, so this can't be sent now. You can raise it on the usage page.",
+		],
+	);
+	assert.deepEqual(steered, [3, 4, 5, 6]);
 });
 
 test("an edited message goes to the version it makes, with no text when its files go, and a bad edit or one refused is answered so", async () => {

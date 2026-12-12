@@ -1860,8 +1860,8 @@ export function entriesKey(view: ConversationView): string {
 
 /**
  * A message waiting in the inbox, dimmed. A follow-up waits for the answer to end; its "Send now" has the running
- * answer read it at its next step instead. The id keeps the button the same node while the live part around it is
- * morphed ten times a second, so a tap lands.
+ * answer read it at its next step instead, unless a limit keeps it from the model, which the line under it then says.
+ * The id keeps the button the same node while the live part around it is morphed ten times a second, so a tap lands.
  */
 function Queued({
 	item,
@@ -1899,24 +1899,29 @@ function Queued({
 		const text = textOf(item.content as UserMessage["content"], language);
 		bubble = <OwnBubble text={text} queued={item.mode} language={language} />;
 	}
+	const refusal = `queued-${item.id}-refusal`;
 	return (
 		<div id={`queued-${item.id}`} class="flex flex-col items-end gap-1">
 			{bubble}
 			{item.mode === "followUp" && (
-				<button
-					class="btn"
-					data-variant="outline"
-					data-size="sm"
-					type="button"
-					hx-post={`/c/${conversation}/queue/${item.id}/steer`}
-					hx-swap="none"
-					data-tooltip={t(language, "sendNowHint")}
-					data-side="bottom"
-					data-align="end"
-				>
-					<ArrowUpIcon />
-					<span>{t(language, "sendNow")}</span>
-				</button>
+				<>
+					<button
+						class="btn"
+						data-variant="outline"
+						data-size="sm"
+						type="button"
+						hx-post={`/c/${conversation}/queue/${item.id}/steer`}
+						hx-swap="none"
+						data-tooltip={t(language, "sendNowHint")}
+						data-side="bottom"
+						data-align="end"
+						data-refusal={refusal}
+					>
+						<ArrowUpIcon />
+						<span>{t(language, "sendNow")}</span>
+					</button>
+					<RefusalLine id={refusal} />
+				</>
 			)}
 		</div>
 	);

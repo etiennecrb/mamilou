@@ -861,6 +861,11 @@ const en = {
 	retryCappedOwner: "This month's limit is still reached. Raise it on the usage page first.",
 	retryCeiling: "This conversation's spending limit is still reached. Start a new conversation to go on.",
 	retryCeilingOwner: "This conversation's spending limit is still reached. Raise it on the usage page first.",
+	steerCapped: "This month's limit is reached, so this can't be sent now. Ask the administrator for more.",
+	steerCappedOwner: "This month's limit is reached, so this can't be sent now. You can raise it on the usage page.",
+	steerCeiling: "This conversation has reached its spending limit, so this can't be sent now.",
+	steerCeilingOwner:
+		"This conversation has reached its spending limit, so this can't be sent now. You can raise it on the usage page.",
 	runCapped: "Not run: this month's limit is reached",
 	runCeiling: "Stopped: its conversation reached its spending limit",
 } as const;
@@ -1676,6 +1681,13 @@ const fr: Record<MessageKey, string> = {
 		"La limite de dépense de cette conversation est toujours atteinte. Commence une nouvelle conversation pour continuer.",
 	retryCeilingOwner:
 		"La limite de dépense de cette conversation est toujours atteinte. Augmente-la d’abord sur la page Consommation.",
+	steerCapped:
+		"La limite de ce mois est atteinte : ceci ne peut pas être envoyé maintenant. Demande à l’administrateur de l’augmenter.",
+	steerCappedOwner:
+		"La limite de ce mois est atteinte : ceci ne peut pas être envoyé maintenant. Tu peux l’augmenter sur la page Consommation.",
+	steerCeiling: "Cette conversation a atteint sa limite de dépense : ceci ne peut pas être envoyé maintenant.",
+	steerCeilingOwner:
+		"Cette conversation a atteint sa limite de dépense : ceci ne peut pas être envoyé maintenant. Tu peux l’augmenter sur la page Consommation.",
 	runCapped: "Non lancée : la limite de ce mois est atteinte",
 	runCeiling: "Arrêtée : sa conversation a atteint sa limite de dépense",
 };

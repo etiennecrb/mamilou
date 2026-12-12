@@ -112,15 +112,15 @@ function appAs(agent: Agent, person: string) {
 }
 
 /**
- * Presses Ask again under message `entry` of conversation `id`, as `person` reading in `language`: the answer's status,
- * the limit that refused it, its text, and the version it goes to.
+ * Posts `fields` to `path` as `person`, reading in `language`, as a button does: the answer's status, the limit that
+ * refused it, its text, and the version it goes to.
  */
-async function askAgain(agent: Agent, person: string, id: ConversationId, entry: number | undefined, language = "en") {
+async function press(agent: Agent, person: string, path: string, fields: Record<string, string>, language: string) {
 	const response = await appAs(agent, person).fetch(
-		new Request(`http://localhost/c/${id}/retry`, {
+		new Request(`http://localhost${path}`, {
 			method: "POST",
 			headers: { "hx-request": "true", cookie: `lang=${language}` },
-			body: new URLSearchParams({ entry: String(entry) }),
+			body: new URLSearchParams(fields),
 		}),
 	);
 	const redirect = response.headers.get("hx-redirect");
@@ -131,6 +131,14 @@ async function askAgain(agent: Agent, person: string, id: ConversationId, entry:
 		version: redirect === null ? undefined : (Number(redirect.replace("/c/", "")) as ConversationId),
 	};
 }
+
+/** Presses Ask again under message `entry` of conversation `id`, as `person` reading in `language`. */
+const askAgain = (agent: Agent, person: string, id: ConversationId, entry: number | undefined, language = "en") =>
+	press(agent, person, `/c/${id}/retry`, { entry: String(entry) }, language);
+
+/** Presses Send now on queued message `submission` of conversation `id`, as `person` reading in `language`. */
+const sendNow = (agent: Agent, person: string, id: ConversationId, submission: number, language = "en") =>
+	press(agent, person, `/c/${id}/queue/${submission}/steer`, {}, language);
 
 /** The notices of `entries` that a limit wrote. */
 const limitNotices = (entries: readonly EntryRecord[]) =>
@@ -483,10 +491,24 @@ test("a capped message written while someone else's run goes on comes after that
 		await agent.as(OWNER).send(mine, { text: "check the time twice", files: [] }, "my-run", "en");
 		assert.equal((await agent.as(OWNER).list("en")).find((listed) => listed.id === mine.id)?.running, true);
 		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
-		// Queued behind the run, and not moved into it either.
+		// Queued behind the run, and not moved into it either: Send now says why, to whoever presses it.
 		const queued = await taken(yours, "your-turn");
 		assert.equal(queued.type, "input", "queued, not written at once");
-		assert.equal(await agent.as(OTHER).steer(yours, queued.id, "en"), "held");
+		assert.deepEqual(await sendNow(agent, OTHER, yours.id, queued.id), {
+			status: 409,
+			limit: "person",
+			text: "This month's limit is reached, so this can't be sent now. Ask the administrator for more.",
+			version: undefined,
+		});
+		assert.deepEqual(await sendNow(agent, OWNER, mine.id, queued.id, "fr"), {
+			status: 409,
+			limit: "person",
+			text: "La limite de ce mois est atteinte : ceci ne peut pas être envoyé maintenant. Tu peux l’augmenter sur la page Consommation.",
+			version: undefined,
+		});
+		assert.deepEqual(await taken(yours, "your-turn"), queued, "still queued");
+		const steered = await yours.commit((tx) => tx.submissionByRequest(yours.id, `steer:${queued.id}`), context);
+		assert.equal(steered, undefined, "never steered");
 		await until(async () => limitNotices(await entriesOf(mine)).length === 1, "your notice");
 		await mine.waitForIdle(context);
 		const entries = await entriesOf(mine);

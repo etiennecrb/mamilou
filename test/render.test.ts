@@ -103,6 +103,12 @@ test("a queued follow-up can be sent now, and a steer says it is read at the age
 	assert.ok(out.includes('hx-post="/c/3/queue/5/steer"'));
 	assert.ok(!out.includes("/queue/4/steer"), "a steer has no Send now");
 	assert.equal(out.split("<span>Send now</span></button>").length, 2);
+	// Under it, the line that says why a limit refused it, hidden until then.
+	assert.ok(out.includes('data-refusal="queued-5-refusal"'));
+	assert.ok(
+		out.includes('<span>Send now</span></button><p id="queued-5-refusal" class="limit-refusal" hidden=""></p>'),
+	);
+	assert.ok(!out.includes("queued-4-refusal"));
 	// Each message keeps its node while the live part is morphed around it, the steps' container included before any.
 	assert.ok(out.includes('<div class="space-y-3 empty:hidden"></div><div id="queued-4"'));
 	assert.ok(out.includes('id="queued-5"'));

@@ -34,11 +34,12 @@ export function noticeKey(limit: Limit, owner: boolean, stopped = false): Messag
 /** The lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then the owner. */
 const REFUSALS = {
 	retry: { cap: ["retryCapped", "retryCappedOwner"], ceiling: ["retryCeiling", "retryCeilingOwner"] },
+	steer: { cap: ["steerCapped", "steerCappedOwner"], ceiling: ["steerCeiling", "steerCeilingOwner"] },
 } as const satisfies Record<string, Record<"cap" | "ceiling", readonly [MessageKey, MessageKey]>>;
 
 /**
  * What the page says when limit `limit` refused the reader `action`, to the owner, who can raise it, or anyone else:
- * Ask again (`retry`), whose message it would keep from the model again.
+ * Ask again (`retry`), whose message it would keep from the model again, or a queued message's Send now (`steer`).
  */
 export function refusalKey(limit: Limit, owner: boolean, action: keyof typeof REFUSALS): MessageKey {
 	return REFUSALS[action][limit === "ceiling" ? "ceiling" : "cap"][owner ? 1 : 0];

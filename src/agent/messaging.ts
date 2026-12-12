@@ -38,7 +38,7 @@ import {
 	type Reply,
 } from "./ask.ts";
 import { CALENDAR_ANSWER, CALENDAR_PROPOSAL_TOOLS, type CalendarAnswerData } from "./calendar.ts";
-import { isLimit, limitAfter, limitNotice, payerOf, withdrawLeftovers, withholdIn } from "./caps.ts";
+import { isLimit, LimitReached, limitAfter, limitNotice, payerOf, withdrawLeftovers, withholdIn } from "./caps.ts";
 import { Allowed } from "./connectors.ts";
 import {
 	ATTACHMENTS_DIR,
@@ -800,15 +800,16 @@ export function messenger(deps: MessengerDeps) {
 	 * again as a steer, which Pi Durable places after the current tool round, then withdrawn. With no tool round left,
 	 * the steer waits for the answer and starts the next one, as the follow-up would have. The steer goes in first, so
 	 * a crash between the two sends the message twice rather than losing it, and the withdrawn follow-up gets no notice
-	 * (`explainUnanswered`). "gone" when the message is no longer a queued follow-up: taken up or withdrawn meanwhile;
-	 * "held" when a limit keeps its writer's from the model: it stays queued, for the run's end to judge (`caps.ts`).
+	 * (`explainUnanswered`). "gone" when the message is no longer a queued follow-up: taken up or withdrawn meanwhile.
+	 * Refused (LimitReached, addressed to `person`, who pressed) while a limit keeps its writer's from the model: it stays
+	 * queued, for the run's end to judge (`caps.ts`).
 	 */
 	async function steer(
 		conversation: Conversation,
 		id: SubmissionId,
 		language: Language,
 		person: string,
-	): Promise<"steered" | "gone" | "held"> {
+	): Promise<"steered" | "gone"> {
 		const requestId = steerRequest(id);
 		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find((queued) => queued.id === id);
 		if (item?.mode !== "followUp") {
@@ -817,7 +818,7 @@ export function messenger(deps: MessengerDeps) {
 		}
 		const capped = await limitOn(conversation, (thread) => payerOf(item.entry, thread));
 		if (capped !== undefined) {
-			return "held";
+			throw new LimitReached(capped, person === owner, "steer");
 		}
 		const submission = await conversation.submit(
 			{
