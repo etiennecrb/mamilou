@@ -2,6 +2,7 @@
 // message with a line the model never reads, kept across restarts, branches and versions, and `default` while MODELS
 // lacks it. Two names of the dev model stand in for two models. One scenario on one database, in order.
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -277,6 +278,10 @@ test("a conversation from before the entries were kept went out on the default, 
 	assert.deepEqual(await switches(conversation), []);
 	await forget();
 	await me.model.choose(id, "Deep");
+	// A branch made before the next message goes on with the default its messages went out on.
+	const answer = (await transcript(conversation)).findLast((entry) => entry.kind === "pi.assistant");
+	assert.ok(answer);
+	assert.equal(await runsOn(await settled(agent, await me.branch(conversation, answer.id as EntryId))), "faux-1 off");
 	await send(agent, id, "three", "old-3");
 	assert.deepEqual(await switches(conversation), [{ entry: "Deep", by: OWNER }]);
 	assert.equal((await answers(conversation)).at(-1), "faux-2");
@@ -344,5 +349,104 @@ test("a version of a later message runs the default while MODELS lacks its entry
 	const back = await send(agent, version.id, "four", "gone-4");
 	assert.deepEqual(await answers(back), ["faux-1", "faux-2", "faux-1", "faux-2"]);
 	assert.deepEqual((await switches(back)).at(-1), { entry: "Deep", by: OWNER });
+	await agent.close();
+});
+
+test("a version of a later message, in a conversation started on an entry since gone, says it runs the default, then the entry", async () => {
+	agent = await open(BOTH);
+	const id = await agent.as(OWNER).start({ text: "one", files: [] }, "left-1", "en", { model: "Deep" });
+	await send(agent, id, "two", "left-2");
+	await send(agent, id, "three", "left-3");
+	await agent.close();
+
+	agent = await open(QUICK_ONLY);
+	const source = await settled(agent, id);
+	const third = (await transcript(source)).findLast((entry) => entry.kind === MESSAGE);
+	assert.ok(third);
+	const made = await agent.as(OWNER).edit(source, third.id as EntryId, "three again", "left-edit", "en");
+	const version = await settled(agent, made);
+	assert.deepEqual(await answers(version), ["faux-2", "faux-2", "faux-1"]);
+	// No message switched before: the version knows it went out on Deep, which MODELS lacks.
+	assert.deepEqual(await switches(version), [{ entry: "Quick" }]);
+	await agent.close();
+
+	agent = await open(BOTH);
+	const back = await send(agent, made, "four", "left-4");
+	assert.deepEqual(await answers(back), ["faux-2", "faux-2", "faux-1", "faux-2"]);
+	assert.deepEqual(await switches(back), [{ entry: "Quick" }, { entry: "Deep", by: OWNER }]);
+	await agent.close();
+});
+
+test("a version made while another message switches entry starts from the entry in force where it starts", async () => {
+	agent = await open(BOTH);
+	const me = agent.as(OWNER);
+	const id = await me.start({ text: "one", files: [] }, "race-1", "en", { model: "Deep" });
+	const source = await send(agent, id, "two", "race-2");
+	const before = await transcript(source);
+	const second = before.findLast((entry) => entry.kind === MESSAGE);
+	const last = before.at(-1);
+	assert.ok(second && last);
+
+	// Another tab picks Quick and sends as the version is made: after it read the thread as it was, before it commits.
+	const editing = new AsyncLocalStorage<true>();
+	const prototype = Object.getPrototypeOf(source) as Conversation;
+	const entries = prototype.entries;
+	let sent = false;
+	prototype.entries = async function (this: Conversation, ...args: Parameters<Conversation["entries"]>) {
+		if (editing.getStore() !== true || this.id !== id) {
+			return entries.apply(this, args);
+		}
+		if (!sent) {
+			sent = true;
+			await editing.exit(async () => {
+				await me.model.choose(id, "Quick");
+				await me.send(source, { text: "three", files: [] }, "race-3", "en");
+			});
+		}
+		const page = await entries.apply(this, args);
+		return { ...page, items: page.items.filter((entry) => entry.id <= last.id) };
+	};
+	let made: ConversationId;
+	try {
+		made = await editing.run(true, () => me.edit(source, second.id as EntryId, "two again", "race-edit", "en"));
+	} finally {
+		prototype.entries = entries;
+	}
+	assert.ok(sent);
+	assert.deepEqual(await switches(await settled(agent, id)), [{ entry: "Quick", by: OWNER }]);
+	// The version leaves Deep, which ran where it starts, for the entry picked meanwhile, and says so.
+	const version = await settled(agent, made);
+	assert.deepEqual(await answers(version), ["faux-2", "faux-1"]);
+	assert.deepEqual(await switches(version), [{ entry: "Quick", by: OWNER }]);
+	await agent.close();
+});
+
+test("a fork from before a switch, on an entry since gone, says what its next message goes out on, after a restart too", async () => {
+	agent = await open(BOTH);
+	let me = agent.as(OWNER);
+	const id = await me.start({ text: "one", files: [] }, "lost-1", "en", { model: "Deep" });
+	await send(agent, id, "two", "lost-2");
+	await me.model.choose(id, "Quick");
+	await send(agent, id, "three", "lost-3");
+	await agent.close();
+
+	agent = await open(QUICK_ONLY);
+	me = agent.as(OWNER);
+	const source = await settled(agent, id);
+	const entries = await transcript(source);
+	const first = entries.find((entry) => entry.kind === "pi.assistant");
+	const second = entries.filter((entry) => entry.kind === MESSAGE)[1];
+	assert.ok(first && second);
+	// Its history up to there names no entry, and none of MODELS has Deep's model: its next message says which it uses.
+	const version = await settled(agent, await me.edit(source, second.id as EntryId, "two again", "lost-edit", "en"));
+	assert.deepEqual(await answers(version), ["faux-2", "faux-1"]);
+	assert.deepEqual(await switches(version), [{ entry: "Quick", by: OWNER }]);
+	const branch = await me.branch(source, first.id as EntryId);
+	await agent.close();
+
+	agent = await open(QUICK_ONLY);
+	const branched = await send(agent, branch, "two, branched", "lost-4");
+	assert.deepEqual(await answers(branched), ["faux-2", "faux-1"]);
+	assert.deepEqual(await switches(branched), [{ entry: "Quick", by: OWNER }]);
 	await agent.close();
 });

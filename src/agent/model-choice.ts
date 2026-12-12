@@ -31,9 +31,11 @@ import { agentOf, type BuiltModels, entryOf, type ModelEntry } from "./models.ts
 
 /**
  * A conversation's entry: `entry`, the name a person picked, and `by`, who; `sent`, the entry its last message went
- * out on. A conversation nobody switched has no `entry`, and one with no message yet no `sent`.
+ * out on, `false` for a fork that cannot tell, which runs `default` until its next message says what it goes out on;
+ * `switched`, whether a message of its history went out on another than the one before, and says so. A conversation
+ * nobody switched has no `entry`, and one with no message yet no `sent`.
  */
-type ModelChoiceData = { entry?: string; by?: string; sent?: string };
+type ModelChoiceData = { entry?: string; by?: string; sent?: string | false; switched?: true };
 
 /** Changed by a person now and then, and by a message when it goes on another entry: every change is stored whole. */
 export const ModelChoice = defineDoc<ModelChoiceData>({
@@ -69,7 +71,8 @@ export function modelChoices(deps: {
 	/** What `pi.agent` stores for entry `name`, `default` when MODELS lacks it or none is given. */
 	const agentFor = (name?: string) => agentOf(entryOf(built, name));
 	/** The agent of a conversation between its messages: the entry its last one went out on, else the one picked. */
-	const between = (choice: ModelChoiceData | undefined) => agentFor(choice?.sent ?? choice?.entry);
+	const between = (choice: ModelChoiceData | undefined) =>
+		agentFor(choice?.sent === false ? undefined : (choice?.sent ?? choice?.entry));
 
 	/**
 	 * The entry conversation `id`'s agent runs, inside commit `tx`: the one `choice` says last went out when it is one of
@@ -85,7 +88,7 @@ export function modelChoices(deps: {
 					entry.thinking === thinkingLevel,
 			)
 			.map((entry) => entry.entry);
-		if (choice.sent !== undefined && matching.includes(choice.sent)) {
+		if (typeof choice.sent === "string" && matching.includes(choice.sent)) {
 			return choice.sent;
 		}
 		const next = entryOf(built, choice.entry).entry;
@@ -110,18 +113,25 @@ export function modelChoices(deps: {
 		 * Inside commit `tx`, which made conversation `id` as a fork at an entry (`at`) or as a copy, set its agent to the
 		 * entry its last message went out on, else the one picked. Pi Durable gives a fork the agent its parent had at
 		 * that entry but the choice as it is now, whose `sent` may be a later message's: a fork's is the entry in force
-		 * there, the one the last switch up to it names (`at.switched`), else the one whose model and thinking level its
-		 * agent has. When several have them, one its next message does not go out on, so that message says which it is.
+		 * there, the one the last switch up to it names (`at.switched`). When no message ever switched (`switched`, read
+		 * in this commit, so that one switching meanwhile counts), every one went out on the one `sent` names, kept even
+		 * while MODELS lacks it. Else, or with no `sent` (a conversation from before the entries were kept), the one
+		 * whose model and thinking level its agent has; when several have them, one its next message does not go out
+		 * on, and when none has, none, so that message says which it is. The fork has switched only if its history up
+		 * to `at` did.
 		 */
 		async forkIn(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void> {
 			const choice = await tx.doc(ModelChoice, id);
-			if (at !== undefined) {
-				const sent = at.switched ?? (await rewound(tx, id, choice));
-				if (sent === undefined) {
-					delete choice.sent;
-				} else if (choice.sent !== sent) {
+			if (at !== undefined && (at.switched !== undefined || choice.switched === true || choice.sent === undefined)) {
+				const sent = at.switched ?? (await rewound(tx, id, choice)) ?? false;
+				if (choice.sent !== sent) {
 					choice.sent = sent;
 				}
+			}
+			if (at?.switched === undefined) {
+				delete choice.switched;
+			} else {
+				choice.switched = true;
 			}
 			await configure(tx, id, between(choice));
 		},
@@ -181,6 +191,7 @@ export function modelChoices(deps: {
 			if (sent === undefined || sent === entry.entry) {
 				return undefined;
 			}
+			choice.switched = true;
 			const by = choice.entry === entry.entry ? choice.by : undefined;
 			return { entry: entry.entry, ...(by === undefined ? {} : { by }) };
 		},
