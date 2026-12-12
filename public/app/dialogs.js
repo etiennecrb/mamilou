@@ -189,3 +189,73 @@ document.addEventListener("click", (event) => {
 		sheet.parentElement.close?.(false);
 	}
 });
+
+// --- Pressing and holding ------------------------------------------------------------------------------------
+// A touch screen shows no menu button on what a press and hold opens instead, as in a native app: a sidebar row's
+// menu, the reader's own message's. What opens one is marked `data-hold`, which the CSS keeps from selecting text or
+// raising the system's menu; a link inside it keeps its own. Moving the finger, to scroll, cancels the press. Android
+// raises its own menu for a long press, as a contextmenu event, which opens ours instead; iOS raises none, so a timer
+// does. The release then does nothing: on a phone it lands on the sheet just opened, or on what was held.
+const LONG_PRESS_MS = 500;
+const touchQuery = matchMedia("(hover: none)");
+
+/**
+ * Opens a menu on a long press of a `data-hold` element that `selector` matches: `open` opens the menu of the element
+ * held, and gives its root, or nothing. With `rightClick`, a pointer's right click opens it too, in place of the
+ * browser's menu.
+ */
+export function openOnLongPress(selector, open, { rightClick = false } = {}) {
+	let press;
+	let pressed;
+
+	const heldAt = (target) => {
+		const near = target.closest?.("a, [data-hold]");
+		return near?.matches(selector) ? near : undefined;
+	};
+	const cancel = () => {
+		clearTimeout(press?.timer);
+		press = undefined;
+	};
+	const hold = (held) => {
+		cancel();
+		const menu = open(held);
+		if (menu) {
+			pressed = { held, menu };
+			navigator.vibrate?.(10);
+		}
+		return menu;
+	};
+
+	document.addEventListener("pointerdown", (event) => {
+		pressed = undefined;
+		const held = touchQuery.matches ? heldAt(event.target) : undefined;
+		if (held) {
+			press = { x: event.clientX, y: event.clientY, timer: setTimeout(() => hold(held), LONG_PRESS_MS) };
+		}
+	});
+	document.addEventListener("pointermove", (event) => {
+		if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+			cancel();
+		}
+	});
+	document.addEventListener("pointerup", cancel);
+	document.addEventListener("pointercancel", cancel);
+	// The system's menu gives way only to ours: one already opened by this press, or that opens now.
+	document.addEventListener("contextmenu", (event) => {
+		const held = rightClick || touchQuery.matches ? heldAt(event.target) : undefined;
+		if (held && (pressed || hold(held))) {
+			event.preventDefault();
+		}
+	});
+	document.addEventListener(
+		"click",
+		(event) => {
+			if (pressed?.held.contains(event.target) || pressed?.menu.contains(event.target)) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+			pressed = undefined;
+		},
+		true,
+	);
+}

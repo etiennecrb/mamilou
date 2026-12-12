@@ -123,6 +123,17 @@
 		padding: calc(var(--header-height) + env(safe-area-inset-top)) env(safe-area-inset-right) 0
 			env(safe-area-inset-left);
 	}
+	/* What a press and hold opens a menu on, on a touch screen (app/dialogs.js): the press selects no text and raises no
+	   system menu, which would cover ours, or on an iPhone open a link in Safari too. A link inside keeps its own. */
+	@media (hover: none) {
+		[data-hold] {
+			@apply select-none;
+			-webkit-touch-callout: none;
+		}
+		[data-hold] a {
+			-webkit-touch-callout: default;
+		}
+	}
 	/* An alert quotes an error as the provider words it, often JSON or a URL with no space to wrap at: it breaks
 	   anywhere rather than widening the transcript past a phone's screen. */
 	.alert > section {
