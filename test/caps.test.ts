@@ -57,7 +57,9 @@ async function until(check: () => Promise<boolean> | boolean, what: string): Pro
 async function open(start: string) {
 	const built = costlyModels();
 	const agent = await openAgent(clockAt(Date.parse(start)), built);
-	await agent.as(OWNER).usage?.setLimits({ familyCap: null, personCaps: { [OWNER]: null, [OTHER]: null } });
+	await agent
+		.as(OWNER)
+		.usage?.setLimits({ familyCap: null, ceiling: null, personCaps: { [OWNER]: null, [OTHER]: null } });
 	return { agent, priced: built.priced };
 }
 
@@ -281,6 +283,64 @@ test("a run under way when the cap is crossed finishes, and a message queued beh
 	}
 });
 
+test("a run stops at its conversation's ceiling between requests, says why, and keeps what follows from the model", async () => {
+	const { agent, priced } = await open("2028-06-13T09:00:00Z");
+	try {
+		const you = agent.as(OTHER);
+		const id = await chat(agent, "hello", OTHER);
+		const conversation = await idle(agent, id, OTHER);
+		// The first answer and its title cost 0.28125; each request of the plan, 0.25: the second crosses 0.6.
+		await agent.as(OWNER).usage?.setLimits({ ceiling: 0.6 });
+		const before = priced.length;
+		await you.send(conversation, { text: "make a plan", files: [] }, "plan", "en");
+		await you.send(conversation, { text: "and then?", files: [] }, "after-plan", "en");
+		await until(async () => limitNotices(await entriesOf(conversation)).length === 2, "both notices");
+		await conversation.waitForIdle(context);
+		await agent.usageRecorded();
+		const entries = await entriesOf(conversation);
+		const stop = limitNotices(entries)[0];
+		assert.ok(stop !== undefined);
+		assert.equal((stop.data as NoticeData).limit, "ceiling");
+		assert.equal((stop.data as NoticeData).owner, undefined);
+		assert.equal((stop.data as NoticeData).stopped, true);
+		const last = entries[entries.indexOf(stop) - 1];
+		assert.match(JSON.stringify(last?.model), /"role":"toolResult"/, "it stops after a round");
+		assert.ok(!JSON.stringify(entries).includes("Done: all three steps"));
+		assertWithheld(entries, "and then?", "ceiling");
+		assert.deepEqual(
+			priced.slice(before).map((item) => item.kind),
+			["conversation", "conversation"],
+			"two requests, and no recap of the stopped turn",
+		);
+
+		// Past its ceiling, the conversation refuses the next message, the owner's included.
+		await you.send(conversation, { text: "please go on", files: [] }, "past-ceiling", "en");
+		assertWithheld(await entriesOf(conversation), "please go on", "ceiling");
+
+		// A branch carries what its source spent: it refuses too, and so does a Retry of what it refused.
+		const answer = entries.find((entry) => entry.kind === "pi.assistant");
+		assert.ok(answer !== undefined);
+		const branch = await idle(agent, await you.branch(conversation, answer.id), OTHER);
+		await you.send(branch, { text: "from here", files: [] }, "branched", "en");
+		assertWithheld(await entriesOf(branch), "from here", "ceiling");
+		const retry = (await you.forkMarks(branch.id)).retry;
+		assert.ok(retry !== undefined);
+		const again = await idle(agent, await you.retry(branch, retry as EntryId, "en"), OTHER);
+		assertWithheld(await entriesOf(again), "from here", "ceiling");
+		await agent.usageRecorded();
+		assert.equal(priced.length, before + 2, "nothing more reached the model");
+
+		// Raised, the Retry sends it.
+		await agent.as(OWNER).usage?.setLimits({ ceiling: null });
+		const raised = (await you.forkMarks(again.id)).retry;
+		assert.ok(raised !== undefined);
+		const sent = await idle(agent, await you.retry(again, raised as EntryId, "en"), OTHER);
+		assert.equal((await entriesOf(sent)).at(-1)?.kind, "pi.assistant");
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a limit's notice reads calmly in the reader's language, the owner's with a link to the usage page", async () => {
 	const message = { id: 1, kind: MESSAGE, data: { text: "more", files: [], by: OTHER, withheld: 5 } };
 	const notice = (data: NoticeData) => ({ id: 2, kind: NOTICE, data });
@@ -300,6 +360,22 @@ test("a limit's notice reads calmly in the reader's language, the owner's with a
 	const owner = await draw({ text: "x", limit: "family", owner: true }, "en");
 	assert.match(owner, /You can raise it on the usage page/);
 	assert.match(owner, /<a href="\/usage">Open the usage page<\/a>/);
-	// A notice of no limit is still an error.
-	assert.match(await draw({ text: "No answer: boom." }, "en"), /data-variant="destructive"/);
+	// The ceiling's: a message it kept is offered again, a run it stopped is not.
+	const kept = await draw({ text: "x", limit: "ceiling" }, "en");
+	assert.match(kept, /reached its spending limit, so this wasn&#39;t sent. Start a new conversation to go on/);
+	assert.match(kept, /class="failed-retry"/);
+	const stopped = await draw({ text: "x", limit: "ceiling", owner: true, stopped: true }, "fr");
+	assert.match(stopped, /Arrêté : cette conversation a atteint sa limite de dépense/);
+	assert.match(stopped, /ou augmente la limite sur la page des dépenses/);
+	assert.match(stopped, /<a href="\/usage">Ouvrir la page des dépenses<\/a>/);
+	assert.doesNotMatch(stopped, /class="failed-retry"/);
+	// Each with the $ of the line that warns of a conversation's cost, in its amber (`.alert[data-limit]`).
+	const dollar = /<div class="alert" data-limit="(?:person|family|ceiling)"><svg[^>]*>[\s\S]*?M16 8h-6/;
+	for (const page of [person, owner, kept, stopped]) {
+		assert.match(page, dollar);
+	}
+	// A notice of no limit is still an error, with no $.
+	const error = await draw({ text: "No answer: boom." }, "en");
+	assert.match(error, /data-variant="destructive"/);
+	assert.doesNotMatch(error, /M16 8h-6/);
 });

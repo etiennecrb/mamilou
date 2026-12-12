@@ -15,12 +15,19 @@ import type { Limit } from "./usage.ts";
 export const NOTICE = "app.notice";
 /**
  * A notice's words. One a limit wrote (`caps.ts`) names it, and the page words it in the reader's language, calmly,
- * `text` being its English; `owner` when it is addressed to the owner, who can raise the limit on the usage page.
+ * `text` being its English; `owner` when it is addressed to the owner, who can raise the limit on the usage page;
+ * `stopped` when it stopped a run rather than kept an input from the model.
  */
-export type NoticeData = { text: string; limit?: Limit; owner?: true };
+export type NoticeData = { text: string; limit?: Limit; owner?: true; stopped?: true };
 
-/** What a limit's notice says, to the owner, who can raise it, or to anyone else. */
-export function noticeKey(_limit: Limit, owner: boolean): MessageKey {
+/** What a limit's notice says, to the owner, who can raise it, or to anyone else; of a run it `stopped`, or an input. */
+export function noticeKey(limit: Limit, owner: boolean, stopped = false): MessageKey {
+	if (stopped) {
+		return owner ? "noticeCeilingStoppedOwner" : "noticeCeilingStopped";
+	}
+	if (limit === "ceiling") {
+		return owner ? "noticeCeilingOwner" : "noticeCeiling";
+	}
 	return owner ? "noticeCappedOwner" : "noticeCapped";
 }
 

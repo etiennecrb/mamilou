@@ -305,15 +305,16 @@ export function pendingCost(usage: Readonly<UsageState> | undefined, counted: Re
 }
 
 /**
- * What keeps `person`'s next input from the model (the family's own without one), given the month's totals: a cap
- * the month reached (`capReached`), else nothing.
+ * What keeps `person`'s next input from the model (the family's own without one), given the month's totals and what
+ * its conversation `spent`: a cap the month reached (`capReached`), else the conversation's ceiling, else nothing.
  */
 export function limitReached(
 	totals: Readonly<MonthTotals>,
 	limits: Limits,
 	person: string | undefined,
+	spent: number,
 ): Limit | undefined {
-	return capReached(totals, limits, person);
+	return capReached(totals, limits, person) ?? (spent >= limits.ceiling ? "ceiling" : undefined);
 }
 
 /** A limit as a change gives it: `undefined` to clear it, else a finite number at least 0 (above 0 when `positive`). */
@@ -748,8 +749,8 @@ export function ledger(deps: LedgerDeps) {
 		},
 		/**
 		 * Inside a commit, what keeps `person`'s next input to conversation `id` from the model (the family's own without
-		 * one): this month's caps. Await `flush` first, so every response stored so far is counted; what the conversation
-		 * stored since is counted here, to its latest payer.
+		 * one): this month's caps, then the conversation's ceiling. Await `flush` first, so every response stored so far is
+		 * counted; what the conversation stored since is counted here, to its latest payer.
 		 */
 		async refusalIn(tx: Tx, id: ConversationId, person: string | undefined): Promise<Limit | undefined> {
 			const totals = await tx.doc(UsageMonth, monthOf(now(), timeZone), null);
@@ -757,7 +758,7 @@ export function ledger(deps: LedgerDeps) {
 			const spend = await tx.doc(ConversationSpend, id);
 			const usage = await tx.doc(UsageDoc, id);
 			const pending = pendingCost(usage, spend.counted);
-			return limitReached(plus(totals, pending, spend.payer?.person), limits, person);
+			return limitReached(plus(totals, pending, spend.payer?.person), limits, person, spend.spent + pending);
 		},
 		/** Settles once every request seen so far is recorded. */
 		flush,

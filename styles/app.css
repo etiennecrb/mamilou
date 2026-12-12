@@ -2510,6 +2510,13 @@
 	.spend-warning {
 		@apply mb-2 flex items-start gap-2 rounded-lg border border-attention/40 bg-attention-soft px-3 py-2 text-xs text-attention-foreground [&>svg]:mt-px [&>svg]:shrink-0;
 	}
+	/* A limit's notice in the transcript (`chat.tsx`): no error, so in the same amber as the line above. */
+	.alert[data-limit] {
+		@apply border-attention/40 bg-attention-soft text-attention-foreground;
+	}
+	.alert[data-limit] > section {
+		@apply text-pretty text-attention-foreground;
+	}
 	.composer-project {
 		@apply col-span-full row-1 flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground;
 	}
