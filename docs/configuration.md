@@ -73,6 +73,12 @@ Models known to work well:
 
 - `fireworks/accounts/fireworks/routers/deepseek-flash-latest`, which a deployment runs.
 
+### What the models cost
+
+The owner's usage page (Settings, You, Family usage and limits) counts what the family's usage costs, in US dollars: each request at its model's price in the pinned `pi-ai` catalog, from the tokens the provider reports. The conversations, the scheduled tasks and the one-shot requests are all counted. It is an estimate: it can drift from the provider's bill, as prices and discounts change, and it does not count the same key used anywhere else. The owner sets the warning in a conversation, a conversation's ceiling, the monthly budget and the monthly caps there.
+
+So also set a spend limit in the provider's console as a backstop, such as the Anthropic Console's monthly spend limit. The app's caps stop the family's next messages; only the provider's limit holds whatever happens.
+
 ## Signing in
 
 The app holds no passwords. Something in front of it signs people in, and `SIGN_IN` says what. [The trust model](trust-model.md#who-someone-is) says what each mode guarantees.
