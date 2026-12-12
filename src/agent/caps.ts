@@ -7,14 +7,19 @@
 // it (`messaging.ts`), after the responses stored so far are counted; queued behind a run, when that run answers, by an
 // `onYield` hook that sees the answer's cost before it is stored, and withdraws it before the final boundary places it.
 // A steer that joins a run goes with it: a cap never stops a run under way.
+//
+// A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
+// a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
+	type AfterToolsDecision,
 	type Conversation,
 	type ConversationId,
 	defineExtension,
 	defineTask,
 	type EntryDraft,
+	type EntryId,
 	type EntryRecord,
 	type Extension,
 	GenerationTask,
@@ -30,10 +35,11 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { t } from "../i18n.ts";
+import { isMessageEntry } from "./files.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { Thread, threadOwner } from "./threads.ts";
-import { byOf } from "./transcript.ts";
+import { byOf, TURN_ENTRIES_MAX } from "./transcript.ts";
 import {
 	ConversationSpend,
 	type Limit,
@@ -55,9 +61,17 @@ export function isLimit(reason: string): reason is Limit {
 	return LIMITS.has(reason);
 }
 
-/** Limit `limit`'s notice, `owner` when it is addressed to the owner: its English words, which anything may read. */
-export function limitNotice(limit: Limit, owner: boolean): NoticeData {
-	return { text: t("en", noticeKey(limit, owner)), limit, ...(owner ? { owner: true as const } : {}) };
+/**
+ * Limit `limit`'s notice, `owner` when it is addressed to the owner, `stopped` when it stopped a run: its English words,
+ * which anything may read.
+ */
+export function limitNotice(limit: Limit, owner: boolean, stopped = false): NoticeData {
+	return {
+		text: t("en", noticeKey(limit, owner, stopped)),
+		limit,
+		...(owner ? { owner: true as const } : {}),
+		...(stopped ? { stopped: true as const } : {}),
+	};
 }
 
 /**
@@ -122,7 +136,34 @@ async function withdrawQueued(
 	}
 }
 
-/** Queued inputs a run's answer keeps from the model: each submission, its limit, and whether its writer is the owner. */
+/**
+ * The limit whose notice follows entry `from` in conversation `conversation`, before the next message: what stopped the
+ * run that answered there (`CeilingStop`), or kept the input written there from the model; `undefined` for none.
+ */
+export async function limitAfter(
+	conversation: Conversation,
+	from: EntryId,
+	context: Context,
+): Promise<Limit | undefined> {
+	const query = { order: "ascending", minEntryId: from } as const;
+	const entries = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items;
+	for (const entry of entries) {
+		if (entry.id === from) {
+			continue;
+		}
+		if (entry.kind === NOTICE) {
+			const limit = (entry.data as NoticeData | undefined)?.limit;
+			if (limit !== undefined) {
+				return limit;
+			}
+		} else if (isMessageEntry(entry)) {
+			return undefined;
+		}
+	}
+	return undefined;
+}
+
+/** Queued inputs an answer keeps from the model: each submission, its limit, and whether its writer is the owner. */
 type Withheld = { items: { id: SubmissionId; limit: Limit; owner: boolean }[] };
 
 /** The limits' extension, with what it needs of the app: the owner's address and the family's time zone. */
@@ -130,22 +171,32 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 	const { owner } = deps;
 
 	/**
-	 * What conversation `api.conversationId` stands at now, as a hook reads it: this month's totals, with what it stored
-	 * and has not counted yet and `extra`, a response not stored yet, both its run's payer's; and the limits.
+	 * What conversation `api.conversationId` spent, as a hook reads it: with what it stored and has not counted yet and
+	 * `extra`, a response not stored yet (`pending`, both); and the limits.
 	 */
+	async function spending(
+		api: HookApi,
+		extra: number,
+		context: Context,
+	): Promise<{ limits: Limits; spent: number; pending: number }> {
+		const id = api.conversationId;
+		const limits = limitsOf(await api.snapshot(UsageLimits, context));
+		const spend = await api.snapshot(ConversationSpend, id, context);
+		const pending = pendingCost(await api.snapshot(UsageDoc, id, context), spend?.counted) + extra;
+		return { limits, spent: (spend?.spent ?? 0) + pending, pending };
+	}
+
+	/** As `spending`, with this month's totals, the pending cost its run's payer's. */
 	async function standing(
 		api: HookApi,
 		extra: number,
 		context: Context,
-	): Promise<{ totals: MonthTotals; limits: Limits }> {
-		const id = api.conversationId;
+	): Promise<{ totals: MonthTotals; limits: Limits; spent: number }> {
+		const { limits, spent, pending } = await spending(api, extra, context);
 		const totals =
 			(await api.snapshot(UsageMonth, monthOf(api.now(), deps.timeZone), context)) ??
 			UsageMonth.definition.initial(null);
-		const limits = await api.snapshot(UsageLimits, context);
-		const spend = await api.snapshot(ConversationSpend, id, context);
-		const pending = pendingCost(await api.snapshot(UsageDoc, id, context), spend?.counted) + extra;
-		return { totals: plus(totals, pending, await payerNow(api, context)), limits: limitsOf(limits) };
+		return { totals: plus(totals, pending, await payerNow(api, context)), limits, spent };
 	}
 
 	/** Who pays the run under way in conversation `api.conversationId` (`usage.ts`): the family for a family task's. */
@@ -177,9 +228,35 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 	});
 
+	/**
+	 * Stops a run at its conversation's ceiling, after the round its hook judged: the notice says why, `owner` when its
+	 * payer is the owner, and the inputs queued behind it are withdrawn, since none could start a run there.
+	 */
+	const CeilingStop = defineTask<{ owner: boolean }, { phase: "stop" }, AfterToolsDecision>({
+		name: "app.ceiling-stop",
+		version: 1,
+		initial: () => ({ phase: "stop" }),
+		phases: {
+			stop: (task, runtime, context) =>
+				runtime.commit(async (tx) => {
+					const id = runtime.conversationId;
+					await tx.appendEntry(id, { kind: NOTICE, data: limitNotice("ceiling", task.input.owner, true) });
+					const thread = await tx.doc(Thread, id);
+					const judge = (item: Extract<InboxItem, { content: unknown }>) => ({
+						limit: "ceiling" as const,
+						owner: (byOf(item.entry) ?? threadOwner(thread)) === owner,
+					});
+					await withdrawQueued(tx, id, judge, runtime.now());
+					return { status: "terminal", outcome: { status: "completed", result: { terminate: true } } };
+				}, context),
+		},
+		abort: (_task, runtime, context) =>
+			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+	});
+
 	return defineExtension({
 		name: "limits",
-		tasks: [Withhold],
+		tasks: [Withhold, CeilingStop],
 		hooks: [
 			hook(GenerationTask, {
 				// A run answers: the inputs queued behind it would start the next run in the commit that stores the answer,
@@ -190,14 +267,23 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 					if (queued.length === 0) {
 						return undefined;
 					}
-					const { totals, limits } = await standing(api, answer.usage.cost.total, context);
+					const { totals, limits, spent } = await standing(api, answer.usage.cost.total, context);
 					const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
 					const items = queued.flatMap((item) => {
 						const by = byOf(item.entry) ?? threadOwner(thread);
-						const limit = limitReached(totals, limits, by);
+						const limit = limitReached(totals, limits, by, spent);
 						return limit === undefined ? [] : [{ id: item.id, limit, owner: by === owner }];
 					});
 					return items.length === 0 ? undefined : { kind: "tasks", tasks: [hookTask(Withhold, { items })] };
+				},
+				// A round is done and its responses stored: the run stops here, before another request, once its conversation
+				// spent its ceiling, whoever pays. A cap does not stop it.
+				afterTools: async (_assistant, _results, api, context) => {
+					const { limits, spent } = await spending(api, 0, context);
+					if (spent < limits.ceiling) {
+						return undefined;
+					}
+					return { tasks: [hookTask(CeilingStop, { owner: (await payerNow(api, context)) === owner })] };
 				},
 			}),
 		],

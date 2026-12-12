@@ -827,6 +827,13 @@ const en = {
 	noticeAborted: 'Not sent because the assistant was stopped: "{preview}". Send it again if needed.',
 	noticeCapped: "This month's limit is reached, so this wasn't sent. Ask the administrator for more.",
 	noticeCappedOwner: "This month's limit is reached, so this wasn't sent. You can raise it on the usage page.",
+	noticeCeiling:
+		"This conversation has reached its spending limit, so this wasn't sent. Start a new conversation to go on.",
+	noticeCeilingOwner:
+		"This conversation has reached its spending limit, so this wasn't sent. Start a new conversation, or raise the limit on the usage page.",
+	noticeCeilingStopped: "Stopped: this conversation has reached its spending limit. Start a new conversation to go on.",
+	noticeCeilingStoppedOwner:
+		"Stopped: this conversation has reached its spending limit. Start a new conversation, or raise the limit on the usage page.",
 	noticeUsageLink: "Open the usage page",
 } as const;
 
@@ -1621,6 +1628,14 @@ const fr: Record<MessageKey, string> = {
 		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Demande à l’administrateur de l’augmenter.",
 	noticeCappedOwner:
 		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Tu peux l’augmenter sur la page des dépenses.",
+	noticeCeiling:
+		"Cette conversation a atteint sa limite de dépense : ceci n’a pas été envoyé. Commence une nouvelle conversation pour continuer.",
+	noticeCeilingOwner:
+		"Cette conversation a atteint sa limite de dépense : ceci n’a pas été envoyé. Commence une nouvelle conversation, ou augmente la limite sur la page des dépenses.",
+	noticeCeilingStopped:
+		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation pour continuer.",
+	noticeCeilingStoppedOwner:
+		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation, ou augmente la limite sur la page des dépenses.",
 	noticeUsageLink: "Ouvrir la page des dépenses",
 };
 

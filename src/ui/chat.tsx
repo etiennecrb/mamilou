@@ -92,6 +92,7 @@ import {
 	ArrowUpToLineIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
+	CircleDollarSignIcon,
 	CopyIcon,
 	GitBranchIcon,
 	NotebookIcon,
@@ -1183,7 +1184,8 @@ const newTurn = (since?: number): Turn => ({ since, items: [], text: [], web: []
 function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: CallStates) {
 	if (entry.kind === NOTICE) {
 		const notice = entry.data as NoticeData;
-		// A limit's notice is no error: calm, in the reader's language, and the owner's links to where they raise it.
+		// A limit's notice is no error: calm, in the amber and with the $ of the line that warns of a conversation's cost
+		// (`SpendWarning`), in the reader's language, and the owner's links to where they raise it.
 		turn.items.push({
 			kind: "alert",
 			node:
@@ -1193,8 +1195,9 @@ function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: Ca
 					</div>
 				) : (
 					<div class="alert" data-limit={notice.limit}>
+						<CircleDollarSignIcon />
 						<section>
-							<p>{t(language, noticeKey(notice.limit, notice.owner === true))}</p>
+							<p>{t(language, noticeKey(notice.limit, notice.owner === true, notice.stopped === true))}</p>
 							{notice.owner === true && (
 								<p>
 									<a href="/usage">{t(language, "noticeUsageLink")}</a>
@@ -1203,7 +1206,8 @@ function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: Ca
 						</section>
 					</div>
 				),
-			failed: true,
+			// A message a limit kept is offered again once it is raised; a stopped run is not: its conversation is spent.
+			failed: notice.stopped !== true,
 		});
 		return;
 	}

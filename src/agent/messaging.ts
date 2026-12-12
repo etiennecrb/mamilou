@@ -37,7 +37,7 @@ import {
 	type Reply,
 } from "./ask.ts";
 import { CALENDAR_ANSWER, CALENDAR_PROPOSAL_TOOLS, type CalendarAnswerData } from "./calendar.ts";
-import { isLimit, limitNotice, withholdIn } from "./caps.ts";
+import { isLimit, limitAfter, limitNotice, withholdIn } from "./caps.ts";
 import { Allowed } from "./connectors.ts";
 import {
 	ATTACHMENTS_DIR,
@@ -89,6 +89,7 @@ import {
 	isStep,
 	NOTICE,
 	type NoticeData,
+	noticeKey,
 	retriedErrors,
 	runsOf,
 	stepId,
@@ -636,9 +637,12 @@ export function messenger(deps: MessengerDeps) {
 			.wait(context)
 			.then(async (settled) => {
 				await explainUnanswered(conversation, settled, text, language);
-				await notifyTurn(conversation, settled, person);
-				if (settled.type === "input" && settled.status === "done") {
-					await recapTurn(conversation, settled.entry, settled.answer, language);
+				// A run stopped at its conversation's ceiling says so: the recap, another request there, waits for it raised.
+				const done = settled.type === "input" && settled.status === "done" ? settled : undefined;
+				const stopped = done === undefined ? undefined : await limitAfter(conversation, done.answer, context);
+				await notifyTurn(conversation, settled, person, stopped);
+				if (done !== undefined && stopped === undefined) {
+					await recapTurn(conversation, done.entry, done.answer, language);
 				}
 			})
 			.catch((error) => console.error("waiting for an answer failed", error))
@@ -903,10 +907,15 @@ export function messenger(deps: MessengerDeps) {
 
 	/**
 	 * Tell the person whose message this was how it ended, unless they stopped it: the first line of the answer, the
-	 * question it waits on, or that there was none. Never about a conversation they no longer read, or one of their
-	 * pages shows now. A failure is only logged: the answer is in the transcript either way.
+	 * question it waits on, that there was none, or the limit that `stopped` the run. Never about a conversation they no
+	 * longer read, or one of their pages shows now. A failure is only logged: the answer is in the transcript either way.
 	 */
-	async function notifyTurn(conversation: Conversation, settled: SettledSubmissionRecord, person: string) {
+	async function notifyTurn(
+		conversation: Conversation,
+		settled: SettledSubmissionRecord,
+		person: string,
+		stopped?: Limit,
+	) {
 		if (
 			settled.type !== "input" ||
 			(settled.status === "unanswered" && (settled.reason === "aborted" || isLimit(settled.reason)))
@@ -922,7 +931,13 @@ export function messenger(deps: MessengerDeps) {
 			const title = (language: Language) => named ?? t(language, "newConversation");
 			const end =
 				settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : { failed: true };
-			if (end.failed) {
+			if (stopped !== undefined) {
+				await notify(person, conversation.id, (language) => ({
+					title: title(language),
+					body: t(language, noticeKey(stopped, person === owner, true)),
+					urgency: "normal",
+				}));
+			} else if (end.failed) {
 				await notify(person, conversation.id, (language) => ({
 					title: title(language),
 					body: t(language, "pushNoAnswer"),
