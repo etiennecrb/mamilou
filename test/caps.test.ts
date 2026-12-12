@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Conversation, ConversationId, EntryId, EntryRecord, SetTimer } from "@earendil-works/pi-durable";
+import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-caps-"));
 delete process.env.MODELS;
@@ -19,6 +20,8 @@ delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
 delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+const { pushed, restore } = pushService();
+after(restore);
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
@@ -26,6 +29,8 @@ const { ANSWER, ASK_TOOL } = await import("../src/agent/ask.ts");
 const { MESSAGE } = await import("../src/agent/files.ts");
 const { NOTICE } = await import("../src/agent/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
+const { ScheduleList } = await import("../src/ui/scheduled.tsx");
+const { SCHEDULED } = await import("../src/agent/schedules.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type NoticeData = import("../src/agent/steps.ts").NoticeData;
@@ -283,6 +288,126 @@ test("a run under way when the cap is crossed finishes, and a message queued beh
 	}
 });
 
+test("a family task's run queued behind another run is judged against the family's cap, not who pressed Run now", async () => {
+	const { agent } = await open("2028-11-07T09:00:00Z");
+	try {
+		const me = agent.as(OWNER);
+		await chat(agent, "hello");
+		// The owner, who pressed Run now, is at their own cap; the family has none.
+		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
+		const id = await chat(agent, "hello", OTHER);
+		const conversation = await idle(agent, id, OTHER);
+		await agent.as(OTHER).send(conversation, { text: "check the time twice", files: [] }, "busy", "en");
+		const data = { schedule: 0, title: "Time", prompt: "What time is it?", rule: { repeat: "daily", time: "07:30" } };
+		const entry = { kind: SCHEDULED, data: { ...data, due: 0, family: true, by: OWNER } };
+		const content = [{ type: "text" as const, text: "What time is it?" }];
+		const run = await conversation.submit({ type: "input", content, requestId: "family-run", entry }, context);
+		assert.equal((await run.status(context)).status, "queued", "it waits behind the run under way");
+		assert.equal((await run.wait(context)).status, "done", "it is answered");
+		await conversation.waitForIdle(context);
+		const entries = await entriesOf(conversation);
+		assert.deepEqual(limitNotices(entries), []);
+		const message = entries.find((each) => each.kind === SCHEDULED);
+		assert.ok(message?.model !== undefined, "the model reads it");
+		assert.equal(entries.at(-1)?.kind, "pi.assistant");
+	} finally {
+		await agent.close();
+	}
+});
+
+/** How conversation `conversation` took request `requestId`: its submission's ID, type, status and reason. */
+async function taken(conversation: Conversation, requestId: string) {
+	const record = await conversation.commit((tx) => tx.submissionByRequest(conversation.id, requestId), context);
+	assert.ok(record !== undefined, `request ${requestId} is taken`);
+	return {
+		id: record.id,
+		type: record.type,
+		status: record.status,
+		...(record.status === "unanswered" ? { reason: record.reason } : {}),
+	};
+}
+
+/** The owner's conversation that says `text`, shared, with you reading it at your cap; the owner's and yours. */
+async function sharedAtYourCap(agent: Agent, text: string) {
+	const id = await chat(agent, text);
+	await agent.as(OWNER).share(id, true);
+	await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: 0 } });
+	return { mine: await idle(agent, id), yours: await idle(agent, id, OTHER) };
+}
+
+test("a capped message written while someone else's run goes on comes after that run's answer, not inside its turn", async () => {
+	const { agent, priced } = await open("2029-02-06T09:00:00Z");
+	try {
+		const { mine, yours } = await sharedAtYourCap(agent, "hello");
+		const before = priced.length;
+		await agent.as(OWNER).send(mine, { text: "check the time twice", files: [] }, "my-run", "en");
+		assert.equal((await agent.as(OWNER).list("en")).find((listed) => listed.id === mine.id)?.running, true);
+		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		// Queued behind the run, and not moved into it either.
+		const queued = await taken(yours, "your-turn");
+		assert.equal(queued.type, "input", "queued, not written at once");
+		assert.equal(await agent.as(OTHER).steer(yours, queued.id, "en"), "held");
+		await until(async () => limitNotices(await entriesOf(mine)).length === 1, "your notice");
+		await mine.waitForIdle(context);
+		const entries = await entriesOf(mine);
+		const asked = entries.findLastIndex((entry) => entry.kind === MESSAGE && entry.model !== undefined);
+		const answer = entries.findLastIndex((entry) => entry.kind === "pi.assistant");
+		assert.match(JSON.stringify(entries[answer]?.model), /I checked twice/);
+		assert.ok(
+			entries.slice(asked + 1, answer).every((entry) => entry.model !== undefined),
+			"nothing of yours inside my turn",
+		);
+		assert.equal(answer, entries.length - 3, "your message and its notice come after my answer");
+		assertWithheld(entries, "me too", "person");
+		assert.deepEqual(await taken(yours, "your-turn"), { ...queued, status: "unanswered", reason: "person" });
+		await agent.usageRecorded();
+		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 3, "my run's alone");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a capped message queued behind a run that ends on a card is kept from the model when the card shows", async () => {
+	const { agent, priced } = await open("2029-03-06T09:00:00Z");
+	try {
+		const { mine, yours } = await sharedAtYourCap(agent, "hello");
+		const before = priced.length;
+		await agent.as(OWNER).send(mine, { text: "ask me where to start", files: [] }, "my-question", "en");
+		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		await until(async () => limitNotices(await entriesOf(mine)).length === 1, "your notice");
+		await mine.waitForIdle(context);
+		const entries = await entriesOf(mine);
+		assertWithheld(entries, "me too", "person");
+		assert.match(JSON.stringify(entries.at(-3)?.model), /"role":"toolResult"/, "after the card's round");
+		const way = await taken(yours, "your-turn");
+		assert.deepEqual({ type: way.type, reason: way.reason }, { type: "input", reason: "person" });
+		await agent.usageRecorded();
+		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 1, "the card's alone");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a capped message left queued by a run that failed is kept from the model when the next message goes", async () => {
+	const { agent } = await open("2029-04-10T09:00:00Z");
+	try {
+		const { mine, yours } = await sharedAtYourCap(agent, "hello");
+		await agent.as(OWNER).send(mine, { text: "please fail", files: [] }, "my-failure", "en");
+		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		await mine.waitForIdle(context);
+		assert.equal((await taken(yours, "your-turn")).status, "queued", "a failed run leaves it queued");
+		await agent.as(OWNER).send(mine, { text: "hello again", files: [] }, "my-next", "en");
+		await mine.waitForIdle(context);
+		const entries = await entriesOf(mine);
+		const next = entries.findIndex((entry) => (entry.data as { text?: unknown } | undefined)?.text === "hello again");
+		assertWithheld(entries.slice(0, next), "me too", "person");
+		assert.equal(entries.at(-1)?.kind, "pi.assistant", "the next message is answered");
+		assert.equal((await taken(yours, "your-turn")).reason, "person");
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a run stops at its conversation's ceiling between requests, says why, and keeps what follows from the model", async () => {
 	const { agent, priced } = await open("2028-06-13T09:00:00Z");
 	try {
@@ -291,6 +416,7 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 		const conversation = await idle(agent, id, OTHER);
 		// The first answer and its title cost 0.28125; each request of the plan, 0.25: the second crosses 0.6.
 		await agent.as(OWNER).usage?.setLimits({ ceiling: 0.6 });
+		assert.ok(await you.push.add({ endpoint: `${ENDPOINT}yours`, ...KEYS }, "en", "https://mamilou.example"));
 		const before = priced.length;
 		await you.send(conversation, { text: "make a plan", files: [] }, "plan", "en");
 		await you.send(conversation, { text: "and then?", files: [] }, "after-plan", "en");
@@ -307,6 +433,8 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 		assert.match(JSON.stringify(last?.model), /"role":"toolResult"/, "it stops after a round");
 		assert.ok(!JSON.stringify(entries).includes("Done: all three steps"));
 		assertWithheld(entries, "and then?", "ceiling");
+		const told = "Stopped: this conversation has reached its spending limit. Start a new conversation to go on.";
+		await until(() => pushed.some((push) => push.device === "yours" && push.body === told), "the push that says why");
 		assert.deepEqual(
 			priced.slice(before).map((item) => item.kind),
 			["conversation", "conversation"],
@@ -341,6 +469,123 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 	}
 });
 
+/**
+ * Asks the dev model to schedule `prompt` and approves the card, for the family or not; the schedule's id. The
+ * schedules are the database's: each test schedules a prompt of its own.
+ */
+async function scheduled(agent: Agent, prompt: string, family?: boolean): Promise<number> {
+	const me = agent.as(OWNER);
+	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}-${Math.random()}`, "en");
+	await until(async () => (await me.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
+	const conversation = await idle(agent, id);
+	const call = (await entriesOf(conversation))
+		.flatMap((entry) => entry.model ?? [])
+		.flatMap((message) => (message.role === "assistant" ? message.content : []))
+		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
+	assert.ok(call?.type === "toolCall");
+	assert.equal(await me.decideSchedule(conversation, call.id, true, family, "en"), "sent");
+	await idle(agent, id);
+	const made = (await me.schedules.list()).find((item) => item.schedule.prompt === prompt);
+	assert.ok(made, "the schedule is written");
+	await agent.usageRecorded();
+	return made.schedule.id;
+}
+
+/** Runs schedule `id` now and waits for its run to end; that run, and its line on the Scheduled page. */
+async function runNow(agent: Agent, id: number) {
+	const me = agent.as(OWNER);
+	await me.schedules.runNow(id);
+	const latest = async () => (await me.schedules.list()).find((item) => item.schedule.id === id);
+	await until(async () => !["running", undefined].includes((await latest())?.runs[0]?.state), "the run's end");
+	const item = await latest();
+	assert.ok(item !== undefined);
+	const page = String(
+		await ScheduleList({
+			items: [item],
+			person: OWNER,
+			names: () => "Me",
+			projects: [],
+			language: "en",
+			timeZone: "Europe/Paris",
+		}).toString(),
+	);
+	const run = item.runs[0];
+	assert.ok(run !== undefined);
+	return { run, page };
+}
+
+test("a scheduled run past its payer's cap never reaches the model, and says why on its line and in a push", async () => {
+	const { agent, priced } = await open("2028-07-11T09:00:00Z");
+	try {
+		const me = agent.as(OWNER);
+		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+		const id = await scheduled(agent, "What time is it?");
+		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
+		const before = priced.length;
+		pushed.length = 0;
+		const { run, page } = await runNow(agent, id);
+		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "person" });
+		assert.match(page, /Not run: this month&#39;s limit is reached/);
+		assert.match(page, /class="schedule-last" data-state="failed" data-limit="person"/, "amber, not red");
+		const conversation = await idle(agent, run.conversation as ConversationId);
+		const [message, notice] = (await entriesOf(conversation)).slice(-2);
+		assert.equal(message?.kind, SCHEDULED);
+		assert.equal(message?.model, undefined, "the model never reads it");
+		assert.ok(notice?.kind === NOTICE);
+		const { limit, owner } = notice.data as NoticeData;
+		assert.deepEqual({ limit, owner }, { limit: "person", owner: true });
+		await until(() => pushed.length === 1, "the push");
+		assert.equal(pushed[0]?.body, "The scheduled task didn't run: this month's limit is reached.");
+		await agent.usageRecorded();
+		assert.equal(priced.length, before, "nothing reached the model, not even a title");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a family task's run counts against the family's cap, not its owner's own", async () => {
+	const { agent } = await open("2028-08-08T09:00:00Z");
+	try {
+		const me = agent.as(OWNER);
+		const id = await scheduled(agent, "What time is it for the family?", true);
+		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
+		assert.equal((await runNow(agent, id)).run.state, "answered", "the owner's cap is theirs alone");
+		await agent.usageRecorded();
+		await me.usage?.setLimits({ personCaps: { [OWNER]: null }, familyCap: (await me.usage?.report())?.total ?? 0 });
+		const { run } = await runNow(agent, id);
+		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "family" });
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a scheduled run stopped at its conversation's ceiling says so on its line and in a push", async () => {
+	const { agent, priced } = await open("2028-09-12T09:00:00Z");
+	try {
+		const me = agent.as(OWNER);
+		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+		const id = await scheduled(agent, "make a plan");
+		await me.usage?.setLimits({ ceiling: 0.6 });
+		const before = priced.length;
+		pushed.length = 0;
+		const { run, page } = await runNow(agent, id);
+		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "ceiling" });
+		assert.match(page, /Stopped: its conversation reached its spending limit/);
+		assert.match(page, /class="schedule-run-text" data-state="failed" data-limit="ceiling"/, "amber, not red");
+		const entries = await entriesOf(await idle(agent, run.conversation as ConversationId));
+		const [stop] = limitNotices(entries);
+		assert.ok(stop !== undefined);
+		const { limit, owner, stopped } = stop.data as NoticeData;
+		assert.deepEqual({ limit, owner, stopped }, { limit: "ceiling", owner: true, stopped: true });
+		await until(() => pushed.length === 1, "the push");
+		assert.equal(pushed[0]?.body, "The scheduled task stopped: its conversation reached its spending limit.");
+		await agent.usageRecorded();
+		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 3);
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a limit's notice reads calmly in the reader's language, the owner's with a link to the usage page", async () => {
 	const message = { id: 1, kind: MESSAGE, data: { text: "more", files: [], by: OTHER, withheld: 5 } };
 	const notice = (data: NoticeData) => ({ id: 2, kind: NOTICE, data });
@@ -366,8 +611,8 @@ test("a limit's notice reads calmly in the reader's language, the owner's with a
 	assert.match(kept, /class="failed-retry"/);
 	const stopped = await draw({ text: "x", limit: "ceiling", owner: true, stopped: true }, "fr");
 	assert.match(stopped, /Arrêté : cette conversation a atteint sa limite de dépense/);
-	assert.match(stopped, /ou augmente la limite sur la page des dépenses/);
-	assert.match(stopped, /<a href="\/usage">Ouvrir la page des dépenses<\/a>/);
+	assert.match(stopped, /ou augmente la limite sur la page Consommation/);
+	assert.match(stopped, /<a href="\/usage">Ouvrir la page Consommation<\/a>/);
 	assert.doesNotMatch(stopped, /class="failed-retry"/);
 	// Each with the $ of the line that warns of a conversation's cost, in its amber (`.alert[data-limit]`).
 	const dollar = /<div class="alert" data-limit="(?:person|family|ceiling)"><svg[^>]*>[\s\S]*?M16 8h-6/;

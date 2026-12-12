@@ -710,6 +710,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		sendMessage,
 		sendDecision,
 		withheld,
+		keptFromModel,
 		answer,
 		steer,
 		waitsOnAnswer,
@@ -769,6 +770,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			questionWaiting,
 			sendDecision,
 			withheld,
+			keptFromModel,
 		},
 	});
 

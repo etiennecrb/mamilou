@@ -2206,6 +2206,13 @@
 	.schedule-last[data-state="failed"] .schedule-dot {
 		@apply bg-destructive;
 	}
+	/* A run a limit held back or stopped broke nothing: amber, as a limit's notice is. */
+	.schedule-last[data-limit] {
+		@apply text-attention-foreground;
+	}
+	.schedule-last[data-limit] .schedule-dot {
+		@apply bg-attention;
+	}
 	/* The schedule that runs next, atop the page: its time large, what it does, and Run now. */
 	.schedule-next {
 		@apply grid items-center gap-x-8 gap-y-3 rounded-xl border bg-card px-6 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto];
@@ -2260,6 +2267,9 @@
 	}
 	.schedule-run-text[data-state="failed"] {
 		@apply text-destructive;
+	}
+	.schedule-run-text[data-limit] {
+		@apply text-attention-foreground;
 	}
 	.schedule-run-by {
 		@apply text-muted-foreground;

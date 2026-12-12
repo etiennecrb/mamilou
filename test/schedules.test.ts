@@ -258,6 +258,8 @@ test("the Scheduled page lists the reader's, then the family's, with their runs;
 							text: "nothing planned",
 						},
 						{ due: Date.parse("2027-01-07T06:30:00Z"), at: Date.parse("2027-01-07T14:10:00Z"), state: "skipped" },
+						{ due: Date.parse("2027-01-06T06:30:00Z"), at: 0, state: "failed", limit: "person" },
+						{ due: Date.parse("2027-01-05T06:30:00Z"), at: 0, state: "failed", text: "boom" },
 					],
 					next: Date.parse("2027-01-12T06:30:00Z"),
 				},
@@ -283,6 +285,9 @@ test("the Scheduled page lists the reader's, then the family's, with their runs;
 	// Each row shows its time and repeat in a column, and how its latest run went.
 	assert.match(page, /<span class="schedule-clock">19:00<\/span><span class="schedule-repeat">Tue<\/span>/);
 	assert.match(page, /<p class="schedule-last" data-state="answered">[\s\S]*?Mon 11 Jan, 07:30: Three things today/);
+	// A run a limit held back is marked as such, for its amber; one that failed is not, and stays red.
+	assert.match(page, /<span class="schedule-run-text" data-state="failed" data-limit="person">Not run: this month/);
+	assert.match(page, /<span class="schedule-run-text" data-state="failed">Failed: boom/);
 	assert.match(page, /<article class="schedule" id="schedule-2" data-paused="true">/);
 });
 
