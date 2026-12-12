@@ -327,6 +327,20 @@ test("the prompt has days kept as dates, and a dated to-do's reminder proposed b
 	);
 });
 
+test("the prompt asks to search the notes before saving a fact or starting a note, and shows a fact found and changed there", () => {
+	const prompt = notesPrompt(initialNotes());
+	const rule = prompt.indexOf(
+		`- Before you save a fact that may already be in a note, and before you start a note, search the notes' text with ${NOTE_SEARCH_TOOL}: when a note already holds it, change it there or link that note`,
+	);
+	assert.ok(rule > prompt.indexOf("How to keep them:"), "a rule of how to keep notes");
+	assert.match(
+		prompt,
+		new RegExp(
+			`- "Léo's exam moved to 4 April": search the notes for "exam" with ${NOTE_SEARCH_TOOL}, find "- Exam: 28 March at 14:00" in the note on Léo's piano, and change that line there`,
+		),
+	);
+});
+
 test("a person's changes on a page moments apart make one version, and so do an answer's edits", () => {
 	const note = notesAfter([{ ...films }], page(1_000)).notes.at(-1);
 	assert.ok(note);
