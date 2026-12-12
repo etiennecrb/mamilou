@@ -1,7 +1,8 @@
 // The family's limits: once this month's cap is reached, the family's or a person's own, a person's next message, card
-// answer, version or Retry stays in the conversation, is not sent, and a notice under it says why; nothing reaches the
-// model, not even a title. A run under way goes on. The model is the dev model at set prices (`costly-model.ts`), whose
-// log says every request that went; each test is in a month of its own, since the month's totals are the database's.
+// answer or version stays in the conversation, is not sent, and a notice under it says why; nothing reaches the model,
+// not even a title. Ask again makes no version then, and says the limit is still reached. A run under way goes on. The
+// model is the dev model at set prices (`costly-model.ts`), whose log says every request that went; each test is in a
+// month of its own, since the month's totals are the database's.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,6 +43,7 @@ const { Entries } = await import("../src/ui/chat.tsx");
 const { ScheduleList } = await import("../src/ui/scheduled.tsx");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
 const { UsageMonth } = await import("../src/agent/usage.ts");
+const { createApp } = await import("../src/server/app.tsx");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type NoticeData = import("../src/agent/steps.ts").NoticeData;
@@ -102,6 +104,32 @@ async function chat(agent: Agent, text: string, person = OWNER): Promise<Convers
 	);
 	await agent.usageRecorded();
 	return id;
+}
+
+/** The app as `person` sees it, the agent standing for theirs whoever signs in. */
+function appAs(agent: Agent, person: string) {
+	return createApp({ ...agent, as: () => agent.as(person) } as Agent);
+}
+
+/**
+ * Presses Ask again under message `entry` of conversation `id`, as `person` reading in `language`: the answer's status,
+ * the limit that refused it, its text, and the version it goes to.
+ */
+async function askAgain(agent: Agent, person: string, id: ConversationId, entry: number | undefined, language = "en") {
+	const response = await appAs(agent, person).fetch(
+		new Request(`http://localhost/c/${id}/retry`, {
+			method: "POST",
+			headers: { "hx-request": "true", cookie: `lang=${language}` },
+			body: new URLSearchParams({ entry: String(entry) }),
+		}),
+	);
+	const redirect = response.headers.get("hx-redirect");
+	return {
+		status: response.status,
+		limit: response.headers.get("limit-reached"),
+		text: response.status === 409 ? await response.text() : "",
+		version: redirect === null ? undefined : (Number(redirect.replace("/c/", "")) as ConversationId),
+	};
 }
 
 /** The notices of `entries` that a limit wrote. */
@@ -173,6 +201,13 @@ test("the family's cap refuses everyone, the owner too, whose notice points to t
 		const own = await idle(agent, mine);
 		await me.send(own, { text: "more", files: [] }, "family-owner", "en");
 		assertWithheld(await entriesOf(own), "more", "family", true);
+		// Ask again under it tells the owner where to raise the cap first.
+		assert.deepEqual(await askAgain(agent, OWNER, mine, (await me.forkMarks(mine)).retry), {
+			status: 409,
+			limit: "family",
+			text: "This month's limit is still reached. Raise it on the usage page first.",
+			version: undefined,
+		});
 		const other = await idle(agent, theirs, OTHER);
 		await you.send(other, { text: "more", files: [] }, "family-other", "en");
 		assertWithheld(await entriesOf(other), "more", "family");
@@ -230,7 +265,7 @@ test("a card's answer and an edit are refused at the cap: the card stays open fo
 	}
 });
 
-test("Retry under a refused message is refused while capped, and sends it once the cap is raised", async () => {
+test("Ask again under a refused message makes no version while capped and says why, and sends it once raised", async () => {
 	const { agent, priced } = await open("2028-04-11T09:00:00Z");
 	try {
 		const you = agent.as(OTHER);
@@ -240,33 +275,127 @@ test("Retry under a refused message is refused while capped, and sends it once t
 		await you.send(conversation, { text: "once more", files: [] }, "retry-capped", "en");
 		const before = priced.length;
 		const marks = await you.forkMarks(id);
-		const refused = (await entriesOf(conversation)).at(-2);
-		assert.equal(marks.retry, refused?.id, "Retry is offered under it");
-		const view = { conversation: { id }, entries: await entriesOf(conversation), docs: {}, forks: marks };
+		const entries = await entriesOf(conversation);
+		const refused = entries.at(-2);
+		assert.ok(refused !== undefined);
+		assert.equal(marks.retry, refused.id, "Ask again is offered under it");
+		const view = { conversation: { id }, entries, docs: {}, forks: marks };
 		// biome-ignore lint/suspicious/noExplicitAny: the transcript as the page has it, without its documents
 		const page = String(await Entries({ view: view as any, language: "en" }).toString());
 		assert.match(page, /Ask the administrator for more/);
 		assert.match(page, /class="failed-retry"/);
 		assert.doesNotMatch(page, /data-limit="person"[^>]*data-variant="destructive"/);
+		// Its button names the line that says why it is refused, hidden until then.
+		assert.match(page, new RegExp(`data-refusal="retry-refusal-${refused.id}"`));
+		assert.match(page, new RegExp(`<p id="retry-refusal-${refused.id}" class="limit-refusal" hidden=""></p>`));
 
-		const again = await you.retry(conversation, marks.retry as EntryId, "en");
-		const capped = await idle(agent, again, OTHER);
-		assertWithheld(await entriesOf(capped), "once more", "person");
+		// Pressed while capped, in either language and however often: no version, nothing written or sent.
+		assert.deepEqual(await askAgain(agent, OTHER, id, refused.id), {
+			status: 409,
+			limit: "person",
+			text: "This month's limit is still reached. Ask the administrator for more.",
+			version: undefined,
+		});
+		assert.deepEqual(await askAgain(agent, OTHER, id, refused.id, "fr"), {
+			status: 409,
+			limit: "person",
+			text: "La limite de ce mois est toujours atteinte. Demande à l’administrateur de l’augmenter.",
+			version: undefined,
+		});
+		assert.equal((await you.forkMarks(id)).versions, undefined, "no version");
+		assert.deepEqual(await entriesOf(conversation), entries, "nothing written");
 		await agent.usageRecorded();
 		assert.equal(priced.length, before, "nothing reached the model");
 
+		// Raised, Ask again makes the version, which sends the message.
 		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: null } });
-		const retry = (await you.forkMarks(again)).retry;
-		assert.ok(retry !== undefined);
-		const sent = await you.retry(capped, retry as EntryId, "en");
-		const answered = await entriesOf(await idle(agent, sent, OTHER));
+		const made = await askAgain(agent, OTHER, id, refused.id);
+		assert.equal(made.status, 204);
+		assert.ok(made.version !== undefined && made.version !== id);
+		const answered = await entriesOf(await idle(agent, made.version, OTHER));
 		assert.equal(answered.filter((entry) => (entry.data as { text?: string })?.text === "once more").length, 1);
 		assert.equal(answered.at(-1)?.kind, "pi.assistant");
+		assert.equal(Object.values((await you.forkMarks(made.version)).versions ?? {})[0]?.count, 2, "one version");
 		await agent.usageRecorded();
 		assert.deepEqual(
 			priced.slice(before).map((item) => item.kind),
 			["conversation"],
 		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("Ask again opens the version it made before the cap was reached, sending nothing, and refuses a new one", async () => {
+	const { agent, priced } = await open("2029-05-08T09:00:00Z");
+	try {
+		const you = agent.as(OTHER);
+		const id = await chat(agent, "hello", OTHER);
+		const entry = (await you.forkMarks(id)).retry;
+		assert.ok(entry !== undefined, "Ask again is offered under the answered message");
+		const made = await askAgain(agent, OTHER, id, entry);
+		assert.equal(made.status, 204);
+		assert.ok(made.version !== undefined && made.version !== id);
+		const entries = await entriesOf(await idle(agent, made.version, OTHER));
+		await agent.usageRecorded();
+
+		// The cap reached since: pressed again where it was made, Ask again opens that version, as before.
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: await you.spend() } });
+		const before = priced.length;
+		assert.deepEqual(await askAgain(agent, OTHER, id, entry), {
+			status: 204,
+			limit: null,
+			text: "",
+			version: made.version,
+		});
+		assert.equal(Object.values((await you.forkMarks(made.version)).versions ?? {})[0]?.count, 2, "still one version");
+		assert.deepEqual(await entriesOf(await idle(agent, made.version, OTHER)), entries, "nothing written");
+
+		// Asked again in that version, which would make another, it is refused.
+		const again = (await you.forkMarks(made.version)).retry;
+		assert.ok(again !== undefined);
+		assert.deepEqual(await askAgain(agent, OTHER, made.version, again), {
+			status: 409,
+			limit: "person",
+			text: "This month's limit is still reached. Ask the administrator for more.",
+			version: undefined,
+		});
+		assert.equal(Object.values((await you.forkMarks(made.version)).versions ?? {})[0]?.count, 2, "no new version");
+		await agent.usageRecorded();
+		assert.equal(priced.length, before, "nothing reached the model");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("Ask again that forks would refuse anyway is refused for that, not for the limit, before and after a raise", async () => {
+	const { agent, priced } = await open("2029-06-05T09:00:00Z");
+	try {
+		const you = agent.as(OTHER);
+		const id = await chat(agent, "hello", OTHER);
+		const conversation = await idle(agent, id, OTHER);
+		await you.send(conversation, { text: "and more", files: [] }, "not-last", "en");
+		await conversation.waitForIdle(context);
+		const [first] = (await entriesOf(conversation)).filter((entry) => entry.kind === MESSAGE);
+		assert.ok(first !== undefined);
+		assert.notEqual((await you.forkMarks(id)).retry, first.id, "no longer the last message");
+		await agent.usageRecorded();
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: await you.spend() } });
+		const before = priced.length;
+
+		// A stale page's Ask again under a message that is no longer the last: the plain conflict, as without a limit.
+		const refused = {
+			status: 409,
+			limit: null,
+			text: `message ${first.id} of conversation ${id} cannot be asked again`,
+			version: undefined,
+		};
+		assert.deepEqual(await askAgain(agent, OTHER, id, first.id), refused);
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: null } });
+		assert.deepEqual(await askAgain(agent, OTHER, id, first.id), refused, "the same once raised");
+		assert.equal((await you.forkMarks(id)).versions, undefined, "no version");
+		await agent.usageRecorded();
+		assert.equal(priced.length, before, "nothing reached the model");
 	} finally {
 		await agent.close();
 	}
@@ -456,7 +585,7 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 		await you.send(conversation, { text: "please go on", files: [] }, "past-ceiling", "en");
 		assertWithheld(await entriesOf(conversation), "please go on", "ceiling");
 
-		// A branch carries what its source spent: it refuses too, and so does a Retry of what it refused.
+		// A branch carries what its source spent: it refuses too, and Ask again under what it refused makes no version.
 		const answer = entries.find((entry) => entry.kind === "pi.assistant");
 		assert.ok(answer !== undefined);
 		const branch = await idle(agent, await you.branch(conversation, answer.id), OTHER);
@@ -464,16 +593,23 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 		assertWithheld(await entriesOf(branch), "from here", "ceiling");
 		const retry = (await you.forkMarks(branch.id)).retry;
 		assert.ok(retry !== undefined);
-		const again = await idle(agent, await you.retry(branch, retry as EntryId, "en"), OTHER);
-		assertWithheld(await entriesOf(again), "from here", "ceiling");
+		assert.deepEqual(await askAgain(agent, OTHER, branch.id, retry), {
+			status: 409,
+			limit: "ceiling",
+			text: "This conversation's spending limit is still reached. Start a new conversation to go on.",
+			version: undefined,
+		});
+		assert.equal((await you.forkMarks(branch.id)).versions, undefined, "no version");
+		assertWithheld(await entriesOf(branch), "from here", "ceiling");
 		await agent.usageRecorded();
 		assert.equal(priced.length, before + 2, "nothing more reached the model");
 
-		// Raised, the Retry sends it.
+		// Raised, Ask again sends it, in a version.
 		await agent.as(OWNER).usage?.setLimits({ ceiling: null });
-		const raised = (await you.forkMarks(again.id)).retry;
-		assert.ok(raised !== undefined);
-		const sent = await idle(agent, await you.retry(again, raised as EntryId, "en"), OTHER);
+		const made = await askAgain(agent, OTHER, branch.id, retry);
+		assert.equal(made.status, 204);
+		assert.ok(made.version !== undefined && made.version !== branch.id);
+		const sent = await idle(agent, made.version, OTHER);
 		assert.equal((await entriesOf(sent)).at(-1)?.kind, "pi.assistant");
 	} finally {
 		await agent.close();

@@ -272,7 +272,8 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	);
 
 	// The reader's last message asked again, in a version of the thread the page navigates to: refused once it is no
-	// longer the last (a stale page) or when its answer changed something. Asked again, it is the same version.
+	// longer the last (a stale page) or when its answer changed something, and while a limit would keep it from the
+	// model again, which the page says (`LimitReached`). Asked again, it is the same version.
 	app.post(
 		"/c/:id/retry",
 		onConversation(async (c, conversation) => {

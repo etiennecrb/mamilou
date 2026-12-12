@@ -201,13 +201,20 @@ test("an edited message goes to the version it makes, with no text when its file
 	]);
 });
 
-test("Ask again goes to the version it makes, and is refused for a message that is no longer the last", async () => {
+test("Ask again goes to the version it makes, and is refused for a message that is no longer the last, or at a limit", async () => {
 	const { ForkError } = await import("../src/agent/forks.ts");
+	const { LimitReached } = await import("../src/agent/caps.ts");
 	const asked: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
 		retry: async (_conversation: unknown, entry: number) => {
 			asked.push(entry);
+			if (entry === 30) {
+				throw new LimitReached("person", false, "retry");
+			}
+			if (entry === 31) {
+				throw new LimitReached("ceiling", true, "retry");
+			}
 			if (entry !== 21) {
 				throw new ForkError("not the last message");
 			}
@@ -215,20 +222,38 @@ test("Ask again goes to the version it makes, and is refused for a message that 
 		},
 	});
 	const app = createApp(agent);
-	const retry = (entry: string) =>
+	const retry = (entry: string, language = "en") =>
 		app.fetch(
 			new Request("http://localhost/c/1/retry", {
 				method: "POST",
-				headers: { "hx-request": "true" },
+				headers: { "hx-request": "true", cookie: `lang=${language}` },
 				body: new URLSearchParams({ entry }),
 			}),
 		);
 	const made = await retry("21");
 	assert.equal(made.status, 204);
 	assert.equal(made.headers.get("hx-redirect"), "/c/13");
-	assert.equal((await retry("20")).status, 409);
+	// A stale page's conflict is not for the page: it names no limit.
+	const stale = await retry("20");
+	assert.equal(stale.status, 409);
+	assert.equal(stale.headers.get("limit-reached"), null);
 	assert.equal((await retry("x")).status, 400);
-	assert.deepEqual(asked, [21, 20]);
+	// A limit's says so in the reader's language, the owner's pointing to the usage page.
+	const capped = await retry("30");
+	assert.deepEqual(
+		[capped.status, capped.headers.get("limit-reached"), await capped.text()],
+		[409, "person", "This month's limit is still reached. Ask the administrator for more."],
+	);
+	const ceiling = await retry("31", "fr");
+	assert.deepEqual(
+		[ceiling.status, ceiling.headers.get("limit-reached"), await ceiling.text()],
+		[
+			409,
+			"ceiling",
+			"La limite de dépense de cette conversation est toujours atteinte. Augmente-la d’abord sur la page Consommation.",
+		],
+	);
+	assert.deepEqual(asked, [21, 20, 30, 31]);
 });
 
 test("Branch goes to the branch an answer makes, and is refused to a reader who is not the owner or while a run goes on", async () => {

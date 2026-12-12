@@ -1332,13 +1332,13 @@
 	}
 
 	/* Under each answered turn: back to its start, then its menu. A pointer sees it while it hovers the turn or a key
-	   focuses the toolbar; a touch screen, which has no hover, always does. It shows and hides at once: Safari can leave
-	   a fading-out element painted after it reaches transparent. */
+	   focuses the toolbar, or while it says why Ask again was refused; a touch screen, which has no hover, always does.
+	   It shows and hides at once: Safari can leave a fading-out element painted after it reaches transparent. */
 	.answer-toolbar {
 		@apply -mt-1 -ms-1.5 flex w-fit items-center gap-1 py-0.5 pe-3 text-xs text-muted-foreground;
 	}
 	@media (hover: hover) {
-		.turn:not(:hover) > .answer-toolbar:not(:focus-within) {
+		.turn:not(:hover) > .answer-toolbar:not(:focus-within, :has(> .limit-refusal:not([hidden]))) {
 			@apply opacity-0;
 		}
 		/* Hidden until hovered, it reserves no row of its own: it floats in the space between this turn and the next
@@ -2526,6 +2526,16 @@
 	}
 	.alert[data-limit] > section {
 		@apply text-pretty text-attention-foreground;
+	}
+	/* Why a limit refused what a button asked, beside it (`RefusalLine`): a short line in the same amber. */
+	.limit-refusal {
+		@apply text-xs text-pretty text-attention-foreground;
+	}
+	.failed-retry > .limit-refusal {
+		@apply mt-2;
+	}
+	.answer-toolbar > .limit-refusal {
+		@apply ms-1;
 	}
 	.composer-project {
 		@apply col-span-full row-1 flex min-w-0 items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground;

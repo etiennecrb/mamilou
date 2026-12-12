@@ -158,7 +158,7 @@ function durationOf(ms: number, language: Language): string {
  * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Ask again, under the last
  * answer, and Branch from here. The menu opens above its button, over the answer, so the last answer's does not run
  * past the transcript's end; on a phone it is a sheet. With a pointer the toolbar shows on hover; a touch screen, which
- * has no hover, always shows it.
+ * has no hover, always shows it. Ask again refused for a limit says why beside the menu (`RefusalLine`).
  */
 function AnswerToolbar({
 	entry,
@@ -231,6 +231,7 @@ function AnswerToolbar({
 						hx-post={retry.post}
 						hx-vals={JSON.stringify({ entry: retry.entry })}
 						hx-disabled-elt="this"
+						data-refusal={refusalId(retry)}
 					>
 						<RotateCcwIcon />
 						{t(language, "retryAnswer")}
@@ -253,13 +254,26 @@ function AnswerToolbar({
 					</button>
 				)}
 			</ActionsMenu>
+			{retry !== undefined && <RefusalLine id={refusalId(retry)} />}
 		</div>
 	);
 }
 
+/** The id of the line that says why Ask again of `retry`'s message was refused. */
+const refusalId = (retry: { entry: number }) => `retry-refusal-${retry.entry}`;
+
+/**
+ * Where the page says why a limit refused what a button asked (`data-refusal` names it): hidden and empty until then,
+ * when app/transcript.js writes the server's words in it, and calm, in the amber of a limit's notice.
+ */
+function RefusalLine({ id }: { id: string }) {
+	return <p id={id} class="limit-refusal" hidden />;
+}
+
 /**
  * Under a last turn that failed before it answered (its response's error, or the notice that the message got none):
- * Ask again, which makes a version with the same message, as the last answer's toolbar does.
+ * Ask again, which makes a version with the same message, as the last answer's toolbar does, and the line that says
+ * why a limit refused it.
  */
 function FailedRetry({ retry, language }: { retry: { post: string; entry: number }; language: Language }) {
 	return (
@@ -272,10 +286,12 @@ function FailedRetry({ retry, language }: { retry: { post: string; entry: number
 				hx-post={retry.post}
 				hx-vals={JSON.stringify({ entry: retry.entry })}
 				hx-disabled-elt="this"
+				data-refusal={refusalId(retry)}
 			>
 				<RotateCcwIcon />
 				{t(language, "retryAnswer")}
 			</button>
+			<RefusalLine id={refusalId(retry)} />
 		</div>
 	);
 }

@@ -81,9 +81,26 @@ function copied<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/** The request of the version asking message `entry` of conversation `id` again: one, however often it is pressed. */
+const retryRequest = (id: ConversationId, entry: EntryId) => `retry:${id}:${entry}`;
+
 /** The forks of conversations: making them, and what the reader may fork. */
 export function forkings(deps: ForkDeps) {
 	const { harness, context } = deps;
+
+	/** Inside `tx`, the fork among `forks` that request `request` made, while its thread is visible: it is made once. */
+	async function madeAlready(
+		tx: Tx,
+		forks: readonly ConversationId[] | undefined,
+		request: string,
+	): Promise<ConversationId | undefined> {
+		for (const made of forks ?? []) {
+			if ((await tx.doc(Fork, made)).request === request && (await tx.doc(Thread, made)).visibility === "visible") {
+				return made;
+			}
+		}
+		return undefined;
+	}
 
 	/**
 	 * Fork conversation `source` at entry `at`, as `fork` says, in one commit, or find the live fork that request made
@@ -112,13 +129,9 @@ export function forkings(deps: ForkDeps) {
 		return harness.commit(async (tx) => {
 			// The forks already made from where this one comes from: a version's thread, or a branch's source.
 			const from = await tx.doc(Fork, fork.kind === "version" && fork.of !== undefined ? fork.of : source);
-			for (const made of (fork.kind === "version" ? from.versions : from.branches) ?? []) {
-				if (
-					(await tx.doc(Fork, made)).request === fork.request &&
-					(await tx.doc(Thread, made)).visibility === "visible"
-				) {
-					return made;
-				}
+			const made = await madeAlready(tx, fork.kind === "version" ? from.versions : from.branches, fork.request);
+			if (made !== undefined) {
+				return made;
 			}
 			const { id } =
 				at === undefined
@@ -448,16 +461,11 @@ export function forkings(deps: ForkDeps) {
 	}
 
 	/**
-	 * A version of thread `conversation` from `person`'s message `entry`, with what it carries (`edit`, below): the one
-	 * fork `request` names, an edit's, saying `text`, or an ask again's, saying what the message said.
+	 * What a version of `person`'s message `entry` of `conversation` would say, `text` or what it said, and its files but
+	 * those deleted since. Refused while a run is under way, for an entry that is not their message there, and when it
+	 * would say nothing.
 	 */
-	async function versionFrom(
-		conversation: Conversation,
-		entry: EntryId,
-		person: string,
-		request: string,
-		text?: string,
-	): Promise<{ id: ConversationId; text: string; files: { sha: string; name: string }[]; steps: string[] }> {
+	async function versionOf(conversation: Conversation, entry: EntryId, person: string, text?: string) {
 		if (await busy(conversation.id)) {
 			throw new ForkError(`conversation ${conversation.id} is busy`);
 		}
@@ -476,6 +484,28 @@ export function forkings(deps: ForkDeps) {
 		if (said.trim() === "" && files.length === 0) {
 			throw new ForkError(`message ${entry} would say nothing`);
 		}
+		return { said, files };
+	}
+
+	/** Refuses asking `person`'s message `entry` of `conversation` again unless `retryable` offers it. */
+	async function askable(conversation: Conversation, entry: EntryId, person: string): Promise<void> {
+		if ((await retryable(conversation, person)) !== entry) {
+			throw new ForkError(`message ${entry} of conversation ${conversation.id} cannot be asked again`);
+		}
+	}
+
+	/**
+	 * A version of thread `conversation` from `person`'s message `entry`, with what it carries (`edit`, below): the one
+	 * fork `request` names, an edit's, saying `text`, or an ask again's, saying what the message said.
+	 */
+	async function versionFrom(
+		conversation: Conversation,
+		entry: EntryId,
+		person: string,
+		request: string,
+		text?: string,
+	): Promise<{ id: ConversationId; text: string; files: { sha: string; name: string }[]; steps: string[] }> {
+		const { said, files } = await versionOf(conversation, entry, person, text);
 		const before = (
 			await conversation.entries({ order: "descending", maxEntryId: (entry - 1) as EntryId }, 1, undefined, context)
 		).items[0];
@@ -509,10 +539,19 @@ export function forkings(deps: ForkDeps) {
 		 * (`retryable`). Asked twice from one version, it is one version.
 		 */
 		async retry(conversation: Conversation, entry: EntryId, person: string) {
-			if ((await retryable(conversation, person)) !== entry) {
-				throw new ForkError(`message ${entry} of conversation ${conversation.id} cannot be asked again`);
-			}
-			return versionFrom(conversation, entry, person, `retry:${conversation.id}:${entry}`);
+			await askable(conversation, entry, person);
+			return versionFrom(conversation, entry, person, retryRequest(conversation.id, entry));
+		},
+		/**
+		 * What `retry` would do, doing nothing: refuse as it refuses, or find the version it would open again, which
+		 * asking twice made (`madeAlready`); `undefined` when it would make one.
+		 */
+		async retrying(conversation: Conversation, entry: EntryId, person: string): Promise<ConversationId | undefined> {
+			await askable(conversation, entry, person);
+			await versionOf(conversation, entry, person);
+			const of = await threadRoot(conversation.id);
+			const request = retryRequest(conversation.id, entry);
+			return harness.commit(async (tx) => madeAlready(tx, (await tx.doc(Fork, of)).versions, request), context);
 		},
 		/**
 		 * A branch of `conversation` from its answer `entry`: a thread of its own, its owner's like its source, which

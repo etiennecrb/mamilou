@@ -857,6 +857,10 @@ const en = {
 	noticeCeilingStoppedOwner:
 		"Stopped: this conversation has reached its spending limit. Start a new conversation, or raise the limit on the usage page.",
 	noticeUsageLink: "Open the usage page",
+	retryCapped: "This month's limit is still reached. Ask the administrator for more.",
+	retryCappedOwner: "This month's limit is still reached. Raise it on the usage page first.",
+	retryCeiling: "This conversation's spending limit is still reached. Start a new conversation to go on.",
+	retryCeilingOwner: "This conversation's spending limit is still reached. Raise it on the usage page first.",
 	runCapped: "Not run: this month's limit is reached",
 	runCeiling: "Stopped: its conversation reached its spending limit",
 } as const;
@@ -1666,6 +1670,12 @@ const fr: Record<MessageKey, string> = {
 	noticeCeilingStoppedOwner:
 		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation, ou augmente la limite sur la page Consommation.",
 	noticeUsageLink: "Ouvrir la page Consommation",
+	retryCapped: "La limite de ce mois est toujours atteinte. Demande à l’administrateur de l’augmenter.",
+	retryCappedOwner: "La limite de ce mois est toujours atteinte. Augmente-la d’abord sur la page Consommation.",
+	retryCeiling:
+		"La limite de dépense de cette conversation est toujours atteinte. Commence une nouvelle conversation pour continuer.",
+	retryCeilingOwner:
+		"La limite de dépense de cette conversation est toujours atteinte. Augmente-la d’abord sur la page Consommation.",
 	runCapped: "Non lancée : la limite de ce mois est atteinte",
 	runCeiling: "Arrêtée : sa conversation a atteint sa limite de dépense",
 };

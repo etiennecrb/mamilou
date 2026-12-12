@@ -4,14 +4,16 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { setCookie } from "hono/cookie";
 import { type Agent, NotYours } from "../agent/agent.ts";
+import { LimitReached } from "../agent/caps.ts";
 import { CatalogError } from "../agent/catalog.ts";
 import { ForkError } from "../agent/forks.ts";
 import { LibraryError } from "../agent/library.ts";
 import { UnknownEntry } from "../agent/model-choice.ts";
 import { NoteError } from "../agent/notes.ts";
 import { ScheduleError } from "../agent/schedules.ts";
+import { refusalKey } from "../agent/steps.ts";
 import { config } from "../config.ts";
-import { isLanguage } from "../i18n.ts";
+import { isLanguage, t } from "../i18n.ts";
 import { problemText } from "../ui/connectors.tsx";
 import { ErrorPage } from "../ui/error-page.tsx";
 import { PDFJS_FILES } from "../ui/files.tsx";
@@ -241,6 +243,12 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		// The catalog's, said in the page's language.
 		if (error instanceof CatalogError) {
 			return c.text(problemText(languageOf(c), error.problem), 409);
+		}
+		// A limit's, said in the page's language beside the button pressed (app/transcript.js), which tells it from the
+		// other conflicts by the limit in Limit-Reached.
+		if (error instanceof LimitReached) {
+			c.header("Limit-Reached", error.limit);
+			return c.text(t(languageOf(c), refusalKey(error.limit, error.owner, error.action)), 409);
 		}
 		console.error(error);
 		return errorPage(c, 500) ?? c.text("Internal Server Error", 500);

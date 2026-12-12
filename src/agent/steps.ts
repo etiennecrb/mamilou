@@ -31,6 +31,19 @@ export function noticeKey(limit: Limit, owner: boolean, stopped = false): Messag
 	return owner ? "noticeCappedOwner" : "noticeCapped";
 }
 
+/** The lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then the owner. */
+const REFUSALS = {
+	retry: { cap: ["retryCapped", "retryCappedOwner"], ceiling: ["retryCeiling", "retryCeilingOwner"] },
+} as const satisfies Record<string, Record<"cap" | "ceiling", readonly [MessageKey, MessageKey]>>;
+
+/**
+ * What the page says when limit `limit` refused the reader `action`, to the owner, who can raise it, or anyone else:
+ * Ask again (`retry`), whose message it would keep from the model again.
+ */
+export function refusalKey(limit: Limit, owner: boolean, action: keyof typeof REFUSALS): MessageKey {
+	return REFUSALS[action][limit === "ceiling" ? "ceiling" : "cap"][owner ? 1 : 0];
+}
+
 /** One piece of a response, in the order the model produced it: text, a thinking block or a tool call. */
 type Part = AssistantMessage["content"][number];
 

@@ -578,6 +578,22 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
+	 * What keeps the next input to conversation `conversation` from the model now, as the commit that would admit it
+	 * judges it, every response stored so far counted. Its payer is whom `payer` names from the thread as that commit
+	 * reads it (`undefined` for the family). `undefined` when it may go.
+	 */
+	async function limitOn(
+		conversation: Conversation,
+		payer: (thread: ThreadState) => string | undefined,
+	): Promise<Limit | undefined> {
+		await limits.recorded();
+		return harness.commit(
+			async (tx) => limits.refusalIn(tx, conversation.id, payer(await tx.doc(Thread, conversation.id))),
+			context,
+		);
+	}
+
+	/**
 	 * Before a card's decision does anything, whether a limit keeps `person`'s decision `requestId` from conversation
 	 * `conversation`'s model: then the card stays open, for once the limit is raised, and a notice under it, written
 	 * once, says why. False for a decision already sent.
@@ -799,11 +815,7 @@ export function messenger(deps: MessengerDeps) {
 			const sent = await harness.commit((tx) => tx.submissionByRequest(conversation.id, requestId), context);
 			return sent === undefined ? "gone" : "steered";
 		}
-		await limits.recorded();
-		const capped = await harness.commit(async (tx) => {
-			const payer = payerOf(item.entry, await tx.doc(Thread, conversation.id));
-			return limits.refusalIn(tx, conversation.id, payer);
-		}, context);
+		const capped = await limitOn(conversation, (thread) => payerOf(item.entry, thread));
 		if (capped !== undefined) {
 			return "held";
 		}
@@ -1040,6 +1052,7 @@ export function messenger(deps: MessengerDeps) {
 		sendDecision,
 		withheld,
 		keptFromModel,
+		limitOn,
 		answer,
 		steer,
 		waitsOnAnswer,
