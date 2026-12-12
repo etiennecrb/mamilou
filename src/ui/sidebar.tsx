@@ -462,6 +462,7 @@ function ProjectGroup({
 								href={`/projects/${note.id}`}
 								aria-current={note.id === open ? "page" : undefined}
 								title={note.title}
+								data-hold
 							>
 								{note.title}
 							</a>

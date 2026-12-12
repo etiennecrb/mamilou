@@ -971,6 +971,11 @@ test("the sidebar shows ten threads after the starred ones, three per project, t
 	assert.match(out, /<a role="menuitem" href="\/projects\/7\/new">.*?New conversation<\/a>/);
 	assert.match(out, /hx-post="\/projects\/7\/archive" hx-target="#threads"/);
 	assert.match(out, /data-project-delete="7" data-title="Andalousie"/);
+	// Holding the project's name opens that menu, as holding a thread's row does; the Projects page's row and the
+	// project's conversations have none to open.
+	assert.match(out, /<a class="project-fold-name" href="\/projects\/7" title="Andalousie" data-hold="true">/);
+	assert.match(out, /<a class="project-fold-name" href="\/projects">/);
+	assert.doesNotMatch(out, /<li data-project-chat="true"[^>]*>\s*<a[^>]*data-hold/);
 });
 
 test("a running thread's row shows a spinner in its menu button's place", async () => {
