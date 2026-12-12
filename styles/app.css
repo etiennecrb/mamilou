@@ -2195,9 +2195,10 @@
 		@apply me-1 w-auto font-normal text-muted-foreground;
 	}
 	/* The edit form shows the fields of the rule chosen only, and whose it is unless a project decides: a field's own
-	   class, not a utility, which would outrank the rule hiding it. */
+	   class, not a utility, which would outrank the rule hiding it. It has a row's padding but not its time column: its
+	   fields go one under the other, each the form's width. */
 	.schedule-form {
-		@apply gap-4;
+		@apply grid-cols-1 gap-4;
 	}
 	.schedule-field {
 		@apply grid gap-2;
