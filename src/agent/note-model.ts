@@ -5,6 +5,8 @@ export const NOTE_OPEN_TOOL = "note_open";
 
 export const NOTE_EDIT_TOOL = "note_edit";
 
+export const NOTE_SEARCH_TOOL = "note_search";
+
 /** The note every prompt holds whole. It is never renamed, archived or merged. */
 const SPECIAL_NOTES = ["family"] as const;
 
