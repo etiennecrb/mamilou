@@ -33,6 +33,7 @@ test("a fetch of an address the model wrote asks first, and everything else goes
 	assert.equal(modeOf(FETCH), "auto");
 	assert.equal(modeOf("mcp__exa__web_search_exa"), "always");
 	assert.equal(modeOf("note_edit"), "always");
+	assert.equal(modeOf("note_search"), "always");
 	assert.equal(modeOf("toString"), "always", "no inherited key counts as a mode");
 });
 

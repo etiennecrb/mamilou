@@ -1,9 +1,10 @@
 // Notes: what the assistant keeps from one conversation to the next, each a Markdown text. One special note, Family,
 // holds what helps in any conversation: the people of the family, a section each, and their home. Every prompt holds it
 // whole, under a character limit. Every other note holds one topic (a list, a plan, a project, a design), and the
-// prompt only lists its title and summary: the model opens it with `note_open` when a message touches its topic. It
-// keeps notes as it goes with `note_edit`, which shows in the transcript as a step, and people read and correct them on
-// the Notes page.
+// prompt only lists its title and summary: the model opens it with `note_open` when a message touches its topic, and
+// searches the notes' text with `note_search`, as with grep, to find where something is already written. It keeps
+// notes as it goes with `note_edit`, which shows in the transcript as a step, and people read and correct them on the
+// Notes page.
 //
 // A note is a person's or the family's (`people.ts`). Family is the family's, and so are the family's projects and the
 // notes shared conversations start; a note a private conversation starts is its owner's. A conversation's prompt and
@@ -36,7 +37,8 @@ import {
 	section,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, opt, type Static, str, unsafe } from "@earendil-works/pi-schema";
+import { RE2JS } from "re2js";
 import { config } from "../config.ts";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import {
@@ -48,6 +50,7 @@ import {
 	NOTE_BODY_MAX,
 	NOTE_EDIT_TOOL,
 	NOTE_OPEN_TOOL,
+	NOTE_SEARCH_TOOL,
 	NOTE_STATES,
 	NOTE_SUMMARY_MAX,
 	NOTE_TITLE_MAX,
@@ -1606,6 +1609,342 @@ const showNote = defineTool({
 	},
 });
 
+/** A search's pattern, in characters, at most. */
+const PATTERN_MAX = 500;
+/**
+ * A pattern's steps, once RE2 expands its repeats, at most. RE2 runs in time linear in the text, but also in the
+ * pattern's steps when its fast engine gives up: chained counts such as "[ab]{1000}" made a single line of 20,000
+ * characters take seconds, and 600 steps, room for any plain text of PATTERN_MAX, a few hundred milliseconds.
+ */
+const PATTERN_STEPS_MAX = 600;
+/**
+ * How long a search may run, on the Harness's clock, checked between lines: one line alone can take a few hundred
+ * milliseconds, and a full notebook on a slow or busy machine a good deal less than this.
+ */
+const SEARCH_MS = 1_000;
+const SEARCH_LIMIT = 50;
+const SEARCH_LIMIT_MAX = 200;
+const SEARCH_CONTEXT_MAX = 20;
+/** A search's result, in characters, at most, whatever the pattern matches. */
+const SEARCH_OUTPUT_MAX = 10_000;
+/** A line shown longer than this is cut around its match. */
+const SEARCH_LINE_MAX = 300;
+/** How much of a long line is looked at at once for where its match starts, to cut around it. */
+const MATCH_WINDOW = 1_000;
+const SEARCH_FIELDS = ["text", "title", "summary", "aliases"] as const;
+const SEARCH_OUTPUTS = ["lines", "notes", "count"] as const;
+const LINE_CUT = " [line cut]";
+
+/** Why RE2 refused `pattern`, from the part it names, in words that say what to change. */
+function patternFault(pattern: string, error: unknown): string {
+	const { error: fault, input } = error as { error?: unknown; input?: unknown };
+	if (typeof fault !== "string" || typeof input !== "string") {
+		return "it could not be read as a regular expression";
+	}
+	// The case flag the search adds is part of what RE2 quotes back.
+	const part = input.replace(/^\(\?i\)/, "");
+	if (/^\\[1-9k]/.test(part) || (part === "(?P" && pattern.includes("(?P="))) {
+		return `backreferences, such as ${quote(part)}, are not supported`;
+	}
+	if (/^\(\?<?[=!]/.test(part)) {
+		return "look-ahead and look-behind, such as (?= or (?<!, are not supported";
+	}
+	if (fault === "invalid repeat count") {
+		return `the repeat count ${quote(part)} is invalid or too large: a count is 1000 at most, and counts inside counts multiply`;
+	}
+	return `${fault}: ${quote(part)}`;
+}
+
+/** `pattern` as RE2 runs it: matched literally when `fixed`, in any case unless `caseSensitive`. */
+function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean): RE2JS {
+	if (pattern === "") {
+		throw new NoteError("Give a pattern: the text, or the regular expression, to find.");
+	}
+	if (pattern.length > PATTERN_MAX) {
+		throw new NoteError(`A pattern is ${PATTERN_MAX} characters at most: yours has ${pattern.length}.`);
+	}
+	let compiled: RE2JS;
+	try {
+		compiled = RE2JS.compile(fixed ? RE2JS.quote(pattern) : pattern, caseSensitive ? 0 : RE2JS.CASE_INSENSITIVE);
+	} catch (error) {
+		throw new NoteError(
+			`The pattern ${quote(pattern)} cannot be searched: ${patternFault(pattern, error)}. The syntax is RE2's, as ripgrep's; give fixed for plain text.`,
+		);
+	}
+	if (compiled.programSize() > PATTERN_STEPS_MAX) {
+		throw new NoteError(
+			`The pattern ${quote(pattern)} is too complex to search: its repeats make ${compiled.programSize()} steps, over ${PATTERN_STEPS_MAX}. Use + or * rather than large counts.`,
+		);
+	}
+	return compiled;
+}
+
+/**
+ * Where a match of `line`, which matches, starts. First in windows of it, so finding where costs a window's length,
+ * whatever the line's: a match counts only away from a window's edges that are not the line's, where `^`, `$` and `\b`
+ * would take the edge for the line's start or end, or a repeat would stop short. Failing that, in the whole line,
+ * which the cap on a pattern's steps keeps to a few hundred milliseconds.
+ */
+function matchStart(pattern: RE2JS, line: string): number {
+	for (let at = 0; at < line.length; at += MATCH_WINDOW / 2) {
+		const window = line.slice(at, at + MATCH_WINDOW);
+		const matcher = pattern.test(window) ? pattern.matcher(window) : undefined;
+		while (matcher?.find() === true) {
+			if ((at === 0 || matcher.start() > 0) && (at + window.length === line.length || matcher.end() < window.length)) {
+				return at + matcher.start();
+			}
+		}
+	}
+	const matcher = pattern.matcher(line);
+	return matcher.find() ? matcher.start() : 0;
+}
+
+/** `line` as a search shows it: whole, or, past SEARCH_LINE_MAX, cut around where it matches (`start`) and marked. */
+function shownLine(line: string, start: number): string {
+	if (line.length <= SEARCH_LINE_MAX) {
+		return line;
+	}
+	const unpaired = (at: number) => /[\udc00-\udfff]/.test(line[at] ?? "");
+	let from = Math.max(0, Math.min(start - SEARCH_LINE_MAX / 3, line.length - SEARCH_LINE_MAX));
+	from -= unpaired(from) ? 1 : 0;
+	let to = from + SEARCH_LINE_MAX;
+	to += unpaired(to) ? 1 : 0;
+	return `${from > 0 ? "…" : ""}${line.slice(from, to)}${to < line.length ? "…" : ""}${LINE_CUT}`;
+}
+
+/** What `note_search` takes: a pattern, where to look, and what to show of what matches. */
+const NOTE_SEARCH_PARAMETERS = obj({
+	pattern: str({
+		description: `What to find: a regular expression, or plain text with fixed. At most ${PATTERN_MAX} characters.`,
+	}),
+	fixed: opt(bool({ description: "Match the pattern as plain text, its dots and brackets included." })),
+	caseSensitive: opt(bool({ description: "Tell capitals apart, which the search ignores otherwise." })),
+	in: opt(
+		arr(unsafe<(typeof SEARCH_FIELDS)[number]>({ type: "string", enum: [...SEARCH_FIELDS] }), {
+			description:
+				"Where to search: the notes' text alone unless you say; their titles, summaries and other names too.",
+		}),
+	),
+	notes: opt(
+		arr(str(), {
+			description:
+				"Only these notes, each by its title, another of its names, or its #number, as note_open takes them: in any state, unless states is given.",
+		}),
+	),
+	states: opt(
+		arr(unsafe<NoteState>({ type: "string", enum: [...NOTE_STATES] }), {
+			description:
+				"Which notes: the active ones unless you say; archived ones, or those in the trash, when asked about.",
+		}),
+	),
+	before: opt(int({ minimum: 0, maximum: SEARCH_CONTEXT_MAX, description: "Lines shown before each match." })),
+	after: opt(int({ minimum: 0, maximum: SEARCH_CONTEXT_MAX, description: "Lines shown after each match." })),
+	context: opt(
+		int({ minimum: 0, maximum: SEARCH_CONTEXT_MAX, description: "Lines shown before and after each match." }),
+	),
+	output: opt(
+		unsafe<(typeof SEARCH_OUTPUTS)[number]>({
+			type: "string",
+			enum: [...SEARCH_OUTPUTS],
+			description:
+				"lines, the matching lines (the default); notes, only the notes that match; count, how many lines in each.",
+		}),
+	),
+	limit: opt(
+		int({
+			minimum: 1,
+			maximum: SEARCH_LIMIT_MAX,
+			description: `How many matching lines to show, ${SEARCH_LIMIT} unless you say; the result says how many it left out.`,
+		}),
+	),
+});
+
+type SearchArgs = Static<typeof NOTE_SEARCH_PARAMETERS>;
+
+/** What matched in one note: its labelled fields, then the lines of its text, counted from 0. */
+type NoteMatch = { note: Note; fields: string[]; lines: number[] };
+
+/** A note as a search names it: its title and number, and whether it is archived or in the trash. */
+function searchedNote(note: Note): string {
+	const where = { active: "", archived: ", archived", trashed: ", in the trash" }[note.state];
+	return `${note.title} (#${note.id}${where})`;
+}
+
+/**
+ * What a search of `data`, the notes a conversation sees (`notesFor`), finds, as the model reads it: grouped by note,
+ * with grep's line numbers and context, at most SEARCH_OUTPUT_MAX characters. Line numbers count the lines of a note's
+ * text from 1, as `note_open` shows it, and a line comes back whole, as it is written, unless it is too long.
+ */
+function searchNotes(data: NotesData, args: SearchArgs, now: () => number): string {
+	const pattern = searchPattern(args.pattern, args.fixed === true, args.caseSensitive === true);
+	const fields = new Set(args.in === undefined || args.in.length === 0 ? ["text"] : args.in);
+	const named = args.notes === undefined || args.notes.length === 0 ? undefined : args.notes;
+	// The active notes unless states says, but a note named in any state, unless states says: naming it asks for it.
+	const states = args.states === undefined || args.states.length === 0 ? undefined : new Set(args.states);
+	const notes = (named === undefined ? data.notes : [...new Set(named.map((ref) => noteOf(data, ref)))]).filter(
+		(note) => (states === undefined ? named !== undefined || note.state === "active" : states.has(note.state)),
+	);
+	const deadline = now() + SEARCH_MS;
+	const inTime = () => {
+		if (now() > deadline) {
+			throw new NoteError(
+				`The search took over ${SEARCH_MS} ms and stopped: give a simpler pattern, or name the notes to search.`,
+			);
+		}
+	};
+	const matches: NoteMatch[] = [];
+	for (const note of notes) {
+		const match: NoteMatch = { note, fields: [], lines: [] };
+		const field = (label: string, value: string) => {
+			if (value !== "" && pattern.test(value)) {
+				match.fields.push(`${label}: ${value}`);
+			}
+		};
+		if (fields.has("title")) {
+			field("title", note.title);
+		}
+		if (fields.has("summary")) {
+			field("summary", note.summary);
+		}
+		if (fields.has("aliases")) {
+			for (const alias of note.aliases) {
+				field("also called", alias);
+			}
+		}
+		const lines = fields.has("text") && note.body !== "" ? note.body.split("\n") : [];
+		for (const [index, line] of lines.entries()) {
+			inTime();
+			if (pattern.test(line)) {
+				match.lines.push(index);
+			}
+		}
+		if (match.fields.length + match.lines.length > 0) {
+			matches.push(match);
+		}
+	}
+	const total = matches.reduce((sum, match) => sum + match.fields.length + match.lines.length, 0);
+	if (total === 0) {
+		return `No note matches ${quote(args.pattern)}.`;
+	}
+	const head = `${total} matching line(s) in ${matches.length} note(s).`;
+	if (args.output === "notes" || args.output === "count") {
+		const listed = matches.map((match) => {
+			const count = args.output === "count" ? `: ${match.fields.length + match.lines.length}` : "";
+			return { line: `- ${searchedNote(match.note)}${count}`, match: true };
+		});
+		return capped([head], listed, "note(s)");
+	}
+	const limit = Math.min(args.limit ?? SEARCH_LIMIT, SEARCH_LIMIT_MAX);
+	const { lines, left } = matchedLines(matches, args, limit, pattern, inTime);
+	const intro = [
+		head,
+		"Line numbers count the lines of a note's text from 1, as note_open shows it under its heading. A line comes back whole, as it is written: give it as show_note's from, or as note_edit's replace old when it occurs once in the note.",
+	];
+	if (lines.some(({ line }) => line.endsWith(LINE_CUT))) {
+		intro.push(`A line that ends in${LINE_CUT} is only part of it: open the note to quote it.`);
+	}
+	return capped(intro, lines, "matching line(s)", left > 0 ? `${left} past the limit of ${limit}` : undefined);
+}
+
+/** A line of a search's result, and whether it is one of the matches, which the limit and the cap count. */
+type ResultLine = { line: string; match: boolean };
+
+/**
+ * The lines a search shows, grouped by note: each note's heading, its matching fields, then its matching lines with
+ * those around them, "--" between parts apart when it shows some, up to `limit` matches; and how many it left out
+ * past that.
+ */
+function matchedLines(
+	matches: readonly NoteMatch[],
+	args: SearchArgs,
+	limit: number,
+	pattern: RE2JS,
+	inTime: () => void,
+): { lines: ResultLine[]; left: number } {
+	const around = (value: number | undefined) => Math.min(Math.max(value ?? args.context ?? 0, 0), SEARCH_CONTEXT_MAX);
+	const [before, after] = [around(args.before), around(args.after)];
+	const lines: ResultLine[] = [];
+	let room = limit;
+	let left = 0;
+	for (const match of matches) {
+		const fields = match.fields.slice(0, room);
+		const kept = new Set(match.lines.slice(0, room - fields.length));
+		left += match.fields.length + match.lines.length - fields.length - kept.size;
+		room -= fields.length + kept.size;
+		if (fields.length + kept.size === 0) {
+			continue;
+		}
+		lines.push({ line: `# ${searchedNote(match.note)}`, match: false });
+		lines.push(...fields.map((line) => ({ line, match: true })));
+		const text = match.note.body.split("\n");
+		const shown = new Set<number>();
+		for (const index of kept) {
+			for (let line = Math.max(index - before, 0); line <= Math.min(index + after, text.length - 1); line += 1) {
+				shown.add(line);
+			}
+		}
+		let last: number | undefined;
+		for (const index of [...shown].sort((a, b) => a - b)) {
+			inTime();
+			if (last !== undefined && index > last + 1 && before + after > 0) {
+				lines.push({ line: "--", match: false });
+			}
+			last = index;
+			const line = text[index] ?? "";
+			const matched = kept.has(index);
+			const start = matched && line.length > SEARCH_LINE_MAX ? matchStart(pattern, line) : 0;
+			lines.push({ line: `${index + 1}${matched ? ":" : "-"} ${shownLine(line, start)}`, match: matched });
+		}
+	}
+	return { lines, left };
+}
+
+/**
+ * A search's result: its `intro`, then as many of `lines` as fit in SEARCH_OUTPUT_MAX characters, and how many of the
+ * matches, in `unit`, it left out: those `limited` says, past the limit, and those past the cap.
+ */
+function capped(intro: readonly string[], lines: readonly ResultLine[], unit: string, limited?: string): string {
+	const out = [intro.join(" ")];
+	// Room for the line that says what was left out.
+	let room = SEARCH_OUTPUT_MAX - (out[0]?.length ?? 0) - 200;
+	let cut = 0;
+	for (const [index, { line }] of lines.entries()) {
+		if (line.length + 1 > room) {
+			cut = lines.slice(index).filter((rest) => rest.match).length;
+			break;
+		}
+		out.push(line);
+		room -= line.length + 1;
+	}
+	const left = [
+		...(limited === undefined ? [] : [limited]),
+		...(cut > 0 ? [`${cut} past ${SEARCH_OUTPUT_MAX} characters`] : []),
+	];
+	if (left.length > 0) {
+		out.push(`(Left out more ${unit}: ${left.join(", and ")}. Narrow the search.)`);
+	}
+	return out.join("\n");
+}
+
+const searchNote = defineTool({
+	name: NOTE_SEARCH_TOOL,
+	description: [
+		"Search the notes this conversation may see, as grep does: the lines of their text that match a pattern, with their line numbers, grouped by note.",
+		"Use it before you save a fact or start a note, to find where its topic is already written, and change or link that note rather than write the fact again.",
+		"The pattern is a regular expression in RE2's syntax, as ripgrep's: no look-ahead or look-behind, no backreferences. Case is ignored unless caseSensitive.",
+		"A match does not open a note: open it, or name it by its title, before you edit it.",
+	].join(" "),
+	parameters: NOTE_SEARCH_PARAMETERS,
+	// It only reads, and a match is not a note seen: running it again finds what the notes hold then.
+	replay: "safe",
+	execute: async (args, api, context) => {
+		// The audience as it is now: a conversation shared since searches only the family's notes.
+		const audience = await conversationAudience(api, api.conversationId, context);
+		const data = notesFor(await readNotes(api, context), audience);
+		return { output: [{ type: "text", text: searchNotes(data, args, () => api.now()) }] };
+	},
+});
+
 /** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
 const NOTE_EDIT_PARAMETERS = obj({
 	note: str({
@@ -1727,8 +2066,8 @@ function projectPrompt(note: Note | undefined): string | undefined {
 
 /**
  * The `people` section, who the model talks with; the `notes` section, with the notes the conversation's audience sees;
- * the `project` section of a conversation in a project; and the two note tools. Every conversation selects it: notes
- * need no sandbox.
+ * the `project` section of a conversation in a project; and the note tools. Every conversation selects it: notes need
+ * no sandbox.
  */
 export function notesExtension(): Extension {
 	return defineExtension({
@@ -1752,7 +2091,7 @@ export function notesExtension(): Extension {
 				return projectPrompt(projectNote(notes, thread.project));
 			}),
 		],
-		tools: [openNote, editNote, showNote],
+		tools: [openNote, searchNote, editNote, showNote],
 	});
 }
 
