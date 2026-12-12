@@ -48,7 +48,7 @@ import {
 	proposedEvents,
 	writeProposal,
 } from "./calendar.ts";
-import { limitsExtension, withheldAt } from "./caps.ts";
+import { LimitReached, limitsExtension, withheldAt } from "./caps.ts";
 import {
 	Catalog,
 	CatalogError,
@@ -745,6 +745,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		sendDecision,
 		withheld,
 		keptFromModel,
+		limitOn,
 		answer,
 		steer,
 		waitsOnAnswer,
@@ -1646,10 +1647,20 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			},
 			/**
 			 * A version of their thread in which their last message `entry` is asked again as it was (`forks.ts`), when
-			 * nothing that answered it changed anything beyond the conversation. Asked twice, it is one version.
+			 * nothing that answered it changed anything beyond the conversation. Asked twice, it is one version, whatever
+			 * the limits. Refused as forks refuse it (ForkError) first; then, for a new version only, while a limit would
+			 * keep its message from the model again (LimitReached), with no version: judged as the version's message
+			 * would be, since a version carries what its thread spent. That judgement and the fork are not one commit:
+			 * spending that crosses the limit between them makes the version, its message kept under a notice.
 			 */
 			async retry(conversation: Conversation, entry: EntryId, language: Language): Promise<ConversationId> {
 				await readThread(conversation.id, person);
+				if ((await forks.retrying(conversation, entry, person)) === undefined) {
+					const limit = await limitOn(conversation, () => person);
+					if (limit !== undefined) {
+						throw new LimitReached(limit, person === config.ownerEmail, "retry");
+					}
+				}
 				const made = await forks.retry(conversation, entry, person);
 				const version = await harness.conversation(made.id, context);
 				if (version === undefined) {

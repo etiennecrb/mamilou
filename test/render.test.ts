@@ -1276,8 +1276,9 @@ test("a last turn that failed before answering offers to ask its message again u
 				language,
 			}),
 		);
+	// With the line that says why a limit refused it, hidden until then.
 	const button =
-		/<div class="failed-retry"><button class="btn" data-variant="outline" data-size="sm" type="button" hx-post="\/c\/4\/retry" hx-vals="\{&quot;entry&quot;:77\}" hx-disabled-elt="this"><svg[\s\S]*?<\/svg>Ask again<\/button><\/div>/;
+		/<div class="failed-retry"><button class="btn" data-variant="outline" data-size="sm" type="button" hx-post="\/c\/4\/retry" hx-vals="\{&quot;entry&quot;:77\}" hx-disabled-elt="this" data-refusal="retry-refusal-77"><svg[\s\S]*?<\/svg>Ask again<\/button><p id="retry-refusal-77" class="limit-refusal" hidden=""><\/p><\/div>/;
 	// Its response's error, or the notice that the message got no answer.
 	for (const last of [[assistant("", "error", "overloaded")], [notice]]) {
 		const out = await draw(last, { retry: 77 });

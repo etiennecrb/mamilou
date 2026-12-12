@@ -1,5 +1,5 @@
-// The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying,
-// the busy state and the live region that says an answer finished.
+// The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying, why
+// a limit refused a button, the busy state and the live region that says an answer finished.
 import { focusComposer, newRequestId, wasPending } from "./composer.js";
 import { openOnLongPress } from "./dialogs.js";
 
@@ -409,6 +409,9 @@ const keepEntering = (name, mutation) => !(name === "data-enter" && mutation ===
 const keepEditor = (name, node) =>
 	!(name === "data-editing" && node.classList?.contains("own-message")) &&
 	!(name === "value" && node.closest?.("form[data-edit]"));
+// A line that says why a limit refused a button keeps what it says while it shows (below): the server's HTML draws it
+// hidden and empty, and a snapshot of the transcript, a recap landing, morphs the turn it is in.
+const keepRefusal = (node) => !(node.classList?.contains("limit-refusal") && !node.hidden);
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
 		keepOpen(name, node, mutation) &&
@@ -417,6 +420,7 @@ if (window.Idiomorph) {
 		keepMenu(name, node) &&
 		keepEntering(name, mutation) &&
 		keepEditor(name, node);
+	window.Idiomorph.defaults.callbacks.beforeNodeMorphed = keepRefusal;
 }
 // theme.js reads the key too, to open the sidebar's folds before the first paint.
 const OPEN_KEY = "open";
@@ -518,6 +522,36 @@ document.addEventListener("click", (event) => {
 			once: true,
 		});
 	}
+});
+
+// --- A limit's refusal ----------------------------------------------------------------------------------------
+// Ask again is refused while a limit would keep its message from the model again: a conflict that names the limit in
+// Limit-Reached, whose words are the line to show. The line the button names (`data-refusal`) shows them, and the
+// region says them once; pressed again, the line goes until the answer. The route's other conflicts are not for the page.
+// Pressed in the last answer's menu, the menu closes, a phone's sheet with it, to show the line beside it: Basecoat leaves
+// it open, since htmx disables the item before the menu hears the click. A line below what the transcript shows, under a
+// button at its end, is brought into view.
+const refusalOf = (button) => {
+	const id = button?.dataset?.refusal;
+	return id ? document.getElementById(id) : null;
+};
+document.addEventListener("htmx:beforeRequest", (event) => {
+	const line = refusalOf(event.detail.elt);
+	if (line) {
+		line.hidden = true;
+	}
+});
+document.addEventListener("htmx:afterRequest", (event) => {
+	const line = refusalOf(event.detail.elt);
+	const xhr = event.detail.xhr;
+	if (!line || xhr?.status !== 409 || !xhr.getResponseHeader("Limit-Reached")) {
+		return;
+	}
+	event.detail.elt.closest(".dropdown-menu")?.close?.();
+	line.textContent = xhr.responseText;
+	line.hidden = false;
+	line.scrollIntoView({ block: "nearest" });
+	announce(xhr.responseText);
 });
 
 // --- Copy ---------------------------------------------------------------------------------------------------

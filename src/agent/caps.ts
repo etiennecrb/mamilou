@@ -60,6 +60,21 @@ import {
 
 const LIMITS: ReadonlySet<string> = new Set<Limit>(["family", "person", "ceiling"]);
 
+/**
+ * What a person pressed, refused while limit `limit` keeps their input from the model: Ask again (`retry`), which would
+ * make a version whose message it keeps. The page says so in their words (`refusalKey`), `owner` when they are the
+ * owner, who can raise it.
+ */
+export class LimitReached extends Error {
+	constructor(
+		readonly limit: Limit,
+		readonly owner: boolean,
+		readonly action: "retry",
+	) {
+		super(`${action} refused: the ${limit} limit is reached`);
+	}
+}
+
 /** Whether a submission's `unanswered` reason is a limit's: its notice is already in the transcript. */
 export function isLimit(reason: string): reason is Limit {
 	return LIMITS.has(reason);
