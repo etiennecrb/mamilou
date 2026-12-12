@@ -8,7 +8,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Conversation, ConversationId, EntryId, EntryRecord, SetTimer } from "@earendil-works/pi-durable";
+import {
+	type Conversation,
+	type ConversationId,
+	createRegistry,
+	type EntryId,
+	type EntryRecord,
+	Harness,
+	type SetTimer,
+} from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-caps-"));
@@ -20,7 +29,8 @@ delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
 delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
-const { pushed, restore } = pushService();
+const service = pushService();
+const { pushed, restore } = service;
 after(restore);
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
@@ -31,6 +41,7 @@ const { NOTICE } = await import("../src/agent/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { ScheduleList } = await import("../src/ui/scheduled.tsx");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
+const { UsageMonth } = await import("../src/agent/usage.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type NoticeData = import("../src/agent/steps.ts").NoticeData;
@@ -64,7 +75,7 @@ async function open(start: string) {
 	const agent = await openAgent(clockAt(Date.parse(start)), built);
 	await agent
 		.as(OWNER)
-		.usage?.setLimits({ familyCap: null, ceiling: null, personCaps: { [OWNER]: null, [OTHER]: null } });
+		.usage?.setLimits({ familyCap: null, ceiling: null, budget: null, personCaps: { [OWNER]: null, [OTHER]: null } });
 	return { agent, priced: built.priced };
 }
 
@@ -584,6 +595,101 @@ test("a scheduled run stopped at its conversation's ceiling says so on its line 
 	} finally {
 		await agent.close();
 	}
+});
+
+test("the owner hears once when the month passes 80% and 100% of the budget, and a start pushes one left unpushed", async () => {
+	const alerts = () => pushed.filter((push) => push.tag.startsWith("usage-"));
+	{
+		const { agent } = await open("2028-10-10T09:00:00Z");
+		try {
+			const me = agent.as(OWNER);
+			assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+			assert.ok(await agent.as(OTHER).push.add({ endpoint: `${ENDPOINT}yours`, ...KEYS }, "en", "https://x.example"));
+			// Each chat costs 0.28125, its answer and its title: the second passes 80% of 0.6, the third 100%.
+			await me.usage?.setLimits({ budget: 0.6 });
+			pushed.length = 0;
+			await chat(agent, "first");
+			await chat(agent, "second");
+			await until(() => alerts().length === 1, "the 80% push");
+			await chat(agent, "third", OTHER);
+			await until(() => alerts().length === 2, "the 100% push");
+			await chat(agent, "fourth");
+		} finally {
+			// Closing waits for the pushes under way.
+			await agent.close();
+		}
+	}
+	assert.deepEqual(
+		alerts().map(({ device, title, body, tag, navigate }) => ({ device, title, body, tag, navigate })),
+		[80, 100].map((level) => ({
+			device: "mine",
+			title: "Spending this month",
+			body: `This month's spending passed ${level}% of the budget.`,
+			tag: `usage-2028-10-${level}`,
+			navigate: "https://mamilou.example/usage",
+		})),
+		"the owner alone, once each",
+	);
+	// The process stopped once the 100% alert was reached, before its push went.
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(join(process.env.DATA_DIR ?? "", "app.sqlite")),
+		{ models: costlyModels().models, registry: createRegistry() },
+		context,
+	);
+	try {
+		await harness.commit(async (tx) => {
+			const totals = await tx.doc(UsageMonth, "2028-10", null);
+			assert.ok(totals.pushed?.["80"] !== undefined && totals.pushed["100"] !== undefined);
+			delete totals.pushed["100"];
+		}, context);
+	} finally {
+		await harness.close(context);
+	}
+	// The next start's push fails at the push service: the one after tries again, and the last has nothing left to push.
+	pushed.length = 0;
+	for (const status of [500, 201, 201]) {
+		service.status = status;
+		const { agent } = await open("2028-10-11T09:00:00Z");
+		await agent.close();
+	}
+	service.status = 201;
+	assert.deepEqual(
+		alerts().map((push) => push.tag),
+		["usage-2028-10-100", "usage-2028-10-100"],
+		"tried at the first start, pushed at the second, and only then",
+	);
+});
+
+test("a budget alert reached at the end of a month and never pushed is pushed at the next start, in the next month", async () => {
+	{
+		const { agent } = await open("2029-01-01T00:30:00+01:00");
+		try {
+			assert.ok(await agent.as(OWNER).push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://x.example"));
+		} finally {
+			await agent.close();
+		}
+	}
+	// The 100% alert was reached on 31 December at 23:58, and the process stopped before its push went.
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(join(process.env.DATA_DIR ?? "", "app.sqlite")),
+		{ models: costlyModels().models, registry: createRegistry() },
+		context,
+	);
+	try {
+		await harness.commit(async (tx) => {
+			const totals = await tx.doc(UsageMonth, "2028-12", null);
+			totals.alerts["100"] = Date.parse("2028-12-31T23:58:00+01:00");
+		}, context);
+	} finally {
+		await harness.close(context);
+	}
+	pushed.length = 0;
+	const { agent } = await open("2029-01-01T00:30:00+01:00");
+	await agent.close();
+	assert.deepEqual(
+		pushed.filter((push) => push.tag.startsWith("usage-")).map(({ device, tag }) => ({ device, tag })),
+		[{ device: "mine", tag: "usage-2028-12-100" }],
+	);
 });
 
 test("a limit's notice reads calmly in the reader's language, the owner's with a link to the usage page", async () => {

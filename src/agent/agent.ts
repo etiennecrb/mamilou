@@ -153,6 +153,7 @@ import {
 	wholeView,
 } from "./transcript.ts";
 import {
+	type BudgetAlert,
 	type ConversationCost,
 	handOverSpend,
 	type Limits,
@@ -559,6 +560,35 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
 	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
 	const { readers } = notifications;
+	// The owner hears when the month's spending passes 80% and 100% of the budget, once each: one push at a time, each
+	// marked once delivered, or with no device to deliver to, so a start pushes those a stopped process reached and did
+	// not push, or whose push service failed (`usage.ts`).
+	let alerting: Promise<void> = Promise.resolve();
+	function pushBudgetAlert(alert: BudgetAlert): void {
+		alerting = alerting
+			.then(async () => {
+				if (await costs.pushed(alert)) {
+					return;
+				}
+				const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+				const sent = await notifications.deliver(
+					devices.filter((device) => device.person === config.ownerEmail),
+					(language) => ({
+						title: t(language, "pushBudgetTitle"),
+						body: t(language, alert.level === 100 ? "pushBudget100" : "pushBudget80"),
+						urgency: "normal",
+						path: "/usage",
+						tag: `usage-${alert.month}-${alert.level}`,
+					}),
+				);
+				if (sent.includes("failed") && !sent.includes("sent")) {
+					return;
+				}
+				await costs.markPushed(alert);
+			})
+			.catch((error) => console.error(`pushing the budget alert at ${alert.level}% of ${alert.month} failed`, error));
+	}
+	costs.onBudgetAlert((level, month) => pushBudgetAlert({ level, month }));
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -843,6 +873,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		}
 		// What a crash left uncounted, and a conversation from before the ledger counted from now.
 		await costs.catchUp(record.id);
+	}
+	// And the budget alerts a stopped process reached without pushing them.
+	for (const alert of await costs.unpushedAlerts()) {
+		pushBudgetAlert(alert);
 	}
 	// And the libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that
 	// goes without one for a while keeps them.
@@ -2105,6 +2139,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
 			await host.close();
 			await costs.close();
+			await alerting;
 			await harness.close(context);
 			sandbox?.close();
 		},
