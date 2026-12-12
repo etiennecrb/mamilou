@@ -591,6 +591,7 @@ export function ThreadList({
 									href={`/c/${conversation.id}`}
 									aria-current={conversation.id === active ? "page" : undefined}
 									title={conversation.title}
+									data-hold
 								>
 									{conversation.scheduled === true && (
 										<span class="thread-scheduled" role="img" aria-label={t(language, "scheduledRun")}>

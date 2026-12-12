@@ -2,7 +2,7 @@
 // title. Its Search opens the global search (app/search.js).
 
 import { focusComposer } from "./composer.js";
-import { closeDialog, openDialog } from "./dialogs.js";
+import { closeDialog, openDialog, openOnLongPress } from "./dialogs.js";
 import { pageSearch } from "./notes.js";
 import { closePanel, leaveViewer, openOverview, panel, panelBeside, panelCovers, root } from "./panel.js";
 import { openSearch } from "./search.js";
@@ -155,67 +155,20 @@ document.addEventListener("basecoat:popover", (event) => {
 	popover.dataset.side = room < popover.offsetHeight + 16 ? "top" : "bottom";
 });
 
-// A touch screen shows no menu button on the rows: pressing and holding a row opens its menu, as in a native app: a
-// thread's, or a project's, by its name. Moving the finger, to scroll the list, cancels the press. Android raises its
-// own link menu for a long press, as a contextmenu event, which opens ours instead; iOS raises none (the CSS turns its
-// callout off), so a timer does. The release then neither follows the link nor closes the menu. With a mouse, a right
-// click on a row opens its menu too, in place of the browser's.
-const LONG_PRESS_MS = 500;
-const rowMenu = (link) => link.closest("li")?.querySelector(":scope > .thread-menu");
-/** The sidebar's link a press is on, when its row has a menu: a project's conversations and New have none. */
-function rowLink(target) {
-	const link = target.closest?.("#threads a");
-	return link && rowMenu(link) ? link : null;
-}
-let press;
-let pressed = false;
-
-function cancelPress() {
-	clearTimeout(press?.timer);
-	press = undefined;
-}
-
-function openRowMenu(link) {
-	cancelPress();
-	pressed = true;
-	navigator.vibrate?.(10);
-	rowMenu(link)?.open?.();
-}
-
-document.addEventListener("pointerdown", (event) => {
-	pressed = false;
-	const link = rowLink(event.target);
-	if (link && matchMedia("(hover: none)").matches) {
-		press = { x: event.clientX, y: event.clientY, timer: setTimeout(() => openRowMenu(link), LONG_PRESS_MS) };
-	}
-});
-document.addEventListener("pointermove", (event) => {
-	if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
-		cancelPress();
-	}
-});
-document.addEventListener("pointerup", cancelPress);
-document.addEventListener("pointercancel", cancelPress);
-document.addEventListener("contextmenu", (event) => {
-	const link = rowLink(event.target);
-	if (link) {
-		event.preventDefault();
-		if (!pressed) {
-			openRowMenu(link);
+// A touch screen shows no menu button on the rows: pressing and holding a row opens its menu (app/dialogs.js), a
+// thread's, or a project's, by its name. With a mouse, a right click on a row opens its menu too, in place of the
+// browser's. A project's conversations and New have none.
+openOnLongPress(
+	"#threads [data-hold]",
+	(link) => {
+		const menu = link.closest("li")?.querySelector(":scope > .thread-menu");
+		if (menu?.open) {
+			menu.open();
+			return menu;
 		}
-	}
-});
-document.addEventListener(
-	"click",
-	(event) => {
-		// On a phone the menu is a sheet over the row, and the release lands on it, or on the row they share.
-		if (pressed && event.target.closest?.("#threads li")) {
-			event.preventDefault();
-			event.stopPropagation();
-		}
-		pressed = false;
+		return undefined;
 	},
-	true,
+	{ rightClick: true },
 );
 
 const renameDialog = document.getElementById("rename-dialog");

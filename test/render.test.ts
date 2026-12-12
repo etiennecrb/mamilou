@@ -918,7 +918,9 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 	assert.equal(out.match(/hidden=""/g)?.length, 3);
 	assert.match(out, /<li data-more-row="true" hidden=""><button class="thread-more" type="button" data-more="threads"/);
 
-	// Each row has its menu, which offers what the thread's state allows.
+	// Each row has its menu, which offers what the thread's state allows, and which holding the row's link opens on a
+	// touch screen (app/sidebar.js).
+	assert.equal(out.match(/<a href="\/c\/\d+"[^>]*data-hold="true">/g)?.length, conversations.length);
 	assert.match(out, /aria-label="Actions for Starred one"/);
 	assert.ok(out.includes('hx-post="/c/9/unpin" hx-target="#threads"'));
 	assert.match(out, /hx-post="\/c\/8\/pin" hx-target="#threads"><svg[^>]*>.*?<\/svg>Star<\/button>/);
