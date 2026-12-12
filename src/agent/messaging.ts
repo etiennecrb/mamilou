@@ -520,7 +520,8 @@ export function messenger(deps: MessengerDeps) {
 			// The title is a background call: the answer must not wait for it.
 			void nameConversation(conversation, text);
 		}
-		// A run that had nothing to report joins the lists once someone writes in it.
+		// A run that had nothing to report, or that a monthly cap kept from the model, joins the lists once someone writes
+		// in it.
 		if ((await threadOf(conversation.id)).quiet === true) {
 			await harness.commit(async (tx) => {
 				for (const version of await versionsOf(tx, conversation.id)) {

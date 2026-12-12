@@ -1528,7 +1528,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				const threads = new Map<ConversationId, { record: ConversationRecord; thread: ThreadState; last: number }[]>();
 				for (const record of records) {
 					const thread = await threadOf(record.id);
-					// A run with nothing to report is reached from the Scheduled page, until someone writes in it.
+					// A run with nothing to report, or kept from the model by a monthly cap, is reached from the Scheduled
+					// page, until someone writes in it.
 					if (!readable(thread, person) || thread.quiet === true) {
 						continue;
 					}
