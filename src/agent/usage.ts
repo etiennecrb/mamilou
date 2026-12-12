@@ -80,7 +80,7 @@ export const UsageDay = defineDocFamily<{ requests: UsageRecord[] }, null>({
 
 /**
  * A month's totals, in dollars: the family's whole, the family's own requests (those nobody's input started), each
- * person's by address, each day's, and the budget alerts already sent, with when.
+ * person's by address, each day's, the budget alerts already reached, with when, and those pushed to the owner since.
  */
 export type MonthTotals = {
 	total: number;
@@ -88,6 +88,8 @@ export type MonthTotals = {
 	people: Record<string, number>;
 	days: Record<string, number>;
 	alerts: Partial<Record<`${AlertLevel}`, number>>;
+	/** When each alert's push went: one reached and not pushed is pushed at the next start. Absent before #51. */
+	pushed?: Partial<Record<`${AlertLevel}`, number>>;
 };
 
 /**
@@ -191,7 +193,7 @@ export class LimitsError extends Error {
 }
 
 /** A budget alert: the share of the budget the month's total reached, and the month. */
-type BudgetAlert = { level: AlertLevel; month: string };
+export type BudgetAlert = { level: AlertLevel; month: string };
 
 /** A person's spend in a month as the owner's page lists them: their name, and their cap when they have one. */
 export type PersonSpend = { email: string; name: string; spent: number; cap?: number };
@@ -218,6 +220,12 @@ export type ConversationCost = { spent: number; warnAt: number; ceiling: number 
 /** The month of the family's time zone at instant `at`, `YYYY-MM`. */
 export function monthOf(at: number, timeZone: string): string {
 	return localDay(at, timeZone).slice(0, 7);
+}
+
+/** The month before `month` (`YYYY-MM`), as `monthOf` gives it. */
+function monthBefore(month: string): string {
+	const [year, number] = month.split("-").map(Number) as [number, number];
+	return number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, "0")}`;
 }
 
 /** The limits as stored, with the defaults applied. */
@@ -759,6 +767,36 @@ export function ledger(deps: LedgerDeps) {
 			const usage = await tx.doc(UsageDoc, id);
 			const pending = pendingCost(usage, spend.counted);
 			return limitReached(plus(totals, pending, spend.payer?.person), limits, person, spend.spent + pending);
+		},
+		/**
+		 * The budget alerts reached but not pushed to the owner: a process that stopped between the two left them. This
+		 * month's and the last one's, since an alert reached at the end of a month is pushed at the next start, in the
+		 * next month.
+		 */
+		async unpushedAlerts(): Promise<BudgetAlert[]> {
+			const month = monthOf(now(), timeZone);
+			const unpushed: BudgetAlert[] = [];
+			for (const each of [monthBefore(month), month]) {
+				const totals = await totalsOf(each);
+				for (const level of ALERT_LEVELS) {
+					if (totals.alerts[`${level}`] !== undefined && totals.pushed?.[`${level}`] === undefined) {
+						unpushed.push({ level, month: each });
+					}
+				}
+			}
+			return unpushed;
+		},
+		/** Whether budget alert `alert` was pushed to the owner. */
+		async pushed({ level, month }: BudgetAlert): Promise<boolean> {
+			return (await totalsOf(month)).pushed?.[`${level}`] !== undefined;
+		},
+		/** Marks budget alert `alert` pushed to the owner, once. */
+		async markPushed({ level, month }: BudgetAlert): Promise<void> {
+			await harness.commit(async (tx) => {
+				const totals = await tx.doc(UsageMonth, month, null);
+				totals.pushed ??= {};
+				totals.pushed[`${level}`] ??= now();
+			}, context);
 		},
 		/** Settles once every request seen so far is recorded. */
 		flush,

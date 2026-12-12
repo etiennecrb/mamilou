@@ -34,8 +34,11 @@ function decrypt(body: Buffer): Omit<Pushed, "device"> {
 	return JSON.parse(plain.subarray(0, -1).toString()).notification;
 }
 
-/** Stands in for the push service until `restore`: every message sent to a device under `ENDPOINT` lands in `pushed`. */
-export function pushService(): { pushed: Pushed[]; restore(): void } {
+/**
+ * Stands in for the push service until `restore`: every message sent to a device under `ENDPOINT` lands in `pushed`,
+ * and is answered with `status`, 201 until a test sets another.
+ */
+export function pushService(): { pushed: Pushed[]; status: number; restore(): void } {
 	const pushed: Pushed[] = [];
 	const realFetch = globalThis.fetch;
 	globalThis.fetch = async (input, init) => {
@@ -43,12 +46,14 @@ export function pushService(): { pushed: Pushed[]; restore(): void } {
 			return realFetch(input, init);
 		}
 		pushed.push({ device: String(input).slice(ENDPOINT.length), ...decrypt(Buffer.from(init?.body as Uint8Array)) });
-		return new Response(null, { status: 201 });
+		return new Response(null, { status: service.status });
 	};
-	return {
+	const service = {
 		pushed,
+		status: 201,
 		restore: () => {
 			globalThis.fetch = realFetch;
 		},
 	};
+	return service;
 }
