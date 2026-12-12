@@ -525,7 +525,7 @@ async function runNow(agent: Agent, id: number) {
 	return { run, page };
 }
 
-test("a scheduled run past its payer's cap never reaches the model, and says why on its line and in a push", async () => {
+test("a scheduled run past its payer's cap never reaches the model, says why on its line and in a push, and stays out of the sidebar", async () => {
 	const { agent, priced } = await open("2028-07-11T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
@@ -545,6 +545,8 @@ test("a scheduled run past its payer's cap never reaches the model, and says why
 		assert.ok(notice?.kind === NOTICE);
 		const { limit, owner } = notice.data as NoticeData;
 		assert.deepEqual({ limit, owner }, { limit: "person", owner: true });
+		// It holds only the run's message: reached from its line, out of the sidebar, as a run with nothing to report.
+		assert.ok(!(await me.list("en")).some((listed) => listed.id === run.conversation), "out of the sidebar");
 		await until(() => pushed.length === 1, "the push");
 		assert.equal(pushed[0]?.body, "The scheduled task didn't run: this month's limit is reached.");
 		await agent.usageRecorded();
@@ -565,12 +567,13 @@ test("a family task's run counts against the family's cap, not its owner's own",
 		await me.usage?.setLimits({ personCaps: { [OWNER]: null }, familyCap: (await me.usage?.report())?.total ?? 0 });
 		const { run } = await runNow(agent, id);
 		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "family" });
+		assert.ok(!(await me.list("en")).some((listed) => listed.id === run.conversation), "out of the sidebar");
 	} finally {
 		await agent.close();
 	}
 });
 
-test("a scheduled run stopped at its conversation's ceiling says so on its line and in a push", async () => {
+test("a scheduled run stopped at its conversation's ceiling says so on its line and in a push, and stays in the sidebar", async () => {
 	const { agent, priced } = await open("2028-09-12T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
@@ -588,6 +591,11 @@ test("a scheduled run stopped at its conversation's ceiling says so on its line 
 		assert.ok(stop !== undefined);
 		const { limit, owner, stopped } = stop.data as NoticeData;
 		assert.deepEqual({ limit, owner, stopped }, { limit: "ceiling", owner: true, stopped: true });
+		// It did work before it stopped: unlike a capped run, it stays in the sidebar.
+		assert.ok(
+			(await me.list("en")).some((listed) => listed.id === run.conversation),
+			"in the sidebar",
+		);
 		await until(() => pushed.length === 1, "the push");
 		assert.equal(pushed[0]?.body, "The scheduled task stopped: its conversation reached its spending limit.");
 		await agent.usageRecorded();

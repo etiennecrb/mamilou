@@ -35,7 +35,10 @@ export type ThreadState = {
 	project?: number;
 	/** The schedule it is a run of (`schedules.ts`). */
 	schedule?: number;
-	/** A run that had nothing to report: it stays out of the lists until someone writes in it. */
+	/**
+	 * A run that had nothing to report, or that a monthly cap kept from the model: it stays out of the lists until
+	 * someone writes in it.
+	 */
 	quiet?: boolean;
 };
 
