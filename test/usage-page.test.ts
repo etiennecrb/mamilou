@@ -193,11 +193,11 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.match(page, /aria-label="Wed 12 May 2027: \$[\d.]+" title="[^"]*" data-level="[1-4]"/);
 		assert.match(page, /<a href="\/usage\/2027-05" aria-label="May 2027">May<\/a>/);
 		assert.match(page, /<a href="\/usage" aria-label="June 2027">Jun<\/a>/);
-		assert.match(
+		assert.doesNotMatch(
 			page,
-			/<a class="btn" data-variant="ghost" data-size="icon-sm" href="\/usage\/2027-05" aria-label="Previous month"/,
+			/data-size="icon-sm"/,
+			"no arrows beside the month: its menu and the grid link the months",
 		);
-		assert.doesNotMatch(page, /aria-label="Next month"/, "this month has no next");
 		assert.match(
 			page,
 			/<meter class="usage-bar" min="0" max="0.5" value="0.5" data-level="over" aria-label="Monthly budget">/,
@@ -206,7 +206,7 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.doesNotMatch(page, /Other months/);
 		assert.match(page, /estimates: each request at its model’s catalog price/);
 
-		// An earlier month: its figures alone, no form, today's limits left out, and a way back to this month.
+		// An earlier month: its figures alone, no form, today's limits left out, and ways back to this month, no arrow.
 		const may = await usage.report("2027-05");
 		const earlier = shown(await (await get(owner, "/usage/2027-05/main")).text());
 		assert.match(earlier, /<span id="usage-month">May 2027<\/span>/);
@@ -215,7 +215,9 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.match(earlier, /aria-label="Thu 3 June 2027, today: /, "an earlier month has the same year, to today");
 		assert.match(earlier, /<a href="\/usage\/2027-05" aria-label="May 2027" aria-current="page">May<\/a>/);
 		assert.doesNotMatch(earlier, /hx-post|Budget:|budget on/);
-		assert.match(earlier, /href="\/usage" aria-label="Next month"/, "and a way back to this month");
+		assert.match(earlier, /<a role="menuitem" href="\/usage">June 2027<\/a>/, "the menu's way back to this month");
+		assert.match(earlier, /<a href="\/usage" aria-label="June 2027">Jun<\/a>/, "and the grid's");
+		assert.doesNotMatch(earlier, /data-size="icon-sm"/);
 		assert.match(await (await get(owner, "/usage/2027-05")).text(), /<title>[^<]*Usage/);
 		assert.equal((await get(owner, "/usage/2026-01")).status, 404, "a month without records is not found");
 		assert.equal((await get(owner, "/usage/2026-01/main")).status, 404);
@@ -539,9 +541,8 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 		page,
 		/<p class="usage-key" aria-hidden="true">Less(<span class="usage-day" data-level="\d"><\/span>){5}More<\/p>/,
 	);
-	// This month: back to the one before, nothing after; the menu has every month, newest first, this one marked.
-	assert.match(page, /href="\/usage\/2027-03" aria-label="Previous month"/);
-	assert.doesNotMatch(page, /Next month/);
+	// The menu has every month, newest first, this one marked; no arrow goes to the one before or after.
+	assert.doesNotMatch(page, /data-size="icon-sm"|Previous month|Next month/);
 	const menu = /<span role="menu"[^>]*>(.*?)<\/span>/s.exec(page)?.[1] ?? "";
 	assert.deepEqual(
 		[...menu.matchAll(/href="([^"]*)"( aria-current="page")?>([^<]*)/g)].map(
@@ -555,17 +556,12 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 		],
 	);
 
-	// An earlier month: the same year to today, its own name marked above the grid, and arrows both ways.
+	// An earlier month: the same year to today, its own name marked above the grid and in the menu.
 	const march = await render("2027-03");
 	assert.ok(cell(march, "Tue 14 September 2027, today: \\$0\\.00"), "the same year");
 	assert.match(march, /<a href="\/usage\/2027-03" aria-label="March 2027" aria-current="page">Mar<\/a>/);
-	assert.match(march, /href="\/usage\/2026-10" aria-label="Previous month"/);
-	assert.match(march, /href="\/usage" aria-label="Next month"/);
 	assert.match(march, /href="\/usage\/2027-03" aria-current="page">March 2027/, "marked in the menu");
-	// The oldest month has nothing before it.
-	const oldest = await render("2025-01");
-	assert.doesNotMatch(oldest, /Previous month/);
-	assert.match(oldest, /href="\/usage\/2026-10" aria-label="Next month"/);
+	assert.doesNotMatch(march, /data-size="icon-sm"|Previous month|Next month/);
 
 	// In French: the weekdays, the months, the days and the amounts the French way.
 	const french = await render("2027-03", "fr");
@@ -574,8 +570,6 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 	assert.match(french, /aria-label="Octobre 2026">oct\.<\/a>/);
 	assert.ok(cell(french, "mer\\. 1 septembre 2027 : 2,50 \\$"), "a French day and amount");
 	assert.ok(cell(french, "mar\\. 14 septembre 2027, aujourd’hui : 0,00 \\$"), "today in French");
-	assert.match(french, /aria-label="Mois précédent"/);
-	assert.match(french, /aria-label="Mois suivant"/);
 	assert.match(french, />Moins<span.*Plus<\/p>/);
 	assert.match(french, /Les 12 derniers mois/);
 });
