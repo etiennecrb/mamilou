@@ -1,5 +1,7 @@
 // A push service for the tests that check what a notification says (`caps.test.ts`): it stands in for the network at
-// `ENDPOINT`, decrypts each message with the device's private key (RFC 8291's example keys) and logs it.
+// `ENDPOINT`, decrypts each message with the device's private key (RFC 8291's example keys) and logs it. The tests with
+// a stand-in of their own (`notify.test.ts`, `schedules.test.ts`) decrypt with `decrypt`.
+import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 
 /** A device's subscription keys, RFC 8291's example, and the private key that decrypts what it is sent. */
@@ -15,8 +17,11 @@ export const ENDPOINT = "https://fcm.googleapis.com/fcm/send/";
 /** A message as the device shows it, and which device it went to. */
 export type Pushed = { device: string; title: string; body: string; tag: string; navigate: string };
 
-/** What the device would show of a push request's body: the message, decrypted with its private key. */
-function decrypt(body: Buffer): Omit<Pushed, "device"> {
+/**
+ * What the device would read of a push request's body: the message, its `web_push` version and its `notification`,
+ * decrypted with its private key, in one record.
+ */
+export function decrypt(body: Buffer) {
 	const salt = body.subarray(0, 16);
 	const serverPublic = body.subarray(21, 21 + (body[20] ?? 0));
 	const record = body.subarray(21 + serverPublic.length);
@@ -31,7 +36,8 @@ function decrypt(body: Buffer): Omit<Pushed, "device"> {
 	const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
 	decipher.setAuthTag(record.subarray(-16));
 	const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()]);
-	return JSON.parse(plain.subarray(0, -1).toString()).notification;
+	assert.equal(plain.at(-1), 2, "one record, the last");
+	return JSON.parse(plain.subarray(0, -1).toString());
 }
 
 /**
@@ -45,7 +51,8 @@ export function pushService(): { pushed: Pushed[]; status: number; restore(): vo
 		if (!String(input).startsWith(ENDPOINT)) {
 			return realFetch(input, init);
 		}
-		pushed.push({ device: String(input).slice(ENDPOINT.length), ...decrypt(Buffer.from(init?.body as Uint8Array)) });
+		const { notification } = decrypt(Buffer.from(init?.body as Uint8Array));
+		pushed.push({ device: String(input).slice(ENDPOINT.length), ...(notification as Omit<Pushed, "device">) });
 		return new Response(null, { status: service.status });
 	};
 	const service = {

@@ -1,13 +1,13 @@
 // Notifications: an answer, a question or a failure reaches the devices of the person who wrote, encrypted for each,
 // and nothing goes while one of their pages shows the conversation. The push service is a stand-in that keeps what it
-// is sent; the device's keys are RFC 8291's example, whose private key decrypts it here.
+// is sent; the device's keys are RFC 8291's example, whose private key decrypts it (`push-service.ts`).
 import assert from "node:assert/strict";
-import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-notify-"));
 delete process.env.MODELS;
@@ -20,32 +20,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { openAgent } = await import("../src/agent/agent.ts");
 
 const OWNER = "me@localhost";
-const DEVICE = {
-	endpoint: "https://fcm.googleapis.com/fcm/send/test-device",
-	p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
-	auth: "BTBZMqHH6r4Tts7J_aSIgg",
-};
-const DEVICE_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
-
-/** What the device would show of a push request's body: the message, decrypted with its private key. */
-function decrypt(body: Buffer) {
-	const salt = body.subarray(0, 16);
-	const serverPublic = body.subarray(21, 21 + (body[20] ?? 0));
-	const record = body.subarray(21 + serverPublic.length);
-	const ecdh = createECDH("prime256v1");
-	ecdh.setPrivateKey(Buffer.from(DEVICE_PRIVATE, "base64url"));
-	const devicePublic = Buffer.from(DEVICE.p256dh, "base64url");
-	const info = Buffer.concat([Buffer.from("WebPush: info\0"), devicePublic, serverPublic]);
-	const auth = Buffer.from(DEVICE.auth, "base64url");
-	const ikm = Buffer.from(hkdfSync("sha256", ecdh.computeSecret(serverPublic), auth, info, 32));
-	const cek = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: aes128gcm\0", 16));
-	const nonce = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: nonce\0", 12));
-	const decipher = createDecipheriv("aes-128-gcm", cek, nonce);
-	decipher.setAuthTag(record.subarray(-16));
-	const plain = Buffer.concat([decipher.update(record.subarray(0, -16)), decipher.final()]);
-	assert.equal(plain.at(-1), 2, "one record, the last");
-	return JSON.parse(plain.subarray(0, -1).toString());
-}
+const DEVICE = { endpoint: `${ENDPOINT}test-device`, ...KEYS };
 
 /** The push service: what it was sent, and the status it answers with. */
 const pushed: { urgency: string | null; message: ReturnType<typeof decrypt> }[] = [];
