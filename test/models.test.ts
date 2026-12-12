@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AuthContext } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { buildModels, checkKeys, isFaux } from "../src/agent/models.ts";
+import { buildModels, checkKeys, entryOf, isFaux } from "../src/agent/models.ts";
 import type { ModelsSetting } from "../src/config.ts";
 
 /** An environment of the test's own: these variables, and no file. Never the process's, which may hold real keys. */
@@ -66,7 +66,42 @@ test("an entry whose model is not in the catalog stops the start, even one no ro
 			model,
 		);
 	}
-	assert.throws(() => buildModels(setting({ main: "faux/faux-2" })), /MODELS entry "main" names "faux\/faux-2"/);
+});
+
+test("every entry resolves, and a conversation on an entry MODELS lacks, or on none, runs the default", () => {
+	const anthropic = anyModelOf("anthropic");
+	const built = buildModels(
+		setting(
+			{ cheap: { model: FIREWORKS, thinking: "low" }, precise: { model: anthropic, thinking: "high" } },
+			{ default: "precise" },
+		),
+		{ authContext: environment() },
+	);
+	assert.deepEqual([...built.entries.keys()], ["cheap", "precise"]);
+	const cheap = entryOf(built, "cheap");
+	assert.equal(`${cheap.model.provider}/${cheap.model.id}`, FIREWORKS);
+	assert.equal(cheap.thinking, "low");
+	assert.equal(entryOf(built, "precise"), built.roles.default);
+	assert.equal(entryOf(built, undefined).entry, "precise");
+	assert.equal(entryOf(built, "removed").entry, "precise");
+	assert.equal(entryOf(built, "toString").entry, "precise");
+});
+
+test("each faux model an entry names answers under its own ID, which its answer says", async () => {
+	const built = buildModels(setting({ quick: "faux/faux-1", deep: { model: "faux/faux-2", thinking: "off" } }));
+	for (const id of ["faux-1", "faux-2"]) {
+		const model = built.models.getModel("faux", id);
+		assert.ok(model, `faux/${id} is in the catalog`);
+		const answer = await built.models.completeSimple(
+			model,
+			{ messages: [{ role: "user", content: "hello", timestamp: 0 }] },
+			{ signal: AbortSignal.timeout(5_000) },
+		);
+		const text = answer.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+		assert.match(text, new RegExp(`This is the \\*\\*development model\\*\\* ${id} talking`));
+	}
+	// Without MODELS, one faux entry.
+	assert.deepEqual([...buildModels().entries.keys()], ["faux"]);
 });
 
 test("an entry's thinking that is not one of pi-ai's levels stops the start", () => {
@@ -98,21 +133,34 @@ test("an entry may name the faux model, but the faux guard never judges a real m
 		authContext: environment(),
 	});
 	assert.equal(isFaux(light.roles.light.model), true);
+	// Its default stays real, which alone keeps the faux servers away from every conversation (`openAgent`).
+	assert.equal(isFaux(light.roles.default.model), false);
 	assert.throws(
 		() => buildModels(setting({ main: FIREWORKS, judge: "faux/faux-1" }, { guard: "judge" })),
 		/MODELS "guard" names "judge", the faux model, which judges no real conversation/,
 	);
+	// Nor the conversations of a real entry beside a faux default, since a person may pick it.
+	assert.throws(
+		() => buildModels(setting({ main: "faux/faux-1", deep: FIREWORKS }), { authContext: environment() }),
+		/MODELS "guard" names "main", the faux model, which judges no real conversation/,
+	);
 });
 
-test("a provider a role uses without a key stops the start, naming the variable it reads", async () => {
+test("a provider an entry uses without a key stops the start, naming the variable it reads", async () => {
 	const anthropic = anyModelOf("anthropic");
 	const models = setting({ main: anthropic, spare: anyModelOf("openai") });
 	await assert.rejects(
 		checkKeys(buildModels(models, { authContext: environment() })),
 		/MODELS entry "main" runs on Anthropic, which has no key: it reads .*ANTHROPIC_API_KEY/,
 	);
-	// The entry no role uses needs no key.
-	await checkKeys(buildModels(models, { authContext: environment({ ANTHROPIC_API_KEY: "test-key" }) }));
+	// An entry no role uses needs its key too: a person may pick it for a conversation.
+	await assert.rejects(
+		checkKeys(buildModels(models, { authContext: environment({ ANTHROPIC_API_KEY: "test-key" }) })),
+		/MODELS entry "spare" runs on OpenAI, which has no key: it reads .*OPENAI_API_KEY/,
+	);
+	await checkKeys(
+		buildModels(models, { authContext: environment({ ANTHROPIC_API_KEY: "test-key", OPENAI_API_KEY: "test-key" }) }),
+	);
 	await assert.rejects(
 		checkKeys(
 			buildModels(setting({ main: anthropic, cheap: FIREWORKS }, { light: "cheap" }), {
