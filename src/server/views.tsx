@@ -129,6 +129,7 @@ export function createViews(agent: Agent) {
 			pushKey: my.push.key,
 			connectors: await my.connectors.settings(),
 			owner: my.catalog !== undefined,
+			spend: await my.spend(),
 		};
 	}
 

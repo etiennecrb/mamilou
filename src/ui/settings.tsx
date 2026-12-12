@@ -6,6 +6,7 @@ import { Dialog } from "./dialog.tsx";
 import {
 	BellIcon,
 	ChevronRightIcon,
+	CircleDollarSignIcon,
 	ConnectorIcon,
 	LogOutIcon,
 	MonitorIcon,
@@ -14,13 +15,14 @@ import {
 	SunIcon,
 	UserIcon,
 } from "./icons.tsx";
+import { monthSpendOf } from "./money.ts";
 import { PersonMark } from "./person.tsx";
 import type { Theme } from "./theme.ts";
 
 /**
  * Who is signed in: their address, the name and the picture the family sees, behind Cloudflare Access where to sign
- * out, so a shared laptop or tablet goes to someone else, the app's key their devices take notifications with, and
- * their connectors.
+ * out, so a shared laptop or tablet goes to someone else, the app's key their devices take notifications with, their
+ * connectors, and what they spent this month.
  */
 export type Viewer = {
 	email: string;
@@ -31,6 +33,8 @@ export type Viewer = {
 	connectors?: readonly ConnectorSetting[];
 	/** Whether they are the owner, who manages the connectors' catalog (`/connectors`). */
 	owner?: boolean;
+	/** What their conversations cost this month, in US dollars at the catalog's prices (`agent/usage.ts`). */
+	spend?: number;
 };
 
 /** The theme's choices, in the order a settings screen gives them. */
@@ -201,6 +205,15 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 					</div>
 				</form>
 			</div>
+			{viewer.spend !== undefined && (
+				<div class="settings-card">
+					<SettingsRow
+						label={t(language, "settingsSpend")}
+						hint={monthSpendOf(viewer.spend, language)}
+						lead={<CircleDollarSignIcon />}
+					/>
+				</div>
+			)}
 			{viewer.signOut !== undefined && (
 				<div class="settings-card">
 					<a class="settings-row settings-row-link" href={viewer.signOut}>
@@ -443,8 +456,9 @@ function ConnectorSettings({
 }
 
 /**
- * The one place preferences live, in sections: You (the name and picture), Appearance (the theme and the language),
- * Notifications and Connectors, each only when it has something for this viewer, its settings rows in inset cards.
+ * The one place preferences live, in sections: You (the name, the picture and this month's spend), Appearance (the
+ * theme and the language), Notifications and Connectors, each only when it has something for this viewer, its settings
+ * rows in inset cards.
  * Wider than a phone, a vertical tab list on the left shows one at a time (app/settings.js), and the section scrolls
  * beside it; on a phone, the dialog is the whole screen, its title fixed atop and the sections one under the other
  * under their headings, scrolling under it. A new setting is a row in one of them, or a new section with its tab;

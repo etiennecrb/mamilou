@@ -31,12 +31,13 @@ On an app's page, the swipe goes back to the Apps page instead.
 - Atop an open conversation, its project as a chip that opens the project's page, then its title, then «Partagée»
   (“Shared”) when the family reads it, with its owner's face when it is someone else's, and «Branche» (“Branch”) for a
   branch, which opens the conversation it was made from.
-- At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on
-  a wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards,
-  each with its control at the end: «Toi» (“You”), their name and picture and, behind Cloudflare Access only, «Se
-  déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”),
-  «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications» (“Notifications”) for the
-  device; and «Connecteurs» (“Connectors”), a switch each.
+- At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on a
+  wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards, each
+  with its control at the end: «Toi» (“You”), their name and picture, «Ta consommation» (“Your usage”), what their own
+  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), and, behind
+  Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème»
+  (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications»
+  (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch each.
 
 ## A conversation
 
