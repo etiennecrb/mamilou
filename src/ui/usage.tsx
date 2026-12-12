@@ -49,35 +49,25 @@ function monthHeading(month: string, language: Language): string {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-/** Without a cap, a person's month turns amber from this many dollars, and red from SPEND_OVER. */
-export const SPEND_NEAR = 5;
-/** Without a cap, a person's month turns red from this many dollars. */
-export const SPEND_OVER = 20;
-
-/** How a spend stands: green, amber past a limit's 80% (as the budget's alert), red from its 100%. */
+/** How the month stands against the budget: green, amber from its 80% (as the budget's alert), red from its 100%. */
 export type SpendLevel = "ok" | "near" | "over";
 
-/**
- * How `spent` stands against `limit`, a cap or the budget: from 80% of it amber, from 100% red. Without one, against
- * SPEND_NEAR and SPEND_OVER dollars.
- */
-export function spendLevel(spent: number, limit?: number): SpendLevel {
-	const [near, over] = limit === undefined ? [SPEND_NEAR, SPEND_OVER] : [limit * 0.8, limit];
-	if (spent >= over) {
+/** How `spent` stands against `limit`, the budget: from 80% of it amber, from 100% red. */
+export function spendLevel(spent: number, limit: number): SpendLevel {
+	if (spent >= limit) {
 		return "over";
 	}
-	return spent >= near ? "near" : "ok";
+	return spent >= limit * 0.8 ? "near" : "ok";
 }
 
-/** A limit's share used, in whole percent: what the text beside its bar says, so the colour is never the only sign. */
+/** A limit's share used, in whole percent: the budget's line, which says it beside the bar's colour, and a cap's. */
 function percentOf(spent: number, limit: number): number {
 	return limit > 0 ? Math.floor((spent / limit) * 100) : 100;
 }
 
 /**
- * A bar for `value` out of `max`: a native meter, which needs no inline style, coloured by `level` (`app.css`). The
- * meter's own low and high are not used: it clamps them to its maximum, which for a person is the biggest spender's
- * bar, not their cap.
+ * The budget's bar, `value` out of `max`: a native meter, which needs no inline style, coloured by `level` in the
+ * palette (`app.css`) rather than by the browser from the meter's own low and high.
  */
 function Bar({ value, max, label, level }: { value: number; max: number; label: string; level: SpendLevel }) {
 	return (
@@ -325,10 +315,9 @@ function AmountInput({
 }
 
 /**
- * Who spent what in the month, most first, and the family's own requests when there are any, each with a bar against
- * the month's biggest spender, coloured by `spendLevel`. This month, a capped row says its share of the cap in words
- * under the amount, and its cap colours its bar; an earlier month's bars go by dollars alone, since the caps are
- * today's. Only who spent is listed: the caps themselves are set in the limits form.
+ * Who spent what in the month, most first, and the family's own requests when there are any: only who spent, since the
+ * caps are set in the limits form. This month, a capped row says its share of the cap under the amount; an earlier
+ * month's do not, since the caps are today's.
  */
 function PeopleTable({ report, now, language }: { report: UsageReport; now: boolean; language: Language }) {
 	const rows: { name: string; hint?: string; spent: number; cap?: number; share: MessageKey }[] = report.people.map(
@@ -352,7 +341,6 @@ function PeopleTable({ report, now, language }: { report: UsageReport; now: bool
 	if (now && rows.length === 0) {
 		return <p class="text-sm text-muted-foreground">{t(language, "spendNone")}</p>;
 	}
-	const most = Math.max(...rows.map((row) => row.spent));
 	return (
 		<div class="table-container">
 			<table class="table usage-table">
@@ -369,12 +357,6 @@ function PeopleTable({ report, now, language }: { report: UsageReport; now: bool
 								<span class="usage-person">
 									<span class="truncate">{row.name}</span>
 									{row.hint !== undefined && <span class="truncate text-xs text-muted-foreground">{row.hint}</span>}
-									<Bar
-										value={row.spent}
-										max={most}
-										level={spendLevel(row.spent, row.cap)}
-										label={t(language, "usageSpentBy", { name: row.name })}
-									/>
 								</span>
 							</td>
 							<td class="text-end align-top tabular-nums">

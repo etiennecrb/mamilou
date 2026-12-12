@@ -171,7 +171,7 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 			assert.match(
 				peopleOf(page),
 				new RegExp(
-					`<span class="truncate">${person.name}</span>.*?<meter class="usage-bar".*?<td class="text-end align-top tabular-nums"><span class="flex flex-col items-end">\\${moneyOf(person.spent, "en")}</span></td>`,
+					`<span class="truncate">${person.name}</span>.*?<td class="text-end align-top tabular-nums"><span class="flex flex-col items-end">\\${moneyOf(person.spent, "en")}</span></td>`,
 					"s",
 				),
 			);
@@ -179,6 +179,7 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		}
 		assert.equal(report.people.length, 2);
 		assert.doesNotMatch(peopleOf(page), /<form|<input|<th>Monthly cap/, "the table has no field");
+		assert.doesNotMatch(peopleOf(page), /<meter|data-level/, "nor any bar or colour");
 		assert.equal((page.match(/<form /g) ?? []).length, 1, "one form, the limits'");
 		// The year's grid ends today, the dearest day of it, ringed; May's day is there too, and each month's name links.
 		const day = `Thu 3 June 2027, today: \\${moneyOf(report.days[0]?.spent ?? 0, "en")}`;
@@ -418,18 +419,14 @@ test("a conversation that has cost its warning's amount says so above its compos
 	}
 });
 
-test("each person's bar is as long as their share of the biggest spender's, coloured by their cap or else by dollars", async () => {
-	const { spendLevel, SPEND_NEAR, SPEND_OVER, UsageView } = await import("../src/ui/usage.tsx");
-	// With a cap or the budget: amber from its 80%, red from its 100%; without, by dollars.
+test("the budget's bar turns amber from 80% of it and red from 100%, and the table has no bar or colour, a cap its share in words", async () => {
+	const { spendLevel, UsageView } = await import("../src/ui/usage.tsx");
+	// Against the budget: amber from its 80%, as its alert, red from its 100%.
 	assert.deepEqual(
 		[7.99, 8, 9.99, 10, 12].map((spent) => spendLevel(spent, 10)),
 		["ok", "near", "near", "over", "over"],
 	);
-	assert.deepEqual(
-		[SPEND_NEAR - 0.01, SPEND_NEAR, SPEND_OVER - 0.01, SPEND_OVER].map((spent) => spendLevel(spent)),
-		["ok", "near", "near", "over"],
-	);
-	assert.equal(spendLevel(0, 0), "over", "a cap of nothing is reached already");
+	assert.equal(spendLevel(0, 0), "over", "a budget of nothing is reached already");
 
 	const limits = { warnAt: 2, ceiling: 10, budget: 50, familyCap: 40, personCaps: { "ann@family": 10 } };
 	const people = [
@@ -451,32 +448,30 @@ test("each person's bar is as long as their share of the biggest spender's, colo
 				timeZone: "Europe/Paris",
 			})?.toString(),
 		);
-	const bar = (html: string, name: string) =>
-		new RegExp(
-			`<span class="truncate">${name}</span>.*?<meter class="usage-bar" min="0" max="25" value="([\\d.]+)" data-level="(\\w+)"`,
-			"s",
-		)
-			.exec(html)
-			?.slice(1);
 	const page = await render({ people, familyCap: 2.5 });
-	assert.deepEqual(bar(page, "Ann"), ["9", "near"], "90% of her cap, though only $9");
-	assert.deepEqual(bar(page, "Bob"), ["25", "over"], "no cap, past $20, and the longest bar");
-	assert.deepEqual(bar(page, "Cy"), ["3", "ok"], "no cap, under $5");
-	assert.deepEqual(bar(page, "The family’s own"), ["2", "near"], "80% of the family cap: amber");
-	// The colour is never the only sign: a capped row says its share in words beside the amount.
 	assert.match(
 		page,
+		/<meter class="usage-bar" min="0" max="50" value="39" data-level="ok" aria-label="Monthly budget">/,
+		"78% of the budget: green",
+	);
+	const table = peopleOf(page);
+	for (const name of ["Ann", "Bob", "Cy", "The family’s own"]) {
+		assert.match(table, new RegExp(`<span class="truncate">${name}</span>`), `${name}'s row`);
+	}
+	assert.doesNotMatch(table, /<meter|data-level|success|attention|destructive/, "no bar, no colour");
+	// A capped row says its share in words under the amount, muted; a row without a cap says nothing more.
+	assert.match(
+		table,
 		/\$9\.00<span class="text-xs whitespace-normal text-muted-foreground sm:whitespace-nowrap">90% of their cap<\/span>/,
 	);
 	assert.match(
-		page,
+		table,
 		/\$2\.00<span class="text-xs whitespace-normal text-muted-foreground sm:whitespace-nowrap">80% of the family cap<\/span>/,
 	);
-	assert.doesNotMatch(page, /\$25\.00<span/, "nor a share without a cap");
-	// Without a family cap, the family's own row goes by dollars; an earlier month's rows too, since caps are today's.
-	assert.deepEqual(bar(await render({ people }), "The family’s own"), ["2", "ok"]);
-	assert.deepEqual(bar(await render({}), "Ann"), ["9", "near"], "$9 is amber by dollars too");
-	assert.doesNotMatch(await render({}), /of their cap/);
+	assert.doesNotMatch(table, /\$25\.00<span/, "nor a share without a cap");
+	assert.doesNotMatch(peopleOf(await render({ people })), /of the family cap/, "nor without the family cap");
+	// An earlier month's rows say no share, since the caps are today's.
+	assert.doesNotMatch(await render({ familyCap: 2.5 }), /of their cap|of the family cap/);
 });
 
 test("the year's days are a grid from Monday to today, shaded in quarters of its dearest day, its months linked", async () => {

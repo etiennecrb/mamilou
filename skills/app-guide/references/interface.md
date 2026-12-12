@@ -163,11 +163,10 @@ used elsewhere.
   month with records, with arrows to the month before and after, an earlier month's page showing its figures alone;
   the month's total, with the budget and the family cap when they are set; «Par personne» (“By person”), what each
   person spent, only those who did, the family's own requests apart (family tasks, and requests nobody's message
-  started), each with a bar: green, amber from 80% of their cap and red from 100% (without a cap, from $5 and $20),
-  and this month, under a capped amount, its share of the cap; «Les 12 derniers mois» (“Last 12 months”), a grid of
-  the year's days to today, darker the more a day cost, each day's amount on hover, each month's name a link to its
-  page; and «Limites» (“Limits”), this month only, one form with one «Enregistrer» (“Save”) for every limit and cap.
-  The owner sees totals by person, never anyone's conversations.
+  started), without bars or colours, and this month, under a capped amount, its share of the cap; «Les 12 derniers
+  mois» (“Last 12 months”), a grid of the year's days to today, darker the more a day cost, each day's amount on
+  hover, each month's name a link to its page; and «Limites» (“Limits”), this month only, one form with one
+  «Enregistrer» (“Save”) for every limit and cap. The owner sees totals by person, never anyone's conversations.
 - **The limits,** in dollars with decimals, an empty field clearing one: «Avertissement dans une conversation»
   (“Warning in a conversation”), $2 by default; «Plafond d’une conversation» (“Ceiling of a conversation”), $10 by
   default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la
