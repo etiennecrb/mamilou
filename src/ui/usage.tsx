@@ -1,9 +1,8 @@
 // The owner's usage page (`/usage`, `routes/usage.tsx`): what the family's usage costs this month, in dollars, by person
-// and by day, the budget alerts the month sent, the earlier months, and the forms that set the owner's limits. An
-// earlier month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's. The owner sees totals by
-// person, never anyone's conversations.
+// and by day, the budget alerts the month sent, the earlier months, and the form that sets the owner's limits, each
+// person's cap among them. An earlier month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's.
+// The owner sees totals by person, never anyone's conversations.
 
-import type { Child } from "hono/jsx";
 import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
 import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
 import { Field } from "./connectors.tsx";
@@ -12,17 +11,23 @@ import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleDo
 import { amountOf, fieldOf, moneyOf } from "./money.ts";
 import { ErrorAlert } from "./notes.tsx";
 
-/** Which of the page's forms a refusal answers: the family's limits, or the people's caps. */
-export type UsageForm = "limits" | "caps";
-
-/** The fields of the family's limits form, by the limit each sets. */
+/** The fields of the family's limits, by the limit each sets: the limits form's first, before each person's cap. */
 export const LIMIT_FIELDS = ["warnAt", "ceiling", "budget", "familyCap"] as const;
 
-/** What starts the name of a person's cap in the caps form, before their address. */
+/** What starts the name of a person's cap in the limits form, before their address. */
 export const CAP_FIELD = "cap:";
 
-/** The name of person `email`'s cap in the caps form. */
+/** The name of person `email`'s cap in the limits form. */
 const capField = (email: string) => `${CAP_FIELD}${email}`;
+
+/**
+ * The id of person `email`'s cap field: their address in hex, a valid id whatever it holds, and theirs alone, so a live
+ * update that lists someone ahead of them never moves it, nor what is typed there, to another person's field.
+ */
+const capId = (email: string) => `usage-cap-${Buffer.from(email).toString("hex")}`;
+
+/** A person's address, as a hint under their name, unless their name is their address. */
+const addressHint = (person: PersonSpend) => (person.name === person.email ? undefined : person.email);
 
 /** What a refusal of each limit says, in the page's own words. */
 const REFUSALS: Record<LimitName, MessageKey> = {
@@ -34,7 +39,7 @@ const REFUSALS: Record<LimitName, MessageKey> = {
 };
 
 /** What the page says of limit `limit` refused, person `name`'s cap for a person's. */
-export function refusalText(language: Language, limit: LimitName, name?: string): string {
+function refusalText(language: Language, limit: LimitName, name?: string): string {
 	return t(language, REFUSALS[limit], { name: name ?? "" });
 }
 
@@ -87,10 +92,10 @@ function Bar({ value, max, label, level }: { value: number; max: number; label: 
 	);
 }
 
-/** What the page shows, and the forms when it is this month's: the content its stream and its changes send. */
+/** What the page shows, and the limits form when it is this month's: the content its stream and its changes send. */
 export type UsageViewProps = {
 	report: UsageReport;
-	/** Everyone the owner may cap, with this month's spend: the caps form, this month only. An earlier month has none. */
+	/** Everyone the owner may cap, a cap's field each in the limits form, this month only. An earlier month has none. */
 	people?: readonly PersonSpend[];
 	/** This month, `YYYY-MM`, whose page is `/usage`. */
 	current: string;
@@ -102,9 +107,9 @@ export type UsageViewProps = {
 	defaults: { warnAt: number; ceiling: number };
 	language: Language;
 	timeZone: string;
-	/** A refused change: which form, and why. */
-	error?: { form: UsageForm; text: string };
-	/** What was typed in the refused form, shown again in place of the stored limits. */
+	/** A refused change: which limit, and whose cap for a person's. Its field says why, under it. */
+	refused?: { limit: LimitName; person?: string };
+	/** What was typed in the refused form, every field of it, shown again in place of the stored limits. */
 	typed?: Record<string, string>;
 };
 
@@ -117,7 +122,7 @@ export function UsageView({
 	language,
 	timeZone,
 	year,
-	error,
+	refused,
 	typed,
 }: UsageViewProps) {
 	const now = report.month === current;
@@ -126,7 +131,19 @@ export function UsageView({
 	const pages = [...new Set([current, ...months])].sort().reverse();
 	const shown = pages.indexOf(report.month);
 	const value = (name: string, stored: number | undefined) => typed?.[name] ?? fieldOf(stored, language);
-	const errorOf = (form: UsageForm) => (error?.form === form ? error.text : undefined);
+	// The refused field, a limit's own or a person's cap, and what it says under it, the person named.
+	const refusal = refused && {
+		field: refused.limit === "personCap" ? capField(refused.person ?? "") : refused.limit,
+		text: refusalText(
+			language,
+			refused.limit,
+			people?.find((person) => person.email === refused.person)?.name ?? refused.person,
+		),
+	};
+	const errorOf = (name: string) => (refusal?.field === name ? refusal.text : undefined);
+	// A refusal no field on the page claims, the cap of someone no longer listed, is said at the form's top instead.
+	const fields: string[] = [...LIMIT_FIELDS, ...(people ?? []).map((person) => capField(person.email))];
+	const unclaimed = refusal && !fields.includes(refusal.field) ? refusal.text : undefined;
 	return (
 		<div class="notes">
 			{report.alerts.map((alert) => (
@@ -182,26 +199,7 @@ export function UsageView({
 				<h2 id="usage-people" class="library-title">
 					{t(language, "usageByPerson")}
 				</h2>
-				{people === undefined ? (
-					<PeopleTable report={report} language={language} />
-				) : (
-					<form class="grid gap-3" data-note-form hx-post="/usage/limits">
-						<ErrorAlert error={errorOf("caps")} />
-						<PeopleTable
-							report={report}
-							people={people}
-							familyCap={limits.familyCap}
-							language={language}
-							capValue={(person) => value(capField(person.email), person.cap)}
-						/>
-						<p class="text-xs text-muted-foreground">{t(language, "usageCapsHint")}</p>
-						<div>
-							<button class="btn" data-size="sm" type="submit">
-								{t(language, "save")}
-							</button>
-						</div>
-					</form>
-				)}
+				<PeopleTable report={report} now={now} language={language} />
 			</section>
 
 			<section class="note-section" aria-labelledby="usage-year">
@@ -224,7 +222,7 @@ export function UsageView({
 						{t(language, "usageLimits")}
 					</h2>
 					<form class="notes-form" data-note-form hx-post="/usage/limits">
-						<ErrorAlert error={errorOf("limits")} />
+						<ErrorAlert error={unclaimed} />
 						<p class="text-xs text-muted-foreground">{t(language, "usageLimitsHint")}</p>
 						<div class="grid items-start gap-4 sm:grid-cols-2">
 							{LIMIT_FIELDS.map((name) => (
@@ -235,10 +233,32 @@ export function UsageView({
 										amount: moneyOf(name === "warnAt" ? defaults.warnAt : defaults.ceiling, language),
 									})}
 								>
-									<AmountInput id={`usage-${name}`} name={name} value={value(name, limits[name])} />
+									<AmountInput
+										id={`usage-${name}`}
+										name={name}
+										value={value(name, limits[name])}
+										error={errorOf(name)}
+									/>
 								</Field>
 							))}
 						</div>
+						<fieldset class="grid gap-3">
+							<legend class="mb-1.5 text-sm font-medium">{t(language, "usageCaps")}</legend>
+							<p class="text-xs text-muted-foreground">{t(language, "usageCapsHint")}</p>
+							<div class="grid items-start gap-4 sm:grid-cols-2">
+								{people.map((person) => (
+									<Field id={capId(person.email)} label={person.name} hint={addressHint(person)}>
+										<AmountInput
+											id={capId(person.email)}
+											name={capField(person.email)}
+											value={value(capField(person.email), person.cap)}
+											label={t(language, "usageCapOf", { name: person.name })}
+											error={errorOf(capField(person.email))}
+										/>
+									</Field>
+								))}
+							</div>
+						</fieldset>
 						<div>
 							<button class="btn" data-size="sm" type="submit">
 								{t(language, "save")}
@@ -261,66 +281,76 @@ const LIMIT_COPY: Record<(typeof LIMIT_FIELDS)[number], { label: MessageKey; hin
 	familyCap: { label: "usageFamilyCap", hint: "usageFamilyCapHint" },
 };
 
-/** An amount in dollars, typed with decimals, a comma too: text, since a number field refuses a French comma. */
-function AmountInput({ id, name, value, label }: { id?: string; name: string; value: string; label?: string }) {
+/**
+ * An amount in dollars, typed with decimals, a comma too: text, since a number field refuses a French comma. Refused,
+ * with its `error`: marked invalid, the error right under it, and focused once htmx swaps it in, which brings it into
+ * view in a long form.
+ */
+function AmountInput({
+	id,
+	name,
+	value,
+	label,
+	error,
+}: {
+	id: string;
+	name: string;
+	value: string;
+	label?: string;
+	error?: string;
+}) {
+	const refused = error !== undefined;
 	return (
-		<input
-			class="input"
-			id={id}
-			name={name}
-			type="text"
-			inputmode="decimal"
-			autocomplete="off"
-			value={value}
-			aria-label={label}
-		/>
+		<>
+			<input
+				class="input"
+				id={id}
+				name={name}
+				type="text"
+				inputmode="decimal"
+				autocomplete="off"
+				value={value}
+				aria-label={label}
+				aria-invalid={refused ? "true" : undefined}
+				aria-describedby={refused ? `${id}-error` : undefined}
+				autofocus={refused}
+			/>
+			{refused && (
+				<p id={`${id}-error`} class="text-sm text-destructive">
+					{error}
+				</p>
+			)}
+		</>
 	);
 }
 
 /**
  * Who spent what in the month, most first, and the family's own requests when there are any, each with a bar against
- * the month's biggest spender, coloured by `spendLevel`. With `people`, this month's, everyone the owner may cap, each
- * with their cap's field: a cap then colours its bar, with its share in words beside the amount. An earlier month's
- * bars go by dollars alone, since the caps are today's.
+ * the month's biggest spender, coloured by `spendLevel`. This month, a capped row says its share of the cap in words
+ * under the amount, and its cap colours its bar; an earlier month's bars go by dollars alone, since the caps are
+ * today's. Only who spent is listed: the caps themselves are set in the limits form.
  */
-function PeopleTable({
-	report,
-	people,
-	familyCap,
-	capValue,
-	language,
-}: {
-	report: UsageReport;
-	people?: readonly PersonSpend[];
-	familyCap?: number;
-	capValue?: (person: PersonSpend) => string;
-	language: Language;
-}) {
-	const now = capValue !== undefined;
-	const rows: { name: string; hint?: string; spent: number; cap?: number; share: MessageKey; field?: Child }[] = (
-		people ?? report.people
-	).map((person) => ({
-		name: person.name,
-		hint: person.name === person.email ? undefined : person.email,
-		spent: person.spent,
-		cap: now ? person.cap : undefined,
-		share: "usageCapShare",
-		field: now && (
-			<AmountInput
-				name={capField(person.email)}
-				value={capValue(person)}
-				label={t(language, "usageCapOf", { name: person.name })}
-			/>
-		),
-	}));
+function PeopleTable({ report, now, language }: { report: UsageReport; now: boolean; language: Language }) {
+	const rows: { name: string; hint?: string; spent: number; cap?: number; share: MessageKey }[] = report.people.map(
+		(person) => ({
+			name: person.name,
+			hint: addressHint(person),
+			spent: person.spent,
+			cap: now ? person.cap : undefined,
+			share: "usageCapShare",
+		}),
+	);
 	if (report.family > 0) {
 		rows.push({
 			name: t(language, "usageFamilyRow"),
 			hint: t(language, "usageFamilyRowHint"),
 			spent: report.family,
-			cap: now ? familyCap : undefined,
+			cap: now ? report.limits.familyCap : undefined,
 			share: "usageFamilyCapShare",
 		});
+	}
+	if (now && rows.length === 0) {
+		return <p class="text-sm text-muted-foreground">{t(language, "spendNone")}</p>;
 	}
 	const most = Math.max(...rows.map((row) => row.spent));
 	return (
@@ -330,7 +360,6 @@ function PeopleTable({
 					<tr>
 						<th>{t(language, "usagePerson")}</th>
 						<th class="text-end">{t(language, "usageSpent")}</th>
-						{now && <th>{t(language, "usageCap")}</th>}
 					</tr>
 				</thead>
 				<tbody>
@@ -358,7 +387,6 @@ function PeopleTable({
 									)}
 								</span>
 							</td>
-							{now && <td class="align-top">{row.field}</td>}
 						</tr>
 					))}
 				</tbody>

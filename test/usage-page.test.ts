@@ -85,6 +85,12 @@ const post = (app: ReturnType<typeof createApp>, fields: Record<string, string>,
 /** Text with its markup's entities read, as the page shows it. */
 const shown = (html: string) => html.replace(/&#39;|&#x27;/g, "'").replace(/&amp;/g, "&");
 
+/** The page's "By person" section, from its heading to the year's. */
+const peopleOf = (page: string) => page.slice(page.indexOf('id="usage-people"'), page.indexOf('id="usage-year"'));
+
+/** The page's limits form, from its section's heading to the page's end. */
+const limitsOf = (page: string) => page.slice(page.indexOf('id="usage-limits"'));
+
 test("only the owner reaches the usage page, its months and its changes, and only the owner has its row in Settings", async () => {
 	const { agent } = await open("2027-04-07T09:00:00Z");
 	try {
@@ -132,6 +138,10 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.ok(usage);
 		const empty = shown(await (await get(owner, "/usage/main")).text());
 		assert.match(empty, /No budget or family cap is set\./);
+		// Nobody has spent yet: the table says so, and the limits form already has a field for the owner's cap.
+		assert.match(peopleOf(empty), /<p class="text-sm text-muted-foreground">Nothing yet this month<\/p>/);
+		assert.doesNotMatch(peopleOf(empty), /<table/);
+		assert.match(limitsOf(empty), new RegExp(`name="cap:${OWNER}"`));
 
 		await chat(agent, "hello");
 		clock.advance(Date.parse("2027-06-03T09:00:00Z"));
@@ -156,17 +166,20 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.match(page, new RegExp(`<span class="usage-amount">\\${moneyOf(report.total, "en")}</span>`));
 		assert.match(page, new RegExp(`Budget: \\$0\\.50, ${Math.floor((report.total / 0.5) * 100)}% used`));
 		assert.match(page, /Family cap: \$100\.00/);
-		// Each person who spent, with what, and a field for their cap; the owner and the named people even before.
+		// Each person who spent, with what, in a table that only reads; their caps' fields are in the limits form.
 		for (const person of report.people) {
 			assert.match(
-				page,
+				peopleOf(page),
 				new RegExp(
-					`<span class="truncate">${person.name}</span>.*?<meter class="usage-bar".*?<td class="text-end align-top tabular-nums"><span class="flex flex-col items-end">\\${moneyOf(person.spent, "en")}</span></td>.*?name="cap:${person.email}"`,
+					`<span class="truncate">${person.name}</span>.*?<meter class="usage-bar".*?<td class="text-end align-top tabular-nums"><span class="flex flex-col items-end">\\${moneyOf(person.spent, "en")}</span></td>`,
 					"s",
 				),
 			);
+			assert.match(limitsOf(page), new RegExp(`name="cap:${person.email}"`));
 		}
 		assert.equal(report.people.length, 2);
+		assert.doesNotMatch(peopleOf(page), /<form|<input|<th>Monthly cap/, "the table has no field");
+		assert.equal((page.match(/<form /g) ?? []).length, 1, "one form, the limits'");
 		// The year's grid ends today, the dearest day of it, ringed; May's day is there too, and each month's name links.
 		const day = `Thu 3 June 2027, today: \\${moneyOf(report.days[0]?.spent ?? 0, "en")}`;
 		assert.match(
@@ -216,10 +229,25 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 	}
 });
 
-test("each limit is set from its form in dollars, an empty field clears it, and a bad number changes nothing and says why", async () => {
+test("each limit is set from its form in dollars, an empty field clears it, and a bad number changes nothing and says why at its field", async () => {
 	const { agent } = await open("2027-07-08T09:00:00Z");
 	try {
 		const owner = appAs(agent, OWNER);
+		/**
+		 * The one refused field of `page`'s limits form, field `name`: marked invalid, focused, and what it says right
+		 * under it, with no alert at the form's top.
+		 */
+		const refusedAt = (page: string, name: string) => {
+			assert.doesNotMatch(page, /role="alert"|class="alert"/, "no alert");
+			assert.equal((page.match(/aria-invalid="true"/g) ?? []).length, 1, "one field refused");
+			const field = new RegExp(
+				`id="([^"]+)" name="${name}" [^>]*aria-invalid="true" aria-describedby="\\1-error" autofocus=""/>` +
+					`<p id="\\1-error" class="text-sm text-destructive">([^<]*)</p>`,
+			).exec(limitsOf(page));
+			const said = field?.[2];
+			assert.ok(said !== undefined, `${name} is refused`);
+			return said;
+		};
 		const usage = agent.as(OWNER).usage;
 		assert.ok(usage);
 		const limits = () => usage.limits();
@@ -239,18 +267,19 @@ test("each limit is set from its form in dollars, an empty field clears it, and 
 		await post(owner, { warnAt: "", ceiling: "", budget: "" });
 		assert.deepEqual(await limits(), { warnAt: WARN_AT, ceiling: CEILING, familyCap: 80.25, personCaps: {} });
 
-		// A bad number refuses the whole form, says which in the page's words, and shows what was typed again.
+		// A bad number refuses the whole form, says why under its field in the page's words, and shows what was
+		// typed again.
 		const before = await limits();
-		for (const [fields, said] of [
-			[{ ceiling: "5", budget: "lots" }, "The budget must be an amount in dollars, zero or more."],
-			[{ warnAt: "0" }, "The warning must be an amount in dollars, more than zero."],
-			[{ ceiling: "-3" }, "The ceiling must be an amount in dollars, more than zero."],
-			[{ familyCap: "1e3" }, "The family cap must be an amount in dollars, zero or more."],
+		for (const [fields, refused, said] of [
+			[{ ceiling: "5", budget: "lots" }, "budget", "The budget must be an amount in dollars, zero or more."],
+			[{ warnAt: "0" }, "warnAt", "The warning must be an amount in dollars, more than zero."],
+			[{ ceiling: "-3" }, "ceiling", "The ceiling must be an amount in dollars, more than zero."],
+			[{ familyCap: "1e3" }, "familyCap", "The family cap must be an amount in dollars, zero or more."],
 		] as const) {
 			const answer = await post(owner, fields);
 			assert.equal(answer.status, 200);
 			page = shown(await answer.text());
-			assert.match(page, new RegExp(`<div class="alert" data-variant="destructive" role="alert"><section>${said}`));
+			assert.equal(refusedAt(page, refused), said);
 			for (const [name, value] of Object.entries(fields)) {
 				assert.match(
 					page,
@@ -279,31 +308,75 @@ test("each limit is set from its form in dollars, an empty field clears it, and 
 		const kept = await limits();
 		for (const typed of ["1,000", "1.000", "12,345", "1,000,50", "1.000.50", "1,00.000", "12,34.5", ",", "1,0,0"]) {
 			page = shown(await (await post(owner, { familyCap: typed })).text());
-			assert.match(page, /The family cap must be an amount in dollars, zero or more\./, `${typed} is refused`);
+			assert.equal(
+				refusedAt(page, "familyCap"),
+				"The family cap must be an amount in dollars, zero or more.",
+				`${typed} is refused`,
+			);
 			assert.deepEqual(await limits(), kept, `${typed} changes nothing`);
 		}
-		page = shown(await (await post(owner, { [`cap:${OTHER}`]: "1,000" }, "fr")).text());
+		page = shown(await (await post(owner, { [`cap:${OWNER}`]: "1,000" }, "fr")).text());
 		assert.match(
-			page,
-			/role="alert"><section>Le plafond de .* doit être un montant en dollars/,
+			refusedAt(page, `cap:${OWNER}`),
+			/^Le plafond de .* doit être un montant en dollars/,
 			"a cap too, in French",
+		);
+		// A refused cap no field on the page claims, someone no longer listed, is said at the form's top instead.
+		page = shown(await (await post(owner, { [`cap:${OTHER}`]: "lots" })).text());
+		assert.doesNotMatch(limitsOf(page), new RegExp(`name="cap:${OTHER}"`), "not listed");
+		assert.doesNotMatch(page, /aria-invalid/);
+		assert.match(
+			limitsOf(page),
+			new RegExp(`<div class="alert" data-variant="destructive" role="alert"><section>${OTHER}’s cap must be`),
 		);
 		await post(owner, { familyCap: "80,25" });
 
 		page = shown(await (await post(owner, { warnAt: "abc" }, "fr")).text());
 		assert.match(page, /L’avertissement doit être un montant en dollars, supérieur à zéro\./);
 
-		// Each person's cap, from the table's form: set, refused with their name, then cleared.
+		// Each person's cap, from the limits form: set, refused with their name, then cleared.
 		await post(owner, { [`cap:${OTHER}`]: "3", [`cap:${OWNER}`]: "" });
 		assert.deepEqual((await limits()).personCaps, { [OTHER]: 3 });
 		page = shown(await (await get(owner, "/usage/main")).text());
-		assert.match(page, new RegExp(`name="cap:${OTHER}" type="text"[^>]*value="3.00"`));
-		page = shown(await (await post(owner, { [`cap:${OTHER}`]: "-1" })).text());
-		const name = (await usage.people()).find((person) => person.email === OTHER)?.name;
-		assert.match(page, new RegExp(`role="alert"><section>${name}’s cap must be an amount in dollars, zero or more\\.`));
-		assert.deepEqual((await limits()).personCaps, { [OTHER]: 3 }, "a refused cap changes nothing");
+		const name = (await usage.people()).find((person) => person.email === OTHER)?.name ?? OTHER;
+		assert.match(
+			limitsOf(page),
+			new RegExp(`name="cap:${OTHER}" type="text"[^>]*value="3.00" aria-label="${name}’s monthly cap"`),
+		);
+		assert.doesNotMatch(peopleOf(page), new RegExp(name), "a cap alone does not list who never spent");
+		// A refused cap, sent with the family's limits by the one Save: that person's field says why, with their name,
+		// and every field shows what was typed.
+		const typed = { warnAt: "1,5", budget: "12", familyCap: "", [`cap:${OWNER}`]: "2", [`cap:${OTHER}`]: "-1" };
+		const held = await limits();
+		page = shown(await (await post(owner, typed)).text());
+		assert.equal(refusedAt(page, `cap:${OTHER}`), `${name}’s cap must be an amount in dollars, zero or more.`);
+		for (const [field, value] of Object.entries(typed)) {
+			assert.match(limitsOf(page), new RegExp(`name="${field}" type="text"[^>]*value="${value}"`), field);
+		}
+		assert.deepEqual(await limits(), held, "a refused cap changes nothing");
 		await post(owner, { [`cap:${OTHER}`]: " " });
 		assert.deepEqual((await limits()).personCaps, {});
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a person's cap field is named by their address, so its id stays theirs when someone is listed ahead of them", async () => {
+	const { agent } = await open("2027-07-08T09:00:00Z");
+	try {
+		const owner = appAs(agent, OWNER);
+		/** The ids of the cap fields on the limits form, by the address each is for, in the form's order. */
+		const capIds = async () =>
+			[
+				...limitsOf(shown(await (await get(owner, "/usage/main")).text())).matchAll(/id="([^"]+)" name="cap:([^"]+)"/g),
+			].map(([, id, email]) => [email, id]);
+		const before = await capIds();
+		assert.deepEqual(before, [[OWNER, `usage-cap-${Buffer.from(OWNER).toString("hex")}`]]);
+		// A cap for someone sorted ahead lists them first: the owner's field keeps its id, and theirs has its own.
+		const ahead = "aaron@example.org";
+		await post(owner, { [`cap:${ahead}`]: "1" });
+		const after = await capIds();
+		assert.deepEqual(after, [[ahead, `usage-cap-${Buffer.from(ahead).toString("hex")}`], ...before]);
 	} finally {
 		await agent.close();
 	}

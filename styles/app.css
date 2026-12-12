@@ -1566,9 +1566,6 @@
 	.usage-table {
 		@apply text-sm [&_td]:py-2 [&_td]:pe-3 [&_th]:py-2 [&_th]:pe-3 [&_th]:text-xs [&_th]:whitespace-normal [&_th]:text-muted-foreground;
 	}
-	.usage-table .input {
-		@apply h-8 w-20 sm:w-24;
-	}
 	.usage-person {
 		@apply flex max-w-32 min-w-0 flex-col gap-0.5 sm:max-w-72 [&>.usage-bar]:mt-1;
 	}
