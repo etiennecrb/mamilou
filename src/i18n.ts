@@ -661,6 +661,8 @@ const en = {
 	scheduleModelGoneOption: "{name} (no longer offered)",
 	scheduleModelGone: "{name} is no longer offered: its runs use {entry} until it comes back.",
 	pushScheduleFailed: "The scheduled task failed.",
+	pushScheduleCapped: "The scheduled task didn't run: this month's limit is reached.",
+	pushScheduleCeiling: "The scheduled task stopped: its conversation reached its spending limit.",
 	spanFromUntil: ", from {from} to {until}",
 	spanFrom: ", from {from}",
 	spanUntil: ", until {until}",
@@ -835,6 +837,8 @@ const en = {
 	noticeCeilingStoppedOwner:
 		"Stopped: this conversation has reached its spending limit. Start a new conversation, or raise the limit on the usage page.",
 	noticeUsageLink: "Open the usage page",
+	runCapped: "Not run: this month's limit is reached",
+	runCeiling: "Stopped: its conversation reached its spending limit",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1455,6 +1459,8 @@ const fr: Record<MessageKey, string> = {
 	scheduleModelGoneOption: "{name} (plus proposé)",
 	scheduleModelGone: "{name} n’est plus proposé : ses exécutions utilisent {entry} jusqu’à son retour.",
 	pushScheduleFailed: "La tâche programmée a échoué.",
+	pushScheduleCapped: "La tâche programmée n’a pas été lancée : la limite de ce mois est atteinte.",
+	pushScheduleCeiling: "La tâche programmée s’est arrêtée : sa conversation a atteint sa limite de dépense.",
 	spanFromUntil: ", du {from} au {until}",
 	spanFrom: ", à partir du {from}",
 	spanUntil: ", jusqu’au {until}",
@@ -1627,16 +1633,18 @@ const fr: Record<MessageKey, string> = {
 	noticeCapped:
 		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Demande à l’administrateur de l’augmenter.",
 	noticeCappedOwner:
-		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Tu peux l’augmenter sur la page des dépenses.",
+		"La limite de ce mois est atteinte : ceci n’a pas été envoyé. Tu peux l’augmenter sur la page Consommation.",
 	noticeCeiling:
 		"Cette conversation a atteint sa limite de dépense : ceci n’a pas été envoyé. Commence une nouvelle conversation pour continuer.",
 	noticeCeilingOwner:
-		"Cette conversation a atteint sa limite de dépense : ceci n’a pas été envoyé. Commence une nouvelle conversation, ou augmente la limite sur la page des dépenses.",
+		"Cette conversation a atteint sa limite de dépense : ceci n’a pas été envoyé. Commence une nouvelle conversation, ou augmente la limite sur la page Consommation.",
 	noticeCeilingStopped:
 		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation pour continuer.",
 	noticeCeilingStoppedOwner:
-		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation, ou augmente la limite sur la page des dépenses.",
-	noticeUsageLink: "Ouvrir la page des dépenses",
+		"Arrêté : cette conversation a atteint sa limite de dépense. Commence une nouvelle conversation, ou augmente la limite sur la page Consommation.",
+	noticeUsageLink: "Ouvrir la page Consommation",
+	runCapped: "Non lancée : la limite de ce mois est atteinte",
+	runCeiling: "Arrêtée : sa conversation a atteint sa limite de dépense",
 };
 
 export const messages: Record<Language, Record<MessageKey, string>> = { en, fr };

@@ -506,6 +506,9 @@ function runText(run: Run, language: Language, timeZone: string): string {
 	if (run.state === "answered" && run.text !== undefined) {
 		return run.text;
 	}
+	if (run.limit !== undefined) {
+		return t(language, run.limit === "ceiling" ? "runCeiling" : "runCapped");
+	}
 	const [plain, withText] = RUN_LINES[run.state];
 	return withText !== undefined && run.text !== undefined && run.text !== ""
 		? t(language, withText, { text: run.text })
@@ -525,7 +528,7 @@ function RunLines({
 				const line = (
 					<>
 						<span class="schedule-run-when">{whenWords(run.due, language, timeZone)}</span>
-						<span class="schedule-run-text" data-state={run.state}>
+						<span class="schedule-run-text" data-state={run.state} data-limit={run.limit}>
 							{runText(run, language, timeZone)}
 							{run.by !== undefined && (
 								<span class="schedule-run-by"> · {t(language, "runBy", { name: names(run.by) })}</span>
@@ -769,7 +772,7 @@ function ScheduleRow({
 					{upcoming !== undefined && ` · ${upcoming}`}
 				</p>
 				{latest !== undefined && (
-					<p class="schedule-last" data-state={latest.state}>
+					<p class="schedule-last" data-state={latest.state} data-limit={latest.limit}>
 						<span class="schedule-dot" aria-hidden="true" />
 						<span class="schedule-last-text">
 							{t(language, "scheduleLastRun", {

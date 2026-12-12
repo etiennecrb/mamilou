@@ -13,6 +13,7 @@ import { type ConversationId, defineDoc, defineDocFamily } from "@earendil-works
 import type { Language } from "../i18n.ts";
 import { type Audience, reaches } from "./people.ts";
 import { visible, visibleLine } from "./text.ts";
+import type { Limit } from "./usage.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
 export const SCHEDULE_PROPOSE_TOOL = "schedule_propose";
@@ -123,6 +124,8 @@ export type Run = {
 	conversation?: ConversationId;
 	state: RunState;
 	text?: string;
+	/** For a failed run, the limit that kept it from the model or stopped it (`caps.ts`). */
+	limit?: Limit;
 };
 
 /** A schedule's latest runs, latest first, by the schedule's id. */

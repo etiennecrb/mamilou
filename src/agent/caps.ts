@@ -3,10 +3,13 @@
 // placed as but without a model message, so the model never reads it, and a notice under it says why
 // (`NoticeData.limit`, which the page words in the reader's language). Nothing is sent: no run, no title.
 //
-// An input is judged where it would start a run. Sent to an idle or a busy conversation, in the commit that would admit
-// it (`messaging.ts`), after the responses stored so far are counted; queued behind a run, when that run answers, by an
-// `onYield` hook that sees the answer's cost before it is stored, and withdraws it before the final boundary places it.
-// A steer that joins a run goes with it: a cap never stops a run under way.
+// An input is judged where it would start a run. Sent to an idle conversation, in the commit that would admit it
+// (`messaging.ts`), after the responses stored so far are counted. Sent to a busy one, it is queued and judged when that
+// run ends, so its entry and its notice come after the run's, never between its steps: by an `onYield` hook that sees
+// the answer's cost before it is stored, and withdraws it before the final boundary places it; by an `afterTools` hook
+// when the round ends the run (a card, `nothing_to_report`); and, left queued by a run that failed, before the next
+// input would place it (`withdrawLeftovers`). A capped writer's queued message is not steered into a run; a steer
+// already in one goes with it: a cap never stops a run under way.
 //
 // A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
 // a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
@@ -36,9 +39,10 @@ import {
 } from "@earendil-works/pi-durable";
 import { t } from "../i18n.ts";
 import { isMessageEntry } from "./files.ts";
-import { SCHEDULED, type ScheduledData } from "./schedules.ts";
-import { NOTICE, type NoticeData, noticeKey } from "./steps.ts";
-import { Thread, threadOwner } from "./threads.ts";
+import { LIBRARY_REQUEST_TOOL } from "./library.ts";
+import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedules.ts";
+import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
+import { Thread, type ThreadState, threadOwner } from "./threads.ts";
 import { byOf, TURN_ENTRIES_MAX } from "./transcript.ts";
 import {
 	ConversationSpend,
@@ -108,9 +112,9 @@ export async function withholdIn(
 }
 
 /**
- * Inside a task's commit, withdraw the inputs queued in conversation `id` that `judge` keeps from the model: each is
- * written as `withheldEntry`, its submission placed there and settled `unanswered` with its limit, and the notice under
- * it; the others stay queued.
+ * Inside a commit, withdraw the inputs queued in conversation `id` that `judge` keeps from the model: each is written as
+ * `withheldEntry`, its submission placed there and settled `unanswered` with its limit, and the notice under it; the
+ * others stay queued.
  */
 async function withdrawQueued(
 	tx: Tx,
@@ -134,6 +138,33 @@ async function withdrawQueued(
 		tx.settleSubmission(item.id, { status: "unanswered", reason: kept.limit });
 		await tx.appendEntry(id, { kind: NOTICE, data: limitNotice(kept.limit, kept.owner) });
 	}
+}
+
+/**
+ * Inside a commit, before an input is admitted to idle conversation `id`: withdraw the inputs a failed run left queued
+ * (`afterFailedRun: "keep"`), which that input's run would place first, those `refusal` keeps from the model, by their
+ * payer; `owner` is the owner's address, whose notice points to the usage page.
+ */
+export async function withdrawLeftovers(
+	tx: Tx,
+	id: ConversationId,
+	refusal: (payer: string | undefined) => Promise<Limit | undefined>,
+	owner: string,
+	at: number,
+): Promise<void> {
+	if ((await tx.doc(LiveDoc, id)).run !== undefined) {
+		return;
+	}
+	const thread = await tx.doc(Thread, id);
+	const judged = new Map<SubmissionId, { limit: Limit; owner: boolean }>();
+	for (const item of (await tx.doc(InboxDoc, id)).items) {
+		const payer = item.mode === "write" ? null : payerOf(item.entry, thread);
+		const limit = payer === null ? undefined : await refusal(payer);
+		if (limit !== undefined) {
+			judged.set(item.id, { limit, owner: payer === owner });
+		}
+	}
+	await withdrawQueued(tx, id, (item) => judged.get(item.id), at);
 }
 
 /**
@@ -161,6 +192,18 @@ export async function limitAfter(
 		}
 	}
 	return undefined;
+}
+
+/**
+ * Who pays the run input `entry` starts in a conversation of thread `thread`, as the ledger says (`usage.ts`): a
+ * scheduled run's task owner, or the family (`undefined`) for a family task's, whoever pressed "Run now"; any other
+ * input's writer, or the thread's owner.
+ */
+export function payerOf(entry: { kind: string; data?: unknown } | undefined, thread: ThreadState): string | undefined {
+	if (entry?.kind === SCHEDULED) {
+		return (entry.data as ScheduledData).family ? undefined : threadOwner(thread);
+	}
+	return byOf(entry) ?? threadOwner(thread);
 }
 
 /** Queued inputs an answer keeps from the model: each submission, its limit, and whether its writer is the owner. */
@@ -204,14 +247,64 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 		const id = api.conversationId;
 		const thread = (await api.snapshot(Thread, id, context)) ?? Thread.definition.initial();
 		const first = (await api.snapshot(LiveDoc, id, context))?.run?.first;
-		const entry = first === undefined ? undefined : await api.entry(first, context);
-		if (entry?.kind === SCHEDULED) {
-			return (entry.data as ScheduledData).family ? undefined : threadOwner(thread);
-		}
-		return byOf(entry) ?? threadOwner(thread);
+		return payerOf(first === undefined ? undefined : await api.entry(first, context), thread);
 	}
 
-	/** Withdraws the queued inputs its hook judged, those still queued, once the answer is in. */
+	/**
+	 * The inputs queued in conversation `api.conversationId` that would start a run its payer may not, once the run under
+	 * way ends: each judged against its payer's caps and the conversation's ceiling, `extra` a response not stored yet.
+	 */
+	async function judgeQueued(api: HookApi, extra: number, context: Context): Promise<Withheld["items"]> {
+		const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
+		const queued = (inbox?.items ?? []).filter((item) => item.mode !== "write");
+		if (queued.length === 0) {
+			return [];
+		}
+		const { totals, limits, spent } = await standing(api, extra, context);
+		const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
+		return queued.flatMap((item) => {
+			const by = payerOf(item.entry, thread);
+			const limit = limitReached(totals, limits, by, spent);
+			return limit === undefined ? [] : [{ id: item.id, limit, owner: by === owner }];
+		});
+	}
+
+	/**
+	 * Whether the round of `assistant`'s calls, whose results are `results`, ends the run: every call shows a card or is
+	 * `nothing_to_report`, as the tools that end a turn do (`cardResult`). A call that failed ends nothing, nor a request
+	 * for library files the conversation may read already, whose result has no card's details.
+	 */
+	async function endsRun(
+		assistant: EntryId,
+		results: readonly EntryId[],
+		api: HookApi,
+		context: Context,
+	): Promise<boolean> {
+		const entries = (await Promise.all([assistant, ...results].map((id) => api.entry(id, context)))).filter(
+			(entry) => entry !== undefined,
+		);
+		const calls = callStates(entries);
+		const details = new Map<string, unknown>();
+		for (const entry of entries) {
+			const result = firstMessage(entry, "toolResult");
+			if (result !== undefined) {
+				details.set(result.toolCallId, result.details);
+			}
+		}
+		const parts = (entries[0] === undefined ? undefined : firstMessage(entries[0], "assistant"))?.content ?? [];
+		const round = parts.filter((part) => part.type === "toolCall");
+		const ends = (part: (typeof round)[number]) => {
+			const { id, name } = part;
+			if (name === NOTHING_TO_REPORT_TOOL) {
+				return !calls.failed.has(id);
+			}
+			const granted = name === LIBRARY_REQUEST_TOOL && !calls.held.has(id) && details.get(id) === undefined;
+			return !granted && isCard(part, calls);
+		};
+		return round.length > 0 && round.every(ends);
+	}
+
+	/** Withdraws the queued inputs its hook judged, those still queued, once the run ends. */
 	const Withhold = defineTask<Withheld, { phase: "withdraw" }, null>({
 		name: "app.withhold",
 		version: 1,
@@ -244,7 +337,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 					const thread = await tx.doc(Thread, id);
 					const judge = (item: Extract<InboxItem, { content: unknown }>) => ({
 						limit: "ceiling" as const,
-						owner: (byOf(item.entry) ?? threadOwner(thread)) === owner,
+						owner: payerOf(item.entry, thread) === owner,
 					});
 					await withdrawQueued(tx, id, judge, runtime.now());
 					return { status: "terminal", outcome: { status: "completed", result: { terminate: true } } };
@@ -260,30 +353,24 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 		hooks: [
 			hook(GenerationTask, {
 				// A run answers: the inputs queued behind it would start the next run in the commit that stores the answer,
-				// with no app code between. Each is judged now, its writer the payer, the answer's cost counted.
+				// with no app code between. Each is judged now, against its payer's caps, the answer's cost counted.
 				onYield: async (answer, api, context) => {
-					const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
-					const queued = (inbox?.items ?? []).filter((item) => item.mode !== "write");
-					if (queued.length === 0) {
-						return undefined;
-					}
-					const { totals, limits, spent } = await standing(api, answer.usage.cost.total, context);
-					const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
-					const items = queued.flatMap((item) => {
-						const by = byOf(item.entry) ?? threadOwner(thread);
-						const limit = limitReached(totals, limits, by, spent);
-						return limit === undefined ? [] : [{ id: item.id, limit, owner: by === owner }];
-					});
+					const items = await judgeQueued(api, answer.usage.cost.total, context);
 					return items.length === 0 ? undefined : { kind: "tasks", tasks: [hookTask(Withhold, { items })] };
 				},
 				// A round is done and its responses stored: the run stops here, before another request, once its conversation
-				// spent its ceiling, whoever pays. A cap does not stop it.
-				afterTools: async (_assistant, _results, api, context) => {
+				// spent its ceiling, whoever pays. A cap does not stop it. A round that ends the run on its own (a card) would
+				// place the queued inputs in the commit that ends it, as an answer does: each is judged now.
+				afterTools: async (assistant, results, api, context) => {
 					const { limits, spent } = await spending(api, 0, context);
-					if (spent < limits.ceiling) {
+					if (spent >= limits.ceiling) {
+						return { tasks: [hookTask(CeilingStop, { owner: (await payerNow(api, context)) === owner })] };
+					}
+					const items = await judgeQueued(api, 0, context);
+					if (items.length === 0 || !(await endsRun(assistant, results, api, context))) {
 						return undefined;
 					}
-					return { tasks: [hookTask(CeilingStop, { owner: (await payerNow(api, context)) === owner })] };
+					return { tasks: [hookTask(Withhold, { items })] };
 				},
 			}),
 		],
