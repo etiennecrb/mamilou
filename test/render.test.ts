@@ -2243,6 +2243,71 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(!refused.includes('name="file"'), "a refused file is not sent");
 });
 
+test("the composer's model picker names the entry right of the +, ticks it among every entry, and says when one left MODELS", async () => {
+	const { Composer } = await import("../src/ui/composer.tsx");
+	const options = [
+		{ name: "Quick", model: "faux-1", thinking: "off" as const, default: true as const },
+		{ name: "Deep <b>", model: "faux-2", thinking: "high" as const },
+	];
+	const draft = await html(
+		Composer({ post: "/new/messages", language: "en", model: { picker: { options, current: "Quick" } } }),
+	);
+	assert.match(
+		draft,
+		/<div class="composer-lead">.*?<div class="dropdown-menu composer-menu">.*?<\/div><\/div><\/div><div class="dropdown-menu composer-model"[^>]*><button[^>]*id="composer-model-trigger"[^>]*aria-label="Model: Quick"[^>]*><span class="truncate" data-model-name="true">Quick<\/span>/s,
+		"right after the +, a button that names the entry",
+	);
+	assert.match(draft, /<input type="hidden" name="model" value="Quick" disabled=""\/>/, "sent once picked");
+	assert.match(draft, /data-label="Model: \{entry\}"/, "app/composer.js names the entry picked");
+	assert.match(draft, /role="menu" id="composer-model-menu" aria-label="Choose the model">/);
+	const items = [
+		...draft.matchAll(/role="menuitemradio" aria-checked="(\w+)" data-model-option="([^"]*)">(.*?)<\/button>/gs),
+	];
+	assert.deepEqual(
+		items.map(([, checked, name]) => [name, checked]),
+		[
+			["Quick", "true"],
+			["Deep &lt;b&gt;", "false"],
+		],
+		"every entry in order, the current one ticked",
+	);
+	assert.match(
+		items[1]?.[3] ?? "",
+		/<span class="truncate">Deep &lt;b&gt;<\/span><span class="truncate text-xs text-muted-foreground">faux-2<\/span>/,
+	);
+	assert.doesNotMatch(draft, /<b>/, "an entry's name is text, never markup");
+	assert.doesNotMatch(draft, /composer-model-missing/);
+
+	const open = await html(
+		Composer({
+			post: "/c/4/messages",
+			language: "fr",
+			model: { picker: { options, current: "Quick", missing: "Old <i>one</i>" }, post: "/c/4/model" },
+		}),
+	);
+	assert.doesNotMatch(open, /name="model"/, "a conversation's pick posts at once instead");
+	assert.match(
+		open,
+		/<div class="dropdown-menu composer-model" data-post="\/c\/4\/model" data-label="Modèle : \{entry\}">/,
+	);
+	assert.match(open, /aria-label="Modèle : Quick"/);
+	assert.match(
+		open,
+		/<p id="composer-model-missing" class="composer-model-missing">Old &lt;i&gt;one&lt;\/i&gt; n’est plus proposé<\/p><div role="menu" id="composer-model-menu" aria-label="Choisir le modèle" aria-describedby="composer-model-missing">/,
+		"the entry picked is no longer offered: the menu says so, and the default stands in for it",
+	);
+	assert.match(open, /aria-checked="true" data-model-option="Quick"/);
+
+	const lone = await html(
+		Composer({
+			post: "/new/messages",
+			language: "en",
+			model: { picker: { options: options.slice(0, 1), current: "Quick" } },
+		}),
+	);
+	assert.doesNotMatch(lone, /composer-model|name="model"/, "one entry, nothing to pick");
+});
+
 test("a CSV is read with its own delimiter, quotes understood, and a TSV with tabs", async () => {
 	const { parseDelimited } = await import("../src/ui/preview.tsx");
 	// A French spreadsheet writes semicolons; a quoted field may hold the delimiter, a line break and doubled quotes.

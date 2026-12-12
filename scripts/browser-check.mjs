@@ -4,8 +4,8 @@
 // every page and fails on any page error, console error or failed request, and tries what the modules do: the
 // shortcut hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap
 // and by number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it
-// leaves on a slow network and put back when it fails, and a menu as a popover or, on a touch screen, a sheet, and an
-// answer's timing on a tap; the home composer's text at the left; and, on a phone, a conversation with long content
+// leaves on a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the
+// composer's model picker, and an answer's timing on a tap; the home composer's text at the left; and, on a phone, a conversation with long content
 // that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects.
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
@@ -27,12 +27,19 @@ const check = (name, ok, detail = "") => {
 /** The built app on a data dir of its own and a free port; resolves with its address once it listens. */
 function startInstance() {
 	const dir = mkdtempSync(join(tmpdir(), "mamilou-browser-check-"));
-	// Only what a process needs to run, never the shell's keys: without a model the faux one answers, and without a
-	// Sprite token, an Exa or a Maps key, nothing reaches a billed service.
+	// Only what a process needs to run, never the shell's keys: the faux model answers, under two entries so the
+	// composer has a model picker, and without a Sprite token, an Exa or a Maps key, nothing reaches a billed service.
 	// biome-ignore lint/style/noProcessEnv: the instance it starts gets this environment, on its own data dir and port.
 	const { PATH, HOME, LANG, TZ } = process.env;
 	const kept = Object.entries({ PATH, HOME, LANG, TZ }).filter(([, value]) => value !== undefined);
-	const env = { ...Object.fromEntries(kept), DATA_DIR: dir, PORT: "0", HOST: "127.0.0.1" };
+	const models = { models: { Quick: { model: "faux/faux-1" }, Deep: { model: "faux/faux-2" } }, default: "Quick" };
+	const env = {
+		...Object.fromEntries(kept),
+		DATA_DIR: dir,
+		PORT: "0",
+		HOST: "127.0.0.1",
+		MODELS: JSON.stringify(models),
+	};
 	const child = spawn(process.execPath, ["dist/server/index.js"], { env, stdio: ["ignore", "pipe", "inherit"] });
 	const url = new Promise((resolve, reject) => {
 		let out = "";
@@ -484,6 +491,39 @@ async function sweep(
 	await plus.focus();
 	await page.keyboard.press("Escape");
 	await page.waitForTimeout(400);
+	// The model picker sits right of the + once the composer is open (a phone's pill at rest has no room for it). A new
+	// chat's pick names the button and closes the menu, and the field its first message carries, unsent until then,
+	// takes it.
+	at("picking the new chat's model");
+	await page.focus("#composer textarea[name=text]");
+	const untouched = await page.evaluate(() => document.getElementById("composer").elements.model.disabled);
+	await page.locator("#composer-model-trigger").click();
+	await page.waitForTimeout(400);
+	await page.locator('#composer [data-model-option="Deep"]').click();
+	await page.waitForTimeout(400);
+	const model = await page.evaluate(() => {
+		const button = document.getElementById("composer-model-trigger");
+		const field = document.getElementById("composer").elements.model;
+		const plus = document.getElementById("composer-menu-trigger").getBoundingClientRect();
+		const box = button.getBoundingClientRect();
+		return {
+			name: button.querySelector("[data-model-name]").textContent,
+			label: button.getAttribute("aria-label"),
+			field: field.disabled ? "unsent" : field.value,
+			closed: button.getAttribute("aria-expanded") === "false",
+			right: box.left >= plus.right && box.top < plus.bottom && box.bottom > plus.top,
+		};
+	});
+	check(
+		`${name}: the model picker, right of the +, names the entry picked for the new chat's first message`,
+		untouched &&
+			model.name === "Deep" &&
+			model.label === "Model: Deep" &&
+			model.field === "Deep" &&
+			model.closed &&
+			model.right,
+		JSON.stringify({ untouched, ...model }),
+	);
 	// The text takes the card's width, with the + and Send on a row below it, once focused; on a phone at rest, empty
 	// and unfocused, all three share one row.
 	at("reading the composer's rows");

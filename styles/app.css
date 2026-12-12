@@ -280,7 +280,7 @@
 	}
 
 	.composer-lead {
-		@apply col-start-1 row-4 flex items-center p-2;
+		@apply col-start-1 row-4 flex items-center gap-1 p-2;
 	}
 	.composer-actions {
 		@apply col-start-3 row-4 flex items-center gap-1 p-2;
@@ -315,6 +315,9 @@
 		.composer-actions > .btn {
 			@apply size-9;
 		}
+		.btn.composer-model-trigger {
+			@apply h-9;
+		}
 		.composer-bar {
 			@apply pt-1;
 			padding-bottom: max(0.5rem, calc(env(safe-area-inset-bottom) - 0.75rem));
@@ -343,11 +346,13 @@
 		/* A button drawn smaller than a fingertip still answers one: its tap area reaches 44px around it. The code
 		   block's is positioned already. */
 		.composer-menu > .btn,
+		.composer-model > .btn,
 		.composer-actions > .btn,
 		.answer-toolbar .btn {
 			@apply relative;
 		}
 		.composer-menu > .btn::after,
+		.composer-model > .btn::after,
 		.composer-actions > .btn::after,
 		.answer-toolbar .btn::after,
 		.code-block .copy-button::after {
@@ -367,7 +372,8 @@
 
 	/* A phone's composer at rest, empty and with no file: one pill, the placeholder between the + and Send. Once its
 	   text is focused (data-open, which app/composer.js keeps until the focus goes nowhere), or holds words or files,
-	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. */
+	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. The
+	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
 		.composer:not([data-open], :has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))) {
 			& > .composer-input {
@@ -376,6 +382,9 @@
 			& > .composer-lead,
 			& > .composer-actions {
 				@apply row-3;
+			}
+			& > .composer-lead > .composer-model {
+				@apply hidden;
 			}
 		}
 	}
@@ -2422,6 +2431,24 @@
 	}
 	.composer-menu [aria-checked="false"] .composer-switch-mark {
 		@apply invisible;
+	}
+	/* The composer's model picker, right of the +: the entry's name and a chevron, quiet beside the +, a long name ending
+	   in an ellipsis. Its menu lists every entry, its model's name in the catalog under it, the current one ticked. */
+	.btn.composer-model-trigger {
+		@apply h-8 max-w-44 gap-1 rounded-full px-2.5 font-normal text-muted-foreground hover:text-foreground;
+	}
+	/* A long name ends in an ellipsis in the menu too; a phone's sheet takes the screen's width (above). */
+	.composer-model > [data-popover] {
+		@apply max-w-80;
+	}
+	.composer-model [role="menu"] {
+		@apply min-w-56;
+	}
+	.composer-model-option {
+		@apply flex min-w-0 flex-col text-start;
+	}
+	.composer-model-missing {
+		@apply px-2 py-1.5 text-xs text-muted-foreground;
 	}
 	/* A description's pencil, at the end of its line. */
 	.inline-edit {

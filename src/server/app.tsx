@@ -7,6 +7,7 @@ import { type Agent, NotYours } from "../agent/agent.ts";
 import { CatalogError } from "../agent/catalog.ts";
 import { ForkError } from "../agent/forks.ts";
 import { LibraryError } from "../agent/library.ts";
+import { UnknownEntry } from "../agent/model-choice.ts";
 import { NoteError } from "../agent/notes.ts";
 import { ScheduleError } from "../agent/schedules.ts";
 import { config } from "../config.ts";
@@ -220,6 +221,10 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	app.onError((error, c) => {
 		if (error instanceof NotYours) {
 			return c.text("Not yours", 403);
+		}
+		// A model the composer's picker or a new chat names that is no entry of MODELS: a stale page or a forged request.
+		if (error instanceof UnknownEntry) {
+			return c.text("Unknown model", 400);
 		}
 		// A change the notes, a library, the schedules or a fork refuse, with the reason to show, where a route does not
 		// say it its own way.

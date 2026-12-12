@@ -145,9 +145,9 @@ function uploadFailed(chip) {
 
 /**
  * Sends `file` alone in the body to `POST /files`, which stores it as it arrives and answers with its chip: `ended` gets
- * the request once it is over, however it ended, and `progress` the share sent so far.
+ * the request once it is over, however it ended, `progress` the share sent so far, and `headers` go with it.
  */
-function sendFile(file, ended, progress) {
+function sendFile(file, ended, progress, headers = {}) {
 	const request = new XMLHttpRequest();
 	if (progress) {
 		request.upload.addEventListener("progress", (event) => {
@@ -160,6 +160,9 @@ function sendFile(file, ended, progress) {
 	request.open("POST", UPLOAD_PATH);
 	request.setRequestHeader("HX-Request", "true");
 	request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+	for (const [name, value] of Object.entries(headers)) {
+		request.setRequestHeader(name, value);
+	}
 	request.send(file);
 	return request;
 }
@@ -174,6 +177,18 @@ function chipOf(request) {
 	}
 	const chip = new DOMParser().parseFromString(request.responseText, "text/html").body.firstElementChild;
 	return chip?.matches("li.file-chip[data-upload], li.file-chip[data-refused]") ? chip : undefined;
+}
+
+/**
+ * What the server checks a message's file against, the model the message would go out on: the page it is written on,
+ * whose conversation's entry the server reads, and on a draft the entry picked, once the person picked one.
+ */
+function uploadHeaders() {
+	const picked = composer()?.elements.model;
+	return {
+		"HX-Current-URL": location.href,
+		...(picked && !picked.disabled ? { "X-Model": encodeURIComponent(picked.value) } : {}),
+	};
 }
 
 function uploadFiles(files) {
@@ -219,6 +234,7 @@ function uploadFiles(files) {
 					status.textContent = status.dataset.progressLabel.replace("{percent}", () => uploadPercent.format(share));
 				}
 			},
+			uploadHeaders(),
 		);
 	}
 	attachmentsChanged();
@@ -666,6 +682,43 @@ document.addEventListener(
 	},
 	true,
 );
+
+// --- The composer's model picker ------------------------------------------------------------------------------
+// The menu right of the "+" lists the entries of MODELS. Basecoat ticks the one picked and closes the menu; here the
+// button takes its name, then a draft's hidden field, sent only once the person picks so an untouched draft follows
+// `default`, carries it with the first message, and a conversation's pick posts at once. Picking the entry the button
+// already names changes nothing, unless it stands in for one no longer offered, whose note then goes.
+document.addEventListener("click", (event) => {
+	const item = event.target.closest?.("[data-model-option]");
+	const picker = item?.closest(".composer-model");
+	if (!picker) {
+		return;
+	}
+	const name = item.dataset.modelOption;
+	const shown = picker.querySelector("[data-model-name]");
+	const missing = picker.querySelector(".composer-model-missing");
+	if (name === shown.textContent && !missing) {
+		return;
+	}
+	shown.textContent = name;
+	picker.querySelector(":scope > button").setAttribute(
+		"aria-label",
+		picker.dataset.label.replace("{entry}", () => name),
+	);
+	if (missing) {
+		missing.remove();
+		picker.querySelector('[role="menu"]').removeAttribute("aria-describedby");
+	}
+	const field = composer()?.elements.model;
+	if (field) {
+		field.value = name;
+		field.disabled = false;
+	}
+	if (picker.dataset.post) {
+		// From the picker itself, so picks made quickly one after another reach the server in order, the last one last.
+		htmx.ajax("POST", picker.dataset.post, { source: picker, values: { model: name }, swap: "none" });
+	}
+});
 
 // --- Libraries ----------------------------------------------------------------------------------------------
 // A library's section (the Documents page's, a project's) takes files picked or dropped on it: each is uploaded like an

@@ -5,8 +5,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Agent } from "../src/agent/agent.ts";
+import { type Agent, NotYours } from "../src/agent/agent.ts";
 import { FILE_MAX, type StoredFile } from "../src/agent/files.ts";
+import { UnknownEntry } from "../src/agent/model-choice.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
 import { createApp } from "../src/server/app.tsx";
 import { assetVersion, PUBLIC_DIR } from "../src/server/assets.ts";
@@ -21,8 +22,10 @@ function fake(parts: Record<string, unknown>): Agent {
 		person: "me@localhost",
 		people: async () => ({ names: {} }),
 		push: { key: "BPushKey" },
-		// No connector is set up: Settings and the composer have no switch, and there are no apps.
+		// No connector is set up: Settings and the composer have no switch, and there are no apps. MODELS has one entry,
+		// so the composer has no model picker.
 		connectors: { settings: async () => [], draft: async () => [], conversation: async () => [] },
+		model: { draft: async () => ({ options: [{ name: "faux", model: "faux-1", thinking: "max" }], current: "faux" }) },
 		appsOn: () => false,
 		...parts,
 		as: () => agent,
@@ -384,7 +387,10 @@ test("deleting another thread answers with the list; deleting the open one opens
 	]);
 });
 
-/** An agent with one conversation, 5, listing an image and an HTML page, that records the uploads and messages it gets. */
+/**
+ * An agent with one conversation, 5, on the entry Deep, listing an image and an HTML page, that records the uploads, with
+ * the entry each is checked against, and the messages it gets.
+ */
 function fileAgent() {
 	const dir = mkdtempSync(join(tmpdir(), "mamilou-downloads-"));
 	const image = { sha: "a".repeat(64), name: "photo.png", size: 4, type: "image/png", origin: "upload" };
@@ -400,15 +406,23 @@ function fileAgent() {
 		appsOn: () => false,
 		notes: { read: async () => initialNotes() },
 		get: async (id: number) => (id === 5 ? { id } : undefined),
+		model: {
+			of: async (id: number) => {
+				if (id !== 5) {
+					throw new NotYours(`conversation ${id} is not one me@localhost reads`);
+				}
+				return { options: [], current: "Deep" };
+			},
+		},
 		file: async (id: number, sha: string) =>
 			id === 5 ? [image, page, notes].find((file) => file.sha === sha) : undefined,
 		filePath: (sha: string) => join(dir, sha),
-		upload: async (source: AsyncIterable<Uint8Array>, name: string) => {
+		upload: async (source: AsyncIterable<Uint8Array>, name: string, entry?: string) => {
 			let size = 0;
 			for await (const chunk of source) {
 				size += chunk.byteLength;
 			}
-			uploads.push(`${name}:${size}`);
+			uploads.push(`${name}:${size}${entry === undefined ? "" : ` on ${entry}`}`);
 			return name.endsWith(".pdf")
 				? { ok: false, reason: "needs_computer" }
 				: { ok: true, file: { sha: "c".repeat(64), name, size, type: "text/plain" } };
@@ -428,6 +442,47 @@ const upload = (name: string, body: BodyInit, headers: Record<string, string> = 
 		headers: { ...headers, "x-file-name": encodeURIComponent(name) },
 		body,
 	});
+
+test("the model picker's pick reaches a conversation and a new chat, and an unknown entry or someone else's conversation is refused", async () => {
+	const calls: unknown[] = [];
+	const known = (name: string | undefined) => {
+		if (name !== undefined && name !== "Quick" && name !== "Deep") {
+			throw new UnknownEntry(`"${name}" is no entry of MODELS`);
+		}
+	};
+	const app = createApp(
+		fake({
+			get: async (id: number) => (id === 4 ? { id } : undefined),
+			model: {
+				choose: async (id: number, name: string) => {
+					known(name);
+					calls.push(["choose", id, name]);
+				},
+			},
+			start: async (_message: unknown, _requestId: string, _language: string, options: { model?: string }) => {
+				known(options.model);
+				calls.push(["start", options.model]);
+				return 7;
+			},
+		}),
+	);
+	const send = (path: string, body: Record<string, string>) => app.fetch(action(path, body));
+	assert.equal((await send("/c/4/model", { model: "Deep" })).status, 204);
+	assert.equal((await send("/c/4/model", { model: "Gone" })).status, 400, "no entry of MODELS");
+	assert.equal((await send("/c/4/model", {})).status, 400);
+	assert.equal((await send("/c/5/model", { model: "Deep" })).status, 404, "not theirs to read");
+	const started = await send("/new/messages", { text: "hi", requestId: "model-picked", model: "Deep" });
+	assert.equal(started.status, 204);
+	assert.equal(started.headers.get("hx-redirect"), "/c/7");
+	assert.equal((await send("/new/messages", { text: "hi", requestId: "model-untouched" })).status, 204);
+	assert.equal((await send("/new/messages", { text: "hi", requestId: "model-gone", model: "Gone" })).status, 400);
+	assert.deepEqual(calls, [
+		["choose", 4, "Deep"],
+		["start", "Deep"],
+		// A draft whose picker nobody touched sends no name, and follows `default`.
+		["start", undefined],
+	]);
+});
 
 test("an upload streams past the message limit to the agent, and answers with the chip that sends it", async () => {
 	const { agent, uploads } = fileAgent();
@@ -454,6 +509,38 @@ test("an upload needs htmx's header, is refused past the limit before it is read
 	assert.equal(pdf.status, 415);
 	assert.match(await pdf.text(), /can&#39;t be attached here|can't be attached here/);
 	assert.deepEqual(uploads, ["facture.pdf:3"], "the large file never reached the agent");
+});
+
+test("an upload is checked against the model its message would go out on: the conversation's, else the draft's pick", async () => {
+	const { agent, uploads } = fileAgent();
+	const app = createApp(agent);
+	const from = (page: string, model?: string) => ({
+		"hx-request": "true",
+		"hx-current-url": `http://localhost${page}`,
+		...(model === undefined ? {} : { "x-model": encodeURIComponent(model) }),
+	});
+	for (const headers of [
+		from("/c/5"),
+		// The conversation's own entry, whatever a page says it picked.
+		from("/c/5", "Quick"),
+		from("/", "Rapide été"),
+		from("/projects/3", "Quick"),
+		// A draft nobody picked for, a conversation the person does not read, and a name that does not decode: `default`.
+		from("/"),
+		from("/c/6"),
+		{ ...from("/"), "x-model": "%E0%A4%A" },
+	]) {
+		assert.equal((await app.fetch(upload("a.txt", new Uint8Array(1), headers))).status, 200);
+	}
+	assert.deepEqual(uploads, [
+		"a.txt:1 on Deep",
+		"a.txt:1 on Deep",
+		"a.txt:1 on Rapide été",
+		"a.txt:1 on Quick",
+		"a.txt:1",
+		"a.txt:1",
+		"a.txt:1",
+	]);
 });
 
 test("a message carries its files to the agent, may have no text, and a malformed file is refused", async () => {
