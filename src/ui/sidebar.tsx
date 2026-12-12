@@ -512,22 +512,6 @@ function ProjectGroup({
 						<ul>{folds.map((fold) => fold.row)}</ul>
 					</details>
 				)}
-				{/* In a box of its own: Basecoat makes a row of a button that is the row's child. */}
-				<span class="projects-new">
-					<button
-						class="btn size-6"
-						data-variant="ghost"
-						type="button"
-						aria-label={t(language, "newProject")}
-						data-tooltip={t(language, "newProject")}
-						data-side="bottom"
-						data-align="end"
-						data-new-project=""
-						data-keep-mobile-sidebar-open
-					>
-						<PlusIcon />
-					</button>
-				</span>
 			</li>
 		</ul>
 	);

@@ -5,8 +5,8 @@ accounts. It is a layer over a topic note.
 
 - **What lives in it:** its page (/projects/<id>) with its summary, its conversations, its scheduled tasks, its
   documents and its note, the brief its conversations read first and you keep current as the work goes.
-- **Only the person makes one,** with «Nouveau projet» (“New project”), the + beside «Projets» (“Projects”) in the
-  sidebar or the button on [the Projects page](/projects), or from a conversation's menu,
+- **Only the person makes one,** with «Nouveau projet» (“New project”), the button on
+  [the Projects page](/projects), or from a conversation's menu,
   «Ajouter à un projet…» (“Add to a project…”). They write a name and a few words, which {assistant} tidies into its
   summary. Suggest one when an effort spans several conversations, or when files for it pile up.
 - **Its conversations:** a new one starts in it from its page, «Nouvelle conversation» (“New conversation”) («Commencer une conversation», “Start a conversation”,
