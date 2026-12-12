@@ -1609,8 +1609,9 @@
 	/* The year's days as GitHub's activity grid: a column per week, a row per weekday, 10px square cells 3px apart as GitHub's (53 weeks then fit the page's column),
 	   shaded in one hue by `activityLevel`, the theme's green mixed into the page in 4 steps (checked light to dark,
 	   one hue, the lightest clear of the page), on the muted empty cell. Dark mode steps from its own green and page.
-	   Today is ringed. The weeks sit at the end of a box that clips: on a narrow screen the oldest are cut off on the
-	   left, the weekdays' names staying outside it. A month's name overhangs its week to the right. */
+	   Today is ringed, and a day under a mouse or a pen ringed thicker. The weeks sit at the end of a box that clips,
+	   with room for a ring below the last row: on a narrow screen the oldest are cut off on the left, the weekdays'
+	   names staying outside it. A month's name overhangs its week to the right. */
 	.usage-days {
 		--usage-1: color-mix(in srgb, var(--success) 50%, var(--background));
 		--usage-2: color-mix(in srgb, var(--success) 67%, var(--background));
@@ -1632,7 +1633,7 @@
 		@apply flex min-w-0 justify-end overflow-hidden;
 	}
 	.usage-weeks {
-		@apply flex shrink-0 gap-[3px] pe-4;
+		@apply flex shrink-0 gap-[3px] pe-4 pb-[3px];
 	}
 	.usage-week {
 		@apply flex w-2.5 flex-col gap-[3px];
@@ -1663,6 +1664,17 @@
 	}
 	.usage-day[data-today] {
 		@apply outline-1 outline-offset-1 outline-foreground;
+	}
+	/* A day under the pointer, ringed thicker than today, not the legend's: where the main pointer hovers only, since a
+	   tap would leave the ring on, so a mouse on a touch screen shows the tooltip (app/usage.js) without it. */
+	.usage-weeks .usage-day {
+		@apply hover:outline-2 hover:outline-offset-1 hover:outline-foreground;
+	}
+	/* The year's days' tooltip (app/usage.js), which the script places: one element, fixed on top of the page so the
+	   grid's clip cannot cut it, in the look of Basecoat's tooltips. As wide as its words wherever it was last put,
+	   cut short only on a screen narrower than they are, which may then hide the amount at their end. */
+	.usage-tip {
+		@apply pointer-events-none fixed top-0 left-0 z-[60] w-max max-w-[calc(100vw-1rem)] truncate rounded-md bg-foreground px-3 py-1.5 text-xs text-background;
 	}
 	.connector-guidance {
 		@apply max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-words;

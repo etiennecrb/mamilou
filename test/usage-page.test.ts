@@ -186,11 +186,11 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		assert.match(
 			page,
 			new RegExp(
-				`<span class="usage-day" role="img" aria-label="${day}" title="${day}" data-level="4" data-today=""></span></li></ol></li></ol>`,
+				`<span class="usage-day" role="img" aria-label="${day}" data-level="4" data-today=""></span></li></ol></li></ol>`,
 			),
 			"today is the last cell",
 		);
-		assert.match(page, /aria-label="Wed 12 May 2027: \$[\d.]+" title="[^"]*" data-level="[1-4]"/);
+		assert.match(page, /aria-label="Wed 12 May 2027: \$[\d.]+" data-level="[1-4]"/);
 		assert.match(page, /<a href="\/usage\/2027-05" aria-label="May 2027">May<\/a>/);
 		assert.match(page, /<a href="\/usage" aria-label="June 2027">Jun<\/a>/);
 		assert.doesNotMatch(
@@ -511,9 +511,7 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 			})?.toString(),
 		);
 	const cell = (html: string, label: string) =>
-		new RegExp(
-			`<li(?: class="([\\w-]+)")?><span class="usage-day" role="img" aria-label="${label}" title="${label}"([^>]*)>`,
-		)
+		new RegExp(`<li(?: class="([\\w-]+)")?><span class="usage-day" role="img" aria-label="${label}"([^>]*)>`)
 			.exec(html)
 			?.slice(1);
 
@@ -521,6 +519,8 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 	// The first day, a Tuesday, takes the second row of its week; then a cell a day, today the last, ringed.
 	assert.deepEqual(cell(page, "Tue 15 September 2026: \\$0\\.00"), ["row-start-2", ' data-level="0"']);
 	assert.equal((page.match(/<span class="usage-day" role="img"/g) ?? []).length, 365, "a cell a day, none after today");
+	// A day's words are its label alone: no title, whose tooltip the grid's own would double, and no focus stop.
+	assert.doesNotMatch(page, /<span class="usage-day"[^>]* (title|tabindex)=/);
 	assert.deepEqual(cell(page, "Tue 14 September 2027, today: \\$0\\.00"), [undefined, ' data-level="0" data-today=""']);
 	assert.doesNotMatch(page, /15 September 2027/);
 	assert.equal((page.match(/<li class="usage-week">/g) ?? []).length, 53, "a column per week from Monday");

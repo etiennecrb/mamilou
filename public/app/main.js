@@ -15,6 +15,7 @@ import "./sidebar.js";
 import "./connection.js";
 import "./settings.js";
 import "./search.js";
+import "./usage.js";
 import { focusComposer, freshRequestId, pruneDrafts, restoreDraft, syncEmpty } from "./composer.js";
 import { syncOnline } from "./connection.js";
 import { applyPageFilter } from "./notes.js";

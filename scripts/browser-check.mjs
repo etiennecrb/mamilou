@@ -403,7 +403,7 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the fourteen modules load`, modules.size === 14, [...modules].join(", "));
+	check(`${name}: the fifteen modules load`, modules.size === 15, [...modules].join(", "));
 
 	const at = (what) => steps.set(context, what);
 	const typed = await look("/");
