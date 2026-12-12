@@ -4,7 +4,7 @@
 
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Language } from "../i18n.ts";
-import { completeText } from "./complete.ts";
+import { type Charge, completeText } from "./complete.ts";
 import { toolLabelKey } from "./connectors.ts";
 import { cleanAnswer, oneLine } from "./text.ts";
 
@@ -120,6 +120,7 @@ export async function generateToolLabels(
 	model: Model<Api>,
 	tools: readonly ToolLabelSource[],
 	signal: AbortSignal,
+	charge: Charge,
 ): Promise<ToolLabels> {
 	if (tools.length === 0) {
 		return {};
@@ -128,7 +129,13 @@ export async function generateToolLabels(
 	const answer = await completeText(
 		models,
 		model,
-		{ systemPrompt: TOOL_LABEL_PROMPT, text: list, maxTokens: 200 + 80 * tools.length, what: "tool label request" },
+		{
+			systemPrompt: TOOL_LABEL_PROMPT,
+			text: list,
+			maxTokens: 200 + 80 * tools.length,
+			what: "tool label request",
+			charge,
+		},
 		signal,
 	);
 	return parseToolLabels(

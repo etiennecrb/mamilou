@@ -97,6 +97,7 @@ import { audienceOf, readable, Thread, type ThreadState, Title, threadOwner, ver
 import { generateTitle } from "./title.ts";
 import { sentLine } from "./tools.ts";
 import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
+import type { Charger } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -200,9 +201,10 @@ type MessengerDeps = {
 	timeZone: string;
 	/** Whether a sandbox runs the coding tools: a message's files then go in its workspace, and its project's library. */
 	computer: boolean;
-	/** The model titles and recaps are asked of. */
+	/** The model titles and recaps are asked of, and the ledger's charge, which bills them to their conversation. */
 	models: Models;
 	model: Model<Api>;
+	charge: Charger;
 	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
 	closing: AbortSignal;
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
@@ -232,7 +234,7 @@ type MessengerDeps = {
 export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
-	const { harness, store, now, timeZone, computer, models, model, closing } = deps;
+	const { harness, store, now, timeZone, computer, models, model, closing, charge } = deps;
 	const { readers, notify } = deps.notifications;
 	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
 	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
@@ -258,7 +260,13 @@ export function messenger(deps: MessengerDeps) {
 				return;
 			}
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(TITLE_TIMEOUT_MS)]);
-			const title = await generateTitle(models, model, text, signal);
+			const title = await generateTitle(
+				models,
+				model,
+				text,
+				signal,
+				charge("title", { conversation: conversation.id }),
+			);
 			if (title === undefined) {
 				return;
 			}
@@ -759,7 +767,9 @@ export function messenger(deps: MessengerDeps) {
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(RECAP_TIMEOUT_MS)]);
 			try {
 				const steps = run.flatMap((item) => (item === undefined ? [] : [item.step]));
-				const text = await generateRecap(models, model, steps, language, signal);
+				// The turn's writer pays for its recap, whoever writes in the conversation since.
+				const charged = charge("recap", { conversation: conversation.id, entry: from });
+				const text = await generateRecap(models, model, steps, language, signal, charged);
 				if (text === undefined) {
 					continue;
 				}

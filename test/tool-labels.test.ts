@@ -111,6 +111,7 @@ test("the naming request sends one labelled line per tool and asks for JSON", as
 		{} as any,
 		[{ name: "mcp__foo__update_ticket", description: "Set the status of\none ticket." }],
 		AbortSignal.timeout(1_000),
+		() => {},
 	);
 	assert.deepEqual(labels, { mcp__foo__update_ticket: { en: "Updating a ticket", fr: "Mise à jour d’un ticket" } });
 	assert.match(asked[0]?.system ?? "", /Answer with JSON only/);

@@ -61,6 +61,7 @@ test("a title request keeps the model's answer as the title", async () => {
 		fauxModel(models),
 		"Can we title with a model?",
 		new AbortController().signal,
+		() => {},
 	);
 	assert.equal(title, "Titling conversations");
 });
@@ -68,7 +69,10 @@ test("a title request keeps the model's answer as the title", async () => {
 test("a title request that failed throws, so the caller can log it", async () => {
 	const { faux, models } = fauxModels();
 	faux.setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded" })]);
-	await assert.rejects(generateTitle(models, fauxModel(models), "hi", new AbortController().signal), /overloaded/);
+	await assert.rejects(
+		generateTitle(models, fauxModel(models), "hi", new AbortController().signal, () => {}),
+		/overloaded/,
+	);
 });
 
 test("the dev model answers a title request without an API key", async () => {
@@ -80,6 +84,7 @@ test("the dev model answers a title request without an API key", async () => {
 		fauxModel(models),
 		"Comment déployer l'application sur Fly ?",
 		new AbortController().signal,
+		() => {},
 	);
 	assert.equal(title, "Dev title: Comment déployer l'application sur");
 });

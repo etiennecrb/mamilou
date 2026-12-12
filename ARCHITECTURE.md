@@ -14,6 +14,7 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 - **State lives in the runtime's documents, never in an index of the app's own.** An index beside them would drift from the transcript.
 - **Conversations are append-only.** Resume, versions and compaction rebuild from the transcript, so a deletion only marks a conversation until the next start erases it.
 - **Stored shapes change by migration.** A new shape is a new version that migrates the old one, never an edit of what is stored.
+- **What each model request costs is kept in the app's own documents, beside Pi Durable's `pi.usage`.** That record has no time and no person, and goes with its conversation, while the family's days and months must say who spent what, and when, after a conversation is erased. The app counts from `pi.usage`, so a response is charged once, and its records name no conversation.
 
 ## Who sees what
 
