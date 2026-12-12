@@ -104,7 +104,7 @@ test("the reader's messages carry the request IDs they were sent with, queued an
 			const live = String(await Live({ view: view.value, language: "en", requests: queued }).toString());
 			assert.match(live, /id="queued-\d+"[^>]*><div class="own-message[^"]*" data-request-id="request-second">/);
 			const shown = String(await Entries({ view: view.value, language: "en", requests: queued }).toString());
-			assert.match(shown, /<div class="own-message[^"]*" data-request-id="request-first">/);
+			assert.match(shown, /<div class="own-message[^"]*" id="message-\d+" data-request-id="request-first">/);
 
 			const deadline = Date.now() + 10_000;
 			while ((await me.list("en")).find((chat) => chat.id === id)?.running) {

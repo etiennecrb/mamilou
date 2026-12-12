@@ -352,6 +352,7 @@ function OwnBubble({
 	since,
 	edit,
 	slot,
+	entry,
 	language,
 }: {
 	text?: string;
@@ -375,13 +376,21 @@ function OwnBubble({
 	edit?: { post: string; entry: number };
 	/** Where it stands among the versions of it, when the thread has others. */
 	slot?: VersionSlot;
+	/**
+	 * The entry it is, when it is a message of the transcript, which names it on the page: on a touch screen, which has
+	 * no hover to show its pencil, holding it opens the page's message menu (`MessageMenu`) to copy it, and to edit it
+	 * when that is the reader's to do. The bubble keeps its text as written for the copy, since links show shortened.
+	 */
+	entry?: number;
 	language: Language;
 }) {
 	const said = text !== "" || answer !== undefined;
+	// A message of files alone has no text to hold: its pencil shows on a touch screen too (the CSS).
+	const held = entry !== undefined && text !== "";
 	return (
 		<div
 			class={`own-message flex flex-col items-end gap-2 ${queued ? "opacity-60" : ""}`}
-			id={edit === undefined ? undefined : `message-${edit.entry}`}
+			id={entry === undefined ? undefined : `message-${entry}`}
 			data-request-id={requestId}
 		>
 			{since !== undefined && since.length > 0 && (
@@ -402,7 +411,7 @@ function OwnBubble({
 			)}
 			{queued === "pending" && <ul class="message-files" data-pending-files />}
 			{(said || queued) && (
-				<div class="bubble-own">
+				<div class="bubble-own" data-hold={held || undefined} data-text={held ? text : undefined}>
 					{answer !== undefined && <AnswerLines data={answer} language={language} />}
 					{text !== "" && <OwnText text={text} />}
 					{queued === "pending" && <div class="whitespace-pre-wrap break-words" data-pending-text />}
@@ -416,7 +425,7 @@ function OwnBubble({
 			{edit !== undefined && (
 				<MessageEditor post={edit.post} text={text} files={files.length > 0} language={language} />
 			)}
-			{(edit !== undefined || slot !== undefined) && (
+			{(edit !== undefined || slot !== undefined || held) && (
 				<div class="message-toolbar">
 					{slot !== undefined && <VersionArrows slot={slot} language={language} />}
 					{edit !== undefined && (
@@ -434,9 +443,40 @@ function OwnBubble({
 							<PencilIcon />
 						</button>
 					)}
+					{held && (
+						<button
+							type="button"
+							class="message-actions"
+							data-message-actions
+							aria-haspopup="menu"
+							aria-controls="message-menu"
+							aria-expanded="false"
+							aria-label={t(language, "messageActions")}
+						/>
+					)}
 				</div>
 			)}
 		</div>
+	);
+}
+
+/**
+ * The page's one menu for the reader's messages, beside the transcript rather than in each message, which every
+ * snapshot would morph: a touch screen opens it by holding a message, and a screen reader from the message's button.
+ * app/transcript.js fills it for the message it opens on, to copy it, and to open its editor when the message has one.
+ */
+export function MessageMenu({ language }: { language: Language }) {
+	return (
+		<ActionsMenu id="message-actions" menu="message-menu" label={t(language, "messageActions")} class="message-menu">
+			<button type="button" role="menuitem" data-copy="" data-copied-label={t(language, "copied")}>
+				<CopyIcon />
+				{t(language, "copyMessage")}
+			</button>
+			<button type="button" role="menuitem" data-message-edit>
+				<PencilIcon />
+				{t(language, "editMessage")}
+			</button>
+		</ActionsMenu>
 	);
 }
 
@@ -1458,6 +1498,7 @@ export function Entries({
 									: undefined
 							}
 							slot={view.forks?.versions?.[entry.id]}
+							entry={entry.id}
 							language={language}
 						/>
 					),
