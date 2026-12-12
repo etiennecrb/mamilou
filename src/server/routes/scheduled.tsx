@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
+import { UnknownEntry } from "../../agent/model-choice.ts";
 import { PROMPT_MAX, ruleOf, ScheduleError, type ScheduleFields, TITLE_MAX, WEEKDAYS } from "../../agent/schedules.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
@@ -114,6 +115,8 @@ export function scheduledRoutes(app: Hono<Env>, views: Views): void {
 			<ScheduleForm
 				schedule={schedule}
 				projects={projectOptions(await my.notes.read())}
+				models={await my.model.draft()}
+				entry={typed?.entry}
 				cancel={pageMain(c)}
 				error={error}
 				language={languageOf(c)}
@@ -127,7 +130,9 @@ export function scheduledRoutes(app: Hono<Env>, views: Views): void {
 		const id = numberParam(c, "id");
 		return id === undefined ? c.notFound() : scheduleForm(c, id);
 	});
-	// A save answers with the page's content in place of the form; refused, with the form again, as it was typed.
+	// A save answers with the page's content in place of the form; refused, with the form again, as it was typed. Its
+	// entry of MODELS comes only when another than the schedule's was chosen, whose value is empty; a name that is no
+	// entry is a forged or stale request.
 	app.post("/scheduled/:id{[0-9]+}", async (c) => {
 		const id = numberParam(c, "id");
 		if (id === undefined) {
@@ -140,12 +145,14 @@ export function scheduledRoutes(app: Hono<Env>, views: Views): void {
 		};
 		const days = [form.days ?? []].flat().filter((day): day is string => typeof day === "string");
 		const project = wholeNumber(text("project", 16));
+		const entry = typeof form.entry === "string" && form.entry !== "" ? form.entry : undefined;
 		// What was typed, kept for the form to show again should the save be refused, its times as well once they read.
 		const typed: Typed = {
 			title: text("title", TITLE_MAX * 2),
 			prompt: text("prompt", PROMPT_MAX * 2),
 			family: text("family", 2) === "1",
 			...(project === undefined ? {} : { project }),
+			...(entry === undefined ? {} : { entry }),
 		};
 		try {
 			typed.rule = ruleOf({
@@ -162,6 +169,9 @@ export function scheduledRoutes(app: Hono<Env>, views: Views): void {
 			if (error instanceof ScheduleError) {
 				const reason = t(languageOf(c), "scheduleFailed", { reason: error.message });
 				return scheduleForm(c, id, reason, typed);
+			}
+			if (error instanceof UnknownEntry) {
+				return c.text("No such model", 400);
 			}
 			throw error;
 		}

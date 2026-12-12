@@ -456,6 +456,7 @@ export function createViews(agent: Agent) {
 			person: my.person,
 			names: (email: string) => nameOf(people, email),
 			projects: projectOptions(data ?? (await my.notes.read())),
+			models: await my.model.draft(),
 			language,
 			timeZone: config.timeZone,
 		};

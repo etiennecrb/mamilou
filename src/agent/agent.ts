@@ -716,7 +716,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		clock: Clock,
 		now,
 		timeZone: config.timeZone,
-		agentFor: choices.agentFor,
+		models: choices,
 		extensions: { run: ScheduledRun },
 		connectors: keeper,
 		notifications,
@@ -1858,13 +1858,18 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			},
 			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
 				decideCalendar(conversation, call, picked, language, person),
+			/**
+			 * Decide on a proposed schedule's card: a new one for them or the family, on the entry of MODELS the card
+			 * posted, `null` to follow `default`, the conversation's without one (UnknownEntry for a name that is none).
+			 */
 			decideSchedule: (
 				conversation: Conversation,
 				call: string,
 				approved: boolean,
 				family: boolean | undefined,
 				language: Language,
-			) => scheduling.decide(conversation, call, approved, family, language, person),
+				entry?: string | null,
+			) => scheduling.decide(conversation, call, approved, family, language, person, entry),
 			/**
 			 * A file a conversation they read lists, by its hash; `undefined` when it lists none with that hash, or its
 			 * bytes are gone (a database restored without its files).

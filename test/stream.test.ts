@@ -54,6 +54,7 @@ function fixture(entries: unknown[]) {
 		versions: async () => new Map(),
 		forks: async () => ({ branch: true }),
 		requests: async () => ({ entries: new Map(), queued: new Map() }),
+		model: async () => ({ options: [], current: "Normal" }),
 		allowed: async () => true,
 		subscribe: () => () => {},
 	};

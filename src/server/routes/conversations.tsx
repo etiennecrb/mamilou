@@ -7,6 +7,7 @@ import { isConnectorId } from "../../agent/catalog.ts";
 import { FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
 import type { OutgoingMessage } from "../../agent/messaging.ts";
+import { UnknownEntry } from "../../agent/model-choice.ts";
 import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
 import { RefusedChip, UploadChip } from "../../ui/files.tsx";
@@ -188,6 +189,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 				versions: (entries) => versionsOf(my, entries),
 				forks: () => my.forkMarks(conversation.id),
 				requests: () => my.requestIds(conversation.id),
+				model: () => my.model.of(conversation.id),
 				// Made private, or deleted, while the page was open: the stream ends, and its next connection 404s.
 				allowed: async () => (await my.get(conversation.id)) !== undefined,
 				subscribe: (listener) => {
@@ -445,8 +447,10 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		}),
 	);
 
-	// A decision on a proposed schedule: approved, for the person or the family, or not. The app writes the schedule
-	// itself, as the card showed it, never the model. A card no longer open is a conflict, as for a question.
+	// A decision on a proposed schedule: approved, for the person or the family, on an entry of MODELS, or not. The app
+	// writes the schedule itself, as the card showed it, never the model. A card no longer open is a conflict, as for a
+	// question. The entry is the one the card showed or the person chose, empty to follow `default`; a card without one
+	// takes the conversation's. A name that is no entry is a forged or stale request.
 	app.post(
 		"/c/:id/schedule",
 		onConversation(async (c, conversation) => {
@@ -457,7 +461,16 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 				return c.text("Bad decision", 400);
 			}
 			const family = form.family === undefined ? undefined : form.family === "1";
-			const result = await me(c).decideSchedule(conversation, call, decision === "approve", family, languageOf(c));
+			const entry = form.entry === undefined ? undefined : field(form, "entry") || null;
+			let result: "sent" | "closed";
+			try {
+				result = await me(c).decideSchedule(conversation, call, decision === "approve", family, languageOf(c), entry);
+			} catch (error) {
+				if (error instanceof UnknownEntry) {
+					return c.text("No such model", 400);
+				}
+				throw error;
+			}
 			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
 		}),
 	);

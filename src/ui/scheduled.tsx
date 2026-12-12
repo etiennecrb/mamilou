@@ -5,6 +5,7 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
+import type { ModelPicker } from "../agent/model-choice.ts";
 import {
 	actionOf,
 	nextDue,
@@ -121,6 +122,8 @@ type ScheduleDraw = {
 	web: boolean;
 	/** The time now, from which an open card counts the next runs. */
 	now?: number;
+	/** The entries of MODELS, and the conversation's, which a new schedule runs on unless they choose another. */
+	models?: ModelPicker;
 };
 
 /** How many of a proposed schedule's next runs its open card lists. */
@@ -253,6 +256,80 @@ function ProposalWhose({ proposal, language }: { proposal: ScheduleProposal; lan
 	);
 }
 
+/** Whether `models` offer a choice: with a single entry, nothing shows one. */
+const several = (models: ModelPicker | undefined): models is ModelPicker => (models?.options.length ?? 0) > 1;
+
+/**
+ * The entry of MODELS a schedule's runs answer with, as `models` resolve name `entry`: itself, or the default when
+ * there is none or MODELS no longer has it (`missing`).
+ */
+function scheduleEntry(models: ModelPicker, entry: string | undefined): { current: string; missing?: string } {
+	if (entry === undefined || models.options.some((option) => option.name === entry)) {
+		return { current: entry ?? models.current };
+	}
+	return { current: models.current, missing: entry };
+}
+
+/**
+ * A menu of the entries of MODELS, `selected` selected, each posting the value `posted` gives its name: an empty value
+ * changes nothing. `gone`, a name MODELS no longer has, comes first, said to be no longer offered.
+ */
+function EntrySelect({
+	id,
+	models,
+	selected,
+	gone,
+	posted,
+	compact,
+	language,
+}: {
+	id: string;
+	models: ModelPicker;
+	selected: string;
+	gone?: string;
+	posted: (name: string) => string;
+	/** As high as the card's other choices. */
+	compact?: boolean;
+	language: Language;
+}) {
+	const names = [...(gone === undefined ? [] : [gone]), ...models.options.map((option) => option.name)];
+	return (
+		<select class={compact === true ? "select h-8 w-auto" : "select w-auto"} id={id} name="entry">
+			{names.map((name) => (
+				<option value={posted(name)} selected={name === selected}>
+					{name === gone ? t(language, "scheduleModelGoneOption", { name }) : name}
+				</option>
+			))}
+		</select>
+	);
+}
+
+/**
+ * On a new schedule's card, the entry of MODELS its runs answer with: the conversation's as the card was drawn, its
+ * name posted even when left so, since a choice made in the composer since does not draw the card again; for a
+ * conversation that follows `default`, an empty value, which makes the task follow it too.
+ */
+function ProposalModel({ id, models, language }: { id: string; models: ModelPicker; language: Language }) {
+	const { current, missing } = models;
+	const follows = missing === undefined && models.options.some((option) => option.default && option.name === current);
+	return (
+		<div class="flex flex-wrap items-center gap-2 text-sm">
+			<label class="text-muted-foreground" for={id}>
+				{t(language, "scheduleModel")}
+			</label>
+			<EntrySelect
+				id={id}
+				models={models}
+				selected={missing ?? current}
+				gone={missing}
+				posted={(name) => (follows && name === current ? "" : name)}
+				compact
+				language={language}
+			/>
+		</div>
+	);
+}
+
 const HEADINGS: Record<NonNullable<ScheduleProposal["action"]>, MessageKey> = {
 	create: "scheduleProposeTitle",
 	update: "scheduleChangeTitle",
@@ -262,8 +339,8 @@ const HEADINGS: Record<NonNullable<ScheduleProposal["action"]>, MessageKey> = {
 /**
  * A proposed schedule, or a change to one, or deleting one, as a card in its turn: its name, when it runs, the whole
  * prompt, a change's former values struck through, and for a new one whose it is, the person's or the family's, which
- * they choose unless its project decides. Once decided, or followed by another message, it stays as a record: done,
- * with a link to the page, or not.
+ * they choose unless its project decides, and with several entries of MODELS the one its runs answer with. Once
+ * decided, or followed by another message, it stays as a record: done, with a link to the page, or not.
  */
 export function ScheduleCard({
 	call,
@@ -325,6 +402,9 @@ export function ScheduleCard({
 						<ProposalPrompt proposal={proposal} />
 					</div>
 					{action === "create" && <ProposalWhose proposal={proposal} language={language} />}
+					{action === "create" && several(draw.models) && (
+						<ProposalModel id={`${id}-entry`} models={draw.models} language={language} />
+					)}
 				</fieldset>
 				<footer class="ask-footer">
 					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="decision" value="refuse">
@@ -402,6 +482,8 @@ export type ScheduleListProps = {
 	/** A person's name from their address. */
 	names: (email: string) => string;
 	projects: readonly ProjectOption[];
+	/** The entries of MODELS, as a new chat's menu has them: with several, each row names the one its runs answer with. */
+	models?: ModelPicker;
 	language: Language;
 	timeZone: string;
 };
@@ -616,19 +698,22 @@ function upcomingText(item: ScheduleItem, language: Language, timeZone: string):
 }
 
 /**
- * One schedule: its name beside its menu, which a long name never pushes to a line of its own, its marks under it, when
- * it runs, who set it up for the family's, its prompt folded, its runs.
+ * One schedule: its name beside its menu, which a long name never pushes to a line of its own, its marks under it (its
+ * project, and with several entries of MODELS the one its runs answer with, or its own said to be no longer offered),
+ * when it runs, who set it up for the family's, its prompt folded, its runs.
  */
 function ScheduleRow({
 	item,
 	person,
 	names,
 	projects,
+	models,
 	language,
 	timeZone,
 }: { item: ScheduleItem } & ScheduleListProps) {
 	const { schedule, runs, next } = item;
 	const project = projects.find((candidate) => candidate.id === schedule.project);
+	const entry = several(models) ? scheduleEntry(models, schedule.entry) : undefined;
 	const paused = schedule.paused === true;
 	const ended = !paused && schedule.archived !== true && next === undefined;
 	const muted = (schedule.muted ?? []).includes(person);
@@ -648,12 +733,19 @@ function ScheduleRow({
 					</h3>
 					<ScheduleMenu schedule={schedule} person={person} language={language} />
 				</header>
-				{(project !== undefined || paused || ended || muted) && (
+				{(project !== undefined || entry !== undefined || paused || ended || muted) && (
 					<p class="schedule-marks">
 						{project !== undefined && (
 							<a class="badge" data-variant="outline" href={`/projects/${project.id}`}>
 								{project.title}
 							</a>
+						)}
+						{entry !== undefined && (
+							<span class="badge" data-variant="outline" title={t(language, "scheduleModel")}>
+								{entry.missing === undefined
+									? entry.current
+									: t(language, "scheduleModelGoneOption", { name: entry.missing })}
+							</span>
 						)}
 						{paused && (
 							<span class="badge" data-variant="secondary">
@@ -774,6 +866,46 @@ export function ScheduledView({
 	);
 }
 
+/** A schedule's entry of MODELS on its form: what its runs answer with, and when its own is gone, that it is. */
+function EntryField({
+	id,
+	models,
+	entry,
+	picked,
+	language,
+}: {
+	id: string;
+	models: ModelPicker;
+	entry: string | undefined;
+	picked?: string;
+	language: Language;
+}) {
+	const { current, missing } = scheduleEntry(models, entry);
+	// What it has: a gone name listed as such, so saving the form as it was keeps it, and the default, by its name,
+	// replaces it.
+	const kept = missing ?? current;
+	return (
+		<div class="schedule-field">
+			<label class="label" for={id}>
+				{t(language, "scheduleModel")}
+			</label>
+			<EntrySelect
+				id={id}
+				models={models}
+				selected={picked ?? kept}
+				gone={missing}
+				posted={(name) => (name === kept ? "" : name)}
+				language={language}
+			/>
+			{missing !== undefined && (
+				<p class="text-sm text-muted-foreground">
+					{t(language, "scheduleModelGone", { name: missing, entry: current })}
+				</p>
+			)}
+		</div>
+	);
+}
+
 const REPEAT_LABELS: Record<Rule["repeat"], MessageKey> = {
 	once: "repeatOnce",
 	daily: "repeatDaily",
@@ -783,12 +915,15 @@ const REPEAT_LABELS: Record<Rule["repeat"], MessageKey> = {
 
 /**
  * A schedule being edited, in place of its row: its name and prompt, how it repeats, with the fields of that rule only
- * (app.css shows them by the choice), its time, its project and whose it is, which a project decides. Saved, the page's
+ * (app.css shows them by the choice), its time, its project and whose it is, which a project decides, and with several
+ * entries of MODELS the one its runs answer with, saying so when its own is no longer offered. Saved, the page's
  * content comes back; refused, the form again with why. `cancel` fetches the page's content again.
  */
 export function ScheduleForm({
 	schedule,
 	projects,
+	models,
+	entry,
 	cancel,
 	error,
 	language,
@@ -796,6 +931,10 @@ export function ScheduleForm({
 }: {
 	schedule: Schedule;
 	projects: readonly ProjectOption[];
+	/** The entries of MODELS, offered when there are several. */
+	models?: ModelPicker;
+	/** The entry a refused save had chosen, when another than the schedule's. */
+	entry?: string;
 	cancel: string;
 	error?: string;
 	language: Language;
@@ -948,6 +1087,9 @@ export function ScheduleForm({
 					{t(language, "scheduleForFamily")}
 				</label>
 			</fieldset>
+			{several(models) && (
+				<EntryField id={field("entry")} models={models} entry={schedule.entry} picked={entry} language={language} />
+			)}
 			<footer class="flex gap-2">
 				<button class="btn" data-size="sm" type="submit">
 					{t(language, "save")}

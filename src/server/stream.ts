@@ -5,6 +5,7 @@ import { context, NotYours } from "../agent/agent.ts";
 import { shownNotes } from "../agent/excerpt.ts";
 import type { ForkMarks } from "../agent/fork-model.ts";
 import type { PanelContext } from "../agent/librarian.ts";
+import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import { editsIn } from "../agent/notes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
@@ -113,6 +114,8 @@ export type ChromeSource = {
 	forks(): Promise<ForkMarks>;
 	/** The request IDs of the latest messages, which the page finds the one it shows as pending by. */
 	requests(): Promise<RequestIds>;
+	/** The entries of MODELS, and the one the conversation answers with, which a new schedule's card offers. */
+	model(): Promise<ModelPicker>;
 	/** Whether the reader still reads the conversation: one made private or deleted meanwhile ends the stream. */
 	allowed(): Promise<boolean>;
 	/** Calls `listener` when the list may have changed; returns an unsubscribe function. */
@@ -290,6 +293,7 @@ export function streamConversation(
 						notes,
 						versions: await chrome.versions(value.entries),
 						requests: await requestsNow(value, true),
+						model: await chrome.model(),
 					}).toString(),
 				});
 				// Listing every conversation is the costly part of a frame. This transcript only changes the list

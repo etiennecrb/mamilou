@@ -35,6 +35,7 @@ import {
 import type { PageView, VersionSlot } from "../agent/fork-model.ts";
 import type { LibraryData, LibraryRequestDetails } from "../agent/library.ts";
 import { MAP_TOOL, mapOf } from "../agent/map.ts";
+import type { ModelPicker } from "../agent/model-choice.ts";
 import {
 	type EditRevisions,
 	editRevisionsOf,
@@ -688,6 +689,8 @@ type Draw = {
 		timeZone: string;
 		/** The time now, from which an open card counts the next runs. */
 		now: number;
+		/** The entries of MODELS, and the conversation's, which a new schedule's card offers. */
+		models?: ModelPicker;
 	};
 	/** The conversation, whose files the cards download from. */
 	conversation?: ConversationId;
@@ -1083,6 +1086,7 @@ function drawRun(run: readonly Item[], draw: Draw, working: boolean): Child {
 					answer: schedules.answers.get(id),
 					web: schedules.web.has(id),
 					now: schedules.now,
+					models: schedules.models,
 				}}
 				language={draw.language}
 				timeZone={schedules.timeZone}
@@ -1363,6 +1367,7 @@ export function Entries({
 	versions,
 	requests,
 	now,
+	model,
 }: {
 	view: PageView;
 	language: Language;
@@ -1385,6 +1390,8 @@ export function Entries({
 	requests?: RequestIds;
 	/** The time now, which a proposed schedule's next runs count from; the clock's when absent. */
 	now?: number;
+	/** The entries of MODELS, and the one the conversation answers with, which a new schedule's card offers. */
+	model?: ModelPicker;
 }) {
 	const busy = isBusy(view);
 	const conversation = view.conversation.id;
@@ -1425,6 +1432,7 @@ export function Entries({
 			web: afterWeb,
 			timeZone: timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 			now: now ?? Date.now(),
+			...(model === undefined ? {} : { models: model }),
 		},
 		conversation,
 		mapsKey,
