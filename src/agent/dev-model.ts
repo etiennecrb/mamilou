@@ -4,7 +4,8 @@
 // skill, it loads the one the message names, or the first the skills section lists. Told to ask, it asks a question
 // with ask_user (several, told to ask questions), and reads the answer back. Told to "remember that …", it saves that in
 // Family; asked to "add … to my … list", it adds it to the note the index names, or starts one, and asked to "show my …
-// list", it shows that note in its answer with show_note. Asked to make a plan, it
+// list", it shows that note in its answer with show_note. Told to "search notes for …", it searches their text with
+// note_search and reads the result back. Asked to make a plan, it
 // sets a plan of three steps with update_plan and works through them, reading the clock for each. It tidies a
 // project's summary by saying it again, and describes a library file by its name. Asked to add something to the
 // calendar, when it has one, it proposes two events, a repeating one and an all-day one, and reads the decision back.
@@ -31,7 +32,7 @@ import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } fr
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { GUARD_PROMPT } from "./guard.ts";
 import { mcpToolName } from "./mcp.ts";
-import { NOTE_EDIT_TOOL } from "./note-model.ts";
+import { NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "./note-model.ts";
 import { PLAN_TOOL, type PlanStep } from "./plan.ts";
 import { RECAP_PROMPT } from "./recap.ts";
 import {
@@ -110,6 +111,8 @@ export function devModelProvider(ids?: readonly string[]) {
 		// A prompt section that changed, as the notes do after a save, comes as a system message after the tool's result.
 		const last = messages.findLast((message) => message.role !== "system");
 		const question = lastUserText(messages);
+		// In a shared conversation, a message starts with its writer's name.
+		const asked = question.trim().replace(/^[^:\n]{1,40}:\s+/, "");
 		// A title request is answered like a model would, so the sidebar shows the model path with no API key.
 		if (systemText(messages).includes(TITLE_PROMPT)) {
 			const words = lastUserText(messages).replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
@@ -267,6 +270,24 @@ export function devModelProvider(ids?: readonly string[]) {
 				{ stopReason: "toolUse" },
 			);
 		}
+		const searched = /^search\s+(?:the\s+|my\s+|our\s+)?notes\s+for\s+(.+?)\.?$/i.exec(asked)?.[1];
+		if (searched !== undefined && last?.role === "user") {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking("It may already be written somewhere: search the notes first."),
+					fauxToolCall(NOTE_SEARCH_TOOL, { pattern: searched }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		if (last?.role === "toolResult" && last.toolName === NOTE_SEARCH_TOOL) {
+			return fauxAssistantMessage(
+				last.isError
+					? `That didn't work: ${contentText(last.content)}`
+					: `In your notes:\n\n${contentText(last.content)}`,
+			);
+		}
 		if (/\b(twice|deux fois)\b/i.test(question)) {
 			const readings = resultsSinceLastUser(messages);
 			if (readings.length < 2) {
@@ -353,8 +374,6 @@ export function devModelProvider(ids?: readonly string[]) {
 					: `Done in the app: ${contentText(last.content)}`,
 			);
 		}
-		// In a shared conversation, a message starts with its writer's name.
-		const asked = question.trim().replace(/^[^:\n]{1,40}:\s+/, "");
 		const adding = /^add\s+(.+?)\s+to\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		const showing = /^show\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		const filing = /^send\s+a\s+file\s+to\s+([a-z_]+)\s+in\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);

@@ -1,11 +1,12 @@
 // Notes end to end: the assistant saves what it is told in a chat, the Notes page lists it, the panel shows and
-// corrects it, and deleting the chat leaves the notes as they are, no longer naming it. The dev model stands in for a
-// real one.
+// corrects it, deleting the chat leaves the notes as they are, no longer naming it, and a search reads them without
+// opening any. The dev model stands in for a real one.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-notes-"));
@@ -17,6 +18,8 @@ delete process.env.DOCKER_SOCKET;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
+const { NOTE_SEARCH_TOOL } = await import("../src/agent/note-model.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -425,6 +428,40 @@ test("the Notes routes refuse what is not theirs: an unknown note, and a write w
 		// The language switch comes back to the Notes page, on the note open there.
 		const back = await app.fetch(new Request("http://localhost/lang/fr?next=%2Fnotes%2F2"));
 		assert.equal(back.headers.get("location"), "/notes/2");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("told to search the notes, the dev model searches them without a card, and a note found is not one the chat read", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		await chat(agent, "Please add a harmonica to my music list");
+		const searched = await chat(agent, "Search notes for harmonica");
+		const conversation = await agent.as(OWNER).get(searched);
+		assert.ok(conversation);
+		const view = await viewState(conversation, context);
+		try {
+			const messages = view.value.entries.flatMap((entry) => entry.model ?? []);
+			const result = messages.find((message) => message.role === "toolResult");
+			assert.ok(result?.role === "toolResult");
+			assert.equal(result.toolName, NOTE_SEARCH_TOOL);
+			assert.equal(result.isError, false, "it starts Always: no card held it");
+			assert.deepEqual(result.details, undefined);
+			const answer = messages.findLast((message) => message.role === "assistant");
+			assert.ok(answer?.role === "assistant");
+			assert.match(
+				contentText(answer.content),
+				/^In your notes:\n\n1 matching line\(s\) in 1 note\(s\)\.[^\n]*\n# Music list \(#\d+\)\n1: - \[ \] a harmonica$/,
+			);
+		} finally {
+			view.dispose();
+		}
+		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === searched)?.notes, []);
+		const page = await (await app.fetch(new Request(`http://localhost/c/${searched}`))).text();
+		assert.doesNotMatch(page, /class="panel-item" href="\/notes\//, "its panel lists no note it read");
+		assert.match(page, /<span class="activity-label">Searching notes<\/span>/, "its step says what it does");
 	} finally {
 		await agent.close();
 	}
