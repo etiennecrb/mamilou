@@ -418,6 +418,7 @@ if (window.Idiomorph) {
 		keepEntering(name, mutation) &&
 		keepEditor(name, node);
 }
+// theme.js reads the key too, to open the sidebar's folds before the first paint.
 const OPEN_KEY = "open";
 /** How many opened blocks are remembered; the oldest are forgotten first. */
 const OPEN_MAX = 200;

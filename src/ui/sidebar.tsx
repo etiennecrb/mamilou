@@ -427,7 +427,8 @@ export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: bo
  * While there are active projects it is a fold: its name goes to the Projects page, and the rest of its row unfolds
  * them, each a fold of its own whose name goes to its page and whose row unfolds its latest conversations, Show more,
  * then a new chat in it; its menu is at its end. Archived projects are on the Projects page only. A fold stays as the
- * reader left it in the tab (app/transcript.js), and starts open on a project's page or one of its conversations.
+ * reader left it in the tab (app/transcript.js keeps it, theme.js reopens it before the first paint), and starts open on
+ * a project's page or one of its conversations.
  */
 function ProjectGroup({
 	projects,
