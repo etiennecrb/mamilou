@@ -1595,11 +1595,8 @@
 	.usage-bar[data-level="over"]::-moz-meter-bar {
 		@apply bg-destructive;
 	}
-	/* The shown month's name, a menu of the months, and arrows to the one before and after: the page's heading. The
-	   menu's trigger keeps the heading's size, its text in line with the page's. */
-	.usage-heading {
-		@apply flex items-center gap-1;
-	}
+	/* The shown month's name, which opens a menu of the months: the page's heading. The menu's trigger keeps the
+	   heading's size, its text in line with the page's. */
 	.usage-heading .btn[aria-haspopup] {
 		@apply -ms-3 h-auto py-1 font-[inherit] text-[length:inherit] [&>svg]:text-muted-foreground;
 	}

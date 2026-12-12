@@ -299,8 +299,6 @@ const en = {
 	usageFamilyCap: "Monthly family cap",
 	usageFamilyCapHint:
 		"Once the family reaches it, no one’s next message is sent until next month or a higher cap. None by default.",
-	usagePrevious: "Previous month",
-	usageNext: "Next month",
 	usageBadWarnAt: "The warning must be an amount in dollars, more than zero.",
 	usageBadCeiling: "The ceiling must be an amount in dollars, more than zero.",
 	usageBadBudget: "The budget must be an amount in dollars, zero or more.",
@@ -1099,8 +1097,6 @@ const fr: Record<MessageKey, string> = {
 	usageFamilyCap: "Plafond mensuel de la famille",
 	usageFamilyCapHint:
 		"Une fois atteint, plus aucun message n’est envoyé avant le mois suivant ou un plafond plus haut. Aucun par défaut.",
-	usagePrevious: "Mois précédent",
-	usageNext: "Mois suivant",
 	usageBadWarnAt: "L’avertissement doit être un montant en dollars, supérieur à zéro.",
 	usageBadCeiling: "Le plafond d’une conversation doit être un montant en dollars, supérieur à zéro.",
 	usageBadBudget: "Le budget doit être un montant en dollars, zéro ou plus.",

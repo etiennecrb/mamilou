@@ -7,7 +7,7 @@ import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
 import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
 import { Field } from "./connectors.tsx";
 import { dateFormat, weekdayName } from "./dates.ts";
-import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleDollarSignIcon } from "./icons.tsx";
+import { CheckIcon, ChevronDownIcon, CircleDollarSignIcon } from "./icons.tsx";
 import { amountOf, fieldOf, moneyOf } from "./money.ts";
 import { ErrorAlert } from "./notes.tsx";
 
@@ -89,7 +89,7 @@ export type UsageViewProps = {
 	people?: readonly PersonSpend[];
 	/** This month, `YYYY-MM`, whose page is `/usage`. */
 	current: string;
-	/** The months with records, newest first: the heading's menu and arrows, and the grid's month names, link them. */
+	/** The months with records, newest first: the heading's menu and the grid's month names link them. */
 	months: readonly string[];
 	/** What each day of the year `yearOf(report.today)` spans cost, the days with records only. */
 	year: readonly UsageReport["days"][number][];
@@ -119,7 +119,6 @@ export function UsageView({
 	const { limits } = report;
 	const alertDay = dateFormat(language, { day: "numeric", month: "long", timeZone });
 	const pages = [...new Set([current, ...months])].sort().reverse();
-	const shown = pages.indexOf(report.month);
 	const value = (name: string, stored: number | undefined) => typed?.[name] ?? fieldOf(stored, language);
 	// The refused field, a limit's own or a person's cap, and what it says under it, the person named.
 	const refusal = refused && {
@@ -149,14 +148,7 @@ export function UsageView({
 			))}
 
 			<section class="note-section" aria-labelledby="usage-month">
-				<MonthHeading
-					month={report.month}
-					pages={pages}
-					previous={pages[shown + 1]}
-					next={shown > 0 ? pages[shown - 1] : undefined}
-					current={current}
-					language={language}
-				/>
+				<MonthHeading month={report.month} pages={pages} current={current} language={language} />
 				<p class="usage-total">
 					<span class="usage-amount">{amountOf(report.total, language)}</span>
 					<span class="text-sm text-muted-foreground">{t(language, now ? "usageTotalNow" : "usageTotalThen")}</span>
@@ -535,77 +527,47 @@ function YearGrid({
 
 /**
  * The shown month's name as the page's heading, which opens a menu of every month with records, `pages`, newest first,
- * the shown one marked; beside it, arrows to the month with records before it and after it, none past either end.
+ * the shown one marked. The year's grid links those it spans, by their names.
  */
 function MonthHeading({
 	month,
 	pages,
-	previous,
-	next,
 	current,
 	language,
 }: {
 	month: string;
 	pages: readonly string[];
-	previous?: string;
-	next?: string;
 	current: string;
 	language: Language;
 }) {
 	const href = (page: string) => (page === current ? "/usage" : `/usage/${page}`);
 	return (
-		<div class="usage-heading">
-			{/* Spans, not divs: a heading holds phrasing content only. */}
-			<h2 class="library-title">
-				<span class="dropdown-menu">
-					<button
-						type="button"
-						class="btn"
-						data-variant="ghost"
-						id="usage-month-trigger"
-						aria-haspopup="menu"
-						aria-controls="usage-month-menu"
-						aria-expanded="false"
-					>
-						<span id="usage-month">{monthHeading(month, language)}</span>
-						<ChevronDownIcon />
-					</button>
-					<span data-popover id="usage-month-popover" aria-hidden="true" data-align="start">
-						<span role="menu" id="usage-month-menu" aria-labelledby="usage-month-trigger">
-							{pages.map((page) => (
-								<a role="menuitem" href={href(page)} aria-current={page === month ? "page" : undefined}>
-									{monthHeading(page, language)}
-									{page === month && <CheckIcon />}
-								</a>
-							))}
-						</span>
+		// Spans, not divs: a heading holds phrasing content only.
+		<h2 class="library-title usage-heading">
+			<span class="dropdown-menu">
+				<button
+					type="button"
+					class="btn"
+					data-variant="ghost"
+					id="usage-month-trigger"
+					aria-haspopup="menu"
+					aria-controls="usage-month-menu"
+					aria-expanded="false"
+				>
+					<span id="usage-month">{monthHeading(month, language)}</span>
+					<ChevronDownIcon />
+				</button>
+				<span data-popover id="usage-month-popover" aria-hidden="true" data-align="start">
+					<span role="menu" id="usage-month-menu" aria-labelledby="usage-month-trigger">
+						{pages.map((page) => (
+							<a role="menuitem" href={href(page)} aria-current={page === month ? "page" : undefined}>
+								{monthHeading(page, language)}
+								{page === month && <CheckIcon />}
+							</a>
+						))}
 					</span>
 				</span>
-			</h2>
-			{previous !== undefined && (
-				<a
-					class="btn"
-					data-variant="ghost"
-					data-size="icon-sm"
-					href={href(previous)}
-					aria-label={t(language, "usagePrevious")}
-					title={t(language, "usagePrevious")}
-				>
-					<ChevronLeftIcon />
-				</a>
-			)}
-			{next !== undefined && (
-				<a
-					class="btn"
-					data-variant="ghost"
-					data-size="icon-sm"
-					href={href(next)}
-					aria-label={t(language, "usageNext")}
-					title={t(language, "usageNext")}
-				>
-					<ChevronRightIcon />
-				</a>
-			)}
-		</div>
+			</span>
+		</h2>
 	);
 }
