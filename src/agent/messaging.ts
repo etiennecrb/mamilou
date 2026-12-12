@@ -37,6 +37,7 @@ import {
 	type Reply,
 } from "./ask.ts";
 import { CALENDAR_ANSWER, CALENDAR_PROPOSAL_TOOLS, type CalendarAnswerData } from "./calendar.ts";
+import { isLimit, limitNotice, withholdIn } from "./caps.ts";
 import { Allowed } from "./connectors.ts";
 import {
 	ATTACHMENTS_DIR,
@@ -97,7 +98,7 @@ import { audienceOf, readable, Thread, type ThreadState, Title, threadOwner, ver
 import { generateTitle } from "./title.ts";
 import { sentLine } from "./tools.ts";
 import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
-import type { Charger } from "./usage.ts";
+import type { Charger, Limit } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -205,6 +206,16 @@ type MessengerDeps = {
 	models: Models;
 	model: Model<Api>;
 	charge: Charger;
+	/**
+	 * The family's limits (`usage.ts`): inside a commit, what keeps a person's next input to a conversation from the
+	 * model, and what settles once every response stored so far is counted, to await before.
+	 */
+	limits: {
+		refusalIn(tx: Tx, id: ConversationId, person: string): Promise<Limit | undefined>;
+		recorded(): Promise<void>;
+	};
+	/** The owner's address: a limit's notice to them points to the usage page. */
+	owner: string;
 	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
 	closing: AbortSignal;
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
@@ -234,7 +245,7 @@ type MessengerDeps = {
 export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
-	const { harness, store, now, timeZone, computer, models, model, closing, charge } = deps;
+	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner } = deps;
 	const { readers, notify } = deps.notifications;
 	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
 	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
@@ -464,13 +475,35 @@ export function messenger(deps: MessengerDeps) {
 		const data: MessageData = { text: message.text, files, by: person, ...(since.length === 0 ? {} : { since }) };
 		// Read before the message goes: its turn may ask again before the mark is cleared.
 		const waitedOn = await askedNow(conversation.id);
+		// The limits count every response stored so far.
+		await limits.recorded();
 		// The request ID makes a retried POST (a flaky network) land only once. The entry it goes out on is set in the
-		// same commit, so the model, the message and what it says of the entry agree, or none of them is stored.
+		// same commit, so the model, the message and what it says of the entry agree, or none of them is stored. A
+		// message a limit keeps from the model is stored in that commit too, with its notice, and goes no further.
 		const admitted = await harness.commit(async (tx) => {
+			const sent = await tx.submissionByRequest(conversation.id, requestId);
+			if (sent?.type === "write") {
+				return undefined;
+			}
+			const limit = sent === undefined ? await limits.refusalIn(tx, conversation.id, person) : undefined;
+			if (limit !== undefined) {
+				await withholdIn(
+					tx,
+					conversation,
+					{ requestId, entry: { kind: MESSAGE, data } },
+					limit,
+					person === owner,
+					now(),
+				);
+				return undefined;
+			}
 			const model = await switchModel(tx, conversation.id, requestId, earlier);
 			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };
 			return conversation.admit(tx, { type: "input", content: framing.content, requestId, entry });
 		}, context);
+		if (admitted === undefined) {
+			return;
+		}
 		const submission = await harness.submission(admitted, context);
 		if (submission === undefined) {
 			throw new Error(`message ${admitted} of conversation ${conversation.id} is gone`);
@@ -516,6 +549,27 @@ export function messenger(deps: MessengerDeps) {
 		await stopAsking(conversation.id, waitedOn);
 		watchAnswer(conversation, submission, decision.preview, language, person);
 		return "sent";
+	}
+
+	/**
+	 * Before a card's decision does anything, whether a limit keeps `person`'s decision `requestId` from conversation
+	 * `conversation`'s model: then the card stays open, for once the limit is raised, and a notice under it, written
+	 * once, says why. False for a decision already sent.
+	 */
+	async function withheld(conversation: Conversation, person: string, requestId: string): Promise<boolean> {
+		await limits.recorded();
+		return harness.commit(async (tx) => {
+			if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) {
+				return false;
+			}
+			const limit = await limits.refusalIn(tx, conversation.id, person);
+			if (limit === undefined) {
+				return false;
+			}
+			const notice = { kind: NOTICE, data: limitNotice(limit, person === owner) };
+			await conversation.admit(tx, { type: "write", requestId: `withheld:${requestId}`, entry: notice });
+			return true;
+		}, context);
 	}
 
 	/** The call of the question conversation `id` waits on, or "" for none. */
@@ -657,6 +711,9 @@ export function messenger(deps: MessengerDeps) {
 		const answers = answersOf(questionsOf(asked.arguments), reply);
 		if (answers === undefined) {
 			return "empty";
+		}
+		if (await withheld(conversation, person, requestId)) {
+			return "sent";
 		}
 		const data: AnswerData = { call, answers, by: person };
 		return sendDecision(conversation, person, language, {
@@ -800,7 +857,8 @@ export function messenger(deps: MessengerDeps) {
 		text: string,
 		language: Language,
 	): Promise<void> {
-		if (settled.status !== "unanswered") {
+		// A limit's notice is written with the input it kept from the model (`caps.ts`).
+		if (settled.status !== "unanswered" || isLimit(settled.reason)) {
 			return;
 		}
 		let notice: string;
@@ -849,7 +907,10 @@ export function messenger(deps: MessengerDeps) {
 	 * pages shows now. A failure is only logged: the answer is in the transcript either way.
 	 */
 	async function notifyTurn(conversation: Conversation, settled: SettledSubmissionRecord, person: string) {
-		if (settled.type !== "input" || (settled.status === "unanswered" && settled.reason === "aborted")) {
+		if (
+			settled.type !== "input" ||
+			(settled.status === "unanswered" && (settled.reason === "aborted" || isLimit(settled.reason)))
+		) {
 			return;
 		}
 		try {
@@ -902,6 +963,7 @@ export function messenger(deps: MessengerDeps) {
 	return {
 		sendMessage,
 		sendDecision,
+		withheld,
 		answer,
 		steer,
 		waitsOnAnswer,

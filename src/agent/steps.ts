@@ -1,5 +1,6 @@
 import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
+import type { MessageKey } from "../i18n.ts";
 import { ASK_TOOL, isApprovalRequest } from "./ask.ts";
 import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "./commons.ts";
@@ -8,10 +9,20 @@ import { ARTIFACT_TOOL, isMessageEntry } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { MAP_TOOL } from "./map.ts";
 import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
+import type { Limit } from "./usage.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
 export const NOTICE = "app.notice";
-export type NoticeData = { text: string };
+/**
+ * A notice's words. One a limit wrote (`caps.ts`) names it, and the page words it in the reader's language, calmly,
+ * `text` being its English; `owner` when it is addressed to the owner, who can raise the limit on the usage page.
+ */
+export type NoticeData = { text: string; limit?: Limit; owner?: true };
+
+/** What a limit's notice says, to the owner, who can raise it, or to anyone else. */
+export function noticeKey(_limit: Limit, owner: boolean): MessageKey {
+	return owner ? "noticeCappedOwner" : "noticeCapped";
+}
 
 /** One piece of a response, in the order the model produced it: text, a thinking block or a tool call. */
 type Part = AssistantMessage["content"][number];

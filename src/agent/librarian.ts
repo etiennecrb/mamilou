@@ -83,12 +83,12 @@ type LibrarianDeps = {
 		readThread(id: ConversationId, person: string): Promise<ThreadState>;
 		/** A stored file named for a message or a library; BadFile when it is not stored. */
 		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
-	} & Pick<Messenger, "sendDecision">;
+	} & Pick<Messenger, "sendDecision" | "withheld">;
 };
 
 export function librarian(deps: LibrarianDeps) {
 	const { harness, store, extensions, select } = deps;
-	const { threadOf, readThread, describeUpload, sendDecision } = deps.conversations;
+	const { threadOf, readThread, describeUpload, sendDecision, withheld } = deps.conversations;
 
 	/** Whether conversation `id` reads the library: it does, unless it was started without it, or there is no sandbox. */
 	async function libraryAccess(id: ConversationId): Promise<boolean> {
@@ -133,6 +133,10 @@ export function librarian(deps: LibrarianDeps) {
 		const family = libraries.family;
 		if (asked === undefined || family === undefined) {
 			return "closed";
+		}
+		// Nothing is allowed while a limit keeps the answer from the model: the card waits for it to be raised.
+		if (await withheld(conversation, person, requestId)) {
+			return "sent";
 		}
 		const requested = requestedFiles(libraries, asked.arguments);
 		const chosen = new Set(paths);

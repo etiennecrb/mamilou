@@ -69,13 +69,16 @@ type SchedulerDeps = {
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		peopleNow(): Promise<PeopleData>;
-	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "sendDecision">;
+	} & Pick<
+		Messenger,
+		"explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "sendDecision" | "withheld"
+	>;
 };
 
 export function scheduler(deps: SchedulerDeps) {
 	const { harness, clock: Clock, now, timeZone, models, extensions, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
-	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision } =
+	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, sendDecision, withheld } =
 		deps.conversations;
 	/** A schedule card's decision, one at a time. */
 	const onlyOnce = oneDecisionAtATime();
@@ -271,6 +274,10 @@ export function scheduler(deps: SchedulerDeps) {
 			const proposal = scheduleProposalOf(open.find((candidate) => candidate.call === call)?.details);
 			if (proposal === undefined) {
 				return "closed";
+			}
+			// Nothing changes while a limit keeps the decision from the model: the card waits for it to be raised.
+			if (await withheld(conversation, person, requestId)) {
+				return "sent";
 			}
 			const action = actionOf(proposal);
 			// A project's schedule is its project's: the card offers no choice then.

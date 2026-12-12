@@ -49,6 +49,12 @@ export type AlertLevel = (typeof ALERT_LEVELS)[number];
 /** The one-shot requests beside the transcript (`complete.ts`), by what they are for. */
 export type OneShotKind = "title" | "recap" | "guard" | "labels" | "connector" | "description" | "summary";
 
+/**
+ * What keeps the next input from the model (`caps.ts`): the family's monthly cap, its payer's own, or its
+ * conversation's ceiling.
+ */
+export type Limit = "family" | "person" | "ceiling";
+
 /** What a request was for: a conversation's turn (compaction included), a scheduled run's, or a one-shot request. */
 type RequestKind = "conversation" | "scheduled" | OneShotKind;
 
@@ -215,7 +221,7 @@ export function monthOf(at: number, timeZone: string): string {
 }
 
 /** The limits as stored, with the defaults applied. */
-function limitsOf(data: Readonly<LimitsData> | undefined): Limits {
+export function limitsOf(data: Readonly<LimitsData> | undefined): Limits {
 	const limits: Limits = {
 		warnAt: data?.warnAt ?? WARN_AT,
 		ceiling: data?.ceiling ?? CEILING,
@@ -267,6 +273,47 @@ export function capReached(
 		return "person";
 	}
 	return undefined;
+}
+
+/**
+ * Month `totals` with `cost` more, paid by `person` (the family without one): what a response stored but not counted
+ * yet adds, since a conversation's spend lags its response by one commit.
+ */
+export function plus(totals: Readonly<MonthTotals>, cost: number, person: string | undefined): MonthTotals {
+	const people = { ...totals.people };
+	if (person !== undefined) {
+		people[person] = (people[person] ?? 0) + cost;
+	}
+	return {
+		...totals,
+		total: totals.total + cost,
+		family: totals.family + (person === undefined ? cost : 0),
+		people,
+	};
+}
+
+/** What `usage`, a conversation's `pi.usage`, holds beyond what it `counted`, in dollars: nothing before the deploy. */
+export function pendingCost(usage: Readonly<UsageState> | undefined, counted: Readonly<Counted> | undefined): number {
+	if (usage === undefined || counted === undefined) {
+		return 0;
+	}
+	// Copied, since `newUsage` moves what it counts up, and `counted` may be a commit's draft.
+	const copy = (bucket: Counted["models"]) =>
+		Object.fromEntries(Object.entries(bucket).map(([key, counts]) => [key, { ...counts }]));
+	const moved: Counted = { models: copy(counted.models), tools: copy(counted.tools) };
+	return newUsage(usage, moved).reduce((sum, { counts }) => sum + counts.cost, 0);
+}
+
+/**
+ * What keeps `person`'s next input from the model (the family's own without one), given the month's totals: a cap
+ * the month reached (`capReached`), else nothing.
+ */
+export function limitReached(
+	totals: Readonly<MonthTotals>,
+	limits: Limits,
+	person: string | undefined,
+): Limit | undefined {
+	return capReached(totals, limits, person);
 }
 
 /** A limit as a change gives it: `undefined` to clear it, else a finite number at least 0 (above 0 when `positive`). */
@@ -698,6 +745,19 @@ export function ledger(deps: LedgerDeps) {
 		onBudgetAlert(listener: (level: AlertLevel, month: string) => void): () => void {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
+		},
+		/**
+		 * Inside a commit, what keeps `person`'s next input to conversation `id` from the model (the family's own without
+		 * one): this month's caps. Await `flush` first, so every response stored so far is counted; what the conversation
+		 * stored since is counted here, to its latest payer.
+		 */
+		async refusalIn(tx: Tx, id: ConversationId, person: string | undefined): Promise<Limit | undefined> {
+			const totals = await tx.doc(UsageMonth, monthOf(now(), timeZone), null);
+			const limits = await limitsIn(tx);
+			const spend = await tx.doc(ConversationSpend, id);
+			const usage = await tx.doc(UsageDoc, id);
+			const pending = pendingCost(usage, spend.counted);
+			return limitReached(plus(totals, pending, spend.payer?.person), limits, person);
 		},
 		/** Settles once every request seen so far is recorded. */
 		flush,

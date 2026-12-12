@@ -72,6 +72,7 @@ import {
 	isStep,
 	NOTICE,
 	type NoticeData,
+	noticeKey,
 	retriedErrors,
 	runsOf,
 	stepId,
@@ -1181,13 +1182,27 @@ const newTurn = (since?: number): Turn => ({ since, items: [], text: [], web: []
  */
 function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: CallStates) {
 	if (entry.kind === NOTICE) {
+		const notice = entry.data as NoticeData;
+		// A limit's notice is no error: calm, in the reader's language, and the owner's links to where they raise it.
 		turn.items.push({
 			kind: "alert",
-			node: (
-				<div class="alert" data-variant="destructive">
-					<section>{(entry.data as NoticeData).text}</section>
-				</div>
-			),
+			node:
+				notice.limit === undefined ? (
+					<div class="alert" data-variant="destructive">
+						<section>{notice.text}</section>
+					</div>
+				) : (
+					<div class="alert" data-limit={notice.limit}>
+						<section>
+							<p>{t(language, noticeKey(notice.limit, notice.owner === true))}</p>
+							{notice.owner === true && (
+								<p>
+									<a href="/usage">{t(language, "noticeUsageLink")}</a>
+								</p>
+							)}
+						</section>
+					</div>
+				),
 			failed: true,
 		});
 		return;
