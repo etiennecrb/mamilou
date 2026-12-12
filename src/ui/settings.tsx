@@ -212,6 +212,18 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 						hint={monthSpendOf(viewer.spend, language)}
 						lead={<CircleDollarSignIcon />}
 					/>
+					{viewer.owner === true && (
+						<a class="settings-row settings-row-link" href="/usage">
+							{/* Under the spend's coin, so both labels line up. */}
+							<span class="settings-row-lead w-4" aria-hidden="true" />
+							<span class="settings-row-text">
+								<span class="settings-row-label">{t(language, "usageManage")}</span>
+							</span>
+							<span class="settings-row-chevron">
+								<ChevronRightIcon />
+							</span>
+						</a>
+					)}
 				</div>
 			)}
 			{viewer.signOut !== undefined && (

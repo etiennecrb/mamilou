@@ -196,6 +196,8 @@ export type PersonSpend = { email: string; name: string; spent: number; cap?: nu
  */
 export type UsageReport = {
 	month: string;
+	/** Today in the family's time zone, `YYYY-MM-DD`, by the agent's clock: where the page's year of days ends. */
+	today: string;
 	total: number;
 	family: number;
 	people: PersonSpend[];
@@ -722,6 +724,7 @@ export function ledger(deps: LedgerDeps) {
 			const [totals, set] = await Promise.all([totalsOf(month), limits()]);
 			return {
 				month,
+				today: localDay(now(), timeZone),
 				total: totals.total,
 				family: totals.family,
 				people: Object.entries(totals.people)

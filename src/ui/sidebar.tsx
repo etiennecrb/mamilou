@@ -74,7 +74,7 @@ export function Person({ viewer, language, oob }: { viewer?: Viewer; language: L
 }
 
 /** The pages under the search, as rows above the list; the Projects page's row is the list's first (`ProjectGroup`). */
-export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "projects" | "connectors";
+export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "projects" | "connectors" | "usage";
 
 /**
  * Static sidebar chrome: the button that hides it, New chat and the way into the search (`search.tsx`), then the Notes
