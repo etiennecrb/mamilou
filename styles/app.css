@@ -1554,9 +1554,10 @@
 	.connector-tool {
 		@apply flex min-w-0 items-center gap-3 py-2;
 	}
-	/* The owner's usage page: the month's total large, the people in a table, and bars that need no inline
-	   style: native meters in the palette, on the theme's muted track, coloured by how a spend stands (`spendLevel`),
-	   green, amber from a limit's 80%, red from its 100%. The browsers' own gradients are dropped. */
+	/* The owner's usage page: the month's total large, the people in a table, and the budget's bar, which needs no
+	   inline style: a native meter in the palette, on the theme's muted track, coloured by how the month stands
+	   against the budget (`spendLevel`), green, amber from its 80%, red from its 100%. The browsers' own gradients are
+	   dropped. */
 	.usage-total {
 		@apply flex flex-col gap-0.5;
 	}
@@ -1566,11 +1567,12 @@
 	.usage-table {
 		@apply text-sm [&_td]:py-2 [&_td]:pe-3 [&_th]:py-2 [&_th]:pe-3 [&_th]:text-xs [&_th]:whitespace-normal [&_th]:text-muted-foreground;
 	}
+	/* A name and its hint, cut short rather than widening the table. */
 	.usage-person {
-		@apply flex max-w-32 min-w-0 flex-col gap-0.5 sm:max-w-72 [&>.usage-bar]:mt-1;
+		@apply flex max-w-48 min-w-0 flex-col gap-0.5 sm:max-w-md;
 	}
 	.usage-bar {
-		@apply block h-2 w-full min-w-16 appearance-none overflow-hidden rounded-full border-0 bg-muted bg-none;
+		@apply block h-2 w-full appearance-none overflow-hidden rounded-full border-0 bg-muted bg-none;
 	}
 	.usage-bar::-webkit-meter-bar {
 		@apply h-2 rounded-full border-0 bg-muted bg-none;

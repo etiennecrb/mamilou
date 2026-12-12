@@ -277,7 +277,6 @@ const en = {
 	usageCapOf: "{name}’s monthly cap",
 	usageCapShare: "{percent}% of their cap",
 	usageFamilyCapShare: "{percent}% of the family cap",
-	usageSpentBy: "What {name} spent",
 	usageFamilyRow: "The family’s own",
 	usageFamilyRowHint: "Family tasks, and requests nobody’s message started",
 	usageCapsHint:
@@ -1077,7 +1076,6 @@ const fr: Record<MessageKey, string> = {
 	usageCapOf: "Plafond mensuel de {name}",
 	usageCapShare: "{percent}\u00a0% de son plafond",
 	usageFamilyCapShare: "{percent}\u00a0% du plafond de la famille",
-	usageSpentBy: "Ce qu’a dépensé {name}",
 	usageFamilyRow: "La famille elle-même",
 	usageFamilyRowHint: "Les tâches de la famille, et les requêtes qu’aucun message n’a lancées",
 	usageCapsHint:
