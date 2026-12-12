@@ -26,3 +26,40 @@
 		// Storage can be off; the panel then starts closed.
 	}
 })();
+
+// The sidebar's folds the reader opened in this tab (app/transcript.js's OPEN_KEY) open as the parser reaches them,
+// before the first paint. The server draws Projects and a project's fold open only on their own pages and
+// conversations, and app/transcript.js reopens them only once the page has run its modules: opening a conversation
+// would show the projects folded for a moment, then push the list down. The other details wait for app/transcript.js.
+(() => {
+	let pending;
+	try {
+		pending = new Set(
+			JSON.parse(sessionStorage.getItem("open") ?? "[]").filter(
+				(id) => typeof id === "string" && (id === "projects-fold" || id.startsWith("project-fold-")),
+			),
+		);
+	} catch {
+		// Storage can be off, or hold garbage: the folds then start as the server draws them.
+		return;
+	}
+	if (pending.size === 0) {
+		return;
+	}
+	const observer = new MutationObserver(() => {
+		for (const id of pending) {
+			const fold = document.getElementById(id);
+			if (fold instanceof HTMLDetailsElement) {
+				fold.open = true;
+				pending.delete(id);
+			}
+		}
+		// A fold no longer on the page (an archived project's) is not waited for past the sidebar, so a long transcript
+		// is parsed unobserved; a page without a sidebar stops at the end of its parse.
+		if (pending.size === 0 || document.getElementById("sidebar")?.nextElementSibling) {
+			observer.disconnect();
+		}
+	});
+	observer.observe(document.documentElement, { childList: true, subtree: true });
+	addEventListener("DOMContentLoaded", () => observer.disconnect());
+})();
