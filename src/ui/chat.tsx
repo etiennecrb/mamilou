@@ -28,6 +28,7 @@ import {
 	isMessageEntry,
 	MESSAGE,
 	type MessageData,
+	type ModelSwitch,
 	type NoteChangeShown,
 	type StoredFile,
 } from "../agent/files.ts";
@@ -1125,6 +1126,17 @@ function Divider({ label }: { label: string }) {
 	);
 }
 
+/**
+ * The line where a conversation goes on with another entry of MODELS: the entry's name, the owner's own words, and who
+ * picked it when that is someone else than the reader, as a message of theirs names them.
+ */
+function modelSwitchLabel(data: ModelSwitch, authors: Authors | undefined, language: Language): string {
+	const person = data.by === undefined ? undefined : authorName(authors, data.by);
+	return person === undefined
+		? t(language, "modelSwitched", { entry: data.entry })
+		: t(language, "modelSwitchedBy", { entry: data.entry, person: person.name });
+}
+
 /** The model's tool calls by id, so a card's answer names the step as its card did, from the call's arguments. */
 function toolCalls(entries: readonly EntryRecord[]): Map<string, ToolCall> {
 	const calls = new Map<string, ToolCall>();
@@ -1469,6 +1481,10 @@ export function Entries({
 				messageAt = firstMessage(entry, "user")?.timestamp;
 				const data = entry.data as MessageData;
 				const author = authorName(authors, data.by);
+				// A message that went out on another entry of MODELS than the one before it says so above it.
+				if (data.model !== undefined) {
+					blocks.push({ kind: "node", node: <Divider label={modelSwitchLabel(data.model, authors, language)} /> });
+				}
 				blocks.push({
 					kind: "node",
 					node: (

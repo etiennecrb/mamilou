@@ -12,12 +12,10 @@
 import type { Context } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
-	type AgentState,
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
 	type Cursor,
-	configure,
 	type EntryId,
 	type Extension,
 	type Harness,
@@ -30,6 +28,7 @@ import { CALENDAR_ANSWER } from "./calendar.ts";
 import { Allowed, toolLabelKey } from "./connectors.ts";
 import { Files, isMessageEntry, MESSAGE, type MessageData, removedKey } from "./files.ts";
 import type { ForkMarks, VersionSlot } from "./fork-model.ts";
+import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
@@ -59,8 +58,12 @@ const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_paus
 type ForkDeps = {
 	harness: Harness;
 	context: Context;
-	/** The model and thinking level every conversation starts with: a version of a first message is a new one. */
-	agent: Pick<AgentState, "model" | "thinkingLevel">;
+	/**
+	 * Inside the fork commit, set the fork's model to its entry of MODELS (`model-choice.ts`): Pi Durable gives it the
+	 * agent its parent had where it starts, but the entry as it is now. A fork at an entry (`at`) gives the entry the
+	 * last switch up to there names, if any.
+	 */
+	configureModel(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void>;
 	threadOf(id: ConversationId): Promise<ThreadState>;
 	/** Every conversation record, outside a commit. */
 	records(): Promise<ConversationRecord[]>;
@@ -92,7 +95,8 @@ export function forkings(deps: ForkDeps) {
 	 *   allowed there;
 	 * - of its files, the library's and those its history up to `at` names;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
-	 * - its extensions as they are now, without a scheduled run's.
+	 * - its extensions as they are now, without a scheduled run's;
+	 * - its entry of MODELS, and the model it gives.
 	 */
 	async function forkIn(
 		source: ConversationId,
@@ -101,7 +105,8 @@ export function forkings(deps: ForkDeps) {
 		open: ReadonlySet<string> = new Set(),
 	): Promise<ConversationId> {
 		// Read before the commit, through the fork-aware history: what a fork's own entries leave out is its parent's.
-		const named = at === undefined ? "" : await historyText(source, at);
+		const history = at === undefined ? undefined : await historyOf(source, at);
+		const named = history?.text ?? "";
 		return harness.commit(async (tx) => {
 			// The forks already made from where this one comes from: a version's thread, or a branch's source.
 			const from = await tx.doc(Fork, fork.kind === "version" && fork.of !== undefined ? fork.of : source);
@@ -150,41 +155,54 @@ export function forkings(deps: ForkDeps) {
 				.map((file) => ({ ...file }));
 			await tx.retireDoc(NotesSeen, id);
 			await deps.inherit(tx, source, id, new Map([[deps.run, false]]));
+			await deps.configureModel(tx, id, history);
 			return id;
 		}, context);
 	}
 
 	/**
 	 * Inside the commit that creates conversation `id` as a version of `source`'s first message, what a fork would have
-	 * copied: its thread, its title, its switches and its files, and the agent conversations start with.
+	 * copied: its thread, its title, its switches, its files and its entry of MODELS. It is a new conversation, whose
+	 * first message goes out on that entry with no line before it, as if it had been picked for it.
 	 */
 	async function copyOf(tx: Tx, source: ConversationId, id: ConversationId): Promise<void> {
 		Object.assign(await tx.doc(Thread, id), copied(await tx.doc(Thread, source)));
 		Object.assign(await tx.doc(Title, id), copied(await tx.doc(Title, source)));
 		Object.assign(await tx.doc(Allowed, id), copied(await tx.doc(Allowed, source)));
 		Object.assign(await tx.doc(Files, id), copied(await tx.doc(Files, source)));
-		await configure(tx, id, deps.agent);
+		const { sent: _, ...choice } = copied(await tx.doc(ModelChoice, source));
+		if (choice.entry !== undefined) {
+			Object.assign(await tx.doc(ModelChoice, id), choice);
+		}
 	}
 
 	/**
-	 * Conversation `source`'s history up to entry `at`, its parents' part included, as text to look for file hashes in.
-	 * Entries never change, so it is read outside the commit that forks.
+	 * Conversation `source`'s history up to entry `at`, its parents' part included, as text to look for file hashes in,
+	 * and the entry of MODELS the last message there that switched went out on. Entries never change, so it is read
+	 * outside the commit that forks.
 	 */
-	async function historyText(source: ConversationId, at: EntryId): Promise<string> {
+	async function historyOf(
+		source: ConversationId,
+		at: EntryId,
+	): Promise<{ text: string; switched: string | undefined }> {
 		const conversation = await harness.conversation(source, context);
 		if (conversation === undefined) {
 			throw new ForkError(`conversation ${source} is unknown`);
 		}
 		const parts: string[] = [];
+		let switched: string | undefined;
 		let cursor: Cursor | undefined;
 		do {
 			const page = await conversation.entries({ order: "ascending", maxEntryId: at }, PAGE, cursor, context);
 			for (const entry of page.items) {
 				parts.push(JSON.stringify([entry.data ?? null, entry.model ?? null]));
+				if (entry.kind === MESSAGE) {
+					switched = (entry.data as MessageData).model?.entry ?? switched;
+				}
 			}
 			cursor = page.next;
 		} while (cursor !== undefined);
-		return parts.join("\n");
+		return { text: parts.join("\n"), switched };
 	}
 
 	/** Whether a run is under way in conversation `id`, or a scheduled run has not ended there yet. */

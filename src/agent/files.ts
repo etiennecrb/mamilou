@@ -115,11 +115,24 @@ export const Files = defineDoc<{ files: StoredFile[]; removed?: RemovedFile[] }>
  */
 export const MESSAGE = "app.message";
 /**
- * A message from a person: its text, its files, who wrote it (`by`, an address), and the notes changed meanwhile that
- * it told the model of (`since`). One without `by`, from before there were people, or a plain `pi.user` entry, is the
+ * A message from a person: its text, its files, who wrote it (`by`, an address), the notes changed meanwhile that it
+ * told the model of (`since`), and the entry of MODELS it went out on when that changed (`model`). One without `by`, from before there were people, or a plain `pi.user` entry, is the
  * conversation's owner's.
  */
-export type MessageData = { text: string; files: StoredFile[]; by?: string; since?: NoteChangeShown[] };
+export type MessageData = {
+	text: string;
+	files: StoredFile[];
+	by?: string;
+	since?: NoteChangeShown[];
+	model?: ModelSwitch;
+};
+
+/**
+ * The entry of MODELS a message went out on, when the one before it went out on another (`model-choice.ts`): the
+ * transcript says so above it, and the model never reads it. The entry, by name, and who picked it, unless MODELS
+ * changed under the conversation.
+ */
+export type ModelSwitch = { entry: string; by?: string };
 
 /**
  * A note that changed elsewhere since the conversation last read it, as the message that told the model of it shows
