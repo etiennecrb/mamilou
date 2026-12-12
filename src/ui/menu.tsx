@@ -3,9 +3,10 @@ import type { Child } from "hono/jsx";
 import { EllipsisIcon } from "./icons.tsx";
 
 /**
- * A Basecoat dropdown of `role="menu"` items, opened by a ghost icon button and aligned to its end. `id` names its
- * trigger (`<id>-trigger`) and popover (`<id>-popover`), `menu` the list the trigger controls. A header's menu
- * has a `tooltip`; a row's has none, since a tooltip at a row's end widens a scrolling sidebar.
+ * A Basecoat dropdown of `role="menu"` items, opened by a ghost icon button and aligned to its end, or its start. `id`
+ * names its trigger (`<id>-trigger`) and popover (`<id>-popover`), `menu` the list the trigger controls. A header's
+ * menu has a `tooltip`; a row's has none, since a tooltip at a row's end widens a scrolling sidebar. A `note` is quiet
+ * text above the items, which describes the list to a screen reader.
  */
 export function ActionsMenu({
 	id,
@@ -14,6 +15,9 @@ export function ActionsMenu({
 	tooltip,
 	class: extra,
 	keepSidebar,
+	align = "end",
+	side,
+	note,
 	children,
 }: {
 	id: string;
@@ -25,6 +29,11 @@ export function ActionsMenu({
 	class?: string;
 	/** In the sidebar: a phone's sidebar closes on any button inside it, and the menu, and its dialogs, keep it open. */
 	keepSidebar?: boolean;
+	/** Which of the trigger's edges the popover, and its tooltip, line up with. */
+	align?: "start" | "end";
+	/** Where the popover opens, below its trigger unless said. */
+	side?: "top";
+	note?: Child;
 	children: Child;
 }) {
 	return (
@@ -44,12 +53,22 @@ export function ActionsMenu({
 				aria-label={label}
 				data-tooltip={tooltip}
 				data-side={tooltip === undefined ? undefined : "bottom"}
-				data-align={tooltip === undefined ? undefined : "end"}
+				data-align={tooltip === undefined ? undefined : align}
 			>
 				<EllipsisIcon />
 			</button>
-			<div data-popover id={`${id}-popover`} aria-hidden="true" data-align="end">
-				<div role="menu" id={menu} aria-labelledby={`${id}-trigger`}>
+			<div data-popover id={`${id}-popover`} aria-hidden="true" data-side={side} data-align={align}>
+				{note !== undefined && (
+					<p class="menu-note" id={`${id}-note`}>
+						{note}
+					</p>
+				)}
+				<div
+					role="menu"
+					id={menu}
+					aria-labelledby={`${id}-trigger`}
+					aria-describedby={note === undefined ? undefined : `${id}-note`}
+				>
 					{children}
 				</div>
 			</div>

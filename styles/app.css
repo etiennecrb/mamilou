@@ -166,16 +166,6 @@
 			display: none;
 		}
 	}
-	/* An answer's timer shows its tooltip once tapped, or pressed from the keyboard, until a click elsewhere
-	   (app/transcript.js): a touch screen has no hover, and Basecoat hides a focused button's. */
-	.btn[data-tooltip][data-timing][data-shown]::before {
-		@apply visible block translate-y-0 scale-100 opacity-100;
-	}
-	/* How long, then when, each on its line: as wide as the longer one, not the 32px button it is placed from. */
-	.btn[data-tooltip][data-timing]::before {
-		@apply w-max whitespace-pre-line;
-	}
-
 	/* The ⌘N, ⌘K and / hints are only worth showing where a physical keyboard is likely; touch screens skip them. */
 	/* The / hint names Basecoat's input-group addon as well, to outrank its display rule. */
 	@media (pointer: coarse) {
@@ -375,7 +365,14 @@
 		.code-block .copy-button {
 			@apply size-8;
 		}
-		.answer-toolbar .btn::after,
+		/* An answer's two buttons sit apart, and their tap areas, 40px across, reach each other's edge: closer, a finger
+		   meant for one would get the other. */
+		.answer-toolbar {
+			@apply gap-2;
+		}
+		.answer-toolbar .btn::after {
+			inset: -0.375rem -0.25rem;
+		}
 		.code-block .copy-button::after {
 			inset: -0.375rem;
 		}
@@ -1255,7 +1252,10 @@
 		}
 	}
 
-	/* Copy buttons swap their icon for a check while "Copied" shows. */
+	/* Copy buttons swap their icon for a check, and their tooltip says "Copied", for a moment once they copied. */
+	.copy-button[data-copied][data-copied-label]::before {
+		content: attr(data-copied-label);
+	}
 	.copy-button > svg:last-child,
 	.copy-button[data-copied] > svg:first-child {
 		display: none;
@@ -1301,9 +1301,9 @@
 		inset: -0.375rem -0.125rem;
 	}
 
-	/* Under each answered turn: copy, then a timer whose tooltip says when and how long, on a tint of its own. A pointer sees it while it hovers
-	   the turn or a key focuses the toolbar; a touch screen, which has no hover, always does. It shows and hides at once:
-	   Safari can leave a fading-out element painted after it reaches transparent. */
+	/* Under each answered turn: back to its start, then its menu. A pointer sees it while it hovers the turn or a key
+	   focuses the toolbar; a touch screen, which has no hover, always does. It shows and hides at once: Safari can leave
+	   a fading-out element painted after it reaches transparent. */
 	.answer-toolbar {
 		@apply -mt-1 -ms-1.5 flex w-fit items-center gap-1 py-0.5 pe-3 text-xs text-muted-foreground;
 	}
@@ -1324,11 +1324,9 @@
 			margin-top: 0;
 		}
 	}
-	/* Each button's tap area reaches 44px: closer than this, a finger meant for one would get the other. */
-	@media (pointer: coarse) {
-		.answer-toolbar {
-			@apply gap-3;
-		}
+	/* When an answer was written and how long it took, atop its menu: quiet, each on its line. */
+	.menu-note {
+		@apply px-2 py-1.5 text-xs whitespace-pre-line text-muted-foreground;
 	}
 	.code-block {
 		@apply relative;

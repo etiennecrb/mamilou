@@ -89,22 +89,20 @@ import { ArtifactCard, AssetChip, Gallery, type GalleryPicture, MessageFiles } f
 import {
 	ArrowUpIcon,
 	ArrowUpToLineIcon,
-	CheckIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
-	ClockIcon,
 	CopyIcon,
 	GitBranchIcon,
 	NotebookIcon,
 	PencilIcon,
 	RotateCcwIcon,
 	Spinner,
-	TimerIcon,
 	UsersIcon,
 } from "./icons.tsx";
 import { GrantCard, type GrantDraw, grantLine, libraryPaths } from "./library.tsx";
 import { MapEmbed } from "./map.tsx";
 import { linkParts, type Marks, markdown } from "./markdown.ts";
+import { ActionsMenu } from "./menu.tsx";
 import { NoteExcerpt } from "./notes.tsx";
 import { PersonMark } from "./person.tsx";
 import { ScheduleCard, ScheduledBubble, schedulingLine } from "./scheduled.tsx";
@@ -135,27 +133,6 @@ function short(value: string, language: Language, max = 2000): string {
 	return `${value.slice(0, max)}\n${t(language, "toolOutputCut", { count: value.length - max })}`;
 }
 
-/** Copies `text` (app/transcript.js), then shows "Copied" for a moment. */
-function CopyButton({ text, label, language }: { text: string; label: string; language: Language }) {
-	return (
-		<button
-			class="btn copy-button"
-			data-variant="ghost"
-			data-size="icon-sm"
-			type="button"
-			data-copy={text}
-			aria-label={label}
-			data-tooltip={label}
-			data-copied-label={t(language, "copied")}
-			data-side="bottom"
-			data-align="start"
-		>
-			<CopyIcon />
-			<CheckIcon />
-		</button>
-	);
-}
-
 /** `ms` as the interface says a length of time: "34 seconds", "2 minutes", "2 min 5 sec". */
 function durationOf(ms: number, language: Language): string {
 	const unit = (value: number, name: string, unitDisplay: "long" | "short") =>
@@ -172,15 +149,17 @@ function durationOf(ms: number, language: Language): string {
 }
 
 /**
- * Under an answered turn: a button to copy its text, one back to its start (app/transcript.js puts the question it answers at
- * the top, where following stops), then when it was written and how long the work took, from the person's message
- * (`since`, or the first request's start when the turn follows a divider instead) to the end of the last response,
- * through every response, retry and tool call between: a timer whose label says it, and whose tooltip does on two
- * lines, narrow enough to stay on a phone's screen centred on it; a tap shows it too (app/transcript.js). An answer from
- * before pi-ai measured responses gives only its time, under a clock: the timer always means a duration. With a pointer
- * the toolbar shows on hover; a touch screen, which has no hover, always shows it.
+ * Under an answered turn: a button back to its start (app/transcript.js puts the question it answers at the top, where
+ * following stops), then a menu of the rest. Atop the menu, when the answer was written and how long the work took,
+ * from the person's message (`since`, or the first request's start when the turn follows a divider instead) to the end
+ * of the last response, through every response, retry and tool call between; an answer from before pi-ai measured
+ * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Ask again, under the last
+ * answer, and Branch from here. The menu opens above its button, over the answer, so the last answer's does not run
+ * past the transcript's end; on a phone it is a sheet. With a pointer the toolbar shows on hover; a touch screen, which
+ * has no hover, always shows it.
  */
 function AnswerToolbar({
+	entry,
 	text,
 	since,
 	first,
@@ -190,21 +169,23 @@ function AnswerToolbar({
 	language,
 	timeZone,
 }: {
+	/** The entry its last response is, which names its menu on the page and is where a branch from it starts. */
+	entry: number;
 	text: string;
 	since?: number;
 	first: AssistantMessage;
 	last: AssistantMessage;
 	/** Where the message this last answer answers is asked again, and its entry, when the reader may. */
 	retry?: { post: string; entry: number };
-	/** Where a branch from this answer is made, and its last entry, when the reader may make one. */
-	branch?: { post: string; entry: number };
+	/** Where a branch from this answer is made, when the reader may make one. */
+	branch?: string;
 	language: Language;
 	timeZone?: string;
 }) {
 	const ended = last.timestamp + (last.durationMs ?? 0);
 	// A message is taken up before its first request; a time after it is not one to measure from.
 	const started = since !== undefined && since <= first.timestamp ? since : first.timestamp;
-	// A message without a time (none should lack one) keeps its copy button and says nothing of when.
+	// A message without a time (none should lack one) says nothing of when in its menu.
 	const parts: string[] = [];
 	if (Number.isFinite(ended)) {
 		if (last.durationMs !== undefined && Number.isFinite(started)) {
@@ -215,7 +196,6 @@ function AnswerToolbar({
 	}
 	return (
 		<div class="answer-toolbar">
-			<CopyButton text={text} label={t(language, "copyAnswer")} language={language} />
 			<button
 				class="btn"
 				data-variant="ghost"
@@ -229,58 +209,48 @@ function AnswerToolbar({
 			>
 				<ArrowUpToLineIcon />
 			</button>
-			{retry !== undefined && (
-				<button
-					class="btn"
-					data-variant="ghost"
-					data-size="icon-sm"
-					type="button"
-					hx-post={retry.post}
-					hx-vals={JSON.stringify({ entry: retry.entry })}
-					hx-disabled-elt="this"
-					aria-label={t(language, "retryAnswer")}
-					data-tooltip={t(language, "retryAnswer")}
-					data-side="bottom"
-					data-align="start"
-				>
-					<RotateCcwIcon />
+			<ActionsMenu
+				id={`answer-${entry}`}
+				menu={`answer-${entry}-menu`}
+				label={t(language, "answerActions")}
+				tooltip={t(language, "answerActions")}
+				align="start"
+				side="top"
+				note={parts.length > 0 ? parts.join("\n") : undefined}
+			>
+				<button type="button" role="menuitem" data-copy={text} data-copied-label={t(language, "copied")}>
+					<CopyIcon />
+					{t(language, "copyAnswer")}
 				</button>
-			)}
-			{branch !== undefined && (
-				<button
-					class="btn"
-					data-variant="ghost"
-					data-size="icon-sm"
-					type="button"
-					hx-post={branch.post}
-					hx-vals={JSON.stringify({ entry: branch.entry })}
-					hx-confirm={t(language, "branchQuestion")}
-					data-confirm-detail={t(language, "branchDetail")}
-					data-confirm-label={t(language, "branchConfirm")}
-					data-confirm-variant="primary"
-					hx-disabled-elt="this"
-					aria-label={t(language, "branchFromHere")}
-					data-tooltip={t(language, "branchFromHere")}
-					data-side="bottom"
-					data-align="start"
-				>
-					<GitBranchIcon />
-				</button>
-			)}
-			{parts.length > 0 && (
-				<button
-					class="btn"
-					data-variant="ghost"
-					data-size="icon-sm"
-					type="button"
-					data-timing
-					aria-label={parts.join(" · ")}
-					data-tooltip={parts.join("\n")}
-					data-side="top"
-				>
-					{parts.length > 1 ? <TimerIcon /> : <ClockIcon />}
-				</button>
-			)}
+				{retry !== undefined && (
+					<button
+						type="button"
+						role="menuitem"
+						hx-post={retry.post}
+						hx-vals={JSON.stringify({ entry: retry.entry })}
+						hx-disabled-elt="this"
+					>
+						<RotateCcwIcon />
+						{t(language, "retryAnswer")}
+					</button>
+				)}
+				{branch !== undefined && (
+					<button
+						type="button"
+						role="menuitem"
+						hx-post={branch}
+						hx-vals={JSON.stringify({ entry })}
+						hx-confirm={t(language, "branchQuestion")}
+						data-confirm-detail={t(language, "branchDetail")}
+						data-confirm-label={t(language, "branchConfirm")}
+						data-confirm-variant="primary"
+						hx-disabled-elt="this"
+					>
+						<GitBranchIcon />
+						{t(language, "branchFromHere")}
+					</button>
+				)}
+			</ActionsMenu>
 		</div>
 	);
 }
@@ -307,31 +277,6 @@ function FailedRetry({ retry, language }: { retry: { post: string; entry: number
 		</div>
 	);
 }
-
-/**
- * Where the reader makes a branch from the answer whose last response is `last`, when they may: the entry it was
- * committed as. None while a run is under way.
- */
-function branchOf(view: PageView, last: AssistantMessage, busy: boolean): { post: string; entry: number } | undefined {
-	if (view.forks?.branch !== true || busy) {
-		return undefined;
-	}
-	let entries = responseEntries.get(view.entries);
-	if (entries === undefined) {
-		entries = new Map(
-			view.entries.flatMap((entry) => {
-				const response = firstMessage(entry, "assistant");
-				return response === undefined ? [] : [[response, entry.id] as const];
-			}),
-		);
-		responseEntries.set(view.entries, entries);
-	}
-	const entry = entries.get(last);
-	return entry === undefined ? undefined : { post: `/c/${view.conversation.id}/branch`, entry };
-}
-
-/** Each transcript's responses, by the entry they were committed as, read once per snapshot. */
-const responseEntries = new WeakMap<readonly EntryRecord[], Map<AssistantMessage, number>>();
 
 /**
  * The person's text as they wrote it, but for its web addresses: links that open in a new tab, as in answers, and
@@ -1182,6 +1127,8 @@ type Turn = {
 	text: string[];
 	first?: AssistantMessage;
 	last?: AssistantMessage;
+	/** The entry `last` was committed as. */
+	entry?: number;
 	/** Its calls to web tools, whose results list the pages under its answer. */
 	web: ToolCall[];
 };
@@ -1212,6 +1159,7 @@ function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: Ca
 	turn.items.push(...itemsOf(message, language, calls));
 	turn.first ??= message;
 	turn.last = message;
+	turn.entry = entry.id;
 	for (const part of message.content) {
 		if (part.type === "text" && part.text.trim() !== "") {
 			turn.text.push(part.text);
@@ -1671,14 +1619,18 @@ export function Entries({
 				{answered && firstWeb !== undefined && pages !== undefined && (
 					<AnswerSources id={firstWeb.id} pages={pages} language={language} />
 				)}
-				{answered && turn.first !== undefined && turn.last !== undefined && (
+				{answered && turn.first !== undefined && turn.last !== undefined && turn.entry !== undefined && (
 					<AnswerToolbar
+						entry={turn.entry}
 						text={turn.text.join("\n\n")}
 						since={turn.since}
 						first={turn.first}
 						last={turn.last}
 						retry={retry}
-						branch={branchOf(view, turn.last, busy)}
+						branch={
+							// None while a run is under way.
+							view.forks?.branch === true && !busy ? `/c/${view.conversation.id}/branch` : undefined
+						}
 						language={language}
 						timeZone={timeZone}
 					/>

@@ -67,11 +67,14 @@ On an app's page, the swipe goes back to the Apps page instead.
   version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
   read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
   Starring, renaming, sharing, moving or deleting the thread does it to every version.
-- Under your last answer to the person's last message, or under its error when you failed before answering,
-  «Redemander» (“Ask again”) makes such a version with the same message, for another answer. It is offered only when your answer changed nothing beyond the conversation: not after
+- Under each of your answers: a button back to its start, and «Plus» (“More”), a menu that says atop it when you
+  answered and how long you worked, and copies the answer with «Copier la réponse» (“Copy answer”).
+- In the «Plus» (“More”) menu under your last answer to the person's last message, or as a button under its error
+  when you failed before answering, «Redemander» (“Ask again”) makes such a version with the same message, for
+  another answer. It is offered only when your answer changed nothing beyond the conversation: not after
   a note was saved, nor after a tool of a connector the owner added.
-- Under each of your answers, in a conversation of the person's own, «Créer une branche ici» (“Branch from here”)
-  starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
+- In the «Plus» (“More”) menu under each of your answers, in a conversation of the person's own, «Créer une branche
+  ici» (“Branch from here”) starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
   without losing the first. It asks first, and the first stays as it is. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
   a step allowed «Autoriser dans cette conversation» (“Allow in this conversation”) in the first. A card of that answer
   the person already decided stays decided there, so nothing is written twice. Not while you work on a scheduled

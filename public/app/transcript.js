@@ -365,6 +365,20 @@ document.addEventListener("click", (event) => {
 	syncJump();
 });
 
+// An answer's menu opens above its button, so that the last answer's does not run past the transcript's end; below
+// it when the transcript shows too little above it, under the header.
+document.addEventListener("basecoat:popover", (event) => {
+	const menu = event.detail?.source;
+	const popover = menu?.closest?.(".answer-toolbar") && menu.querySelector(":scope > [data-popover]");
+	const el = scroller();
+	if (!popover || !el) {
+		return;
+	}
+	const header = Number.parseFloat(getComputedStyle(el).paddingTop) || 0;
+	const room = menu.getBoundingClientRect().top - el.getBoundingClientRect().top - header;
+	popover.dataset.side = room < popover.offsetHeight + 8 ? "bottom" : "top";
+});
+
 // --- Open steps ---------------------------------------------------------------------------------------------
 // A turn's blocks of steps and their rows are <details>, closed by default. A morph never closes one the reader
 // opened, since the server's HTML does not say which are open; remember them anyway, for a block drawn anew (moving
@@ -394,9 +408,6 @@ const keepEntering = (name, mutation) => !(name === "data-enter" && mutation ===
 const keepEditor = (name, node) =>
 	!(name === "data-editing" && node.classList?.contains("own-message")) &&
 	!(name === "value" && node.closest?.("form[data-edit]"));
-// An answer's timing, shown by a tap, stays shown until a click elsewhere: the server's HTML draws it hidden, and a later
-// turn's updates land meanwhile.
-const keepTiming = (name, node) => !(name === "data-shown" && node.hasAttribute?.("data-timing"));
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
 		keepOpen(name, node, mutation) &&
@@ -404,8 +415,7 @@ if (window.Idiomorph) {
 		keepSetUp(name, mutation) &&
 		keepMenu(name, node) &&
 		keepEntering(name, mutation) &&
-		keepEditor(name, node) &&
-		keepTiming(name, node);
+		keepEditor(name, node);
 }
 const OPEN_KEY = "open";
 /** How many opened blocks are remembered; the oldest are forgotten first. */
@@ -509,21 +519,17 @@ document.addEventListener("click", (event) => {
 });
 
 // --- Copy ---------------------------------------------------------------------------------------------------
-// An answer's button carries its Markdown in data-copy; a code block's copies the code beside it.
+// An answer's or a message's menu item carries its text in data-copy; a code block's button copies the code beside it.
 const COPIED_MS = 1500;
 
+/** Marks `button` copied for a moment, which its tooltip, if it has one, says (the CSS), and says so to a screen reader. */
 function showCopied(button) {
-	const label = button.dataset.copiedLabel;
 	button.dataset.copied = "true";
-	if (label) {
-		button.dataset.tooltip = label;
-		announce(label);
+	if (button.dataset.copiedLabel) {
+		announce(button.dataset.copiedLabel);
 	}
 	clearTimeout(button.copiedTimer);
-	button.copiedTimer = setTimeout(() => {
-		delete button.dataset.copied;
-		button.dataset.tooltip = button.getAttribute("aria-label") ?? "";
-	}, COPIED_MS);
+	button.copiedTimer = setTimeout(() => delete button.dataset.copied, COPIED_MS);
 }
 
 document.addEventListener("click", (event) => {
@@ -540,29 +546,9 @@ document.addEventListener("click", (event) => {
 	);
 });
 
-// --- Timing -------------------------------------------------------------------------------------------------
-// An answer's timer says when and how long in its tooltip, which a pointer sees on hover: a tap, or Enter, shows it
-// too, and a tap or click anywhere else hides it. Hiding listens to the press, not the click: iOS sends no click for a
-// tap on what does nothing, such as a message's text.
-function hideTimings(except) {
-	for (const shown of document.querySelectorAll("[data-timing][data-shown]")) {
-		if (shown !== except) {
-			delete shown.dataset.shown;
-		}
-	}
-}
-document.addEventListener("pointerdown", (event) => hideTimings(event.target.closest?.("[data-timing]")));
-document.addEventListener("click", (event) => {
-	const timer = event.target.closest?.("[data-timing]");
-	if (timer) {
-		hideTimings(timer);
-		timer.toggleAttribute("data-shown");
-	}
-});
-
 // --- Editing a message --------------------------------------------------------------------------------------------
-// The pencil under one of the reader's messages opens its editor in the bubble's place; Cancel or Escape closes it as
-// it was. Sending makes a version of the thread from that message, which the page then opens. Each opening is a new
+// The pencil under one of the reader's messages, or Edit in the menu a touch screen opens by holding it, opens its
+// editor in the bubble's place; Cancel or Escape closes it as it was. Sending makes a version of the thread from that message, which the page then opens. Each opening is a new
 // request, so a send retried after a network hiccup makes one version, and an edit sent again makes another.
 // The page stays where it is: the message being corrected is what the reader is reading, so following stops, or the
 // next update (a recap landing, a title) would carry it up to the end. Only an editor that ends past the transcript's
