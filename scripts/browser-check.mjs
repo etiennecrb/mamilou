@@ -1480,6 +1480,110 @@ async function sweep(
 		Math.abs(updated - atEnd) <= 1 && up > 0 && whileEditing === up && cancelled === up,
 		JSON.stringify({ atEnd, updated, up, whileEditing, cancelled }),
 	);
+
+	// An answer's "Back to the start" and "Jump to latest" glide where they go, from a screen short of a far place, and
+	// land as a cut would: the question the answer follows at the top, following stopped, or the end with what came
+	// during the glide, following again; scrolled back on the way, they stay where the reader took them. Each is clicked
+	// from the page, so it need not be in view, after a scroll to the transcript's other end, and its places are read
+	// each frame until they hold still: with motion they pass through places between, without it they take one step.
+	// The transcript grows as the stream's updates make it: content in the live part, then their event.
+	at("gliding back to an answer's start and to the latest");
+	const jump = (what, { twice = false, grow = false, back = false } = {}) =>
+		lengthy.evaluate(
+			async ({ what, twice, grow, back }) => {
+				const scroller = document.getElementById("scroller");
+				const starts = document.querySelectorAll("[data-to-start]");
+				const start = starts[Math.min(2, starts.length - 1)];
+				if (!start) {
+					return { error: "no answer to go back to the start of" };
+				}
+				window.growTranscript = () => {
+					const room = document.createElement("div");
+					room.style.height = "400px";
+					document.getElementById("live").append(room);
+					document.getElementById("entries").dispatchEvent(new CustomEvent("htmx:sseMessage", { bubbles: true }));
+				};
+				const button = what === "latest" ? document.getElementById("jump-latest") : start;
+				scroller.scrollTop = what === "start" ? scroller.scrollHeight : 0;
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				button.click();
+				const places = new Set();
+				let last = -1;
+				let still = 0;
+				for (let frame = 0; frame < 300 && still < 20; frame++) {
+					await new Promise((resolve) => requestAnimationFrame(resolve));
+					if (frame === 2 && twice) {
+						button.click();
+					}
+					if (frame === 4 && grow) {
+						window.growTranscript();
+					}
+					if (frame === 4 && back) {
+						scroller.scrollTop -= 300;
+					}
+					const top = Math.round(scroller.scrollTop);
+					still = top === last ? still + 1 : 0;
+					last = top;
+					places.add(top);
+				}
+				let question = start.closest(".turn").previousElementSibling;
+				while (question && !question.matches(".own-message")) {
+					question = question.previousElementSibling;
+				}
+				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+				const at = question?.getBoundingClientRect().top;
+				return {
+					places: places.size,
+					fromEnd: Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop),
+					questionAt: at === undefined ? null : Math.round(at - scroller.getBoundingClientRect().top - header),
+					jumpShown: !document.getElementById("jump-latest").hidden,
+				};
+			},
+			{ what, twice, grow, back },
+		);
+	// How far an update that grows the transcript moves it: to its end while following, nowhere otherwise.
+	const afterGrowth = () =>
+		lengthy.evaluate(async () => {
+			const scroller = document.getElementById("scroller");
+			const before = scroller.scrollTop;
+			window.growTranscript();
+			for (let frame = 0; frame < 10; frame++) {
+				await new Promise((resolve) => requestAnimationFrame(resolve));
+			}
+			return {
+				moved: Math.round(scroller.scrollTop - before),
+				fromEnd: Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop),
+			};
+		});
+	const backTwice = await jump("start", { twice: true });
+	const heldBack = await afterGrowth();
+	check(
+		`${name}: "Back to the start", clicked twice, glides to the question its answer follows and stops following`,
+		backTwice.places > 2 && Math.abs(backTwice.questionAt - 16) <= 2 && backTwice.jumpShown && heldBack.moved === 0,
+		JSON.stringify({ backTwice, heldBack }),
+	);
+	const latest = await jump("latest", { grow: true });
+	const followed = await afterGrowth();
+	check(
+		`${name}: "Jump to latest" glides to the end, with what came on the way, and follows again`,
+		latest.places > 2 && latest.fromEnd <= 1 && !latest.jumpShown && followed.fromEnd <= 1,
+		JSON.stringify({ latest, followed }),
+	);
+	const leftOnTheWay = await jump("latest", { back: true });
+	const heldThere = await afterGrowth();
+	check(
+		`${name}: scrolled back during "Jump to latest", the transcript stays where the reader took it`,
+		leftOnTheWay.fromEnd > 1 && leftOnTheWay.jumpShown && heldThere.moved === 0,
+		JSON.stringify({ leftOnTheWay, heldThere }),
+	);
+	await lengthy.emulateMedia({ reducedMotion: "reduce" });
+	const still = await jump("start");
+	await lengthy.emulateMedia({ reducedMotion: null });
+	check(
+		`${name}: with less motion, "Back to the start" goes in one step`,
+		still.places === 1 && Math.abs(still.questionAt - 16) <= 2,
+		JSON.stringify(still),
+	);
 	await lengthy.close();
 
 	// On a touch screen, a swipe to the right on an app's page goes back to the Apps page, as iOS's own back gesture
