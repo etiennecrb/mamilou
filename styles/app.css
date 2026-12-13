@@ -1641,6 +1641,11 @@
 	.usage-month {
 		@apply h-4 text-[10px] leading-4 whitespace-nowrap text-muted-foreground [&>a]:hover:text-foreground [&>a]:hover:underline [&>a[aria-current]]:font-semibold [&>a[aria-current]]:text-foreground [&>a[aria-current]]:underline;
 	}
+	/* A name whose week the clip cuts (app/usage.js): hidden but kept, as its row tops the week's column. Its link, out of
+	   sight, leaves the tab order and what a screen reader reads too: the heading's menu lists every month. */
+	.usage-month[data-cut] {
+		@apply invisible;
+	}
 	.usage-week-days {
 		@apply grid grid-rows-7 gap-[3px];
 	}

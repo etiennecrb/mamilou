@@ -4,6 +4,11 @@
 // screen and placed from here: above the day and centred on it, below it when there is no room above, and never past
 // the screen's edges. Touch shows nothing, as the app's other tooltips; a mouse or a pen does on a touch screen too,
 // since each hover says which pointer it is.
+//
+// That clip also cuts a month's name: the name tops the week the month starts in and runs on past it, so a week just
+// left of the clip would show the name's end, such as "l" for "Jul". CSS cannot tell which weeks the clip cuts, so this
+// marks their names, which the stylesheet hides, whenever the clip's width changes (the screen's, or the sidebar
+// opening) and as soon as a live update has morphed the grid, which drops the marks, before anything is painted.
 
 /** The grid's days: not the legend's squares, which share their class. */
 const DAY = ".usage-weeks .usage-day";
@@ -70,5 +75,44 @@ document.addEventListener("htmx:afterSettle", () => {
 		show(shown);
 	} else {
 		hide();
+	}
+});
+
+/**
+ * The grid's clips: `markCut` whenever one's width changes, and once as it starts to watch one, each time after the
+ * page's layout and before it is painted.
+ */
+const clips = new ResizeObserver(markCut);
+
+/**
+ * Marks the month names whose week starts left of their grid's clip: on a wide screen the clip is exactly as wide as
+ * the weeks, so the half pixel spares the first week from a rounding.
+ */
+function markCut() {
+	for (const clip of document.querySelectorAll(".usage-weeks-clip")) {
+		const edge = clip.getBoundingClientRect().left - 0.5;
+		for (const name of clip.querySelectorAll(".usage-month:not(:empty)")) {
+			name.toggleAttribute("data-cut", name.getBoundingClientRect().left < edge);
+		}
+	}
+}
+
+/**
+ * Watches the page's grids, and only them, which marks their names: a live update can bring a new grid in place of the
+ * one watched, and drops the marks of one it keeps.
+ */
+function watchClips() {
+	clips.disconnect();
+	for (const clip of document.querySelectorAll(".usage-weeks-clip")) {
+		clips.observe(clip);
+	}
+}
+
+watchClips();
+// The stream's updates and the limits form's answer swap into the page's content. A stream's swap carries no
+// `detail.target`: its event's target is the swapped element.
+document.addEventListener("htmx:afterSwap", (event) => {
+	if (event.target.id === "notes-main") {
+		watchClips();
 	}
 });

@@ -406,6 +406,45 @@ async function sweep(
 	check(`${name}: the sixteen modules load`, modules.size === 16, [...modules].join(", "));
 
 	const at = (what) => steps.set(context, what);
+
+	// The usage page's year grid cuts its oldest weeks on a narrow screen, and the names of their months hide rather
+	// than show their end at the edge (app/usage.js). Which name the edge cuts depends on the day and the width, so the
+	// grid narrows a pixel at a time over more than a month of weeks; at a phone's width it cuts some, wide it cuts none.
+	at("narrowing the usage page's year grid");
+	const usage = await look("/usage");
+	const narrow = (usage.viewportSize()?.width ?? 1280) < 768;
+	const grid = await usage.evaluate(async () => {
+		const year = document.querySelector(".usage-year");
+		const wrong = [];
+		// How many names the clip cuts at `width`, noting any that shows though cut, or hides though whole.
+		const record = (width) => {
+			const edge = year.querySelector(".usage-weeks-clip").getBoundingClientRect().left - 0.5;
+			const names = [...year.querySelectorAll(".usage-month:not(:empty)")];
+			const cut = (name) => name.getBoundingClientRect().left < edge;
+			const shown = (name) => getComputedStyle(name).visibility !== "hidden";
+			const odd = names.filter((name) => cut(name) === shown(name));
+			if (odd.length > 0) {
+				wrong.push(`${width}: ${odd.map((name) => name.textContent).join(", ")}`);
+			}
+			return names.filter(cut).length;
+		};
+		const cut = record("as laid out");
+		const width = year.getBoundingClientRect().width;
+		for (let narrower = 1; narrower <= 70; narrower++) {
+			year.style.width = `${width - narrower}px`;
+			// The clip's new width reaches its observer before the frame after next.
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			record(`${width - narrower}px`);
+		}
+		return { cut, wrong };
+	});
+	await usage.close();
+	check(
+		`${name}: the usage grid hides the month names it cuts, ${narrow ? "some" : "none"} at this width`,
+		grid.wrong.length === 0 && (narrow ? grid.cut > 0 : grid.cut === 0),
+		JSON.stringify({ cut: grid.cut, wrong: grid.wrong.slice(0, 3) }),
+	);
+
 	const typed = await look("/");
 	if (workers) {
 		// Every page registers the worker, so by now it is active and controls a page loaded after it: the pages above
