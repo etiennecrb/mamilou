@@ -61,7 +61,7 @@ now”) tells only who started it.
 
 Each task shows its rule, its next run or why it has none, the model it runs on when the family offers several, its
 prompt folded, «Ce que fait {assistant}» (“What {assistant} does”), and its latest runs, each opening its
-conversation. Its menu: «Lancer maintenant» (“Run now”), «Mettre en pause» (“Pause”) or «Reprendre» (“Resume”),
+conversation, unless that conversation was deleted. Its menu: «Lancer maintenant» (“Run now”), «Mettre en pause» (“Pause”) or «Reprendre» (“Resume”),
 «Modifier» (“Edit”), for the family's «Ne plus me prévenir» (“Mute for me”), «Archiver» (“Archive”), which stops it
 and folds it away until it is brought back with «Désarchiver» (“Unarchive”), and «Supprimer» (“Delete”). Anyone in the family changes a family task, and the page says who set it
 up and who last changed it.

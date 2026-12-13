@@ -19,7 +19,9 @@
 // a conversation is checked against.
 //
 // Deleting a conversation leaves every note's text as it is, but the links to it, which become plain text, and stops
-// naming it as a writer (`forgetConversations`): a note belongs to its topic, not to one chat.
+// naming it as a writer, in the notes, their versions and the older revisions of both, which are dropped
+// (`forget.ts`); an edit that commits after the deletion does not name it either. A note belongs to its topic, not to
+// one chat.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -45,6 +47,7 @@ import {
 	CHECKLIST_LINE,
 	type EditRevisions,
 	editRevisionsOf,
+	forgetSource,
 	givenSince,
 	initialNotes,
 	NOTE_BODY_MAX,
@@ -67,8 +70,8 @@ import {
 	type Version,
 } from "./note-model.ts";
 import { type Audience, addressName, FAMILY, nameOf, ownerFor, People, type PeopleData, reaches } from "./people.ts";
-import { cut, plain, visible, visibleLine } from "./text.ts";
-import { audienceOf, Thread, threadOwner } from "./threads.ts";
+import { changed, cut, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import { audienceOf, chatSource, isForgotten, Thread, threadOwner } from "./threads.ts";
 import { DAY_MS } from "./zone.ts";
 
 const ALIAS_MAX = 60;
@@ -84,11 +87,6 @@ const VERSION_GAP_MS = 10 * 60 * 1000;
 /** How many of the lines a rewrite dropped its report quotes, and how much of each. */
 const DROPPED_SHOWN = 5;
 const DROPPED_LINE_MAX = 80;
-
-/** A change that erased something is stored whole: Pi Durable then drops the older revisions that still held it. */
-function erases(ops: readonly unknown[]): boolean {
-	return ops.some((op) => Array.isArray(op) && op[0] === "s" && Array.isArray(op[1]) && op[1][0] === "erasures");
-}
 
 /** A note as version 1 stored it, when a note held a list of items beside its text. */
 type ItemV1 = { text: string; done?: number; until?: string; created: Source; changed?: Source };
@@ -190,7 +188,7 @@ export const Notes = defineDoc<NotesData>({
 		const named = fromVersion >= 4 ? notes : { ...notes, notes: notes.notes.map(noteToV4) };
 		return fromVersion >= 5 ? named : notesToV5(named);
 	},
-	checkpointWhen: (_value, ops, info) => erases(ops) || info.deltasSinceBase >= 50,
+	checkpointWhen: wholeOnErasure(50),
 });
 
 type History = { versions: Version[]; erasures: number };
@@ -217,7 +215,7 @@ export const NoteHistory = defineDocFamily<History, null>({
 		}
 		return { ...named, versions: named.versions.map((version) => ({ ...version, note: noteToV5(version.note) })) };
 	},
-	checkpointWhen: (_value, ops, info) => erases(ops) || info.deltasSinceBase >= 20,
+	checkpointWhen: wholeOnErasure(20),
 });
 
 /** What a conversation last read of a note, or wrote to it: the note's revision then, and when. */
@@ -545,11 +543,6 @@ function roomInIndex(data: NotesData) {
 	if (indexed(data).length >= INDEX_MAX) {
 		throw new NoteError(`The index already lists ${INDEX_MAX} notes: archive or merge some first.`);
 	}
-}
-
-/** `source` without the conversation it names. */
-function unnamed(source: Source): Source {
-	return { by: source.by, at: source.at };
 }
 
 function withoutKey<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
@@ -1054,8 +1047,9 @@ async function keepVersions(tx: Tx, before: NotesData, changed: readonly number[
 }
 
 /**
- * Refuse a link `after` adds to a conversation that is not there: one never made, or deleted, whose page is gone. The
- * conversation making the edit is there.
+ * Refuse a link `after` adds to a conversation that is not there: one never made, or deleted, whose page is gone, or
+ * one that lives off a deleted one (`isForgotten`). The conversation making the edit is there, unless it was deleted
+ * meanwhile, and `by` no longer names it.
  */
 async function checkLinks(tx: Tx, before: string, after: string, by: Source) {
 	const known = linkedConversations(before);
@@ -1063,8 +1057,8 @@ async function checkLinks(tx: Tx, before: string, after: string, by: Source) {
 		if (known.has(id) || id === by.conversation) {
 			continue;
 		}
-		const record = await tx.conversation(id as ConversationId);
-		if (record === undefined || (await tx.doc(Thread, record.id)).visibility !== "visible") {
+		const conversation = id as ConversationId;
+		if ((await isForgotten(tx, conversation)) || (await tx.doc(Thread, conversation)).visibility !== "visible") {
 			throw new NoteError(
 				`There is no conversation /c/${id}: link only a conversation a note_edit result gave you, or one the note already links.`,
 			);
@@ -1262,11 +1256,11 @@ export async function purgeNotes(tx: Tx, ids: readonly number[]): Promise<number
 		const history = await tx.doc(NoteHistory, String(id), null);
 		if (history.versions.length > 0) {
 			history.versions.splice(0, history.versions.length);
-			history.erasures += 1;
+			markErased(history);
 		}
 	}
 	if (purged.length > 0) {
-		doc.erasures += 1;
+		markErased(doc);
 	}
 	return purged;
 }
@@ -1276,11 +1270,6 @@ export function expiredTrash(data: NotesData, now: number): number[] {
 	return data.notes
 		.filter((note) => note.state === "trashed" && now - (note.trashed ?? 0) >= TRASH_DAYS * DAY_MS)
 		.map((note) => note.id);
-}
-
-/** `source`, no longer naming its conversation when it is one of `ids`. */
-function forgetSource(source: Source, ids: ReadonlySet<number>): Source {
-	return source.conversation !== undefined && ids.has(source.conversation) ? unnamed(source) : source;
 }
 
 /** `note` once conversations `ids` are forgotten: no longer naming them, and its links to them plain text. */
@@ -1295,31 +1284,31 @@ function forgetInNote(note: Note, ids: ReadonlySet<number>): Note {
 }
 
 /**
- * Forget conversations `ids` in every note and every version: what they wrote stays, without naming them, and a link to
- * one becomes its plain label. Runs in the commit that marks a thread deleted, for the thread and the conversations
- * that live off it, and again at startup for those the purge erased, before the root opens: the root's id comes back
- * once every conversation is gone, and an old link must not open it.
+ * Forget conversations `ids` in every note and every version (`forgetConversations` in `forget.ts`): what they wrote
+ * stays, without naming them, and a link to one becomes its plain label. Each document this changes is stored whole, so
+ * no older revision of it names them either; undoing and putting a version back read the versions it keeps. Returns
+ * the notes as they were read, whose ids and kinds forgetting does not change.
  */
-export async function forgetConversations(tx: Tx, ids: readonly number[]): Promise<void> {
-	if (ids.length === 0) {
-		return;
-	}
-	const forgotten = new Set(ids);
+export async function forgetInNotes(tx: Tx, ids: ReadonlySet<number>): Promise<NotesData> {
 	const doc = await tx.doc(Notes);
 	const before = plain<NotesData>(doc);
-	for (const [index, note] of before.notes.entries()) {
-		const after = forgetInNote(note, forgotten);
-		if (JSON.stringify(after) !== JSON.stringify(note)) {
-			doc.notes[index] = after;
-		}
+	const notes = changed(before.notes, (note) => forgetInNote(note, ids));
+	if (notes !== undefined) {
+		doc.notes = notes;
+		markErased(doc);
+	}
+	for (const note of before.notes) {
 		const history = await tx.doc(NoteHistory, String(note.id), null);
-		for (const [position, version] of plain(history.versions).entries()) {
-			const kept: Version = { by: forgetSource(version.by, forgotten), note: forgetInNote(version.note, forgotten) };
-			if (JSON.stringify(kept) !== JSON.stringify(version)) {
-				history.versions[position] = kept;
-			}
+		const versions = changed(
+			plain(history.versions),
+			(version): Version => ({ by: forgetSource(version.by, ids), note: forgetInNote(version.note, ids) }),
+		);
+		if (versions !== undefined) {
+			history.versions = versions;
+			markErased(history);
 		}
 	}
+	return before;
 }
 
 /**
@@ -2024,12 +2013,11 @@ const editNote = defineTool({
 		const { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state } = args;
 		const edit: NoteEdit = { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state };
 		const { result, before } = await api.commit(async (tx) => {
-			const by: Source = {
-				by: "chat",
+			// Without the conversation once it was deleted, as when this commits just after the deletion.
+			const by = await chatSource(tx, api.conversationId, {
 				at: api.now(),
-				conversation: api.conversationId,
 				...turnOf(await tx.doc(LiveDoc, api.conversationId)),
-			};
+			});
 			// Read in the commit, so a conversation shared meanwhile edits with the family's audience, not its owner's.
 			const thread = await tx.doc(Thread, api.conversationId);
 			const audience = audienceOf(thread);

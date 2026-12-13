@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { naming, storedRevisions } from "./revisions.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-notes-"));
 delete process.env.MODELS;
@@ -50,9 +51,11 @@ const SECRET = "Zanzibar-4417 surprise";
 test("what a chat saves shows on the Notes page, is corrected in the panel, and stays when the chat is deleted", async () => {
 	const agent = await openAgent();
 	const app = createApp(agent);
+	let told = 0 as ConversationId;
+	let listed = 0 as ConversationId;
 	try {
-		const told = await chat(agent, "Remember that I prefer short answers");
-		const listed = await chat(agent, "Please add Dune to my films list");
+		told = await chat(agent, "Remember that I prefer short answers");
+		listed = await chat(agent, "Please add Dune to my films list");
 
 		const data = await agent.as(OWNER).notes.read();
 		const family = data.notes.find((note) => note.special === "family");
@@ -194,8 +197,11 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 	} finally {
 		await agent.close();
 	}
-	// The app's database overwrote what it dropped, so the note deleted for good is not left in the file.
+	// Nothing stored names the deleted chats, older revisions included, and the app's database overwrote what it
+	// dropped, so the note deleted for good is not left in the file.
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	assert.ok(storedRevisions(path).length > 0);
+	assert.deepEqual(naming(path, [told, listed]), []);
 	for (const file of [path, `${path}-wal`].filter((file) => existsSync(file))) {
 		assert.ok(!readFileSync(file).includes(SECRET), file);
 	}

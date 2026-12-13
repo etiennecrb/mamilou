@@ -56,6 +56,8 @@ Family, and the title and summary of every note a conversation may see, are in i
 
 Every prompt lists the family's documents by name and a one-sentence description of what each is, never what it says. A document's content reaches a conversation only once someone allows it there, on a card that says when the conversation has used web tools. The app, never the model, lists what was allowed. A project's conversations read all its files without asking.
 
+Deleting a conversation forgets its number everywhere, by the next start at the latest, when its own content is erased too. What it wrote stays in the notes and their versions, in the documents and in the scheduled runs' lines, without saying which conversation it was, and a link to it becomes plain text. Most places stop naming it at once. The older copies the database keeps of notes, documents and schedules, and the record of a finished scheduled run, stop at the next start. A note, a document or a run written just after the deletion does not name it either. Two records keep it longer: the sandbox's list of conversations whose files it still has to remove, until it has, and the record of a scheduled run the app stopped in the middle of, until a later start erases a conversation.
+
 What the app deletes for good, such as a note emptied from the trash or an erased conversation, is overwritten in the database file. SQLite's log beside it may still hold it until the log is reused, or emptied when the app stops.
 
 **Limits.** A page, or a file a person attached, that got the assistant to save something in a note would steer later conversations too. Keep in a project only what all its conversations may see.

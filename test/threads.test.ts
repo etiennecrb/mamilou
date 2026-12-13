@@ -1,12 +1,22 @@
 // Thread state: pinned and archived threads, names given by hand, and deletion, which erases a thread's data at the
-// next start. One scenario on one database, in order, since the app reads DATA_DIR once.
+// next start. One scenario on one database, in order, since the app reads DATA_DIR once. Last, on a file of its own, a
+// purge takes erased conversations out of the scheduled runs' finished tasks.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
-import type { ConversationId } from "@earendil-works/pi-durable";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+	type ConversationId,
+	createRegistry,
+	defineExtension,
+	defineTask,
+	Harness,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import { runTasks } from "./revisions.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-threads-"));
 delete process.env.MODELS;
@@ -19,7 +29,10 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const { changeThread, threadFromV2 } = await import("../src/agent/threads.ts");
+const { changeThread, openDatabase, purgeDeleted, Thread, threadFromV2 } = await import("../src/agent/threads.ts");
+const { SCHEDULE_RUN_TASK } = await import("../src/agent/schedules.ts");
+const { FAUX_MODELS } = await import("../src/config.ts");
+const { buildModels } = await import("../src/agent/models.ts");
 const { SqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite");
 const { openNodeSqliteDatabase } = await import("@earendil-works/pi-durable/storage/sqlite/node");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
@@ -231,5 +244,93 @@ test("once every thread is erased, the app's own conversation stays, so no id co
 	assert.deepEqual(
 		await sandboxForgetList(),
 		[1, first, second, third].sort((a, b) => a - b),
+	);
+});
+
+/**
+ * A stand-in for the app's run task, under its kind: it ends at once, or sleeps until long after the test, as a run
+ * still under way.
+ */
+const Run = defineTask<{ schedule: number; conversation: number; ends: boolean }, { phase: "run" }, null>({
+	name: SCHEDULE_RUN_TASK,
+	version: 1,
+	initial: () => ({ phase: "run" }),
+	phases: {
+		run: (task, runtime, ctx) =>
+			runtime.commit(
+				() =>
+					task.input.ends
+						? ({ status: "terminal", outcome: { status: "completed", result: null } } as const)
+						: ({ status: "sleeping", until: Date.parse("2100-01-01"), checkpoint: { phase: "run" } } as const),
+				ctx,
+			),
+	},
+	abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), ctx),
+});
+
+test("a purge takes an erased conversation out of every finished run task, even one that ended after an earlier purge", async () => {
+	const path = join(process.env.DATA_DIR ?? "", "runs.sqlite");
+	const registry = createRegistry();
+	registry.install(defineExtension({ name: "runs", tasks: [Run] }));
+	const open = async () => {
+		const { storage } = await openDatabase(path);
+		const opened = await Harness.open(storage, { models: buildModels(FAUX_MODELS).models, registry }, context);
+		opened.resume();
+		return opened;
+	};
+	const tasks = () => runTasks(path).map(({ status, input }) => [input.schedule, status, input.conversation]);
+	const deleting = async (harness: Harness, id: ConversationId) =>
+		harness.commit(async (tx) => {
+			(await tx.doc(Thread, id)).visibility = "deleted";
+		}, context);
+
+	// An earlier start erased `earlier`, while runs naming it were still under way.
+	let harness = await open();
+	const ownerless = async (tx: Tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id;
+	const [app, earlier, kept, doomed] = await harness.commit(
+		async (tx) => [await ownerless(tx), await ownerless(tx), await ownerless(tx), await ownerless(tx)] as const,
+		context,
+	);
+	await deleting(harness, earlier);
+	await harness.close(context);
+	assert.deepEqual(await purgeDeleted(path), [earlier]);
+
+	// They end after it, one when the app starts again; one is still under way at the next purge, which erases `doomed`.
+	harness = await open();
+	await harness.commit(async (tx) => {
+		const runs = [
+			{ schedule: 1, conversation: earlier, ends: true },
+			{ schedule: 2, conversation: earlier, ends: false },
+			{ schedule: 3, conversation: kept, ends: true },
+			{ schedule: 4, conversation: doomed, ends: true },
+		];
+		for (const input of runs) {
+			await tx.createTask(Run, input, { ownership: { kind: "conversation" }, conversationId: app });
+		}
+	}, context);
+	const settled = Date.now() + 10_000;
+	while (tasks().some(([, status]) => status !== "terminal" && status !== "sleeping")) {
+		assert.ok(Date.now() < settled, "the runs settle within 10 s");
+		await sleep(25);
+	}
+	await deleting(harness, doomed);
+	await harness.close(context);
+	assert.deepEqual(tasks(), [
+		[1, "terminal", earlier],
+		[2, "sleeping", earlier],
+		[3, "terminal", kept],
+		[4, "terminal", doomed],
+	]);
+
+	assert.deepEqual(await purgeDeleted(path), [doomed]);
+	assert.deepEqual(
+		tasks(),
+		[
+			[1, "terminal", undefined],
+			[2, "sleeping", earlier],
+			[3, "terminal", kept],
+			[4, "terminal", undefined],
+		],
+		"a run under way keeps it, to run in, and one in a conversation that stays keeps that",
 	);
 });

@@ -9,10 +9,10 @@
 // Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
 // one that exists after it; a time they repeat runs once, at its first occurrence.
 
-import { type ConversationId, defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
+import { type ConversationId, defineDoc, defineDocFamily, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { type Audience, reaches } from "./people.ts";
-import { visible, visibleLine } from "./text.ts";
+import { changed, type Erasable, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
 import type { Limit } from "./usage.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
@@ -95,7 +95,10 @@ export type Schedule = {
 	entry?: string;
 };
 
-export type SchedulesData = { next: number; schedules: Schedule[] };
+export type SchedulesData = {
+	next: number;
+	schedules: Schedule[];
+} & Erasable;
 
 /** Every schedule: a few, changed when someone sets one up or changes it, and when a clock is armed. */
 export const Schedules = defineDoc<SchedulesData>({
@@ -103,7 +106,7 @@ export const Schedules = defineDoc<SchedulesData>({
 	version: 1,
 	scope: "session",
 	initial: () => ({ next: 1, schedules: [] }),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 50,
+	checkpointWhen: wholeOnErasure(50),
 });
 
 /**
@@ -128,15 +131,54 @@ export type Run = {
 	limit?: Limit;
 };
 
+/** The kind of a run's task (`clocks.ts`), which the purge reads too (`purgeDeleted` in `threads.ts`). */
+export const SCHEDULE_RUN_TASK = "app.schedule-run";
+
 /** A schedule's latest runs, latest first, by the schedule's id. */
-export const ScheduleRuns = defineDocFamily<{ runs: Run[] }, null>({
+export const ScheduleRuns = defineDocFamily<{ runs: Run[] } & Erasable, null>({
 	kind: "app.schedule-runs",
 	version: 1,
 	scope: "session",
 	family: true,
 	initial: () => ({ runs: [] }),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 20,
+	checkpointWhen: wholeOnErasure(20),
 });
+
+/**
+ * Forget conversations `ids` in the schedules and their runs (`forgetConversations` in `forget.ts`). A schedule no
+ * longer names the conversation it was proposed in (`from`): a deleted conversation posts no decision again, so nothing
+ * matches it any more. A run keeps its line, and its conversation is no longer named, so the Scheduled page shows it
+ * without a link. Each document this changes is stored whole, so no older revision names them either.
+ */
+export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promise<void> {
+	const data = await tx.doc(Schedules);
+	const before = plain(data.schedules);
+	const schedules = changed(before, (schedule) => {
+		if (schedule.from === undefined || !ids.has(schedule.from)) {
+			return schedule;
+		}
+		const { from: _, ...kept } = schedule;
+		return kept;
+	});
+	if (schedules !== undefined) {
+		data.schedules = schedules;
+		markErased(data);
+	}
+	for (const schedule of before) {
+		const doc = await tx.doc(ScheduleRuns, String(schedule.id), null);
+		const runs = changed(plain(doc.runs), (run) => {
+			if (run.conversation === undefined || !ids.has(run.conversation)) {
+				return run;
+			}
+			const { conversation: _, ...kept } = run;
+			return kept;
+		});
+		if (runs !== undefined) {
+			doc.runs = runs;
+			markErased(doc);
+		}
+	}
+}
 
 /** `runs` with `run` first, or in the place of the run of the same due time, the oldest past RUNS_KEPT dropped. */
 export function withRun(runs: readonly Run[], run: Run): Run[] {
