@@ -2,7 +2,7 @@
 // corrects it, deleting the chat leaves the notes as they are, no longer naming it, and a search reads them without
 // opening any. The dev model stands in for a real one.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -43,6 +43,9 @@ const htmx = (path: string, from: string, body?: Record<string, string>) =>
 		headers: { "hx-request": "true", "hx-current-url": `http://localhost${from}`, "hx-target": "note-panel" },
 		body: new URLSearchParams(body ?? {}),
 	});
+
+/** A line written in a note that is then deleted for good. */
+const SECRET = "Zanzibar-4417 surprise";
 
 test("what a chat saves shows on the Notes page, is corrected in the panel, and stays when the chat is deleted", async () => {
 	const agent = await openAgent();
@@ -142,8 +145,9 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		// The text's form names the revision it was opened at, and saving answers with the panel's note again.
 		const form = await (await app.fetch(new Request(`http://localhost/notes/${films.id}/edit/body`))).text();
 		assert.match(form, /<input type="hidden" name="revision" value="1"\/>/);
+		// A line only this note holds, which deleting it for good below must not leave in the database file.
 		const saved = await app.fetch(
-			htmx(`/notes/${films.id}/body`, `/c/${listed}`, { body: "- [x] Dune", revision: "1" }),
+			htmx(`/notes/${films.id}/body`, `/c/${listed}`, { body: `- [x] Dune\n- ${SECRET}`, revision: "1" }),
 		);
 		assert.equal(saved.status, 200);
 		const savedText = await saved.text();
@@ -189,6 +193,11 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		assert.ok(note.includes("Before the changes in a deleted conversation"), "a version no longer links it");
 	} finally {
 		await agent.close();
+	}
+	// The app's database overwrote what it dropped, so the note deleted for good is not left in the file.
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	for (const file of [path, `${path}-wal`].filter((file) => existsSync(file))) {
+		assert.ok(!readFileSync(file).includes(SECRET), file);
 	}
 });
 
