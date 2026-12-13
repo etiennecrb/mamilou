@@ -80,6 +80,7 @@ import {
 	type Upload,
 	workspacePath,
 } from "./files.ts";
+import { forgetAtStart, forgetConversations } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
 import { googleCalendar } from "./google-calendar.ts";
@@ -97,7 +98,6 @@ import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import {
 	editsIn,
-	forgetConversations,
 	NoteHistory,
 	Notes,
 	notesChangedBy,
@@ -554,9 +554,10 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// The erased conversations' users and directories leave the sandbox too. Recorded now, before the root opens, because
 	// the root's ID comes back when every conversation was erased (see sandbox.ts).
 	const { owner, forget } = await sandboxState(harness, purged, context);
-	// For the same reason, the notes stop naming them and linking to them now. Deleting a thread already did; this
-	// catches a conversation that came to live off it since.
-	await harness.commit((tx) => forgetConversations(tx, purged), context);
+	// For the same reason, nothing stored names them any more, in an older revision either (`forgetAtStart`).
+	if (purged.length > 0) {
+		await forgetAtStart(harness, storage, purged, context);
+	}
 	await handOver(harness, config.ownerEmail, now());
 	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
 	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
@@ -1720,8 +1721,8 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			 * Delete their thread, every version of it, for everyone: it leaves the lists and its URLs at once, its runs
 			 * stop (this resolves once they have), and its data is erased at the next start (`purgeDeleted`), when nothing in
 			 * this process holds it any more. A branch made from it stays, and so does what the branch reads through, hidden,
-			 * until the branch goes too (`deletionOf`). In the same commit, the notes stop naming it and their links to it
-			 * become plain text (`forgetConversations`). Only its owner deletes it.
+			 * until the branch goes too (`deletionOf`). In the same commit, the notes, the libraries and the runs stop naming
+			 * it, and the notes' links to it become plain text (`forgetConversations`). Only its owner deletes it.
 			 */
 			async remove(conversation: Conversation): Promise<void> {
 				await ownThread(conversation.id, person);

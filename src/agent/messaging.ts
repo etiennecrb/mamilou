@@ -58,7 +58,7 @@ import {
 } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
-import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails, type Source } from "./note-model.ts";
+import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "./note-model.ts";
 import {
 	changeSince,
 	changeText,
@@ -96,7 +96,16 @@ import {
 	stepId,
 } from "./steps.ts";
 import { oneLine, PREVIEW_MAX } from "./text.ts";
-import { audienceOf, readable, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
+import {
+	audienceOf,
+	chatSource,
+	readable,
+	Thread,
+	type ThreadState,
+	Title,
+	threadOwner,
+	versionsOf,
+} from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { sentLine } from "./tools.ts";
 import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
@@ -461,7 +470,8 @@ export function messenger(deps: MessengerDeps) {
 						doc.files = list;
 						// In a project, its library keeps them for the project's other conversations.
 						if (computer) {
-							const by: Source = { by: "chat", at: now(), conversation: conversation.id, person };
+							// Without the conversation once it was deleted, as when this commits just after the deletion.
+							const by = await chatSource(tx, conversation.id, { at: now(), person });
 							await collectIntoProject(tx, conversation.id, added, by, language);
 						}
 						return added;

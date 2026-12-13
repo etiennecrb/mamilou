@@ -44,6 +44,7 @@ import {
 	workspacePath,
 } from "./files.ts";
 import { collectIntoProject } from "./library-tools.ts";
+import { chatSource } from "./threads.ts";
 
 /**
  * Where in its workspace the assistant handed `file` over from: the path of the last `create_artifact` call that made
@@ -228,17 +229,15 @@ export function workspaceExtension(store: FileStore): Extension {
 			const name = cleanName(args.name?.trim() || args.path);
 			const artifact: StoredFile = { sha, name, size, type: fileType(bytes, name), origin: "artifact" };
 			await api.commit(async (tx) => {
+				// Without the conversation once it was deleted, as when this commits just after the deletion.
+				const by = await chatSource(tx, api.conversationId, { at: api.now() });
 				const doc = await tx.doc(Files, api.conversationId);
 				if (!doc.files.some((file) => file.origin === "artifact" && file.sha === sha && file.name === name)) {
 					doc.files = [...doc.files.map((file) => ({ ...file })), artifact];
 				}
 				// In a project, its library keeps it for the project's other conversations: a file of the same name is a new
 				// version of it.
-				await collectIntoProject(tx, api.conversationId, [artifact], {
-					by: "chat",
-					at: api.now(),
-					conversation: api.conversationId,
-				});
+				await collectIntoProject(tx, api.conversationId, [artifact], by);
 			}, context);
 			return {
 				output: [

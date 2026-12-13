@@ -34,6 +34,7 @@ import {
 	type Rule,
 	type RunState,
 	running,
+	SCHEDULE_RUN_TASK,
 	type Schedule,
 	type ScheduledData,
 	ScheduleRuns,
@@ -193,7 +194,7 @@ export function clocks(host: ClockHost) {
 	});
 
 	const ScheduleRun = defineTask<RunInput, RunTaskState, null>({
-		name: "app.schedule-run",
+		name: SCHEDULE_RUN_TASK,
 		version: 1,
 		initial: () => ({ phase: "run" }),
 		phases: {

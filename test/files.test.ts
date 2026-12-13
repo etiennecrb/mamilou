@@ -201,7 +201,9 @@ function toolApi(
 		env,
 		now: () => 1_000,
 		snapshot: async () => doc,
-		commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => doc }),
+		// The conversation is there, and its thread, which is `doc` too, is not deleted.
+		commit: async (change: (tx: unknown) => unknown) =>
+			change({ doc: async () => doc, conversation: async (id: number) => ({ id }) }),
 	} as unknown as ToolExecutionApi;
 }
 

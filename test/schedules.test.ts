@@ -1,9 +1,10 @@
 // Scheduled tasks: rules and their times across the changes of clocks, then the app on a fake clock. A card approved
 // writes a schedule whose clock opens a run at its time, in a conversation of its own that tells its person; a run with
 // nothing to report tells nobody and stays out of the list; a clock that wakes too late skips its run and says so; a
-// family schedule tells everyone who did not mute it; and the notes' trash is emptied at night. The push service is a
-// stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose private key decrypts it
-// (`push-service.ts`).
+// family schedule tells everyone who did not mute it; a run whose conversation is deleted keeps its line, naming it
+// nowhere, as does a schedule approved after its card's conversation was deleted; and the notes' trash is emptied at
+// night. The push service is a stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose
+// private key decrypts it (`push-service.ts`).
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, SetTimer } from "@earendil-works/pi-durable";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
+import { naming, runTasks, storedRevisions } from "./revisions.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedules-"));
 delete process.env.MODELS;
@@ -392,6 +394,14 @@ async function scheduled(agent: Agent, prompt: string, family?: boolean): Promis
 	return made.schedule.id;
 }
 
+/** Deletes conversation `id`, as its owner does. */
+async function remove(agent: Agent, id: number) {
+	const me = agent.as(OWNER);
+	const conversation = await me.get(id as ConversationId);
+	assert.ok(conversation);
+	await me.remove(conversation);
+}
+
 /** Schedule `id` as the page lists it, with its runs, latest first. */
 async function itemOf(agent: Agent, id: number) {
 	return (await agent.as(OWNER).schedules.list()).find((item) => item.schedule.id === id);
@@ -472,6 +482,128 @@ test("a run with nothing to report tells nobody and stays out of the list until 
 	} finally {
 		await agent.close();
 	}
+});
+
+test("a run whose conversation is deleted keeps its line on the Scheduled page without a link, and nothing stored names it", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const agent = await openAgent(clock);
+	const deleted: number[] = [];
+	try {
+		const me = agent.as(OWNER);
+		const id = await scheduled(agent, "Tell me the date, for the deleted run");
+		await me.schedules.runNow(id);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "answered", "the run's answer");
+		const [answered] = await runsOf(agent, id);
+		assert.ok(answered?.conversation !== undefined && answered.text !== undefined);
+		await remove(agent, answered.conversation);
+		deleted.push(answered.conversation);
+		// A run under way when its conversation is deleted ends after the deletion, and names it no more either.
+		await me.schedules.runNow(id);
+		const running = (await runsOf(agent, id))[0]?.conversation;
+		assert.ok(running !== undefined);
+		await remove(agent, running);
+		deleted.push(running);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "stopped", "the stopped run");
+
+		const item = await itemOf(agent, id);
+		assert.ok(item);
+		assert.deepEqual(
+			item.runs.map((run) => [run.state, run.text, run.conversation]),
+			[
+				["stopped", undefined, undefined],
+				["answered", answered.text, undefined],
+			],
+		);
+		const page = await html(
+			ScheduledView({ items: [item], person: OWNER, names: () => "Me", projects: [], language: "en", timeZone: TZ }),
+		);
+		assert.match(
+			page,
+			/<li><div><span class="schedule-run-when">[^<]*<\/span><span class="schedule-run-text" data-state="answered">/,
+		);
+		for (const gone of deleted) {
+			assert.ok(!page.includes(`/c/${gone}"`), "no link to it");
+		}
+	} finally {
+		await agent.close();
+	}
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	assert.ok(storedRevisions(path, ["app.schedule-runs"]).length > 0);
+	assert.deepEqual(naming(path, deleted, ["app.schedule-runs"]), []);
+});
+
+test("a start that erases a run's conversation leaves nothing naming it: not its finished task, nor a deleted schedule", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	const agent = await openAgent(clock);
+	let id = 0;
+	const deleted: number[] = [];
+	try {
+		const me = agent.as(OWNER);
+		id = await scheduled(agent, "Tell me the date, until the next start");
+		const proposed = (await itemOf(agent, id))?.schedule.from;
+		assert.ok(proposed !== undefined);
+		await me.schedules.runNow(id);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "answered", "the run's answer");
+		const ran = (await runsOf(agent, id))[0]?.conversation;
+		assert.ok(ran !== undefined);
+		// The schedule goes first, with its runs: deleting the conversations then changes nothing that names them.
+		await me.schedules.remove(id);
+		for (const gone of [ran, proposed]) {
+			await remove(agent, gone);
+			deleted.push(gone);
+		}
+	} finally {
+		await agent.close();
+	}
+	assert.deepEqual(
+		[...new Set(naming(path, deleted).map((revision) => revision.kind))].sort(),
+		["app.schedule-runs", "app.schedules"],
+		"older revisions still name them until the next start",
+	);
+
+	// The next start erases them, stores those documents whole, and takes them out of the run's finished task.
+	const restarted = await openAgent(clock);
+	try {
+		assert.equal((await itemOf(restarted, id))?.schedule, undefined);
+	} finally {
+		await restarted.close();
+	}
+	assert.deepEqual(naming(path, deleted), []);
+	assert.deepEqual(
+		runTasks(path)
+			.filter((task) => task.input.schedule === id)
+			.map((task) => [task.status, "conversation" in task.input]),
+		[["terminal", false]],
+	);
+});
+
+test("approving a schedule card in a conversation that was already deleted creates a schedule that never names it", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const agent = await openAgent(clock);
+	const prompt = "Tell me the date, decided after the deletion";
+	let id: ConversationId | undefined;
+	try {
+		const me = agent.as(OWNER);
+		id = await me.start({ text: `schedule: ${prompt}`, files: [] }, "schedule-after-deletion", "en");
+		const { conversation, call } = await cardOf(agent, id, "schedule_propose");
+		// The card was open in a tab when the conversation was deleted in another; its decision comes after.
+		await me.remove(conversation);
+		assert.equal(await me.decideSchedule(conversation, call.id, true, undefined, "en"), "sent");
+		await conversation.abort(BACKGROUND_CONTEXT);
+		const made = (await me.schedules.list()).find((item) => item.schedule.prompt === prompt);
+		assert.ok(made, "the schedule is written");
+		assert.equal(made.schedule.from, undefined);
+		assert.equal(made.schedule.call, call.id, "it still keeps the card it was decided on");
+	} finally {
+		await agent.close();
+	}
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	assert.ok(
+		storedRevisions(path, ["app.schedules"]).some((revision) => revision.content.includes(prompt)),
+		"the schedule is stored",
+	);
+	assert.deepEqual(naming(path, [id ?? 0], ["app.schedules"]), []);
 });
 
 test("a clock that wakes more than six hours late skips its run, says so, and runs at the next time after", async () => {

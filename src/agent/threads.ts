@@ -9,7 +9,9 @@ import {
 import { CURRENT_SQLITE_SCHEMA_VERSION, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { config } from "../config.ts";
+import { type Source, unnamed } from "./note-model.ts";
 import { type Audience, FAMILY } from "./people.ts";
+import { SCHEDULE_RUN_TASK } from "./schedules.ts";
 
 /**
  * Whether a thread is there, deleted for everyone until its data is purged, or the app's own, which nobody reads: the
@@ -241,8 +243,9 @@ export async function versionsOf(tx: Tx, id: ConversationId): Promise<Conversati
 /**
  * Inside a commit, what deleting thread `id` does: every version of the thread, and every conversation already
  * deleted, is `deleted`, or a `tombstone` while a live conversation reads its history through it (a branch made from
- * it). A tombstone whose last such branch goes is `deleted` then. `forgotten` are the conversations whose links the
- * notes drop: the thread's versions and the conversations their tasks own, never a branch that stays.
+ * it). A tombstone whose last such branch goes is `deleted` then. `forgotten` are the conversations no note, library
+ * file or run names any more (`forget.ts`): the thread's versions and the conversations their tasks own, never a branch
+ * that stays.
  */
 export async function deletionOf(
 	tx: Tx,
@@ -278,6 +281,41 @@ export async function deletionOf(
 	const ids = (kept: boolean) =>
 		gone.filter((known) => needed.has(known.record.id) === kept).map((known) => known.record.id);
 	return { deleted: ids(false), tombstones: ids(true), forgotten: [...forgotten] };
+}
+
+/**
+ * Whether conversation `id` is forgotten, inside a commit: gone, marked `deleted` or a `tombstone`, or owned by a task
+ * of one, in turn, as `deletionOf` counts them. A branch made from a deleted thread is not: it stays. Reads records, so
+ * it runs before the commit's first table write.
+ */
+export async function isForgotten(tx: Tx, id: ConversationId): Promise<boolean> {
+	for (let current: ConversationId | undefined = id; current !== undefined; ) {
+		const record = await tx.conversation(current);
+		if (record === undefined) {
+			return true;
+		}
+		const { visibility } = await tx.doc(Thread, current);
+		if (visibility === "deleted" || visibility === "tombstone") {
+			return true;
+		}
+		current = record.owner?.conversationId;
+	}
+	return false;
+}
+
+/**
+ * Who writes from conversation `conversation`, inside the commit that writes, before its first table write: without
+ * the conversation once it is forgotten (`isForgotten`), so a note or a library file that commits after its deletion
+ * never names it.
+ */
+export async function chatSource(
+	tx: Tx,
+	conversation: ConversationId,
+	source: Omit<Source, "by" | "conversation">,
+): Promise<Source> {
+	const { at, ...rest } = source;
+	const by: Source = { by: "chat", at, conversation, ...rest };
+	return (await isForgotten(tx, conversation)) ? unnamed(by) : by;
 }
 
 /**
@@ -335,6 +373,10 @@ const PURGE_SCHEMA_VERSION = 3;
  * until then it stays, and so does any deleted conversation a live one reads through, which only an older version of
  * the app could have marked. Pi Durable has no delete, and its Session caches what it has loaded, so this runs at
  * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the file.
+ *
+ * A scheduled run's task, which lives in the app's own conversation (`clocks.ts`), stays, and stops naming an erased
+ * conversation once it is over: a run under way still needs it. One that ended after its conversation was erased, as
+ * when the app stopped mid-run, stops naming it at the next purge.
  *
  * The marks are read through Pi Durable's storage API, and the rows go in one transaction on a connection with
  * `secure_delete` (`openDatabase`), so the erased text is overwritten rather than left in free pages. Ids are never
@@ -401,6 +443,9 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 				DELETE FROM submissions WHERE conversation_id IN (SELECT id FROM doomed);
 				DELETE FROM tasks WHERE id IN (SELECT id FROM doomed_tasks);
 				DELETE FROM conversations WHERE id IN (SELECT id FROM doomed);
+				UPDATE tasks SET record = json_remove(record, '$.input.conversation')
+					WHERE kind = '${SCHEDULE_RUN_TASK}' AND status = 'terminal'
+						AND json_extract(record, '$.input.conversation') NOT IN (SELECT id FROM conversations);
 			`);
 			const rows = await tx.all<{ id: number }>("SELECT id FROM doomed ORDER BY id");
 			await tx.exec("DROP TABLE doomed; DROP TABLE doomed_tasks; DROP TABLE doomed_documents");

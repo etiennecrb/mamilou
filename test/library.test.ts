@@ -35,7 +35,7 @@ import { buildModels } from "../src/agent/models.ts";
 import type { Source } from "../src/agent/note-model.ts";
 import { editNotes, notesExtension } from "../src/agent/notes.ts";
 import { isGrantRequest, isStep } from "../src/agent/steps.ts";
-import { Thread } from "../src/agent/threads.ts";
+import { chatSource, Thread } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { GrantCard, grantLine, LibrarySection, libraryPaths } from "../src/ui/library.tsx";
@@ -324,6 +324,38 @@ test("a project collects its conversations' uploads and artifacts, an artifact o
 			data.files.every((file) => file.describing !== undefined),
 			"each waits for its description",
 		);
+	});
+});
+
+test("a file a conversation hands its project after it was deleted keeps who added it and when, never the conversation", async () => {
+	await withHarness(async (harness) => {
+		const chat = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const kitchen = await harness.commit(
+			(tx) =>
+				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
+					person: "me@localhost",
+				}),
+			context,
+		);
+		// The deletion committed while an upload or an artifact was under way.
+		await harness.commit(async (tx) => {
+			const thread = await tx.doc(Thread, chat);
+			thread.project = kitchen.note.id;
+			thread.visibility = "deleted";
+		}, context);
+		const plan: StoredFile = { sha: sha("f"), name: "plan.pdf", size: 20, type: "application/pdf", origin: "artifact" };
+		const collected = await harness.commit(async (tx) => {
+			const by = await chatSource(tx, chat, { at: 5_000, person: "me@localhost" });
+			return collectIntoProject(tx, chat, [plan], by);
+		}, context);
+		assert.equal(collected, 1);
+		const file = (await harness.snapshot(Library, String(kitchen.note.id), context))?.files[0];
+		const unnamed = { by: "chat", at: 5_000, person: "me@localhost" };
+		assert.deepEqual(file?.added, unnamed);
+		assert.deepEqual(file?.current.by, unnamed);
 	});
 });
 

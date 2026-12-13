@@ -31,8 +31,8 @@ import {
 	type StoredFile,
 	workspacePath,
 } from "./files.ts";
-import type { NotesData, Source } from "./note-model.ts";
-import { cut, plain, visible, visibleLine } from "./text.ts";
+import { forgetSource, type Note, type NotesData, type Source } from "./note-model.ts";
+import { changed, cut, type Erasable, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
 
 export const LIBRARY_OPEN_TOOL = "library_open";
 export const LIBRARY_REQUEST_TOOL = "library_request";
@@ -86,11 +86,14 @@ export type LibraryFile = {
 	added: Source;
 };
 
-export type LibraryData = { next: number; files: LibraryFile[] };
+export type LibraryData = {
+	next: number;
+	files: LibraryFile[];
+} & Erasable;
 
 /**
  * A library, by its note's id: the family's (Family) or a project's. A short list of small records: deltas, and a
- * whole copy now and then.
+ * whole copy now and then, and at each change that erases something.
  */
 export const Library = defineDocFamily<LibraryData, null>({
 	kind: "app.library",
@@ -98,7 +101,7 @@ export const Library = defineDocFamily<LibraryData, null>({
 	scope: "session",
 	family: true,
 	initial: () => emptyLibrary(),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 20,
+	checkpointWhen: wholeOnErasure(20),
 });
 
 /** A library with no file yet, as one starts. */
@@ -490,6 +493,30 @@ export type LibraryOpenDetails = { files: StoredFile[] };
 /** What `library_request` returns in its details for its card: the paths it asks for that the library has. */
 export type LibraryRequestDetails = { paths: string[] };
 
+/**
+ * Forget conversations `ids` in every library (`forgetConversations` in `forget.ts`): a file's `added` and each of its
+ * versions' `by` keep the person and the time, not the conversation. Each library this changes is stored whole, so no
+ * older revision of it names them either. The libraries are the family's and the projects' of `notes`.
+ */
+export async function forgetInLibraries(tx: Tx, notes: NotesData, ids: ReadonlySet<number>): Promise<void> {
+	for (const note of notes.notes.filter(hasLibrary)) {
+		const doc = await tx.doc(Library, String(note.id), null);
+		const files = changed(
+			plain(doc.files),
+			(file): LibraryFile => ({
+				...file,
+				added: forgetSource(file.added, ids),
+				current: { ...file.current, by: forgetSource(file.current.by, ids) },
+				versions: file.versions.map((version) => ({ ...version, by: forgetSource(version.by, ids) })),
+			}),
+		);
+		if (files !== undefined) {
+			doc.files = files;
+			markErased(doc);
+		}
+	}
+}
+
 /** Store `data` as library `note` inside a commit. */
 export async function writeLibrary(tx: Tx, note: number, change: (data: LibraryData) => LibraryData): Promise<void> {
 	const doc = await tx.doc(Library, String(note), null);
@@ -498,10 +525,15 @@ export async function writeLibrary(tx: Tx, note: number, change: (data: LibraryD
 	doc.files = next.files;
 }
 
-/** Whether `note`, of those `notes` holds, has a library: Family, or a project's note. */
+/** Whether `note` has a library: Family, or a project's note. */
+function hasLibrary(note: Note): boolean {
+	return note.special === "family" || note.project === true;
+}
+
+/** Whether `note`, of those `notes` holds, has a library (`hasLibrary`). */
 export function ownsLibrary(notes: NotesData, note: number): boolean {
 	const found = notes.notes.find((candidate) => candidate.id === note);
-	return found !== undefined && (found.special === "family" || found.project === true);
+	return found !== undefined && hasLibrary(found);
 }
 
 /** The notes whose library a page may change: Family's, and a project's, of those `notes` holds. */

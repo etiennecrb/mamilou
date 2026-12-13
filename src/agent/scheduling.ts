@@ -41,7 +41,7 @@ import {
 	schedulingText,
 } from "./schedules.ts";
 import { oneLine, PREVIEW_MAX, visible } from "./text.ts";
-import { readable, Thread, type ThreadState, Title } from "./threads.ts";
+import { isForgotten, readable, Thread, type ThreadState, Title } from "./threads.ts";
 import { sentLine } from "./tools.ts";
 import { oneDecisionAtATime, openProposals, reasonOf, sentBefore, turnEnd } from "./transcript.ts";
 import type { Limit } from "./usage.ts";
@@ -330,8 +330,10 @@ export function scheduler(deps: SchedulerDeps) {
 					if (nextDue(fields.rule, now(), timeZone) === undefined) {
 						return undefined;
 					}
+					// A decision that commits just after its conversation was deleted doesn't name it (`isForgotten`).
+					const from = (await isForgotten(tx, conversation.id)) ? undefined : conversation.id;
 					const doc = await tx.doc(Schedules);
-					const made = addSchedule(doc, fields, person, now(), { from: conversation.id, call, language });
+					const made = addSchedule(doc, fields, person, now(), { from, call, language });
 					if (made.clock === undefined) {
 						await Clock.arm(tx, made);
 					}

@@ -28,6 +28,17 @@ export const SPECIAL_LIMITS: Record<SpecialNote, number> = { family: 6_000 };
  */
 export type Source = { by: "chat" | "page"; at: number; conversation?: number; person?: string; turn?: string };
 
+/** `source` without the conversation it names, nor the answer in it: who and when stay. */
+export function unnamed(source: Source): Source {
+	const { conversation: _, turn: __, ...rest } = source;
+	return rest;
+}
+
+/** `source`, no longer naming its conversation when it is one of `ids`. */
+export function forgetSource(source: Source, ids: ReadonlySet<number>): Source {
+	return source.conversation !== undefined && ids.has(source.conversation) ? unnamed(source) : source;
+}
+
 export const NOTE_STATES = ["active", "archived", "trashed"] as const;
 
 export type NoteState = (typeof NOTE_STATES)[number];
