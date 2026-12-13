@@ -281,6 +281,18 @@ export async function deletionOf(
 }
 
 /**
+ * The app's database at `path`, with `secure_delete` on before Pi Durable uses it, and Pi Durable's storage over it:
+ * what SQLite drops, the revisions a document's base replaces and the rows the purge erases, is overwritten in the file
+ * rather than left readable in its free pages. The pragma holds for this connection, the only one that writes.
+ */
+export async function openDatabase(path: string) {
+	const db = await openNodeSqliteDatabase(path);
+	await db.exec("PRAGMA secure_delete = ON");
+	// The storage owns the database from here, migrations included, and closing it checkpoints and truncates the WAL.
+	return { db, storage: await SqliteStorage.open(db) };
+}
+
+/**
  * Of `records`, what the purge erases: the conversations in `marked` that no live conversation reads its history
  * through, and what lives off them, the conversations their tasks own and their forks that are not live, in turn.
  */
@@ -324,16 +336,14 @@ const PURGE_SCHEMA_VERSION = 3;
  * the app could have marked. Pi Durable has no delete, and its Session caches what it has loaded, so this runs at
  * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the file.
  *
- * The marks are read through Pi Durable's storage API, and the rows go in one transaction with `secure_delete`, so the
- * erased text is overwritten rather than left in free pages. Ids are never minted twice, so a deleted thread's URL does
- * not open another conversation; the one exception is the root's id, 1, when every conversation is gone and the next
- * start creates an empty root again. Returns the ids that were erased.
+ * The marks are read through Pi Durable's storage API, and the rows go in one transaction on a connection with
+ * `secure_delete` (`openDatabase`), so the erased text is overwritten rather than left in free pages. Ids are never
+ * minted twice, so a deleted thread's URL does not open another conversation; the one exception is the root's id, 1,
+ * when every conversation is gone and the next start creates an empty root again. Returns the ids that were erased.
  */
 export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 	const context = BACKGROUND_CONTEXT;
-	const db = await openNodeSqliteDatabase(path);
-	// The storage owns the database from here, migrations included, and closing it checkpoints and truncates the WAL.
-	const storage = await SqliteStorage.open(db);
+	const { db, storage } = await openDatabase(path);
 	try {
 		const records: ConversationRecord[] = [];
 		const marked = new Set<ConversationId>();
@@ -368,7 +378,6 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 			return [];
 		}
 
-		await db.exec("PRAGMA secure_delete = ON");
 		const purged = await db.transaction(async (tx) => {
 			await tx.exec("CREATE TEMP TABLE doomed (id INTEGER PRIMARY KEY)");
 			for (const id of deleted) {

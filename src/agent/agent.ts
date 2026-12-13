@@ -17,7 +17,6 @@ import {
 	type SetTimer,
 	type SubmissionId,
 } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
@@ -128,6 +127,7 @@ import {
 	deletionOf,
 	Fork,
 	forEachThread,
+	openDatabase,
 	purgeDeleted,
 	readable,
 	Thread,
@@ -513,8 +513,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
-	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`).
-	const storage = await openNodeSqliteStorage(config.databasePath);
+	// Kept for the reads Pi Durable has no other way to, such as a conversation's submissions (`requestIdsOf`). With
+	// `secure_delete` on, what Pi Durable drops is overwritten in the file (`openDatabase`).
+	const { storage } = await openDatabase(config.databasePath);
 	const harness = await Harness.open(
 		storage,
 		{
