@@ -433,7 +433,8 @@ const NAMED_WEEKDAYS = new Set([1, 3, 5]);
  * linked to its page when it has records, and marked when it is `shown`. The weeks are a list labelled by the
  * section's heading, each day with its date and amount in words, so a screen reader gets every figure; a pointer's
  * hover shows them in a tooltip (`app/usage.js`), which the grid's clip cannot cut. On a narrow screen the newest weeks
- * stay and the oldest are cut off on the left, without a scroll.
+ * stay and the oldest are cut off on the left, without a scroll, and the same script hides the name of a month whose
+ * week is cut, whose end would show at the edge.
  */
 function YearGrid({
 	year,

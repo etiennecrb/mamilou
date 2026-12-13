@@ -165,8 +165,9 @@ used elsewhere.
   family's own requests apart (family tasks, and requests nobody's message started), without bars or colours, and this
   month, under a capped amount, its share of the cap; «Les 12 derniers mois» (“Last 12 months”), a grid of the year's
   days to today, darker the more a day cost, each day's date and amount in a tooltip while a mouse or a pen is over it
-  (not from a tap), each month's name a link to its page; and «Limites» (“Limits”), this month only, one form with one
-  «Enregistrer» (“Save”) for every limit and cap. The owner sees totals by person, never anyone's conversations.
+  (not from a tap), each month's name a link to its page, and on a narrow screen only the latest weeks, a month whose
+  first week is cut off without its name; and «Limites» (“Limits”), this month only, one form with one «Enregistrer»
+  (“Save”) for every limit and cap. The owner sees totals by person, never anyone's conversations.
 - **The limits,** in dollars with decimals, an empty field clearing one: «Avertissement dans une conversation»
   (“Warning in a conversation”), $2 by default; «Plafond d’une conversation» (“Ceiling of a conversation”), $10 by
   default; «Budget mensuel» (“Monthly budget”), which alerts the owner at 80% and 100%; «Plafond mensuel de la
