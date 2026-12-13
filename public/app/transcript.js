@@ -163,8 +163,11 @@ let lastHeight = 0;
 let touching = false;
 
 function scrollTranscript(el, top) {
-	// Writing the position it already has would still cut short a scroll the reader has just started.
-	if (Math.abs(el.scrollTop - top) >= 1) {
+	// Writing the position cuts a glide short, even the position it already has, and the glide ends here.
+	const cut = gliding !== undefined;
+	stopGlide();
+	// Otherwise, writing the position it already has would still cut short a scroll the reader has just started.
+	if (cut || Math.abs(el.scrollTop - top) >= 1) {
 		el.scrollTop = top;
 	}
 	lastTop = el.scrollTop;
@@ -172,6 +175,77 @@ function scrollTranscript(el, top) {
 }
 
 const endOf = (el) => el.scrollHeight - el.clientHeight;
+
+// A jump the reader asks for, back to an answer's start or to the latest, glides there rather than cuts, so they see
+// which way they went and where they landed: from a screen short of a far place, so that it is as short however far,
+// and at once when the reader asks for less motion. Until it arrives, or its scroll events stop coming, they are the
+// page's own and following waits; then following catches up with what came meanwhile. Its arrival is watched for, not
+// `scrollend`, which not every browser in use sends and none sends when nothing moved. The reader taking over ends the
+// glide where it is: a wheel or a finger, or any scroll back the other way (the scrollbar, a key, a screen reader, the
+// browser's find), which a glide never makes, unless the content's height changed: the browser keeping what is in view
+// as content changes moves the position too.
+/** Without a scroll event for this long, a glide has stopped short, cut by the browser or the reader. */
+const GLIDE_QUIET_MS = 200;
+/**
+ * The glide going on: where it goes, where it last was and how tall the content was then, and the wait for its next
+ * scroll event.
+ */
+let gliding;
+
+function glide(el, top) {
+	stopGlide();
+	const target = Math.max(0, Math.min(endOf(el), top));
+	const far = target - el.scrollTop;
+	if (!motion.matches || Math.abs(far) < 1) {
+		scrollTranscript(el, target);
+		return;
+	}
+	if (Math.abs(far) > el.clientHeight) {
+		scrollTranscript(el, target - Math.sign(far) * el.clientHeight);
+	}
+	gliding = { target, last: el.scrollTop, height: el.scrollHeight, quiet: 0 };
+	el.scrollTo({ top: target, behavior: "smooth" });
+	glideOn();
+}
+
+/** The glide's scroll event, or its start: it ends unless another comes soon. */
+function glideOn() {
+	clearTimeout(gliding.quiet);
+	gliding.quiet = setTimeout(endGlide, GLIDE_QUIET_MS);
+}
+
+/** Forgets the glide, without anything else. */
+function stopGlide() {
+	if (gliding) {
+		clearTimeout(gliding.quiet);
+		gliding = undefined;
+	}
+}
+
+/** The glide has arrived, or stopped: following catches up with what came while it went. */
+function endGlide() {
+	stopGlide();
+	const el = scroller();
+	if (el) {
+		lastTop = el.scrollTop;
+		lastHeight = el.scrollHeight;
+	}
+	followNew();
+}
+
+/** The reader takes over during a glide: it ends where it is, and following holds only at the end. */
+function takeOver() {
+	const el = scroller();
+	if (!gliding || !el) {
+		return;
+	}
+	stopGlide();
+	follow = endOf(el) - el.scrollTop < 80;
+	anchor = undefined;
+	lastTop = el.scrollTop;
+	lastHeight = el.scrollHeight;
+	syncJump();
+}
 
 // The position that shows `node` at the top, or, when `tall` and it is taller than half the screen, with its end
 // halfway down, so what follows it shows.
@@ -189,8 +263,9 @@ function stopOf(el) {
 	return question ? topOf(el, question, true) : Number.POSITIVE_INFINITY;
 }
 
-// After content changed: a question that appeared while the reader follows becomes the one its answer stops at.
-function followNew() {
+// After content changed: a question that appeared while the reader follows becomes the one its answer stops at. A jump
+// the reader asked for glides there.
+function followNew(smooth = false) {
 	const el = scroller();
 	if (!el) {
 		return;
@@ -200,22 +275,26 @@ function followNew() {
 		anchor = count;
 	}
 	questionCount = count;
-	if (follow && !touching) {
+	if (follow && !touching && !gliding) {
 		const stop = stopOf(el);
 		if (stop < el.scrollTop - 1) {
 			// Already past it, as on a page opened at the end of a long answer: follow the end.
 			anchor = undefined;
 		}
-		scrollTranscript(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
+		(smooth ? glide : scrollTranscript)(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
 	}
 	syncJump();
 }
 
-/** Follow again from the question of rank `rank`, the latest when there is none: the reader is back at the end. */
-export function followFrom(rank) {
+/**
+ * Follow again from the question of rank `rank`, the latest when there is none: the reader is back at the end, at once
+ * or, when `smooth`, by a glide. Either way a glide going on ends, as the reader has left it.
+ */
+export function followFrom(rank, smooth = false) {
+	stopGlide();
 	follow = true;
 	anchor = rank;
-	followNew();
+	followNew(smooth);
 }
 
 /**
@@ -247,6 +326,20 @@ document.addEventListener(
 		if (event.target !== el) {
 			return;
 		}
+		if (gliding) {
+			const { target, last, height } = gliding;
+			if ((el.scrollTop - last) * (target - last) < 0 && el.scrollHeight === height) {
+				takeOver();
+			} else if (Math.abs(el.scrollTop - target) < 1) {
+				endGlide();
+			} else {
+				gliding.last = el.scrollTop;
+				gliding.height = el.scrollHeight;
+				glideOn();
+				syncJump();
+			}
+			return;
+		}
 		const top = el.scrollTop;
 		if (Math.abs(top - lastTop) >= 1) {
 			const distance = endOf(el) - top;
@@ -272,6 +365,7 @@ document.addEventListener(
 scroller()?.addEventListener(
 	"wheel",
 	(event) => {
+		takeOver();
 		if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) {
 			follow = false;
 			anchor = undefined;
@@ -285,6 +379,7 @@ scroller()?.addEventListener(
 scroller()?.addEventListener(
 	"touchstart",
 	(event) => {
+		takeOver();
 		touching = true;
 		const target = event.target;
 		const lifted = () => {
@@ -336,7 +431,7 @@ export function holdEnd(region) {
 	heldEnd = entries.offsetHeight + room;
 }
 
-document.getElementById("jump-latest")?.addEventListener("click", () => followFrom(undefined));
+document.getElementById("jump-latest")?.addEventListener("click", () => followFrom(undefined, true));
 
 // An answer's "Back to the start" shows it as following does: the question it answers at the top. A turn that follows
 // no question of its own (after a divider) shows from its own top. The reader has left the end, so following stops,
@@ -362,7 +457,7 @@ document.addEventListener("click", (event) => {
 	follow = false;
 	anchor = undefined;
 	const question = questionBefore(turn);
-	scrollTranscript(el, Math.min(endOf(el), question ? topOf(el, question, true) : topOf(el, turn, false)));
+	glide(el, question ? topOf(el, question, true) : topOf(el, turn, false));
 	syncJump();
 });
 
