@@ -156,9 +156,10 @@ function durationOf(ms: number, language: Language): string {
  * from the person's message (`since`, or the first request's start when the turn follows a divider instead) to the end
  * of the last response, through every response, retry and tool call between; an answer from before pi-ai measured
  * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Ask again, under the last
- * answer, and Branch from here. The menu opens above its button, over the answer, so the last answer's does not run
- * past the transcript's end; on a phone it is a sheet. With a pointer the toolbar shows on hover; a touch screen, which
- * has no hover, always shows it. Ask again refused for a limit says why beside the menu (`RefusalLine`).
+ * answer, and Branch from here. The menu, and both buttons' tooltips, open above their button, over the answer, so the
+ * last answer's do not run past the transcript's end, where the composer cuts them; on a phone the menu is a sheet.
+ * With a pointer the toolbar shows on hover; a touch screen, which has no hover, always shows it. Ask again refused for
+ * a limit says why beside the menu (`RefusalLine`).
  */
 function AnswerToolbar({
 	entry,
@@ -206,7 +207,7 @@ function AnswerToolbar({
 				data-to-start
 				aria-label={t(language, "backToStart")}
 				data-tooltip={t(language, "backToStart")}
-				data-side="bottom"
+				data-side="top"
 				data-align="start"
 			>
 				<ArrowUpToLineIcon />

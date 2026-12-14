@@ -5,8 +5,9 @@ import { EllipsisIcon } from "./icons.tsx";
 /**
  * A Basecoat dropdown of `role="menu"` items, opened by a ghost icon button and aligned to its end, or its start. `id`
  * names its trigger (`<id>-trigger`) and popover (`<id>-popover`), `menu` the list the trigger controls. A header's
- * menu has a `tooltip`; a row's has none, since a tooltip at a row's end widens a scrolling sidebar. A `note` is quiet
- * text above the items, which describes the list to a screen reader.
+ * menu has a `tooltip`, on the side its menu opens, where there is room for it; a row's has none, since a tooltip at
+ * a row's end widens a scrolling sidebar. A `note` is quiet text above the items, which describes the list to a
+ * screen reader.
  */
 export function ActionsMenu({
 	id,
@@ -31,7 +32,7 @@ export function ActionsMenu({
 	keepSidebar?: boolean;
 	/** Which of the trigger's edges the popover, and its tooltip, line up with. */
 	align?: "start" | "end";
-	/** Where the popover opens, below its trigger unless said. */
+	/** Where the popover, and its tooltip, open: below its trigger unless said. */
 	side?: "top";
 	note?: Child;
 	children: Child;
@@ -52,7 +53,7 @@ export function ActionsMenu({
 				aria-expanded="false"
 				aria-label={label}
 				data-tooltip={tooltip}
-				data-side={tooltip === undefined ? undefined : "bottom"}
+				data-side={tooltip === undefined ? undefined : (side ?? "bottom")}
 				data-align={tooltip === undefined ? undefined : align}
 			>
 				<EllipsisIcon />
