@@ -54,9 +54,9 @@ export function syncTitle() {
 }
 
 // --- Show more ----------------------------------------------------------------------------------------------
-// Every row is on the page, but each list shows only its first ones (`data-shown` on its Show more button): the
-// conversations by day, after those waiting for an answer and the starred ones, which always show, and each project's fold. Each press of Show more
-// shows MORE_STEP more, and the length asked for stays for the tab, so the list keeps it from one page to the next. The
+// Every row is on the page, but the conversations by day show only their first ones (`data-shown` on the Show more
+// button), after those waiting for an answer and the starred ones, which always show. Each press of Show more shows
+// MORE_STEP more, and the length asked for stays for the tab, so the list keeps it from one page to the next. The
 // open conversation always shows, and an archived one never: the search finds it.
 const MORE_KEY = "more";
 const MORE_STEP = 10;
@@ -73,27 +73,20 @@ function readMore() {
 
 const moreAsked = readMore();
 
-/** The rows a list's Show more counts: the conversations by day (`threads`), or one project's (`project-<id>`). */
-function moreRows(list) {
-	if (list === "threads") {
-		return [...document.querySelectorAll("#threads li[data-thread]:not([data-project])")];
-	}
-	const fold = document.getElementById(`project-fold-${list.slice("project-".length)}`);
-	return fold ? [...fold.querySelectorAll("li[data-project-chat]")] : [];
-}
+/** The rows Show more counts: the conversations by day, not the projects' rows. */
+const moreRows = () => [...document.querySelectorAll("#threads li[data-thread]")];
 
-/** How many rows a list shows: its first ones, or as many as the reader asked for. */
+/** How many rows the list shows: its first ones, or as many as the reader asked for. */
 const moreLimit = (button) => Math.max(Number(button.dataset.shown) || 0, Number(moreAsked[button.dataset.more]) || 0);
 
-/** Shows each list's first rows, and its Show more while some are left. */
+/** Shows the list's first rows, and its Show more while some are left. */
 function applyMore() {
 	for (const button of document.querySelectorAll("#threads [data-more]")) {
-		const list = button.dataset.more;
 		const row = button.closest("[data-more-row]");
 		const limit = moreLimit(button);
 		let counted = 0;
 		let left = false;
-		for (const item of moreRows(list)) {
+		for (const item of moreRows()) {
 			if (item.hasAttribute("data-archived")) {
 				item.hidden = true;
 			} else if (item.hasAttribute("data-starred") || item.hasAttribute("data-waiting")) {
@@ -114,7 +107,7 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	const list = button.dataset.more;
-	const before = new Set(moreRows(list).filter((item) => !item.hidden));
+	const before = new Set(moreRows().filter((item) => !item.hidden));
 	moreAsked[list] = moreLimit(button) + MORE_STEP;
 	try {
 		sessionStorage.setItem(MORE_KEY, JSON.stringify(moreAsked));
@@ -123,13 +116,13 @@ document.addEventListener("click", (event) => {
 	}
 	syncThreadList();
 	// The focus goes to the first row it showed, where the reader goes on, rather than staying on a button that may hide.
-	moreRows(list)
+	moreRows()
 		.find((item) => !item.hidden && !before.has(item))
 		?.querySelector("a")
 		?.focus();
 });
 
-/** Shows each list's first rows (`applyMore`), and hides a day's group left with nothing to show. */
+/** Shows the list's first rows (`applyMore`), and hides a day's group left with nothing to show. */
 export function syncThreadList() {
 	applyMore();
 	for (const group of document.querySelectorAll("#threads .thread-group")) {
@@ -157,7 +150,7 @@ document.addEventListener("basecoat:popover", (event) => {
 
 // A touch screen shows no menu button on the rows: pressing and holding a row opens its menu (app/dialogs.js), a
 // thread's, or a project's, by its name. With a mouse, a right click on a row opens its menu too, in place of the
-// browser's. A project's conversations and New have none.
+// browser's.
 openOnLongPress(
 	"#threads [data-hold]",
 	(link) => {

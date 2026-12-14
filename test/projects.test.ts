@@ -133,11 +133,12 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 			),
 		);
 		assert.doesNotMatch(chatHtml, /thread-project"/, "the sidebar's row has no project after its title");
-		// The sidebar's project unfolds to its conversations, open here since this one is among them.
+		// The sidebar's Projects fold is open here, the project's row marked but not lit, since this conversation is among
+		// its own: the conversation's row is the lit one.
 		assert.match(
 			chatHtml,
 			new RegExp(
-				`<details id="project-fold-${id}" class="project-fold" open="">.*href="/c/${chat}" aria-current="page"`,
+				`<details id="projects-fold" class="project-fold" open="">.*<a href="/projects/${id}" aria-current="true" title="Kitchen" data-hold="true">.*<a href="/c/${chat}" aria-current="page"`,
 				"s",
 			),
 		);
@@ -170,7 +171,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 			"archived",
 		);
 		const sidebar = await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text();
-		assert.doesNotMatch(sidebar, new RegExp(`id="project-fold-${id}"`));
+		assert.doesNotMatch(sidebar, new RegExp(`<a href="/projects/${id}"[^>]*data-hold`));
 		assert.doesNotMatch(sidebar, /projects-archived|\/unarchive"/, "the sidebar has no archived projects");
 		assert.doesNotMatch(sidebar, new RegExp(`<div role="option" data-value="${id}">`));
 		await assert.rejects(
@@ -192,7 +193,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		assert.doesNotMatch(backPage, /projects-archived/);
 		assert.match(
 			await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text(),
-			new RegExp(`id="project-fold-${id}"`),
+			new RegExp(`<a href="/projects/${id}"[^>]*data-hold`),
 		);
 		// Archived from its row's menu, the answer is the sidebar's list, without it.
 		const fromRow = await app.fetch(
@@ -203,7 +204,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		);
 		const rowAnswer = await fromRow.text();
 		assert.match(rowAnswer, /^<div class="thread-list[^"]*">/);
-		assert.doesNotMatch(rowAnswer, new RegExp(`id="project-fold-${id}"`));
+		assert.doesNotMatch(rowAnswer, new RegExp(`<a href="/projects/${id}"[^>]*data-hold`));
 		await app.fetch(post(`/projects/${id}/unarchive`, {}, "/projects"));
 
 		// Deleted keeping its note: the note stays a topic note, its conversations leave it, and its page is gone.
@@ -307,7 +308,10 @@ test("the Projects page tiles the active projects, latest first, folds the archi
 			/<details id="projects-fold" class="project-fold"><summary data-active="true"><svg[^>]*>.*?<\/svg><a class="project-fold-name" href="\/projects" aria-current="page">Projects<\/a><\/summary>/,
 		);
 		const sidebar = /<div id="threads"[^>]*>(.*?)<footer/s.exec(full)?.[1] ?? "";
-		assert.match(sidebar, new RegExp(`id="project-fold-${trip}".*id="project-fold-${garden}"`, "s"));
+		assert.match(
+			sidebar,
+			new RegExp(`<a href="/projects/${trip}"[^>]*data-hold.*<a href="/projects/${garden}"[^>]*data-hold`, "s"),
+		);
 		assert.doesNotMatch(sidebar, new RegExp(`/projects/${old}"`));
 		assert.match(await page(`/c/${chat}`), /<details id="projects-fold" class="project-fold" open="">/);
 

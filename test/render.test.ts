@@ -767,12 +767,22 @@ test("someone else's shared conversation shows their picture or initial, and its
 		chat(2, "Weekend", { ...marie, lastMessageAt: NOW - 1 }),
 		chat(3, "Taxes", { lastMessageAt: NOW - 2 }),
 		chat(4, "Holidays", { ...paul, lastMessageAt: NOW - 3 }),
+		chat(5, "Kitchen tiles", {
+			shared: true,
+			project: { id: 7, title: "Home", family: true },
+			lastMessageAt: NOW - 4,
+		}),
 	];
 	const out = await html(ThreadList({ conversations, language: "en", timeZone: "UTC", now: NOW }));
 	assert.match(
 		out,
 		/<span>Groceries<\/span><span class="thread-whose" role="img" aria-label="Shared with the family">/,
 		"the reader's own shared conversation has the family's mark",
+	);
+	assert.match(
+		out,
+		/<span>Kitchen tiles<\/span><span class="thread-whose" role="img" aria-label="Shared with the family">/,
+		"so has the reader's own in a family project, which the list shows with no project",
 	);
 	assert.match(
 		out,
@@ -956,7 +966,7 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 	assert.ok(out.includes("data-keep-mobile-sidebar-open"));
 });
 
-test("the sidebar shows ten threads after the starred ones, three per project, the open one always, and Show more for the rest", async () => {
+test("the sidebar shows ten threads after the starred ones, the open one always, and Show more for the rest", async () => {
 	const { initialNotes } = await import("../src/agent/note-model.ts");
 	const notes = initialNotes();
 	const you = notes.notes[0];
@@ -971,35 +981,81 @@ test("the sidebar shows ten threads after the starred ones, three per project, t
 			}),
 		),
 	];
-	// The open one is the fourteenth of the day's threads: it shows, past the ten.
+	// The open one is the fourteenth of the day's threads: it shows, past the ten. A project's conversations are among
+	// them, and the project's row does not count.
 	const out = await html(
 		ThreadList({ conversations, notes, active: 33 as ChatSummary["id"], language: "en", timeZone: "UTC", now: NOW }),
 	);
-	const shown = (pattern: RegExp) =>
-		[...out.matchAll(pattern)].filter((match) => !match[0].includes('hidden=""')).map((match) => match[1]);
-	const days = shown(/<li data-thread="true"(?:(?! data-project)[^>])*>\s*<a href="\/c\/(\d+)"/g);
-	assert.deepEqual(days, ["99", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "33"]);
+	const shown = [...out.matchAll(/<li data-thread="true"[^>]*>\s*<a href="\/c\/(\d+)"/g)]
+		.filter((match) => !match[0].includes('hidden=""'))
+		.map((match) => match[1]);
+	assert.deepEqual(shown, ["99", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "33"]);
 	assert.match(
 		out,
 		/<li data-more-row="true"><button class="thread-more" type="button" data-more="threads" data-shown="10"/,
 	);
-	const project = shown(/<li data-project-chat="true"[^>]*>\s*<a href="\/c\/(\d+)"/g);
-	assert.deepEqual(project, ["20", "21", "22"]);
+	assert.equal(out.match(/data-more=/g)?.length, 1, "one Show more, the list's");
+});
+
+test("a project's row in the sidebar is a link to its page with its menu, and no conversation under it", async () => {
+	const { initialNotes } = await import("../src/agent/note-model.ts");
+	const notes = initialNotes();
+	const you = notes.notes[0];
+	assert.ok(you !== undefined);
+	notes.notes.push({ ...you, id: 7, special: undefined, title: "Andalousie", project: true });
+	const conversations = [
+		chat(20, "In the project", { lastMessageAt: NOW, project: { id: 7, title: "Andalousie" } }),
+		chat(21, "Elsewhere", { lastMessageAt: NOW }),
+		chat(22, "Put away", { lastMessageAt: NOW, archived: true, project: { id: 7, title: "Andalousie" } }),
+	];
+	const list = (props: { active?: number; projectOpen?: number }) =>
+		html(
+			ThreadList({
+				conversations,
+				notes,
+				active: props.active as ChatSummary["id"] | undefined,
+				projectOpen: props.projectOpen,
+				language: "en",
+				timeZone: "UTC",
+				now: NOW,
+			}),
+		);
+	const row = /<details id="projects-fold" class="project-fold"[^>]*>.*?<ul>(.*?)<\/ul><\/details>/s;
+
+	// Elsewhere, the Projects fold starts closed, and the row is the project's name, a link held to open its menu: a
+	// new conversation in it, archive, and delete, which asks first. Its conversations are in the list below only.
+	const home = await list({});
+	assert.match(home, /<details id="projects-fold" class="project-fold">/);
+	const project = row.exec(home)?.[1] ?? "";
 	assert.match(
-		out,
-		/<li data-more-row="true"><button class="thread-more" type="button" data-more="project-7" data-shown="3"/,
+		project,
+		/^<li><a href="\/projects\/7" title="Andalousie" data-hold="true"><svg[^>]*>.*?<\/svg><span>Andalousie<\/span><\/a><div class="dropdown-menu thread-menu"/,
 	);
-	assert.ok(out.includes("Show more"));
-	// The project's row has its own menu, after its fold: a new chat in it, archive, and delete, which asks first.
-	assert.match(out, /<\/details><div class="dropdown-menu thread-menu project-menu"/);
-	assert.match(out, /<a role="menuitem" href="\/projects\/7\/new">.*?New conversation<\/a>/);
-	assert.match(out, /hx-post="\/projects\/7\/archive" hx-target="#threads"/);
-	assert.match(out, /data-project-delete="7" data-title="Andalousie"/);
-	// Holding the project's name opens that menu, as holding a thread's row does; the Projects page's row and the
-	// project's conversations have none to open.
-	assert.match(out, /<a class="project-fold-name" href="\/projects\/7" title="Andalousie" data-hold="true">/);
-	assert.match(out, /<a class="project-fold-name" href="\/projects">/);
-	assert.doesNotMatch(out, /<li data-project-chat="true"[^>]*>\s*<a[^>]*data-hold/);
+	assert.match(project, /<a role="menuitem" href="\/projects\/7\/new">.*?New conversation<\/a>/);
+	assert.match(project, /hx-post="\/projects\/7\/archive" hx-target="#threads"/);
+	assert.match(project, /data-project-delete="7" data-title="Andalousie"/);
+	assert.doesNotMatch(project, /href="\/c\/|data-more|data-thread/);
+	assert.equal(home.match(/<a href="\/c\/20"/g)?.length, 1);
+	// The Projects page's row has no menu to open.
+	assert.match(home, /<a class="project-fold-name" href="\/projects">/);
+
+	// On its page, the fold is open and its row lit as the open page's.
+	const page = await list({ projectOpen: 7 });
+	assert.match(page, /<details id="projects-fold" class="project-fold" open="">/);
+	assert.match(page, /<a href="\/projects\/7" aria-current="page" title="Andalousie"/);
+
+	// In one of its conversations, the fold is open, and the row only marked: the conversation's row is the lit one.
+	const inside = await list({ active: 20 });
+	assert.match(inside, /<details id="projects-fold" class="project-fold" open="">/);
+	assert.match(inside, /<a href="\/projects\/7" aria-current="true" title="Andalousie"/);
+	assert.match(inside, /<a href="\/c\/20" aria-current="page"/);
+
+	// In a conversation in no project, or an archived one, which the list does not show either, it is neither.
+	for (const active of [21, 22]) {
+		const outside = await list({ active });
+		assert.match(outside, /<details id="projects-fold" class="project-fold">/);
+		assert.match(outside, /<a href="\/projects\/7" title="Andalousie"/);
+	}
 });
 
 test("a running thread's row shows a spinner in its menu button's place", async () => {
