@@ -21,7 +21,17 @@ import { APP_PAGE } from "../ui/markdown.ts";
 import { OfflinePage } from "../ui/offline.tsx";
 import { APP_MODULES } from "../ui/page.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
-import { type Env, languageOf, MAX_BODY, SCREEN_CALL_BODY, SCREEN_CALL_PATH, themeOf, UPLOAD_PATH } from "./http.ts";
+import {
+	type Env,
+	languageOf,
+	MAX_BODY,
+	SCREEN_CALL_BODY,
+	SCREEN_CALL_PATH,
+	TRANSCRIBE_BODY,
+	TRANSCRIBE_PATH,
+	themeOf,
+	UPLOAD_PATH,
+} from "./http.ts";
 import { accessIdentity, headerIdentity, type Identify, localIdentity } from "./identity.ts";
 import { manifestBody } from "./manifest.ts";
 import { appRoutes } from "./routes/apps.tsx";
@@ -34,6 +44,7 @@ import { scheduledRoutes } from "./routes/scheduled.tsx";
 import { searchRoutes } from "./routes/search.tsx";
 import { settingsRoutes } from "./routes/settings.tsx";
 import { usageRoutes } from "./routes/usage.tsx";
+import { voiceRoutes } from "./routes/voice.tsx";
 import { createViews } from "./views.tsx";
 
 /** Where a language change goes back to: one of the app's own pages, the home page otherwise. */
@@ -162,9 +173,16 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	});
 	const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.text("Message too large", 413) });
 	const screenLimit = bodyLimit({ maxSize: SCREEN_CALL_BODY, onError: (c) => c.text("Message too large", 413) });
+	const recordingLimit = bodyLimit({
+		maxSize: TRANSCRIBE_BODY,
+		onError: (c) => c.text(t(languageOf(c), "voiceTooLarge"), 413),
+	});
 	app.use("*", (c, next) => {
 		if (c.req.path === UPLOAD_PATH) {
 			return next();
+		}
+		if (c.req.path === TRANSCRIBE_PATH) {
+			return recordingLimit(c, next);
 		}
 		return SCREEN_CALL_PATH.test(c.req.path) ? screenLimit(c, next) : limit(c, next);
 	});
@@ -219,6 +237,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	connectorRoutes(app, views, agent);
 	usageRoutes(app, views, agent);
 	appRoutes(app, views, agent);
+	voiceRoutes(app, views);
 
 	// Sharing, moving or deleting someone else's conversation: the page offers it only to its owner, so this is a forged or
 	// stale request. Anything else is a failure, logged as Hono logs it.

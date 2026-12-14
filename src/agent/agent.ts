@@ -167,6 +167,7 @@ import {
 	startSpend,
 	type UsageReport,
 } from "./usage.ts";
+import { type Voices, voices } from "./voice.ts";
 import { artifactPath, workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
@@ -327,9 +328,14 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 
 /**
  * Open the agent: its database, its connectors and its clocks. `built` is the model of each role, MODELS's unless a
- * test gives its own; a provider a role uses without a key stops the start before anything opens.
+ * test gives its own; a provider a role uses without a key stops the start before anything opens. `voiced` is the
+ * dictation and cloud voice endpoints, TRANSCRIPTION's and SPEECH's unless a test gives its own.
  */
-export async function openAgent(clock?: AgentClock, built: BuiltModels = buildModels()) {
+export async function openAgent(
+	clock?: AgentClock,
+	built: BuiltModels = buildModels(),
+	voiced: Voices = { transcription: config.transcription, speech: config.speech },
+) {
 	const { models, roles } = built;
 	await checkKeys(built);
 	// The one-shot requests, titles, tool labels, recaps, descriptions and tidied sentences, ask the light model. They
@@ -783,6 +789,16 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 			beforeMessage: keeper.sync,
 			switchModel: choices.switchIn,
 		},
+	});
+	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
+	// from would be, when the person reads it, else against this month's caps alone.
+	const voicesOf = voices({
+		voices: voiced,
+		owner: config.ownerEmail,
+		conversation: readableConversation,
+		refusal: (person, conversation) =>
+			conversation === undefined ? costs.capFor(person) : limitOn(conversation, () => person),
+		charge: costs.chargeService,
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
 	const approving = approvals({ harness, context, now, sendDecision, withheld });
@@ -1478,6 +1494,12 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 		return thread;
 	}
 
+	/** Conversation `id`, unless it is unknown, deleted, or someone else's `person` does not share. */
+	async function readableConversation(id: ConversationId, person: string): Promise<Conversation | undefined> {
+		const conversation = await harness.conversation(id, context);
+		return conversation !== undefined && readable(await threadOf(id), person) ? conversation : undefined;
+	}
+
 	/**
 	 * What `person`, by their address, sees and does: their conversations and those shared with the family, their notes
 	 * and the family's, the libraries of those. Every route of a request goes through the agent of its person, so another
@@ -1614,13 +1636,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				return threadOwner(await readThread(id, person));
 			},
 			/** The conversation, unless it is unknown, deleted, or someone else's they did not share. */
-			async get(id: ConversationId): Promise<Conversation | undefined> {
-				const conversation = await harness.conversation(id, context);
-				if (conversation === undefined || !readable(await threadOf(id), person)) {
-					return undefined;
-				}
-				return conversation;
-			},
+			get: (id: ConversationId): Promise<Conversation | undefined> => readableConversation(id, person),
+			/** Dictation and read aloud's cloud voice, each `undefined` while its setting is not (`voice.ts`). */
+			...voicesOf(person),
 			/**
 			 * A branch of their conversation from its answer `entry`, a thread of its own (`forks.ts`); only its owner makes
 			 * one, which is theirs too, and shared if the conversation is.
