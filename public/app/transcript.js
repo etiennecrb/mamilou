@@ -508,6 +508,16 @@ const keepEditor = (name, node) =>
 // hidden and empty, a snapshot of the transcript, a recap landing, morphs the turn it is in, and the live part, where a
 // queued message's Send now is, is morphed ten times a second while an answer streams.
 const keepRefusal = (node) => !(node.classList?.contains("limit-refusal") && !node.hidden);
+// A snapshot can morph one menu item into another: an answer's menu loses Ask again and Branch from here while a run
+// goes on, and the ids Basecoat gave its items when it opened throw the matching off, so Copy answer can be drawn from
+// what was Ask again. htmx bound that item's request to the node, and a click would send it: htmx looks at the node
+// again, which drops a request its attributes no longer name.
+const REQUEST = "[hx-get], [hx-post], [hx-put], [hx-patch], [hx-delete]";
+function dropRequest(node, next) {
+	if (node.matches?.(REQUEST) && !next.matches?.(REQUEST)) {
+		queueMicrotask(() => window.htmx?.process(node));
+	}
+}
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
 		keepOpen(name, node, mutation) &&
@@ -516,7 +526,13 @@ if (window.Idiomorph) {
 		keepMenu(name, node) &&
 		keepEntering(name, mutation) &&
 		keepEditor(name, node);
-	window.Idiomorph.defaults.callbacks.beforeNodeMorphed = keepRefusal;
+	window.Idiomorph.defaults.callbacks.beforeNodeMorphed = (node, next) => {
+		if (!keepRefusal(node)) {
+			return false;
+		}
+		dropRequest(node, next);
+		return true;
+	};
 }
 // theme.js reads the key too, to open the sidebar's folds before the first paint.
 const OPEN_KEY = "open";
