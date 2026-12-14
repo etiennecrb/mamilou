@@ -116,6 +116,147 @@ test("an entry may be named __proto__ like any other", async () => {
 	assert.equal(parsed.models.light, "__proto__");
 });
 
+/** No voice setting, and no key for one, but those given. */
+const noVoice = { TRANSCRIPTION: undefined, SPEECH: undefined, VOICE_TEST_KEY: undefined };
+const FIREWORKS = "https://audio-prod.us-virginia-1.direct.fireworks.ai/v1";
+const transcriptionOf = (setting: Record<string, unknown>) => JSON.stringify(setting);
+
+test("TRANSCRIPTION and SPEECH parse with the key their keyVariable names, and unset there is neither", async () => {
+	const none = await configWith(noVoice);
+	assert.equal(none.transcription, undefined);
+	assert.equal(none.speech, undefined);
+	assert.equal((await configWith({ ...noVoice, TRANSCRIPTION: " ", SPEECH: "" })).transcription, undefined);
+	const set = await configWith({
+		...noVoice,
+		VOICE_TEST_KEY: " test-key ",
+		TRANSCRIPTION: transcriptionOf({
+			baseUrl: `${FIREWORKS}/`,
+			model: "whisper-v3",
+			keyVariable: "VOICE_TEST_KEY",
+			pricePerMinute: 0.0015,
+		}),
+		SPEECH: JSON.stringify({
+			baseUrl: "https://api.openai.com/v1",
+			model: "tts-1",
+			voice: "alloy",
+			keyVariable: "VOICE_TEST_KEY",
+			pricePerMillionCharacters: 15,
+		}),
+	});
+	assert.deepEqual(set.transcription, {
+		baseUrl: FIREWORKS,
+		model: "whisper-v3",
+		keyVariable: "VOICE_TEST_KEY",
+		key: "test-key",
+		pricePerMinute: 0.0015,
+	});
+	assert.deepEqual(set.speech, {
+		baseUrl: "https://api.openai.com/v1",
+		model: "tts-1",
+		voice: "alloy",
+		keyVariable: "VOICE_TEST_KEY",
+		key: "test-key",
+		pricePerMillionCharacters: 15,
+	});
+	const selfHosted = await configWith({
+		...noVoice,
+		TRANSCRIPTION: transcriptionOf({ baseUrl: "http://whisper:8000/v1", model: "whisper", pricePerMinute: 0 }),
+	});
+	assert.deepEqual(selfHosted.transcription, {
+		baseUrl: "http://whisper:8000/v1",
+		model: "whisper",
+		pricePerMinute: 0,
+	});
+});
+
+test("a voice setting's baseUrl is https, or http only to a loopback or private host", async () => {
+	const at = (baseUrl: string) =>
+		configWith({ ...noVoice, TRANSCRIPTION: transcriptionOf({ baseUrl, model: "whisper-1", pricePerMinute: 0.006 }) });
+	for (const baseUrl of [
+		"http://whisper:8000/v1",
+		"http://localhost:8000/v1",
+		"http://127.0.0.1:9000",
+		"http://10.0.0.5/v1",
+		"http://192.168.1.20:8000/v1",
+		"http://[::1]:8000/v1",
+		"http://whisper.internal/v1",
+	]) {
+		assert.equal((await at(baseUrl)).transcription?.baseUrl, baseUrl.replace(/\/$/, ""), baseUrl);
+	}
+	for (const [baseUrl, message] of [
+		["http://api.openai.com/v1", /TRANSCRIPTION "baseUrl" must be https, or http only to a loopback or private host/],
+		["http://8.8.8.8/v1", /must be https, or http only to a loopback or private host, got http to "8.8.8.8"$/],
+		["ftp://files.example.org/v1", /TRANSCRIPTION "baseUrl" must be an absolute https URL/],
+		["api.openai.com/v1", /must be an absolute https URL/],
+		["https://user:pass@api.example.org/v1", /must have no user name, password, query or fragment/],
+		["https://api.example.org/v1?key=k", /must have no user name, password, query or fragment/],
+	] as const) {
+		await assert.rejects(at(baseUrl), message, baseUrl);
+	}
+});
+
+test("a voice setting that is not JSON of its shape, or whose key variable is unset, stops the start", async () => {
+	const transcription = { baseUrl: FIREWORKS, model: "whisper-v3", pricePerMinute: 0.0015 };
+	const speech = {
+		baseUrl: "https://api.openai.com/v1",
+		model: "tts-1",
+		voice: "alloy",
+		pricePerMillionCharacters: 15,
+	};
+	const refusals: [string, unknown, RegExp][] = [
+		["TRANSCRIPTION", "{baseUrl:", /: TRANSCRIPTION must be JSON$/],
+		["TRANSCRIPTION", [], /TRANSCRIPTION must be a JSON object of baseUrl, model, keyVariable, pricePerMinute/],
+		["TRANSCRIPTION", { ...transcription, language: "fr" }, /TRANSCRIPTION has "language", which is none of/],
+		["TRANSCRIPTION", { ...transcription, model: undefined }, /TRANSCRIPTION "model" must be a text$/],
+		["TRANSCRIPTION", { ...transcription, model: " " }, /TRANSCRIPTION "model" must be a text$/],
+		["TRANSCRIPTION", { ...transcription, baseUrl: 3 }, /TRANSCRIPTION "baseUrl" must be a text$/],
+		[
+			"TRANSCRIPTION",
+			{ ...transcription, pricePerMinute: undefined },
+			/"pricePerMinute" must be a price in US dollars/,
+		],
+		["TRANSCRIPTION", { ...transcription, pricePerMinute: "0.006" }, /"pricePerMinute" must be a price/],
+		["TRANSCRIPTION", { ...transcription, pricePerMinute: -1 }, /"pricePerMinute" must be a price/],
+		["TRANSCRIPTION", { ...transcription, keyVariable: 1 }, /"keyVariable" must be a text, or left out/],
+		["TRANSCRIPTION", { ...transcription, keyVariable: "fireworks_key" }, /"keyVariable" must be the name of the/],
+		["TRANSCRIPTION", { ...transcription, keyVariable: "VOICE_TEST_KEY" }, /names VOICE_TEST_KEY, which is not set/],
+		["SPEECH", { ...speech, voice: undefined }, /SPEECH "voice" must be a text$/],
+		["SPEECH", { ...speech, pricePerMinute: 15 }, /SPEECH has "pricePerMinute", which is none of/],
+		["SPEECH", { ...speech, pricePerMillionCharacters: null }, /SPEECH "pricePerMillionCharacters" must be a price/],
+		["SPEECH", { ...speech, keyVariable: "VOICE_TEST_KEY" }, /SPEECH "keyVariable" names VOICE_TEST_KEY/],
+	];
+	for (const [name, value, message] of refusals) {
+		const text = typeof value === "string" ? value : JSON.stringify(value);
+		await assert.rejects(configWith({ ...noVoice, VOICE_TEST_KEY: " ", [name]: text }), message, text);
+	}
+});
+
+test("no voice setting's error quotes a key, wherever it was pasted", async () => {
+	// Shaped as OpenAI's and Fireworks's keys are; a key in capitals alone would pass for a variable's name.
+	const secrets = ["sk-proj-Abc123secret", "fw_3ZsecretKey9"];
+	const base = { baseUrl: FIREWORKS, model: "whisper-v3", pricePerMinute: 0.0015 };
+	for (const secret of secrets) {
+		const mistakes = [
+			secret,
+			`{"baseUrl": "${FIREWORKS}", "key": ${secret}}`,
+			JSON.stringify({ ...base, keyVariable: secret }),
+			JSON.stringify({ ...base, baseUrl: `https://key:${secret}@api.example.org/v1` }),
+			JSON.stringify({ ...base, baseUrl: `https://api.example.org/v1?key=${secret}` }),
+			JSON.stringify({ ...base, baseUrl: `http://api.example.org/v1#${secret}` }),
+			JSON.stringify({ ...base, baseUrl: `http://api.example.org/${secret}/v1` }),
+			JSON.stringify({ ...base, baseUrl: secret }),
+			JSON.stringify({ ...base, model: secret, pricePerMinute: undefined }),
+		];
+		for (const mistake of mistakes) {
+			await assert.rejects(
+				configWith({ ...noVoice, VOICE_TEST_KEY: secret, TRANSCRIPTION: mistake }),
+				(error: Error) => !error.message.includes(secret),
+				mistake,
+			);
+		}
+	}
+});
+
 test("the app listens on loopback unless HOST says otherwise", async () => {
 	assert.equal((await configWith({ HOST: undefined })).host, "127.0.0.1");
 	assert.equal((await configWith({ HOST: "0.0.0.0" })).host, "0.0.0.0");

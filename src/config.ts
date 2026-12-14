@@ -60,11 +60,15 @@ const MODEL_ENTRY_KEYS = ["model", "thinking"];
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-function jsonOf(value: string): unknown {
+/**
+ * Variable `name`'s JSON. JSON.parse's message quotes the text, so it is told only when `quoted`: a setting that names a
+ * key's variable may hold the key itself, pasted there by mistake.
+ */
+function jsonOf(name: string, value: string, quoted: boolean): unknown {
 	try {
 		return JSON.parse(value);
 	} catch (error) {
-		throw new Error(`MODELS must be JSON: ${(error as Error).message}`);
+		throw new Error(quoted ? `${name} must be JSON: ${(error as Error).message}` : `${name} must be JSON`);
 	}
 }
 
@@ -84,7 +88,7 @@ function modelsOf(value: string | undefined): ModelsSetting {
 	if (value === undefined) {
 		return FAUX_MODELS;
 	}
-	const parsed = jsonOf(value);
+	const parsed = jsonOf("MODELS", value, true);
 	if (!isObject(parsed) || !isObject(parsed.models)) {
 		throw new Error('MODELS must be an object whose "models" maps a name to each model, such as {"main": {...}}');
 	}
@@ -118,6 +122,144 @@ function modelsOf(value: string | undefined): ModelsSetting {
 	};
 	const main = role("default");
 	return { models, default: main, guard: role("guard", main), light: role("light", main) };
+}
+
+/** What TRANSCRIPTION and SPEECH share: an OpenAI-compatible endpoint's base, its model, and its key when it takes one. */
+type VoiceSetting = { baseUrl: string; model: string; keyVariable?: string; key?: string };
+
+/** TRANSCRIPTION: dictation's speech-to-text (`agent/voice.ts`), at its price per audio minute, in US dollars. */
+export type TranscriptionSetting = VoiceSetting & { pricePerMinute: number };
+
+/** SPEECH: read aloud's cloud voice (`agent/voice.ts`), at its price per million characters, in US dollars. */
+export type SpeechSetting = VoiceSetting & { voice: string; pricePerMillionCharacters: number };
+
+/** What each voice setting holds: a text, a price, or the optional name of the key's variable. */
+type VoiceShape = Record<string, "text" | "price" | "variable">;
+
+const TRANSCRIPTION_SHAPE: VoiceShape = {
+	baseUrl: "text",
+	model: "text",
+	keyVariable: "variable",
+	pricePerMinute: "price",
+};
+const SPEECH_SHAPE: VoiceShape = {
+	baseUrl: "text",
+	model: "text",
+	voice: "text",
+	keyVariable: "variable",
+	pricePerMillionCharacters: "price",
+};
+
+/** The address ranges only a private network reaches: loopback, private, link-local, shared and unique local. */
+const PRIVATE_RANGES = new BlockList();
+for (const [network, prefix, type] of [
+	["10.0.0.0", 8, "ipv4"],
+	["100.64.0.0", 10, "ipv4"],
+	["127.0.0.0", 8, "ipv4"],
+	["169.254.0.0", 16, "ipv4"],
+	["172.16.0.0", 12, "ipv4"],
+	["192.168.0.0", 16, "ipv4"],
+	["::1", 128, "ipv6"],
+	["fc00::", 7, "ipv6"],
+	["fe80::", 10, "ipv6"],
+] as const) {
+	PRIVATE_RANGES.addSubnet(network, prefix, type);
+}
+
+/**
+ * Whether `hostname`, as a URL has it, is a loopback or private host: an address of PRIVATE_RANGES, or a name with no
+ * dot, such as a Docker service's, or under a suffix only a private network answers.
+ */
+function isPrivateHost(hostname: string): boolean {
+	const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+	const family = isIP(host);
+	if (family !== 0) {
+		return PRIVATE_RANGES.check(host, family === 4 ? "ipv4" : "ipv6");
+	}
+	return !host.includes(".") || /\.(localhost|local|internal|lan|home\.arpa)$/.test(host);
+}
+
+/**
+ * A voice setting's `baseUrl`, without its trailing slash: an absolute https URL, or http to a loopback or private host,
+ * such as a Whisper beside the app in Docker. It is quoted only once it is known to hold no user name, password or
+ * query, where a key could be.
+ */
+function baseUrlOf(name: string, value: string): string {
+	const url = URL.canParse(value) ? new URL(value) : undefined;
+	if (url === undefined || !(url.protocol === "https:" || url.protocol === "http:")) {
+		throw new Error(`${name} "baseUrl" must be an absolute https URL, such as https://api.openai.com/v1`);
+	}
+	if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+		throw new Error(
+			`${name} "baseUrl" must have no user name, password, query or fragment: the key goes in the variable "keyVariable" names`,
+		);
+	}
+	if (url.protocol === "http:" && !isPrivateHost(url.hostname)) {
+		// The host alone: a key could have been pasted in the path.
+		throw new Error(
+			`${name} "baseUrl" must be https, or http only to a loopback or private host, got http to "${url.host}"`,
+		);
+	}
+	return url.href.replace(/\/+$/, "");
+}
+
+/**
+ * TRANSCRIPTION or SPEECH, as JSON of `shape`, its key read from the variable its `keyVariable` names; `undefined` when
+ * unset. An unknown key, a missing or mistyped one, or a named variable that is unset stops the start. No error quotes
+ * a value that could be the key itself.
+ */
+function voiceOf(name: string, value: string | undefined, shape: VoiceShape): Record<string, unknown> | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const keys = Object.keys(shape);
+	const parsed = jsonOf(name, value, false);
+	if (!isObject(parsed)) {
+		throw new Error(`${name} must be a JSON object of ${keys.join(", ")}`);
+	}
+	const unknown = Object.keys(parsed).find((key) => !keys.includes(key));
+	if (unknown !== undefined) {
+		throw new Error(`${name} has "${unknown}", which is none of ${keys.join(", ")}`);
+	}
+	const read: Record<string, unknown> = {};
+	for (const [key, kind] of Object.entries(shape)) {
+		const field = Object.hasOwn(parsed, key) ? parsed[key] : undefined;
+		if (kind === "variable" && field === undefined) {
+			continue;
+		}
+		if (kind === "price" && !(typeof field === "number" && Number.isFinite(field) && field >= 0)) {
+			throw new Error(`${name} "${key}" must be a price in US dollars, a number at least 0`);
+		}
+		if (kind !== "price" && (typeof field !== "string" || field.trim() === "")) {
+			throw new Error(`${name} "${key}" must be a text${kind === "variable" ? ", or left out" : ""}`);
+		}
+		read[key] = typeof field === "string" ? field.trim() : field;
+	}
+	read.baseUrl = baseUrlOf(name, read.baseUrl as string);
+	const variable = read.keyVariable;
+	if (typeof variable === "string") {
+		// In capitals, as a variable's name is written and no provider's key is: a key pasted here is never quoted.
+		if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(variable)) {
+			throw new Error(
+				`${name} "keyVariable" must be the name of the variable that holds the key, in capitals, such as FIREWORKS_API_KEY`,
+			);
+		}
+		read.key = setting(variable);
+		if (read.key === undefined) {
+			throw new Error(`${name} "keyVariable" names ${variable}, which is not set: set it to the provider's key`);
+		}
+	}
+	return read;
+}
+
+/** TRANSCRIPTION (`voiceOf`), or `undefined` when unset: then there is no dictation. */
+function transcriptionOf(value: string | undefined): TranscriptionSetting | undefined {
+	return voiceOf("TRANSCRIPTION", value, TRANSCRIPTION_SHAPE) as TranscriptionSetting | undefined;
+}
+
+/** SPEECH (`voiceOf`), or `undefined` when unset: then read aloud uses only the device's own voices. */
+function speechOf(value: string | undefined): SpeechSetting | undefined {
+	return voiceOf("SPEECH", value, SPEECH_SHAPE) as SpeechSetting | undefined;
 }
 
 /** Where the assistant's commands run (`agent/sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
@@ -407,6 +549,16 @@ export const config = {
 	filesDir: join(dataDir, "files"),
 	/** The named models and the role of each; without MODELS, the local fake model, "faux/faux-1", is every role. */
 	models: modelsOf(env.MODELS?.trim() || undefined),
+	/**
+	 * Dictation's speech-to-text, an OpenAI-compatible endpoint, with its key and its price per audio minute. Without
+	 * it there is no mic button.
+	 */
+	transcription: transcriptionOf(setting("TRANSCRIPTION")),
+	/**
+	 * Read aloud's cloud voice, an OpenAI-compatible endpoint, with its key and its price per million characters.
+	 * Without it read aloud uses only the device's own voices.
+	 */
+	speech: speechOf(setting("SPEECH")),
 	/** Exa API key: connects Exa's MCP server, which supplies the web tools. Without it there are none. */
 	exaApiKey: env.EXA_API_KEY?.trim() || undefined,
 	/** Google Maps Platform API key: connects Google's Maps Grounding Lite MCP server (places, weather, routes). */
