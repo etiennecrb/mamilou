@@ -103,7 +103,7 @@ A mic button in the composer turns speech into text, which lands in the composer
 - **`keyVariable`**: the name of the variable that holds the key, in capitals, such as `FIREWORKS_API_KEY`. The key itself goes in that variable, never in this JSON. Leave it out for a server that takes no key.
 - **`pricePerMinute`**, required: what an audio minute costs, in US dollars. Each recording is counted at the seconds the provider reports, else at the length the page measured, at most 5 minutes.
 
-**The cloud voice** needs `SPEECH`, an OpenAI-compatible speech endpoint (`POST <baseUrl>/audio/speech`). The page sends an answer's text to Mamilou's server in pieces of about 1,000 characters, the server asks the provider for each, and the page plays the audio. When a request fails, or a limit is reached, the device's own voice reads instead.
+**The cloud voice** needs `SPEECH`, an OpenAI-compatible speech endpoint (`POST <baseUrl>/audio/speech`). The page sends an answer's text to Mamilou's server in pieces, a short first one so the audio starts soon and then about 1,000 characters each, asking for the next only while one plays. The server asks the provider for each, and the page plays the audio. Everyone hears the same `voice`. With it, Read aloud shows even on a device with no voice of its own. When a request fails, or a limit is reached, the device's own voice reads the rest, when it has one for the answer's language; otherwise the reading stops and says why.
 
 ```json
 {

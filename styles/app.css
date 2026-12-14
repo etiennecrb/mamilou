@@ -1417,15 +1417,17 @@
 			margin-top: 0;
 		}
 	}
-	/* Read aloud shows only where the device has a voice of its own for the answer's language, which app/speech.js
-	   lists on <html> (data-voices), outside what the transcript's morphs reset. The hiding rule outranks Basecoat's
-	   item, and app/speech.js keeps the menu's keys off a hidden one. While an answer is read, its item says Stop
-	   reading. */
+	/* Read aloud shows where the server has a cloud voice (data-cloud-voice on <html>) and the browser can play it
+	   (data-web-audio, which app/speech.js sets), or else where the device has a voice of its own for the answer's
+	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. The
+	   hiding rule outranks Basecoat's item, and app/speech.js keeps the menu's keys off a hidden one. While an answer
+	   is read, its item says Stop reading. */
 	.dropdown-menu [data-speak],
 	[data-speak] .speak-stop,
 	[data-speak][data-reading] .speak-start {
 		display: none;
 	}
+	html[data-cloud-voice][data-web-audio] [data-speak],
 	html[data-voices~="en"] [data-speak][data-lang="en"],
 	html[data-voices~="fr"] [data-speak][data-lang="fr"] {
 		display: flex;

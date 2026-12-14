@@ -194,6 +194,7 @@ export function createViews(agent: Agent) {
 				model={open === undefined ? await my.model.draft() : await my.model.of(open.id)}
 				spend={open === undefined ? undefined : await my.conversationSpend(open.id)}
 				dictation={my.transcribe !== undefined}
+				cloudVoice={my.speak !== undefined}
 				draft={{
 					project: inProject === undefined ? undefined : { id: inProject.id, title: inProject.title },
 					library: agent.computer,

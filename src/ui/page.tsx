@@ -205,6 +205,7 @@ function Shell({
 	dialogs,
 	viewer,
 	back,
+	cloudVoice,
 	children,
 }: {
 	/** The header's title, which names the browser tab too. */
@@ -248,6 +249,8 @@ function Shell({
 	 * goes to the Apps page. Without one, the swipe opens the sidebar.
 	 */
 	back?: string;
+	/** Whether read aloud has a cloud voice (SPEECH): its item shows with no voice on the device (app/speech.js). */
+	cloudVoice?: boolean;
 	children: Child;
 }) {
 	return (
@@ -257,6 +260,7 @@ function Shell({
 			class={theme === "dark" ? "dark" : undefined}
 			data-panel={panelOpen}
 			data-back={back}
+			data-cloud-voice={cloudVoice === true ? "" : undefined}
 		>
 			<head>
 				<meta charset="utf-8" />
@@ -398,6 +402,7 @@ export function Page({
 	model,
 	spend,
 	dictation,
+	cloudVoice,
 }: {
 	conversations: readonly ChatSummary[];
 	/** The notes, whose projects the sidebar lists. */
@@ -446,6 +451,8 @@ export function Page({
 	spend?: ConversationCost;
 	/** Whether TRANSCRIPTION is set: the composer has a mic. */
 	dictation?: boolean;
+	/** Whether read aloud has a cloud voice (SPEECH). */
+	cloudVoice?: boolean;
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
 	const isEmpty = view === undefined || view.entries.length === 0;
@@ -486,6 +493,7 @@ export function Page({
 			empty={isEmpty}
 			next={active === undefined ? "/" : `/c/${active}`}
 			viewer={viewer}
+			cloudVoice={cloudVoice}
 			header={<ThreadHeader conversation={open} language={language} />}
 			menu={<ThreadActions conversation={open} language={language} />}
 			actions={conversation !== undefined && <PanelToggle plan={conversation.panel.plan} language={language} />}
@@ -576,6 +584,7 @@ export function Page({
 					type="button"
 					data-started-label={t(language, "readingAloud")}
 					data-stopped-label={t(language, "readingStopped")}
+					data-failed-label={t(language, "voiceSpeakFailed")}
 				>
 					<StopIcon />
 					{t(language, "stopReading")}
