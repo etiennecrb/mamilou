@@ -1264,6 +1264,43 @@ test("each answered turn's menu copies its text, and code blocks have a copy but
 	assert.ok(!quiet.includes("data-copy"));
 });
 
+test("an answer offers to read it aloud after Copy answer, in the language it is written in, and nothing to copy offers none", async () => {
+	const out = await html(
+		Entries({
+			view: view([
+				user("time?"),
+				assistant("It is noon, and the shops are open."),
+				user("en français ?"),
+				assistant("Il est midi, et les boutiques sont ouvertes.\n\n```sh\ndate\n```"),
+				user("ok"),
+				assistant("OK."),
+			]),
+			language: "en",
+		}),
+	);
+	const items = [
+		...out.matchAll(/<button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"([^>]*)>/g),
+	].map((match) => match[1]);
+	// The code phrase in the answer's language; an answer too short to tell is read in the page's.
+	assert.deepEqual(items, [
+		' data-lang="en" data-code-label="Code block."',
+		' data-lang="fr" data-code-label="Bloc de code."',
+		' data-lang="en" data-code-label="Code block."',
+	]);
+	// Right after Copy answer, its labels in the page's language: one shows while the answer is read, one otherwise.
+	assert.match(
+		out,
+		/<\/svg>Copy answer<\/button><button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"[^>]*><svg[^>]*>.*?<\/svg><span class="speak-start">Read aloud<\/span><span class="speak-stop">Stop reading<\/span><\/button>/s,
+	);
+	const french = await html(Entries({ view: view([user("heure ?"), assistant("Il est midi.")]), language: "fr" }));
+	assert.match(
+		french,
+		/data-lang="fr" data-code-label="Bloc de code\."><svg[^>]*>.*?<\/svg><span class="speak-start">Lire à voix haute<\/span><span class="speak-stop">Arrêter la lecture<\/span>/s,
+	);
+	// No answer, nothing to read.
+	assert.ok(!(await html(Entries({ view: view([user("hi")]), language: "en" }))).includes("data-speak"));
+});
+
 test("an answer offers a branch from it to a reader who may make one, asking first and posting the answer's entry", async () => {
 	const answer = assistant("Paris, then Lyon.");
 	const later = assistant("Or Marseille.");
@@ -1603,7 +1640,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 	assert.match(
 		out,
 		new RegExp(
-			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button></div></div></div></div></div>`,
+			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button><button type="button" role="menuitem" id="answer-${done.id}-speak" data-speak="true" data-lang="en" data-code-label="Code block\\."><svg[^>]*>.*?</svg><span class="speak-start">Read aloud</span><span class="speak-stop">Stop reading</span></button></div></div></div></div></div>`,
 			"s",
 		),
 	);

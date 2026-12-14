@@ -73,6 +73,12 @@ On an app's page, the swipe goes back to the Apps page instead.
   Starring, renaming, sharing, moving or deleting the thread does it to every version.
 - Under each of your answers: a button back to its start, and «Plus» (“More”), a menu that says atop it when you
   answered and how long you worked, and copies the answer with «Copier la réponse» (“Copy answer”).
+- In that menu, «Lire à voix haute» (“Read aloud”) reads the answer aloud with a voice of the person's own device, in
+  the language the answer is written in: its text without the Markdown, a few words saying there is code in place of
+  each code block, and no source numbers. Only a voice that runs on the device reads, never one that sends the text
+  to the browser's maker, so nothing leaves the device. While it reads, «Arrêter la lecture» (“Stop reading”), above
+  the message box and in place of the item, stops it; reading another answer, leaving the page or switching to another
+  app stops it too. The item is hidden when the device has no voice of its own for the answer's language.
 - In the «Plus» (“More”) menu under your last answer to the person's last message, or as a button under its error
   when you failed before answering, «Redemander» (“Ask again”) makes such a version with the same message, for
   another answer. It is offered only when your answer changed nothing beyond the conversation: not after

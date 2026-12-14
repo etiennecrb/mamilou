@@ -6,7 +6,7 @@ import { openOnLongPress } from "./dialogs.js";
 // --- Live region --------------------------------------------------------------------------------------------
 // One polite region for the whole page. The live part changes ten times a second while an answer streams, so it is
 // not a live region itself: the region says once that the answer finished, with its text, and what a click copied.
-function announce(text) {
+export function announce(text) {
 	const region = document.getElementById("announcer");
 	if (!region) {
 		return;
@@ -518,6 +518,10 @@ function dropRequest(node, next) {
 		queueMicrotask(() => window.htmx?.process(node));
 	}
 }
+// The answer being read aloud keeps its item's mark, which makes it say Stop reading (app/speech.js): the server's HTML
+// has none, and the next answer's snapshots morph the turn it is in. Only that item: <body> names it.
+const keepReading = (name, node, mutation) =>
+	!(name === "data-reading" && mutation === "remove" && node.id === document.body.dataset.reading);
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
 		keepOpen(name, node, mutation) &&
@@ -525,7 +529,8 @@ if (window.Idiomorph) {
 		keepSetUp(name, mutation) &&
 		keepMenu(name, node) &&
 		keepEntering(name, mutation) &&
-		keepEditor(name, node);
+		keepEditor(name, node) &&
+		keepReading(name, node, mutation);
 	window.Idiomorph.defaults.callbacks.beforeNodeMorphed = (node, next) => {
 		if (!keepRefusal(node)) {
 			return false;

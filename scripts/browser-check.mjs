@@ -403,7 +403,7 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the sixteen modules load`, modules.size === 16, [...modules].join(", "));
+	check(`${name}: the seventeen modules load`, modules.size === 17, [...modules].join(", "));
 
 	const at = (what) => steps.set(context, what);
 

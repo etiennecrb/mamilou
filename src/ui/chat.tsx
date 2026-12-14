@@ -100,6 +100,7 @@ import {
 	RotateCcwIcon,
 	Spinner,
 	UsersIcon,
+	Volume2Icon,
 } from "./icons.tsx";
 import { GrantCard, type GrantDraw, grantLine, libraryPaths } from "./library.tsx";
 import { MapEmbed } from "./map.tsx";
@@ -109,6 +110,7 @@ import { NoteExcerpt } from "./notes.tsx";
 import { PersonMark } from "./person.tsx";
 import { ScheduleCard, ScheduledBubble, schedulingLine } from "./scheduled.tsx";
 import { AnswerSources, type TurnPages, turnPages } from "./sources.tsx";
+import { spokenLanguage } from "./spoken-language.ts";
 import { toolKind, toolLabel } from "./tool-name.ts";
 
 /** A call's result: its text, whether it failed, and its details, which say what a map or a file shows. */
@@ -155,7 +157,8 @@ function durationOf(ms: number, language: Language): string {
  * following stops), then a menu of the rest. Atop the menu, when the answer was written and how long the work took,
  * from the person's message (`since`, or the first request's start when the turn follows a divider instead) to the end
  * of the last response, through every response, retry and tool call between; an answer from before pi-ai measured
- * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Ask again, under the last
+ * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Read aloud, which
+ * reads it with a voice of the device in the language it is written in (app/speech.js), Ask again, under the last
  * answer, and Branch from here. The menu, and both buttons' tooltips, open above their button, over the answer, so the
  * last answer's do not run past the transcript's end, where the composer cuts them; on a phone the menu is a sheet.
  * With a pointer the toolbar shows on hover; a touch screen, which has no hover, always shows it. Ask again refused for
@@ -185,6 +188,7 @@ function AnswerToolbar({
 	language: Language;
 	timeZone?: string;
 }) {
+	const spoken = spokenLanguage(text, language);
 	const ended = last.timestamp + (last.durationMs ?? 0);
 	// A message is taken up before its first request; a time after it is not one to measure from.
 	const started = since !== undefined && since <= first.timestamp ? since : first.timestamp;
@@ -224,6 +228,20 @@ function AnswerToolbar({
 				<button type="button" role="menuitem" data-copy={text} data-copied-label={t(language, "copied")}>
 					<CopyIcon />
 					{t(language, "copyAnswer")}
+				</button>
+				{/* Hidden until the device has a voice of its own for the answer's language (app/speech.js, app.css). Its id
+				    names the answer being read, through the snapshots that morph the transcript. */}
+				<button
+					type="button"
+					role="menuitem"
+					id={`answer-${entry}-speak`}
+					data-speak
+					data-lang={spoken}
+					data-code-label={t(spoken, "spokenCodeBlock")}
+				>
+					<Volume2Icon />
+					<span class="speak-start">{t(language, "readAloud")}</span>
+					<span class="speak-stop">{t(language, "stopReading")}</span>
 				</button>
 				{retry !== undefined && (
 					<button
