@@ -96,4 +96,8 @@ The app calls the model providers of `MODELS` and Wikimedia Commons, and, when t
 
 Each role's provider receives what that role sees. Each conversation goes to the provider of its entry, the `default` one unless a person picked another in the composer: it gets everything in that conversation, and the messages its search of past conversations finds in the others its readers may see. The `guard` one gets the person's messages and each judged call's arguments. The `light` one gets each conversation's first message, for its title; the steps a recap names, with their arguments and the start of their results; the files' excerpts and images; the project summaries and connector sentences; and the tools' descriptions. Maps results reach the provider of the conversation's entry and the `light` one, and the `guard` one when a call's arguments carry them.
 
+Dictation and the cloud voice go through the server, and only when set. With `TRANSCRIPTION`, its provider receives each recording a person makes with the mic button, and sends back the text. With `SPEECH`, its provider receives the text of each answer read aloud, in pieces. The browser calls neither. The server keeps neither the audio nor the text past the request, and logs neither. Without `SPEECH`, read aloud uses only the voices that run on the device, so the text stays there.
+
 The app's only cookies remember the language and the theme.
+
+**Limits.** What the transcription and speech providers keep of the audio and the text, and whether they train on it, is up to their terms: [check them](configuration.md#dictation-and-read-aloud) before setting either. Over http to a private host, a recording crosses that network unencrypted. Whether a voice runs on the device is what the browser says of it.
