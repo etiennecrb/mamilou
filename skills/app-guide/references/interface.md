@@ -148,9 +148,10 @@ one yourself.
 
 ## What it costs
 
-Every request to the model costs the owner money, at the model's catalog price. The amounts are in US dollars and are
-estimates, from what the provider reports: they can drift from the provider's bill, and they leave out the same key
-used elsewhere.
+Every request to the model costs the owner money, at the model's catalog price, and so do dictation and read aloud's
+cloud voice, when the admin set them up, at the price of their settings; the device's own voices cost nothing. The
+amounts are in US dollars and are estimates, from what the provider reports: they can drift from the provider's bill,
+and they leave out the same key used elsewhere.
 
 - **Each person** sees their own month in «Préférences» (“Settings”), «Toi» (“You”), «Ta consommation» (“Your
   usage”): their conversations and their scheduled tasks.
