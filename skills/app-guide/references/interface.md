@@ -16,8 +16,9 @@ On an app's page, the swipe goes back to the Apps page instead.
 - Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
   programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps service, `apps.md`) and «Projets»
   (“Projects”). The Projects row opens the Projects page, where «Nouveau projet» (“New project”) makes one, and its
-  arrow unfolds the active projects, each unfolding to its three latest conversations. It starts folded, but in a project's
-  page or conversation. Archived projects are on the Projects page only.
+  arrow unfolds the active projects, one row each that opens its page, with its menu at the end. It starts folded,
+  but in a project's page or conversation. A project's conversations are in the list below and on its page. Archived
+  projects are on the Projects page only.
 - The conversations: those that wait for the person's answer first, under «Attendent ta réponse» (“Waiting for
   you”), then the starred ones, then the rest grouped by the day someone last wrote in them. A spinner marks one you
   are working on, an amber dot one that waits for an answer, a clock a run of a scheduled task, and a branch's mark a

@@ -11,7 +11,7 @@ accounts. It is a layer over a topic note.
   summary. Suggest one when an effort spans several conversations, or when files for it pile up.
 - **Its conversations:** a new one starts in it from its page, «Nouvelle conversation» (“New conversation”) («Commencer une conversation», “Start a conversation”,
   before its first), or from
-  the sidebar's project row; an existing one is moved into it from its menu. Each reads the project's note first and
+  the menu of its row in the sidebar; an existing one is moved into it from its menu. Each reads the project's note first and
   opens its documents without asking.
 - **Its documents:** the files given to its conversations and the ones you make there are kept in its documents, for
   its other conversations. See `documents.md`.

@@ -1842,9 +1842,9 @@
 	.thread-whose {
 		@apply ms-auto flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.625rem] font-semibold text-muted-foreground [&>svg]:size-3;
 	}
-	/* Show more under a list, and New in a project's fold: rows of their own, with their icon, quieter than the
-	   conversations' titles. Basecoat colours every row like a title, so these outrank it. */
-	#threads li > :is(.thread-more, .project-fold-new) {
+	/* Show more under the list: a row of its own, with its icon, quieter than the conversations' titles. Basecoat
+	   colours every row like a title, so this outranks it. */
+	#threads li > .thread-more {
 		@apply text-muted-foreground hover:text-sidebar-accent-foreground;
 	}
 	/* Under a finger, every row is 40px tall. */
@@ -1867,7 +1867,6 @@
 		--row: var(--sidebar);
 	}
 	#threads li:has(> a:is(:hover, [aria-current="page"])),
-	#threads li:has(> details > summary:hover),
 	#threads li:has(> .thread-menu:hover),
 	#threads li:has(> .thread-menu > [aria-expanded="true"]) {
 		--row: var(--sidebar-accent);
@@ -1911,14 +1910,11 @@
 		#threads .thread-menu {
 			@apply opacity-0;
 		}
-		/* A project's row holds its conversations: its menu shows for its own line, not for theirs. */
 		#threads li > .thread-menu:hover,
 		#threads li .thread-menu:has(> [aria-expanded="true"]),
 		#threads li > .thread-menu:has(:focus-visible),
-		#threads li:not([data-project]):hover > .thread-menu,
-		#threads li:not([data-project]):has(:focus-visible) > .thread-menu,
-		#threads li[data-project]:has(> details > summary:hover) > .thread-menu,
-		#threads li[data-project]:has(> details > summary :focus-visible) > .thread-menu {
+		#threads li:hover > .thread-menu,
+		#threads li:has(:focus-visible) > .thread-menu {
 			@apply opacity-100;
 		}
 		#threads li:hover :is(.thread-spinner, .thread-waiting) {
@@ -1926,11 +1922,9 @@
 		}
 	}
 	/* The menu button sits over the row's end: the pointer on it, or its menu open, keeps the row lit as its link's own
-	   hover does, a project's line included. Browsers drop a :has() inside another, so the open menu has its own lines. */
+	   hover does. Browsers drop a :has() inside another, so the open menu has its own line. */
 	#threads li:has(> .thread-menu:hover) > a,
-	#threads li:has(> .thread-menu > [aria-expanded="true"]) > a,
-	#threads li:has(> .thread-menu:hover) > details > summary,
-	#threads li:has(> .thread-menu > [aria-expanded="true"]) > details > summary {
+	#threads li:has(> .thread-menu > [aria-expanded="true"]) > a {
 		@apply bg-sidebar-accent text-sidebar-accent-foreground;
 	}
 	/* A touch screen has no hover: a long press on the row opens its menu (app/sidebar.js), so the title gets the whole row and
@@ -2068,15 +2062,22 @@
 	.panel-list > li:has(> .panel-item-action) > .panel-item {
 		@apply min-w-0 flex-1;
 	}
-	/* The projects under it, a step in, without the line a project's conversations have under it. */
+	/* The projects under it, a step in, with no line beside them, one row under the other as the conversations are.
+	   Open, it fades in rather than growing as Basecoat animates details, so its content need not be clipped to its
+	   height: a project's menu hangs past it, over the list below. Not moved as Basecoat moves a nested list, which
+	   would make it a layer the rows after it paint over, menu included. */
 	#projects-fold::details-content {
 		@apply px-0;
+		transition-property: opacity;
+	}
+	#projects-fold[open]::details-content {
+		@apply overflow-visible;
 	}
 	#projects-fold > ul {
-		@apply translate-x-0 border-s-0 ps-3 pe-0;
+		@apply translate-none gap-0 border-s-0 ps-3 pe-0;
 	}
-	/* A project in the sidebar is a fold: its name is a link to its page, and the rest of its line, the folder and
-	   Basecoat's chevron, unfolds its conversations. */
+	/* The sidebar's Projects row is a fold: its name is a link to the Projects page, and the rest of its line, the
+	   folders and Basecoat's chevron, unfolds the projects. */
 	.project-fold > summary {
 		@apply cursor-pointer list-none;
 	}
@@ -2089,9 +2090,10 @@
 	.project-fold-name[aria-current="page"] {
 		@apply font-medium;
 	}
-	/* A project's menu sits at the end of its own line, before the chevron that unfolds it, not over its conversations. */
-	#threads li[data-project] > .project-menu {
-		@apply bottom-auto end-7 h-8;
+	/* A project's row while one of its conversations is open: its name only is marked, and that conversation's row
+	   stays the lit one. */
+	#threads li > a[aria-current="true"] {
+		@apply font-medium;
 	}
 	/* The conversation's project before its title in the header, a link to its page: both truncate, the title last. A
 	   narrow screen leaves the title the whole header: the project is in the panel and the sidebar there too. */

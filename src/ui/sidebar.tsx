@@ -308,22 +308,21 @@ export function projectsOf(notes: NotesData | undefined, conversations: readonly
 
 /** How many conversations the list shows before Show more, after the starred ones, which always show. */
 const THREADS_SHOWN = 10;
-/** How many of its conversations a project's fold shows before Show more. */
-const PROJECT_THREADS_SHOWN = 3;
 
 /**
- * The button under a list that shows `THREADS_SHOWN` more of its rows, a chevron before it as New has its plus, so it
- * reads as an action beside the conversations' titles. Every row is on the page, and app/sidebar.js shows as many as the reader asked for in this tab, the open conversation always. Hidden when there is
- * nothing more to show.
+ * The button under the list that shows `THREADS_SHOWN` more of its conversations, a chevron before it as New chat has
+ * its plus, so it reads as an action beside the conversations' titles. Every row is on the page, and app/sidebar.js
+ * shows as many as the reader asked for in this tab, the open conversation always. Hidden when there is nothing more
+ * to show.
  */
-function ShowMore({ list, shown, more, language }: { list: string; shown: number; more: boolean; language: Language }) {
+function ShowMore({ more, language }: { more: boolean; language: Language }) {
 	return (
 		<li data-more-row hidden={!more}>
 			<button
 				class="thread-more"
 				type="button"
-				data-more={list}
-				data-shown={String(shown)}
+				data-more="threads"
+				data-shown={String(THREADS_SHOWN)}
 				data-keep-mobile-sidebar-open
 			>
 				<ChevronDownIcon />
@@ -334,24 +333,22 @@ function ShowMore({ list, shown, more, language }: { list: string; shown: number
 }
 
 /**
- * Which of `rows` start hidden, in order: those past the first `shown`, except the open conversation, and the archived
- * ones, which only the search finds. Starred rows, and those that wait on an answer, always show and do not count,
- * unless `starred` is false.
+ * Which of `rows` start hidden, in order: those past the first `THREADS_SHOWN`, except the open conversation, and the
+ * archived ones, which only the search finds. Starred rows, and those that wait on an answer, always show and do not
+ * count.
  */
 function limited(
 	rows: readonly ChatSummary[],
-	shown: number,
 	active: ConversationId | undefined,
-	starred = true,
 ): { hidden: Set<ConversationId>; more: boolean } {
 	const hidden = new Set<ConversationId>();
 	let counted = 0;
 	for (const row of rows) {
 		if (row.archived) {
 			hidden.add(row.id);
-		} else if (!(starred && (row.pinned || row.waiting))) {
+		} else if (!(row.pinned || row.waiting)) {
 			counted += 1;
-			if (counted > shown && row.id !== active) {
+			if (counted > THREADS_SHOWN && row.id !== active) {
 				hidden.add(row.id);
 			}
 		}
@@ -374,7 +371,7 @@ export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: bo
 			id={id}
 			menu={`${id}-menu`}
 			label={t(language, "threadActionsFor", { title: note.title })}
-			class={tile ? "app-tile-menu" : "thread-menu project-menu"}
+			class={tile ? "app-tile-menu" : "thread-menu"}
 			keepSidebar={tile ? undefined : true}
 		>
 			{!archived && (
@@ -423,94 +420,66 @@ export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: bo
 }
 
 /**
- * The Projects page's row atop the conversations, as the pages' rows above it are, with New project (its +) at its end.
- * While there are active projects it is a fold: its name goes to the Projects page, and the rest of its row unfolds
- * them, each a fold of its own whose name goes to its page and whose row unfolds its latest conversations, Show more,
- * then a new chat in it; its menu is at its end. Archived projects are on the Projects page only. A fold stays as the
- * reader left it in the tab (app/transcript.js keeps it, theme.js reopens it before the first paint), and starts open on
- * a project's page or one of its conversations.
+ * The Projects page's row atop the conversations, as the pages' rows above it are. While there are active projects it
+ * is a fold: its name goes to the Projects page, and the rest of its row unfolds them, one row each, whose name goes to
+ * its page and whose menu is at its end, as a conversation's is. Their conversations are in the list below and on their
+ * pages. Archived projects are on the Projects page only. The fold stays as the reader left it in the tab
+ * (app/transcript.js keeps it, theme.js reopens it before the first paint), and starts open on a project's page or one
+ * of its conversations. A project's row is lit on its page; while one of its conversations is open its name only is
+ * marked, so that conversation's row stays the lit one.
  */
 function ProjectGroup({
 	projects,
-	conversations,
-	active,
+	activeIn,
 	open,
 	language,
 }: {
 	projects: readonly Note[];
-	conversations: readonly ChatSummary[];
-	active?: ConversationId;
+	/** The project the open conversation is in, unless it is archived. */
+	activeIn?: number;
 	/** The project whose page is open, or the Projects page (`all`). */
 	open?: number | "all";
 	language: Language;
 }) {
-	const folds = projects.map((note) => {
-		const chats = conversations
-			.filter((chat) => chat.project?.id === note.id && !chat.archived)
-			.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-		const here = note.id === open || chats.some((chat) => chat.id === active);
-		// Starred or not, a project's conversations all count: the fold is in order of the last message.
-		const { hidden, more } = limited(chats, PROJECT_THREADS_SHOWN, active, false);
-		return {
-			here,
-			row: (
-				<li data-thread data-project>
-					<details id={`project-fold-${note.id}`} class="project-fold" open={here}>
-						<summary>
-							{note.owner === undefined ? <UsersIcon /> : <FolderIcon />}
-							<a
-								class="project-fold-name"
-								href={`/projects/${note.id}`}
-								aria-current={note.id === open ? "page" : undefined}
-								title={note.title}
-								data-hold
-							>
-								{note.title}
-							</a>
-						</summary>
-						<ul>
-							{chats.map((chat) => (
-								<li data-project-chat hidden={hidden.has(chat.id)}>
-									<a href={`/c/${chat.id}`} aria-current={chat.id === active ? "page" : undefined} title={chat.title}>
-										<BranchMark conversation={chat} language={language} />
-										<span>{chat.title}</span>
-										<WhoseMark conversation={chat} language={language} />
-									</a>
-								</li>
-							))}
-							<ShowMore list={`project-${note.id}`} shown={PROJECT_THREADS_SHOWN} more={more} language={language} />
-							<li>
-								<a class="project-fold-new" href={`/projects/${note.id}/new`}>
-									<PlusIcon />
-									<span>{t(language, "newChat")}</span>
-								</a>
-							</li>
-						</ul>
-					</details>
-					<ProjectRowMenu note={note} language={language} />
-				</li>
-			),
-		};
-	});
 	const current = open === "all" ? "page" : undefined;
+	const marked = (note: Note) => {
+		if (note.id === open) {
+			return "page";
+		}
+		return note.id === activeIn ? "true" : undefined;
+	};
 	return (
 		<ul>
 			<li>
-				{folds.length === 0 ? (
+				{projects.length === 0 ? (
 					// Nothing to unfold: the row is the page's link alone, as the pages' rows above it are.
 					<a href="/projects" aria-current={current}>
 						<FoldersIcon />
 						<span>{t(language, "projects")}</span>
 					</a>
 				) : (
-					<details id="projects-fold" class="project-fold" open={folds.some((fold) => fold.here)}>
+					<details
+						id="projects-fold"
+						class="project-fold"
+						open={projects.some((note) => note.id === open || note.id === activeIn)}
+					>
 						<summary data-active={current === undefined ? undefined : "true"}>
 							<FoldersIcon />
 							<a class="project-fold-name" href="/projects" aria-current={current}>
 								{t(language, "projects")}
 							</a>
 						</summary>
-						<ul>{folds.map((fold) => fold.row)}</ul>
+						<ul>
+							{projects.map((note) => (
+								<li>
+									<a href={`/projects/${note.id}`} aria-current={marked(note)} title={note.title} data-hold>
+										{note.owner === undefined ? <UsersIcon /> : <FolderIcon />}
+										<span>{note.title}</span>
+									</a>
+									<ProjectRowMenu note={note} language={language} />
+								</li>
+							))}
+						</ul>
 					</details>
 				)}
 			</li>
@@ -547,7 +516,6 @@ export function ThreadList({
 	const groups = groupThreads(conversations, language, timeZone, now);
 	const { hidden, more } = limited(
 		groups.flatMap((group) => group.threads),
-		THREADS_SHOWN,
 		active,
 	);
 	// A group whose rows all start hidden, archived or past Show more, starts hidden too: app/sidebar.js shows it as Show
@@ -556,8 +524,9 @@ export function ThreadList({
 		<div class="thread-list px-2 pb-2">
 			<ProjectGroup
 				projects={projects}
-				conversations={conversations}
-				active={active}
+				activeIn={
+					conversations.find((conversation) => conversation.id === active && !conversation.archived)?.project?.id
+				}
 				open={projectOpen}
 				language={language}
 			/>
@@ -603,7 +572,7 @@ export function ThreadList({
 				</div>
 			))}
 			<ul class="thread-more-list">
-				<ShowMore list="threads" shown={THREADS_SHOWN} more={more} language={language} />
+				<ShowMore more={more} language={language} />
 			</ul>
 		</div>
 	);
@@ -611,8 +580,8 @@ export function ThreadList({
 
 /**
  * Whose a row's conversation is, after its title: someone else's picture or initial when it is theirs, shared with the
- * reader, and the family's mark on the reader's own shared ones. Nothing on a private one, which is the reader's. A
- * family project's conversations are all shared, so its fold marks only the others'.
+ * reader, and the family's mark on the reader's own shared ones, a family project's included. Nothing on a private one,
+ * which is the reader's.
  */
 function WhoseMark({ conversation, language }: { conversation: ChatSummary; language: Language }) {
 	if (!conversation.mine) {
@@ -625,7 +594,7 @@ function WhoseMark({ conversation, language }: { conversation: ChatSummary; lang
 			/>
 		);
 	}
-	if (conversation.shared && conversation.project?.family !== true) {
+	if (conversation.shared) {
 		return (
 			<span class="thread-whose" role="img" aria-label={t(language, "sharedWithFamily")}>
 				<UsersIcon />
