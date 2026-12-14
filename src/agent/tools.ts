@@ -16,7 +16,7 @@ import { dayNumber } from "./zone.ts";
 // A third-party web service arrives through MCP instead: see mcp.ts.
 
 /** A time as the model reads it, in `timeZone`: "Sunday 1 November 2026 at 11:10". */
-function timeText(at: number, timeZone: string): string {
+export function timeText(at: number, timeZone: string): string {
 	return new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone }).format(at);
 }
 

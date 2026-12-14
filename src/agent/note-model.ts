@@ -7,6 +7,9 @@ export const NOTE_EDIT_TOOL = "note_edit";
 
 export const NOTE_SEARCH_TOOL = "note_search";
 
+/** The search of what people wrote in past conversations (`conversation-search.ts`), which notes stand beside. */
+export const CONVERSATION_SEARCH_TOOL = "conversation_search";
+
 /** The note every prompt holds whole. It is never renamed, archived or merged. */
 const SPECIAL_NOTES = ["family"] as const;
 

@@ -32,7 +32,7 @@ import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
-import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner } from "./threads.ts";
+import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage.ts";
 
 /** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
@@ -128,7 +128,7 @@ export function forkings(deps: ForkDeps) {
 		const named = history?.text ?? "";
 		return harness.commit(async (tx) => {
 			// The forks already made from where this one comes from: a version's thread, or a branch's source.
-			const from = await tx.doc(Fork, fork.kind === "version" && fork.of !== undefined ? fork.of : source);
+			const from = await tx.doc(Fork, versionRoot(fork, source));
 			const made = await madeAlready(tx, fork.kind === "version" ? from.versions : from.branches, fork.request);
 			if (made !== undefined) {
 				return made;
@@ -308,8 +308,7 @@ export function forkings(deps: ForkDeps) {
 
 	/** The conversation thread `id` started as: `id` itself, unless it is a version of another. */
 	async function threadRoot(id: ConversationId): Promise<ConversationId> {
-		const own = await harness.snapshot(Fork, id, context);
-		return own?.kind === "version" && own.of !== undefined ? own.of : id;
+		return versionRoot(await harness.snapshot(Fork, id, context), id);
 	}
 
 	/**
