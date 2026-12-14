@@ -5,6 +5,7 @@
 // starts the page once it is parsed.
 import "./dialogs.js";
 import "./composer.js";
+import "./dictation.js";
 import "./transcript.js";
 import "./cards.js";
 import "./panel.js";

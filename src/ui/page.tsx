@@ -397,6 +397,7 @@ export function Page({
 	connectors,
 	model,
 	spend,
+	dictation,
 }: {
 	conversations: readonly ChatSummary[];
 	/** The notes, whose projects the sidebar lists. */
@@ -443,6 +444,8 @@ export function Page({
 	model?: ModelPicker;
 	/** What the open conversation cost so far, with its warning's amount: past it, a line above the composer says so. */
 	spend?: ConversationCost;
+	/** Whether TRANSCRIPTION is set: the composer has a mic. */
+	dictation?: boolean;
 }) {
 	const open = conversations.find((conversation) => conversation.id === active);
 	const isEmpty = view === undefined || view.entries.length === 0;
@@ -519,6 +522,7 @@ export function Page({
 										model={modelPicker}
 										language={language}
 										autofocus
+										dictation={dictation}
 									/>
 								)}
 							</section>
@@ -592,6 +596,7 @@ export function Page({
 							model={modelPicker}
 							language={language}
 							autofocus
+							dictation={dictation}
 						/>
 					)}
 				</div>

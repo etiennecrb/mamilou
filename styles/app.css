@@ -397,7 +397,11 @@
 	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. The
 	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
-		.composer:not([data-open], :has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))) {
+		.composer:not(
+				[data-open],
+				[data-dictating],
+				:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
+			) {
 			& > .composer-input {
 				@apply col-span-1 col-start-2 min-h-12 px-1.5 py-3;
 			}
@@ -409,6 +413,51 @@
 				@apply hidden;
 			}
 		}
+	}
+
+	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send; while it
+	   records, a red dot and how long it has listened, with a cancel beside it; while the server transcribes, a spinner.
+	   On a phone at rest, a recording opens the composer into its card (above), so the timer and the cancel have room. */
+	.composer-dictate,
+	.composer-dictate-cancel,
+	.dictate-dot,
+	.dictate-time,
+	.dictate-spinner {
+		display: none;
+	}
+	html[data-dictation] .composer-dictate,
+	html[data-dictation]
+		.composer:is([data-dictating="starting"], [data-dictating="recording"])
+		.composer-dictate-cancel {
+		display: inline-flex;
+	}
+	.btn.composer-dictate,
+	.btn.composer-dictate-cancel {
+		@apply text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent;
+	}
+	.composer[data-dictating="recording"] .btn.composer-dictate {
+		@apply w-auto gap-1.5 bg-destructive/10 px-3 text-destructive hover:bg-destructive/15 dark:bg-destructive/20 dark:hover:bg-destructive/25;
+	}
+	.composer:where([data-dictating="recording"], [data-dictating="transcribing"]) .composer-dictate > svg {
+		display: none;
+	}
+	.composer[data-dictating="recording"] .dictate-dot {
+		@apply block size-2 rounded-full bg-destructive motion-safe:animate-pulse;
+	}
+	.composer[data-dictating="recording"] .dictate-time {
+		@apply block text-sm font-medium tabular-nums;
+	}
+	.composer[data-dictating="transcribing"] .dictate-spinner {
+		@apply flex motion-safe:animate-spin;
+	}
+	.dictate-status {
+		@apply text-destructive;
+	}
+	.dictate-status[data-tone="note"] {
+		@apply text-muted-foreground;
+	}
+	.dictate-status[data-tone="limit"] {
+		@apply text-attention-foreground;
 	}
 
 	/* The empty-state composer lives in the centered hero, so the footer is not rendered there. */
