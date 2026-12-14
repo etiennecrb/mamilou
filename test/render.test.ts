@@ -1301,6 +1301,41 @@ test("an answer offers to read it aloud after Copy answer, in the language it is
 	assert.ok(!(await html(Entries({ view: view([user("hi")]), language: "en" }))).includes("data-speak"));
 });
 
+test("a cloud voice marks the page, which shows Read aloud with no voice on the device, and none leaves the page as it was", async () => {
+	const conversations = [{ id: 1, title: "Time", ...MINE }] as ChatSummary[];
+	const entries = [user("time?"), assistant("Noon.")];
+	const page = (cloudVoice?: boolean) =>
+		html(
+			Page({
+				conversations,
+				active: 1 as ChatSummary["id"],
+				view: view(entries),
+				language: "en",
+				theme: "system",
+				labels: {},
+				timeZone: "UTC",
+				assetVersion: "test-build",
+				cloudVoice,
+			}),
+		);
+	const cloud = await page(true);
+	assert.match(cloud, /<html lang="en" data-theme="system" data-cloud-voice="">/);
+	// Its Stop reading says why the voice stopped when nothing can take over, in the page's words.
+	assert.match(
+		cloud,
+		/<button id="stop-reading"[^>]*data-failed-label="The voice didn&#39;t load\. Try again in a moment\."><svg/,
+	);
+	// The item is the same either way: the stylesheet shows it from the mark.
+	const item = (out: string) =>
+		/<button type="button" role="menuitem" id="answer-\d+-speak".*?<\/button>/s.exec(out)?.[0];
+	assert.ok(item(cloud));
+	for (const out of [await page(false), await page(undefined)]) {
+		assert.match(out, /<html lang="en" data-theme="system">/);
+		assert.ok(!out.includes("data-cloud-voice"));
+		assert.equal(item(out), item(cloud));
+	}
+});
+
 test("an answer offers a branch from it to a reader who may make one, asking first and posting the answer's entry", async () => {
 	const answer = assistant("Paris, then Lyon.");
 	const later = assistant("Or Marseille.");
