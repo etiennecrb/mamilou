@@ -14,7 +14,16 @@ import { type Authors, Entries, isBusy, Live, MessageMenu, type NoteVersions } f
 import { Composer, SpendWarning } from "./composer.tsx";
 import { Dialog } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
-import { ArrowDownIcon, FolderIcon, GitBranchIcon, PanelLeftIcon, SearchIcon, UsersIcon, XIcon } from "./icons.tsx";
+import {
+	ArrowDownIcon,
+	FolderIcon,
+	GitBranchIcon,
+	PanelLeftIcon,
+	SearchIcon,
+	StopIcon,
+	UsersIcon,
+	XIcon,
+} from "./icons.tsx";
 import { Panel, PanelToggle, panelOf, ViewerPanel } from "./panel.tsx";
 import { PersonMark } from "./person.tsx";
 import { NewProjectButton } from "./projects.tsx";
@@ -553,6 +562,19 @@ export function Page({
 				<button id="jump-latest" class="btn jump-latest" data-variant="outline" data-size="sm" type="button" hidden>
 					<ArrowDownIcon />
 					<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
+				</button>
+				{/* Shown by app/speech.js while an answer is read aloud: the menu that started it closes on the click. */}
+				<button
+					id="stop-reading"
+					class="btn stop-reading"
+					data-variant="outline"
+					data-size="sm"
+					type="button"
+					data-started-label={t(language, "readingAloud")}
+					data-stopped-label={t(language, "readingStopped")}
+				>
+					<StopIcon />
+					{t(language, "stopReading")}
 				</button>
 				<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
 					{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}

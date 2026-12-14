@@ -298,7 +298,17 @@
 	.jump-latest {
 		@apply absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full shadow-md;
 	}
-	.btn.jump-latest[data-variant="outline"] {
+	/* Stop reading floats over the transcript's end while an answer is read aloud, lined up with the composer's end:
+	   clear of Jump to latest, centred, and of the toolbar a pointer brings up under the last answer, at its start. */
+	.stop-reading {
+		@apply absolute bottom-full mb-2 rounded-full shadow-md;
+		inset-inline-end: max(1rem, calc(50% - 23rem));
+	}
+	body:not([data-reading]) .stop-reading {
+		display: none;
+	}
+	.btn.jump-latest[data-variant="outline"],
+	.btn.stop-reading[data-variant="outline"] {
 		@apply border-border bg-background/60 text-foreground backdrop-blur-md hover:bg-muted/80 dark:border-border dark:bg-background/60 dark:hover:bg-muted/80;
 	}
 
@@ -340,6 +350,10 @@
 		}
 		.btn.jump-latest {
 			@apply right-4 left-auto size-11 translate-x-0 rounded-full p-0;
+		}
+		/* Jump to latest is at the end there, and the toolbar has its own row: Stop reading goes to the start. */
+		.stop-reading {
+			inset-inline: 1rem auto;
 		}
 		.jump-latest-label {
 			@apply sr-only;
@@ -1353,6 +1367,22 @@
 			top: calc(100% - 1rem);
 			margin-top: 0;
 		}
+	}
+	/* Read aloud shows only where the device has a voice of its own for the answer's language, which app/speech.js
+	   lists on <html> (data-voices), outside what the transcript's morphs reset. The hiding rule outranks Basecoat's
+	   item, and app/speech.js keeps the menu's keys off a hidden one. While an answer is read, its item says Stop
+	   reading. */
+	.dropdown-menu [data-speak],
+	[data-speak] .speak-stop,
+	[data-speak][data-reading] .speak-start {
+		display: none;
+	}
+	html[data-voices~="en"] [data-speak][data-lang="en"],
+	html[data-voices~="fr"] [data-speak][data-lang="fr"] {
+		display: flex;
+	}
+	[data-speak][data-reading] .speak-stop {
+		display: inline;
 	}
 	/* When an answer was written and how long it took, atop its menu: quiet, each on its line. */
 	.menu-note {
