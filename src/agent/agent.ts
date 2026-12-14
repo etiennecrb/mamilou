@@ -1968,7 +1968,7 @@ export async function openAgent(
 							setMode,
 						}
 					: undefined,
-			/** What they spent this month, in dollars, at the catalog's prices (`usage.ts`). */
+			/** What they spent this month, in dollars, at the catalog's prices and the voices' settings' (`usage.ts`). */
 			spend: (): Promise<number> => costs.spentBy(person),
 			/**
 			 * What conversation `id` cost so far, its branches' and versions' source included, with the line above its

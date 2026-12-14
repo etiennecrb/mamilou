@@ -262,7 +262,7 @@ const en = {
 	usageManage: "Family usage and limits",
 	usageLead: "What the family’s conversations and tasks cost, and the limits that hold them.",
 	usageEstimate:
-		"These figures are estimates: each request at its model’s catalog price, from what the provider reports. Also set a spend limit in the provider’s console.",
+		"These figures are estimates: each request at its model’s catalog price, from what the provider reports, and dictation and read aloud’s cloud voice at the price their setting gives. Also set a spend limit in each provider’s console.",
 	usageAlertNow: "This month passed {level}% of the budget on {day}.",
 	usageAlertThen: "Passed {level}% of the budget on {day}.",
 	usageTotalNow: "So far this month",
@@ -1068,7 +1068,7 @@ const fr: Record<MessageKey, string> = {
 	usageManage: "Consommation et limites de la famille",
 	usageLead: "Ce que coûtent les conversations et les tâches de la famille, et les limites qui les encadrent.",
 	usageEstimate:
-		"Ces chiffres sont des estimations : chaque requête au prix catalogue de son modèle, d’après ce que le fournisseur indique. Fixe aussi une limite de dépense dans la console du fournisseur.",
+		"Ces chiffres sont des estimations : chaque requête au prix catalogue de son modèle, d’après ce que le fournisseur indique, et la dictée et la voix en ligne de la lecture à voix haute au prix que donne leur réglage. Fixe aussi une limite de dépense dans la console de chaque fournisseur.",
 	usageAlertNow: "Ce mois-ci, les dépenses ont dépassé {level}\u00a0% du budget le {day}.",
 	usageAlertThen: "Les dépenses ont dépassé {level}\u00a0% du budget le {day}.",
 	usageTotalNow: "Jusqu’ici ce mois-ci",
