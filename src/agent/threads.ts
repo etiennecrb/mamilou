@@ -132,6 +132,19 @@ export const Fork = defineDoc<ForkState>({
 	checkpointWhen: () => true,
 });
 
+/** The thread conversation `id` is one version of, `fork` its own: the conversation its first version is. */
+export function versionRoot(fork: ForkState | undefined, id: ConversationId): ConversationId {
+	return fork?.kind === "version" && fork.of !== undefined ? fork.of : id;
+}
+
+/**
+ * The version a thread's row shows, of its `versions` someone wrote in: the one written in last, `last`, the first made
+ * of those written in at once.
+ */
+export function latestVersion<T extends { record: { id: ConversationId }; last: number }>(versions: readonly T[]): T {
+	return versions.reduce((a, b) => (b.last > a.last || (b.last === a.last && b.record.id < a.record.id) ? b : a));
+}
+
 /** Whose a thread is: the person who started it, or the owner for one from before people. */
 export function threadOwner(state: ThreadState): string {
 	return state.owner ?? config.ownerEmail;
@@ -179,7 +192,7 @@ export function changeThread(state: ThreadState, change: ThreadChange, person: s
 }
 
 /** Every conversation record, inside a commit, oldest first. */
-async function allRecords(tx: Tx): Promise<ConversationRecord[]> {
+export async function allRecords(tx: Tx): Promise<ConversationRecord[]> {
 	const records: ConversationRecord[] = [];
 	let cursor: Cursor | undefined;
 	do {
@@ -222,8 +235,7 @@ function ancestorsOf(live: readonly ConversationRecord[], byId: ReadonlyMap<Conv
 
 /** Thread `id`'s versions: the conversation its first version is, and every version of that one. */
 function chainIn(all: readonly Known[], id: ConversationId): ConversationId[] {
-	const own = all.find((known) => known.record.id === id)?.fork;
-	const root = own?.kind === "version" && own.of !== undefined ? own.of : id;
+	const root = versionRoot(all.find((known) => known.record.id === id)?.fork, id);
 	return all
 		.filter((known) => known.record.id === root || (known.fork.kind === "version" && known.fork.of === root))
 		.map((known) => known.record.id);
@@ -235,7 +247,7 @@ function chainIn(all: readonly Known[], id: ConversationId): ConversationId[] {
  */
 export async function versionsOf(tx: Tx, id: ConversationId): Promise<ConversationId[]> {
 	const own = await tx.doc(Fork, id);
-	const root = own.kind === "version" && own.of !== undefined ? own.of : id;
+	const root = versionRoot(own, id);
 	const versions = root === id ? own.versions : (await tx.doc(Fork, root)).versions;
 	return [root, ...(versions ?? [])];
 }

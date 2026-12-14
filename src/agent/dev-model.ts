@@ -5,7 +5,8 @@
 // with ask_user (several, told to ask questions), and reads the answer back. Told to "remember that …", it saves that in
 // Family; asked to "add … to my … list", it adds it to the note the index names, or starts one, and asked to "show my …
 // list", it shows that note in its answer with show_note. Told to "search notes for …", it searches their text with
-// note_search and reads the result back. Asked to make a plan, it
+// note_search and reads the result back; asked "what did I say about …", it searches past conversations for it with
+// conversation_search and reads the result back. Asked to make a plan, it
 // sets a plan of three steps with update_plan and works through them, reading the clock for each. It tidies a
 // project's summary by saying it again, and describes a library file by its name. Asked to add something to the
 // calendar, when it has one, it proposes two events, a repeating one and an all-day one, and reads the decision back.
@@ -32,7 +33,7 @@ import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } fr
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { GUARD_PROMPT } from "./guard.ts";
 import { mcpToolName } from "./mcp.ts";
-import { NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "./note-model.ts";
+import { CONVERSATION_SEARCH_TOOL, NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "./note-model.ts";
 import { PLAN_TOOL, type PlanStep } from "./plan.ts";
 import { RECAP_PROMPT } from "./recap.ts";
 import {
@@ -268,6 +269,24 @@ export function devModelProvider(ids?: readonly string[]) {
 					fauxToolCall(ASK_TOOL, { questions: several ? [room, days] : [room] }, { id: `dev-call-${calls}` }),
 				],
 				{ stopReason: "toolUse" },
+			);
+		}
+		const recalled = /^what\s+did\s+(?:I|we|\w+)\s+(?:say|write)\s+about\s+(.+?)\s*\??$/i.exec(asked)?.[1];
+		if (recalled !== undefined && last?.role === "user") {
+			calls += 1;
+			return fauxAssistantMessage(
+				[
+					fauxThinking("It was said in another conversation: search past conversations."),
+					fauxToolCall(CONVERSATION_SEARCH_TOOL, { pattern: recalled, fixed: true }, { id: `dev-call-${calls}` }),
+				],
+				{ stopReason: "toolUse" },
+			);
+		}
+		if (last?.role === "toolResult" && last.toolName === CONVERSATION_SEARCH_TOOL) {
+			return fauxAssistantMessage(
+				last.isError
+					? `That didn't work: ${contentText(last.content)}`
+					: `In past conversations:\n\n${contentText(last.content)}`,
 			);
 		}
 		const searched = /^search\s+(?:the\s+|my\s+|our\s+)?notes\s+for\s+(.+?)\.?$/i.exec(asked)?.[1];

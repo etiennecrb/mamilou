@@ -111,3 +111,8 @@ export function changed<T>(list: readonly T[], change: (item: T) => T): T[] | un
 
 /** How much of a text a one-line preview quotes: a withdrawn message's notice, a failed run's notification. */
 export const PREVIEW_MAX = 80;
+
+/** `text` without its accents, in any case, so "meteo" finds "Météo": a regular expression keeps its meaning. */
+export function unaccented(text: string): string {
+	return text.normalize("NFD").replace(/\p{M}/gu, "");
+}

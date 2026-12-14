@@ -62,6 +62,7 @@ import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
 import { Allowed, appsBuilderExtension, BUILT_IN_CONNECTORS, builtInView, connectors } from "./connectors.ts";
+import { conversationSearchExtension } from "./conversation-search.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
 import { DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "./dev-mcp.ts";
@@ -127,6 +128,7 @@ import {
 	deletionOf,
 	Fork,
 	forEachThread,
+	latestVersion,
 	openDatabase,
 	purgeDeleted,
 	readable,
@@ -135,6 +137,7 @@ import {
 	type ThreadState,
 	Title,
 	threadOwner,
+	versionRoot,
 	versionsOf,
 } from "./threads.ts";
 import { titleFrom } from "./title.ts";
@@ -352,6 +355,9 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	// so do schedules. `nothing_to_report` is installed but no conversation selects it: a run adds it, and drops it once
 	// done (`settleRun` in `scheduling.ts`).
 	const NotesExtension = notesExtension();
+	// So does the search of past conversations, which reads the Harness and when each was last written in, there by the
+	// time a tool runs (`conversation-search.ts`).
+	const ConversationSearch = conversationSearchExtension(() => ({ harness, lastMessageOf, timeZone: config.timeZone }));
 	const SchedulesExtension = schedulesExtension({ timeZone: config.timeZone, now });
 	const ScheduledRun = scheduledRunExtension();
 	// The prompt's section on the family's apps: installed, but selected only with the family's apps service, as an
@@ -360,13 +366,14 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 	const registry = createRegistry();
 	registry.install(Assistant);
 	registry.install(NotesExtension);
+	registry.install(ConversationSearch);
 	registry.install(SchedulesExtension);
 	registry.install(ScheduledRun);
 	registry.install(AppsExtension);
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`): every conversation's.
 	const Limits = limitsExtension({ owner: config.ownerEmail, timeZone: config.timeZone });
 	registry.install(Limits);
-	const head = [Assistant, NotesExtension, SchedulesExtension, Limits];
+	const head = [Assistant, NotesExtension, ConversationSearch, SchedulesExtension, Limits];
 	// `show_map` only exists with a key for the page to draw the map with. It goes with the Maps connector.
 	const extras: Record<string, Extension[]> = {};
 	if (config.googleMapsEmbedKey !== undefined) {
@@ -1540,8 +1547,7 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 					if (last === undefined || (await openingOf(record.id)) === undefined) {
 						continue;
 					}
-					const fork = await harness.snapshot(Fork, record.id, context);
-					const root = fork?.kind === "version" && fork.of !== undefined ? fork.of : record.id;
+					const root = versionRoot(await harness.snapshot(Fork, record.id, context), record.id);
 					threads.set(root, [...(threads.get(root) ?? []), { record, thread, last }]);
 				}
 				// How many branches each thread has, by its first version: a branch's parent may be any version of it.
@@ -1549,15 +1555,12 @@ export async function openAgent(clock?: AgentClock, built: BuiltModels = buildMo
 				for (const root of threads.keys()) {
 					const parent = byId.get(root)?.parent?.conversationId;
 					if (parent !== undefined && (await harness.snapshot(Fork, root, context))?.kind === "branch") {
-						const of = await harness.snapshot(Fork, parent, context);
-						const from = of?.kind === "version" && of.of !== undefined ? of.of : parent;
+						const from = versionRoot(await harness.snapshot(Fork, parent, context), parent);
 						branches.set(from, (branches.get(from) ?? 0) + 1);
 					}
 				}
 				for (const [root, versions] of threads) {
-					const latest = versions.reduce((a, b) =>
-						b.last > a.last || (b.last === a.last && b.record.id < a.record.id) ? b : a,
-					);
+					const latest = latestVersion(versions);
 					const { record, thread } = versions.find((version) => version.record.id === showing) ?? latest;
 					const opening = await openingOf(record.id);
 					if (opening === undefined) {

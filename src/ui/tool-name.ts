@@ -14,6 +14,7 @@ import {
 	LayoutGridIcon,
 	ListIcon,
 	MapIcon,
+	MessageSquareIcon,
 	NotebookIcon,
 	PlugIcon,
 } from "./icons.tsx";
@@ -41,6 +42,7 @@ const TOOL_KINDS: readonly [RegExp, string, () => Child][] = [
 	[/^(search_places|lookup_weather|compute_routes|resolve_|show_map)/, "map", MapIcon],
 	[/^calendar_/, "calendar", CalendarIcon],
 	[/^(note_|show_note)/, "note", NotebookIcon],
+	[/^conversation_search$/, "conversation", MessageSquareIcon],
 	[/^library_/, "library", FolderIcon],
 	[/^(schedule_|current_time|nothing_to_report)/, "time", ClockIcon],
 	[/^(find_images|show_images?|save_image)$/, "image", FileImageIcon],

@@ -14,6 +14,7 @@ import { textOfUserEntry } from "./messaging.ts";
 import type { NotesData } from "./note-model.ts";
 import type { ScheduleItem } from "./scheduling.ts";
 import { firstMessage } from "./steps.ts";
+import { unaccented } from "./text.ts";
 
 /** The groups of results, in the order the dialog shows them. */
 export const SEARCH_GROUPS = ["conversations", "notes", "documents", "scheduled", "apps", "actions"] as const;
@@ -91,7 +92,7 @@ const SNIPPET_LENGTH = 110;
 
 /** `text` as the search compares it: lowercase and without accents, so "meteo" finds "Météo". */
 export function fold(text: string): string {
-	return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+	return unaccented(text).toLowerCase();
 }
 
 /** A text as written, and folded once, for a long one searched again and again. */

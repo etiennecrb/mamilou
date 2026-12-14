@@ -70,7 +70,7 @@ import {
 	type Version,
 } from "./note-model.ts";
 import { type Audience, addressName, FAMILY, nameOf, ownerFor, People, type PeopleData, reaches } from "./people.ts";
-import { changed, cut, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, cut, markErased, plain, unaccented, visible, visibleLine, wholeOnErasure } from "./text.ts";
 import { audienceOf, chatSource, isForgotten, Thread, threadOwner } from "./threads.ts";
 import { DAY_MS } from "./zone.ts";
 
@@ -1603,7 +1603,7 @@ const showNote = defineTool({
 });
 
 /** A search's pattern, in characters, at most. */
-const PATTERN_MAX = 500;
+export const PATTERN_MAX = 500;
 /**
  * A pattern's steps, once RE2 expands its repeats, at most. RE2 runs in time linear in the text, but also in the
  * pattern's steps when its fast engine gives up: chained counts such as "[ab]{1000}" made a single line of 20,000
@@ -1617,16 +1617,16 @@ const PATTERN_STEPS_MAX = 600;
 const SEARCH_MS = 1_000;
 const SEARCH_LIMIT = 50;
 const SEARCH_LIMIT_MAX = 200;
-const SEARCH_CONTEXT_MAX = 20;
+export const SEARCH_CONTEXT_MAX = 20;
 /** A search's result, in characters, at most, whatever the pattern matches. */
 const SEARCH_OUTPUT_MAX = 10_000;
 /** A line shown longer than this is cut around its match. */
-const SEARCH_LINE_MAX = 300;
+export const SEARCH_LINE_MAX = 300;
 /** How much of a long line is looked at at once for where its match starts, to cut around it. */
 const MATCH_WINDOW = 1_000;
 const SEARCH_FIELDS = ["text", "title", "summary", "aliases"] as const;
 const SEARCH_OUTPUTS = ["lines", "notes", "count"] as const;
-const LINE_CUT = " [line cut]";
+export const LINE_CUT = " [line cut]";
 
 /** Why RE2 refused `pattern`, from the part it names, in words that say what to change. */
 function patternFault(pattern: string, error: unknown): string {
@@ -1648,8 +1648,12 @@ function patternFault(pattern: string, error: unknown): string {
 	return `${fault}: ${quote(part)}`;
 }
 
-/** `pattern` as RE2 runs it: matched literally when `fixed`, in any case unless `caseSensitive`. */
-function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean): RE2JS {
+/**
+ * `pattern` as RE2 runs it: matched literally when `fixed`, in any case unless `caseSensitive`, and without its accents
+ * when `accents` is false, for a text searched without its own (`unaccented`). Only the accents go: lowercase would
+ * change what `\S` or `\W` mean.
+ */
+export function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean, accents = true): RE2JS {
 	if (pattern === "") {
 		throw new NoteError("Give a pattern: the text, or the regular expression, to find.");
 	}
@@ -1658,7 +1662,8 @@ function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean):
 	}
 	let compiled: RE2JS;
 	try {
-		compiled = RE2JS.compile(fixed ? RE2JS.quote(pattern) : pattern, caseSensitive ? 0 : RE2JS.CASE_INSENSITIVE);
+		const source = accents ? pattern : unaccented(pattern);
+		compiled = RE2JS.compile(fixed ? RE2JS.quote(source) : source, caseSensitive ? 0 : RE2JS.CASE_INSENSITIVE);
 	} catch (error) {
 		throw new NoteError(
 			`The pattern ${quote(pattern)} cannot be searched: ${patternFault(pattern, error)}. The syntax is RE2's, as ripgrep's; give fixed for plain text.`,
@@ -1678,7 +1683,7 @@ function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean):
  * would take the edge for the line's start or end, or a repeat would stop short. Failing that, in the whole line,
  * which the cap on a pattern's steps keeps to a few hundred milliseconds.
  */
-function matchStart(pattern: RE2JS, line: string): number {
+export function matchStart(pattern: RE2JS, line: string): number {
 	for (let at = 0; at < line.length; at += MATCH_WINDOW / 2) {
 		const window = line.slice(at, at + MATCH_WINDOW);
 		const matcher = pattern.test(window) ? pattern.matcher(window) : undefined;
@@ -1693,7 +1698,7 @@ function matchStart(pattern: RE2JS, line: string): number {
 }
 
 /** `line` as a search shows it: whole, or, past SEARCH_LINE_MAX, cut around where it matches (`start`) and marked. */
-function shownLine(line: string, start: number): string {
+export function shownLine(line: string, start: number): string {
 	if (line.length <= SEARCH_LINE_MAX) {
 		return line;
 	}
@@ -1840,7 +1845,7 @@ function searchNotes(data: NotesData, args: SearchArgs, now: () => number): stri
 }
 
 /** A line of a search's result, and whether it is one of the matches, which the limit and the cap count. */
-type ResultLine = { line: string; match: boolean };
+export type ResultLine = { line: string; match: boolean };
 
 /**
  * The lines a search shows, grouped by note: each note's heading, its matching fields, then its matching lines with
@@ -1896,7 +1901,7 @@ function matchedLines(
  * A search's result: its `intro`, then as many of `lines` as fit in SEARCH_OUTPUT_MAX characters, and how many of the
  * matches, in `unit`, it left out: those `limited` says, past the limit, and those past the cap.
  */
-function capped(intro: readonly string[], lines: readonly ResultLine[], unit: string, limited?: string): string {
+export function capped(intro: readonly string[], lines: readonly ResultLine[], unit: string, limited?: string): string {
 	const out = [intro.join(" ")];
 	// Room for the line that says what was left out.
 	let room = SEARCH_OUTPUT_MAX - (out[0]?.length ?? 0) - 200;
