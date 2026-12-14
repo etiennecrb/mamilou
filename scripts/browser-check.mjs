@@ -30,6 +30,7 @@ function startInstance() {
 	const dir = mkdtempSync(join(tmpdir(), "mamilou-browser-check-"));
 	// Only what a process needs to run, never the shell's keys: the faux model answers, under two entries so the
 	// composer has a model picker, and without a Sprite token, an Exa or a Maps key, nothing reaches a billed service.
+	// Dictation points at a closed port on this machine, so the composer has its mic and nothing is ever transcribed.
 	// biome-ignore lint/style/noProcessEnv: the instance it starts gets this environment, on its own data dir and port.
 	const { PATH, HOME, LANG, TZ } = process.env;
 	const kept = Object.entries({ PATH, HOME, LANG, TZ }).filter(([, value]) => value !== undefined);
@@ -40,6 +41,7 @@ function startInstance() {
 		PORT: "0",
 		HOST: "127.0.0.1",
 		MODELS: JSON.stringify(models),
+		TRANSCRIPTION: JSON.stringify({ baseUrl: "http://127.0.0.1:9/v1", model: "none", pricePerMinute: 0 }),
 	};
 	const child = spawn(process.execPath, ["dist/server/index.js"], { env, stdio: ["ignore", "pipe", "inherit"] });
 	const url = new Promise((resolve, reject) => {
@@ -403,7 +405,7 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the seventeen modules load`, modules.size === 17, [...modules].join(", "));
+	check(`${name}: the eighteen modules load`, modules.size === 18, [...modules].join(", "));
 
 	const at = (what) => steps.set(context, what);
 
@@ -565,8 +567,9 @@ async function sweep(
 			model.right,
 		JSON.stringify({ untouched, ...model }),
 	);
-	// The text takes the card's width, with the + and Send on a row below it, once focused; on a phone at rest, empty
-	// and unfocused, all three share one row.
+	// The text takes the card's width, with the +, the mic and Send on a row below it, once focused; on a phone at rest,
+	// empty and unfocused, all four share one row. Where the browser can't record (no data-dictation on <html>), the
+	// mic is hidden and the row holds the + and Send.
 	at("reading the composer's rows");
 	const rows = async () =>
 		page.evaluate(() => {
@@ -574,9 +577,14 @@ async function sweep(
 			const text = box("#composer textarea[name=text]");
 			const plus = box("#composer-menu-trigger");
 			const send = box("#composer [data-send]");
+			const mic = box("#composer [data-dictate]");
+			const recordable = document.documentElement.dataset.dictation !== undefined;
+			const first = recordable ? mic : send;
 			return {
-				below: plus.top >= text.bottom - 1 && send.top >= text.bottom - 1,
-				beside: plus.right <= text.left + 1 && send.left >= text.right - 1,
+				below: plus.top >= text.bottom - 1 && send.top >= text.bottom - 1 && first.top >= text.bottom - 1,
+				beside: plus.right <= text.left + 1 && first.left >= text.right - 1 && first.right <= send.right,
+				mic: recordable ? mic.width > 0 && mic.right <= send.left : mic.width === 0,
+				recordable,
 				phone: matchMedia("(pointer: coarse) and (max-width: 47.99rem)").matches,
 			};
 		});
@@ -586,7 +594,10 @@ async function sweep(
 	const restingRows = await rows();
 	check(
 		`${name}: the composer's buttons sit below its text once focused${restingRows.phone ? ", beside it at rest" : ""}`,
-		focusedRows.below && (restingRows.phone ? restingRows.beside : restingRows.below),
+		focusedRows.below &&
+			focusedRows.mic &&
+			restingRows.mic &&
+			(restingRows.phone ? restingRows.beside : restingRows.below),
 		JSON.stringify({ focusedRows, restingRows }),
 	);
 

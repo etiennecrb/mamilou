@@ -14,9 +14,11 @@ import {
 	FileTextIcon,
 	FolderIcon,
 	LoaderIcon,
+	MicIcon,
 	PaperclipIcon,
 	PlusIcon,
 	StopIcon,
+	XIcon,
 } from "./icons.tsx";
 import { moneyOf } from "./money.ts";
 
@@ -27,6 +29,7 @@ import { moneyOf } from "./money.ts";
  * switches, each ticked while it is on, the library first and then the connectors, which a new chat's draft sends with its first message and a
  * conversation's posts at once (app/composer.js). Right of the "+", with more than one entry of MODELS, the model picker
  * names the entry the next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in.
+ * With dictation, a mic left of Send records what the person says and puts its text in the composer (`Dictation`).
  */
 export function Composer({
 	post,
@@ -37,6 +40,7 @@ export function Composer({
 	model,
 	language,
 	autofocus,
+	dictation,
 }: {
 	post: string;
 	abort?: string;
@@ -60,6 +64,8 @@ export function Composer({
 	language: Language;
 	/** Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before it raises the keyboard. */
 	autofocus?: boolean;
+	/** Whether TRANSCRIPTION is set: the mic shows, where the browser can record (app/dictation.js). */
+	dictation?: boolean;
 }) {
 	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message carries.
 	const switches: { name: string; on: boolean; post?: string; icon: Child; label: string }[] = [
@@ -172,6 +178,7 @@ export function Composer({
 							<StopIcon />
 						</button>
 					)}
+					{dictation && <Dictation language={language} />}
 					{/* A spinner in place of the arrow while the message is on its way (app.css). */}
 					<button class="btn composer-send" type="submit" aria-label={t(language, "send")} data-send disabled>
 						<ArrowUpIcon />
@@ -189,7 +196,61 @@ export function Composer({
 			<p class="offline-notice mt-2 px-4 text-sm text-muted-foreground" role="status">
 				{t(language, "offlineNotice")}
 			</p>
+			{dictation && (
+				// What dictation says, which app/dictation.js shows and says through the page's live region: not one itself.
+				<p
+					class="dictate-status mt-2 px-4 text-sm"
+					hidden
+					data-denied={t(language, "dictateDenied")}
+					data-no-microphone={t(language, "dictateNoMicrophone")}
+					data-microphone-failed={t(language, "dictateMicrophoneFailed")}
+					data-at-limit={t(language, "dictateAtLimit")}
+					data-nothing-heard={t(language, "dictateNothingHeard")}
+					data-unreachable={t(language, "dictateUnreachable")}
+				/>
+			)}
 		</div>
+	);
+}
+
+/**
+ * The composer's dictation (app/dictation.js): a cancel that shows only while it records, and the mic, which records on
+ * a press, then shows a red dot and how long it has listened, and on a second press stops and spins while the server
+ * transcribes. Both are buttons of their own, never the form's submit. Each state's label is the copy it takes.
+ */
+function Dictation({ language }: { language: Language }) {
+	return (
+		<>
+			<button
+				class="btn composer-dictate-cancel"
+				data-variant="ghost"
+				type="button"
+				aria-label={t(language, "dictateCancel")}
+				data-tooltip={t(language, "dictateCancel")}
+				data-side="top"
+				data-dictate-cancel
+			>
+				<XIcon />
+			</button>
+			<button
+				class="btn composer-dictate"
+				data-variant="ghost"
+				type="button"
+				aria-label={t(language, "dictate")}
+				data-tooltip={t(language, "dictate")}
+				data-side="top"
+				data-dictate
+				data-stop-label={t(language, "dictateStop")}
+				data-transcribing-label={t(language, "dictateTranscribing")}
+			>
+				<MicIcon />
+				<span class="dictate-dot" />
+				<span class="dictate-time" data-dictate-time />
+				<span class="dictate-spinner">
+					<LoaderIcon />
+				</span>
+			</button>
+		</>
 	);
 }
 

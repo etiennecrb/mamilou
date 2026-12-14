@@ -515,3 +515,20 @@ test("each route answers its refusals in the page's language, and without its se
 	);
 	assert.match(logged(), /^transcription at audio\.example\.test failed: HTTP 503$/m);
 });
+
+test("the composer has a mic only while transcription is set", async () => {
+	const page = async (voices: Partial<Voices>) => {
+		const { agent } = await open("2027-07", voices);
+		try {
+			const response = await appAs(agent).fetch(new Request("http://localhost/", { headers: { cookie: "lang=en" } }));
+			assert.equal(response.status, 200);
+			return await response.text();
+		} finally {
+			await agent.close();
+		}
+	};
+	assert.match(await page({}), /<button class="btn composer-dictate"[^>]*type="button"[^>]*aria-label="Dictate"/);
+	const off = await page({ transcription: undefined });
+	assert.ok(off.includes('id="composer"'));
+	assert.doesNotMatch(off, /composer-dictate/);
+});

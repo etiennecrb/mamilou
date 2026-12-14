@@ -2413,6 +2413,42 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(!refused.includes('name="file"'), "a refused file is not sent");
 });
 
+test("the composer has a mic left of Send only with dictation, in a new chat's composer and a conversation's, which never sends the form", async () => {
+	const frame = { language: "fr", theme: "system", labels: {}, timeZone: "UTC", assetVersion: "test-build" } as const;
+	const draft = (dictation?: boolean) => html(Page({ ...frame, conversations: [], dictation }));
+	const conversation = (dictation?: boolean) =>
+		html(
+			Page({
+				...frame,
+				conversations: [{ id: 1, title: "Salut", ...MINE }] as ChatSummary[],
+				active: 1 as ChatSummary["id"],
+				view: view([user("salut"), assistant("Bonjour !")]),
+				dictation,
+			}),
+		);
+	for (const page of [await draft(true), await conversation(true)]) {
+		const actions = /<div class="composer-actions">(.*?)<\/div><\/form>/s.exec(page)?.[1] ?? "";
+		const mic = /<button class="btn composer-dictate"[^>]*>/.exec(actions)?.[0] ?? "";
+		const cancel = /<button class="btn composer-dictate-cancel"[^>]*>/.exec(actions)?.[0] ?? "";
+		assert.match(mic, /type="button"/, "a mic in the composer's row");
+		assert.match(mic, /aria-label="Dicter"/);
+		assert.match(mic, /data-stop-label="Arrêter et transcrire"/);
+		assert.match(cancel, /type="button" aria-label="Annuler la dictée"/);
+		assert.ok(
+			actions.indexOf("composer-dictate-cancel") < actions.indexOf('composer-dictate"') &&
+				actions.indexOf('composer-dictate"') < actions.indexOf("data-send"),
+			"cancel, then the mic, then Send",
+		);
+		// What app/dictation.js says, in the page's language, on a line that is not a live region of its own.
+		assert.match(page, /<p class="dictate-status[^"]*" hidden="" data-denied="Le micro est bloqué\.[^"]*"/);
+		assert.doesNotMatch(/<p class="dictate-status[^>]*>/.exec(page)?.[0] ?? "", /role=/);
+	}
+	for (const page of [await draft(false), await draft(), await conversation()]) {
+		assert.ok(page.includes('class="composer-actions"'));
+		assert.doesNotMatch(page, /composer-dictate|dictate-status/, "no mic without TRANSCRIPTION");
+	}
+});
+
 test("the composer's model picker names the entry right of the +, ticks it among every entry, and says when one left MODELS", async () => {
 	const { Composer } = await import("../src/ui/composer.tsx");
 	const options = [
