@@ -17,6 +17,8 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
 | `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in |
 | The provider's own key | — | Required for each provider an entry of `MODELS` uses, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `FIREWORKS_API_KEY`. Without it the start stops and names the variable |
+| `TRANSCRIPTION` | — | Dictation: an OpenAI-compatible transcription endpoint, as JSON ([how to write it](#dictation-and-read-aloud)). Without it there is no mic button |
+| `SPEECH` | — | Read aloud's cloud voice: an OpenAI-compatible speech endpoint, as JSON ([how to write it](#dictation-and-read-aloud)). Without it read aloud uses only the device's own voices |
 | `EXA_API_KEY` | — | Exa's MCP server: the web tools |
 | `GOOGLE_MAPS_API_KEY` | — | Google's Maps Grounding Lite MCP server: places, weather and routes ([how to make it](#the-google-keys)) |
 | `GOOGLE_MAPS_EMBED_KEY` | — | The Maps Embed key maps are drawn with. It reaches the browser: restrict it to that API and the app's domain |
@@ -75,9 +77,57 @@ Models known to work well:
 
 ### What the models cost
 
-The owner's usage page (Settings, You, Family usage and limits) counts what the family's usage costs, in US dollars: each request at its model's price in the pinned `pi-ai` catalog, from the tokens the provider reports. The conversations, the scheduled tasks and the one-shot requests are all counted. It is an estimate: it can drift from the provider's bill, as prices and discounts change, and it does not count the same key used anywhere else. The owner sets the warning in a conversation, a conversation's ceiling, the monthly budget and the monthly caps there.
+The owner's usage page (Settings, You, Family usage and limits) counts what the family's usage costs, in US dollars: each model request at its model's price in the pinned `pi-ai` catalog, from the tokens the provider reports, and each dictation and cloud read aloud at the price its own setting gives ([`TRANSCRIPTION` and `SPEECH`](#dictation-and-read-aloud)). The conversations, the scheduled tasks, the one-shot requests and the voices are all counted. It is an estimate: it can drift from the provider's bill, as prices and discounts change, and it does not count the same key used anywhere else. The owner sets the warning in a conversation, a conversation's ceiling, the monthly budget and the monthly caps there.
 
 So also set a spend limit in the provider's console as a backstop, such as the Anthropic Console's monthly spend limit. The app's caps stop the family's next messages; only the provider's limit holds whatever happens.
+
+## Dictation and read aloud
+
+A mic button in the composer turns speech into text, which lands in the composer for the person to check before sending. **Read aloud**, in an answer's menu, reads the answer out. Dictation is off until `TRANSCRIPTION` is set. Read aloud works with no setting, and `SPEECH` gives it a cloud voice.
+
+**Read aloud with no setting** uses only the voices that run on the device, never a browser's online voices, so the text stays on the device. A device with no voice of its own for the answer's language shows no Read aloud.
+
+**Dictation** needs `TRANSCRIPTION`, an OpenAI-compatible transcription endpoint (`POST <baseUrl>/audio/transcriptions`). The browser sends the recording to Mamilou's server, which sends it on to the provider and gives the page back the text. Whisper detects the language spoken. A recording stops at 5 minutes, and the server refuses one over 10 MB.
+
+```json
+{
+  "baseUrl": "https://audio-prod.us-virginia-1.direct.fireworks.ai/v1",
+  "model": "whisper-v3",
+  "keyVariable": "FIREWORKS_API_KEY",
+  "pricePerMinute": 0.0015
+}
+```
+
+- **`baseUrl`**, required: the endpoint's base, before `/audio/transcriptions`. https, or http only to a loopback or private host, such as a Whisper beside Mamilou in Docker. No user name, password or query in it.
+- **`model`**, required: the model, as the provider names it.
+- **`keyVariable`**: the name of the variable that holds the key, in capitals, such as `FIREWORKS_API_KEY`. The key itself goes in that variable, never in this JSON. Leave it out for a server that takes no key.
+- **`pricePerMinute`**, required: what an audio minute costs, in US dollars. Each recording is counted at the seconds the provider reports, else at the length the page measured, at most 5 minutes.
+
+**The cloud voice** needs `SPEECH`, an OpenAI-compatible speech endpoint (`POST <baseUrl>/audio/speech`). The page sends an answer's text to Mamilou's server in pieces of about 1,000 characters, the server asks the provider for each, and the page plays the audio. When a request fails, or a limit is reached, the device's own voice reads instead.
+
+```json
+{
+  "baseUrl": "https://api.openai.com/v1",
+  "model": "tts-1",
+  "voice": "alloy",
+  "keyVariable": "OPENAI_API_KEY",
+  "pricePerMillionCharacters": 15
+}
+```
+
+`baseUrl`, `model` and `keyVariable` are as above. **`voice`**, required, is one of the provider's voices, and **`pricePerMillionCharacters`**, required, what a million characters cost, in US dollars.
+
+Each is written on one line, as an environment variable takes it. Some that work:
+
+- **Fireworks**, Whisper V3 Large at about $0.0015 an audio minute: the example above, with `FIREWORKS_API_KEY` set. Use the audio host, `audio-prod.us-virginia-1.direct.fireworks.ai`: the main `api.fireworks.ai` refuses audio requests.
+- **OpenAI**: `TRANSCRIPTION='{"baseUrl":"https://api.openai.com/v1","model":"whisper-1","keyVariable":"OPENAI_API_KEY","pricePerMinute":0.006}'`, and `SPEECH` as above, `tts-1` at $15 a million characters.
+- **A Whisper of your own** that speaks the same API, such as [speaches](https://github.com/speaches-ai/speaches) (formerly faster-whisper-server) or whisper.cpp's server, beside Mamilou in Docker, with no key: `TRANSCRIPTION='{"baseUrl":"http://whisper:8000/v1","model":"Systran/faster-whisper-small","pricePerMinute":0}'`, with the server's own address and model name.
+
+Prices change: check the provider's current prices, and set each setting's own. The [usage page](#what-the-models-cost) counts dictation and the cloud voice at them, against the same budget and caps as the models. A request a limit refuses never reaches the provider.
+
+The start stops when either setting is not JSON of its shape, has a key not listed here, misses a required one or has one of the wrong type, when `baseUrl` is not https (or http to a private host), and when `keyVariable` names a variable that is unset or empty. No error quotes what could be the key.
+
+**Before turning dictation on, check the provider's terms**: how long it keeps the audio, and whether it trains on it. Fireworks's model page doesn't say how long audio is kept. A Whisper of your own keeps the audio off third parties entirely. The same goes for `SPEECH`, which receives the answers read aloud. Mamilou stores neither the audio nor its text, and logs neither: [the trust model](trust-model.md#notifications-and-outside-services) says where each goes.
 
 ## Signing in
 
