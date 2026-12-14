@@ -44,6 +44,13 @@ export const SCREEN_CALL_PATH = /^\/c\/[^/]+\/screens\/[^/]+\/call$/;
 export const SCREEN_CALL_BODY = 3 * 1024 * 1024;
 
 /**
+ * Where dictation sends a recording, as the request's whole body: read in memory up to TRANSCRIBE_BODY, which a
+ * recording the page stops at 5 minutes stays well under.
+ */
+export const TRANSCRIBE_PATH = "/transcribe";
+export const TRANSCRIBE_BODY = 10 * 1024 * 1024;
+
+/**
  * `Content-Disposition` for a download under `name`: `filename*` carries it whole, and `filename` an ASCII stand-in for
  * the clients that only read that one.
  */

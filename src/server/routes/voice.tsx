@@ -1,0 +1,85 @@
+import type { Hono } from "hono";
+import { noticeKey } from "../../agent/steps.ts";
+import { audioType, type VoiceAnswer } from "../../agent/voice.ts";
+import { type MessageKey, t } from "../../i18n.ts";
+import { type Context, type Env, languageOf, openOn, TRANSCRIBE_PATH } from "../http.ts";
+import type { Views } from "../views.tsx";
+
+/**
+ * Longest text the cloud voice reads in one request, in characters (code points): the page sends an answer in pieces
+ * of about 1,000.
+ */
+const SPEECH_MAX = 4_000;
+
+/**
+ * The recording's length as the page measured it, in seconds, from `X-Recording-Seconds`, a plain decimal number such
+ * as `3.2000000000000455`; `undefined` for nonsense, which an empty header (`Number("")` is 0) is too.
+ */
+function secondsOf(header: string | undefined): number | undefined {
+	const value = header?.trim() ?? "";
+	return value.length <= 32 && /^\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
+}
+
+/**
+ * What a voice answered, as the page takes it: `done`'s response; a limit's refusal, 409 with the limit in
+ * `Limit-Reached` and the words a message kept from the model has; or a failure, 502 with `failed`'s words.
+ */
+function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, done: (value: T) => Response): Response {
+	switch (answer.status) {
+		case "done":
+			return done(answer.value);
+		case "refused":
+			c.header("Limit-Reached", answer.limit);
+			return c.text(t(languageOf(c), noticeKey(answer.limit, answer.owner)), 409);
+		case "failed":
+			return c.text(t(languageOf(c), failed), 502);
+	}
+}
+
+/**
+ * Dictation and read aloud's cloud voice (`agent/voice.ts`), for the conversation open on the page, or none. Each is
+ * not found while its setting is not. Nothing here keeps or logs the audio or the text.
+ */
+export function voiceRoutes(app: Hono<Env>, views: Views): void {
+	const { me } = views;
+
+	// A recording, as the body, of an audio type; its length as the page measured it in `X-Recording-Seconds`. Answers
+	// its text, which the page puts in the composer for the person to check.
+	app.post(TRANSCRIBE_PATH, async (c) => {
+		const language = languageOf(c);
+		const { transcribe } = me(c);
+		if (transcribe === undefined) {
+			return c.text(t(language, "voiceOff"), 404);
+		}
+		const type = audioType(c.req.header("content-type"));
+		if (type === undefined) {
+			return c.text(t(language, "voiceNotAudio"), 415);
+		}
+		const bytes = new Uint8Array(await c.req.arrayBuffer());
+		if (bytes.length === 0) {
+			return c.text(t(language, "voiceEmpty"), 400);
+		}
+		const seconds = secondsOf(c.req.header("x-recording-seconds"));
+		const answer = await transcribe({ bytes, type, ...(seconds === undefined ? {} : { seconds }) }, openOn(c));
+		return answered(c, answer, "voiceTranscribeFailed", (text) => c.text(text));
+	});
+
+	// `{"text": …}`, a piece of an answer: answers it spoken, as MP3.
+	app.post("/speech", async (c) => {
+		const language = languageOf(c);
+		const { speak } = me(c);
+		if (speak === undefined) {
+			return c.text(t(language, "voiceOff"), 404);
+		}
+		const body: unknown = await c.req.json().catch(() => undefined);
+		const text = (body as { text?: unknown } | undefined)?.text;
+		if (typeof text !== "string" || text.trim() === "") {
+			return c.text(t(language, "voiceSpeakEmpty"), 400);
+		}
+		if ([...text].length > SPEECH_MAX) {
+			return c.text(t(language, "voiceSpeakTooLong"), 413);
+		}
+		const answer = await speak(text, openOn(c));
+		return answered(c, answer, "voiceSpeakFailed", (audio) => c.body(audio, 200, { "Content-Type": "audio/mpeg" }));
+	});
+}

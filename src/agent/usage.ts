@@ -1,5 +1,6 @@
 // What the family's usage costs: every model request, in US dollars at its model's catalog price as pi-ai computes it
-// (`usage.cost.total`), kept by the family's day, totalled by the family's month, and counted for each conversation.
+// (`usage.cost.total`), and every dictation and cloud voice request at its setting's price (`voice.ts`), kept by the
+// family's day, totalled by the family's month, and counted for each conversation.
 //
 // A conversation's turns, its compactions and scheduled runs are recorded from Pi Durable's own `pi.usage`, which adds
 // every response's usage in the commit that stores it: a watch on the commits charges what `pi.usage` holds beyond
@@ -55,16 +56,22 @@ export type OneShotKind = "title" | "recap" | "guard" | "labels" | "connector" |
  */
 export type Limit = "family" | "person" | "ceiling";
 
-/** What a request was for: a conversation's turn (compaction included), a scheduled run's, or a one-shot request. */
-type RequestKind = "conversation" | "scheduled" | OneShotKind;
+/** The paid services beside the models (`voice.ts`): dictation's transcription and read aloud's cloud voice. */
+export type ServiceKind = "transcription" | "speech";
+
+/**
+ * What a request was for: a conversation's turn (compaction included), a scheduled run's, a one-shot request, or a
+ * service's.
+ */
+type RequestKind = "conversation" | "scheduled" | OneShotKind | ServiceKind;
 
 /** A request's tokens and its cost in dollars. */
 type Counts = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 
 /**
- * One model request: when it was recorded, who pays it (the family without `person`), what for, its model as
- * `provider/model` (`tool:<name>` for a tool that reported usage), its tokens and its cost. No conversation: the
- * conversation's own `app.spend` holds what it cost.
+ * One request: when it was recorded, who pays it (the family without `person`), what for, its model as
+ * `provider/model` (`tool:<name>` for a tool that reported usage, `<service>:<model>` for a service's, with no
+ * tokens), its tokens and its cost. No conversation: the conversation's own `app.spend` holds what it cost.
  */
 type UsageRecord = Counts & { at: number; person?: string; kind: RequestKind; model: string };
 
@@ -722,6 +729,36 @@ export function ledger(deps: LedgerDeps) {
 					"that request's cost is lost",
 				);
 			};
+		},
+		/**
+		 * Charge a request of service `kind` on `model` (`voice.ts`), which cost `cost` dollars, to `person`, and into
+		 * conversation `conversation`'s spend when given; a request that cost nothing leaves nothing. It never fails the
+		 * request: a commit that fails is logged.
+		 */
+		chargeService(kind: ServiceKind, model: string, cost: number, person: string, conversation?: ConversationId): void {
+			if (!(Number.isFinite(cost) && cost > 0)) {
+				return;
+			}
+			const usage: Usage = { model: `${kind}:${model}`, counts: { ...NONE, cost } };
+			later(
+				() =>
+					harness.commit(async (tx) => {
+						if (conversation !== undefined) {
+							(await tx.doc(ConversationSpend, conversation)).spent += cost;
+						}
+						return record(tx, usage, kind, { person });
+					}, context),
+				"that request's cost is lost",
+			);
+		},
+		/**
+		 * The cap of this month that refuses `person` a request outside any conversation, the family's or their own
+		 * (`capReached`), once every request seen so far is counted; `undefined` for none.
+		 */
+		async capFor(person: string): Promise<"family" | "person" | undefined> {
+			await flush();
+			const [totals, set] = await Promise.all([totalsOf(monthOf(now(), timeZone)), limits()]);
+			return capReached(totals, set, person);
 		},
 		/**
 		 * At startup, before any run resumes: count conversation `id` from here when it is from before the deploy, else
