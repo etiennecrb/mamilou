@@ -2183,8 +2183,9 @@
 	.page-head {
 		@apply mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-4 pt-8 pb-2;
 	}
+	/* A name of one long word wraps rather than run past a phone's edge. */
 	.page-title {
-		@apply font-display text-3xl font-semibold tracking-tight;
+		@apply min-w-0 font-display text-3xl font-semibold tracking-tight wrap-anywhere;
 	}
 	.page-lead {
 		@apply text-muted-foreground text-pretty;
