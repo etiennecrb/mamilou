@@ -35,6 +35,18 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # A playwright the browsers job's image doesn't match finds no engine there to drive. Dependabot bumps only the
+      # package, so its pull request bumps the image by hand.
+      - name: The browsers job's image is package.json's playwright
+        run: |
+          image=$(grep -oE 'mcr\.microsoft\.com/playwright:v[0-9.]+' .github/workflows/ci.yml |
+            sed 's/.*:v//' | sort -u | paste -sd ' ')
+          package=$(node -p 'require("playwright/package.json").version')
+          if [ "${image}" != "${package}" ]; then
+            echo "::error::The browsers job's image is Playwright '${image}', package.json's is ${package}." \
+              "Bump both together: the image's tag and digest in .github/workflows/ci.yml."
+            exit 1
+          fi
       - run: npx biome ci .
       - run: npm run typecheck
       - name: Install the script linters
@@ -152,11 +164,17 @@ jobs:
           SANDBOX_IMAGE: mamilou-sandbox:ci
         run: node --test --import tsx test/sandbox-docker-real.test.ts
 
-  # One job per engine, side by side: each checks every page in its own browser.
+  # One job per engine, side by side: each checks every page in its own browser. Playwright's image holds both engines,
+  # their libraries, and Chromium's headless shell, which seeds the check's instance: nothing to download or install, so
+  # a slow mirror can't hold the job up. The engines run as its root, with no option: Playwright already keeps Chromium
+  # off the container's small /dev/shm. Pinned by digest, as the actions are. Dependabot doesn't bump it, so the lint
+  # job checks that its version is package.json's playwright.
   browsers:
     name: browsers (${{ matrix.engine }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     strategy:
       fail-fast: false
       matrix:
@@ -174,19 +192,6 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - name: Name the pinned Playwright
-        id: playwright
-        run: echo "version=$(node -p 'require("playwright/package.json").version')" >> "${GITHUB_OUTPUT}"
-      # Keyed by the pinned Playwright, which names the build it downloads, so another dependency's update keeps it.
-      - name: Cache the engine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.engine }}-${{ steps.playwright.outputs.version }}
-      # The engine's system libraries install on every fresh runner; the engine downloads only when the cache missed.
-      # Chromium's headless shell comes too: the check seeds its instance with it, whatever engine it then checks.
-      - name: Install the engine
-        run: npx playwright install --with-deps "${ENGINE}" chromium-headless-shell
       - run: npm run build
       # Every page of a seeded faux instance, at desktop and phone width and on an emulated phone.
       - name: Check the pages
