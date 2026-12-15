@@ -220,9 +220,12 @@ which the next one asks again.
   the one written in most recently first, each with its summary, how many conversations it has and when it was last
   written in, the family's marked; then «Archivés (…)» (“Archived (…)”), folded. Each tile's menu starts a
   conversation in it, gives it to the family, archives it or brings it back, and deletes it.
-- A project's page, /projects/<id>: its summary, «Nouvelle conversation» (“New conversation”) to start one in it
-  («Commencer une conversation», “Start a conversation”, while it has none), its conversations, its scheduled tasks, its documents and its note. Its menu, «Actions du projet» (“Project actions”),
-  gives it to the family, archives it or deletes it.
+- A project's page, /projects/<id>: its summary, with «Nouvelle conversation» (“New conversation”) beside its name to
+  start one in it; the top of its note, with «Lire et corriger la note» (“Read and correct the note”), which opens the
+  whole note in the panel; its conversations, those that wait for the person first, and its documents, five of each
+  before «Voir les … conversations» (“Show all … conversations”) and «Voir les … documents» (“Show all … documents”);
+  then its scheduled tasks. Its menu, «Actions du projet» (“Project actions”), gives it to the family,
+  archives it or deletes it.
 
 ## Phone and computer
 

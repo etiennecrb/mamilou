@@ -583,7 +583,10 @@ function noteLinked(link) {
 	return url.origin === location.origin ? NOTE_PATH.exec(url.pathname)?.[1] : undefined;
 }
 
-/** Marks the open note's row on the Notes page, which its stream sends again unmarked. */
+/**
+ * Marks the open note's row on the Notes page, or its card on its project's page, which folds then: their streams send
+ * them again unmarked.
+ */
 export function markOpenNote() {
 	const open = root.dataset.panel === "note" ? noteRegion()?.dataset.noteId : undefined;
 	for (const row of document.querySelectorAll("#notes-main [data-note-row]")) {

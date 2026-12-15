@@ -82,19 +82,42 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		assert.equal(note?.project, true);
 
 		const pageHtml = await (await app.fetch(new Request(`http://localhost/projects/${id}`))).text();
+		// New conversation is beside its name, the one way to start one: the empty list only says there are none.
 		assert.match(
 			pageHtml,
-			/<h2 id="project-chats-title" class="library-title">Conversations<\/h2><\/header><div class="empty-state">.*?<a class="btn" data-variant="outline" data-size="sm" href="\/projects\/\d+\/new">.*?Start a conversation<\/a>/,
-			"with none yet, the empty list starts the first",
+			new RegExp(
+				`<div class="library-header"><h1 class="page-title">Kitchen<button[^>]*>.*?</button></h1><a class="btn" data-size="sm" href="/projects/${id}/new"><svg[^>]*>.*?</svg>New conversation</a></div>`,
+			),
+		);
+		const main = await (await app.fetch(new Request(`http://localhost/projects/${id}/main`))).text();
+		assert.equal(main.match(/\/new"/g)?.length, 1);
+		assert.match(
+			main,
+			/<h2 id="project-chats-title" class="library-title">Conversations<\/h2><\/header><div class="empty-state">.*?No conversation yet\.<\/p><\/div>/,
+		);
+		// Its content is wider than a list page's, for its conversations and documents side by side.
+		assert.match(pageHtml, /<div id="notes-main" class="mx-auto w-full max-w-4xl px-4 py-6"/);
+		assert.match(
+			await (await app.fetch(new Request("http://localhost/notes"))).text(),
+			/<div id="notes-main" class="mx-auto w-full max-w-3xl px-4 py-6"/,
 		);
 		assert.doesNotMatch(pageHtml, /Improved by Mamilou/);
 		assert.match(pageHtml, new RegExp(`data-project-delete="${id}" data-title="Kitchen"`));
 		assert.match(pageHtml, /<form id="project-delete-form" class="form grid gap-3">/, "the page's one dialog asks");
 		assert.match(pageHtml, new RegExp(`hx-post="/projects/${id}/archive" hx-target="#notes-main"`));
+		// The top of its note, empty yet, in a card whose title and foot open it in the panel, and which says no change
+		// before there is text.
 		assert.match(
-			pageHtml,
-			new RegExp(`href="/notes/${id}"><svg[^>]*>.*?</svg>Edit</a>`),
-			"its note opens in the panel",
+			main,
+			new RegExp(
+				`<section class="note-excerpt project-note" data-note-row="${id}" aria-labelledby="project-note-title"><header class="note-excerpt-header"><svg[^>]*>.*?</svg><a id="project-note-title" href="/notes/${id}">Project note</a></header><p class="note-excerpt-empty">[^<]*keeps here what she learns about the project[^<]*</p><a class="project-note-read" href="/notes/${id}">Read and correct the note</a></section>`,
+			),
+		);
+		// Once it has some, the card says who changed it last: the person, by name, for a change made on a page.
+		await agent.as(OWNER).notes.edit({ note: `#${id}`, append: "- [ ] Pick the tiles" });
+		assert.match(
+			await (await app.fetch(new Request(`http://localhost/projects/${id}/main`))).text(),
+			/<span class="project-note-changed">Updated by Me · [^<]+<\/span><\/header><div class="project-note-body md">/,
 		);
 		assert.match(pageHtml, /<div class="panel-pane" data-panel-note="true">/);
 		assert.doesNotMatch(pageHtml, /data-library-upload/, "no library without a sandbox");
@@ -121,9 +144,11 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 			family: false,
 		});
 		assert.match(
-			await (await app.fetch(new Request(`http://localhost/projects/${id}`))).text(),
-			/<h2 id="project-chats-title" class="library-title">Conversations<\/h2><a class="btn" data-variant="outline" data-size="sm" href="\/projects\/\d+\/new">.*?New conversation<\/a>/,
-			"with one, the next starts from the Conversations heading",
+			await (await app.fetch(new Request(`http://localhost/projects/${id}/main`))).text(),
+			new RegExp(
+				`<h2 id="project-chats-title" class="library-title">Conversations<span class="badge" data-variant="secondary">1</span></h2></header><ul class="project-chats"><li><a href="/c/${chat}"><span class="project-chat-title">`,
+			),
+			"with one, the list counts it",
 		);
 		const chatHtml = await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text();
 		assert.match(

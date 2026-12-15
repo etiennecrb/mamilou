@@ -14,12 +14,13 @@ import {
 	type Note,
 	type NotesData,
 	notePath,
+	type Source,
 	SPECIAL_LIMITS,
 	TRASH_DAYS,
 	type Version,
 } from "../agent/note-model.ts";
 import { DAY_MS } from "../agent/zone.ts";
-import { type Language, t } from "../i18n.ts";
+import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import {
@@ -40,10 +41,10 @@ import { markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
 
 /** The conversations a version can name, by id: their titles. One missing from it was deleted. */
-type Titles = ReadonlyMap<number, string>;
+export type Titles = ReadonlyMap<number, string>;
 
 /** Who wrote a version on the page, by address: their name. */
-type Names = (email: string) => string;
+export type Names = (email: string) => string;
 
 /** What the page shows a special note as: its own copy, never the name the model reads. */
 export function noteTitle(note: Note, language: Language): string {
@@ -556,9 +557,50 @@ function NoteDetails({ note, data, language }: { note: Note; data: NotesData; la
 }
 
 /**
- * Who made the changes a version was taken before, and when: someone on a page, named; a conversation the reader reads,
- * linked; another person's private one, never named; or one deleted since, which the notes forget.
+ * The words that say who made a change, for each kind of source: a page's, a person's on a page (`{name}`), a
+ * conversation's before its linked title, a deleted one's and another person's private one's.
  */
+export type ChangedWords = Record<"page" | "person" | "chat" | "gone" | "private", MessageKey>;
+
+const VERSION_WORDS: ChangedWords = {
+	page: "versionByPage",
+	person: "versionByPerson",
+	chat: "versionByChat",
+	gone: "versionByGone",
+	private: "versionByPrivate",
+};
+
+/**
+ * Who made a change (`source`), in `words`: someone on a page, named; a conversation the reader reads, linked; another
+ * person's private one, never named; or one deleted since, which the notes forget.
+ */
+export function whoChanged(
+	source: Source,
+	words: ChangedWords,
+	titles: Titles,
+	names: Names | undefined,
+	language: Language,
+): Child {
+	if (source.by === "page") {
+		return source.person === undefined || names === undefined
+			? t(language, words.page)
+			: t(language, words.person, { name: names(source.person) });
+	}
+	if (source.conversation === undefined) {
+		return t(language, words.gone);
+	}
+	const title = titles.get(source.conversation);
+	if (title === undefined) {
+		return t(language, words.private);
+	}
+	return (
+		<>
+			{t(language, words.chat)} <a href={`/c/${source.conversation}`}>{title}</a>
+		</>
+	);
+}
+
+/** Who made the changes a version was taken before (`whoChanged`), and when. */
 function VersionLine({
 	version,
 	titles,
@@ -572,29 +614,10 @@ function VersionLine({
 	language: Language;
 	timeZone: string;
 }) {
-	const by = version.by;
-	const title = by.conversation === undefined ? undefined : titles.get(by.conversation);
-	let who: Child;
-	if (by.by === "page") {
-		who =
-			by.person === undefined || names === undefined
-				? t(language, "versionByPage")
-				: t(language, "versionByPerson", { name: names(by.person) });
-	} else if (by.conversation === undefined) {
-		who = t(language, "versionByGone");
-	} else if (title === undefined) {
-		who = t(language, "versionByPrivate");
-	} else {
-		who = (
-			<>
-				{t(language, "versionByChat")} <a href={`/c/${by.conversation}`}>{title}</a>
-			</>
-		);
-	}
 	return (
 		<span class="note-version-line">
-			<span>{who}</span>
-			<span class="text-muted-foreground">{momentOf(by.at, language, timeZone)}</span>
+			<span>{whoChanged(version.by, VERSION_WORDS, titles, names, language)}</span>
+			<span class="text-muted-foreground">{momentOf(version.by.at, language, timeZone)}</span>
 		</span>
 	);
 }

@@ -1,32 +1,34 @@
 // The Projects page (`/projects`): the active projects as tiles, the one written in most recently first, then the
 // archived ones, folded. Each tile opens its project's page, and its menu does what the sidebar row's does.
 //
-// A project's page (`/projects/:id`): the layer above its note. Its name and summary, the button that starts a chat in
-// it, its conversations, its schedules when it has any, its library with a sandbox, and its note, which Mamilou keeps as the work goes and the person
-// corrects in the panel. The header's menu archives it, or deletes it, keeping its note or moving it to the trash with
-// it (the page's dialog, `ProjectDeleteDialog` in `ui/sidebar.tsx`, which the sidebar's project menus open too).
+// A project's page (`/projects/:id`): the layer above its note. Its name and summary beside the button that starts a
+// chat in it, then the top of its note, which Mamilou keeps as the work goes and the person reads whole and corrects in
+// the panel, then its conversations beside its library (with a sandbox), and its schedules when it has any. The
+// header's menu archives it, or deletes it, keeping its note or moving it to the trash with it (the page's dialog,
+// `ProjectDeleteDialog` in `ui/sidebar.tsx`, which the sidebar's project menus open too).
 
 import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/agent.ts";
+import { excerptOf, excerptText, withoutTitle } from "../agent/excerpt.ts";
 import type { LibraryData } from "../agent/library.ts";
 import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath } from "../agent/note-model.ts";
 import { type Language, t } from "../i18n.ts";
-import { dayOf } from "./dates.ts";
+import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
 	FolderIcon,
 	MessageSquareIcon,
-	PencilIcon,
+	NotebookIcon,
 	PlusIcon,
 	TrashIcon,
 	UsersIcon,
 } from "./icons.tsx";
-import { InlineEdit, LibrarySection } from "./library.tsx";
-import { markdown } from "./markdown.ts";
+import { InlineEdit, LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
+import { blockCut, markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
-import { ErrorAlert, Fold } from "./notes.tsx";
+import { type ChangedWords, ErrorAlert, Fold, type Names, type Titles, whoChanged } from "./notes.tsx";
 import { activeProjects, lastActive, ProjectRowMenu } from "./sidebar.tsx";
 
 /** The Projects page's New project, beside its title: the sidebar's + opens the same dialog (app/sidebar.js). */
@@ -121,7 +123,10 @@ export function ProjectsView({
 	);
 }
 
-/** A project's name and summary, each with its pencil, and whether it is archived. */
+/**
+ * A project's name and summary, each with its pencil, New conversation beside the name while it is not archived, and
+ * whether it is archived.
+ */
 function ProjectDetails({ note, language }: { note: Note; language: Language }) {
 	const edit = (focus: "title" | "summary") => (
 		<InlineEdit
@@ -132,10 +137,19 @@ function ProjectDetails({ note, language }: { note: Note; language: Language }) 
 	);
 	return (
 		<section id="project-details" class="note-details">
-			<h1 class="page-title">
-				{note.title}
-				{edit("title")}
-			</h1>
+			<div class="library-header">
+				<h1 class="page-title">
+					{note.title}
+					{edit("title")}
+				</h1>
+				{/* An archived project starts no chat until it is brought back. */}
+				{note.state !== "archived" && (
+					<a class="btn" data-size="sm" href={`/projects/${note.id}/new`}>
+						<PlusIcon />
+						{t(language, "newConversation")}
+					</a>
+				)}
+			</div>
 			<p class="text-muted-foreground">
 				{note.summary}
 				{edit("summary")}
@@ -212,8 +226,123 @@ export function ProjectDetailsForm({
 }
 
 /**
- * The project's conversations, the latest first, and New conversation in its heading while it is not archived; without
- * any, the empty list starts one.
+ * About how many lines of the note its card shows: it is cut after the block, or the list's item, that reaches them
+ * (`blockCut`).
+ */
+const EXCERPT_LINES = 10;
+
+const UPDATED_WORDS: ChangedWords = {
+	page: "noteUpdatedOnPage",
+	person: "noteUpdatedBy",
+	chat: "noteUpdatedIn",
+	gone: "noteUpdatedGone",
+	private: "noteUpdatedPrivate",
+};
+
+/**
+ * The project's note, the top of it, in a card like the excerpts the assistant shows: once it has text, its header says
+ * when it last changed and where, as its versions do (`whoChanged`), and its text stops after about `EXCERPT_LINES`
+ * lines, faded, without a first heading that only repeats the project's name. Its boxes tick in place, so the card is
+ * not one link: its title and the link at its foot open the whole note in the panel (app/panel.js), and while it is
+ * open there the card folds to its header, marked as the Notes page's rows are (`markOpenNote`).
+ */
+function ProjectNoteCard({
+	note,
+	titles,
+	names,
+	language,
+	timeZone,
+}: {
+	note: Note;
+	titles: Titles;
+	names?: Names;
+	language: Language;
+	timeZone: string;
+}) {
+	const range = withoutTitle(note.body, excerptOf(note.body, {}) ?? { start: 0, end: 0 }, note.title);
+	const whole = excerptText(note.body, range);
+	const lines = whole.split("\n");
+	const kept = blockCut(whole, EXCERPT_LINES);
+	const text = lines.slice(0, kept).join("\n");
+	// The excerpt ends on a line with words (`excerptOf`), so any line left is cut.
+	const cut = kept < lines.length;
+	return (
+		<section class="note-excerpt project-note" data-note-row={String(note.id)} aria-labelledby="project-note-title">
+			<header class="note-excerpt-header">
+				<NotebookIcon />
+				<a id="project-note-title" href={notePath(note.id)}>
+					{t(language, "projectNoteCard")}
+				</a>
+				{/* A note that never changed (at 0, as Family starts out), or has no text past its name, says nothing of it. */}
+				{note.changed.at !== 0 && whole.trim() !== "" && (
+					<span class="project-note-changed">
+						{whoChanged(note.changed, UPDATED_WORDS, titles, names, language)}
+						{` · ${momentOf(note.changed.at, language, timeZone)}`}
+					</span>
+				)}
+			</header>
+			{text.trim() === "" ? (
+				<p class="note-excerpt-empty">{t(language, "projectNoteEmpty")}</p>
+			) : (
+				<div
+					class="project-note-body md"
+					data-cut={cut ? "true" : undefined}
+					dangerouslySetInnerHTML={{ __html: markdown(text, language, { note: note.id, offset: range.start }) }}
+				/>
+			)}
+			<a class="project-note-read" href={notePath(note.id)}>
+				{t(language, "projectNoteRead")}
+			</a>
+		</section>
+	);
+}
+
+/** Whether a conversation waits for the reader's answer, as the sidebar's dot says: never once archived. */
+function waits(chat: ChatSummary): boolean {
+	return chat.waiting && !chat.archived;
+}
+
+/**
+ * A conversation of the project: its title over a line that says, as the sidebar's dot does, that it waits for the
+ * reader's answer, or else when it was last written in and whether it updated the note.
+ */
+function ProjectChat({
+	chat,
+	updated,
+	extra,
+	language,
+	timeZone,
+}: {
+	chat: ChatSummary;
+	/** Whether it changed the project's note. */
+	updated: boolean;
+	/** Past the rows the list shows, until its Show all opens (`ShowAll`). */
+	extra: boolean;
+	language: Language;
+	timeZone: string;
+}) {
+	const day = dayOf(chat.lastMessageAt, language, timeZone);
+	return (
+		<li data-extra={extra ? "true" : undefined}>
+			<a href={`/c/${chat.id}`}>
+				<span class="project-chat-title">{chat.title}</span>
+				{waits(chat) ? (
+					<span class="project-chat-meta project-chat-waiting">
+						<span class="project-chat-dot" aria-hidden="true" />
+						{t(language, "threadWaiting")}
+					</span>
+				) : (
+					<span class="project-chat-meta">{updated ? `${day} · ${t(language, "chatUpdatedNote")}` : day}</span>
+				)}
+			</a>
+		</li>
+	);
+}
+
+/**
+ * The project's conversations, counted in their heading: those that wait for the reader's answer first, as the
+ * sidebar lists them, then the latest; the first `SHORT_LIST` show and the others are behind Show all. Without any,
+ * the empty list says so, and New conversation, beside the project's name, starts one.
  */
 function ProjectChats({
 	note,
@@ -226,75 +355,55 @@ function ProjectChats({
 	language: Language;
 	timeZone: string;
 }) {
-	// An archived project starts no chat until it is brought back.
+	const chats = [...conversations].sort(
+		(a, b) => Number(waits(b)) - Number(waits(a)) || b.lastMessageAt - a.lastMessageAt,
+	);
 	return (
 		<section class="note-section" aria-labelledby="project-chats-title">
 			<header class="library-header">
 				<h2 id="project-chats-title" class="library-title">
 					{t(language, "projectConversations")}
+					{chats.length > 0 && (
+						<span class="badge" data-variant="secondary">
+							{chats.length}
+						</span>
+					)}
 				</h2>
-				{/* Without any, the empty list offers the same. */}
-				{note.state !== "archived" && conversations.length > 0 && (
-					<a class="btn" data-variant="outline" data-size="sm" href={`/projects/${note.id}/new`}>
-						<PlusIcon />
-						{t(language, "newConversation")}
-					</a>
-				)}
 			</header>
-			{conversations.length === 0 ? (
-				<EmptyState
-					icon={<MessageSquareIcon />}
-					text={t(language, "projectNoConversations")}
-					action={
-						note.state === "archived"
-							? undefined
-							: { href: `/projects/${note.id}/new`, label: t(language, "startConversation") }
-					}
-				/>
+			{chats.length === 0 ? (
+				<EmptyState icon={<MessageSquareIcon />} text={t(language, "projectNoConversations")} />
 			) : (
 				<ul class="project-chats">
-					{[...conversations]
-						.sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-						.map((chat) => (
-							<li>
-								<a href={`/c/${chat.id}`}>
-									<span class="project-chat-title">{chat.title}</span>
-									<span class="project-chat-day">{dayOf(chat.lastMessageAt, language, timeZone)}</span>
-								</a>
-							</li>
-						))}
+					{chats.map((chat, index) => (
+						<ProjectChat
+							chat={chat}
+							updated={note.conversations.includes(chat.id)}
+							extra={index >= SHORT_LIST}
+							language={language}
+							timeZone={timeZone}
+						/>
+					))}
+					<ShowAll
+						id={`project-${note.id}-chats-all`}
+						count={chats.length}
+						label={t(language, "showAllConversations", { count: chats.length })}
+						language={language}
+					/>
 				</ul>
 			)}
 		</section>
 	);
 }
 
-/** The project's note as Mamilou keeps it, read only here: its Edit opens it in the panel, where it is corrected. */
-function ProjectNote({ note, language }: { note: Note; language: Language }) {
-	return (
-		<section class="note-section" aria-labelledby="project-note-title">
-			<header class="library-header">
-				<h2 id="project-note-title" class="library-title">
-					{t(language, "projectNote")}
-				</h2>
-				<a class="btn" data-variant="outline" data-size="sm" href={notePath(note.id)}>
-					<PencilIcon />
-					{t(language, "edit")}
-				</a>
-			</header>
-			{note.body === "" ? (
-				<p class="text-sm text-muted-foreground">{t(language, "projectNoteEmpty")}</p>
-			) : (
-				<div class="md" dangerouslySetInnerHTML={{ __html: markdown(note.body, language, { note: note.id }) }} />
-			)}
-		</section>
-	);
-}
-
-/** The page's content, which its stream sends again as the project changes. */
+/**
+ * The page's content, which its stream sends again as the project changes: its name, the top of its note, its
+ * conversations beside its documents, side by side where the content is wide enough (app.css), and its schedules.
+ */
 export function ProjectView({
 	note,
 	conversations,
+	titles,
+	names,
 	library,
 	schedules,
 	language,
@@ -304,6 +413,10 @@ export function ProjectView({
 	/** The project's note, which holds its name and summary. */
 	note: Note;
 	conversations: readonly ChatSummary[];
+	/** The titles of every conversation the reader reads, by id, which the note's last change may name. */
+	titles: Titles;
+	/** People's names, for a change made on a page. */
+	names?: Names;
 	/** Its library, with a sandbox. */
 	library?: LibraryData;
 	/** Its schedules, as the Scheduled page lists them (`ui/scheduled.tsx`), when it has any. */
@@ -313,10 +426,16 @@ export function ProjectView({
 	error?: string;
 }) {
 	return (
-		<div class="notes">
+		<div class="notes project">
 			<ErrorAlert error={error} />
 			<ProjectDetails note={note} language={language} />
-			<ProjectChats note={note} conversations={conversations} language={language} timeZone={timeZone} />
+			<ProjectNoteCard note={note} titles={titles} names={names} language={language} timeZone={timeZone} />
+			<div class="project-lists">
+				<ProjectChats note={note} conversations={conversations} language={language} timeZone={timeZone} />
+				{library !== undefined && (
+					<LibrarySection note={note.id} data={library} project compact language={language} timeZone={timeZone} />
+				)}
+			</div>
 			{schedules !== undefined && (
 				<section class="note-section" aria-labelledby="project-schedules-title">
 					<h2 id="project-schedules-title" class="library-title">
@@ -325,10 +444,6 @@ export function ProjectView({
 					{schedules}
 				</section>
 			)}
-			{library !== undefined && (
-				<LibrarySection note={note.id} data={library} project language={language} timeZone={timeZone} />
-			)}
-			<ProjectNote note={note} language={language} />
 		</div>
 	);
 }

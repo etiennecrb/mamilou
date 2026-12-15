@@ -133,6 +133,42 @@ md.renderer.rules.fence = (tokens, idx, options, env, self) => {
 	return `<div class="code-block">${code}${copyCodeButton((env as Env).language)}</div>`;
 };
 
+/** How many characters of a line its card shows on one line, about: a longer one wraps and counts for more. */
+const LINE_WIDTH = 100;
+
+/**
+ * How many lines of `text` to keep to show about `lines` of it: whole blocks, as markdown-it reads them, up to the
+ * first that reaches that many; a list's own items, nested ones with them, so a long list stops after whole items, but
+ * a table or a fenced block is never cut, however long. Headings that would end it go, with nothing under them. A long
+ * line counts for the lines it wraps on; blank lines count for none. All of it when it is no longer.
+ */
+export function blockCut(text: string, lines: number): number {
+	const source = text.split("\n");
+	// The blocks at the top, each list by its items: a list's own are one level down.
+	const blocks = md.parse(text, {}).flatMap((token) => {
+		const top =
+			token.type === "list_item_open"
+				? token.level === 1
+				: token.level === 0 && token.nesting !== -1 && !token.type.endsWith("_list_open");
+		return top && token.map !== null ? [{ heading: token.type === "heading_open", map: token.map }] : [];
+	});
+	let shown = 0;
+	for (const [index, { map }] of blocks.entries()) {
+		const [start, end] = map;
+		for (const line of source.slice(start, end)) {
+			shown += line.trim() === "" ? 0 : Math.ceil(line.length / LINE_WIDTH);
+		}
+		if (shown >= lines) {
+			let last = index;
+			while (last > 0 && blocks[last]?.heading === true) {
+				last -= 1;
+			}
+			return blocks[last]?.map[1] ?? end;
+		}
+	}
+	return source.length;
+}
+
 /**
  * Markdown as the app shows it; a note's text with where its boxes are ticked (`Checklist`), an answer with the pages
  * its marks may cite (`Marks`).

@@ -690,6 +690,7 @@ function ListPage({
 	title,
 	lead,
 	action,
+	wide,
 	main,
 	...frame
 }: ListPageProps & {
@@ -699,6 +700,8 @@ function ListPage({
 	lead?: string;
 	/** A button beside that large title, such as the Projects page's New project. */
 	action?: Child;
+	/** Content wider than a list's, for a page that lays some of it side by side: a project's. */
+	wide?: boolean;
 	search?: Child;
 	panel?: Child;
 	panelOpen?: "note";
@@ -722,6 +725,7 @@ function ListPage({
 				main={main}
 				refresh={`${path}/main`}
 				search={search}
+				wide={wide}
 				heading={lead === undefined ? undefined : <PageTitle title={title} lead={lead} action={action} />}
 			/>
 		</Shell>
@@ -872,11 +876,13 @@ function NotesMain({
 	main,
 	refresh,
 	search,
+	wide,
 	heading,
 }: {
 	main: Child;
 	refresh: string;
 	search?: Child;
+	wide?: boolean;
 	heading?: Child;
 }) {
 	// Nothing scrolls it sideways: a pencil at the end of a line keeps its tooltip, invisible until hovered, laid out
@@ -887,7 +893,7 @@ function NotesMain({
 			{search}
 			<div
 				id="notes-main"
-				class="mx-auto w-full max-w-3xl px-4 py-6"
+				class={`mx-auto w-full ${wide === true ? "max-w-4xl" : "max-w-3xl"} px-4 py-6`}
 				sse-swap="notes"
 				hx-target="this"
 				hx-swap="morph:innerHTML"
@@ -901,7 +907,8 @@ function NotesMain({
 
 /**
  * A project's page (`/projects/:id`): its project, its note, its conversations and its library, and its header's menu,
- * which its stream sends again as the project is archived or brought back.
+ * which its stream sends again as the project is archived or brought back. Its content is wider than a list's, for its
+ * conversations and documents side by side.
  */
 export function ProjectPage({ project, menu, ...props }: ListPageProps & { project: number; menu: Child }) {
 	return (
@@ -909,6 +916,7 @@ export function ProjectPage({ project, menu, ...props }: ListPageProps & { proje
 			{...props}
 			path={`/projects/${project}`}
 			open={{ projectOpen: project }}
+			wide
 			menu={menu}
 			panel={<ViewerPanel language={props.language} assetVersion={props.assetVersion} />}
 		/>

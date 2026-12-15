@@ -511,10 +511,14 @@ export function createViews(agent: Agent) {
 		const schedules = (await my.schedules.list()).filter(
 			(item) => item.schedule.project === note.id && item.schedule.archived !== true,
 		);
+		// Only a change made on a page names someone: the note's card says who.
+		const people = note.changed.by === "page" && note.changed.person !== undefined ? await my.people() : undefined;
 		const main = await (
 			<ProjectView
 				note={note}
 				conversations={conversations.filter((chat) => chat.project?.id === note.id)}
+				titles={new Map(conversations.map((chat) => [chat.id as number, chat.title]))}
+				names={people === undefined ? undefined : (email: string) => nameOf(people, email)}
 				library={agent.computer ? await my.library.read(note.id) : undefined}
 				schedules={
 					schedules.length === 0 ? undefined : (
