@@ -87,47 +87,49 @@ A mic button in the composer turns speech into text, which lands in the composer
 
 **Read aloud with no setting** uses only the voices that run on the device, never a browser's online voices, so the text stays on the device. A device with no voice of its own for the answer's language shows no Read aloud.
 
-**Dictation** needs `TRANSCRIPTION`, an OpenAI-compatible transcription endpoint (`POST <baseUrl>/audio/transcriptions`). The browser sends the recording to Mamilou's server, which sends it on to the provider and gives the page back the text. Whisper detects the language spoken. A recording stops at 5 minutes, and the server refuses one over 10 MB.
+**Dictation** needs `TRANSCRIPTION`, an OpenAI-compatible transcription endpoint (`POST <baseUrl>/audio/transcriptions`). The browser sends the recording to Mamilou's server, which sends it on to the provider and gives the page back the text. The model detects the language spoken. A recording stops at 5 minutes, and the server refuses one over 10 MB.
 
 ```json
 {
-  "baseUrl": "https://audio-prod.us-virginia-1.direct.fireworks.ai/v1",
-  "model": "whisper-v3",
-  "keyVariable": "FIREWORKS_API_KEY",
-  "pricePerMinute": 0.0015
+  "baseUrl": "https://api.mistral.ai/v1",
+  "model": "voxtral-small-transcribe-3",
+  "keyVariable": "MISTRAL_API_KEY",
+  "pricePerMinute": 0.004
 }
 ```
 
 - **`baseUrl`**, required: the endpoint's base, before `/audio/transcriptions`. https, or http only to a loopback or private host, such as a Whisper beside Mamilou in Docker. No user name, password or query in it.
 - **`model`**, required: the model, as the provider names it.
-- **`keyVariable`**: the name of the variable that holds the key, in capitals, such as `FIREWORKS_API_KEY`. The key itself goes in that variable, never in this JSON. Leave it out for a server that takes no key.
+- **`keyVariable`**: the name of the variable that holds the key, in capitals, such as `MISTRAL_API_KEY`. The key itself goes in that variable, never in this JSON. Leave it out for a server that takes no key.
 - **`pricePerMinute`**, required: what an audio minute costs, in US dollars. Each recording is counted at the seconds the provider reports, else at the length the page measured, at most 5 minutes.
 
-**The cloud voice** needs `SPEECH`, an OpenAI-compatible speech endpoint (`POST <baseUrl>/audio/speech`). The page sends an answer's text to Mamilou's server in pieces, a short first one so the audio starts soon and then about 1,000 characters each, asking for the next only while one plays. The server asks the provider for each, and the page plays the audio. Everyone hears the same `voice`. With it, Read aloud shows even on a device with no voice of its own. When a request fails, or a limit is reached, the device's own voice reads the rest, when it has one for the answer's language; otherwise the reading stops and says why.
+**The cloud voice** needs `SPEECH`, an OpenAI-compatible speech endpoint (`POST <baseUrl>/audio/speech`). The page sends an answer's text to Mamilou's server in pieces, a short first one so the audio starts soon and then about 1,000 characters each, asking for the next only while one plays. The server asks the provider for each, and the page plays the audio. Everyone hears the same `voice`. With it, Read aloud shows even on a device with no voice of its own. When a request fails, or a limit is reached, the device's own voice reads the rest, when it has one for the answer's language; otherwise the reading stops and says why. The provider answers the audio as MP3, as its bytes or as base64 in JSON (`{"audio_data": …}`, as Mistral does).
 
 ```json
 {
-  "baseUrl": "https://api.openai.com/v1",
-  "model": "tts-1",
-  "voice": "alloy",
-  "keyVariable": "OPENAI_API_KEY",
-  "pricePerMillionCharacters": 15
+  "baseUrl": "https://api.mistral.ai/v1",
+  "model": "voxtral-mini-tts-3",
+  "voice": "fr_marie_neutral",
+  "keyVariable": "MISTRAL_API_KEY",
+  "pricePerMillionCharacters": 16
 }
 ```
 
-`baseUrl`, `model` and `keyVariable` are as above. **`voice`**, required, is one of the provider's voices, and **`pricePerMillionCharacters`**, required, what a million characters cost, in US dollars.
+`baseUrl`, `model` and `keyVariable` are as above. **`voice`**, required, is one of the provider's voices, as its API names it, and **`pricePerMillionCharacters`**, required, what a million characters cost, in US dollars. A voice speaks every language with its own accent, so pick one in the family's language.
 
 Each is written on one line, as an environment variable takes it. Some that work:
 
-- **Fireworks**, Whisper V3 Large at about $0.0015 an audio minute: the example above, with `FIREWORKS_API_KEY` set. Use the audio host, `audio-prod.us-virginia-1.direct.fireworks.ai`: the main `api.fireworks.ai` refuses audio requests.
-- **OpenAI**: `TRANSCRIPTION='{"baseUrl":"https://api.openai.com/v1","model":"whisper-1","keyVariable":"OPENAI_API_KEY","pricePerMinute":0.006}'`, and `SPEECH` as above, `tts-1` at $15 a million characters.
+- **Mistral**, hosted in the EU: the examples above, with `MISTRAL_API_KEY` set and billing on in its console. For dictation, Voxtral Small Transcribe 3 at about $0.004 an audio minute, or `voxtral-mini-transcribe-3` at about $0.0035; both take the WebM of Chrome and Firefox and the MP4 of Safari. For the voice, Voxtral Mini TTS 3 at about $16 a million characters. `GET https://api.mistral.ai/v1/audio/voices` lists its voices, each named by its `slug`, such as the French `fr_marie_neutral`.
+- **OpenAI**: `TRANSCRIPTION='{"baseUrl":"https://api.openai.com/v1","model":"whisper-1","keyVariable":"OPENAI_API_KEY","pricePerMinute":0.006}'`, and `SPEECH='{"baseUrl":"https://api.openai.com/v1","model":"tts-1","voice":"alloy","keyVariable":"OPENAI_API_KEY","pricePerMillionCharacters":15}'`.
 - **A Whisper of your own** that speaks the same API, such as [speaches](https://github.com/speaches-ai/speaches) (formerly faster-whisper-server) or whisper.cpp's server, beside Mamilou in Docker, with no key: `TRANSCRIPTION='{"baseUrl":"http://whisper:8000/v1","model":"Systran/faster-whisper-small","pricePerMinute":0}'`, with the server's own address and model name.
+
+Not Fireworks: it serves no audio model, and its audio host refuses a Fireworks key.
 
 Prices change: check the provider's current prices, and set each setting's own. The [usage page](#what-the-models-cost) counts dictation and the cloud voice at them, against the same budget and caps as the models. A request a limit refuses never reaches the provider.
 
 The start stops when either setting is not JSON of its shape, has a key not listed here, misses a required one or has one of the wrong type, when `baseUrl` is not https (or http to a private host), and when `keyVariable` names a variable that is unset or empty. No error quotes what could be the key.
 
-**Before turning dictation on, check the provider's terms**: how long it keeps the audio, and whether it trains on it. Fireworks's model page doesn't say how long audio is kept. A Whisper of your own keeps the audio off third parties entirely. The same goes for `SPEECH`, which receives the answers read aloud. Mamilou stores neither the audio nor its text, and logs neither: [the trust model](trust-model.md#notifications-and-outside-services) says where each goes.
+**Before turning dictation on, check the provider's terms**: how long it keeps the audio, and whether it trains on it. Mistral, for one, offers zero data retention on request to its support, and a setting in its console to keep your data out of training. A Whisper of your own keeps the audio off third parties entirely. The same goes for `SPEECH`, which receives the answers read aloud. Mamilou stores neither the audio nor its text, and logs neither: [the trust model](trust-model.md#notifications-and-outside-services) says where each goes.
 
 ## Signing in
 
