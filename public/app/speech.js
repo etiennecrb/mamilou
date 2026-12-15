@@ -196,7 +196,7 @@ async function cloudAudio(lines, signal) {
 	});
 	if (!response.ok) {
 		// The server's words for a limit, a piece too long or the provider; its other answers are not for the person.
-		const words = [409, 413, 502].includes(response.status) ? await response.text() : "";
+		const words = [409, 413, 424].includes(response.status) ? await response.text() : "";
 		throw Object.assign(new Error(`HTTP ${response.status}`), { words });
 	}
 	return audio.decodeAudioData(await response.arrayBuffer());
