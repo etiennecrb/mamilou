@@ -22,7 +22,9 @@ function secondsOf(header: string | undefined): number | undefined {
 
 /**
  * What a voice answered, as the page takes it: `done`'s response; a limit's refusal, 409 with the limit in
- * `Limit-Reached` and the words a message kept from the model has; or a failure, 502 with `failed`'s words.
+ * `Limit-Reached` and the words a message kept from the model has; or the provider's failure, 424 with `failed`'s
+ * words. Not 502, though the provider is a gateway's upstream: Cloudflare puts its own page in place of an origin's 502
+ * or 504, and the page takes 502 to 504 for a proxy answering in Mamilou's place.
  */
 function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, done: (value: T) => Response): Response {
 	switch (answer.status) {
@@ -32,7 +34,7 @@ function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, don
 			c.header("Limit-Reached", answer.limit);
 			return c.text(t(languageOf(c), noticeKey(answer.limit, answer.owner)), 409);
 		case "failed":
-			return c.text(t(languageOf(c), failed), 502);
+			return c.text(t(languageOf(c), failed), 424);
 	}
 }
 

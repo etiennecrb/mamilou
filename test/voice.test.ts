@@ -482,10 +482,10 @@ test("each route answers its refusals in the page's language, and without its se
 		assert.equal(asked, 2, "only the speech that passed reached the provider");
 
 		fake.answer = () => new Response(`upstream error for ${SPOKEN} ${READ}`, { status: 503 });
-		await expect(await postRecording(app, { language: "fr" }), 502, say("voiceTranscribeFailed", "fr"));
-		await expect(await postSpeech(app, { text: READ }), 502, say("voiceSpeakFailed"));
+		await expect(await postRecording(app, { language: "fr" }), 424, say("voiceTranscribeFailed", "fr"));
+		await expect(await postSpeech(app, { text: READ }), 424, say("voiceSpeakFailed"));
 		fake.answer = () => Response.json({ error: `${SPOKEN}` });
-		await expect(await postRecording(app), 502, say("voiceTranscribeFailed"));
+		await expect(await postRecording(app), 424, say("voiceTranscribeFailed"));
 		const before = await spent(agent);
 		await agent.usageRecorded();
 		assert.equal(await spent(agent), before, "a failure costs nothing");
