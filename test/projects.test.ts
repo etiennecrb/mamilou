@@ -131,13 +131,22 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		);
 
 		// A chat started from the project's draft page belongs to it.
-		const draft = await app.fetch(new Request(`http://localhost/projects/${id}/new`));
-		assert.match(await draft.text(), /In Kitchen/);
+		const draft = await (await app.fetch(new Request(`http://localhost/projects/${id}/new`))).text();
+		assert.match(draft, /In Kitchen/);
+		// The sidebar marks the project's row there, as in one of its conversations.
+		const marked = new RegExp(
+			`<details id="projects-fold" class="project-fold" open="">.*<a href="/projects/${id}" aria-current="true"`,
+			"s",
+		);
+		assert.match(draft, marked);
 		const started = await app.fetch(
 			post("/new/messages", { text: "what is left to do?", requestId: "project-chat-1", project: String(id) }),
 		);
 		chat = Number(/^\/c\/(\d+)$/.exec(started.headers.get("hx-redirect") ?? "")?.[1]);
 		assert.ok(chat > 0);
+		// A row's action taken on the draft page answers with the list, the project's row still marked.
+		const fromDraft = await app.fetch(post(`/c/${chat}/project`, { project: String(id) }, `/projects/${id}/new`));
+		assert.match(await fromDraft.text(), marked);
 		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === chat)?.project, {
 			id,
 			title: "Kitchen",

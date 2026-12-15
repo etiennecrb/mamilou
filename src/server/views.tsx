@@ -25,6 +25,7 @@ import { assetVersion } from "./assets.ts";
 import {
 	type Context,
 	disposition,
+	draftProjectOn,
 	languageOf,
 	type Me,
 	numberParam,
@@ -78,12 +79,15 @@ export function createViews(agent: Agent) {
 		active: ConversationId | undefined,
 		language: Language,
 		project?: number | "all",
+		/** The project a draft page starts a conversation in (`ThreadList`). */
+		projectIn?: number,
 	): Promise<string> {
 		const list = (
 			<ThreadList
 				conversations={conversations}
 				active={active}
 				projectOpen={project}
+				projectIn={projectIn}
 				notes={await my.notes.read()}
 				language={language}
 				timeZone={config.timeZone}
@@ -98,7 +102,7 @@ export function createViews(agent: Agent) {
 		const my = me(c);
 		const open = openOn(c);
 		const project = projectOn(c) ?? (pathOn(c) === "/projects" ? "all" : undefined);
-		return c.html(await renderThreads(my, await my.list(language, open), open, language, project));
+		return c.html(await renderThreads(my, await my.list(language, open), open, language, project, draftProjectOn(c)));
 	}
 
 	/**

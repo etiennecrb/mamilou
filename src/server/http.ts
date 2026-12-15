@@ -157,3 +157,9 @@ export function projectOn(c: Context): number | undefined {
 	const match = /^\/projects\/(\d{1,15})$/.exec(pathOn(c) ?? "");
 	return match?.[1] === undefined ? undefined : Number(match[1]);
 }
+
+/** The project whose draft page (`/projects/:id/new`) a request comes from, where a new conversation starts in it. */
+export function draftProjectOn(c: Context): number | undefined {
+	const match = /^\/projects\/(\d{1,15})\/new$/.exec(pathOn(c) ?? "");
+	return match?.[1] === undefined ? undefined : Number(match[1]);
+}

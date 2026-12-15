@@ -1008,13 +1008,14 @@ test("a project's row in the sidebar is a link to its page with its menu, and no
 		chat(21, "Elsewhere", { lastMessageAt: NOW }),
 		chat(22, "Put away", { lastMessageAt: NOW, archived: true, project: { id: 7, title: "Andalousie" } }),
 	];
-	const list = (props: { active?: number; projectOpen?: number }) =>
+	const list = (props: { active?: number; projectOpen?: number; projectIn?: number }) =>
 		html(
 			ThreadList({
 				conversations,
 				notes,
 				active: props.active as ChatSummary["id"] | undefined,
 				projectOpen: props.projectOpen,
+				projectIn: props.projectIn,
 				language: "en",
 				timeZone: "UTC",
 				now: NOW,
@@ -1049,6 +1050,11 @@ test("a project's row in the sidebar is a link to its page with its menu, and no
 	assert.match(inside, /<details id="projects-fold" class="project-fold" open="">/);
 	assert.match(inside, /<a href="\/projects\/7" aria-current="true" title="Andalousie"/);
 	assert.match(inside, /<a href="\/c\/20" aria-current="page"/);
+
+	// On its draft page, where a new conversation starts in it, the same: the fold open and the row marked.
+	const draft = await list({ projectIn: 7 });
+	assert.match(draft, /<details id="projects-fold" class="project-fold" open="">/);
+	assert.match(draft, /<a href="\/projects\/7" aria-current="true" title="Andalousie"/);
 
 	// In a conversation in no project, or an archived one, which the list does not show either, it is neither.
 	for (const active of [21, 22]) {

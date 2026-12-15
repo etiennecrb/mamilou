@@ -86,6 +86,7 @@ export function Sidebar({
 	active,
 	notes = initialNotes(),
 	projectOpen,
+	projectIn,
 	pageOpen,
 	documents,
 	apps,
@@ -100,6 +101,8 @@ export function Sidebar({
 	notes?: NotesData;
 	/** The project open on the page, which its row marks. */
 	projectOpen?: number;
+	/** The project a new conversation is being started in, on its draft page (`ThreadList`). */
+	projectIn?: number;
 	/** Which of the pages under the search the page is, which its row marks. */
 	pageOpen?: PageOpen;
 	/** Whether there are documents, with a sandbox: a row links their page. */
@@ -211,6 +214,7 @@ export function Sidebar({
 						conversations={conversations}
 						active={active}
 						projectOpen={pageOpen === "projects" ? "all" : projectOpen}
+						projectIn={projectIn}
 						notes={notes}
 						language={language}
 						timeZone={timeZone}
@@ -496,6 +500,7 @@ export function ThreadList({
 	conversations,
 	active,
 	projectOpen,
+	projectIn,
 	notes,
 	language,
 	timeZone,
@@ -505,6 +510,11 @@ export function ThreadList({
 	active?: ConversationId;
 	/** The project whose page is open, or the Projects page (`all`). */
 	projectOpen?: number | "all";
+	/**
+	 * The project a new conversation is being started in, on its draft page: its row is marked as an open
+	 * conversation's project's is.
+	 */
+	projectIn?: number;
 	/** The notes, whose projects the list starts with. */
 	notes?: NotesData;
 	language: Language;
@@ -525,7 +535,8 @@ export function ThreadList({
 			<ProjectGroup
 				projects={projects}
 				activeIn={
-					conversations.find((conversation) => conversation.id === active && !conversation.archived)?.project?.id
+					conversations.find((conversation) => conversation.id === active && !conversation.archived)?.project?.id ??
+					projectIn
 				}
 				open={projectOpen}
 				language={language}

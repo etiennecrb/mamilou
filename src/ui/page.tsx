@@ -189,6 +189,7 @@ function Shell({
 	documents,
 	apps,
 	projectOpen,
+	projectIn,
 	language,
 	theme,
 	timeZone,
@@ -221,6 +222,8 @@ function Shell({
 	apps?: boolean;
 	/** The project the view shows, which the sidebar's projects mark. */
 	projectOpen?: number;
+	/** The project the draft page starts a conversation in, which the sidebar's projects mark too. */
+	projectIn?: number;
 	language: Language;
 	theme: Theme;
 	timeZone: string;
@@ -314,6 +317,7 @@ function Shell({
 						documents={documents}
 						apps={apps}
 						projectOpen={projectOpen}
+						projectIn={projectIn}
 						viewer={viewer}
 						language={language}
 						timeZone={timeZone}
@@ -483,6 +487,7 @@ export function Page({
 			documents={documents}
 			apps={apps}
 			active={active}
+			projectIn={active === undefined ? draft?.project?.id : undefined}
 			language={language}
 			theme={theme}
 			timeZone={timeZone}
