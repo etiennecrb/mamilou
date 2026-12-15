@@ -14,7 +14,11 @@ updates:
         patterns: ["*"]
         # Pinned on purpose (AGENTS.md): each comes alone, so its changelog is read before the merge. A Pi Durable
         # upgrade may migrate the database forward only.
-        exclude-patterns: ["@earendil-works/*", "@fly/sprites", "@flydotio/*"]
+        # playwright comes alone too, because its version is also the browsers job's container image in ci.yml.
+        # Dependabot doesn't update a workflow's container image: it updates only the actions a workflow uses, and
+        # images in Dockerfiles, Compose files and Kubernetes manifests. So Playwright's pull request bumps the image's
+        # tag and digest by hand, and the lint job fails until it does.
+        exclude-patterns: ["@earendil-works/*", "@fly/sprites", "@flydotio/*", "playwright"]
         update-types: [minor, patch]
     commit-message:
       prefix: chore
