@@ -235,6 +235,7 @@ test("a recording's seconds are the provider's duration or usage, else the page'
 	for (const [answer, seconds] of [
 		[{ text: "hi", duration: 12.5 }, 12.5],
 		[{ text: "hi", usage: { type: "duration", seconds: 7 } }, 7],
+		[{ text: "hi", usage: { prompt_audio_seconds: 6, total_tokens: 405 } }, 6],
 		[{ text: "hi", duration: "12", usage: { seconds: -1 } }, undefined],
 		[{ text: "hi", usage: "12" }, undefined],
 		[{ text: "hi", usage: null }, undefined],
@@ -264,6 +265,17 @@ test("speech goes out as JSON with the voice and mp3, and answers the provider's
 	assert.deepEqual(await request.json(), { model: "tts-1", voice: "alloy", input: READ, response_format: "mp3" });
 	await speak(SPEECH, READ, fake.fetch);
 	assert.equal(fake.requests[1]?.headers.has("authorization"), false);
+});
+
+test("speech as base64 in JSON, as Mistral answers it, is its audio; JSON with none is no audio", async (run) => {
+	const logged = logs(run);
+	const bytes = new Uint8Array([0x49, 0x44, 0x33, 0x04]);
+	const json = (body: unknown) => provider(() => Response.json(body)).fetch;
+	assert.deepEqual(await speak(SPEECH, READ, json({ audio_data: Buffer.from(bytes).toString("base64") })), bytes);
+	for (const body of [{ audio_data: "" }, { audio_data: 12 }, { message: READ }, null]) {
+		await assert.rejects(speak(SPEECH, READ, json(body)), VoiceFailed, JSON.stringify(body));
+	}
+	assert.equal(logged().match(/^speech at speech:8000 failed: HTTP 200, UnreadableAnswer$/gm)?.length, 4);
 });
 
 test("a provider's failure logs its host and status alone, and throws nothing of the audio or the text", async (run) => {
