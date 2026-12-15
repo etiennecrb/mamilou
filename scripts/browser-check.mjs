@@ -1,13 +1,15 @@
 // The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and
-// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project), then
-// in each engine named (chromium, webkit; both by default), at desktop and phone width and on an emulated phone, loads
-// every page and fails on any page error, console error or failed request, and tries what the modules do: the
-// shortcut hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap
-// and by number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it
-// leaves on a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the
-// composer's model picker, an answer's menu with its timing, and a message's editor opened from its menu by a long
-// press on a touch screen; the home composer's text at the left; and, on a phone, a conversation with long content
-// that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects.
+// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, and a
+// list and a long conversation for each context below), then in each engine named (chromium, webkit; both by default),
+// at desktop and phone width and on an emulated phone, each in a context of its own and the three at once, loads every
+// page and fails on any page error, console error or failed request, and tries what the modules do: the shortcut
+// hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap and by
+// number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves on
+// a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the composer's model
+// picker, an answer's menu with its timing, and a message's editor opened from its menu by a long press on a touch
+// screen; the home composer's text at the left; and, on a phone, a conversation with long content that slides nothing
+// sideways, and no toast as a page comes back to the foreground while its stream reconnects. What a context changes is
+// its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -21,9 +23,13 @@ import { chromium, devices, webkit } from "playwright";
 const ENGINES = { chromium, webkit };
 const engines = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(ENGINES);
 const results = [];
-const check = (name, ok, detail = "") => {
-	results.push(`${ok ? "PASS" : "FAIL"} ${name}${ok || detail === "" ? "" : `: ${detail}`}`);
-};
+/** Checks that write their results to `lines`: the seed's and Safari's to `results`, each context's to its own. */
+const checking =
+	(lines) =>
+	(name, ok, detail = "") => {
+		lines.push(`${ok ? "PASS" : "FAIL"} ${name}${ok || detail === "" ? "" : `: ${detail}`}`);
+	};
+const check = checking(results);
 
 /** The built app on a data dir of its own and a free port; resolves with its address once it listens. */
 function startInstance() {
@@ -87,6 +93,45 @@ async function open(context, url, watch) {
 
 /** What each context was last doing, so a sweep that never settles says where it stopped. */
 const steps = new WeakMap();
+
+/** How long each context waited for another's turn with the app (`withApp`): done, and since when it waits now. */
+const waits = new WeakMap();
+const waited = (context) => {
+	const wait = waits.get(context);
+	return wait === undefined ? 0 : wait.done + (wait.since === undefined ? 0 : Date.now() - wait.since);
+};
+
+/** How long a turn with the app may take before it fails its own context and the next turn starts. */
+const APP_TURN_MS = 120_000;
+
+/**
+ * The faux apps service has one app a screen can change, the shopping list, and a screen is laid out again when it
+ * changes: the contexts checked at once take turns with it, `work` once the turn before it ends. The wait is not
+ * counted in the context's own time (`within`), and a turn that never settles fails its own context, not the next.
+ */
+let appTurn = Promise.resolve();
+const withApp = (context, work) => {
+	const wait = waits.get(context) ?? { done: 0 };
+	waits.set(context, wait);
+	wait.since = Date.now();
+	steps.set(context, "waiting for another context's turn with the app");
+	const turn = appTurn.then(() => {
+		wait.done += Date.now() - wait.since;
+		wait.since = undefined;
+		let timer;
+		return Promise.race([
+			work(),
+			new Promise((_, reject) => {
+				timer = setTimeout(
+					() => reject(new Error(`its turn with the app took over ${APP_TURN_MS / 1000} s, ${steps.get(context)}`)),
+					APP_TURN_MS,
+				);
+			}),
+		]).finally(() => clearTimeout(timer));
+	});
+	appTurn = turn.catch(() => {});
+	return turn;
+};
 
 const idle = (page) =>
 	page.waitForFunction(() => document.body.dataset.busy !== "true", null, { timeout: 20_000 }).catch(() => {});
@@ -290,8 +335,25 @@ async function seed(browser, base) {
 	const showing = await send(context, base, "show the shopping app");
 	const withScreen = new URL(showing.url()).pathname;
 	await showing.close();
-	// A long conversation, whose messages in the middle get corrected. The last asks the time, whose answer is short:
-	// opened at its end, the page shows that message.
+	const projects = await open(context, `${base}/projects`);
+	await projects.locator("[data-new-project]").first().click();
+	await projects.fill("#project-form input[name=title]", "Trip to Lisbon");
+	await projects.locator("button[form=project-form]").click();
+	await projects.waitForURL(/\/projects\/\d+$/, { timeout: 10_000 });
+	await context.close();
+	return { withFile, withScreen, withLong, overflowing: await overflowingEntries() };
+}
+
+/**
+ * What a context checked at once with others changes, of its own so that it never meets theirs: a list whose box it
+ * ticks, and a long conversation it renames and edits in, whose messages in the middle get corrected. The last asks
+ * the time, whose answer is short: opened at its end, the page shows that message. In a browser context of its own,
+ * since each tab holds a stream and a browser opens only six connections to one host.
+ */
+async function ownFixtures(browser, base, slot) {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+	const list = `${slot} errands list`;
+	await (await send(context, base, `add eggs to my ${list}`)).close();
 	const lengthy = await send(context, base, "message 1 of a long conversation");
 	for (let index = 2; index <= 8; index++) {
 		const text = index === 8 ? "and what time is it?" : `message ${index} of a long conversation`;
@@ -307,14 +369,8 @@ async function seed(browser, base) {
 		await idle(lengthy);
 	}
 	const withLength = new URL(lengthy.url()).pathname;
-	await lengthy.close();
-	const projects = await open(context, `${base}/projects`);
-	await projects.locator("[data-new-project]").first().click();
-	await projects.fill("#project-form input[name=title]", "Trip to Lisbon");
-	await projects.locator("button[form=project-form]").click();
-	await projects.waitForURL(/\/projects\/\d+$/, { timeout: 10_000 });
 	await context.close();
-	return { withFile, withScreen, withLong, withLength, overflowing: await overflowingEntries() };
+	return { list, withLength };
 }
 
 /**
@@ -346,9 +402,11 @@ async function sweep(
 	context,
 	base,
 	pages,
-	{ withFile, withScreen, withLong, withLength, overflowing },
+	{ withFile, withScreen, withLong, overflowing },
+	{ list, withLength },
 	workers,
 	options,
+	check,
 ) {
 	const name = `${engine} ${label}`;
 	const errors = [];
@@ -407,6 +465,80 @@ async function sweep(
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
 	check(`${name}: the eighteen modules load`, modules.size === 18, [...modules].join(", "));
 
+	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
+	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
+	// one, and so does a gateway's error meanwhile. The page's visibility, the network and the stream's events are
+	// stubbed, as app/connection.js reads them. It waits out the page's own graces, some 20 s: in a tab of its own, beside
+	// the checks that follow, and read in its place below.
+	const narrow = options.viewport.width < 768;
+	const comingBack = async () => {
+		const resuming = await look(withFile);
+		const resumed = await resuming.evaluate(async () => {
+			const toaster = document.getElementById("toaster");
+			const said = [];
+			new MutationObserver(() => {
+				for (const toast of toaster.querySelectorAll('.toast:not([aria-hidden="true"])')) {
+					said.push(toast.querySelector("h2")?.textContent?.trim() ?? toast.textContent.trim());
+				}
+			}).observe(toaster, { childList: true, subtree: true, attributes: true });
+			let visibility = "visible";
+			let online = true;
+			Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+			Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
+			const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+			const show = (state) => {
+				visibility = state;
+				document.dispatchEvent(new Event("visibilitychange"));
+			};
+			// Trying again, not closed: a closed stream would reload the page once back online.
+			const stream = (type) =>
+				document.body.dispatchEvent(
+					new CustomEvent(type, { bubbles: true, detail: { source: { readyState: EventSource.CONNECTING } } }),
+				);
+			show("hidden");
+			await sleep(100);
+			show("visible");
+			stream("htmx:sseError");
+			await sleep(4000);
+			stream("htmx:sseOpen");
+			await sleep(200);
+			const back = said.length;
+			show("hidden");
+			online = false;
+			dispatchEvent(new Event("offline"));
+			await sleep(100);
+			show("visible");
+			await sleep(4000);
+			const waiting = said.length;
+			await sleep(4500);
+			const offline = [...new Set(said)];
+			// Back online, a gateway answers a request in Mamilou's place: said once the wait ends.
+			online = true;
+			dispatchEvent(new Event("online"));
+			said.length = 0;
+			document.body.dispatchEvent(
+				new CustomEvent("htmx:responseError", { bubbles: true, detail: { xhr: { status: 502 }, elt: document.body } }),
+			);
+			await sleep(4000);
+			const held = said.length;
+			await sleep(4500);
+			const gateway = [...new Set(said)];
+			return {
+				back,
+				waiting,
+				offline,
+				held,
+				gateway,
+				expected: [toaster.dataset.offlineTitle, toaster.dataset.unreachableTitle],
+			};
+		});
+		await resuming.close();
+		return resumed;
+	};
+	const resume = narrow ? comingBack() : undefined;
+	// Read only below: its failure, until then, must not end the run.
+	resume?.catch(() => {});
+
 	const at = (what) => steps.set(context, what);
 
 	// The usage page's year grid cuts its oldest weeks on a narrow screen, and the names of their months hide rather
@@ -414,7 +546,6 @@ async function sweep(
 	// grid narrows a pixel at a time over more than a month of weeks; at a phone's width it cuts some, wide it cuts none.
 	at("narrowing the usage page's year grid");
 	const usage = await look("/usage");
-	const narrow = (usage.viewportSize()?.width ?? 1280) < 768;
 	const grid = await usage.evaluate(async () => {
 		const year = document.querySelector(".usage-year");
 		const wrong = [];
@@ -742,85 +873,6 @@ async function sweep(
 	);
 	await viewing.close();
 
-	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
-	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
-	// one, and so does a gateway's error meanwhile. The page's visibility, the network and the stream's events are
-	// stubbed, as app/connection.js reads them.
-	if (phone) {
-		at("bringing a conversation back to the foreground");
-		const resuming = await look(withFile);
-		const resumed = await resuming.evaluate(async () => {
-			const toaster = document.getElementById("toaster");
-			const said = [];
-			new MutationObserver(() => {
-				for (const toast of toaster.querySelectorAll('.toast:not([aria-hidden="true"])')) {
-					said.push(toast.querySelector("h2")?.textContent?.trim() ?? toast.textContent.trim());
-				}
-			}).observe(toaster, { childList: true, subtree: true, attributes: true });
-			let visibility = "visible";
-			let online = true;
-			Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
-			Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
-			const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-			const show = (state) => {
-				visibility = state;
-				document.dispatchEvent(new Event("visibilitychange"));
-			};
-			// Trying again, not closed: a closed stream would reload the page once back online.
-			const stream = (type) =>
-				document.body.dispatchEvent(
-					new CustomEvent(type, { bubbles: true, detail: { source: { readyState: EventSource.CONNECTING } } }),
-				);
-			show("hidden");
-			await sleep(100);
-			show("visible");
-			stream("htmx:sseError");
-			await sleep(4000);
-			stream("htmx:sseOpen");
-			await sleep(200);
-			const back = said.length;
-			show("hidden");
-			online = false;
-			dispatchEvent(new Event("offline"));
-			await sleep(100);
-			show("visible");
-			await sleep(4000);
-			const waiting = said.length;
-			await sleep(4500);
-			const offline = [...new Set(said)];
-			// Back online, a gateway answers a request in Mamilou's place: said once the wait ends.
-			online = true;
-			dispatchEvent(new Event("online"));
-			said.length = 0;
-			document.body.dispatchEvent(
-				new CustomEvent("htmx:responseError", { bubbles: true, detail: { xhr: { status: 502 }, elt: document.body } }),
-			);
-			await sleep(4000);
-			const held = said.length;
-			await sleep(4500);
-			const gateway = [...new Set(said)];
-			return {
-				back,
-				waiting,
-				offline,
-				held,
-				gateway,
-				expected: [toaster.dataset.offlineTitle, toaster.dataset.unreachableTitle],
-			};
-		});
-		check(
-			`${name}: coming back to the foreground shows no toast while the stream reconnects, and the offline one after a while`,
-			resumed.back === 0 && resumed.waiting === 0 && resumed.offline.join() === resumed.expected[0],
-			JSON.stringify(resumed),
-		);
-		check(
-			`${name}: a gateway's error while the page comes back is said once the wait ends`,
-			resumed.held === 0 && resumed.gateway.join() === resumed.expected[1],
-			JSON.stringify(resumed),
-		);
-		await resuming.close();
-	}
-
 	// Nothing in a conversation slides sideways on a phone: the page, the scroll area and the transcript's column are no
 	// wider than the screen with what the faux model writes long, then with the entries it cannot write added, every step
 	// open and the editor open on a long message. Added and measured at once, before the stream's next snapshot.
@@ -855,10 +907,7 @@ async function sweep(
 
 	// A note's menu still opens once a ticked box had its pane read again: the morph must leave the menu's state alone.
 	const noting = await look("/notes");
-	const note = await noting
-		.locator("[data-note-row]", { hasText: /shopping/i })
-		.first()
-		.getAttribute("data-note-row");
+	const note = await noting.locator("[data-note-row]", { hasText: list }).first().getAttribute("data-note-row");
 	at("ticking a note's box");
 	await noting.goto(`${base}/notes/${note}`);
 	await noting.locator("#note-panel input[type=checkbox]").first().click();
@@ -872,99 +921,117 @@ async function sweep(
 	);
 	await noting.close();
 
-	// A screen of the family's apps: its chip opens it in the panel, drawn in its frame, and its button taps through.
-	const screening = await look(withScreen);
-	at("opening a screen from its chip");
-	await screening.locator("#entries a[data-screen-open]").first().click();
-	const frame = screening.frameLocator("[data-screen-pane] iframe.screen-frame");
-	const drawn = await frame
-		.locator("li")
-		.first()
-		.textContent({ timeout: 15_000 })
-		.catch(() => "");
-	at("tapping the screen's button");
-	await frame.locator("button.tap").first().click();
-	const said = await frame
-		.locator(".said")
-		.first()
-		.textContent({ timeout: 15_000 })
-		.catch(() => "");
-	check(
-		`${name}: a screen opens in the panel, and its button taps through`,
-		drawn.includes("bread") && said.startsWith("Done."),
-		JSON.stringify({ drawn, said }),
-	);
-	if ((screening.viewportSize()?.width ?? 1280) >= 768) {
-		// The screen keeps what the person did on it, the tap's answer here, through a turn that leaves its app alone,
-		// and is laid out again by one that writes to it.
-		const reply = async (text) => {
-			await screening.fill("#composer textarea[name=text]", text);
-			await screening.keyboard.press("Enter");
-			await screening
-				.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 })
-				.catch(() => {});
-			await idle(screening);
-			await screening.waitForTimeout(1500);
-		};
-		at("answering a turn that leaves the app alone");
-		await reply("what time is it");
-		const kept = await frame.locator(".said").count();
-		at("answering a turn that writes to the app");
-		// An item of this engine's own: the engines before it wrote to the same faux list.
-		const item = `${engine}-figs`;
-		await reply(`add ${item} to the shopping app`);
-		const redrawn = await frame
-			.locator("li", { hasText: item })
-			.first()
-			.textContent({ timeout: 15_000 })
-			.catch(() => "");
+	if (resume) {
+		at("waiting for the page brought back to the foreground");
+		const resumed = await resume;
 		check(
-			`${name}: a screen is laid out again only when its app changed`,
-			kept === 1 && redrawn.includes(item) && (await frame.locator(".said").count()) === 0,
-			JSON.stringify({ kept, redrawn }),
+			`${name}: coming back to the foreground shows no toast while the stream reconnects, and the offline one after a while`,
+			resumed.back === 0 && resumed.waiting === 0 && resumed.offline.join() === resumed.expected[0],
+			JSON.stringify(resumed),
 		);
-
-		// The screen lays itself out again through the endpoint, with a filter: the next turn that writes to its app
-		// lays it out again where the person went, not with the chip's arguments.
-		at("filtering the screen");
-		await frame.locator("button.filter").click();
-		const filtered = await frame
-			.locator("button.filter", { hasText: "Show all" })
-			.textContent({ timeout: 15_000 })
-			.catch(() => "");
-		const ticked = await frame.locator("li .done").count();
-		at("answering a turn that writes to the filtered app");
-		const plums = `${engine}-plums`;
-		await reply(`add ${plums} to the shopping app`);
-		const stayed = await frame
-			.locator("li", { hasText: plums })
-			.first()
-			.textContent({ timeout: 15_000 })
-			.catch(() => "");
-		const still = await frame.locator("button.filter").textContent();
 		check(
-			`${name}: a screen that laid itself out again stays where the person went`,
-			filtered === "Show all" && ticked === 0 && stayed.includes(plums) && still === "Show all",
-			JSON.stringify({ filtered, ticked, stayed, still }),
+			`${name}: a gateway's error while the page comes back is said once the wait ends`,
+			resumed.held === 0 && resumed.gateway.join() === resumed.expected[1],
+			JSON.stringify(resumed),
 		);
-
-		// Its link opens in a new tab, from the page around the frame.
-		at("following the screen's link");
-		await screening.context().route("https://faux.invalid/**", (route) => route.fulfill({ body: "Help" }));
-		const opened = screening
-			.context()
-			.waitForEvent("page", { timeout: 10_000 })
-			.catch(() => undefined);
-		await frame.locator("a.help").click();
-		const tab = await opened;
-		const said = await frame
-			.locator(".said", { hasText: "Opened" })
-			.count()
-			.catch(() => 0);
-		check(`${name}: a screen's link opens in a new tab`, tab !== undefined && said === 1, JSON.stringify({ said }));
-		await tab?.close();
 	}
-	await screening.close();
+
+	// A screen of the family's apps: its chip opens it in the panel, drawn in its frame, and its button taps through. Its
+	// tap and the turns below change the app, and its frame is laid out again when the app changes: in the app's turn.
+	await withApp(context, async () => {
+		const screening = await look(withScreen);
+		at("opening a screen from its chip");
+		await screening.locator("#entries a[data-screen-open]").first().click();
+		const frame = screening.frameLocator("[data-screen-pane] iframe.screen-frame");
+		const drawn = await frame
+			.locator("li")
+			.first()
+			.textContent({ timeout: 15_000 })
+			.catch(() => "");
+		at("tapping the screen's button");
+		await frame.locator("button.tap").first().click();
+		const said = await frame
+			.locator(".said")
+			.first()
+			.textContent({ timeout: 15_000 })
+			.catch(() => "");
+		check(
+			`${name}: a screen opens in the panel, and its button taps through`,
+			drawn.includes("bread") && said.startsWith("Done."),
+			JSON.stringify({ drawn, said }),
+		);
+		if ((screening.viewportSize()?.width ?? 1280) >= 768) {
+			// The screen keeps what the person did on it, the tap's answer here, through a turn that leaves its app alone,
+			// and is laid out again by one that writes to it.
+			const reply = async (text) => {
+				await screening.fill("#composer textarea[name=text]", text);
+				await screening.keyboard.press("Enter");
+				await screening
+					.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 })
+					.catch(() => {});
+				await idle(screening);
+				await screening.waitForTimeout(1500);
+			};
+			at("answering a turn that leaves the app alone");
+			await reply("what time is it");
+			const kept = await frame.locator(".said").count();
+			at("answering a turn that writes to the app");
+			// An item of this engine's own: the engines before it wrote to the same faux list.
+			const item = `${engine}-figs`;
+			await reply(`add ${item} to the shopping app`);
+			const redrawn = await frame
+				.locator("li", { hasText: item })
+				.first()
+				.textContent({ timeout: 15_000 })
+				.catch(() => "");
+			check(
+				`${name}: a screen is laid out again only when its app changed`,
+				kept === 1 && redrawn.includes(item) && (await frame.locator(".said").count()) === 0,
+				JSON.stringify({ kept, redrawn }),
+			);
+
+			// The screen lays itself out again through the endpoint, with a filter: the next turn that writes to its app
+			// lays it out again where the person went, not with the chip's arguments.
+			at("filtering the screen");
+			await frame.locator("button.filter").click();
+			const filtered = await frame
+				.locator("button.filter", { hasText: "Show all" })
+				.textContent({ timeout: 15_000 })
+				.catch(() => "");
+			const ticked = await frame.locator("li .done").count();
+			at("answering a turn that writes to the filtered app");
+			const plums = `${engine}-plums`;
+			await reply(`add ${plums} to the shopping app`);
+			const stayed = await frame
+				.locator("li", { hasText: plums })
+				.first()
+				.textContent({ timeout: 15_000 })
+				.catch(() => "");
+			const still = await frame.locator("button.filter").textContent();
+			check(
+				`${name}: a screen that laid itself out again stays where the person went`,
+				filtered === "Show all" && ticked === 0 && stayed.includes(plums) && still === "Show all",
+				JSON.stringify({ filtered, ticked, stayed, still }),
+			);
+
+			// Its link opens in a new tab, from the page around the frame.
+			at("following the screen's link");
+			await screening.context().route("https://faux.invalid/**", (route) => route.fulfill({ body: "Help" }));
+			const opened = screening
+				.context()
+				.waitForEvent("page", { timeout: 10_000 })
+				.catch(() => undefined);
+			await frame.locator("a.help").click();
+			const tab = await opened;
+			const said = await frame
+				.locator(".said", { hasText: "Opened" })
+				.count()
+				.catch(() => 0);
+			check(`${name}: a screen's link opens in a new tab`, tab !== undefined && said === 1, JSON.stringify({ said }));
+			await tab?.close();
+		}
+		await screening.close();
+	});
 
 	const asking = await send(context, base, "ask me", undefined, watch);
 	const option = asking.locator("#entries form[data-ask] button.ask-option").first();
@@ -1154,8 +1221,10 @@ async function sweep(
 	const trigger = asking.locator("#thread-actions button[aria-haspopup]");
 	await trigger.click();
 	await asking.waitForTimeout(400);
-	const menu = await asking.evaluate(() => {
+	const menu = await asking.evaluate(async () => {
 		const popover = document.querySelector("#thread-actions [data-popover]");
+		// Measured once it has risen: on a busy machine the sheet may still be on its way after the wait above.
+		await Promise.all(popover.getAnimations().map((animation) => animation.finished.catch(() => {})));
 		const box = popover.getBoundingClientRect();
 		return {
 			coarse: matchMedia("(pointer: coarse)").matches,
@@ -1462,9 +1531,9 @@ async function sweep(
 	await fetch(`${base}${withLength}/rename`, {
 		method: "POST",
 		headers: { "hx-request": "true" },
-		body: new URLSearchParams({ title: `Long, read in ${label}` }),
+		body: new URLSearchParams({ title: `Long, read in ${name}` }),
 	});
-	await lengthy.waitForFunction((title) => document.title.startsWith(title), `Long, read in ${label}`, {
+	await lengthy.waitForFunction((title) => document.title.startsWith(title), `Long, read in ${name}`, {
 		timeout: 10_000,
 	});
 	await lengthy.waitForTimeout(300);
@@ -1518,6 +1587,9 @@ async function sweep(
 				scroller.scrollTop = what === "start" ? scroller.scrollHeight : 0;
 				await new Promise((resolve) => setTimeout(resolve, 300));
 				button.click();
+				// Where the click put it, a screen short of where it goes: the glide is on its way once it left.
+				const from = scroller.scrollTop;
+				let wentBack = !back;
 				const places = new Set();
 				let last = -1;
 				let still = 0;
@@ -1529,8 +1601,11 @@ async function sweep(
 					if (frame === 4 && grow) {
 						window.growTranscript();
 					}
-					if (frame === 4 && back) {
+					// Back on the glide's first step, not after a count of frames: a busy machine draws fewer of them, and the
+					// glide, which goes by the clock, would be near its end.
+					if (!wentBack && scroller.scrollTop !== from) {
 						scroller.scrollTop -= 300;
+						wentBack = true;
 					}
 					const top = Math.round(scroller.scrollTop);
 					still = top === last ? still + 1 : 0;
@@ -1696,63 +1771,67 @@ async function sweep(
 		// A screen taller than the phone keeps the phone's height and scrolls inside its frame: the page never moves.
 		// Chromium alone takes a finger's touches through its protocol.
 		if (engine === "chromium") {
-			at("scrolling an app's page inside its screen");
-			const app = decodeURIComponent(appPage.split("/").slice(2).join("/"));
-			const rows = async () =>
-				(await (await fetch(`${base}${appPage}/screens`)).json()).result?.structuredContent?.rows?.length ?? 0;
-			// Rows enough, through the screen's own route, as its button would add them.
-			for (let added = await rows(); added < 40; added += 1) {
-				await fetch(`${base}${appPage}/call`, {
-					method: "POST",
-					headers: { "hx-request": "true", "content-type": "application/json" },
-					body: JSON.stringify({
-						name: "screen_call",
-						arguments: { app, kind: "action", name: "add_item", arguments: { item: `row ${added}` } },
-					}),
-				});
-			}
-			await swiping.goto(`${base}${appPage}`);
-			await swiping.waitForSelector(".screen-frame", { timeout: 10_000 });
-			const inner = async () => {
-				for (const frame of swiping.frames()) {
-					if (frame !== swiping.mainFrame()) {
-						const tall = await frame
-							.evaluate(() => document.scrollingElement.scrollHeight > innerHeight + 100)
-							.catch(() => false);
-						if (tall) {
-							return frame;
+			// Its rows are added to the app, in the app's turn.
+			await withApp(context, async () => {
+				at("scrolling an app's page inside its screen");
+				const app = decodeURIComponent(appPage.split("/").slice(2).join("/"));
+				const rows = async () =>
+					(await (await fetch(`${base}${appPage}/screens`)).json()).result?.structuredContent?.rows?.length ?? 0;
+				// Rows enough, through the screen's own route, as its button would add them.
+				for (let added = await rows(); added < 40; added += 1) {
+					await fetch(`${base}${appPage}/call`, {
+						method: "POST",
+						headers: { "hx-request": "true", "content-type": "application/json" },
+						body: JSON.stringify({
+							name: "screen_call",
+							arguments: { app, kind: "action", name: "add_item", arguments: { item: `row ${added}` } },
+						}),
+					});
+				}
+				await swiping.goto(`${base}${appPage}`);
+				await swiping.waitForSelector(".screen-frame", { timeout: 10_000 });
+				const inner = async () => {
+					for (const frame of swiping.frames()) {
+						if (frame !== swiping.mainFrame()) {
+							const tall = await frame
+								.evaluate(() => document.scrollingElement.scrollHeight > innerHeight + 100)
+								.catch(() => false);
+							if (tall) {
+								return frame;
+							}
 						}
 					}
+					return undefined;
+				};
+				let screen;
+				for (let tries = 0; tries < 50 && screen === undefined; tries += 1) {
+					screen = await inner();
+					if (screen === undefined) {
+						await swiping.waitForTimeout(200);
+					}
 				}
-				return undefined;
-			};
-			let screen;
-			for (let tries = 0; tries < 50 && screen === undefined; tries += 1) {
-				screen = await inner();
-				if (screen === undefined) {
-					await swiping.waitForTimeout(200);
+				const touch = await swiping.context().newCDPSession(swiping);
+				// A finger's drag over the screen, from below the middle up by a third of the phone.
+				const drag = (type, y) =>
+					touch.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 120, y }] : [] });
+				await drag("touchStart", middle + 150);
+				for (let y = middle + 140; y >= middle - 150; y -= 10) {
+					await drag("touchMove", y);
 				}
-			}
-			const touch = await swiping.context().newCDPSession(swiping);
-			// A finger's drag over the screen, from below the middle up by a third of the phone.
-			const drag = (type, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 120, y }] : [] });
-			await drag("touchStart", middle + 150);
-			for (let y = middle + 140; y >= middle - 150; y -= 10) {
-				await drag("touchMove", y);
-			}
-			await drag("touchEnd");
-			await touch.detach();
-			const fitted = await swiping.evaluate(() => ({
-				bottom: Math.round(document.querySelector(".screen-frame")?.getBoundingClientRect().bottom ?? 0),
-				height: innerHeight,
-				page: document.getElementById("app-scroller")?.scrollTop ?? -1,
-			}));
-			const scrolled = (await screen?.evaluate(() => document.scrollingElement.scrollTop).catch(() => 0)) ?? 0;
-			check(
-				`${name}: a screen taller than the phone keeps the phone's height and scrolls inside its frame`,
-				screen !== undefined && fitted.bottom <= fitted.height + 1 && fitted.page === 0 && scrolled > 50,
-				JSON.stringify({ tall: screen !== undefined, ...fitted, scrolled }),
-			);
+				await drag("touchEnd");
+				await touch.detach();
+				const fitted = await swiping.evaluate(() => ({
+					bottom: Math.round(document.querySelector(".screen-frame")?.getBoundingClientRect().bottom ?? 0),
+					height: innerHeight,
+					page: document.getElementById("app-scroller")?.scrollTop ?? -1,
+				}));
+				const scrolled = (await screen?.evaluate(() => document.scrollingElement.scrollTop).catch(() => 0)) ?? 0;
+				check(
+					`${name}: a screen taller than the phone keeps the phone's height and scrolls inside its frame`,
+					screen !== undefined && fitted.bottom <= fitted.height + 1 && fitted.page === 0 && scrolled > 50,
+					JSON.stringify({ tall: screen !== undefined, ...fitted, scrolled }),
+				);
+			});
 		}
 		await swiping.close();
 	}
@@ -1966,24 +2045,39 @@ async function safari(base, pages, withFile) {
 	}
 }
 
-/** Fails with `what` once `ms` have gone by, so a step that never settles ends the check instead of the job's clock. */
-const within = (ms, what, context, promise) =>
-	Promise.race([
+/**
+ * Fails with `what` once `ms` of its context's own time have gone by, its waits for the app's turn left out, so a step
+ * that never settles ends the check instead of the job's clock.
+ */
+const within = (ms, what, context, promise) => {
+	const started = Date.now();
+	let timer;
+	return Promise.race([
 		promise,
-		new Promise((_, reject) =>
-			setTimeout(
-				() => reject(new Error(`${what} took over ${ms / 1000} s, ${steps.get(context) ?? "before its first page"}`)),
-				ms,
-			).unref(),
-		),
-	]);
+		new Promise((_, reject) => {
+			const tick = () => {
+				const left = ms - (Date.now() - started - waited(context));
+				if (left > 0) {
+					timer = setTimeout(tick, left).unref();
+				} else {
+					reject(new Error(`${what} took over ${ms / 1000} s, ${steps.get(context) ?? "before its first page"}`));
+				}
+			};
+			tick();
+		}),
+	]).finally(() => clearTimeout(timer));
+};
 
 const instance = startInstance();
 let failed = false;
 try {
 	const base = await instance.url;
 	const seeding = await chromium.launch();
-	const seeded = await seed(seeding, base);
+	// What every context reads, and what each changes of its own: the three contexts' in their order below.
+	const [seeded, ...owned] = await Promise.all([
+		seed(seeding, base),
+		...["1280", "390", "phone"].map((slot) => ownFixtures(seeding, base, slot)),
+	]);
 	await seeding.close();
 	const pages = await pagesOf(base);
 	for (const engine of engines) {
@@ -1994,28 +2088,54 @@ try {
 		const browser = await ENGINES[engine].launch();
 		const phone = engine === "webkit" ? devices["iPhone 13"] : devices["Pixel 7"];
 		const desktop = engine === "webkit" ? { serviceWorkers: "block" } : {};
-		for (const [label, options] of [
+		// The three at once, each in a context of its own of one browser, which is as fast as a browser each. Each
+		// writes its results apart, printed in this order.
+		const sweeps = [
 			// In desktop WebKit contexts with the worker, on Linux as on macOS, the first call into a page loaded under it
 			// never returned, with no page error (CI runs 43586553115 and before): those contexts run without one. The
 			// emulated iPhone, WebKit too, checks every page with the worker, and that the worker controls them.
 			["1280", { viewport: { width: 1280, height: 860 }, ...desktop }],
 			["390", { viewport: { width: 390, height: 860 }, ...desktop }],
 			[phone === devices["iPhone 13"] ? "iPhone" : "Pixel", phone],
-		]) {
-			const context = await browser.newContext(options);
+		].map(async ([label, options], index) => {
+			const lines = [];
+			const check = checking(lines);
+			const started = Date.now();
+			let context;
 			try {
+				context = await browser.newContext(options);
 				await within(
 					300_000,
 					`${engine} ${label}`,
 					context,
-					sweep(engine, label, context, base, pages, seeded, options.serviceWorkers !== "block", options),
+					sweep(
+						engine,
+						label,
+						context,
+						base,
+						pages,
+						seeded,
+						owned[index],
+						options.serviceWorkers !== "block",
+						options,
+						check,
+					),
 				);
 			} catch (error) {
 				check(`${engine} ${label}: the checks run`, false, error.message.split("\n")[0]);
 			}
-			await context.close();
+			await context
+				?.close()
+				.catch((error) => check(`${engine} ${label}: its context closes`, false, error.message.split("\n")[0]));
+			return { lines, took: `${label} in ${Math.round((Date.now() - started) / 1000)} s` };
+		});
+		// Each settles with its own results, whatever failed in it.
+		try {
+			const swept = await Promise.all(sweeps);
+			results.push(...swept.flatMap(({ lines }) => lines), `${engine}: ${swept.map(({ took }) => took).join(", ")}`);
+		} finally {
+			await browser.close();
 		}
-		await browser.close();
 	}
 } catch (error) {
 	check("the instance starts and is seeded", false, error.message.split("\n")[0]);
