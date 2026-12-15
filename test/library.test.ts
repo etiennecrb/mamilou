@@ -508,6 +508,77 @@ test("the Documents page lists the family's documents, then the projects' that h
 	);
 });
 
+test("a project's page lists its documents compact, the latest five, then Show all, and the Documents page lists them whole", async () => {
+	const { DocumentsView } = await import("../src/ui/documents.tsx");
+	const DAY = 24 * 60 * 60 * 1000;
+	let data = emptyLibrary();
+	for (let index = 1; index <= 7; index++) {
+		const file = { ...lease, sha: sha(String(index)), name: `quote-${index}.pdf` };
+		data = addToLibrary(data, file, page(index * DAY), "separate").data;
+	}
+	// Each described but the latest, which Mamilou is describing.
+	data = { ...data, files: data.files.map(({ describing: _, ...file }) => ({ ...file, description: "A quote." })) };
+	data.files[6] = { ...(data.files[6] as LibraryData["files"][number]), describing: {} };
+	const section = await html(
+		LibrarySection({ note: 9, data, project: true, compact: true, language: "en", timeZone: "UTC" }),
+	);
+	assert.match(
+		section,
+		/<h2 id="library-title-9" class="library-title">Documents<span class="badge" data-variant="secondary">7<\/span><\/h2>/,
+	);
+	assert.match(section, /They read them without asking\./, "what its conversations may read stays under the heading");
+	assert.doesNotMatch(section, /library-file-description|>A quote\./, "no description");
+	const rows = [
+		...section.matchAll(/<li class="library-file" id="library-file-9-(\d+)"[^>]*?( data-extra="true")?>/g),
+	].map((row) => [Number(row[1]), row[2] !== undefined]);
+	assert.deepEqual(rows, [
+		[7, false],
+		[6, false],
+		[5, false],
+		[4, false],
+		[3, false],
+		[2, true],
+		[1, true],
+	]);
+	// Its name over its type, size and date; while Mamilou describes it, over that.
+	assert.match(
+		section,
+		/<span class="library-file-name">quote-6\.pdf<\/span><span class="library-file-meta">PDF · [^<]+ · 7 Jan 1970<\/span>/,
+	);
+	assert.match(
+		section,
+		/<span class="library-file-name">quote-7\.pdf<\/span><span class="library-file-meta"><span class="spinner"><svg.*?<\/svg><\/span>Describing…<\/span>/,
+	);
+	assert.match(
+		section,
+		/<li class="show-all"><details id="library-9-all"><summary><span class="show-all-closed">Show all 7 documents<\/span>/,
+	);
+	assert.match(section, /data-library-upload="\/notes\/9\/files"/, "documents are still added there");
+	assert.match(
+		section,
+		/hx-get="\/notes\/9\/files\/1\/edit" hx-target="#library-file-9-1"/,
+		"and described from a row's menu",
+	);
+	const five = await html(
+		LibrarySection({
+			note: 9,
+			data: { ...data, files: data.files.slice(2) },
+			project: true,
+			compact: true,
+			language: "en",
+			timeZone: "UTC",
+		}),
+	);
+	assert.doesNotMatch(five, /show-all|data-extra/);
+
+	const documents = await html(
+		DocumentsView({ projects: [{ id: 9, title: "Kitchen", archived: false, data }], language: "en", timeZone: "UTC" }),
+	);
+	assert.equal(documents.match(/<span class="library-file-description">A quote\.<\/span>/g)?.length, 6);
+	assert.match(documents, /<span class="library-file-description"><span class="spinner">.*?<\/span>A quote\.<\/span>/);
+	assert.doesNotMatch(documents, /show-all|data-extra|library-files-compact|class="badge"/);
+});
+
 test("a document is a line: its type's icon, its name over its description, and a menu whose History opens in the viewer", async () => {
 	const { DescriptionForm, LibraryHistory } = await import("../src/ui/library.tsx");
 	let data = addToLibrary(

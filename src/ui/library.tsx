@@ -20,6 +20,7 @@ import { EmptyState } from "./empty.tsx";
 import { extensionOf, FileTypeIcon, formatBytes } from "./files.tsx";
 import {
 	CheckIcon,
+	ChevronDownIcon,
 	DownloadIcon,
 	FileTextIcon,
 	HistoryIcon,
@@ -198,16 +199,22 @@ function DocumentMenu({ note, file, language }: { note: number; file: LibraryFil
 /**
  * One document, a row like a note's on the Notes page: its icon by what it is in a small tile, then its name over its
  * description and a line of its type, size and date. The row opens it, in the panel's viewer or the image viewer; its
- * menu does the rest.
+ * menu does the rest. A compact row, on a project's page, has no description: while Mamilou writes one, its line says
+ * so in place of the type, size and date.
  */
 function LibraryRow({
 	note,
 	file,
+	compact,
+	extra,
 	language,
 	timeZone,
 }: {
 	note: number;
 	file: LibraryFile;
+	compact?: boolean;
+	/** Past the rows a short list shows, until its Show all opens (`ShowAll`). */
+	extra?: boolean;
 	language: Language;
 	timeZone: string;
 }) {
@@ -217,15 +224,29 @@ function LibraryRow({
 		dayOf(file.current.at, language, timeZone),
 	].filter((part) => part !== undefined);
 	return (
-		<li class="library-file" id={`library-file-${note}-${file.id}`} data-search={`${file.name} ${file.description}`}>
+		<li
+			class="library-file"
+			id={`library-file-${note}-${file.id}`}
+			data-search={`${file.name} ${file.description}`}
+			data-extra={extra ? "true" : undefined}
+		>
 			<a class="library-file-link" {...viewLink(note, file, file.current)}>
 				<span class="library-file-icon">
 					<FileTypeIcon file={{ name: file.name, type: file.current.type }} />
 				</span>
 				<span class="library-file-text">
 					<span class="library-file-name">{file.name}</span>
-					<Description file={file} language={language} />
-					<span class="library-file-meta">{meta.join(" · ")}</span>
+					{compact !== true && <Description file={file} language={language} />}
+					<span class="library-file-meta">
+						{compact === true && file.describing !== undefined ? (
+							<>
+								<Spinner />
+								{t(language, "describing")}
+							</>
+						) : (
+							meta.join(" · ")
+						)}
+					</span>
 				</span>
 			</a>
 			<DocumentMenu note={note} file={file} language={language} />
@@ -285,16 +306,54 @@ export function LibraryHistory({
 	);
 }
 
+/** How many rows a project's page lists of its conversations, and of its documents, before Show all. */
+export const SHORT_LIST = 5;
+
+/**
+ * The last row of a list of `count` rows, a project's conversations or documents, when it has more than `SHORT_LIST`:
+ * Show all, which shows the rest in place, and Show fewer once they show. The rows past the first are all on the page,
+ * marked `data-extra`, and hidden while it is closed (app.css). It is a <details> with an id, as a fold is (`Fold`), so
+ * it stays open as the stream draws the page again, and through the tab's session (app/transcript.js).
+ */
+export function ShowAll({
+	id,
+	count,
+	label,
+	language,
+}: {
+	id: string;
+	count: number;
+	label: string;
+	language: Language;
+}) {
+	if (count <= SHORT_LIST) {
+		return null;
+	}
+	return (
+		<li class="show-all">
+			<details id={id}>
+				<summary>
+					<span class="show-all-closed">{label}</span>
+					<span class="show-all-open">{t(language, "showFewer")}</span>
+					<ChevronDownIcon />
+				</summary>
+			</details>
+		</li>
+	);
+}
+
 /**
  * A library's files, which the interface calls documents: the family's and each project's on the Documents page, and a
  * project's on its page too. Files are added by picking or dropping them (app/composer.js uploads each, then adds it here); the
  * stream sends the page again as Mamilou describes them. Its heading is Documents, a word like its page's other
- * headings, unless the page names whose they are (`title`).
+ * headings, unless the page names whose they are (`title`). On a project's page (`compact`), its heading counts them,
+ * its rows are compact, and it lists the latest `SHORT_LIST` before Show all.
  */
 export function LibrarySection({
 	note,
 	data,
 	project,
+	compact,
 	title,
 	language,
 	timeZone,
@@ -303,6 +362,7 @@ export function LibrarySection({
 	data: LibraryData;
 	/** A project's library, which its conversations fill; the family's otherwise. */
 	project?: boolean;
+	compact?: boolean;
 	/** The heading, where a page lists several: whose documents they are. */
 	title?: Child;
 	language: Language;
@@ -315,6 +375,11 @@ export function LibrarySection({
 			<header class="library-header">
 				<h2 id={heading} class="library-title">
 					{title ?? t(language, "library")}
+					{compact === true && files.length > 0 && (
+						<span class="badge" data-variant="secondary">
+							{files.length}
+						</span>
+					)}
 				</h2>
 				{/* A button, which the keyboard reaches, opens the hidden picker (app/composer.js), as the composer's does. */}
 				<button type="button" class="btn" data-variant="outline" data-size="sm" data-library-pick>
@@ -335,10 +400,25 @@ export function LibrarySection({
 			{files.length === 0 ? (
 				<EmptyState icon={<FileTextIcon />} text={t(language, "libraryEmpty")} />
 			) : (
-				<ul class="library-files">
-					{files.map((file) => (
-						<LibraryRow note={note} file={file} language={language} timeZone={timeZone} />
+				<ul class={compact === true ? "library-files library-files-compact" : "library-files"}>
+					{files.map((file, index) => (
+						<LibraryRow
+							note={note}
+							file={file}
+							compact={compact}
+							extra={compact === true && index >= SHORT_LIST}
+							language={language}
+							timeZone={timeZone}
+						/>
 					))}
+					{compact === true && (
+						<ShowAll
+							id={`library-${note}-all`}
+							count={files.length}
+							label={t(language, "showAllDocuments", { count: files.length })}
+							language={language}
+						/>
+					)}
 				</ul>
 			)}
 		</section>

@@ -2234,17 +2234,101 @@
 	.note-project > a {
 		@apply underline underline-offset-2 hover:text-foreground;
 	}
+	/* A project's page (`ui/projects.tsx`), laid out by its content's own width: its conversations and documents side
+	   by side where there is room, stacked on a phone or beside the panel. */
+	.project {
+		container: project / inline-size;
+	}
+	.project-lists {
+		@apply grid grid-cols-1 items-start gap-6;
+	}
+	/* The two headings line up, whether or not a button sits beside one. */
+	.project-lists .library-header {
+		@apply min-h-8;
+	}
+	@container project (width >= 40rem) {
+		.project-lists:has(> .library) {
+			@apply grid-cols-2;
+		}
+	}
+	/* The top of its note, in an excerpt's card lifted as Family's is: when the note last changed and where, beside its
+	   title or under it where narrow, then its text, faded out at its foot when cut, never scrolled. While the note is
+	   open in the panel (data-open, app/panel.js), the card folds to its header, marked as the Notes page's row is. */
+	.project-note {
+		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
+	}
+	.project-note > .note-excerpt-header {
+		@apply flex-wrap gap-y-0.5;
+	}
+	.project-note-changed {
+		@apply min-w-0 basis-full text-xs;
+	}
+	@container project (width >= 40rem) {
+		.project-note-changed {
+			@apply ms-auto basis-auto text-end;
+		}
+	}
+	.project-note-changed a {
+		@apply underline underline-offset-2 hover:text-foreground;
+	}
+	.project-note-body {
+		@apply px-3 pt-2;
+	}
+	.project-note-body[data-cut] {
+		mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+	}
+	.project-note-read {
+		@apply block w-fit px-3 pt-1 pb-3 text-sm font-medium text-primary underline-offset-2 hover:underline;
+	}
+	.project-note[data-open] > :not(.note-excerpt-header) {
+		@apply hidden;
+	}
+	.project-note[data-open] > .note-excerpt-header {
+		@apply border-b-0 bg-accent/60;
+	}
+	/* Its conversations, a row each: the title over a line of when, or of the sidebar's dot when one waits. */
 	.project-chats {
 		@apply flex flex-col divide-y rounded-lg border text-sm;
 	}
 	.project-chats a {
-		@apply flex items-baseline gap-3 px-3 py-2.5 transition-colors hover:bg-accent/50;
+		@apply flex flex-col gap-0.5 px-3 py-2.5 transition-colors hover:bg-accent/50;
 	}
 	.project-chat-title {
-		@apply min-w-0 flex-1 truncate;
+		@apply truncate font-medium;
 	}
-	.project-chat-day {
-		@apply shrink-0 text-xs text-muted-foreground;
+	.project-chat-meta {
+		@apply truncate text-xs text-muted-foreground;
+	}
+	.project-chat-waiting {
+		@apply flex items-center gap-2 font-medium text-attention-foreground;
+	}
+	.project-chat-dot {
+		@apply size-2 shrink-0 rounded-full bg-attention ring-[3px] ring-attention-soft;
+	}
+	/* Its documents, compact: a row's name on one line, over its type, size and date. */
+	.library-files-compact .library-file-link {
+		@apply py-2;
+	}
+	.library-files-compact .library-file-name {
+		@apply truncate;
+	}
+	.library-file-meta > .spinner {
+		@apply me-1 inline-flex align-[-2px];
+	}
+	/* Show all, the last row of either list (`ShowAll`): closed, the rows past the first few hide; open, it says Show
+	   fewer, its chevron turned. */
+	:is(.project-chats, .library-files):has(> .show-all > details:not([open])) > [data-extra] {
+		@apply hidden;
+	}
+	.show-all > details > summary {
+		@apply flex w-full items-center justify-center gap-1.5 px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground [&>svg]:size-4 [&>svg]:transition-transform;
+	}
+	.show-all > details[open] > summary > svg {
+		@apply rotate-180;
+	}
+	.show-all > details:not([open]) .show-all-open,
+	.show-all > details[open] .show-all-closed {
+		@apply hidden;
 	}
 
 	/* Scheduled tasks (`ui/scheduled.tsx`): one list per owner, a row each, its time and repeat in a column of their own
