@@ -94,7 +94,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
   A commit that touches only tests, dependencies, tooling or the repository's own config has no scope. The `commit-msg` hook checks the type, the scope and the summary, and CI checks every commit a push or pull request adds.
 - **Summary:** lower case, no final period, at most 72 characters with the type, and says what changes in behaviour rather than which file.
 - **Body:** why, and how it was checked.
-- One logical change per commit, with its tests and docs. Formatting goes apart. The `pre-commit` hook formats staged files and `pre-push` runs `npm run check`: don't bypass them.
+- One logical change per commit, with its tests and docs. Formatting goes apart. The `pre-commit` hook formats staged files. `pre-push` runs Biome and the type check, not the tests: CI runs them on every pull request. Don't bypass the hooks.
 
 ## Definition of done
 
