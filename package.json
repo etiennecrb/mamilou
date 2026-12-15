@@ -58,7 +58,7 @@
   "simple-git-hooks": {
     "pre-commit": "npx lint-staged",
     "commit-msg": "node scripts/commit-msg.mjs \"$1\"",
-    "pre-push": "npm run check"
+    "pre-push": "npm run lint && npm run typecheck"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,json,css}": "biome check --write --no-errors-on-unmatched"
