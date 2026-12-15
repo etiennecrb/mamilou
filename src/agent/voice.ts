@@ -112,13 +112,30 @@ export async function transcribe(
 		if (typeof answer?.text !== "string") {
 			throw unreadable();
 		}
-		const usage = answer.usage as { seconds?: unknown } | null | undefined;
-		const seconds = [answer.duration, typeof usage === "object" ? usage?.seconds : undefined].find(isSeconds);
+		// OpenAI's `duration` or `usage.seconds`, or Mistral's `usage.prompt_audio_seconds`.
+		const usage = (typeof answer.usage === "object" ? answer.usage : undefined) as
+			| { seconds?: unknown; prompt_audio_seconds?: unknown }
+			| null
+			| undefined;
+		const seconds = [answer.duration, usage?.seconds, usage?.prompt_audio_seconds].find(isSeconds);
 		return { text: answer.text.trim(), ...(seconds === undefined ? {} : { seconds }) };
 	});
 }
 
-/** `input` spoken by `setting`'s voice, as MP3. */
+/**
+ * The audio of an answer that carries it as base64 in JSON, `{"audio_data": …}`, as Mistral's does. One with none, such
+ * as an error some servers answer with 200, is no audio to play.
+ */
+function audioInJson(answer: unknown): Uint8Array<ArrayBuffer> {
+	const data = (answer as { audio_data?: unknown } | null)?.audio_data;
+	const audio = typeof data === "string" ? new Uint8Array(Buffer.from(data, "base64")) : new Uint8Array();
+	if (audio.length === 0) {
+		throw unreadable();
+	}
+	return audio;
+}
+
+/** `input` spoken by `setting`'s voice, as MP3: the answer's bytes, or the audio in its JSON (`audioInJson`). */
 export async function speak(
 	setting: SpeechSetting,
 	input: string,
@@ -127,8 +144,11 @@ export async function speak(
 	const body = JSON.stringify({ model: setting.model, voice: setting.voice, input, response_format: "mp3" });
 	const request = { headers: { "Content-Type": "application/json" }, body, timeout: SPEECH_TIMEOUT_MS };
 	return exchange("speech", setting, "/audio/speech", request, send, async (response) => {
-		// An error some servers answer with 200, as JSON or text, is no audio to play.
 		const type = response.headers.get("content-type") ?? "audio/mpeg";
+		if (/^application\/json/i.test(type)) {
+			return audioInJson(await response.json());
+		}
+		// An error some servers answer with 200, as text, is no audio to play.
 		const audio = new Uint8Array(await response.arrayBuffer());
 		if (audio.length === 0 || !/^(audio\/|application\/octet-stream)/i.test(type)) {
 			throw unreadable();
