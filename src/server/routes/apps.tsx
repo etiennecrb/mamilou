@@ -76,16 +76,17 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	/**
 	 * The Apps page's data: what the viewer sees of the apps, read again from the service when the page opens (`read`),
 	 * or as kept, after a change that read them already and when the page's content is fetched again; who made each
-	 * app another person in the family made, by their name; and the role the family would get of each of the viewer's
-	 * own apps not shared yet, when it has several and Cliquet answers.
+	 * app another person in the family made, by their name; the role the family would get of each of the viewer's own
+	 * apps not shared yet, when it has several and Cliquet answers; and whether the owner lets them have apps made.
 	 */
 	async function appsPage(my: Me, read: boolean): Promise<AppsPageData> {
 		const listed = read ? await my.apps.list() : { view: await my.apps.kept(), read: my.apps.reachable() };
 		const view = listed?.view ?? { own: [], family: [], hidden: [] };
-		const [deletable, logins, people] = await Promise.all([
+		const [deletable, logins, people, builds] = await Promise.all([
 			my.apps.deletable().catch(() => new Set<string>()),
 			my.apps.logins(),
 			my.people(),
+			my.apps.mayBuild(),
 		]);
 		const makers = Object.fromEntries(Object.entries(logins).map(([login, email]) => [login, nameOf(people, email)]));
 		// The role an app of several would go to the family as is asked of Cliquet: not while it cannot be reached.
@@ -98,7 +99,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 				)
 			).filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
 		);
-		return { view, read: reached, deletable, makers, roles };
+		return { view, read: reached, deletable, makers, roles, builds };
 	}
 
 	/** The Apps page's content, saying why a change was refused; read again from the service only when the page opens. */

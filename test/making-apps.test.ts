@@ -97,7 +97,10 @@ test("the owner turns app building off for a person on the usage page, saved wit
 
 		const page = await (await get(owner, "/usage")).text();
 		assert.match(page, /<legend[^>]*>Making apps<\/legend>/);
-		assert.match(page, /Off, Mamilou makes no app for that person, a child say\./);
+		assert.match(
+			page,
+			/When it’s off, Mamilou won’t make apps for that person \(a child, say\)\. They can still use the apps they have\./,
+		);
 		assert.match(
 			page,
 			/<label[^>]*>.*?Zoé can have Mamilou make apps<\/label><p class="ps-10 text-xs text-muted-foreground">zoe@localhost<\/p>/s,
@@ -202,14 +205,14 @@ test("a person shares what the assistant makes for them from Settings, off by de
 		const card = await (await get(zoe, "/settings/apps")).text();
 		assert.match(
 			card,
-			/^<div id="settings-apps" class="settings-card">.*<label class="settings-row-label" for="settings-shares-made">Share what Mamilou makes for me<\/label><div class="settings-row-hint" id="settings-shares-made-hint">An app Mamilou makes for you in a conversation of your own is shared with the family when it is first published\./s,
+			/^<div id="settings-apps" class="settings-card">.*<label class="settings-row-label" for="settings-shares-made">Share the apps Mamilou makes for me<\/label><div class="settings-row-hint" id="settings-shares-made-hint">An app Mamilou makes for you in a conversation of your own is shared with the family when it is first published\./s,
 		);
 		assert.match(
 			card,
 			/<input id="settings-shares-made" [^>]*role="switch" name="on" aria-describedby="settings-shares-made-hint" hx-post="\/settings\/apps\/shares-made" hx-trigger="change" hx-swap="none"\/>/,
 		);
 		assert.doesNotMatch(card, /checked/, "off by default");
-		assert.match(await (await get(zoe, "/settings/apps", "fr")).text(), /Partager ce que Mamilou crée pour moi/);
+		assert.match(await (await get(zoe, "/settings/apps", "fr")).text(), /Partager les apps que Mamilou crée pour moi/);
 
 		assert.equal((await share(zoe, { on: "on" })).status, 204);
 		assert.equal(await agent.as(ZOE).apps.sharesMade(), true);

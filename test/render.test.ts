@@ -2960,6 +2960,7 @@ test("an empty list says so beside its kind's icon, with a conversation to start
 				deletable: new Set(),
 				makers: {},
 				roles: {},
+				builds: true,
 			},
 			language: "fr",
 		}),
@@ -3261,6 +3262,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 				deletable: new Set(["family/shopping", "family/recipes", diary.app, budget.app, garden.app]),
 				makers: { "zoe-4k2": "Zoé" },
 				roles: { [budget.app]: "member" },
+				builds: true,
 			},
 			language: "en",
 		}),
@@ -3294,7 +3296,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 		diaryShare?.[2] ?? "",
 		/^Everyone in the family will see it on their Apps page and in their conversations with Mamilou, and can use it and its data\. You can stop sharing it at any time\.$/,
 	);
-	assert.match(out.match(share(budget.app))?.[2] ?? "", /can use it and its data as member, one of its roles\./);
+	assert.match(out.match(share(budget.app))?.[2] ?? "", /can use it and its data as “member”, one of its roles\./);
 	assert.match(
 		out,
 		/hx-post="\/apps\/unshare" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/garden&quot;\}" hx-confirm="Stop sharing Garden with the family\?" data-confirm-detail="The family will no longer see it or use it\. It stays yours, with its data\." data-confirm-label="Stop sharing">/,
@@ -3314,6 +3316,28 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 		/<details id="apps-hidden" class="notes-fold">.*?<ul class="app-tiles"><li class="app-tile" id="app-family-recipes">.*?<\/svg>Show to Mamilou<\/button>/s,
 	);
 	assert.doesNotMatch(out, /id="app-family-recipes">.*?app-tile-description/s, "no empty description line");
+	assert.doesNotMatch(out, /turned off making apps/, "nothing said of making apps to one who may");
+
+	// A person the owner barred from making apps: the page says so, and offers no Delete, since Cliquet refuses it them.
+	const page = { view: { own: [diary, garden], family: [shopping], hidden: [] }, makers: {}, roles: {} };
+	const barred = (language: "en" | "fr") =>
+		html(AppsView({ page: { ...page, read: true, deletable: new Set(), builds: false }, language }));
+	const en = await barred("en");
+	assert.match(
+		en,
+		/<p class="text-sm text-muted-foreground">The owner turned off making apps for you\. Mamilou still uses your apps and the family’s\.<\/p>/,
+	);
+	assert.doesNotMatch(en, /data-app-delete/, "no Delete, on their own apps or the family's");
+	assert.match(en, /hx-post="\/apps\/share" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/diary/, "sharing stays");
+	assert.match(
+		en,
+		/hx-post="\/apps\/unshare" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/garden/,
+		"and so does unsharing",
+	);
+	assert.match(
+		await barred("fr"),
+		/Le propriétaire a désactivé la création d’apps pour toi\. Mamilou utilise toujours tes apps et celles de la famille\./,
+	);
 });
 
 test("Settings groups its sections under tabs, one shown at a time when wide, each only when it has something", async () => {

@@ -473,6 +473,10 @@ test("a person the owner turned building off for may delete no app, the family's
 
 		await me.usage?.setMayBuild(LEO, false);
 		assert.deepEqual([...(await leo.apps.deletable())], [], "the page offers him no Delete");
+		const shown = await (await page.fetch(new Request("http://localhost/apps"))).text();
+		assert.match(shown, /The owner turned off making apps for you\. Mamilou still uses your apps and the family’s\./);
+		assert.doesNotMatch(shown, /data-app-delete=/);
+		assert.match(shown, /hx-post="\/apps\/share"/, "he still shares his own");
 		const deletes = () => fauxApps.callers.filter((call) => call.tool === "delete_app").length;
 		const before = deletes();
 		for (const [app, name] of [

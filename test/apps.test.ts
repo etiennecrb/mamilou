@@ -1023,7 +1023,7 @@ test("the Apps page lists its viewer's apps and the family's; they share their o
 		assert.match(mine, /hx-post="\/apps\/share"[^>]*hx-confirm="Share Diary with the family\?"/);
 		// One of several roles goes to the family, and its dialog says which.
 		fauxApps.add(diary.replace("diary", "budget"), { description: "", roles: ["owner", "member"], items: [] });
-		assert.match(await get("/apps"), /can use it and its data as member, one of its roles\./);
+		assert.match(await get("/apps"), /can use it and its data as “member”, one of its roles\./);
 		const shared = await post("/apps/share", { app: diary });
 		assert.match(shared, new RegExp(`id="app-${diary.replace("/", "-")}">.*?</svg>Shared with the family</span>`, "s"));
 		assert.ok(

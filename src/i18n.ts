@@ -277,10 +277,11 @@ const en = {
 	usageCapsHint:
 		"Once a person reaches their cap, their next message is not sent until next month or a higher cap. Empty for none.",
 	usageBuilds: "Making apps",
-	usageBuildsHint: "Off, {assistant} makes no app for that person, a child say. They still use the apps they have.",
+	usageBuildsHint:
+		"When it’s off, {assistant} won’t make apps for that person (a child, say). They can still use the apps they have.",
 	usageBuildOf: "{name} can have {assistant} make apps",
 	usageBuildsUntold: "Saved: {assistant} follows it from now on, and the apps are told as soon as they answer.",
-	settingsSharesMade: "Share what {assistant} makes for me",
+	settingsSharesMade: "Share the apps {assistant} makes for me",
 	settingsSharesMadeHint:
 		"An app {assistant} makes for you in a conversation of your own is shared with the family when it is first published. Off, it stays yours until you share it.",
 	usageYear: "Last 12 months",
@@ -326,6 +327,7 @@ const en = {
 	appsRefused: "Not done: {reason}",
 	appsNotOwn: "Only your own apps and the family’s can be deleted here: hide one someone else made instead.",
 	appsBarred: "Making apps is turned off for you, and deleting them with it: hide one you don’t want to see instead.",
+	appsMayNotBuild: "The owner turned off making apps for you. {assistant} still uses your apps and the family’s.",
 	appsDeleteMismatch: "That isn't the app's name, {name}: nothing was deleted.",
 	appsCannotReach: "The apps can't be reached right now. Try again in a moment.",
 	// The Apps page's sections, and sharing one's own app with the family.
@@ -342,7 +344,7 @@ const en = {
 	appsShareDetail:
 		"Everyone in the family will see it on their Apps page and in their conversations with {assistant}, and can use it and its data. You can stop sharing it at any time.",
 	appsShareDetailRole:
-		"Everyone in the family will see it on their Apps page and in their conversations with {assistant}, and can use it and its data as {role}, one of its roles. You can stop sharing it at any time.",
+		"Everyone in the family will see it on their Apps page and in their conversations with {assistant}, and can use it and its data as “{role}”, one of its roles. You can stop sharing it at any time.",
 	appsShareConfirm: "Share",
 	appsUnshare: "Stop sharing…",
 	appsUnshareTitle: "Stop sharing {app} with the family?",
@@ -1125,11 +1127,11 @@ const fr: Record<MessageKey, string> = {
 		"Une fois son plafond atteint, le prochain message d’une personne n’est pas envoyé avant le mois suivant ou un plafond plus haut. Vide pour aucun.",
 	usageBuilds: "Création d’apps",
 	usageBuildsHint:
-		"Désactivé, {assistant} ne crée aucune app pour cette personne, un enfant par exemple. Elle utilise toujours les apps qu’elle a.",
+		"Quand c’est désactivé, {assistant} ne crée pas d’apps pour cette personne (un enfant, par exemple). Elle peut toujours utiliser les apps qu’elle a.",
 	usageBuildOf: "{name} peut demander des apps à {assistant}",
 	usageBuildsUntold:
 		"Enregistré : {assistant} s’y tient dès maintenant, et les apps seront prévenues dès qu’elles répondront.",
-	settingsSharesMade: "Partager ce que {assistant} crée pour moi",
+	settingsSharesMade: "Partager les apps que {assistant} crée pour moi",
 	settingsSharesMadeHint:
 		"Une app que {assistant} crée pour toi dans une de tes conversations est partagée avec la famille dès sa première publication. Désactivé, elle reste à toi jusqu’à ce que tu la partages.",
 	usageYear: "Les 12 derniers mois",
@@ -1178,6 +1180,8 @@ const fr: Record<MessageKey, string> = {
 	appsNotOwn: "Seules tes apps et celles de la famille se suppriment ici : masque plutôt celle d’une autre personne.",
 	appsBarred:
 		"La création d’apps est désactivée pour toi, et leur suppression avec : masque plutôt celle que tu ne veux plus voir.",
+	appsMayNotBuild:
+		"Le propriétaire a désactivé la création d’apps pour toi. {assistant} utilise toujours tes apps et celles de la famille.",
 	appsDeleteMismatch: "Ce n’est pas le nom de l’app, {name} : rien n’a été supprimé.",
 	appsCannotReach: "Les apps ne répondent pas pour l’instant. Réessaie dans un moment.",
 	// The Apps page's sections, and sharing one's own app with the family.
@@ -1194,7 +1198,7 @@ const fr: Record<MessageKey, string> = {
 	appsShareDetail:
 		"Toute la famille la verra sur sa page Apps et dans ses conversations avec {assistant}, et pourra l’utiliser, ses données comprises. Tu peux arrêter de la partager à tout moment.",
 	appsShareDetailRole:
-		"Toute la famille la verra sur sa page Apps et dans ses conversations avec {assistant}, et pourra l’utiliser, ses données comprises, comme {role}, l’un de ses rôles. Tu peux arrêter de la partager à tout moment.",
+		"Toute la famille la verra sur sa page Apps et dans ses conversations avec {assistant}, et pourra l’utiliser, ses données comprises, comme « {role} », l’un de ses rôles. Tu peux arrêter de la partager à tout moment.",
 	appsShareConfirm: "Partager",
 	appsUnshare: "Arrêter de partager…",
 	appsUnshareTitle: "Arrêter de partager {app} avec la famille ?",
