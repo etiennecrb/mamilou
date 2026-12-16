@@ -1,7 +1,8 @@
 // The owner's usage page (`/usage`, `routes/usage.tsx`): what the family's usage costs this month, in dollars, by person
 // and by day, the budget alerts the month sent, the earlier months, and the form that sets the owner's limits, each
-// person's cap among them. An earlier month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's.
-// The owner sees totals by person, never anyone's conversations.
+// person's cap among them, and, with the deployment's own Cliquet, who may have the assistant make apps. An earlier
+// month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's. The owner sees totals by person, never
+// anyone's conversations.
 
 import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
 import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
@@ -25,6 +26,18 @@ const capField = (email: string) => `${CAP_FIELD}${email}`;
  * update that lists someone ahead of them never moves it, nor what is typed there, to another person's field.
  */
 const capId = (email: string) => `usage-cap-${Buffer.from(email).toString("hex")}`;
+
+/**
+ * What starts the name of a person's switch in the limits form, before their address: whether they may have the
+ * assistant make apps, `on` or `off`.
+ */
+export const BUILD_FIELD = "build:";
+
+/** The name of person `email`'s switch in the limits form. */
+const buildField = (email: string) => `${BUILD_FIELD}${email}`;
+
+/** The id of person `email`'s switch, theirs alone as their cap field's is. */
+const buildId = (email: string) => `usage-build-${Buffer.from(email).toString("hex")}`;
 
 /** A person's address, as a hint under their name, unless their name is their address. */
 const addressHint = (person: PersonSpend) => (person.name === person.email ? undefined : person.email);
@@ -87,6 +100,13 @@ export type UsageViewProps = {
 	report: UsageReport;
 	/** Everyone the owner may cap, a cap's field each in the limits form, this month only. An earlier month has none. */
 	people?: readonly PersonSpend[];
+	/**
+	 * Whether each of `people` may have the assistant make apps, by address, with the deployment's own Cliquet alone: a
+	 * switch each in the limits form.
+	 */
+	builds?: Readonly<Record<string, boolean>>;
+	/** Whether a change of who may make apps was kept but Cliquet could not be told, which its switches say. */
+	buildsUntold?: boolean;
 	/** This month, `YYYY-MM`, whose page is `/usage`. */
 	current: string;
 	/** The months with records, newest first: the heading's menu and the grid's month names link them. */
@@ -106,6 +126,8 @@ export type UsageViewProps = {
 export function UsageView({
 	report,
 	people,
+	builds,
+	buildsUntold,
 	current,
 	months,
 	defaults,
@@ -242,6 +264,31 @@ export function UsageView({
 								))}
 							</div>
 						</fieldset>
+						{builds !== undefined && (
+							<fieldset class="grid gap-3">
+								<legend class="mb-1.5 text-sm font-medium">{t(language, "usageBuilds")}</legend>
+								<p class="text-xs text-muted-foreground">{t(language, "usageBuildsHint")}</p>
+								{/* A status, not an alert: the choice is saved, so live updates need not wait for it. */}
+								{buildsUntold === true && (
+									<div class="alert" role="status">
+										<section>{t(language, "usageBuildsUntold")}</section>
+									</div>
+								)}
+								<div class="grid items-start gap-4 sm:grid-cols-2">
+									{people.map((person) => (
+										<BuildSwitch
+											person={person}
+											on={
+												typed?.[buildField(person.email)] === undefined
+													? builds[person.email] !== false
+													: typed[buildField(person.email)] === "on"
+											}
+											language={language}
+										/>
+									))}
+								</div>
+							</fieldset>
+						)}
 						<div>
 							<button class="btn" data-size="sm" type="submit">
 								{t(language, "save")}
@@ -304,6 +351,35 @@ function AmountInput({
 				</p>
 			)}
 		</>
+	);
+}
+
+/**
+ * Whether person `person` may have the assistant make apps: a switch, saved with the limits form. Its hidden `off`
+ * comes first under the same name, so an unticked switch still says so, the form's last value being the one read.
+ */
+function BuildSwitch({ person, on, language }: { person: PersonSpend; on: boolean; language: Language }) {
+	const id = buildId(person.email);
+	const hint = addressHint(person);
+	return (
+		<div class="grid gap-1">
+			<input type="hidden" name={buildField(person.email)} value="off" />
+			<label class="flex items-center gap-2 text-sm" for={id}>
+				<input
+					id={id}
+					class="input"
+					type="checkbox"
+					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
+					role="switch"
+					name={buildField(person.email)}
+					value="on"
+					checked={on}
+				/>
+				{t(language, "usageBuildOf", { name: person.name })}
+			</label>
+			{/* Under the label's words, past the switch. */}
+			{hint !== undefined && <p class="ps-10 text-xs text-muted-foreground">{hint}</p>}
+		</div>
 	);
 }
 

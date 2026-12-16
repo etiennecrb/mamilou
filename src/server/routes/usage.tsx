@@ -5,7 +5,7 @@ import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { UsagePage } from "../../ui/page.tsx";
-import { CAP_FIELD, LIMIT_FIELDS, UsageView, yearOf } from "../../ui/usage.tsx";
+import { BUILD_FIELD, CAP_FIELD, LIMIT_FIELDS, UsageView, yearOf } from "../../ui/usage.tsx";
 import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
@@ -69,10 +69,21 @@ function amountIn(text: string): number | null {
 }
 
 /**
+ * What a change of the limits form says on the content it answers with: the limit refused, whose cap for a person's, and
+ * what was typed; or that Cliquet was not told.
+ */
+type Said = {
+	refused?: { limit: LimitName; person?: string; typed: Record<string, string> };
+	/** A change of who may make apps was kept, but Cliquet could not be told. */
+	untold?: boolean;
+};
+
+/**
  * The owner's usage page (`ui/usage.tsx`): this month's at `/usage`, with the form that sets the limits, and each earlier
  * month's at `/usage/YYYY-MM`. Only the owner reaches them: for anyone else they are not found. A change answers with
  * the page's content, which htmx morphs into `#notes-main`; a refusal answers with the content, what was typed and why.
- * The stream sends the content again as conversations run, once their requests are recorded.
+ * The stream sends the content again as conversations run, once their requests are recorded. With the deployment's own
+ * Cliquet, the form also says who may have the assistant make apps.
  */
 export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	const { frameOf, me, renderThreads } = views;
@@ -97,14 +108,49 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	/**
-	 * Month `month`'s content, this month's without one, or `undefined` for a month without records; with a refusal, the
-	 * limit refused, whose cap for a person's, and what was typed.
+	 * Whether each of `people` may have the assistant make apps, by address, with the deployment's own Cliquet alone:
+	 * kept by Mamilou, so read without asking Cliquet.
 	 */
-	async function usageMain(
-		c: Context,
-		month?: string,
-		refused?: { limit: LimitName; person?: string; typed: Record<string, string> },
-	): Promise<string | undefined> {
+	async function buildsOf(usage: Owned, people: readonly { email: string }[]) {
+		if (!agent.appsOn()) {
+			return undefined;
+		}
+		const each = await Promise.all(people.map(async ({ email }) => [email, await usage.mayBuild(email)] as const));
+		return Object.fromEntries(each);
+	}
+
+	/**
+	 * Who may have the assistant make apps, as the form's switches say: changed only for a person the page lists whose
+	 * switch changed, so a Save that changes none asks nothing of Cliquet. True when a change was kept but Cliquet could
+	 * not be told; anything else that fails is thrown.
+	 */
+	async function setBuilds(usage: Owned, builds: Record<string, boolean>): Promise<boolean> {
+		const listed = new Set((await usage.people()).map((person) => person.email));
+		let untold = false;
+		for (const [email, allowed] of Object.entries(builds)) {
+			if (!listed.has(email) || (await usage.mayBuild(email)) === allowed) {
+				continue;
+			}
+			try {
+				await usage.setMayBuild(email, allowed);
+			} catch (error) {
+				// Kept, the assistant follows it already: only Cliquet's own account is behind, which the page says.
+				if ((await usage.mayBuild(email)) !== allowed) {
+					throw error;
+				}
+				console.error("Cliquet could not be told who may build apps; the choice is kept", error);
+				untold = true;
+			}
+		}
+		return untold;
+	}
+
+	/**
+	 * Month `month`'s content, this month's without one, or `undefined` for a month without records; with what a change
+	 * says (`Said`): a refusal's limit, whose cap for a person's, and what was typed, or that Cliquet was not told.
+	 */
+	async function usageMain(c: Context, month?: string, said: Said = {}): Promise<string | undefined> {
+		const { refused } = said;
 		const usage = owned(c);
 		const [current, months] = await Promise.all([usage.report(), usage.months()]);
 		if (month !== undefined && month !== current.month && !months.includes(month)) {
@@ -117,10 +163,13 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			span.months.map((each) => (each === current.month || !months.includes(each) ? undefined : usage.report(each))),
 		);
 		const year = [current, ...reports].flatMap((each) => each?.days ?? []).filter((day) => day.day >= span.start);
+		const people = now ? await usage.people() : undefined;
 		const html = await (
 			<UsageView
 				report={now ? current : await usage.report(month)}
-				people={now ? await usage.people() : undefined}
+				people={people}
+				builds={people === undefined ? undefined : await buildsOf(usage, people)}
+				buildsUntold={said.untold}
 				current={current.month}
 				months={months}
 				defaults={{ warnAt: WARN_AT, ceiling: CEILING }}
@@ -174,8 +223,10 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	});
 	app.get(`/usage/${MONTH}/stream`, (c) => stream(c, c.req.param("month")));
 
-	// The limits form: the family's limits, then each person's cap. Every number is read and checked before anything
-	// changes; a refusal says why under the field refused, in the page's words, and shows what was typed again.
+	// The limits form: the family's limits, then each person's cap, and with the deployment's own Cliquet whether each
+	// person may have the assistant make apps. Every number is read and checked before anything changes; a refusal says
+	// why under the field refused, in the page's words, and shows what was typed again, the switches included, none of
+	// which changed. Who may make apps changes only once the limits are saved.
 	app.post("/usage/limits", async (c) => {
 		const form = await c.req.parseBody();
 		const typed: Record<string, string> = {};
@@ -194,16 +245,26 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		if (Object.keys(personCaps).length > 0) {
 			change.personCaps = personCaps;
 		}
+		// A switch's hidden `off` comes before it under the same name, and the last value is the one read.
+		const builds: Record<string, boolean> = {};
+		for (const name of Object.keys(form).filter((key) => key.startsWith(BUILD_FIELD))) {
+			typed[name] = field(form, name);
+			if (typed[name] !== "on" && typed[name] !== "off") {
+				return c.text("Bad switch", 400);
+			}
+			builds[name.slice(BUILD_FIELD.length)] = typed[name] === "on";
+		}
 		const usage = owned(c);
 		try {
 			await usage.setLimits(change);
 		} catch (error) {
 			if (error instanceof LimitsError) {
 				const refused = { limit: error.limit, person: error.person, typed };
-				return c.html((await usageMain(c, undefined, refused)) ?? "");
+				return c.html((await usageMain(c, undefined, { refused })) ?? "");
 			}
 			throw error;
 		}
-		return c.html((await usageMain(c)) ?? "");
+		const untold = agent.appsOn() && (await setBuilds(usage, builds));
+		return c.html((await usageMain(c, undefined, { untold })) ?? "");
 	});
 }

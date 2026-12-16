@@ -276,6 +276,10 @@ const en = {
 	usageFamilyRowHint: "Family tasks, and requests nobody’s message started",
 	usageCapsHint:
 		"Once a person reaches their cap, their next message is not sent until next month or a higher cap. Empty for none.",
+	usageBuilds: "Making apps",
+	usageBuildsHint: "Off, {assistant} makes no app for that person, a child say. They still use the apps they have.",
+	usageBuildOf: "{name} can have {assistant} make apps",
+	usageBuildsUntold: `Saved: {assistant} follows who can make apps from now on. ${APPS_SERVICE} can't be reached right now, so it hasn't been told yet.`,
 	usageYear: "Last 12 months",
 	usageDayAmount: "{day}: {amount}",
 	usageDayToday: "{day}, today: {amount}",
@@ -1101,6 +1105,11 @@ const fr: Record<MessageKey, string> = {
 	usageFamilyRowHint: "Les tâches de la famille, et les requêtes qu’aucun message n’a lancées",
 	usageCapsHint:
 		"Une fois son plafond atteint, le prochain message d’une personne n’est pas envoyé avant le mois suivant ou un plafond plus haut. Vide pour aucun.",
+	usageBuilds: "Création d’apps",
+	usageBuildsHint:
+		"Désactivé, {assistant} ne crée aucune app pour cette personne, un enfant par exemple. Elle utilise toujours les apps qu’elle a.",
+	usageBuildOf: "{name} peut demander des apps à {assistant}",
+	usageBuildsUntold: `Enregistré : {assistant} s’y tient dès maintenant. ${APPS_SERVICE} ne répond pas pour l’instant, il n’est donc pas encore prévenu.`,
 	usageYear: "Les 12 derniers mois",
 	usageDayAmount: "{day}\u00a0: {amount}",
 	usageDayToday: "{day}, aujourd’hui\u00a0: {amount}",
