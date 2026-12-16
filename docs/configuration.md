@@ -204,6 +204,8 @@ Each conversation gets a throwaway container, with 1 GB of memory and no swap, t
 
 Each conversation runs as user 100,000 plus its number. Rootless Docker, or Docker with `userns-remap`, maps only its user's subordinate IDs, 65,536 by default, which is too few: give Docker's user a range of 1,000,000 in both `/etc/subuid` and `/etc/subgid` (a line such as `alice:200000:1000000`, not overlapping another user's), then restart Docker. Rootless Docker maps a container's user _n_ to the range's _n_-th ID, so a million covers 900,000 conversations; the app says so if the range is too small.
 
+In the Docker image, mount the socket and set `DOCKER_SOCKET` to where it is mounted: the image's app joins the socket's group by itself, so it needs no `--group-add`.
+
 The app needs the socket, and whoever can use it is root on the machine unless Docker is rootless: the [trust model](trust-model.md#the-sandbox) says what that costs.
 
 ## The family's apps
