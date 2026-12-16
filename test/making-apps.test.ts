@@ -159,7 +159,7 @@ test("the owner turns app building off for a person on the usage page, saved wit
 	}
 });
 
-test("when Cliquet cannot be told, the owner's choice is kept and the page says it is not told yet", async () => {
+test("when Cliquet cannot be told, the owner's choice is kept, the page says the apps are told once they answer, and they are", async () => {
 	let down = false;
 	const agent = await openApps((input, init) =>
 		down ? Promise.reject(new TypeError("fetch failed")) : fauxApps.fetch(input, init),
@@ -173,7 +173,7 @@ test("when Cliquet cannot be told, the owner's choice is kept and the page says 
 		const page = await response.text();
 		assert.match(
 			page,
-			/<div class="alert" role="status"><section>Saved: Mamilou follows who can make apps from now on\. Cliquet can(&#39;|')t be reached right now, so it hasn(&#39;|')t been told yet\.<\/section><\/div>/,
+			/<div class="alert" role="status"><section>Saved: Mamilou follows it from now on, and the apps are told as soon as they answer\.<\/section><\/div>/,
 		);
 		assert.equal(ticked(page, LEO), false);
 		assert.equal(await agent.as(OWNER).usage?.mayBuild(LEO), false);
@@ -181,6 +181,10 @@ test("when Cliquet cannot be told, the owner's choice is kept and the page says 
 		// The page's next content says nothing more of it.
 		down = false;
 		assert.doesNotMatch(await (await get(owner, "/usage/main")).text(), /role="status"><section>Saved/);
+		assert.deepEqual(await rightsOf(agent, LEO), ["build"], "Cliquet not told yet");
+		// His next call tells Cliquet first.
+		await agent.as(LEO).apps.list();
+		assert.deepEqual(await rightsOf(agent, LEO), [], "told at the next reach");
 	} finally {
 		await agent.close();
 	}

@@ -14,16 +14,15 @@ export const FAMILY_LOGIN = "family";
 
 /**
  * One app, as the service's list gave it: `app` as `owner/name`, its owner, its author's description, the roles the
- * account that read it holds in it, its web page, which a service embedded in Mamilou gives none of, why it cannot be
- * used now, when it cannot, and whether that account owns it (`own`), which only then may delete it. A person's own
- * app is `shared` once the family has it.
+ * account that read it holds in it, why it cannot be used now, when it cannot, and whether that account owns it
+ * (`own`), which only then may delete it. A person's own app is `shared` once the family has it. Its web page in the
+ * service, which a service embedded in Mamilou gives none of, is not kept: there is nothing to open there.
  */
 export type AppRow = {
 	app: string;
 	owner: string;
 	description: string;
 	roles: string[];
-	page?: string;
 	problem?: string;
 	own?: true;
 	shared?: true;

@@ -20,7 +20,7 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { Dialog } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
-import { ExternalLinkIcon, EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
+import { EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { ErrorAlert, Fold } from "./notes.tsx";
 import { toolLabel } from "./tool-name.ts";
@@ -158,12 +158,6 @@ function AppItem({
 				label={t(language, "appsActionsFor", { app: name })}
 				class="app-tile-menu"
 			>
-				{row.page !== undefined && (
-					<a role="menuitem" href={row.page} target="_blank" rel="noopener noreferrer">
-						<ExternalLinkIcon />
-						{t(language, "appsOpenInService")}
-					</a>
-				)}
 				{kind === "own" && <ShareItem row={row} page={page} language={language} />}
 				<button
 					type="button"

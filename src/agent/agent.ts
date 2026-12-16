@@ -1084,6 +1084,8 @@ export async function openAgent(
 		return payerOf(entry, thread) ?? threadOwner(thread);
 	}
 
+	/** What every refusal to make an app reminds the model of: the family knows the service as "the apps". */
+	const SAY_THE_APPS = `Speak of "the apps" to the person, never of ${APPS_SERVICE}.`;
 	/** What the model reads when the person whose turn it is may not build apps. */
 	const MAY_NOT_BUILD =
 		"The owner turned building apps off for the person asking, so no app can be made or changed for them: tell them the owner can turn it back on.";
@@ -1128,13 +1130,13 @@ export async function openAgent(
 		// A build_app the owner set to Never is never offered: no app can be made, as with an account that may not build.
 		const offered = service !== undefined && modeIn(host.state(), build) !== "never";
 		if (service?.builds === true && !offered) {
-			return `The owner turned ${APPS_SERVICE}'s build_app off on the connectors page, so no app can be made now: tell the person the owner can set it back there.`;
+			return `The owner turned ${APPS_SERVICE}'s build_app off on the connectors page, so no app can be made now: tell the person the owner can set it back there. ${SAY_THE_APPS}`;
 		}
 		if (service === undefined) {
-			return `${APPS_SERVICE} cannot be reached now, so no app can be made: tell the person to try again later.`;
+			return `${APPS_SERVICE} cannot be reached now, so no app can be made: tell the person the apps can't be reached, and to try again later. ${SAY_THE_APPS}`;
 		}
 		if (!service.builds) {
-			return `The family's ${APPS_SERVICE} account may not build apps, so no app can be made now: tell the person the owner can ask ${APPS_SERVICE}'s operator to let the family's account build.`;
+			return `${APPS_SERVICE} refuses to let the family's account build, so no app can be made now: tell the person the owner should check the apps' setup. ${SAY_THE_APPS}`;
 		}
 		if (accounts !== undefined && !(await accounts.mayBuild(await turnPersonOf(id)))) {
 			return MAY_NOT_BUILD;

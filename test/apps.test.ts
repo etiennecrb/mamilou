@@ -145,6 +145,7 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 					roles: ["member"],
 					published: true,
 					changed: false,
+					page: "https://cliquet.example/family/shopping",
 				},
 				{ app: "not an app", owner: "x", description: "dropped" },
 				{ app: "family/draft", owner: "family", description: "Never published.", roles: null, published: false },
@@ -166,7 +167,10 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 	);
 	assert.equal(listing?.apps[0]?.description, "What to buy. Ticked once bought.");
 	assert.match(listing?.apps[1]?.description ?? "", /^x{300}…$/);
-	assert.equal(listing?.apps[1]?.page, undefined, "only a web page's address is kept");
+	assert.ok(
+		listing?.apps.every((row) => !("page" in row)),
+		"no web page is kept: there is nothing to open in the service",
+	);
 	assert.equal(listing?.apps[0]?.own, true, "the service says whether an app is published only of the account's own");
 	assert.equal(listing?.apps[1]?.own, undefined);
 	assert.deepEqual(Object.keys(listing ?? {}), ["apps"], "a share that waits is not read: nothing here makes one");
@@ -233,10 +237,22 @@ test("the apps section names what its conversation reaches but those its person 
 		assert.match(prompt, /remark with every program that changes data, saying what it changes, never who asked/);
 		assert.match(
 			prompt,
-			/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once Cliquet answers, look in the app, move in what is not there yet, and take it out of the note/,
+			/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once the apps answer again, look in the app, move in what is not there yet, and take it out of the note\. For example, "Add batteries to the shopping app" while the apps are down: "Batteries aren't in the shopping app yet: I kept them in a note, and they go into the app as soon as the apps are back\."/,
 		);
 		assert.doesNotMatch(prompt, /keep nothing in a note/);
-		assert.match(prompt, /A call that says a tool does not exist means Cliquet's tools changed, not that it is down/);
+		assert.match(
+			prompt,
+			/A call that says a tool does not exist means the apps' tools changed, not that they are down/,
+		);
+		assert.match(
+			prompt,
+			/^The apps are kept in a service named Cliquet[^\n]*Its tools and its instructions name it, but the family never sees that name: to them, and in all you say, it is "the apps", or "the app" for one\. Never name Cliquet to them\./,
+		);
+		assert.equal(
+			prompt.match(/Cliquet/g)?.length,
+			2,
+			"named only where the model learns what its tools call the apps, and that it never says it",
+		);
 		assert.doesNotMatch(prompt, /one Cliquet account|every app is everyone's/i, "no longer one account for all");
 		assert.doesNotMatch(prompt, /give them the link/, "an embedded Cliquet gives no link");
 		assert.ok(
@@ -325,7 +341,7 @@ test("a publish in a shared conversation names who asked in its remark, since th
 		assert.doesNotMatch(own, /end that remark with who asked/);
 		assert.match(
 			own,
-			/The remark of builder\.publish\(remark\), as every remark, says what changed, never who asked: Cliquet names the person\./,
+			/The remark of builder\.publish\(remark\), as every remark, says what changed, never who asked: the apps' history names the person\./,
 		);
 	}
 });
@@ -640,7 +656,8 @@ test("the owner's page lists the family's apps as a built-in connector, with the
 		const html = async (language: "en" | "fr") => String(await ConnectorsView({ page, language })?.toString());
 		const en = await html("en");
 		assert.match(en, /Family apps/);
-		assert.match(en, /Uses the family(&#39;|’)s apps in Cliquet, and makes new ones\./);
+		assert.match(en, /Uses your apps and the family(&#39;|’)s, and makes new ones\./);
+		assert.doesNotMatch(en, /Cliquet/, "the owner's page never names the service either");
 		assert.doesNotMatch(en, /hx-post="\/connectors\/family-apps\/key"/, "no key field");
 		assert.match(await html("fr"), /Apps de la famille/);
 	} finally {
@@ -857,7 +874,10 @@ test("creating an app is a skill offered only with the family's apps, which brin
 		await catalog.setMode(family("build_app"), "never");
 		const barred = await me.start({ text: "use the creating-apps skill", files: [] }, "apps-skill-never", "en");
 		const refused = await entriesOf(barred);
-		assert.match(refused, /turned Cliquet's build_app off on the connectors page/);
+		assert.match(
+			refused,
+			/turned Cliquet's build_app off on the connectors page[^"]*Speak of \\"the apps\\" to the person, never of Cliquet\./,
+		);
 		assert.doesNotMatch(refused, /"name":"mcp__family_apps__build_app"/);
 	} finally {
 		await agent.close();
@@ -1569,7 +1589,7 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 	}
 });
 
-test("a screens' page that loads its code from elsewhere is refused once, and its screens become a line with the service's own page", async () => {
+test("a screens' page that loads its code from elsewhere is refused once, and its screens become a line, with nothing to open in the service", async () => {
 	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
 	const { buildModels } = await import("../src/agent/models.ts");
@@ -1630,10 +1650,11 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 		});
 		await apps.refresh();
 		const call = { app: "family/shopping", view: "list" };
-		assert.deepEqual(await apps.screen(call, OWNER), {
-			fallback: "outside",
-			link: "https://s.example/apps/family/shopping",
-		});
+		assert.deepEqual(
+			await apps.screen(call, OWNER),
+			{ fallback: "outside" },
+			"no link to the page its listing gives: there is no Cliquet to open",
+		);
 		await apps.screen(call, OWNER);
 		assert.equal(reads, 1, "the page is refused once, by its name, and not read again");
 		assert.equal(shows, 0, "no screen is laid out that could not be drawn");

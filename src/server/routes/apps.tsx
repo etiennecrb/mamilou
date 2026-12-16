@@ -34,8 +34,7 @@ function refusalText(language: Language, error: AppsError, notOwn: MessageKey = 
 
 /**
  * A screen as the page's frame module takes it: the address of the page that draws it, the arguments it was shown with,
- * the result to hand it and how it lays itself out again; or a line of text, with the app's own page in the service to
- * open instead.
+ * the result to hand it and how it lays itself out again; or a line of text that says why it is not drawn.
  */
 function screenJson(answer: ScreenAnswer, language: Language) {
 	if ("renderer" in answer) {
@@ -51,12 +50,7 @@ function screenJson(answer: ScreenAnswer, language: Language) {
 		answer.fallback === "refused"
 			? t(language, "screenRefused", { reason: answer.text ?? "" })
 			: t(language, keys[answer.fallback]);
-	return {
-		fallback: {
-			text,
-			...(answer.link === undefined ? {} : { link: answer.link, linkText: t(language, "screenOpenInService") }),
-		},
-	};
+	return { fallback: { text } };
 }
 
 /**

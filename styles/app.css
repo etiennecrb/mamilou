@@ -2943,7 +2943,4 @@
 			@apply animate-pulse;
 		}
 	}
-	.screen-link {
-		@apply text-foreground underline underline-offset-2;
-	}
 }
