@@ -2810,7 +2810,7 @@ test("a link to the app's own pages opens in place, any other link in a new tab"
 			view: view([
 				user("save it"),
 				assistant(
-					"Saved in [Films to watch](/notes/7), see [the chat](/c/3), not [this](/notes/7/delete) or [that](https://example.com/notes/7).",
+					"Saved in [Films to watch](/notes/7), see [the chat](/c/3) and [the Apps page](/apps), not [this](/notes/7/delete) or [that](https://example.com/notes/7).",
 				),
 			]),
 			language: "en",
@@ -2818,6 +2818,7 @@ test("a link to the app's own pages opens in place, any other link in a new tab"
 	);
 	assert.ok(out.includes('<a href="/notes/7">Films to watch</a>'));
 	assert.ok(out.includes('<a href="/c/3">the chat</a>'));
+	assert.ok(out.includes('<a href="/apps">the Apps page</a>'));
 	assert.ok(out.includes('<a href="/notes/7/delete" target="_blank" rel="noopener noreferrer">this</a>'));
 	assert.ok(out.includes('<a href="https://example.com/notes/7" target="_blank" rel="noopener noreferrer">that</a>'));
 });
