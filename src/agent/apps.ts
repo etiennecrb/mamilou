@@ -1025,7 +1025,7 @@ export function familyApps(deps: AppsDeps) {
 	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
 		if (call.panel !== undefined && isBuilderTool(call.panel.tool)) {
 			if ((await deps.accounts?.mayBuild(viewer)) === false) {
-				throw new AppsError("refused", "The owner turned building apps off for you.");
+				throw new AppsError("refused", "The administrator turned building apps off for you.");
 			}
 			if (call.shared === true) {
 				return FAMILY_CALLER;

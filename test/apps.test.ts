@@ -881,10 +881,26 @@ test("creating an app is a skill offered only with the family's apps, which brin
 		const refused = await entriesOf(barred);
 		assert.match(
 			refused,
-			/turned Cliquet's build_app off on the connectors page[^"]*Speak of \\"the apps\\" to the person, never of Cliquet\./,
+			/The administrator turned Cliquet's build_app off on the connectors page, so no app can be made now: tell the person the administrator can turn it back on there\. Speak of \\"the apps\\" to the person, never of Cliquet\./,
 		);
 		assert.doesNotMatch(refused, /"name":"mcp__family_apps__build_app"/);
+
+		// Cliquet lists no builder to the family's account: the skill sends the family to the administrator.
+		await catalog.setMode(family("build_app"), "always");
+		upgrade({ removed: "build_app" });
+		await me.apps.list();
+		const unbuilt = await entriesOf(
+			await me.start({ text: "use the creating-apps skill", files: [] }, "apps-skill-none", "en"),
+		);
+		assert.match(
+			unbuilt,
+			/Cliquet refuses to let the family's account build, so no app can be made now: tell the person the administrator should check the apps' setup\./,
+		);
+		for (const text of [refused, unbuilt]) {
+			assert.doesNotMatch(text, /\bowner\b/i, "the family hears of the administrator, never the owner");
+		}
 	} finally {
+		fauxApps.reset();
 		await agent.close();
 	}
 });

@@ -106,7 +106,7 @@ function appGuide(options: AssistantOptions, has: Has): string {
 		"- A scheduled task lets you act when nobody asks: a reminder, a summary, a watch. It can run between two days, and its run pauses it once its job is done.",
 		...(options.connectors?.() === true
 			? [
-					"- The web, maps, the family calendar and the services the owner added are connectors, which a person turns on or off for their conversations in Settings and for one conversation in the composer's +: a conversation may have none of them. When someone asks for one this conversation does not have, say where to turn it on rather than doing without in silence; for a service no connector gives, the owner can add one on their connectors page.",
+					"- The web, maps, the family calendar and the services the administrator added are connectors, which a person turns on or off for their conversations in Settings and for one conversation in the composer's +: a conversation may have none of them. When someone asks for one this conversation does not have, say where to turn it on rather than doing without in silence; for a service no connector gives, the administrator can add one on their connectors page.",
 				]
 			: []),
 		...(options.computer
