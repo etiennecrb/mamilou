@@ -300,15 +300,28 @@ export function appsPrompt(kept: KeptApps | undefined, audience: AppsAudience = 
 }
 
 /**
+ * The `apps` section while the service's tools are not there, as when it could not be listed since the start: what to
+ * do with what an app would keep, and never to name the service, with no rule about tools the model is not offered.
+ */
+export const APPS_UNREACHABLE_PROMPT = [
+	`The family's apps are kept in a service named ${APPS_SERVICE}, which cannot be reached right now, so you have none of its tools. To the family, and in all you say, it is "the apps", or "the app" for one: never name ${APPS_SERVICE} to them.`,
+	"When someone asks for something an app would keep, say plainly that the apps can't be reached right now, so it is not in an app yet, and keep it in a note meanwhile: the topic's note, or a note of what waits for the apps. Make no app now. Once the apps answer again, this section says how to use them, and what waits in such a note moves into the app.",
+].join("\n\n");
+
+/**
  * The extension of the `apps` section, which reads the lists as Mamilou last kept them, for the conversation's
  * audience, as its calls act (`appsCallerOf` in `agent.ts`): a private conversation's person, with their setting to
- * share what the assistant makes for them; the family in a shared one, a scheduled run's included. It calls nothing.
+ * share what the assistant makes for them; the family in a shared one, a scheduled run's included. While the service's
+ * tools are not installed (`installed`), it says only that the apps can't be reached. It calls nothing.
  */
-export function appsExtension(): Extension {
+export function appsExtension(installed: () => boolean = () => true): Extension {
 	return defineExtension({
 		name: APPS_EXTENSION,
 		sections: [
 			section("apps", async (input, context) => {
+				if (!installed()) {
+					return APPS_UNREACHABLE_PROMPT;
+				}
 				const [thread, kept] = await Promise.all([
 					input.read.snapshot(Thread, input.conversationId, context),
 					input.read.snapshot(AppsDoc, context),
