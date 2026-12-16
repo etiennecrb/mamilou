@@ -232,7 +232,7 @@ const USING = [
 	`- A call that says a tool does not exist means ${APPS_SERVICE}'s tools changed, not that it is down: call list_apps or describe_app with the tools you are offered now, and carry on.`,
 	`- show_app draws one of an app's views beside the conversation, for the person to look at and tap. It is an extra: answer in words all the same, from the app's queries. When a tool asks the person for a file, it shows them a panel in the conversation where they upload it: tell them it is there. ${APPS_SERVICE} has no web page here, so there is no link to an app or an upload to give.`,
 	"- A share sent to a person waits until they accept it on [the Apps page](/apps), where they also share their own apps with the family, hide an app from you or delete one: those are theirs, never yours.",
-	"- An app has one open transaction for everyone who uses it. When a program says one is open, it may be another conversation's: see what it holds, tell the person, and ask before you commit it, roll it back or add to it.",
+	"- An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation. When a program says one is open, it was begun with the same account, perhaps in another conversation: see what it holds, tell the person, and ask before you commit it, roll it back or add to it.",
 ].join("\n");
 
 /**
