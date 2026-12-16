@@ -35,10 +35,13 @@ On an app's page, the swipe goes back to the Apps page instead.
 - At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on a
   wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards, each
   with its control at the end: «Toi» (“You”), their name and picture, «Ta consommation» (“Your usage”), what their own
-  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), and, behind
-  Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème»
-  (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications»
-  (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch each.
+  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), with the family's
+  apps and when they may have you make apps, «Partager les apps que {assistant} crée pour moi» (“Share the apps
+  {assistant} makes for me”), off by default, which shares an app you make for them in their own conversations with the
+  family when it is first published (`apps.md`), and, behind Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop;
+  «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and
+  «Langue» (“Language”); «Notifications» (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch
+  each.
 
 ## A conversation
 
@@ -150,10 +153,11 @@ The first use: a conversation about a private document with the web off, so noth
   time, or «Jamais» (“Never”), never offered to you. A step that waits on its own card, such as a calendar change, has
   none.
 - A key typed there replaces the deployment's, only once the deployment has the key it is sealed with.
-- «Apps de la famille» (“Family apps”) is there when the deployment runs its own Cliquet: the family's apps, which
-  `references/apps.md` describes, with their builder. It takes no key. Its tools follow Cliquet's: listed at each
-  start, each night, when the Apps page opens and when a call names a tool Cliquet no longer has, a tool keeps its
-  mode and a new one {assistant} does not know starts on «Jamais» (“Never”).
+- «Apps de la famille» (“Family apps”), «Utilise tes apps et celles de la famille, et en crée de nouvelles.» (“Uses
+  your apps and the family’s, and makes new ones.”), is there when the deployment runs its own apps service: the
+  family's apps, which `references/apps.md` describes, with their builder. It takes no key. Its tools follow the
+  apps': listed at each start, each night, when the Apps page opens and when a call names a tool the apps no longer
+  have, a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”).
 - A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
   «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
   «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When
@@ -193,6 +197,13 @@ and they leave out the same key used elsewhere.
   for each person the owner may cap, whether they spent or not. The budget and the caps are off until the owner sets
   them. A refused amount saves nothing: its field says why, right under it, and is brought into view, and the form
   keeps what was typed.
+- **Who can have you make apps,** with the family's apps, in the same form: «Création d’apps» (“Making apps”), a
+  switch for each of those people, «… peut demander des apps à {assistant}» (“… can have {assistant} make apps”), on
+  by default. Off, you make no app for that person, a child say, and build on none, and they can delete no app, the
+  family's included; they still use the apps they have, and share their own. When the apps can't be reached, the
+  choice is saved all the same and you follow it at once, and the form says «Enregistré : {assistant} s’y tient dès
+  maintenant, et les apps seront prévenues dès qu’elles répondront.» (“Saved: {assistant} follows it from now on, and
+  the apps are told as soon as they answer.”).
 
 Asked what the family spends, send the owner to that page, and suggest a spend limit in the provider's console too.
 
