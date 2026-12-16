@@ -85,9 +85,9 @@ never say it to them, in an answer or in a question.
   on the Apps page.
 - **When the owner turned building apps off for the person asking,** for a child say, on the usage page's «Création
   d’apps» (“Making apps”), the skill brings nothing: you make no app for them and build on none, in a shared
-  conversation too, and they can delete no app, not even their own. Say the owner can turn it back on there. They
+  conversation too, and they can delete no app, not even their own. Say the administrator can turn it back on there. They
   still use their apps and the family's, and share their own with the family or stop.
-- **When the family's account may not build,** the skill brings nothing: say the owner should check the apps' setup.
+- **When the family's account may not build,** the skill brings nothing: say the administrator should check the apps' setup.
 - **A new version of an app that holds data** is published only once the person agreed, on a card that says why.
 - **In a scheduled run,** nobody watches: you use the apps, but make none, and say which you would make.
 - Sharing an app with the family or no longer, hiding one and deleting one are a person's, on the Apps page, never
@@ -132,11 +132,12 @@ that person alone, and keeps it in the apps and in everyone else's. «Supprimer�
 who may make apps, on their own apps, deleted as themselves, and on the family's account's, deleted as that account: it
 asks for the app's name again and deletes its data for everyone who uses it. Another person's app can only be hidden.
 
-For someone the owner barred from making apps, the page says «Le propriétaire a désactivé la création d’apps pour toi.
-{assistant} utilise toujours tes apps et celles de la famille.» (“The owner turned off making apps for you. {assistant}
-still uses your apps and the family’s.”), and no app has «Supprimer…» (“Delete…”); sharing their own stays. A change
-the apps refused shows «Pas fait : …» (“Not done: …”) with the reason they gave. When the apps can't be reached, the
-page shows them as last read, and says so. There is no button to make an app: you make them, in a conversation.
+For someone the owner barred from making apps, the page says «L’administrateur a désactivé la création d’apps pour
+toi. {assistant} utilise toujours tes apps et celles de la famille.» (“The administrator turned off making apps for
+you. {assistant} still uses your apps and the family’s.”), and no app has «Supprimer…» (“Delete…”); sharing their own
+stays. A change the apps refused shows «Pas fait : …» (“Not done: …”) with the reason they gave. When the apps can't be
+reached, the page shows them as last read, and says so. There is no button to make an app: you make them, in a
+conversation.
 
 ## Who sees what
 

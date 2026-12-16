@@ -3325,7 +3325,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	const en = await barred("en");
 	assert.match(
 		en,
-		/<p class="text-sm text-muted-foreground">The owner turned off making apps for you\. Mamilou still uses your apps and the family’s\.<\/p>/,
+		/<p class="text-sm text-muted-foreground">The administrator turned off making apps for you\. Mamilou still uses your apps and the family’s\.<\/p>/,
 	);
 	assert.doesNotMatch(en, /data-app-delete/, "no Delete, on their own apps or the family's");
 	assert.match(en, /hx-post="\/apps\/share" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/diary/, "sharing stays");
@@ -3336,7 +3336,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	);
 	assert.match(
 		await barred("fr"),
-		/Le propriétaire a désactivé la création d’apps pour toi\. Mamilou utilise toujours tes apps et celles de la famille\./,
+		/L’administrateur a désactivé la création d’apps pour toi\. Mamilou utilise toujours tes apps et celles de la famille\./,
 	);
 });
 
