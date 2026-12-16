@@ -327,7 +327,8 @@ const en = {
 	appsRefused: "Not done: {reason}",
 	appsNotOwn: "Only your own apps and the family’s can be deleted here: hide one someone else made instead.",
 	appsBarred: "Making apps is turned off for you, and deleting them with it: hide one you don’t want to see instead.",
-	appsMayNotBuild: "The owner turned off making apps for you. {assistant} still uses your apps and the family’s.",
+	appsMayNotBuild:
+		"The administrator turned off making apps for you. {assistant} still uses your apps and the family’s.",
 	appsDeleteMismatch: "That isn't the app's name, {name}: nothing was deleted.",
 	appsCannotReach: "The apps can't be reached right now. Try again in a moment.",
 	// The Apps page's sections, and sharing one's own app with the family.
@@ -1181,7 +1182,7 @@ const fr: Record<MessageKey, string> = {
 	appsBarred:
 		"La création d’apps est désactivée pour toi, et leur suppression avec : masque plutôt celle que tu ne veux plus voir.",
 	appsMayNotBuild:
-		"Le propriétaire a désactivé la création d’apps pour toi. {assistant} utilise toujours tes apps et celles de la famille.",
+		"L’administrateur a désactivé la création d’apps pour toi. {assistant} utilise toujours tes apps et celles de la famille.",
 	appsDeleteMismatch: "Ce n’est pas le nom de l’app, {name} : rien n’a été supprimé.",
 	appsCannotReach: "Les apps ne répondent pas pour l’instant. Réessaie dans un moment.",
 	// The Apps page's sections, and sharing one's own app with the family.
