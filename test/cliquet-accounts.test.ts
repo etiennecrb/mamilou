@@ -320,6 +320,36 @@ test("who may build, changed while Cliquet cannot be reached, is kept, marked un
 	}
 });
 
+test("who may build, changed while a refused token is minted again, ends in Cliquet as last kept, either way", async () => {
+	const { faux, harness, open, hold } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const accounts = open();
+		const email = "ana@example.com";
+		await accounts.setMayBuild(email, false);
+		/** Her token refused, with the account as read before, while the owner lets her build (`allowed`) or not. */
+		const changedWhileMinting = async (allowed: boolean) => {
+			const account = await accounts.accountOf(email);
+			const refusedToken = await accounts.secret(account, "own");
+			const put = hold(new RegExp(`/embed/people/${account.login}$`));
+			const minting = accounts.refused(account, "own", refusedToken);
+			await put.reached;
+			const setting = accounts.setMayBuild(email, allowed);
+			// Its own PUT goes first when it is not behind the mint's.
+			await Promise.race([setting, new Promise((resolve) => setTimeout(resolve, 100))]);
+			put.release();
+			await Promise.all([minting, setting]);
+			assert.notEqual(await accounts.secret(account, "own"), refusedToken, "minted again");
+			return (await embed.getPerson(account.login))?.rights;
+		};
+		assert.deepEqual(await changedWhileMinting(true), ["build"], "a person let build again is not refused for good");
+		assert.deepEqual(await changedWhileMinting(false), [], "nor does a barred person build");
+		assert.equal((await harness.snapshot(CliquetPeople, context))?.people[email]?.untold, undefined, "told");
+	} finally {
+		await harness.close(context);
+	}
+});
+
 test("who may build, changed while a person's account is made or told, ends in Cliquet as last kept", async () => {
 	const { faux, harness, open, hold } = await setUp();
 	try {

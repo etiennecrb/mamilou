@@ -24,7 +24,8 @@
 // Who may build is the owner's choice, kept here first; each person's rights in Cliquet follow it. A change is marked
 // untold in the commit that keeps it, until Cliquet took it, and sent again at each reach while it is: before a call
 // as that person, and in the start-up's and each night's round (`retell`). So Cliquet does not go on refusing someone
-// the owner let build again while it was down.
+// the owner let build again while it was down. A mint, which sends the account again, sends its rights in the same
+// queue, as kept when its turn comes.
 
 import { randomInt } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -291,16 +292,16 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	}
 
 	/**
-	 * Tell Cliquet the rights kept for person `email` when it may not have them, once their account is made, after the
-	 * last telling for them: their PUTs go one at a time, so the last one sent carries the last choice read. Each reads
-	 * what is kept as it starts, and clears `untold` once Cliquet took it, unless the choice changed meanwhile, whose
-	 * own telling follows. Rejects when Cliquet cannot be told, `untold` left as it was.
+	 * Tell Cliquet the rights kept for person `email` when it may not have them, or `always`, as a mint does, once their
+	 * account is made, after the last telling for them: their PUTs go one at a time, so the last one sent carries the
+	 * last choice read. Each reads what is kept as it starts, and clears `untold` once Cliquet took it, unless the choice
+	 * changed meanwhile, whose own telling follows. Rejects when Cliquet cannot be told, `untold` left as it was.
 	 */
-	function tell(email: string): Promise<void> {
+	function tell(email: string, always = false): Promise<void> {
 		const turn = (telling.get(email) ?? Promise.resolve()).then(async () => {
 			const kept = await keptOf(email);
 			const account = kept?.account;
-			if (kept?.untold !== true || account?.made !== true) {
+			if ((!always && kept?.untold !== true) || account?.made !== true) {
 				return;
 			}
 			const rights = rightsOf(kept);
@@ -386,12 +387,30 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	}
 
 	/**
-	 * Make `account` in Cliquet, or find it, with its rights as kept, put it in the family's group, mint a token of
-	 * `scope` for it, and keep its secret.
+	 * Make `account` in Cliquet again, or find it, with its rights as kept now: a person's in their turn of telling
+	 * (`tell`), so that rights read before the owner's last choice never reach Cliquet after it; the family's, which
+	 * always builds, at once.
+	 */
+	async function putAccount(account: CliquetAccount): Promise<void> {
+		const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
+		const email = Object.keys(people).find((one) => {
+			const theirs = people[one]?.account;
+			return theirs?.made === true && theirs.login === account.login;
+		});
+		if (email === undefined) {
+			await embed.putPerson(account.login, { email: account.email, rights: account.rights });
+			return;
+		}
+		await tell(email, true);
+	}
+
+	/**
+	 * Make `account` in Cliquet, or find it, with its rights as kept (`putAccount`), put it in the family's group, mint a
+	 * token of `scope` for it, and keep its secret.
 	 */
 	async function mint(account: CliquetAccount, scope: TokenScope): Promise<string> {
 		const { login } = account;
-		await embed.putPerson(login, { email: account.email, rights: account.rights });
+		await putAccount(account);
 		await joinFamily(login);
 		const { secret } = await embed.mintToken(login, {
 			name: TOKEN_NAMES[scope],
