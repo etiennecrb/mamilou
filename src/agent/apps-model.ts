@@ -48,7 +48,7 @@ export type PersonApps = { own: AppRow[] };
  * - `people`, each person's own list, by the address they sign in with, once it was read (`PersonApps`);
  * - `hidden`, the apps each person hid from Mamilou, by address: out of their prompt and their Apps page's list,
  *   still in the service; `hiddenBefore`, those hidden for everyone before each person had their own, which a person's
- *   list starts from until they change it;
+ *   list starts from until they change it, and which a shared conversation's prompt leaves out;
  * - `renderers`, each screens' page by its `ui://` address, read once and kept;
  * - `panels`, the service's panels' pages likewise (`PANELS`), apart, so a panel's never stands for the screens'.
  */

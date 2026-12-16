@@ -253,12 +253,13 @@ const LINES = `Each line is an app as list_apps names it, then its description a
 /**
  * The part of the section that changes with the conversation, last, so that the rest stays cached: whom you act as
  * here, what you make here becomes, whom a publish's remark names, and the apps the conversation reaches, but those
- * its person hid. A shared conversation names only the family's apps, never anyone's own; whoever's turn it is, so
- * nobody's name is written in.
+ * its person hid. A shared conversation names only the family's apps, never anyone's own, but those hidden for
+ * everyone before each person hid their own (`hiddenBefore`); whoever's turn it is, so nobody's name is written in.
  */
 function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): string {
 	if ("family" in audience) {
-		const family = kept?.family ?? [];
+		const hiddenBefore = new Set(kept?.hiddenBefore ?? []);
+		const family = (kept?.family ?? []).filter((row) => !hiddenBefore.has(row.app));
 		return [
 			"In this conversation:",
 			`- It is shared with the family, so you reach only the family's apps, as the person whose turn it is. An app a person has not shared with the family is not reachable here, and you never name one.`,
@@ -736,7 +737,10 @@ export function familyApps(deps: AppsDeps) {
 		return viewFor(await kept(), person);
 	}
 
-	/** App `app` gone from every list kept, and from every person's hidden apps, as once it is deleted. */
+	/**
+	 * App `app` gone from every list kept, and from every person's hidden apps and those hidden for everyone, as once it
+	 * is deleted: a new app of its name is not hidden.
+	 */
 	async function forget(app: string): Promise<void> {
 		const others = <T extends { app: string }>(rows: readonly T[]) => rows.filter((row) => row.app !== app);
 		await changeKept((doc) => {
@@ -747,6 +751,9 @@ export function familyApps(deps: AppsDeps) {
 			doc.hidden = Object.fromEntries(
 				Object.entries(doc.hidden).map(([person, hidden]) => [person, hidden.filter((one) => one !== app)]),
 			);
+			if (doc.hiddenBefore !== undefined) {
+				doc.hiddenBefore = doc.hiddenBefore.filter((one) => one !== app);
+			}
 		});
 	}
 
