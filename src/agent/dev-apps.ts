@@ -15,9 +15,10 @@
 // to open it. It never runs with a real model.
 //
 // `fauxApps`, the process's own, is seeded: the family's account is `family`, with a shopping list and a draft it never
-// published; Marie's recipes wait for it to accept them. A dev instance with no CLIQUET_URL has it as the deployment's
-// own Cliquet (`devCliquet`). Its family's own connection, with no token, at `DEV_APPS_ENDPOINT`, is how the catalog's
-// address `https://faux.invalid/apps/me/mcp` reached it before embed mode.
+// published; Marie's recipes wait for the development instance's own person, `me@localhost`, to accept them. A dev
+// instance with no CLIQUET_URL has it as the deployment's own Cliquet (`devCliquet`). Its family's own connection, with
+// no token, at `DEV_APPS_ENDPOINT`, is how the catalog's address `https://faux.invalid/apps/me/mcp` reached it before
+// embed mode.
 // `build_app` publishes an app of the same shape under any name, when its program calls `builder.publish(…)`. A tool
 // it no longer lists, after a test's `upgrade`, answers `Unknown tool`, as Cliquet's does. `calls` keeps every call,
 // and `callers` who made it, for a test to read.
@@ -40,6 +41,8 @@ export const DEV_APPS_ENDPOINT = "https://faux.invalid/apps/me/mcp";
 
 /** The seeded family account's login, which the family's own connection acts as. */
 const LOGIN = "family";
+/** The address Cliquet has for a development instance's own person, `me@localhost`, whom Marie's share waits for. */
+const DEV_PERSON_ADDRESS = "me@localhost.invalid";
 /** The stand-in renderer's address: Cliquet names its renderer by a hash of its content. */
 const DEV_RENDERER_URI = "ui://faux/screen-0000faux.html";
 /** Where the stand-in screen's link goes. */
@@ -666,7 +669,8 @@ function startingState(seeded: boolean) {
 			draft: true,
 			history: [],
 		});
-		// Marie has no account: her app was moved here, and waits for the family to accept it.
+		// Marie has no account: her app was moved here, and waits for the development instance's own person, by the
+		// address Mamilou gives their account (`cliquetAddress`), to accept it.
 		state.apps.set("marie/recipes", {
 			owner: "marie",
 			description: "Marie's recipes.",
@@ -675,7 +679,7 @@ function startingState(seeded: boolean) {
 			items: [{ item: "Ratatouille", done: false }],
 			history: [],
 		});
-		state.waiting.set(LOGIN, new Map([["marie/recipes", "reader"]]));
+		state.waiting.set(`email:${DEV_PERSON_ADDRESS}`, new Map([["marie/recipes", "reader"]]));
 	}
 	return state;
 }

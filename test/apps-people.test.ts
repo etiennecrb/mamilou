@@ -22,6 +22,7 @@ const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
 const { FAMILY_GROUP } = await import("../src/agent/cliquet-accounts.ts");
 const { AppsError } = await import("../src/agent/apps.ts");
+const { viewState } = await import("../src/agent/transcript.ts");
 
 const OWNER = "me@localhost";
 /** Made-up people of the family, besides the owner. */
@@ -56,6 +57,16 @@ async function say(me: Me, id: Awaited<ReturnType<typeof chat>>, text: string, k
 	assert.ok(conversation);
 	await me.send(conversation, { text, files: [] }, key, "en");
 	await conversation.waitForIdle(context);
+}
+
+/** What conversation `id`'s model was given as its system prompt, all its turns', as JSON: never the person's words. */
+async function promptsOf(me: Me, id: Awaited<ReturnType<typeof chat>>): Promise<string> {
+	const conversation = await me.get(id);
+	assert.ok(conversation);
+	const view = await viewState(conversation, context);
+	const prompts = JSON.stringify(view.value.entries.filter((entry) => entry.kind === "pi.system"));
+	view.dispose();
+	return prompts;
 }
 
 /** Who made each change of app `app`, newest first: the login, and the token's name. */
@@ -107,9 +118,100 @@ test("two people each make an app in a private conversation, as themselves, and 
 		assert.equal(fauxApps.history(`${zoeLogin}/diary`).length, 1, "nothing changed in hers");
 		const kept = await agent.as(OWNER).apps.list();
 		assert.ok(
-			kept?.data.apps.every((row) => row.app !== `${zoeLogin}/diary` && row.app !== `${leoLogin}/garden`),
+			kept?.view.family.every((row) => row.app !== `${zoeLogin}/diary` && row.app !== `${leoLogin}/garden`),
 			"neither is the family's",
 		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("each person's prompt names their own apps, saying whether the family has them; no one else's, shared or scheduled, names one", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const me = agent.as(OWNER);
+		const zoe = agent.as(ZOE);
+		const leo = agent.as(LEO);
+		const hers = await chat(zoe, "build the diary app", "prompt-zoe-diary");
+		const diary = `${await loginOf(agent, ZOE)}/diary`;
+		await say(zoe, hers, "hello", "prompt-zoe-again");
+		assert.ok(
+			(await promptsOf(zoe, hers)).includes(`- ${diary} (theirs alone): The diary list.`),
+			"her next turn names it as hers alone",
+		);
+		assert.match(await promptsOf(zoe, hers), /- family\/shopping: The shopping list/, "and the family's");
+
+		const his = await chat(leo, "hello", "prompt-leo");
+		assert.doesNotMatch(await promptsOf(leo, his), /diary/, "his never names it");
+		assert.match(await promptsOf(leo, his), /- family\/shopping: The shopping list/);
+		const shared = await chat(me, "hello", "prompt-shared");
+		await me.share(shared, true);
+		await say(zoe, shared, "hello", "prompt-shared-zoe");
+		assert.doesNotMatch(await promptsOf(zoe, shared), /diary/, "nor does a shared conversation, though she speaks");
+		assert.match(await promptsOf(zoe, shared), /- family\/shopping: The shopping list/);
+
+		// The family's scheduled run is the family's: it names the family's apps alone.
+		const proposing = await me.start({ text: "schedule: hello", files: [] }, "prompt-schedule", "en");
+		await until(async () => (await me.list("en")).find((listed) => listed.id === proposing)?.waiting === true, "card");
+		const card = await me.get(proposing);
+		assert.ok(card);
+		const call = (await card.entries({}, 50, undefined, context)).items
+			.flatMap((entry) => entry.model ?? [])
+			.flatMap((message) => (message.role === "assistant" ? message.content : []))
+			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
+		assert.ok(call?.type === "toolCall");
+		assert.equal(await me.decideSchedule(card, call.id, true, true, "en"), "sent");
+		await until(async () => (await me.schedules.list()).length === 1, "the schedule");
+		const [schedule] = await me.schedules.list();
+		assert.ok(schedule);
+		await zoe.schedules.runNow(schedule.schedule.id);
+		const ran = async () => (await zoe.schedules.list()).find((item) => item.schedule.id === schedule.schedule.id);
+		await until(async () => (await ran())?.runs[0]?.state === "answered", "the family's run");
+		const run = (await ran())?.runs[0]?.conversation;
+		assert.ok(run !== undefined);
+		assert.doesNotMatch(await promptsOf(zoe, run as never), /diary/, "the family's run names no one's own app");
+		assert.match(await promptsOf(zoe, run as never), /- family\/shopping: The shopping list/);
+
+		// Shared, it is the family's: in his prompt from then on, and marked so in hers.
+		await zoe.apps.share(diary);
+		await say(leo, his, "hello again", "prompt-leo-again");
+		assert.ok((await promptsOf(leo, his)).includes(`- ${diary}: The diary list.`), "now one of the family's");
+		await say(zoe, hers, "hello again", "prompt-zoe-shared");
+		assert.ok((await promptsOf(zoe, hers)).includes(`- ${diary} (shared with the family): The diary list.`));
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a person's search and kept list find their own app, never another's private one, and hiding is theirs alone", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const leo = agent.as(LEO);
+		await chat(zoe, "build the diary app", "search-zoe-diary");
+		const diary = `${await loginOf(agent, ZOE)}/diary`;
+		await leo.apps.list();
+		const hrefs = async (who: Me) =>
+			(await who.search("diary", "en")).groups.flatMap((group) => group.results.map((result) => result.href));
+		assert.ok((await hrefs(zoe)).includes(`/apps/${diary}`), "she finds hers");
+		assert.ok(!(await hrefs(leo)).some((href) => href?.includes("diary")), "he never finds it");
+		assert.deepEqual(
+			(await zoe.apps.kept()).own.map((row) => [row.app, row.shared]),
+			[[diary, undefined]],
+			"kept as hers, not shared",
+		);
+		const his = await leo.apps.kept();
+		assert.ok(
+			[...his.own, ...his.family, ...his.others, ...his.waiting].every((row) => row.app !== diary),
+			"nothing of it kept for him",
+		);
+
+		// Each hides apps from their own assistant: no one else's list changes.
+		await zoe.apps.hide("family/shopping", true);
+		assert.deepEqual((await zoe.apps.kept()).hidden, ["family/shopping"]);
+		assert.deepEqual((await leo.apps.kept()).hidden, []);
 	} finally {
 		await agent.close();
 	}
@@ -253,7 +355,7 @@ test("a person shares their own app with the family and takes it back, and only 
 			"he reaches it as one of the family's, made by her",
 		);
 		assert.ok(
-			(await agent.as(OWNER).apps.kept()).apps.some((row) => row.app === diary),
+			(await agent.as(OWNER).apps.kept()).family.some((row) => row.app === diary),
 			"in the family's list",
 		);
 

@@ -24,6 +24,7 @@
 import { randomInt } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { FAMILY_LOGIN } from "./apps-model.ts";
 import { endpointAddress } from "./apps-service.ts";
 import { type CliquetEmbed, CliquetError } from "./cliquet.ts";
 import { SignInsDoc } from "./connectors.ts";
@@ -44,7 +45,11 @@ const TOKEN_NAMES: Record<TokenScope, string> = { own: "Mamilou", family: "Mamil
  * The family's account, which owns the family's apps: those made in shared conversations, and those moved from before.
  * Its address is on a reserved domain, so no person can have it.
  */
-export const FAMILY_ACCOUNT: CliquetAccount = { login: "family", email: "family@mamilou.invalid", rights: ["build"] };
+export const FAMILY_ACCOUNT: CliquetAccount = {
+	login: FAMILY_LOGIN,
+	email: "family@mamilou.invalid",
+	rights: ["build"],
+};
 
 /** The family's group: every app it has is one of the family's, and every person's account is in it. */
 export const FAMILY_GROUP = "family-group";

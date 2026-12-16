@@ -4,7 +4,7 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
 import { AppsError, type ScreenAnswer } from "../../agent/apps.ts";
-import { AppsDoc, appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
+import { appName, flatView, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
 import { isSha } from "../../agent/files.ts";
 import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
 import { type Language, t } from "../../i18n.ts";
@@ -78,10 +78,10 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	 * that read it already and when the page's content is fetched again.
 	 */
 	async function appsPage(my: Me, read: boolean): Promise<AppsPageData> {
-		const listed = read ? await my.apps.list() : { data: await my.apps.kept(), read: my.apps.reachable() };
+		const listed = read ? await my.apps.list() : { view: await my.apps.kept(), read: my.apps.reachable() };
 		const own = await my.apps.own().catch(() => new Set<string>());
 		return {
-			data: listed?.data ?? AppsDoc.definition.initial(),
+			data: listed === undefined ? { apps: [], waiting: [], hidden: [] } : flatView(listed.view),
 			read: listed?.read ?? false,
 			own,
 		};

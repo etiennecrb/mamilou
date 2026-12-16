@@ -418,8 +418,13 @@ test("an address with a bearer token reaches the faux Cliquet as that token, and
 		["family/shopping", "family/chores"],
 	);
 	assert.ok(data.apps[0]?.page, "the family's own connection still gives pages");
+	assert.deepEqual(data.waiting, [], "Marie's share waits for a person of the family, not for the family");
+	// The person it waits for finds it once their account has the address it was sent to.
+	const me = await api(fauxApps, "PUT", "/embed/people/me-1", { email: "me@localhost.invalid", rights: [] });
+	assert.equal(me.status, 201, JSON.stringify(me.json));
+	const mine = await call(fauxApps, await mint(fauxApps, "me-1", { name: "Me" }), "list_apps");
 	assert.deepEqual(
-		data.waiting.map((one) => one.app),
+		(mine.data.waiting as { app: string }[]).map((one) => one.app),
 		["marie/recipes"],
 	);
 	// Its family account, made with no email, takes the one the embed API sends, and keeps its apps.
