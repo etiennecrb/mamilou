@@ -40,7 +40,7 @@ Commands run in a sandbox with no key, no database and no network: a Fly Sprite,
 - In the Sprite, each conversation runs as its own Unix user, with its own directory, network, process list and `/tmp`, no way to gain privileges and no view of the Sprite's own controls.
 - On Docker, each conversation's container runs as its own user, with no network, every capability dropped, no way to gain privileges, a read-only system, its own `/tmp` in memory, 1 GB of memory and no swap, two CPUs and 1,024 processes. Only its own folder is mounted, so it cannot even see another's. The container goes after a minute idle; the folder stays.
 
-**Limits.** In the Sprite, a kernel exploit could reach the other conversations' files, never the keys or the database. On Docker, the containers share the machine's kernel with the app and everything else on it, so a kernel exploit reaches the whole machine, the keys and the database included. And the app holds Docker's socket, which is root on the machine unless Docker runs rootless: whoever takes over the app takes the machine. A conversation's working files in the sandbox are not backed up; its attachments and returned files are stored, and backed up, beside the database.
+**Limits.** In the Sprite, a kernel exploit could reach the other conversations' files, never the keys or the database. On Docker, the containers share the machine's kernel with the app and everything else on it, so a kernel exploit reaches the whole machine, the keys and the database included. And the app holds Docker's socket, which is root on the machine unless Docker runs rootless: whoever takes over the app takes the machine. In the repository's `compose.yaml`, Cliquet's server holds the same socket for its own sandboxes, so whoever takes over either one takes the machine, the other's data and keys included. Rootless Docker narrows both to what its user runs. A conversation's working files in the sandbox are not backed up; its attachments and returned files are stored, and backed up, beside the database.
 
 ## What leaves the app
 
@@ -78,7 +78,9 @@ An app's screen is code from the Cliquet server. The app refuses one that loads 
 
 A screen calls only its own app's relay. One of Cliquet's panels, the upload panel say, calls only the one tool it exists for, and only for the draft or the reference its request named; the tools Cliquet keeps for its screens alone, a token's or a preview's, stay out of reach. A panel in a conversation may send a message for the person, its "the file is in": it starts a turn, shown and read as the app's, never as the person's words, and auto mode's guard never counts it as what the person asked. Other screens send none.
 
-**Limits.** Whoever holds the family's Cliquet token reads and changes every app. A tap on a screen acts at once as the family's account, and Cliquet's history does not say who tapped. A panel's message wakes the assistant without the person typing anything.
+With the deployment's own Cliquet (`CLIQUET_URL`), as `compose.yaml` runs it, the app holds `CLIQUET_EMBED_TOKEN`, the secret of Cliquet's embed API. It acts as anyone there: it makes and deletes accounts, mints a token for any of them, and decides who is in each group. The app sends it only to that address, and never to the model, a page or the log. Cliquet publishes no port and has no sign-in of its own: only the containers of the compose project's network reach it, and its embed API still asks for the secret.
+
+**Limits.** Whoever holds the family's Cliquet token reads and changes every app. Whoever holds `CLIQUET_EMBED_TOKEN`, or takes over the app, acts as every person on its Cliquet. A tap on a screen acts at once as the family's account, and Cliquet's history does not say who tapped. A panel's message wakes the assistant without the person typing anything.
 
 ## Calendar and scheduled tasks
 
