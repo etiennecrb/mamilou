@@ -953,7 +953,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 	assert.match(html, /href="\/apps\/family\/shopping"/, "without the panel, the app's page, on its own first screen");
 });
 
-test("the Apps page lists the apps and a share that waits, which a person accepts; a hidden app leaves the list and the prompt", async () => {
+test("the Apps page lists its viewer's apps and the family's, and a share that waits, which they accept; they share their own, and hide any for themselves alone", async () => {
 	fauxApps.reset();
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
@@ -980,9 +980,12 @@ test("the Apps page lists the apps and a share that waits, which a person accept
 		assert.match(page, />Accept</);
 		assert.doesNotMatch(page, /New app/i, "there is no New app: Mamilou makes them");
 		assert.match(page, /id="app-delete-dialog"/);
+		assert.match(page, /<h2 id="apps-family" class="text-sm font-medium">The family’s<\/h2>/);
+		assert.doesNotMatch(page, /id="apps-mine"/, "nothing of their own yet");
 
 		const accepted = await post("/apps/shares", { app: "marie/recipes" });
 		assert.match(accepted, /href="\/apps\/marie\/recipes"/);
+		assert.match(accepted, /<h2 id="apps-others" class="text-sm font-medium">Shared with you<\/h2>/);
 		assert.doesNotMatch(accepted, />Accept</, "nothing waits any more");
 		assert.equal(
 			fauxApps.callers.findLast((call) => call.tool === "accept_share")?.login,
@@ -997,8 +1000,34 @@ test("the Apps page lists the apps and a share that waits, which a person accept
 		await post("/apps/hide", { app: "family/shopping", hidden: "off" });
 		assert.deepEqual((await agent.as(OWNER).apps.kept()).hidden, []);
 
+		// Their own app, as their own conversation makes it: theirs alone, until they share it from its menu.
+		const diary = `${await loginOf(agent, OWNER)}/diary`;
+		fauxApps.add(diary, { description: "My days.", roles: [], items: [] });
+		const mine = await get("/apps");
+		assert.match(mine, /<h2 id="apps-mine" class="text-sm font-medium">Mine<\/h2>/);
+		assert.match(mine, new RegExp(`id="app-${diary.replace("/", "-")}">.*?Only you</span>`, "s"));
+		assert.match(mine, /hx-post="\/apps\/share"[^>]*hx-confirm="Share Diary with the family\?"/);
+		// One of several roles goes to the family, and its dialog says which.
+		fauxApps.add(diary.replace("diary", "budget"), { description: "", roles: ["owner", "member"], items: [] });
+		assert.match(await get("/apps"), /can use it and its data as member, one of its roles\./);
+		const shared = await post("/apps/share", { app: diary });
+		assert.match(shared, new RegExp(`id="app-${diary.replace("/", "-")}">.*?</svg>Shared with the family</span>`, "s"));
+		assert.ok(
+			(await agent.as(ZOE).apps.list())?.view.family.some((row) => row.app === diary),
+			"the family has it",
+		);
+		const unshared = await post("/apps/unshare", { app: diary });
+		assert.match(unshared, new RegExp(`id="app-${diary.replace("/", "-")}">.*?Only you</span>`, "s"));
+		assert.match(
+			await post("/apps/share", { app: "family/shopping" }),
+			/Only your own apps can be shared with the family here\./,
+		);
+
 		const refused = await post("/apps/delete", { app: "marie/recipes", confirm: "recipes" });
-		assert.match(refused, /Only the family(&#39;|')s own apps can be deleted here/);
+		assert.match(
+			refused,
+			/Only your own apps and the family’s can be deleted here: hide one someone else made instead\./,
+		);
 		assert.match(
 			await post("/apps/delete", { app: "family/shopping", confirm: "nope" }),
 			/That isn(&#39;|')t the app(&#39;|')s name, shopping: nothing was deleted\./,
@@ -1334,6 +1363,65 @@ test("the list kept says it may be out of date for as long as the last read of i
 	down = false;
 	assert.ok(await apps.refresh());
 	assert.equal(apps.reachable(), true);
+});
+
+test("each person's list is kept apart, and when a read of it fails they still see it as kept, told it may be out of date", async () => {
+	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
+	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
+	const { buildModels } = await import("../src/agent/models.ts");
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels().models, registry: createRegistry() },
+		context,
+	);
+	let down = false;
+	const shopping = { app: "family/shopping", owner: "family", published: true, groups: ["family-group"] };
+	const diary = { app: "zoe-1/diary", owner: "zoe-1", description: "Her days.", published: true };
+	const endpoint = {
+		entry: { id: "apps" },
+		direct: {
+			// The family's account's own connection has no key; a person's has theirs.
+			call: async (_name: string, _args: unknown, key?: unknown) => {
+				if (down) {
+					throw new Error("unreachable");
+				}
+				const apps = key === undefined ? [shopping] : [diary, shopping];
+				return { content: [], structuredContent: { apps, waiting: [] } };
+			},
+			read: async () => ({ contents: [] }),
+			list: async () => [],
+		},
+	};
+	try {
+		const apps = familyApps({
+			harness,
+			context,
+			service: () => ({ endpoint }),
+			now: () => 0,
+			accounts: { loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1") } as never,
+		});
+		await apps.refresh();
+		await apps.refreshPerson(ZOE);
+		const hers = await apps.view(ZOE);
+		assert.deepEqual(
+			hers.own.map((row) => [row.app, row.shared]),
+			[["zoe-1/diary", undefined]],
+			"hers alone",
+		);
+		assert.deepEqual(
+			hers.family.map((row) => row.app),
+			["family/shopping"],
+		);
+		assert.deepEqual((await apps.view(LEO)).own, [], "his list holds nothing of hers");
+
+		down = true;
+		assert.equal(await apps.refreshPerson(ZOE), undefined);
+		assert.equal(apps.reachable(ZOE), false, "her page says the list may be out of date");
+		assert.equal(apps.reachable(LEO), true, "his says nothing: his last read did not fail");
+		assert.deepEqual(await apps.view(ZOE), hers, "she still sees her apps as kept");
+	} finally {
+		await harness.close(context);
+	}
 });
 
 test("a screen laid out again gets its result only when its data changed elsewhere, so what the person does on it stays", async () => {

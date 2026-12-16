@@ -1960,6 +1960,8 @@ export async function openAgent(
 				remove: (app: string, confirm: string) => apps.remove(person, app, confirm),
 				/** The apps they may delete: their own, and the family's account's. */
 				deletable: () => apps.deletable(person),
+				/** The role the family would get of their own app `app`, shared now, when it has several. */
+				familyRole: (app: string) => apps.familyRole(person, app),
 				/** Whether they hold role `role` in the app of screen `call`, as it acts there. */
 				holds: (call: ScreenCall, role: string) => apps.holds(call, role, person),
 				screen: (call: ScreenCall) => apps.screen(call, person),

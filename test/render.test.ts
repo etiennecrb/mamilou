@@ -2953,9 +2953,18 @@ test("an empty list says so beside its kind's icon, with a conversation to start
 	assert.doesNotMatch(notes, /New note/);
 
 	const apps = await html(
-		AppsView({ page: { data: { apps: [], waiting: [], hidden: [] }, read: true, own: new Set() }, language: "fr" }),
+		AppsView({
+			page: {
+				view: { own: [], family: [], others: [], waiting: [], hidden: [] },
+				read: true,
+				deletable: new Set(),
+				makers: {},
+				roles: {},
+			},
+			language: "fr",
+		}),
 	);
-	assert.match(apps, /<p class="empty-state-text">La famille n’a pas encore d’app/);
+	assert.match(apps, /<p class="empty-state-text">Pas encore d’app/);
 	assert.match(apps, /href="\/"><svg[^>]*>.*?<\/svg>Commencer une conversation<\/a>/);
 
 	const family = initialNotes().notes[0];
@@ -3211,7 +3220,7 @@ test("a project's conversations show five, those waiting for an answer first, th
 	]);
 });
 
-test("the Apps page shows the family's apps as tiles that open their page, the waiting shares as rows", async () => {
+test("the Apps page shows the viewer's own apps, each shared or theirs alone, then the family's with who made each, and the waiting shares as rows", async () => {
 	const { AppsView } = await import("../src/ui/apps.tsx");
 	const shopping = {
 		app: "family/shopping",
@@ -3219,31 +3228,91 @@ test("the Apps page shows the family's apps as tiles that open their page, the w
 		description: "The shopping list: what to buy, ticked once bought.",
 		roles: ["owner"],
 		page: "https://apps.example/family/shopping",
+		own: true as const,
 	};
-	const recipes = { app: "family/recipes", owner: "family", description: "", roles: ["owner"] };
+	const recipes = { app: "family/recipes", owner: "family", description: "", roles: ["owner"], own: true as const };
+	const chores = { app: "zoe-4k2/chores", owner: "zoe-4k2", description: "Who does what.", roles: [] };
+	const diary = { app: "me-7p1/diary", owner: "me-7p1", description: "My days.", roles: [], own: true as const };
+	const budget = {
+		app: "me-7p1/budget",
+		owner: "me-7p1",
+		description: "",
+		roles: ["owner", "member"],
+		own: true as const,
+	};
+	const garden = {
+		app: "me-7p1/garden",
+		owner: "me-7p1",
+		description: "",
+		roles: [],
+		own: true as const,
+		shared: true as const,
+	};
+	const films = { app: "marie/films", owner: "marie", description: "Films to see.", roles: ["reader"] };
 	const out = await html(
 		AppsView({
 			page: {
-				data: {
-					apps: [shopping, recipes],
-					waiting: [{ app: "marie/films", owner: "marie", role: "reader" }],
+				view: {
+					own: [diary, budget, garden],
+					family: [shopping, recipes, chores],
+					others: [films],
+					waiting: [{ app: "marie/books", owner: "marie", role: "reader" }],
 					hidden: ["family/recipes"],
 				},
 				read: true,
-				own: new Set(["family/shopping"]),
+				deletable: new Set(["family/shopping", "family/recipes", diary.app, budget.app, garden.app]),
+				makers: { "zoe-4k2": "Zoé" },
+				roles: { [budget.app]: "member" },
 			},
 			language: "en",
 		}),
 	);
-	assert.match(
-		out,
-		/<ul class="app-tiles" aria-label="Apps"><li class="app-tile" id="app-family-shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
+	const sections = [...out.matchAll(/<h2 id="(apps-[a-z]+)" class="text-sm font-medium">([^<]+)<\/h2>/g)];
+	assert.deepEqual(
+		sections.map((one) => [one[1], one[2]]),
+		[
+			["apps-mine", "Mine"],
+			["apps-family", "The family’s"],
+			["apps-others", "Shared with you"],
+			["apps-waiting", "Waiting for you"],
+		],
 	);
-	// Its menu, beside the link rather than in it, still deletes it by asking for its name again (app/apps.js).
-	assert.match(out, /data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-name="shopping"/);
 	assert.match(
 		out,
-		/<ul class="app-list"><li class="app-row" id="app-marie-films-waiting">.*?hx-post="\/apps\/shares"/s,
+		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family-shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
+	);
+	assert.match(out, /id="app-zoe-4k2-chores">.*?By Zoé<\/span>/s, "another person's, by their name");
+	assert.match(out, /id="app-marie-films">.*?By marie<\/span>/s, "someone outside the family, by their login");
+	assert.match(out, /id="app-me-7p1-diary">.*?<span class="badge self-start" data-variant="outline">Only you<\/span>/s);
+	assert.match(out, /id="app-me-7p1-garden">.*?<\/svg>Shared with the family<\/span>/s);
+
+	// One's own app is shared once the dialog said what the family will see, and with which role when it has several.
+	const share = (app: string) =>
+		new RegExp(
+			`hx-post="/apps/share" hx-vals="\\{&quot;app&quot;:&quot;${app.replace("/", "\\/")}&quot;\\}" hx-confirm="([^"]*)" data-confirm-detail="([^"]*)" data-confirm-label="Share" data-confirm-variant="primary"`,
+		);
+	const diaryShare = out.match(share(diary.app));
+	assert.equal(diaryShare?.[1], "Share Diary with the family?");
+	assert.match(
+		diaryShare?.[2] ?? "",
+		/^Everyone in the family will see it on their Apps page and in their conversations with Mamilou, and can use it and its data\. You can stop sharing it at any time\.$/,
+	);
+	assert.match(out.match(share(budget.app))?.[2] ?? "", /can use it and its data as member, one of its roles\./);
+	assert.match(
+		out,
+		/hx-post="\/apps\/unshare" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/garden&quot;\}" hx-confirm="Stop sharing Garden with the family\?" data-confirm-detail="The family will no longer see it or use it\. It stays yours, with its data\." data-confirm-label="Stop sharing">/,
+	);
+	assert.doesNotMatch(
+		out,
+		/\/apps\/share" hx-vals="\{&quot;app&quot;:&quot;(family|zoe|marie)/,
+		"only one's own is shared here",
+	);
+	// Deleting asks for its name again (app/apps.js), and only for what the viewer may delete.
+	assert.match(out, /data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-name="shopping"/);
+	assert.doesNotMatch(out, /data-app-delete="(zoe-4k2\/chores|marie\/films)"/, "another's they can only hide");
+	assert.match(
+		out,
+		/<ul class="app-list"><li class="app-row" id="app-marie-books-waiting">.*?hx-post="\/apps\/shares"/s,
 	);
 	// A hidden app keeps its tile in its fold, with Show in its menu.
 	assert.match(
