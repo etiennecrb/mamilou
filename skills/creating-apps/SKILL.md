@@ -13,6 +13,9 @@ the conversation, as the end of the apps section says under "In this conversatio
 person's own, theirs alone until they share it with the family on the Apps page, unless they chose to share what you
 make for them; in a shared one, it is the family's.
 
+The builder's tools and guides name the service, Cliquet, but the family never sees that name: to them it is "the
+apps", or "the app" for one. Never name Cliquet to them, in an answer or in a question.
+
 ## Before you start
 
 - **Read `list_apps`.** Making the same app twice is the likeliest mistake. When one is close, use it, or make a new
@@ -40,7 +43,8 @@ make for them; in a shared one, it is the family's.
 5. Tell the person what `builder.check()` says publishing changes, in their words, then publish with a program that
    calls `builder.publish(remark)`, the remark one line for the app's history that says what changed. In a shared
    conversation, end it with who asked, by the name their message gives, such as "Adds a due date to each chore,
-   asked by Zoé": the family's account signs it. Anywhere else, never say who asked: Cliquet names the person.
+   asked by Zoé": the family's account signs it. Anywhere else, never say who asked: the apps' history names the
+   person.
 
 ## After publishing
 
@@ -59,6 +63,6 @@ make for them; in a shared one, it is the family's.
 ## When something fails
 
 - A check that fails says why: fix the draft and check again. When the same failure comes back, tell the person.
-- When the builder cannot be reached, say so plainly. Never lose what the person asked the app to keep: keep its
+- When the builder cannot be reached, say plainly that the apps can't be reached right now. Never lose what the person asked the app to keep: keep its
   first lines in a note meanwhile, the topic's note or a note of what waits for the apps, and move them into the app
   once it is published, taking them out of the note.
