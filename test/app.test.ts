@@ -134,10 +134,26 @@ test("the language switch only returns to the app's own pages", async () => {
 	const app = createApp(agent);
 	const next = async (path: string) =>
 		(await app.fetch(new Request(`http://localhost/lang/fr?next=${encodeURIComponent(path)}`))).headers.get("location");
-	for (const page of ["/c/12", "/", "/notes", "/notes/4", "/library", "/scheduled", "/projects/3"]) {
+	// Every page the sidebar and Settings open: Settings is a dialog over each of them.
+	const sidebar = ["/c/12", "/", "/notes", "/notes/4", "/library", "/scheduled", "/projects", "/projects/3", "/apps"];
+	const settings = [
+		"/usage",
+		"/usage/2026-11",
+		"/connectors",
+		"/connectors/reviews/0f8fad5b-d9cb-469f-a165-70867728950e",
+	];
+	for (const page of [...sidebar, "/apps/family/shopping", "/apps/ana-k-4k2/garden_plan", ...settings]) {
 		assert.equal(await next(page), page);
 	}
 	assert.equal(await next("/new"), "/");
+	assert.equal(await next("/apps/family"), "/", "an app's page names its owner and its name");
+	assert.equal(await next("/apps/family/shopping/screens"), "/");
+	// A segment a browser resolves is no name: each of these would land on another page.
+	for (const dotted of ["/apps/../new", "/apps/x/..", "/apps/%2e%2e/new", "/apps/family/%2E"]) {
+		assert.equal(await next(dotted), "/", dotted);
+	}
+	assert.equal(await next("/usage/main"), "/", "a page's parts are not pages");
+	assert.equal(await next("/connectors/reviews/../../x"), "/");
 	assert.equal(await next("https://example.com/"), "/");
 	assert.equal(await next("//example.com"), "/");
 });
