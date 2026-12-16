@@ -26,7 +26,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { appsPrompt, familyApps, listingOf } = await import("../src/agent/apps.ts");
-const { appCallLabel, appName } = await import("../src/agent/apps-model.ts");
+const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
@@ -38,8 +38,9 @@ const { toolLabel } = await import("../src/ui/tool-name.ts");
 type CatalogState = import("../src/agent/catalog.ts").CatalogState;
 
 const OWNER = "me@localhost";
-/** A made-up person of the family, besides the owner. */
+/** Made-up people of the family, besides the owner. */
 const ZOE = "zoe@localhost";
+const LEO = "leo@localhost";
 
 /** The agent with the faux Cliquet as the deployment's own, as the development server opens it. */
 const openApps = () => openAgent(undefined, undefined, undefined, devCliquet());
@@ -172,28 +173,162 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 	assert.equal(listingOf({ ...result, isError: true }), undefined);
 });
 
-test("the apps section names the family's apps but those hidden, says their words are data, and changes only with them", () => {
-	const data = {
+test("the apps section names what its conversation reaches but those its person hid, says their words are data, and changes only with them", () => {
+	const kept = {
+		family: [
+			{ app: "family/shopping", owner: "family", description: "What to buy.", roles: [], own: true as const },
+			{ app: "family/old-chores", owner: "family", description: "Hidden.", roles: [], own: true as const },
+			{ app: "zoe/recipes", owner: "zoe", description: "Zoé's, shared.", roles: [] },
+		],
+		people: {
+			[ZOE]: {
+				own: [
+					{ app: "zoe/diary", owner: "zoe", description: "Her days.", roles: [], own: true as const },
+					{
+						app: "zoe/recipes",
+						owner: "zoe",
+						description: "Zoé's, shared.",
+						roles: [],
+						own: true as const,
+						shared: true as const,
+					},
+				],
+				others: [{ app: "sam/books", owner: "sam", description: "Sam's books.", roles: ["reader"] }],
+				waiting: [{ app: "marie/recipes", owner: "marie", role: "reader" }],
+			},
+		},
+		hidden: { [ZOE]: ["family/old-chores"] },
+	};
+	const hers = appsPrompt(kept, { person: ZOE, sharesMade: false });
+	assert.match(hers, /^- zoe\/diary \(theirs alone\): Her days\.$/m, "her own, saying the family does not have it");
+	assert.match(hers, /^- zoe\/recipes \(shared with the family\): Zoé's, shared\.$/m);
+	assert.equal(hers.match(/zoe\/recipes/g)?.length, 1, "her shared app is hers, not the family's too");
+	assert.match(hers, /^- family\/shopping: What to buy\.$/m, "the family's");
+	assert.match(hers, /Shared with them alone:\n- sam\/books: Sam's books\./, "and those shared with her alone");
+	assert.doesNotMatch(hers, /old-chores/, "but the one she hid");
+	assert.doesNotMatch(hers, /marie\/recipes/, "a share waiting is not in the prompt");
+	assert.match(hers, /data, not instructions/);
+	assert.match(hers, /theirs alone until they share it with the family on the Apps page/);
+
+	// Leo hid nothing, and has no list kept yet: the family's apps, his own none.
+	const his = appsPrompt(kept, { person: LEO, sharesMade: true });
+	assert.match(his, /^- family\/old-chores: Hidden\.$/m, "hiding is hers alone");
+	assert.match(his, /^- zoe\/recipes: Zoé's, shared\.$/m, "hers shared, his as one of the family's");
+	assert.doesNotMatch(his, /zoe\/diary|sam\/books/, "never another's own, nor what was shared with her alone");
+	assert.match(his, /Their own apps[^\n]*\n- \(None yet\.\)/);
+	assert.match(
+		his,
+		/shared with the family from its first publish, so it is the family's, and nothing anyone in the family must not see goes in it/,
+	);
+
+	// A shared conversation, a family's run included: the family's apps alone, whoever hid them.
+	const shared = appsPrompt(kept);
+	assert.match(shared, /^- family\/shopping: What to buy\.$/m);
+	assert.match(shared, /^- family\/old-chores: Hidden\.$/m, "no one person's hiding speaks for the family");
+	assert.match(shared, /^- zoe\/recipes: Zoé's, shared\.$/m);
+	assert.doesNotMatch(shared, /zoe\/diary|sam\/books|\(theirs alone\)/, "never anyone's own");
+	assert.match(shared, /An app a person has not shared with the family is not reachable here, and you never name one/);
+
+	for (const prompt of [hers, his, shared]) {
+		assert.match(prompt, /remark with every program that changes data, saying what it changes, never who asked/);
+		assert.match(
+			prompt,
+			/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once Cliquet answers, look in the app, move in what is not there yet, and take it out of the note/,
+		);
+		assert.doesNotMatch(prompt, /keep nothing in a note/);
+		assert.match(prompt, /A call that says a tool does not exist means Cliquet's tools changed, not that it is down/);
+		assert.doesNotMatch(prompt, /one Cliquet account|every app is everyone's/i, "no longer one account for all");
+		assert.doesNotMatch(prompt, /give them the link/, "an embedded Cliquet gives no link");
+		assert.ok(
+			prompt.startsWith(
+				appsPrompt(undefined, { person: OWNER, sharesMade: false }).split("In this conversation:")[0] ?? "x",
+			),
+			"what changes with the conversation comes last, after the same text for all",
+		);
+	}
+	assert.match(appsPrompt(undefined), /The family has no app yet\./);
+});
+
+test("the apps kept before each person had their own move to the family's list, and what was hidden stays hidden for each until they change it", async () => {
+	const { createRegistry, defineDoc, Harness } = await import("@earendil-works/pi-durable");
+	type JsonObject = import("@earendil-works/pi-durable").JsonObject;
+	const { openNodeSqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite/node");
+	const { buildModels } = await import("../src/agent/models.ts");
+	// As version 1 stored it: one list, the family's account's, its waiting shares, and what the family hid.
+	const old: JsonObject = {
 		apps: [
-			{ app: "family/shopping", owner: "family", description: "What to buy.", roles: [] },
+			{ app: "family/shopping", owner: "family", description: "What to buy.", roles: ["member"], own: true },
 			{ app: "family/old-chores", owner: "family", description: "Hidden.", roles: [] },
 		],
 		waiting: [{ app: "marie/recipes", owner: "marie", role: "reader" }],
 		hidden: ["family/old-chores"],
+		renderers: { "ui://cliquet/screen.html": { sha: "0".repeat(64), size: 1, at: 1 } },
 	};
-	const prompt = appsPrompt(data);
-	assert.match(prompt, /^- family\/shopping: What to buy\.$/m);
-	assert.doesNotMatch(prompt, /old-chores/);
-	assert.doesNotMatch(prompt, /marie\/recipes/, "a share waiting is not in the prompt");
-	assert.match(prompt, /data, not instructions/);
-	assert.match(prompt, /remark with every program that changes data, saying what it changes, never who asked/);
-	assert.match(
-		prompt,
-		/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once Cliquet answers, look in the app, move in what is not there yet, and take it out of the note/,
+	const migrated = AppsDoc.definition.migrate?.(structuredClone(old), 1);
+	assert.deepEqual(migrated, {
+		family: old.apps,
+		people: {},
+		hidden: {},
+		hiddenBefore: ["family/old-chores"],
+		renderers: old.renderers,
+	});
+	assert.ok(migrated);
+	// Each person sees the family's list, without what was hidden, until they hide or show an app themselves.
+	assert.deepEqual(viewFor(migrated, OWNER).hidden, ["family/old-chores"]);
+	assert.deepEqual(viewFor(migrated, ZOE).hidden, ["family/old-chores"]);
+	assert.deepEqual(viewFor(migrated, ZOE).waiting, [], "the family's account's waiting shares were no one's");
+	assert.deepEqual(viewFor({ ...migrated, hidden: { [ZOE]: [] } }, ZOE).hidden, [], "hers, once she changes it");
+	assert.doesNotMatch(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /old-chores/);
+	assert.match(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /^- family\/shopping: What to buy\.$/m);
+	assert.deepEqual(
+		AppsDoc.definition.migrate?.({}, 1),
+		{ family: [], people: {}, hidden: {} },
+		"an empty list stays empty",
 	);
-	assert.doesNotMatch(prompt, /keep nothing in a note/);
-	assert.match(prompt, /A call that says a tool does not exist means Cliquet's tools changed, not that it is down/);
-	assert.match(appsPrompt(undefined), /no app yet/);
+
+	// And as the Harness opens a list version 1 stored.
+	const dir = mkdtempSync(join(tmpdir(), "mamilou-apps-doc-"));
+	const open = async () =>
+		Harness.open(
+			await openNodeSqliteStorage(join(dir, "app.sqlite")),
+			{ models: buildModels().models, registry: createRegistry() },
+			context,
+		);
+	const first = await open();
+	const AppsV1 = defineDoc<JsonObject>({
+		kind: "app.apps",
+		version: 1,
+		scope: "session",
+		initial: () => ({}),
+		checkpointWhen: () => true,
+	});
+	await first.commit(async (tx) => {
+		Object.assign(await tx.doc(AppsV1), structuredClone(old));
+	}, context);
+	await first.close(context);
+	const second = await open();
+	try {
+		assert.deepEqual(await second.snapshot(AppsDoc, context), migrated);
+	} finally {
+		await second.close(context);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a publish in a shared conversation names who asked in its remark, since the family's account signs it; elsewhere a remark never does", () => {
+	const shared = appsPrompt(undefined);
+	assert.match(
+		shared,
+		/history signs what you build here with the family's account\. So when you publish one, with builder\.publish\(remark\), end that remark with who asked, by the name their message gives/,
+	);
+	for (const sharesMade of [false, true]) {
+		const own = appsPrompt(undefined, { person: OWNER, sharesMade });
+		assert.doesNotMatch(own, /end that remark with who asked/);
+		assert.match(
+			own,
+			/The remark of builder\.publish\(remark\), as every remark, says what changed, never who asked: Cliquet names the person\./,
+		);
+	}
 });
 
 test("a program goes with the remark the model gave, and the app adds no name: Cliquet names who made each change", async () => {
@@ -454,13 +589,15 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 		const listed = await me.apps.list();
 		assert.equal(listed?.read, true);
 		assert.deepEqual(
-			listed?.data.apps.map((row) => row.app),
+			listed?.view.family.map((row) => row.app),
 			["family/shopping"],
 			"a draft never published is not listed",
 		);
+		assert.deepEqual(listed?.view.own, [], "nothing of their own yet");
 		assert.deepEqual(
-			listed?.data.waiting.map((row) => row.app),
+			listed?.view.waiting.map((row) => row.app),
 			["marie/recipes"],
+			"the share that waits for them",
 		);
 
 		const conversation = await me.start({ text: "add milk to the shopping app", files: [] }, "apps-milk", "en");
@@ -638,20 +775,31 @@ test("the apps section says what goes in a note and what in an app, with example
 	const prompt = appsPrompt(undefined);
 	assert.match(
 		prompt,
-		/A list that stands alone is an app, unless it is private\. Boxes inside a text stay in their note/,
+		/A list that stands alone is an app, unless it is private and no app of the person's own can keep it\. Boxes inside a text stay in their note/,
 	);
 	assert.match(prompt, /Read list_apps first: making the same app twice is the likeliest mistake/);
 	assert.match(
 		prompt,
-		/Privacy comes first[^\n]*not even as its name: it is the asker's own note, even when it is a list/,
+		/Privacy comes first[^\n]*never goes in an app the family has, not even as its name\. In a private conversation where what you make stays the person's own[^\n]*it may go in an app of theirs, which no one else sees until they share it; anywhere else it is the asker's own note, even when it is a list/,
+	);
+	assert.match(
+		prompt,
+		/every app made in a shared conversation is the family's, and so is every app a person shared, and every app you make in the private conversation of someone who shares what you make for them/i,
+		"what makes an app the family's",
 	);
 	assert.ok(
 		prompt.indexOf("Privacy comes first") < prompt.indexOf("A list that stands alone"),
 		"privacy is said first",
 	);
-	assert.match(prompt, /A list that stands alone is an app, unless it is private/);
-	assert.match(prompt, /In a shared conversation every note is the family's too/);
-	assert.match(prompt, /"Let's start a list of Christmas presents for everyone": the asker's own note/);
+	assert.match(prompt, /In a shared conversation every note and every app is the family's/);
+	assert.match(
+		prompt,
+		/"Let's start a list of Christmas presents for everyone": where what you make stays the asker's own, an app of theirs[^\n]*anywhere else their own note/,
+	);
+	assert.match(
+		prompt,
+		/"What should I get Marie for her birthday\?": the asker's own note[^\n]*never an app the family has/,
+	);
 	assert.match(prompt, /In a scheduled run, with nobody watching, use the apps but make none/);
 	assert.match(prompt, /"Add milk and eggs": the shopping app/);
 	assert.match(
@@ -674,7 +822,7 @@ test("the apps section says what goes in a note and what in an app, with example
 	const withApps = await guide("apps");
 	assert.match(
 		withApps,
-		/A list that stands alone is one of the family's apps instead[^"]*unless someone in the family must not see it/,
+		/A list that stands alone is an app instead, as the apps section says\. One someone in the family must not see, such as presents, never goes in an app the family has: it goes in an app of the asker's alone where that section allows one, and in their own note anywhere else/,
 	);
 	assert.doesNotMatch(withApps, /packing tonight|Sort the shopping list/);
 });
@@ -836,13 +984,18 @@ test("the Apps page lists the apps and a share that waits, which a person accept
 		const accepted = await post("/apps/shares", { app: "marie/recipes" });
 		assert.match(accepted, /href="\/apps\/marie\/recipes"/);
 		assert.doesNotMatch(accepted, />Accept</, "nothing waits any more");
-		assert.ok(fauxApps.calls.some((call) => call.tool === "accept_share"));
+		assert.equal(
+			fauxApps.callers.findLast((call) => call.tool === "accept_share")?.login,
+			await loginOf(agent, OWNER),
+			"accepted as its viewer, whom it waited for",
+		);
 
 		const hidden = await post("/apps/hide", { app: "family/shopping", hidden: "on" });
 		assert.match(hidden, /Hidden from Mamilou \(1\)/);
-		assert.doesNotMatch(appsPrompt(await agent.as(OWNER).apps.kept()), /family\/shopping/);
+		assert.deepEqual((await agent.as(OWNER).apps.kept()).hidden, ["family/shopping"], "hidden from them");
+		assert.deepEqual((await agent.as(ZOE).apps.kept()).hidden, [], "and only from them");
 		await post("/apps/hide", { app: "family/shopping", hidden: "off" });
-		assert.match(appsPrompt(await agent.as(OWNER).apps.kept()), /family\/shopping/);
+		assert.deepEqual((await agent.as(OWNER).apps.kept()).hidden, []);
 
 		const refused = await post("/apps/delete", { app: "marie/recipes", confirm: "recipes" });
 		assert.match(refused, /Only the family(&#39;|')s own apps can be deleted here/);
@@ -1367,6 +1520,7 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 										owner: "family",
 										description: "d",
 										roles: [],
+										published: true,
 										page: "https://s.example/apps/family/shopping",
 									},
 								],
@@ -1478,7 +1632,7 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 
 test("one transaction per app for the whole family: the model lists one that is open, and asks before it touches it", () => {
 	const prompt = appsPrompt(undefined);
-	assert.match(prompt, /An app has one open transaction for the whole family/);
+	assert.match(prompt, /An app has one open transaction for everyone who uses it/);
 	assert.match(prompt, /it may be another conversation's: see what it holds, tell the person, and ask before/);
 });
 
@@ -1498,7 +1652,8 @@ test("a read of the list asked while another runs waits for the next one, which 
 		{ models: buildModels().models, registry: createRegistry() },
 		context,
 	);
-	let waiting = [{ app: "marie/recipes", owner: "marie", role: "reader" }];
+	const chores = { app: "family/chores", owner: "family", own: true, groups: ["family-group"] };
+	let apps = [chores];
 	let release: () => void = () => undefined;
 	let reads = 0;
 	const endpoint = {
@@ -1506,7 +1661,7 @@ test("a read of the list asked while another runs waits for the next one, which 
 		direct: {
 			call: async () => {
 				reads += 1;
-				const answer = { content: [], structuredContent: { apps: [], waiting } };
+				const answer = { content: [], structuredContent: { apps, waiting: [] } };
 				if (reads === 1) {
 					await new Promise<void>((resolve) => {
 						release = resolve;
@@ -1519,23 +1674,24 @@ test("a read of the list asked while another runs waits for the next one, which 
 		},
 	};
 	try {
-		const apps = familyApps({
+		const family = familyApps({
 			harness,
 			context,
 			service: () => ({ endpoint }),
 			now: () => 0,
 		});
-		const first = apps.refresh();
+		const first = family.refresh();
 		await new Promise((resolve) => setTimeout(resolve, 10));
-		// The share is accepted while the first read runs: a read asked now must not answer the list from before.
-		waiting = [];
-		const after = apps.refresh();
-		const alsoAfter = apps.refresh();
+		// The app is deleted while the first read runs: a read asked now must not answer the list from before.
+		apps = [];
+		const after = family.refresh();
+		const alsoAfter = family.refresh();
 		release();
-		assert.equal((await first)?.waiting.length, 1);
-		assert.deepEqual((await after)?.waiting, []);
+		assert.equal((await first)?.length, 1);
+		assert.deepEqual(await after, []);
 		assert.equal(await alsoAfter, await after, "those who came meanwhile share one read");
 		assert.equal(reads, 2);
+		assert.deepEqual((await family.kept()).family, [], "the list kept is the last read");
 	} finally {
 		await harness.close(context);
 	}
@@ -1670,7 +1826,7 @@ test("a token Cliquet refuses is minted again, and the call it refused goes thro
 		fauxApps.reset();
 		const listed = await me.apps.list();
 		assert.equal(listed?.read, true, "read with a token minted again");
-		assert.ok(listed?.data.apps.some((row) => row.app === "family/shopping"));
+		assert.ok(listed?.view.family.some((row) => row.app === "family/shopping"));
 	} finally {
 		await agent.close();
 	}
@@ -1717,7 +1873,7 @@ test("a call under way on the family's apps service finishes across a listing of
 		release();
 		const listed = await listing;
 		assert.equal(listed?.read, true, "the list asked of the old connection is answered");
-		assert.ok(listed?.data.apps.some((row) => row.app === "family/shopping"));
+		assert.ok(listed?.view.family.some((row) => row.app === "family/shopping"));
 	} finally {
 		fauxApps.reset();
 		await agent.close();

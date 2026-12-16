@@ -23,9 +23,10 @@ import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
 import { appsExtension, type FamilyApps, familyApps } from "./apps.ts";
 import {
-	type AppsData,
 	AppsDoc,
+	type AppsView,
 	CREATING_APPS_SKILL,
+	flatView,
 	objectOf,
 	SCREEN_MESSAGE,
 	type ScreenCall,
@@ -534,8 +535,8 @@ export async function openAgent(
 		now,
 		jobs: [
 			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
-			// The family's apps, and the service's tools, are read again at night, after the commit that arms the next sleep:
-			// a read reaches the apps service.
+			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
+			// the commit that arms the next sleep: a read reaches the apps service.
 			{
 				name: "apps",
 				rule: NIGHTLY,
@@ -543,6 +544,7 @@ export async function openAgent(
 					setImmediate(() => {
 						void apps.refresh();
 						void host.relist();
+						void apps.refreshPeople();
 					});
 				},
 			},
@@ -1890,7 +1892,8 @@ export async function openAgent(
 								})),
 							)
 						: undefined,
-					apps: host.appsOn() ? await apps.kept() : undefined,
+					// The apps they see, never another person's own.
+					apps: host.appsOn() ? flatView(await apps.view(person)) : undefined,
 					documents: computer,
 					textOf: conversationText,
 				};
@@ -1941,16 +1944,18 @@ export async function openAgent(
 				},
 			},
 			/**
-			 * The family's apps, in the family's apps service (`apps.ts`): the list the family's account reaches, the same
-			 * for everyone, and the person's own; their screens act as them.
+			 * The apps they see, in the family's apps service (`apps.ts`): their own, the family's and those shared with
+			 * them alone; their screens act as them.
 			 */
 			apps: {
-				/** The list as last kept, without reading the service again. */
-				kept: () => apps.kept(),
-				/** Whether the service answered the last read of the list. */
-				reachable: () => apps.reachable(),
-				hide: (app: string, hidden: boolean) => apps.hide(app, hidden),
-				accept: (app: string) => apps.accept(app),
+				/** What they see of the apps, as last kept, without reading the service again (`AppsView`). */
+				kept: (): Promise<AppsView> => apps.view(person),
+				/** Whether the service answered the last reads of the family's list and of theirs. */
+				reachable: () => apps.reachable(person),
+				/** Hide an app from Mamilou for them, or show it again: their prompt and their Apps page only. */
+				hide: (app: string, hidden: boolean) => apps.hide(person, app, hidden),
+				/** Accept a share that waits for them, as them. */
+				accept: (app: string) => apps.accept(person, app),
 				remove: (app: string, confirm: string) => apps.remove(app, confirm),
 				own: () => apps.own(),
 				/** Whether they hold role `role` in the app of screen `call`, as it acts there. */
@@ -2017,10 +2022,10 @@ export async function openAgent(
 					return { app: input.app, panel: { tool, input, ...(kept === undefined ? {} : { kept }) }, ...shared };
 				},
 				/**
-				 * The family's apps and the shares that wait, read again from the service, or as last kept when it cannot be
-				 * reached (`read` false). `undefined` without a Cliquet of the deployment's.
+				 * What they see of the apps (`AppsView`), the family's list and theirs read again from the service, or as
+				 * last kept when it cannot be reached (`read` false). `undefined` without a Cliquet of the deployment's.
 				 */
-				async list(): Promise<{ data: AppsData; read: boolean } | undefined> {
+				async list(): Promise<{ view: AppsView; read: boolean } | undefined> {
 					if (!host.appsOn()) {
 						return undefined;
 					}
@@ -2030,8 +2035,8 @@ export async function openAgent(
 					if (host.appsService() === undefined) {
 						await relisting;
 					}
-					const read = await apps.refresh();
-					return { data: read ?? (await apps.kept()), read: read !== undefined };
+					const [family, theirs] = await Promise.all([apps.refresh(), apps.refreshPerson(person)]);
+					return { view: await apps.view(person), read: family !== undefined && theirs !== undefined };
 				},
 			},
 			/** The connectors' catalog, for the owner alone (`catalog.ts`): `undefined` for anyone else. */
