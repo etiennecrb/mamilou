@@ -23,6 +23,7 @@ import {
 	type Extension,
 	type Harness,
 	section,
+	type Tx,
 } from "@earendil-works/pi-durable";
 import { type CallToolResult, JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
@@ -66,7 +67,7 @@ import type { FileStore } from "./files.ts";
 import { type McpDirect, type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
 import type { AskWhen } from "./modes.ts";
 import { loadsFromElsewhere } from "./screens.ts";
-import { cut, oneLine, visible } from "./text.ts";
+import { cut, oneLine, plain, visible } from "./text.ts";
 import { audienceOf, Thread } from "./threads.ts";
 
 /** The most apps a list keeps, and how much of each word of theirs. */
@@ -336,6 +337,25 @@ export function appsExtension(installed: () => boolean = () => true): Extension 
 			}),
 		],
 	});
+}
+
+/**
+ * Inside commit `tx`, person `from`'s list of apps and the apps they hid become `to`'s, as when the owner's address
+ * changes, each unless `to` has one: with their account in the service (`moveCliquetPerson`), so the night reads their
+ * list as the new address, and their hidden apps stay hidden.
+ */
+export async function moveAppsPerson(tx: Tx, from: string, to: string): Promise<void> {
+	const doc = await tx.doc(AppsDoc);
+	const list = doc.people[from];
+	if (list !== undefined && doc.people[to] === undefined) {
+		doc.people = { ...doc.people, [to]: plain(list) };
+		delete doc.people[from];
+	}
+	const hidden = doc.hidden[from];
+	if (hidden !== undefined && doc.hidden[to] === undefined) {
+		doc.hidden = { ...doc.hidden, [to]: [...hidden] };
+		delete doc.hidden[from];
+	}
 }
 
 /**
