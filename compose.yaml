@@ -5,6 +5,9 @@
 #   cp .env.example .env    # then fill it in, as its comments say
 #   docker compose up -d --build
 #
+# It needs Docker Engine 26 or later, as the app's sandbox does (docs/configuration.md#the-shell-on-docker); the
+# start_interval of Cliquet's health check needs 25.
+#
 # No port is published on the host. People come in through one of two ways, each a profile:
 #
 # - tailscale: a Tailscale container serves the app over https to the tailnet (Tailscale Serve, from
