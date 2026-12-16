@@ -37,6 +37,7 @@ import {
 	APP_SHOW_TOOL,
 	APPS_BUILDER_EXTENSION,
 	FAMILY_APPS,
+	isBuilderTool,
 	LEGACY_SHOW_TOOL,
 	PANELS,
 } from "./apps-service.ts";
@@ -54,10 +55,16 @@ import {
 	proposedEvents,
 	writeProposal,
 } from "./calendar.ts";
-import { LimitReached, limitsExtension, withheldAt } from "./caps.ts";
+import { LimitReached, limitsExtension, payerOf, withheldAt } from "./caps.ts";
 import { Catalog, CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
-import { type CliquetAccounts, cliquetAccounts, moveCliquetPerson } from "./cliquet-accounts.ts";
+import {
+	type AppsCaller,
+	type CliquetAccounts,
+	cliquetAccounts,
+	FAMILY_CALLER,
+	moveCliquetPerson,
+} from "./cliquet-accounts.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
@@ -113,7 +120,7 @@ import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
 import { openDockerSandbox } from "./sandbox-docker.ts";
 import { openSpriteSandbox } from "./sandbox-sprite.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
-import { type Rule, SCHEDULED, ScheduleRuns, Schedules } from "./schedules.ts";
+import { type Rule, ScheduleRuns, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
@@ -144,8 +151,6 @@ import { titleFrom } from "./title.ts";
 import { generateToolLabels, needsToolLabel, type ToolLabels } from "./tool-labels.ts";
 import { assistantExtension } from "./tools.ts";
 import {
-	byOf,
-	latestMessage,
 	oneDecisionAtATime,
 	openProposals,
 	type RequestIds,
@@ -464,7 +469,7 @@ export async function openAgent(
 	let signing: SignIns;
 	// Made once the Harness is open, before the catalog is first applied.
 	let apps: FamilyApps;
-	// Made once the Harness is open, before the family's apps service is first listed.
+	// Made once the Harness is open, before the family's apps exist.
 	let accounts: CliquetAccounts | undefined;
 	const host = connectorHost({
 		registry,
@@ -501,12 +506,13 @@ export async function openAgent(
 			? {}
 			: {
 					familyApps: {
-						connection: () => {
+						connection: (caller) => {
 							if (accounts === undefined) {
 								throw new Error("the family's apps service was reached before the Harness opened");
 							}
-							return accounts.connection();
+							return accounts.connection(caller);
 						},
+						callerOf: appsCallerOf,
 						...(cliquet.connect === undefined ? {} : { connect: cliquet.connect }),
 					},
 				}),
@@ -659,13 +665,28 @@ export async function openAgent(
 		inherit: keeper.inherit,
 		run: ScheduledRun,
 	});
+	// The accounts in the deployment's own Cliquet (`cliquet-accounts.ts`), each made at its first need.
+	if (cliquet !== undefined) {
+		accounts = cliquetAccounts({
+			harness,
+			context,
+			url: cliquet.url,
+			embed: cliquetEmbed({
+				url: cliquet.url,
+				token: cliquet.embedToken,
+				...(cliquet.fetch === undefined ? {} : { fetch: cliquet.fetch }),
+			}),
+			...(seal === undefined ? {} : { sealer: seal }),
+		});
+	}
 	// The family's apps, in the family's apps service (`apps.ts`): their list, kept for the prompt and the Apps page,
-	// and the name of the person asking, which every write carries.
+	// and whom each call acts as.
 	apps = familyApps({
 		harness,
 		context,
 		service: () => host.appsService(),
-		askerOf,
+		callerOf: appsCallerOf,
+		...(accounts === undefined ? {} : { accounts }),
 		now,
 		follow: () => host.relist(),
 		store,
@@ -707,17 +728,6 @@ export async function openAgent(
 	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
 	// the family's apps as it lists them now, not awaited.
 	if (cliquet !== undefined) {
-		accounts = cliquetAccounts({
-			harness,
-			context,
-			url: cliquet.url,
-			embed: cliquetEmbed({
-				url: cliquet.url,
-				token: cliquet.embedToken,
-				...(cliquet.fetch === undefined ? {} : { fetch: cliquet.fetch }),
-			}),
-			...(seal === undefined ? {} : { sealer: seal }),
-		});
 		await host.relist();
 		void apps.refresh();
 	}
@@ -1048,18 +1058,47 @@ export async function openAgent(
 		return (await harness.snapshot(Thread, id, context)) ?? Thread.definition.initial();
 	}
 
-	/** How many entries back the person asking is looked for, before the conversation's owner stands for them. */
-	const ASKER_ENTRIES = 200;
+	/**
+	 * The person whose turn conversation `id` answers now: a private one's owner; in a shared one, whoever wrote the
+	 * input that started the run under way (`LiveDoc`), as the ledger counts it (`payerOf` in `caps.ts`), and for a
+	 * scheduled run, its owner. The conversation's owner when no run is under way.
+	 */
+	async function turnPersonOf(id: ConversationId): Promise<string> {
+		const thread = await threadOf(id);
+		if (thread.shared !== true) {
+			return threadOwner(thread);
+		}
+		const [first, conversation] = await Promise.all([
+			harness.snapshot(LiveDoc, id, context).then((live) => live?.run?.first),
+			harness.conversation(id, context),
+		]);
+		const entry =
+			first === undefined || conversation === undefined
+				? undefined
+				: (await conversation.entries({ minEntryId: first, maxEntryId: first }, 1, undefined, context)).items[0];
+		return payerOf(entry, thread) ?? threadOwner(thread);
+	}
+
+	/** What the model reads when the person whose turn it is may not build apps. */
+	const MAY_NOT_BUILD =
+		"The owner turned building apps off for the person asking, so no app can be made or changed for them: tell them the owner can turn it back on.";
 
 	/**
-	 * The name of the person conversation `id` answers now: the writer of its latest message or card's answer, and for a
-	 * scheduled run, the person it runs for. Its owner when none says.
+	 * Whom a call of the family's apps service's tool `tool` in conversation `id` acts as (`cliquet-accounts.ts`): in a
+	 * private conversation, its person, as themselves; in a shared one, the person whose turn it is, limited to the
+	 * family's group, but the family's account to build or change an app, so it is the family's. The builder's tools go
+	 * only for a person who may build.
 	 */
-	async function askerOf(id: ConversationId): Promise<string> {
-		const [conversation, people] = await Promise.all([harness.conversation(id, context), peopleNow()]);
-		const message = conversation === undefined ? undefined : await latestMessage(conversation, ASKER_ENTRIES);
-		const name = nameOf(people, byOf(message) ?? threadOwner(await threadOf(id)));
-		return message?.kind === SCHEDULED ? `${name}, in a scheduled task` : name;
+	async function appsCallerOf(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }> {
+		const [thread, person] = await Promise.all([threadOf(id), turnPersonOf(id)]);
+		const builds = isBuilderTool(tool);
+		if (builds && accounts !== undefined && !(await accounts.mayBuild(person))) {
+			return { refused: MAY_NOT_BUILD };
+		}
+		if (thread.shared !== true) {
+			return { person, scope: "own" };
+		}
+		return builds ? FAMILY_CALLER : { person, scope: "family" };
 	}
 
 	/** How many entries back a screen's call is looked for. */
@@ -1091,6 +1130,9 @@ export async function openAgent(
 		}
 		if (!service.builds) {
 			return `The family's ${APPS_SERVICE} account may not build apps, so no app can be made now: tell the person the owner can ask ${APPS_SERVICE}'s operator to let the family's account build.`;
+		}
+		if (accounts !== undefined && !(await accounts.mayBuild(await turnPersonOf(id)))) {
+			return MAY_NOT_BUILD;
 		}
 		const owner = threadOwner(thread);
 		await api.commit(async (tx) => {
@@ -1898,7 +1940,10 @@ export async function openAgent(
 					await choices.choose(id, name, person);
 				},
 			},
-			/** The family's apps, in the family's apps service (`apps.ts`): the same for everyone in the family. */
+			/**
+			 * The family's apps, in the family's apps service (`apps.ts`): the list the family's account reaches, the same
+			 * for everyone, and the person's own; their screens act as them.
+			 */
 			apps: {
 				/** The list as last kept, without reading the service again. */
 				kept: () => apps.kept(),
@@ -1908,8 +1953,23 @@ export async function openAgent(
 				accept: (app: string) => apps.accept(app),
 				remove: (app: string, confirm: string) => apps.remove(app, confirm),
 				own: () => apps.own(),
-				holds: (app: string, role: string) => apps.holds(app, role),
-				screen: (call: ScreenCall) => apps.screen(call),
+				/** Whether they hold role `role` in the app of screen `call`, as it acts there. */
+				holds: (call: ScreenCall, role: string) => apps.holds(call, role, person),
+				screen: (call: ScreenCall) => apps.screen(call, person),
+				/** The apps they reach, read now as themselves: their own, the family's and others', apart (`ReachedApps`). */
+				reached: () => apps.reached(person),
+				/** Share one of their own apps with the family, after they confirmed it; AppsError for another's. */
+				share: (app: string) => apps.share(person, app),
+				/** Take one of their own apps back from the family, after they confirmed it; AppsError for another's. */
+				unshare: (app: string) => apps.unshare(person, app),
+				/** Whose each login in Cliquet is, by login: an address, to name who made an app. */
+				logins: async (): Promise<Record<string, string>> => (await accounts?.logins()) ?? {},
+				/** Whether they may build apps, as the owner says: everyone by default. */
+				mayBuild: async (): Promise<boolean> => (await accounts?.mayBuild(person)) ?? false,
+				/** Whether the apps the assistant makes for them are shared with the family from the start: no by default. */
+				sharesMade: async (): Promise<boolean> => (await accounts?.sharesMade(person)) ?? false,
+				/** Share the apps the assistant makes for them with the family from the start, or not. */
+				setSharesMade: async (on: boolean): Promise<void> => accounts?.setSharesMade(person, on),
 				/** A message screen `call` of conversation `id` sent for the person, added as the app's. */
 				message: (
 					conversation: Conversation,
@@ -1919,14 +1979,15 @@ export async function openAgent(
 					sent: string,
 					language: Language,
 				) => screenMessage(conversation, call, app, text, sent, language, person),
-				/** A tap on screen `call` (of its app, or its panel's one call), made as the family's account. */
-				click: (call: ScreenCall, name: string, args: unknown) => apps.click(call, name, args),
+				/** A tap on screen `call` (of its app, or its panel's one call), made as them, as the screen acts. */
+				click: (call: ScreenCall, name: string, args: unknown) => apps.click(call, name, args, person),
 				/**
 				 * The screen call `call` of conversation `id`, which they read, showed: its app, role, view and arguments, as
 				 * the transcript keeps them; `undefined` for no such call of the family's endpoint.
 				 */
 				async shown(id: ConversationId, call: string): Promise<ScreenCall | undefined> {
-					await readThread(id, person);
+					// A shared conversation's screens act limited to the family's group, as its calls do.
+					const shared = (await readThread(id, person)).shared === true ? ({ shared: true } as const) : {};
 					const conversation = await harness.conversation(id, context);
 					if (!host.appsOn() || conversation === undefined) {
 						return undefined;
@@ -1939,7 +2000,8 @@ export async function openAgent(
 					// owner marked as the family's apps service before it was the built-in names that entry: it shows no screen.
 					const shows = [APP_SHOW_TOOL, LEGACY_SHOW_TOOL].map((tool) => mcpToolName(FAMILY_APPS, tool));
 					if (shows.includes(found.name)) {
-						return screenCallOf(found.arguments);
+						const shown = screenCallOf(found.arguments);
+						return shown === undefined ? undefined : { ...shown, ...shared };
 					}
 					// A panel's call: drawn as its result kept it, with the page it named then.
 					const tool = Object.keys(PANELS).find((name) => mcpToolName(FAMILY_APPS, name) === found.name);
@@ -1952,7 +2014,7 @@ export async function openAgent(
 						return undefined;
 					}
 					const kept = keptScreenOf(result.details);
-					return { app: input.app, panel: { tool, input, ...(kept === undefined ? {} : { kept }) } };
+					return { app: input.app, panel: { tool, input, ...(kept === undefined ? {} : { kept }) }, ...shared };
 				},
 				/**
 				 * The family's apps and the shares that wait, read again from the service, or as last kept when it cannot be
@@ -2020,6 +2082,14 @@ export async function openAgent(
 									config.ownerEmail,
 									...(config.signIn.mode === "header" ? config.signIn.family : []),
 								]),
+							/** Whether person `email` may build apps: everyone by default. */
+							mayBuild: async (email: string): Promise<boolean> => (await accounts?.mayBuild(email)) ?? false,
+							/**
+							 * Let person `email` build apps or not; rejects when Cliquet could not be told, the choice kept, which
+							 * the builder's tools follow at once.
+							 */
+							setMayBuild: async (email: string, allowed: boolean): Promise<void> =>
+								accounts?.setMayBuild(email, allowed),
 						}
 					: undefined,
 			/**

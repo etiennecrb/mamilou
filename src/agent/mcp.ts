@@ -247,13 +247,14 @@ function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult): KeptScre
 
 /**
  * A server the app itself calls, outside any conversation: a page's list or a person's click. Each goes through the
- * same connection as the model's calls, and is never retried after a lost connection unless the tool may run twice.
+ * server's own connection, or the one of caller `as` (`Callers`), and is never retried after a lost connection unless
+ * the tool may run twice.
  */
 export type McpDirect = {
-	call(name: string, args: Record<string, unknown>): Promise<CallToolResult>;
-	read(uri: string): Promise<ReadResourceResult>;
+	call(name: string, args: Record<string, unknown>, as?: string): Promise<CallToolResult>;
+	read(uri: string, as?: string): Promise<ReadResourceResult>;
 	/** The tools the server lists now, which may differ from those the owner reviewed. */
-	list(): Promise<Tool[]>;
+	list(as?: string): Promise<Tool[]>;
 };
 
 export type McpServer = {
@@ -539,8 +540,11 @@ function keeper(options: McpServerOptions): Keeper {
 /** A server's tools and guidance, as a keeper's connection lists them. */
 export type McpListing = { tools: Tool[]; instructions?: string };
 
-/** The connection a call of conversation `id` goes through, or the sentence the model reads when there is none. */
-type KeeperOf = (id: ConversationId) => Promise<Keeper | string>;
+/**
+ * The connection a call of tool `tool` (the server's name) in conversation `id` goes through, or the sentence the model
+ * reads when there is none.
+ */
+type KeeperOf = (id: ConversationId, tool: string) => Promise<Keeper | string>;
 
 /**
  * What the model reads when a person's sign-in ended: it cannot be renewed without them, so the call failed and they
@@ -587,7 +591,7 @@ function mcpExtension(
 			// is read-only but starts a new billed run, so it stays unsafe.
 			...(safe ? { replay: "safe" as const } : {}),
 			execute: async (args, api) => {
-				const keep = await keeperOf(api.conversationId);
+				const keep = await keeperOf(api.conversationId, tool.name);
 				if (typeof keep === "string") {
 					return { output: [{ type: "text" as const, text: keep }], isError: true };
 				}
@@ -696,11 +700,25 @@ export async function readMcpServer(options: McpServerOptions): Promise<McpListi
 	}
 }
 
+/** How long a person's connection stays open after its last call. */
+const IDLE_MS = 10 * 60_000;
+
+/**
+ * Whom a server's calls act as, for a server each of whose callers has a connection of their own: the key of the one a
+ * call of tool `tool` (the server's name) in conversation `id` acts as, or the sentence the model reads when nobody may
+ * make it; and the server's options as caller `key`.
+ */
+export type Callers = {
+	of(id: ConversationId, tool: string): Promise<string | { refused: string }>;
+	optionsFor(key: string): McpServerOptions;
+};
+
 /**
  * An MCP server built from the tools and guidance the catalog stored, which it never lists again; it connects at its
  * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the app
  * gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension of
- * their own, `part`, over the same connection.
+ * their own, `part`, over the same connections. With `callers`, each call goes through its caller's connection, opened
+ * at their first call and closed when idle (IDLE_MS); the app's own calls too when they name one, else `options`'.
  */
 export function storedMcpServer(
 	options: McpServerOptions,
@@ -708,22 +726,56 @@ export function storedMcpServer(
 	opening: string,
 	hooks?: McpHooks,
 	part?: McpPart,
+	callers?: Callers,
 ): McpServer {
 	const keep = keeper(options);
+	/** Each caller's connection, opened at their first call, and when it closes once idle. */
+	const kept = new Map<string, { keep: Keeper; idle?: NodeJS.Timeout }>();
+	/** The connection of caller `as`, or the server's own without one. */
+	const keeperAs = (as: string | undefined): Keeper => {
+		if (as === undefined || callers === undefined) {
+			return keep;
+		}
+		const held = kept.get(as) ?? { keep: keeper(callers.optionsFor(as)) };
+		kept.set(as, held);
+		clearTimeout(held.idle);
+		held.idle = setTimeout(() => {
+			kept.delete(as);
+			void held.keep.retire();
+		}, IDLE_MS);
+		held.idle.unref();
+		return held.keep;
+	};
+	const keeperOf: KeeperOf = async (id, tool) => {
+		if (callers === undefined) {
+			return keep;
+		}
+		const as = await callers.of(id, tool);
+		return typeof as === "string" ? keeperAs(as) : as.refused;
+	};
+	/** Every connection, the server's own first, each given up as `end` says. */
+	const all = async (end: (keeping: Keeper) => Promise<void>) => {
+		const keepers = [keep, ...[...kept.values()].map((held) => held.keep)];
+		for (const held of kept.values()) {
+			clearTimeout(held.idle);
+		}
+		kept.clear();
+		await Promise.all(keepers.map(end));
+	};
 	// The app's own call of a tool may run again after a lost connection when the server says it only reads.
 	const safeOf = (name: string) => mayRunTwice(listing.tools.find((tool) => tool.name === name));
 	const screens = options.screens === true;
 	const apart = part === undefined ? [] : listing.tools.filter((tool) => part.tools(tool.name));
 	const main =
 		part === undefined ? listing : { ...listing, tools: listing.tools.filter((tool) => !apart.includes(tool)) };
-	const made = mcpExtension(options.name, main, async () => keep, { opening, hooks, screens });
+	const made = mcpExtension(options.name, main, keeperOf, { opening, hooks, screens });
 	const extra =
 		part === undefined
 			? undefined
 			: mcpExtension(
 					options.name,
 					{ tools: apart, ...(part.instructions === undefined ? {} : { instructions: part.instructions }) },
-					async () => keep,
+					keeperOf,
 					{ hooks, screens, extensionName: part.name },
 				);
 	const tools = extra === undefined ? made.tools : [...made.tools, ...extra.tools];
@@ -733,17 +785,14 @@ export function storedMcpServer(
 		tools,
 		label: toolsLabel(options.name, tools.length),
 		direct: {
-			call: (name, args) => keep.call(name, args, safeOf(name)),
-			read: (uri) => keep.read(uri),
-			list: () => keep.list(),
+			call: (name, args, as) => keeperAs(as).call(name, args, safeOf(name)),
+			read: (uri, as) => keeperAs(as).read(uri),
+			list: (as) => keeperAs(as).list(),
 		},
-		close: () => keep.close(),
-		retire: () => keep.retire(),
+		close: () => all((keeping) => keeping.close()),
+		retire: () => all((keeping) => keeping.retire()),
 	};
 }
-
-/** How long a person's connection stays open after its last call. */
-const IDLE_MS = 10 * 60_000;
 
 /** Whose a server's calls are: the person a conversation's calls act as, and how to reach the server as them. */
 export type Personal = {

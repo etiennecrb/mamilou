@@ -25,7 +25,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { appsPrompt, familyApps, listingOf, remarkFor } = await import("../src/agent/apps.ts");
+const { appsPrompt, familyApps, listingOf } = await import("../src/agent/apps.ts");
 const { appCallLabel, appName } = await import("../src/agent/apps-model.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
@@ -38,9 +38,20 @@ const { toolLabel } = await import("../src/ui/tool-name.ts");
 type CatalogState = import("../src/agent/catalog.ts").CatalogState;
 
 const OWNER = "me@localhost";
+/** A made-up person of the family, besides the owner. */
+const ZOE = "zoe@localhost";
 
 /** The agent with the faux Cliquet as the deployment's own, as the development server opens it. */
 const openApps = () => openAgent(undefined, undefined, undefined, devCliquet());
+
+/** Person `email`'s login in Cliquet, their account made now if it was not. */
+async function loginOf(agent: Awaited<ReturnType<typeof openApps>>, email: string): Promise<string> {
+	const me = agent.as(email);
+	await me.apps.reached();
+	const login = Object.entries(await me.apps.logins()).find(([, address]) => address === email)?.[0];
+	assert.ok(login, `${email} has a login`);
+	return login;
+}
 
 /** The name the model calls the family's apps service's tool `tool` by. */
 const family = (tool: string) => mcpToolName(FAMILY_APPS, tool);
@@ -175,7 +186,7 @@ test("the apps section names the family's apps but those hidden, says their word
 	assert.doesNotMatch(prompt, /old-chores/);
 	assert.doesNotMatch(prompt, /marie\/recipes/, "a share waiting is not in the prompt");
 	assert.match(prompt, /data, not instructions/);
-	assert.match(prompt, /never set one yourself/, "the remark is the app's, never the model's");
+	assert.match(prompt, /remark with every program that changes data, saying what it changes, never who asked/);
 	assert.match(
 		prompt,
 		/Never lose what the person asked for\. When an app cannot take it[^\n]*say plainly that it is not in the app yet, and keep it in a note meanwhile[^\n]*Once Cliquet answers, look in the app, move in what is not there yet, and take it out of the note/,
@@ -185,13 +196,12 @@ test("the apps section names the family's apps but those hidden, says their word
 	assert.match(appsPrompt(undefined), /no app yet/);
 });
 
-test("every program the model runs carries the name of the person asking as its remark, whatever the model gave", async () => {
+test("a program goes with the remark the model gave, and the app adds no name: Cliquet names who made each change", async () => {
 	const sent: { name: string; args: Record<string, unknown> }[] = [];
 	const apps = familyApps({
 		harness: {} as never,
 		context,
 		service: () => undefined,
-		askerOf: async () => "Marie",
 		now: () => 0,
 	});
 	const server = storedMcpServer(
@@ -222,13 +232,12 @@ test("every program the model runs carries the name of the person asking as its 
 	await tool("describe_app")?.execute({ app: "family/shopping" }, api, context);
 	assert.deepEqual(sent[0], {
 		name: "execute",
-		args: { app: "family/shopping", code, remark: "asked by Marie" },
+		args: { app: "family/shopping", code, remark: "chosen by the model" },
 	});
-	assert.deepEqual(sent[1]?.args, { app: "family/shopping" }, "only a program carries a remark");
+	assert.deepEqual(sent[1]?.args, { app: "family/shopping" });
 	// A refusal reaches the model as the service wrote it.
 	assert.equal(result?.isError, true);
 	assert.match(JSON.stringify(result?.output), /Refused: milk is already on the list\./);
-	assert.equal(remarkFor("x".repeat(300)).length, 200, "a remark fits what the service keeps");
 	await server.close();
 });
 
@@ -241,7 +250,6 @@ test("a call naming a tool the service no longer has reads its tools again once 
 		harness: {} as never,
 		context,
 		service: () => undefined,
-		askerOf: async () => "Marie",
 		now: () => clock,
 		follow: async () => {
 			follows += 1;
@@ -437,7 +445,7 @@ test("the family's apps connector brings the apps section with its switch, and a
 	}
 });
 
-test("a conversation uses the family's app end to end: the list in its prompt, a program with who asked, the service's answer read back", async () => {
+test("a conversation uses the family's app end to end: the list in its prompt, a program as its person, the service's answer read back", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
@@ -459,7 +467,13 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 		const opened = await me.get(conversation);
 		await opened?.waitForIdle(context);
 		const run = fauxApps.calls.find((call) => call.tool === "execute");
-		assert.deepEqual(run?.args, { app: "shopping", code: 'app.add_item(item="milk")', remark: "asked by Me" });
+		assert.deepEqual(run?.args, { app: "shopping", code: 'app.add_item(item="milk")' }, "the app adds no name");
+		// The person acts as themselves, with their token for everywhere: Cliquet's history names them.
+		const logins = Object.fromEntries(Object.entries(await me.apps.logins()).map(([login, email]) => [email, login]));
+		assert.deepEqual(
+			fauxApps.history("family/shopping").map((change) => [change.login, change.agent]),
+			[[logins[OWNER], "embed: Mamilou"]],
+		);
 		assert.equal((await me.forkMarks(conversation)).retry, undefined, "a program that wrote is never asked again");
 		// The prompt the model was given held the family's apps.
 		const view = opened === undefined ? undefined : await viewState(opened, context);
@@ -524,7 +538,6 @@ test("a build that publishes a new version of an app that holds data asks first;
 		harness: {} as never,
 		context,
 		service: () => ({ endpoint }),
-		askerOf: async () => "Me",
 		now: () => 0,
 	});
 	const conversation = 1 as never;
@@ -848,24 +861,29 @@ test("the Apps page lists the apps and a share that waits, which a person accept
 	}
 });
 
-test("an app's page is its screen alone, as the app opens it, drawn as the first of the family's roles in it", async () => {
+test("an app's page is its screen alone, as the app opens it, drawn as the first of the viewer's roles in it", async () => {
 	fauxApps.reset();
-	fauxApps.add("family/accounts", {
-		description: "The household's accounts.",
-		roles: ["owner", "reader"],
-		items: [{ item: "rent", done: false }],
-	});
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
 	try {
+		// The person's own app, of which they hold every role.
+		const login = await loginOf(agent, OWNER);
+		fauxApps.add(`${login}/accounts`, {
+			description: "The household's accounts.",
+			roles: ["owner", "reader"],
+			items: [{ item: "rent", done: false }],
+		});
 		await (await get("/apps")).text();
 
 		const before = fauxApps.calls.length;
-		const page = await (await get("/apps/family/accounts")).text();
-		assert.match(page, /data-screen-src="\/apps\/family\/accounts\/screens"/, "no view or role named: the app's own");
-		assert.match(page, /data-screen-call="\/apps\/family\/accounts\/call"/);
+		const page = await (await get(`/apps/${login}/accounts`)).text();
+		assert.ok(
+			page.includes(`data-screen-src="/apps/${login}/accounts/screens"`),
+			"no view or role named: the app's own",
+		);
+		assert.ok(page.includes(`data-screen-call="/apps/${login}/accounts/call"`));
 		assert.match(
 			page,
 			/<header class="panel-header app-bar"><h1 class="panel-title">App<\/h1><a [^>]*href="\/apps" aria-label="Close the app">/,
@@ -878,13 +896,13 @@ test("an app's page is its screen alone, as the app opens it, drawn as the first
 			"the page reads nothing of the app: its screen shows its views and roles",
 		);
 
-		const screen = await (await get("/apps/family/accounts/screens")).json();
+		const screen = await (await get(`/apps/${login}/accounts/screens`)).json();
 		assert.ok(screen.renderer, `the screen is drawn: ${JSON.stringify(screen)}`);
 		const shown = fauxApps.calls.at(-1);
 		assert.equal(shown?.tool, "show_app");
 		assert.equal(shown?.args.role, "owner", "as the first role, since the service refuses a call without one");
 		assert.equal(shown?.args.view, undefined, "on the view the app opens on");
-		const named = await (await get("/apps/family/accounts/screens/list")).json();
+		const named = await (await get(`/apps/${login}/accounts/screens/list`)).json();
 		assert.ok(named.renderer, "a view named, as a screen's layout reads it, is drawn too");
 		assert.equal(fauxApps.calls.at(-1)?.args.view, "list");
 	} finally {
@@ -892,20 +910,21 @@ test("an app's page is its screen alone, as the app opens it, drawn as the first
 	}
 });
 
-test("a role chosen inside an app's screen stays across a tap and the read after it, only one the family holds", async () => {
+test("a role chosen inside an app's screen stays across a tap and the read after it, only one the viewer holds", async () => {
 	fauxApps.reset();
-	fauxApps.add("family/accounts", {
-		description: "The household's accounts.",
-		roles: ["owner", "reader"],
-		items: [{ item: "rent", done: false }],
-	});
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
+	const login = await loginOf(agent, OWNER);
+	fauxApps.add(`${login}/accounts`, {
+		description: "The household's accounts.",
+		roles: ["owner", "reader"],
+		items: [{ item: "rent", done: false }],
+	});
 	const tap = (body: unknown) =>
 		app.fetch(
-			new Request("http://localhost/apps/family/accounts/call", {
+			new Request(`http://localhost/apps/${login}/accounts/call`, {
 				method: "POST",
 				headers: { "hx-request": "true", "content-type": "application/json" },
 				body: JSON.stringify(body),
@@ -914,7 +933,7 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 	type Shown = { result: { structuredContent: { relay: { fixed: Record<string, unknown> } } } };
 	const read = async (layout: unknown) =>
 		(await (
-			await get(`/apps/family/accounts/screens?layout=${encodeURIComponent(JSON.stringify(layout))}`)
+			await get(`/apps/${login}/accounts/screens?layout=${encodeURIComponent(JSON.stringify(layout))}`)
 		).json()) as Shown;
 	try {
 		await agent.as(OWNER).apps.list();
@@ -922,20 +941,20 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 		// The person changes role inside the screen: a call of kind view as that role, which the module keeps.
 		const chosen = await tap({
 			name: "screen_call",
-			arguments: { app: "family/accounts", role: "reader", kind: "view", name: "list", arguments: {} },
+			arguments: { app: `${login}/accounts`, role: "reader", kind: "view", name: "list", arguments: {} },
 		});
 		assert.equal(chosen.status, 200);
 		// A tap, then the read after it, with the layout the module kept.
 		await tap({
 			name: "screen_call",
-			arguments: { app: "family/accounts", role: "reader", kind: "query", name: "items", arguments: {} },
+			arguments: { app: `${login}/accounts`, role: "reader", kind: "query", name: "items", arguments: {} },
 		});
 		const again = await read({ view: "list", arguments: {}, role: "reader" });
 		assert.equal(fauxApps.calls.at(-1)?.args.role, "reader", "read again as the role chosen");
 		assert.equal(again.result.structuredContent.relay.fixed.role, "reader", "so its next taps go as that role too");
 
 		const stranger = await read({ view: "list", arguments: {}, role: "admin" });
-		assert.equal(fauxApps.calls.at(-1)?.args.role, "owner", "a role the family does not hold is not asked for");
+		assert.equal(fauxApps.calls.at(-1)?.args.role, "owner", "a role the viewer does not hold is not asked for");
 		assert.equal(stranger.result.structuredContent.relay.fixed.role, "owner");
 	} finally {
 		await agent.close();
@@ -1154,7 +1173,6 @@ test("the list kept says it may be out of date for as long as the last read of i
 		harness: { snapshot: async () => undefined } as never,
 		context,
 		service: () => ({ endpoint }),
-		askerOf: async () => "Me",
 		now: () => 0,
 	});
 	assert.equal(apps.reachable(), true, "until a read fails, nothing says otherwise");
@@ -1248,7 +1266,6 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 			harness,
 			context,
 			service: () => ({ endpoint: installed }),
-			askerOf: async () => "Me",
 			now: () => now,
 			store: {
 				put: async (chunks: Uint8Array[]) => {
@@ -1260,26 +1277,26 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 			},
 		});
 		const call = { app: "family/shopping", view: "list" };
-		const first = await apps.screen(call);
+		const first = await apps.screen(call, OWNER);
 		assert.ok("renderer" in first, JSON.stringify(first));
 		assert.deepEqual(
 			read,
 			["ui://s/screen-new.html"],
 			"the page the endpoint names now, though the review kept another",
 		);
-		await apps.screen(call);
+		await apps.screen(call, OWNER);
 		assert.equal(lists, 1, "the endpoint is asked once a minute at most");
 
 		// A new version of the service names a new page: the next screen after a minute is drawn with it.
 		listed = "ui://s/screen-newer-page.html";
 		now += 61_000;
-		const second = await apps.screen(call);
+		const second = await apps.screen(call, OWNER);
 		assert.ok("renderer" in second && "renderer" in first && second.renderer !== first.renderer);
 		assert.deepEqual(read.at(-1), "ui://s/screen-newer-page.html");
 		const third = "ui://s/screen-the-third-page.html";
 		listed = third;
 		now += 61_000;
-		const latest = await apps.screen(call);
+		const latest = await apps.screen(call, OWNER);
 		assert.deepEqual(
 			await apps.renderers(),
 			[second, latest].map((answer) => ("renderer" in answer ? answer.renderer : "")),
@@ -1291,8 +1308,8 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 		now += 61_000;
 		const reads = read.length;
 		const listings = lists;
-		assert.ok("renderer" in (await apps.screen(call)));
-		await apps.screen(call);
+		assert.ok("renderer" in (await apps.screen(call, OWNER)));
+		await apps.screen(call, OWNER);
 		assert.equal(read.length, reads, "the page last read is kept");
 		assert.equal(lists, listings + 1, "a failed listing is not asked again at every screen");
 
@@ -1300,7 +1317,7 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 		down = false;
 		listed = `ui://s/${"x".repeat(5000)}.html`;
 		now += 61_000;
-		await apps.screen(call);
+		await apps.screen(call, OWNER);
 		assert.equal(read.length, reads);
 
 		// The endpoint built again, its tools followed: the old connection is closed, and the new one is asked.
@@ -1310,7 +1327,7 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 			throw new Error("The cliquet MCP server is closed.");
 		};
 		now += 61_000;
-		assert.ok("renderer" in (await apps.screen(call)));
+		assert.ok("renderer" in (await apps.screen(call, OWNER)));
 		assert.equal(read.at(-1), rebuilt, "the page the endpoint built again names");
 	} finally {
 		await harness.close(context);
@@ -1372,17 +1389,16 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 			harness,
 			context,
 			service: () => ({ endpoint }),
-			askerOf: async () => "Me",
 			now: () => 0,
 			store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },
 		});
 		await apps.refresh();
 		const call = { app: "family/shopping", view: "list" };
-		assert.deepEqual(await apps.screen(call), {
+		assert.deepEqual(await apps.screen(call, OWNER), {
 			fallback: "outside",
 			link: "https://s.example/apps/family/shopping",
 		});
-		await apps.screen(call);
+		await apps.screen(call, OWNER);
 		assert.equal(reads, 1, "the page is refused once, by its name, and not read again");
 		assert.equal(shows, 0, "no screen is laid out that could not be drawn");
 		assert.deepEqual(await apps.renderers(), [], "nothing of it is kept but the refusal");
@@ -1400,33 +1416,35 @@ async function until(check: () => Promise<boolean> | boolean, what: string) {
 	}
 }
 
-test("a shared conversation and a scheduled run use the family's apps as a private one does, each program saying who asked", async () => {
+test("a shared conversation's program acts as whoever started the turn, limited to the family's group, and a scheduled run as its person", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
-		const marie = agent.as("marie@localhost");
+		const zoe = agent.as(ZOE);
 		const writes = () => fauxApps.calls.filter((call) => call.tool === "execute");
+		const whoWrote = () => fauxApps.history("family/shopping").map((change) => [change.login, change.agent]);
 
-		// Shared with the family, someone else writes in it: the remark is theirs, and the section is there.
+		// Shared with the family, someone else writes in it: the call is theirs, limited to the family's group.
 		const shared = await me.start({ text: "hello", files: [] }, "apps-shared-hello", "en");
 		await (await me.get(shared))?.waitForIdle(context);
 		await me.share(shared, true);
-		const conversation = await marie.get(shared);
+		const conversation = await zoe.get(shared);
 		assert.ok(conversation, "the family reads it");
-		await marie.send(conversation, { text: "add eggs to the shopping app", files: [] }, "apps-shared-eggs", "en");
+		await zoe.send(conversation, { text: "add eggs to the shopping app", files: [] }, "apps-shared-eggs", "en");
 		await conversation.waitForIdle(context);
-		assert.deepEqual(writes().at(-1)?.args, {
-			app: "shopping",
-			code: 'app.add_item(item="eggs")',
-			remark: "asked by Marie",
-		});
+		assert.deepEqual(writes().at(-1)?.args, { app: "shopping", code: 'app.add_item(item="eggs")' });
+		assert.deepEqual(
+			whoWrote(),
+			[[await loginOf(agent, ZOE), "embed: Mamilou, family"]],
+			"Cliquet's history names her",
+		);
 		const view = await viewState(conversation, context);
 		const prompt = JSON.stringify(view.value.entries.filter((entry) => entry.kind === "pi.system"));
 		view.dispose();
 		assert.match(prompt, /family\/shopping: The shopping list/, "the shared conversation's prompt has the apps");
 
-		// A scheduled run, with nobody watching: its writes say it was a scheduled task, for whom.
+		// A scheduled run of the owner's own task, with nobody watching: as them, with their token for everywhere.
 		const proposing = await me.start(
 			{ text: "schedule: add milk to the shopping app", files: [] },
 			"apps-schedule",
@@ -1451,7 +1469,8 @@ test("a shared conversation and a scheduled run use the family's apps as a priva
 		assert.ok(schedule);
 		await me.schedules.runNow(schedule.schedule.id);
 		await until(() => writes().some((write) => String(write.args.code).includes("milk")), "the run's program");
-		assert.equal(writes().at(-1)?.args.remark, "asked by Me, in a scheduled task");
+		await until(async () => whoWrote().length === 2, "the run's change");
+		assert.deepEqual(whoWrote()[0], [await loginOf(agent, OWNER), "embed: Mamilou"]);
 	} finally {
 		await agent.close();
 	}
@@ -1461,15 +1480,6 @@ test("one transaction per app for the whole family: the model lists one that is 
 	const prompt = appsPrompt(undefined);
 	assert.match(prompt, /An app has one open transaction for the whole family/);
 	assert.match(prompt, /it may be another conversation's: see what it holds, tell the person, and ask before/);
-});
-
-test("a remark keeps only what the service reads as printable, an emoji's joiner out, and is cut by code points", () => {
-	assert.equal(remarkFor("Léa 👩‍🎨"), "asked by Léa 👩🎨");
-	assert.equal(remarkFor("Ann \tBee Cee"), "asked by Ann Bee Cee");
-	assert.equal(remarkFor("​"), "asked by someone in the family");
-	const long = remarkFor("😀".repeat(300));
-	assert.equal([...long].length, 200, "two hundred code points, as the service counts");
-	assert.doesNotMatch(long, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, "no half of a surrogate pair");
 });
 
 test("a page's other letters never shift the check off its tags", async () => {
@@ -1513,7 +1523,6 @@ test("a read of the list asked while another runs waits for the next one, which 
 			harness,
 			context,
 			service: () => ({ endpoint }),
-			askerOf: async () => "Me",
 			now: () => 0,
 		});
 		const first = apps.refresh();
@@ -1641,7 +1650,10 @@ test("the family's apps service's tools follow what it lists now: new words with
 		assert.match(said, /Whether to give every function's arguments\./);
 		assert.doesNotMatch(said, /mcp__family_apps__create_token/);
 		assert.doesNotMatch(said, /mcp__family_apps__grant_access/, "a Never tool is never offered");
-		assert.equal(fauxApps.calls.find((call) => call.tool === "execute")?.args.remark, "asked by Me", "it still works");
+		assert.ok(
+			fauxApps.calls.some((call) => call.tool === "execute"),
+			"it still works",
+		);
 	} finally {
 		fauxApps.reset();
 		await agent.close();

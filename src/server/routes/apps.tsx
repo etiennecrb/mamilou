@@ -58,8 +58,8 @@ function screenJson(answer: ScreenAnswer, language: Language) {
  * and of a conversation's chips, a tap on a screen, and the screens' page itself. Every route here is not found while
  * no catalog entry is the family's apps service.
  *
- * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as the family's
- * account, with no mode and no card.
+ * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as them, with no
+ * mode and no card.
  */
 export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	const { frameOf, me, onConversation, renderThreads } = views;
@@ -255,8 +255,8 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 				return c.text("Bad request", 400);
 			}
 			call = { ...call, view: layout.view, arguments: objectOf(args) };
-			// The role the person chose inside the screen, only one the family's account holds there.
-			if (typeof layout.role === "string" && (await me(c).apps.holds(call.app, layout.role))) {
+			// The role the person chose inside the screen, only one they hold there.
+			if (typeof layout.role === "string" && (await me(c).apps.holds(call, layout.role))) {
 				call = { ...call, role: layout.role };
 			}
 		}
@@ -266,8 +266,8 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	/**
-	 * A tap on screen `screen`: the call its button makes, as the family's account, the result handed back; or the one
-	 * call a panel makes, a part of the file the person chose say.
+	 * A tap on screen `screen`: the call its button makes, as the person, the result handed back; or the one call a panel
+	 * makes, a part of the file the person chose say.
 	 */
 	async function clickResponse(c: Context, screen: ScreenCall) {
 		const text = await c.req.text();
