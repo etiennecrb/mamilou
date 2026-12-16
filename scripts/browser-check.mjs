@@ -7,9 +7,10 @@
 // number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves on
 // a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the composer's model
 // picker, an answer's menu with its timing, and a message's editor opened from its menu by a long press on a touch
-// screen; the home composer's text at the left; and, on a phone, a conversation with long content that slides nothing
-// sideways, and no toast as a page comes back to the foreground while its stream reconnects. What a context changes is
-// its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's
+// Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
+// foreground while its stream reconnects. What a context changes is its own, but for the faux apps service's one app,
+// which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -731,6 +732,49 @@ async function sweep(
 			(restingRows.phone ? restingRows.beside : restingRows.below),
 		JSON.stringify({ focusedRows, restingRows }),
 	);
+	// A phone's pill while an answer runs: Stop holds Send's corner, and the placeholder keeps to one line however narrow
+	// the screen (an iPhone's Display Zoom gives 320 px) and however long her name.
+	if (restingRows.phone) {
+		at("reading a phone's resting composer while an answer runs");
+		const chat = await look(withFile);
+		await chat.setViewportSize({ width: 320, height: chat.viewportSize()?.height ?? 700 });
+		// Set and read in one go, two frames apart: a stream update in between could take data-busy away.
+		const pill = await chat.evaluate(async () => {
+			const form = document.getElementById("composer");
+			const text = form.elements.text;
+			document.activeElement?.blur();
+			document.body.dataset.busy = "true";
+			// Empty, as the pill is: a draft kept from another check would open the card.
+			text.value = "";
+			text.placeholder = "Écrire à Grand-mère Louise-Marie";
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			const style = getComputedStyle(text);
+			// Between one line and two, so a sub-pixel never decides it.
+			const oneLine =
+				1.5 * Number.parseFloat(style.lineHeight) +
+				Number.parseFloat(style.paddingTop) +
+				Number.parseFloat(style.paddingBottom);
+			const shown = [...form.querySelectorAll(".composer-actions > .btn")]
+				.filter((button) => button.offsetWidth > 0)
+				.sort((a, b) => a.getBoundingClientRect().right - b.getBoundingClientRect().right);
+			return {
+				height: text.getBoundingClientRect().height,
+				oneLine,
+				wrap: getComputedStyle(text, "::placeholder").whiteSpace,
+				last: shown.at(-1)?.className,
+				send: form.querySelector("[data-send]").offsetWidth,
+			};
+		});
+		check(
+			`${name}: a phone's pill keeps its placeholder on one line beside Stop, which holds Send's corner`,
+			pill.height < pill.oneLine &&
+				pill.wrap === "nowrap" &&
+				pill.send === 0 &&
+				/\bstop-button\b/.test(pill.last ?? ""),
+			JSON.stringify(pill),
+		);
+		await chat.close();
+	}
 
 	if ((page.viewportSize()?.width ?? 1280) < 768) {
 		await page.getByRole("button", { name: "Show sidebar" }).first().click();

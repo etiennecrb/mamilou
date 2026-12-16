@@ -226,7 +226,8 @@
 	/* One rounded card, like the Claude apps' composer: the text across the whole width, then a row of its own for the
 	   buttons, the + at the start and Send (and Stop) at the end. On a phone at rest, empty and unfocused, it is one pill
 	   instead: the +, the placeholder and Send on one row (below). The buttons sit in the same corners either way, so the
-	   change moves neither them nor the card's bottom edge. Its radius is the buttons' plus their padding.
+	   change moves neither them nor the card's bottom edge, but for an answer's Stop, which holds Send's corner in the
+	   pill. Its radius is the buttons' plus their padding.
 	   The outline button's surface: lighter than the page, so the composer reads as a card rather than a cut-out.
 	   On the home page it sits in Basecoat's `.empty`, which centres and balances its lines for the heading: both are
 	   inherited, so the card says its own: a message starts at the left as in a conversation, and does not move its
@@ -395,15 +396,25 @@
 	/* A phone's composer at rest, empty and with no file: one pill, the placeholder between the + and Send. Once its
 	   text is focused (data-open, which app/composer.js keeps until the focus goes nowhere), or holds words or files,
 	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. The
-	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines. */
+	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines.
+	   While an answer runs, Stop takes Send's corner, as Send has nothing to send in an empty pill: four buttons would
+	   leave the placeholder a few words' room. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
 		.composer:not(
 				[data-open],
 				[data-dictating],
 				:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
 			) {
+			/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
+			   taller. One longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
+			   ellipsis on a textarea's: from the end of its text, inside the padding. The pill holds no text of the
+			   person's, which the fade would hide. */
 			& > .composer-input {
 				@apply col-span-1 col-start-2 min-h-12 px-1.5 py-3;
+				mask-image: linear-gradient(to left, transparent 0.375rem, #000 2.5rem);
+			}
+			& > .composer-input::placeholder {
+				@apply truncate;
 			}
 			& > .composer-lead,
 			& > .composer-actions {
@@ -411,6 +422,14 @@
 			}
 			& > .composer-lead > .composer-model {
 				@apply hidden;
+			}
+			body[data-busy="true"] & > .composer-actions {
+				& > .composer-send {
+					@apply hidden;
+				}
+				& > .stop-button {
+					@apply order-last;
+				}
 			}
 		}
 	}
