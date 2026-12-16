@@ -557,7 +557,11 @@ test("a person the owner turned building off for is never offered the builder, n
 		const before = builds();
 		const own = await chat(leo, "build the garden app", "barred-own");
 		const said = JSON.stringify((await (await leo.get(own))?.entries({}, 50, undefined, context))?.items ?? []);
-		assert.match(said, /turned building apps off for the person asking/);
+		assert.match(
+			said,
+			/The administrator turned building apps off for the person asking, so no app can be made or changed for them: tell them the administrator can turn it back on\./,
+		);
+		assert.doesNotMatch(said, /\bowner\b/i, "the administrator, never the owner");
 		assert.doesNotMatch(said, /"name":"mcp__family_apps__build_app"/, "the builder is never offered");
 
 		// In a shared conversation where Zoe brought the builder, Leo's turn may not use it.
