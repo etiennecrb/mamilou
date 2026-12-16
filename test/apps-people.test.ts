@@ -405,6 +405,49 @@ test("an app of the family's account is shared with the family's group under eac
 	}
 });
 
+test("the Apps page deletes a person's own app as them and the family's account's as it; another's they can only hide", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const leo = agent.as(LEO);
+		await chat(zoe, "build the diary app", "delete-diary");
+		const zoeLogin = await loginOf(agent, ZOE);
+		const diary = `${zoeLogin}/diary`;
+		await zoe.apps.share(diary);
+		await leo.apps.list();
+		assert.ok(
+			(await leo.apps.kept()).family.some((row) => row.app === diary),
+			"he sees it, the family's now",
+		);
+		assert.deepEqual([...(await leo.apps.deletable())], ["family/shopping"], "but may delete only the family's own");
+		assert.deepEqual([...(await zoe.apps.deletable())].sort(), [diary, "family/shopping"].sort());
+
+		const deletes = () => fauxApps.callers.filter((call) => call.tool === "delete_app");
+		await assert.rejects(
+			leo.apps.remove(diary, "diary"),
+			(error) => error instanceof AppsError && error.reason === "notOwn",
+			"hers is hers to delete",
+		);
+		await assert.rejects(leo.apps.remove("marie/recipes", "recipes"), AppsError, "nor anyone else's");
+		assert.deepEqual(deletes(), [], "nothing was asked of Cliquet");
+
+		await zoe.apps.remove(diary, "diary");
+		assert.deepEqual(deletes().at(-1), { tool: "delete_app", login: zoeLogin, token: "embed: Mamilou" }, "as her");
+		await leo.apps.remove("family/shopping", "shopping");
+		assert.deepEqual(deletes().at(-1)?.login, "family", "the family's, as the family's account");
+		for (const who of [zoe, leo]) {
+			const view = await who.apps.kept();
+			assert.ok(
+				[...view.own, ...view.family].every((row) => row.app !== diary && row.app !== "family/shopping"),
+				"gone from every list",
+			);
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a person the owner turned building off for is never offered the builder, nor builds in a shared conversation", async () => {
 	fauxApps.reset();
 	const agent = await openApps();

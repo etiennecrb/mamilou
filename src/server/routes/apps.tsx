@@ -79,7 +79,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	 */
 	async function appsPage(my: Me, read: boolean): Promise<AppsPageData> {
 		const listed = read ? await my.apps.list() : { view: await my.apps.kept(), read: my.apps.reachable() };
-		const own = await my.apps.own().catch(() => new Set<string>());
+		const own = await my.apps.deletable().catch(() => new Set<string>());
 		return {
 			data: listed === undefined ? { apps: [], waiting: [], hidden: [] } : flatView(listed.view),
 			read: listed?.read ?? false,

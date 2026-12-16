@@ -1263,27 +1263,44 @@ export function familyApps(deps: AppsDeps) {
 			await refreshPerson(person);
 			return textOf(result);
 		},
-		/** The family's account's own apps, as the list kept says, which only it may delete: a shared one is hidden. */
-		async own(): Promise<Set<string>> {
-			return new Set((await kept()).family.filter((row) => row.own === true).map((row) => row.app));
+		/**
+		 * The apps person `person` may delete on the Apps page, as kept: their own, and the family's account's. Another
+		 * person's app, shared with the family or with them, is its owner's to delete: they can only hide it.
+		 */
+		async deletable(person: string): Promise<Set<string>> {
+			const view = await viewOf(person);
+			const family = view.family.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
+			return new Set([...view.own, ...family].map((row) => row.app));
 		},
 		/**
-		 * Delete app `app` and its data, a person's act on the Apps page, confirmed with its name typed again
-		 * (`confirm`): only one of the family's account's own, as the list read now says.
+		 * Delete app `app` and its data, person `person`'s act on the Apps page, confirmed with its name typed again
+		 * (`confirm`), as whoever owns it: one of their own, as them, as their list read now says; or one of the family's
+		 * account's, which anyone in the family may delete, as that account, as its list read now says. Any other is
+		 * refused, never deleted as someone else.
 		 */
-		async remove(app: string, confirm: string): Promise<string> {
+		async remove(person: string, app: string, confirm: string): Promise<string> {
 			checkedApp(app);
-			const family = (await refresh()) ?? (await kept()).family;
-			if (family.find((row) => row.app === app)?.own !== true) {
-				throw new AppsError("notOwn");
+			let caller: AppsCaller;
+			if (ownerPart(app) === FAMILY_LOGIN) {
+				const family = await refresh();
+				if (family === undefined) {
+					throw new AppsError("unreachable");
+				}
+				if (family.find((row) => row.app === app)?.own !== true) {
+					throw new AppsError("notOwn");
+				}
+				caller = FAMILY_CALLER;
+			} else {
+				await ownApp(person, app);
+				caller = { person, scope: "own" };
 			}
-			const result = await direct(endpointNow(), APP_DELETE_TOOL, { app, confirm: namePart(confirm.trim()) });
+			const result = await direct(endpointNow(), APP_DELETE_TOOL, { app, confirm: namePart(confirm.trim()) }, caller);
 			if (result.isError === true) {
 				throw new AppsError("refused", textOf(result));
 			}
 			// Gone from the lists now, even when reading them again fails.
 			await forget(app);
-			await refresh();
+			await Promise.all([refresh(), refreshPerson(person)]);
 			return textOf(result);
 		},
 		/**
