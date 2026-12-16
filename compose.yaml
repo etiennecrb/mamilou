@@ -37,9 +37,10 @@ x-app: &app
     # The image's entrypoint joins the socket's group by itself, whatever its number.
     - ${HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
   depends_on:
-    # Only when the apps profile runs it.
+    # Only when the apps profile runs it, and once it answers, so the app lists its tools at the start: without the
+    # profile, or should it never answer, the app starts all the same, and lists them once it does.
     cliquet:
-      condition: service_started
+      condition: service_healthy
       required: false
 
 # The settings both ways in pass to the app, from .env; docs/configuration.md says what each does. Only these reach
@@ -167,6 +168,8 @@ services:
       interval: 30s
       timeout: 10s
       start_period: 30s
+      # Checked this often while it starts, so the app waits for it no longer than it takes.
+      start_interval: 2s
 
   # The image of Cliquet's sandbox containers, which Cliquet makes: Compose only builds it.
   cliquet-sandbox:

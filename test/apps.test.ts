@@ -25,7 +25,9 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { appsPrompt, familyApps, listingOf } = await import("../src/agent/apps.ts");
+const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt, familyApps, listingOf } = await import(
+	"../src/agent/apps.ts"
+);
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
@@ -1957,6 +1959,8 @@ test("a Cliquet that cannot be reached at the start leaves the family's apps the
 			}
 			return reach(url, headers);
 		},
+		// Not listed again on its own before the page opens.
+		retryMs: 60_000,
 	});
 	try {
 		assert.equal(agent.appsOn(), true, "the Apps page is there all the same");
@@ -1967,6 +1971,43 @@ test("a Cliquet that cannot be reached at the start leaves the family's apps the
 	} finally {
 		await agent.close();
 	}
+});
+
+test("a Cliquet not listening yet at the start is listed on its own once it answers, then the family's apps are read, and the prompt says only that the apps can't be reached meanwhile", async () => {
+	fauxApps.reset();
+	const setup = devCliquet();
+	const reach = setup.connect;
+	assert.ok(reach);
+	let refusals = 3;
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		connect: async (url, headers) => {
+			if (refusals > 0) {
+				refusals -= 1;
+				throw new TypeError("fetch failed");
+			}
+			return reach(url, headers);
+		},
+		retryMs: 10,
+	});
+	try {
+		// Nobody opens the Apps page: the tools come on their own, after a wait doubled at each failure.
+		await until(async () => (await familyModes(agent))[family("execute")] === "always", "the tools listed");
+		assert.equal(refusals, 0);
+		await until(
+			() => fauxApps.calls.some((call) => call.tool === "list_apps"),
+			"the family's apps read, which the start could not",
+		);
+	} finally {
+		await agent.close();
+	}
+	const render = async (installed: boolean) =>
+		String(await appsExtension(() => installed).sections?.[0]?.render({} as never, {} as never));
+	const unreachable = await render(false);
+	assert.equal(unreachable, APPS_UNREACHABLE_PROMPT);
+	assert.match(unreachable, /keep it in a note meanwhile/);
+	assert.doesNotMatch(unreachable, /list_apps|describe_app|execute|show_app/, "no tool it is not offered");
+	assert.equal((unreachable.match(/Cliquet/g) ?? []).length, 2, "named only to say never to name it");
 });
 
 test("a call under way on the family's apps service finishes across a listing of its tools that builds it again", async () => {

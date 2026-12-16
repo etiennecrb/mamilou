@@ -394,9 +394,10 @@ export async function openAgent(
 		registry.install(ShowMap);
 		extras.maps = [ShowMap];
 	}
-	// The prompt's section on the family's apps goes with their connector, there only with a Cliquet of the deployment's.
+	// The prompt's section on the family's apps goes with their connector, there only with a Cliquet of the deployment's;
+	// while its tools are not installed, it says only that the apps can't be reached.
 	if (cliquet !== undefined) {
-		const AppsExtension = appsExtension();
+		const AppsExtension = appsExtension(() => host.appsService() !== undefined);
 		registry.install(AppsExtension);
 		extras[FAMILY_APPS] = [AppsExtension];
 	}
@@ -515,6 +516,12 @@ export async function openAgent(
 						},
 						callerOf: appsCallerOf,
 						...(cliquet.connect === undefined ? {} : { connect: cliquet.connect }),
+						// Listed at last after the start could not: the family's apps, and who may build, which failed then.
+						listed: () => {
+							void apps.refresh();
+							void accounts?.retell();
+						},
+						...(cliquet.retryMs === undefined ? {} : { retryMs: cliquet.retryMs }),
 					},
 				}),
 		// The family's apps exist once the Harness is open, before the catalog is first applied.

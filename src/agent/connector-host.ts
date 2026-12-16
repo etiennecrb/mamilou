@@ -12,7 +12,8 @@
 // (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
 // it acts as, as the agent says (`appsCallerOf` in `agent.ts`). Its tools follow what the service lists to the family's
 // account, which may build (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it
-// no longer has (`apps.ts`), and again while it could not be listed. A new listing builds it again, as `apps-service.ts`
+// no longer has (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as
+// when Cliquet was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts`
 // defines it: its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's
 // apps.
 //
@@ -105,10 +106,19 @@ type FamilyAppsReach = {
 	callerOf(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
 	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */
 	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
+	/** What to do once the service is listed after it could not be at the start: what failed with it then. */
+	listed?(): void;
+	/** The first wait before the service, which could not be listed, is listed again: FAMILY_FIRST_RETRY_MS. */
+	retryMs?: number;
 };
 
 /** How often, at most, the family's apps service is listed again while it could not be. */
 const FAMILY_RETRY_MS = 60_000;
+/**
+ * The first wait before the family's apps service, which could not be listed since the start, is listed again on its
+ * own, doubled after each failure up to FAMILY_RETRY_MS.
+ */
+const FAMILY_FIRST_RETRY_MS = 2_000;
 
 /** What the model reads when a connector each person signs in to is called in a shared conversation. */
 const SHARED_REFUSED =
@@ -454,7 +464,42 @@ export function connectorHost(deps: HostDeps) {
 	let relisting: Promise<void> | undefined;
 	let relistedAt: number | undefined;
 
-	/** List the family's apps service's tools again (`listFamily`), or share the listing under way. Never throws. */
+	/** The next listing on its own while the family's apps service was never listed, and the wait before the one after. */
+	let retrying: ReturnType<typeof setTimeout> | undefined;
+	let retryWait: number | undefined;
+	let closed = false;
+
+	/** Whether the family's apps service is installed, as once it was listed. */
+	const familyInstalled = () => builtIn.has(FAMILY_APPS);
+
+	/**
+	 * List the family's apps service again on its own, while it was never listed, as when Cliquet was not listening yet
+	 * at the start: after a wait doubled each time, until a listing works, then what failed with it (`listed`).
+	 */
+	function retryFamily(reach: FamilyAppsReach): void {
+		if (retrying !== undefined || closed || familyInstalled()) {
+			return;
+		}
+		const wait = retryWait ?? reach.retryMs ?? FAMILY_FIRST_RETRY_MS;
+		retryWait = Math.min(wait * 2, FAMILY_RETRY_MS);
+		retrying = setTimeout(() => {
+			retrying = undefined;
+			void (async () => {
+				// A listing that fails tries again on its own (`relist`).
+				await relist();
+				if (familyInstalled() && !closed) {
+					retryWait = undefined;
+					reach.listed?.();
+				}
+			})();
+		}, wait);
+		retrying.unref?.();
+	}
+
+	/**
+	 * List the family's apps service's tools again (`listFamily`), or share the listing under way. Never throws: while
+	 * it was never listed, it is listed again on its own (`retryFamily`).
+	 */
 	function relist(): Promise<void> {
 		const reach = deps.familyApps;
 		if (reach === undefined) {
@@ -467,6 +512,7 @@ export function connectorHost(deps: HostDeps) {
 			} catch (error) {
 				console.error("listing the family's apps service failed; its tools stay as they were", error);
 			}
+			retryFamily(reach);
 		})().finally(() => {
 			relisting = undefined;
 		});
@@ -519,7 +565,7 @@ export function connectorHost(deps: HostDeps) {
 		/**
 		 * The family's apps service as installed now: its endpoint, and whether it lists the builder's tools, which it
 		 * does only for an account that may build; `undefined` while it is not. One there could not be listed is listed
-		 * again, once a minute at most.
+		 * again, once a minute at most, besides on its own (`retryFamily`).
 		 */
 		appsService(): { endpoint: AppsServerInstalled; builds: boolean } | undefined {
 			const direct = builtIn.get(FAMILY_APPS)?.server.direct;
@@ -562,6 +608,8 @@ export function connectorHost(deps: HostDeps) {
 			);
 		},
 		async close(): Promise<void> {
+			closed = true;
+			clearTimeout(retrying);
 			await Promise.all(
 				[...[...builtIn.values(), ...added.values()].map((connected) => connected.server), ...retiring].map((server) =>
 					server.close(),
