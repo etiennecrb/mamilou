@@ -1956,8 +1956,10 @@ export async function openAgent(
 				hide: (app: string, hidden: boolean) => apps.hide(person, app, hidden),
 				/** Accept a share that waits for them, as them. */
 				accept: (app: string) => apps.accept(person, app),
-				remove: (app: string, confirm: string) => apps.remove(app, confirm),
-				own: () => apps.own(),
+				/** Delete one of their own apps, as them, or one of the family's account's, as it, confirmed by its name. */
+				remove: (app: string, confirm: string) => apps.remove(person, app, confirm),
+				/** The apps they may delete: their own, and the family's account's. */
+				deletable: () => apps.deletable(person),
 				/** Whether they hold role `role` in the app of screen `call`, as it acts there. */
 				holds: (call: ScreenCall, role: string) => apps.holds(call, role, person),
 				screen: (call: ScreenCall) => apps.screen(call, person),
