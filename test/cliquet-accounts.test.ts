@@ -1,6 +1,7 @@
-// The accounts the app keeps in the deployment's own Cliquet (`cliquet-accounts.ts`): the family's made and its token
-// minted at the first need, once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet
-// refuses it. The faux Cliquet (`dev-apps.ts`) stands in for the network.
+// The accounts the app keeps in the deployment's own Cliquet (`cliquet-accounts.ts`): the family's and each person's,
+// made at the first need with a login from the address, kept, in the family's group; their tokens of each scope minted
+// once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet refuses one; and who may
+// build. The faux Cliquet (`dev-apps.ts`) stands in for the network.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
@@ -8,7 +9,14 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { cliquetEmbed } from "../src/agent/cliquet.ts";
-import { cliquetAccounts, FAMILY_ACCOUNT, tokenPurpose } from "../src/agent/cliquet-accounts.ts";
+import {
+	CliquetPeople,
+	cliquetAccounts,
+	emailLogin,
+	FAMILY_ACCOUNT,
+	FAMILY_GROUP,
+	tokenPurpose,
+} from "../src/agent/cliquet-accounts.ts";
 import { SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { bearerConnection } from "../src/agent/mcp.ts";
@@ -109,6 +117,111 @@ test("a connection as the family's account opens again with a new token when Cli
 		assert.notEqual(listed.isError, true, "the call refused is asked again with the new token");
 		assert.equal(mints(), 2);
 		await opened.close();
+	} finally {
+		await harness.close(context);
+	}
+});
+
+/** Person `login`'s tokens in faux Cliquet `faux`, newest first: each one's name and group. */
+async function tokensOf(faux: ReturnType<typeof fauxCliquet>, login: string) {
+	const response = await faux.fetch(`${DEV_CLIQUET_URL}/embed/people/${login}/tokens`, {
+		headers: { Authorization: `Bearer ${faux.embedToken}` },
+	});
+	const { tokens } = (await response.json()) as { tokens: { name: string; group: string | null }[] };
+	return tokens.map(({ name, group }) => ({ name, group }));
+}
+
+test("a login reads an address's local part as Cliquet does, and is none of Cliquet's own names", () => {
+	assert.equal(emailLogin("Sam.Smith+tea@example.com"), "sam-smith");
+	assert.equal(emailLogin("søren.ørsted@example.com"), "soren-orsted");
+	assert.equal(emailLogin("Zoé@example.com"), "zoe");
+	assert.equal(emailLogin("me@localhost"), undefined, "a name of Cliquet's own reads as none");
+	assert.equal(emailLogin("+@example.com"), undefined);
+	assert.equal(emailLogin(`${"a".repeat(60)}@example.com`)?.length, 35, "with room for a key");
+});
+
+test("each person's account is made at their first need with a login from their address, kept, and in the family's group", async () => {
+	const { faux, harness, open } = await setUp();
+	try {
+		const accounts = open();
+		// Two people whose addresses read as the same login, at once: one gets it, the other the same with a key.
+		const [first, second] = await Promise.all([
+			accounts.loginOf("ana@example.com"),
+			accounts.loginOf("ana@example.org"),
+		]);
+		assert.deepEqual([first, second].sort().at(0), "ana");
+		assert.match([first, second].sort().at(1) ?? "", /^ana-[a-z2-9]{3}$/);
+		// A dev address Cliquet would refuse goes on a reserved domain; a login of the family's is never a person's.
+		const dev = await accounts.accountOf("family@localhost");
+		assert.equal(dev.email, "family@localhost.invalid");
+		assert.match(dev.login, /^family-[a-z2-9]{3}$/);
+		assert.equal(await accounts.loginOf("family@localhost"), dev.login, "asked again, the same");
+
+		await accounts.secret(dev, "own");
+		const group = await cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch }).getGroup(
+			FAMILY_GROUP,
+		);
+		assert.deepEqual(
+			group?.members.map((member) => member.login),
+			["family", dev.login],
+			"the family's account first, then each person as their token is minted",
+		);
+
+		// The login is kept, never worked out again: after a restart that forgot everything, the same one is made again.
+		faux.reset();
+		const kept = (await harness.snapshot(CliquetPeople, context))?.people["family@localhost"]?.account?.login;
+		assert.equal(kept, dev.login);
+		assert.equal(await open().loginOf("family@localhost"), dev.login);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("a person's token for everywhere and their token limited to the family's group never revoke each other", async () => {
+	const { faux, harness, open, mints } = await setUp();
+	try {
+		const accounts = open();
+		const account = await accounts.accountOf("leo@example.com");
+		const own = await accounts.secret(account, "own");
+		const family = await accounts.secret(account, "family");
+		assert.notEqual(own, family);
+		assert.equal(mints(), 2);
+		assert.deepEqual(await tokensOf(faux, account.login), [
+			{ name: "embed: Mamilou, family", group: FAMILY_GROUP },
+			{ name: "embed: Mamilou", group: null },
+		]);
+		assert.equal(await accounts.secret(account, "own"), own, "both kept");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("who may build is kept for each person and set again on their account, a token minted again included", async () => {
+	const { faux, harness, open } = await setUp();
+	try {
+		const accounts = open();
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		assert.equal(await accounts.mayBuild("leo@example.com"), true, "everyone builds by default");
+		const login = await accounts.loginOf("leo@example.com");
+		assert.deepEqual((await embed.getPerson(login))?.rights, ["build"]);
+
+		await accounts.setMayBuild("leo@example.com", false);
+		assert.equal(await accounts.mayBuild("leo@example.com"), false);
+		assert.deepEqual((await embed.getPerson(login))?.rights, [], "set again in Cliquet at once");
+		// A token minted again makes the account again: with the rights kept, never build by default.
+		const account = await accounts.accountOf("leo@example.com");
+		const own = await accounts.secret(account, "own");
+		await accounts.refused(account, "own", own);
+		assert.deepEqual((await embed.getPerson(login))?.rights, []);
+
+		// Set before the account is made, it is made with it.
+		await accounts.setMayBuild("mia@example.com", false);
+		assert.deepEqual((await embed.getPerson(await accounts.loginOf("mia@example.com")))?.rights, []);
+		await accounts.setMayBuild("mia@example.com", true);
+		assert.equal(await accounts.mayBuild("mia@example.com"), true);
+		assert.equal(await accounts.sharesMade("mia@example.com"), false, "nothing is shared from the start by default");
+		await accounts.setSharesMade("mia@example.com", true);
+		assert.equal(await accounts.sharesMade("mia@example.com"), true);
 	} finally {
 		await harness.close(context);
 	}
