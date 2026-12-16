@@ -14,7 +14,7 @@ On an app's page, the swipe goes back to the Apps page instead.
   by their names and words. It also starts a conversation (in a project too), opens a page or Settings, and switches
   the theme. With nothing typed, it shows the latest conversations.
 - Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
-  programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps service, `apps.md`) and «Projets»
+  programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps, `apps.md`) and «Projets»
   (“Projects”). The Projects row opens the Projects page, where «Nouveau projet» (“New project”) makes one, and its
   arrow unfolds the active projects, one row each that opens its page, with its menu at the end. It starts folded,
   but in a project's page or conversation. A project's conversations are in the list below and on its page. Archived
@@ -149,11 +149,10 @@ The first use: a conversation about a private document with the web off, so noth
   time, or «Jamais» (“Never”), never offered to you. A step that waits on its own card, such as a calendar change, has
   none.
 - A key typed there replaces the deployment's, only once the deployment has the key it is sealed with.
-- A Cliquet endpoint has «Le service d’apps de la famille» (“The family's apps service”): switched on, its apps are
-  the family's, which `references/apps.md` describes, and its builder comes with them. Its tools follow Cliquet's:
-  read again at each start, each night, when the Apps page opens and when a call names a tool Cliquet no longer has,
-  a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). Its card says when they
-  were last read and what last changed.
+- «Apps de la famille» (“Family apps”) is there when the deployment runs its own Cliquet: the family's apps, which
+  `references/apps.md` describes, with their builder. It takes no key. Its tools follow Cliquet's: listed at each
+  start, each night, when the Apps page opens and when a call names a tool Cliquet no longer has, a tool keeps its
+  mode and a new one {assistant} does not know starts on «Jamais» (“Never”).
 - A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
   «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
   «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When

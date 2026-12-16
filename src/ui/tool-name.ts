@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import { appCallLabel } from "../agent/apps-model.ts";
+import { namedByArguments } from "../agent/apps-service.ts";
 import { toolLabelKey } from "../agent/connectors.ts";
 import { humanizeToolName, type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
@@ -21,8 +22,8 @@ import {
 
 /**
  * What the interface calls a tool: the app's own copy for the tools it ships with, the label the model wrote for a
- * tool it does not know, and the id as a last resort. A tool that relays calls to the family's apps is named from the
- * call's `args` when they are given: the app, then its tool. A label that arrives after the page was rendered shows up
+ * tool it does not know, and the id as a last resort. A call of the family's apps is named from its `args` when they
+ * are given: the app, then its tool (`namedByArguments`). A label that arrives after the page was rendered shows up
  * with the next snapshot, so a slow model never holds a page.
  */
 export function toolLabel(language: Language, name: string, labels?: ToolLabels, args?: unknown): string {
@@ -30,10 +31,9 @@ export function toolLabel(language: Language, name: string, labels?: ToolLabels,
 	if (key !== undefined) {
 		return t(language, key);
 	}
-	const label = labels?.[name];
 	const byArguments =
-		label?.byArguments === true && args !== undefined ? appCallLabel(toolId(name), args, language) : undefined;
-	return byArguments ?? label?.[language] ?? humanizeToolName(name);
+		args !== undefined && namedByArguments(name) ? appCallLabel(toolId(name), args, language) : undefined;
+	return byArguments ?? labels?.[name]?.[language] ?? humanizeToolName(name);
 }
 
 /** The kinds of tool a step line shows by an icon, each matched on the tool's name without its MCP server's prefix. */

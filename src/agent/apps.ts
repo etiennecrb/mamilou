@@ -1,8 +1,7 @@
-// The family's apps: small apps kept in the family's apps service (`apps-service.ts`), whose data lasts under the
-// app's rules, with screens. The family uses one Cliquet account, whose API token the owner typed in the catalog, so
-// every member acts as that account and every app is the family's. They come with the catalog entry the owner marked
-// as the family's apps service (`familyAppsService` in `catalog.ts`): unmarked, that entry is a connector like any
-// other.
+// The family's apps: small apps kept in the deployment's own Cliquet (`apps-service.ts`), whose data lasts under the
+// app's rules, with screens. They come with the built-in connector `family-apps`, there when the deployment configures
+// Cliquet (`connector-host.ts`). For now the family uses one Cliquet account, `family`, whose token Mamilou mints and
+// keeps (`cliquet-accounts.ts`), so every member acts as that account and every app is the family's.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
 // - The prompt's `apps` section names the family's apps, as Mamilou last read the service's list herself
@@ -22,7 +21,6 @@ import {
 import { type CallToolResult, JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
 import {
-	APPS_EXTENSION,
 	type AppRow,
 	type AppsData,
 	AppsDoc,
@@ -39,6 +37,7 @@ import {
 	APP_DELETE_TOOL,
 	APP_RUN_TOOL,
 	APP_SHOW_TOOL,
+	APPS_EXTENSION,
 	APPS_LIST_TOOL,
 	isPanelTool,
 	PANELS,
@@ -431,7 +430,7 @@ type AppsDeps = {
 	askerOf(id: ConversationId): Promise<string>;
 	/** The Harness clock. */
 	now(): number;
-	/** Read the service's tools again, as the catalog follows them (`follow` in `catalog.ts`). Never throws. */
+	/** List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never throws. */
 	follow?(): Promise<void>;
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
 	store?: Pick<FileStore, "put" | "size">;

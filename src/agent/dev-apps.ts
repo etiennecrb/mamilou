@@ -15,8 +15,9 @@
 // to open it. It never runs with a real model.
 //
 // `fauxApps`, the process's own, is seeded: the family's account is `family`, with a shopping list and a draft it never
-// published; Marie's recipes wait for it to accept them. Its family's own connection, with no token, at
-// `DEV_APPS_ENDPOINT`, is how the catalog's address `https://faux.invalid/apps/me/mcp` reached it before embed mode.
+// published; Marie's recipes wait for it to accept them. A dev instance with no CLIQUET_URL has it as the deployment's
+// own Cliquet (`devCliquet`). Its family's own connection, with no token, at `DEV_APPS_ENDPOINT`, is how the catalog's
+// address `https://faux.invalid/apps/me/mcp` reached it before embed mode.
 // `build_app` publishes an app of the same shape under any name, when its program calls `builder.publish(…)`. A tool
 // it no longer lists, after a test's `upgrade`, answers `Unknown tool`, as Cliquet's does. `calls` keeps every call,
 // and `callers` who made it, for a test to read.
@@ -31,6 +32,7 @@ import {
 } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
 import { namePart, objectOf, ownerPart } from "./apps-model.ts";
+import type { CliquetSetup } from "./cliquet.ts";
 import { APP_PAGE_TYPE, type McpConnection } from "./mcp.ts";
 
 /** The address the faux Cliquet answers at: its person's endpoint. */
@@ -1866,5 +1868,27 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 /** A faux Cliquet, as `fauxCliquet` makes it. */
 export type FauxCliquet = ReturnType<typeof fauxCliquet>;
 
-/** The one faux Cliquet of the process, seeded, which the app reaches with the faux model and a test reads. */
+/** The one faux Cliquet of the process, seeded, which a dev instance reaches as its own and a test reads. */
 export const fauxApps = fauxCliquet({ seeded: true });
+
+/** Where a dev instance's Cliquet is: nothing answers there but a faux Cliquet, through `devCliquet`. */
+export const DEV_CLIQUET_URL = "https://faux.invalid/cliquet";
+
+/**
+ * Faux Cliquet `faux` as the deployment's own, as a dev instance with no CLIQUET_URL has it, and a test: at
+ * DEV_CLIQUET_URL, reached through its embed API and its person's endpoint as the real one is, never the network.
+ */
+export function devCliquet(faux: FauxCliquet = fauxApps): CliquetSetup {
+	return {
+		url: DEV_CLIQUET_URL,
+		embedToken: faux.embedToken,
+		fetch: faux.fetch,
+		connect: async (url, headers) => {
+			const open = faux.connectionFor(url, headers);
+			if (open === undefined) {
+				throw new Error(`the faux Cliquet answers nothing at ${url}`);
+			}
+			return open();
+		},
+	};
+}

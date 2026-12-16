@@ -1,7 +1,7 @@
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
-import { APPS_EXTENSION } from "./apps-model.ts";
+import { APPS_EXTENSION } from "./apps-service.ts";
 import { ASK_TOOL, askTool } from "./ask.ts";
 import { SHOW_IMAGES_TOOL } from "./commons.ts";
 import { connectorExtensions, connectorServerExtension } from "./connectors.ts";

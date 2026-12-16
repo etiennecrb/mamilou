@@ -275,20 +275,10 @@ async function seed(browser, base) {
 		"chromium: a row's menu still opens once a morph has moved it",
 		(await moved.getAttribute("aria-expanded")) === "true",
 	);
-	// The faux Cliquet as the family's, through the owner's connectors page's posts, and a conversation that shows the
-	// shopping app's screen.
+	// The faux Cliquet is the family's apps' built-in connector here, as the development server opens it. Two added
+	// connectors beside it, the faux one twice, so the composer's + holds three switches.
 	const posting = async (path, body) =>
 		fetch(`${base}${path}`, { method: "POST", headers: { "hx-request": "true" }, body: new URLSearchParams(body) });
-	const review = (
-		await posting("/connectors", {
-			label: "Family apps",
-			sentence: "The family's apps.",
-			address: "https://faux.invalid/apps/me/mcp",
-		})
-	).headers.get("hx-redirect");
-	await posting(review, { sentence: "yours" });
-	await posting("/connectors/familyapps/apps-service", { on: "on" });
-	// Two more added connectors, the faux one twice, so the composer's + holds three switches.
 	for (const label of ["Words", "Dictionary"]) {
 		const lookup = (
 			await posting("/connectors", { label, sentence: "Looks words up.", address: "https://faux.invalid/mcp" })

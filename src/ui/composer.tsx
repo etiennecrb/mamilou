@@ -76,7 +76,7 @@ export function Composer({
 			name: `connector-${connector.id}`,
 			on,
 			post: connectors?.post === undefined ? undefined : `${connectors.post}/${connector.id}`,
-			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} apps={!connector.builtIn && connector.apps} />,
+			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} />,
 			label: connectorCopy(language, connector).label,
 		})),
 	];

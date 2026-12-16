@@ -383,13 +383,7 @@ function ConnectorSettings({
 								label={copy.label}
 								labelFor={toConnect ? undefined : id}
 								hintId={`${id}-about`}
-								lead={
-									<ConnectorIcon
-										id={connector.id}
-										builtIn={connector.builtIn}
-										apps={!connector.builtIn && connector.apps}
-									/>
-								}
+								lead={<ConnectorIcon id={connector.id} builtIn={connector.builtIn} />}
 								hint={
 									<>
 										<p>{copy.about}</p>
