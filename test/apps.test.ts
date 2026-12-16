@@ -297,6 +297,9 @@ test("the apps kept before each person had their own move to the family's list, 
 	assert.deepEqual(viewFor({ ...migrated, hidden: { [ZOE]: [] } }, ZOE).hidden, [], "hers, once she changes it");
 	assert.doesNotMatch(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /old-chores/);
 	assert.match(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /^- family\/shopping: What to buy\.$/m);
+	// Nor in a shared conversation, where nobody's own hidden apps apply.
+	assert.doesNotMatch(appsPrompt(migrated), /old-chores/, "hidden for everyone stays hidden there too");
+	assert.match(appsPrompt(migrated), /^- family\/shopping: What to buy\.$/m);
 	assert.deepEqual(
 		AppsDoc.definition.migrate?.({}, 1),
 		{ family: [], people: {}, hidden: {} },

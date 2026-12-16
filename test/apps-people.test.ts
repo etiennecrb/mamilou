@@ -22,6 +22,10 @@ const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
 const { FAMILY_GROUP } = await import("../src/agent/cliquet-accounts.ts");
 const { AppsError } = await import("../src/agent/apps.ts");
+const { AppsDoc } = await import("../src/agent/apps-model.ts");
+const { buildModels } = await import("../src/agent/models.ts");
+const { createRegistry, Harness } = await import("@earendil-works/pi-durable");
+const { openNodeSqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite/node");
 const { viewState } = await import("../src/agent/transcript.ts");
 
 const OWNER = "me@localhost";
@@ -443,6 +447,34 @@ test("the Apps page deletes a person's own app as them and the family's account'
 				"gone from every list",
 			);
 		}
+	} finally {
+		await agent.close();
+	}
+});
+
+test("an app deleted is hidden no more, those hidden for everyone before each person hid their own included, so a new one of its name shows", async () => {
+	fauxApps.reset();
+	// As a version 1 list left it: the family's shopping app hidden for everyone.
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(join(process.env.DATA_DIR ?? "", "app.sqlite")),
+		{ models: buildModels().models, registry: createRegistry() },
+		context,
+	);
+	try {
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(AppsDoc);
+			doc.hidden = {};
+			doc.hiddenBefore = ["family/shopping"];
+		}, context);
+	} finally {
+		await harness.close(context);
+	}
+	const agent = await openApps();
+	try {
+		const leo = agent.as(LEO);
+		assert.deepEqual((await leo.apps.kept()).hidden, ["family/shopping"]);
+		await leo.apps.remove("family/shopping", "shopping");
+		assert.deepEqual((await leo.apps.kept()).hidden, [], "a new shopping app would show");
 	} finally {
 		await agent.close();
 	}
