@@ -1718,10 +1718,17 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 	}
 });
 
-test("one transaction per app for the whole family: the model lists one that is open, and asks before it touches it", () => {
+test("one open transaction per app for each account, as Cliquet gives each caller: the model asks before it touches one", () => {
 	const prompt = appsPrompt(undefined);
-	assert.match(prompt, /An app has one open transaction for everyone who uses it/);
-	assert.match(prompt, /it may be another conversation's: see what it holds, tell the person, and ask before/);
+	assert.match(
+		prompt,
+		/An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation\./,
+	);
+	assert.match(
+		prompt,
+		/it was begun with the same account, perhaps in another conversation: see what it holds, tell the person, and ask before/,
+	);
+	assert.doesNotMatch(prompt, /for everyone who uses it/);
 });
 
 test("a page's other letters never shift the check off its tags", async () => {
