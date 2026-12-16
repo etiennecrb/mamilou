@@ -79,6 +79,11 @@ export type ScreenCall = {
 	 * they were rather than laid out again; none for a call made before the app kept them.
 	 */
 	panel?: { tool: string; input: Record<string, unknown>; kept?: { page: string; result: Record<string, unknown> } };
+	/**
+	 * Whether the call is in a shared conversation, whose screens act limited to the family's group: the app says so from
+	 * the conversation it is in, never a page.
+	 */
+	shared?: true;
 };
 
 /** The apps a person sees in the list and the prompt holds: every one but those hidden from Mamilou. */

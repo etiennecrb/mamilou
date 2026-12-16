@@ -9,10 +9,12 @@
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`).
 //
 // The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
-// (`cliquet-accounts.ts`), at its private address, with plain `fetch`. Its tools follow what the service lists
-// (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it no longer has
-// (`apps.ts`), and again while it could not be listed. A new listing builds it again, as `apps-service.ts` defines it:
-// its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's apps.
+// (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
+// it acts as, as the agent says (`appsCallerOf` in `agent.ts`). Its tools follow what the service lists to the family's
+// account, which may build (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it
+// no longer has (`apps.ts`), and again while it could not be listed. A new listing builds it again, as `apps-service.ts`
+// defines it: its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's
+// apps.
 //
 // The host's default list follows: the built-in connectors' extensions are in it, so a conversation removes one that
 // is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). This is the only
@@ -34,7 +36,7 @@ import {
 	reviewed,
 	toolOf,
 } from "./catalog.ts";
-import type { AppsConnection } from "./cliquet-accounts.ts";
+import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
 import { BUILT_IN_CONNECTORS, type BuiltInConnector, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
@@ -94,8 +96,13 @@ type HostDeps = {
 
 /** How the family's apps service is reached. */
 type FamilyAppsReach = {
-	/** Its endpoint's address, and the bearer its requests carry (`cliquet-accounts.ts`). */
-	connection(): AppsConnection;
+	/** Its endpoint's address, and the bearer its requests carry as `caller`, the family's account by default. */
+	connection(caller?: AppsCaller): AppsConnection;
+	/**
+	 * Whom a call of tool `tool` (the service's name) in conversation `id` acts as, or the sentence the model reads when
+	 * nobody may make it (`cliquet-accounts.ts`).
+	 */
+	callerOf(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
 	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */
 	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
 };
@@ -375,11 +382,11 @@ export function connectorHost(deps: HostDeps) {
 	}
 
 	/**
-	 * The family's apps service's options: its endpoint, as the bearer of the account its calls act as, with plain
-	 * `fetch`, since its address is private by design, and its screens drawn.
+	 * The family's apps service's options as `caller`, the family's account by default: its endpoint, as the bearer of
+	 * that account, with plain `fetch`, since its address is private by design, and its screens drawn.
 	 */
-	function familyOptions(reach: FamilyAppsReach): McpServerOptions {
-		const connection = reach.connection();
+	function familyOptions(reach: FamilyAppsReach, caller?: AppsCaller): McpServerOptions {
+		const connection = reach.connection(caller);
 		const { url } = connection;
 		const open = reach.connect;
 		return {
@@ -392,8 +399,9 @@ export function connectorHost(deps: HostDeps) {
 	}
 
 	/**
-	 * List the family's apps service's tools, and build it again when they or its guidance changed: cleaned as a
-	 * review cleans them, the builder's apart, with the hooks of the family's apps. Throws when it cannot be listed.
+	 * List the family's apps service's tools as the family's account, which may build, and build it again when they or
+	 * its guidance changed: cleaned as a review cleans them, the builder's apart, with the hooks of the family's apps,
+	 * each call made as whom it acts as. Throws when it cannot be listed.
 	 */
 	async function listFamily(reach: FamilyAppsReach): Promise<void> {
 		const options = familyOptions(reach);
@@ -424,6 +432,13 @@ export function connectorHost(deps: HostDeps) {
 				name: APPS_BUILDER_EXTENSION,
 				tools: isBuilderTool,
 				...(guidance.builder === undefined ? {} : { instructions: guidance.builder }),
+			},
+			{
+				of: async (id, tool) => {
+					const caller = await reach.callerOf(id, tool);
+					return "refused" in caller ? caller : callerKey(caller);
+				},
+				optionsFor: (key) => familyOptions(reach, callerOfKey(key)),
 			},
 		);
 		swapServer(before?.server, server);

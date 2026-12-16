@@ -387,6 +387,18 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		secret,
 		refused,
 		accountOf,
+		/**
+		 * Whose each login is: the address of each person whose account Cliquet made, by login, to name who made an app.
+		 * The family's account is none of them.
+		 */
+		async logins(): Promise<Record<string, string>> {
+			const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
+			return Object.fromEntries(
+				Object.entries(people).flatMap(([email, kept]) =>
+					kept.account?.made === true ? [[kept.account.login, email]] : [],
+				),
+			);
+		},
 		/** Person `email`'s login in Cliquet, their account made at this first need. */
 		loginOf: async (email: string): Promise<string> => (await accountOf(email)).login,
 		/**

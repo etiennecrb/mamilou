@@ -1,14 +1,18 @@
 // The family's apps: small apps kept in the deployment's own Cliquet (`apps-service.ts`), whose data lasts under the
 // app's rules, with screens. They come with the built-in connector `family-apps`, there when the deployment configures
-// Cliquet (`connector-host.ts`). For now the family uses one Cliquet account, `family`, whose token Mamilou mints and
-// keeps (`cliquet-accounts.ts`), so every member acts as that account and every app is the family's.
+// Cliquet (`connector-host.ts`). Each person has an account there, and the family one, `family`, which owns the apps
+// made in shared conversations (`cliquet-accounts.ts`). The family's apps are those of the group `family-group`: every
+// app the family's account owns is shared with it, which Mamilou keeps in step, and a person shares theirs with it on
+// the Apps page.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
-// - The prompt's `apps` section names the family's apps, as Mamilou last read the service's list herself
+// - Each call acts as whom the agent says (`appsCallerOf` in `agent.ts`): a private conversation's person, a shared
+//   conversation's person limited to the family's group, or the family's account for building in a shared
+//   conversation. So Cliquet's history names who made each change, and the app adds no name to a program's remark.
+// - The prompt's `apps` section names the apps the family's account reaches, as Mamilou last read the service's list
 //   (`app.apps`, `AppsDoc`), with the guidance on notes and apps. It changes only when the list does, so the prompt's
 //   cache holds. An app's own words, its instructions, come only in `describe_app`'s answer, never in the prompt.
-// - The service sees one caller, so every program the model runs with `execute` carries the name of the person asking
-//   as its `remark`, which the app adds and the model never chooses.
+// - A screen acts as whoever looks at it, limited as the conversation it is in is.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -35,17 +39,25 @@ import {
 import {
 	APP_BUILD_TOOL,
 	APP_DELETE_TOOL,
-	APP_RUN_TOOL,
+	APP_DESCRIBE_TOOL,
 	APP_SHOW_TOOL,
 	APPS_EXTENSION,
 	APPS_LIST_TOOL,
+	isBuilderTool,
 	isPanelTool,
 	PANELS,
-	REMARK_MAX,
 	SCREEN_CALL_TOOL,
 	SHARE_ACCEPT_TOOL,
 } from "./apps-service.ts";
 import { type CatalogEntry, resourceUriOf } from "./catalog.ts";
+import {
+	type AppsCaller,
+	type CliquetAccounts,
+	callerKey,
+	FAMILY_ACCOUNT,
+	FAMILY_CALLER,
+	FAMILY_GROUP,
+} from "./cliquet-accounts.ts";
 import type { FileStore } from "./files.ts";
 import { type McpDirect, type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
 import type { AskWhen } from "./modes.ts";
@@ -141,26 +153,45 @@ export function listingOf(result: CallToolResult): Pick<AppsData, "apps" | "wait
 	};
 }
 
-/** The remark a program carries in the service's history: who asked Mamilou for it. */
-export function remarkFor(name: string): string {
-	// The service keeps a remark only when Python reads all of it as printable: no format character (an emoji's joiner
-	// included), no control or separator but the space.
-	const printable = name
-		.replace(/[\p{Zs}\t]/gu, " ")
-		.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "")
-		.replace(/ {2,}/g, " ")
-		.trim();
-	const who = printable || "someone in the family";
-	const remark = `asked by ${who}`;
-	// Counted by code points, as the service counts, and never cut inside a pair of surrogates.
-	const points = [...remark];
-	return points.length <= REMARK_MAX
-		? remark
-		: `${points
-				.slice(0, REMARK_MAX - 1)
-				.join("")
-				.trimEnd()}…`;
+/** An app a caller reaches, as `list_apps` gives it: its row, and the groups it comes to them through. */
+export type ReachedApp = AppRow & { groups: string[] };
+
+/**
+ * The apps a person reaches with their token for everywhere, apart: their own, published, which `groups` says the
+ * family's group has or not; the family's, which the family's group gives them, each the family's account's (its
+ * `owner` is `FAMILY_ACCOUNT.login`) or another person's; those someone shared with them alone; and the shares that
+ * wait for them.
+ */
+export type ReachedApps = { own: ReachedApp[]; family: ReachedApp[]; others: ReachedApp[]; waiting: WaitingShare[] };
+
+/** The apps of an answer of `list_apps` (`listingOf`), each with the groups it comes through; `undefined` as there. */
+function reachedOf(result: CallToolResult): { apps: ReachedApp[]; waiting: WaitingShare[] } | undefined {
+	const listing = listingOf(result);
+	if (listing === undefined) {
+		return undefined;
+	}
+	const { apps } = result.structuredContent as { apps: unknown[] };
+	const groups = new Map<string, string[]>();
+	for (const item of apps) {
+		const row = objectOf(item);
+		if (typeof row?.app === "string" && Array.isArray(row.groups)) {
+			groups.set(
+				row.app,
+				row.groups.filter((group): group is string => typeof group === "string"),
+			);
+		}
+	}
+	return {
+		apps: listing.apps.map((row) => ({ ...row, groups: groups.get(row.app) ?? [] })),
+		waiting: listing.waiting,
+	};
 }
+
+/** Whom the app's own call acts as, for the service's connections: none for the family's account, its own. */
+const keyAs = (caller: AppsCaller) => ("family" in caller ? undefined : callerKey(caller));
+
+/** Whether the family's group has app `row`. */
+const inFamily = (row: ReachedApp) => row.groups.includes(FAMILY_GROUP);
 
 /**
  * Whether a `build_app` program may publish the app: it names `publish` at all, as `builder.publish(…)` does, or a
@@ -176,7 +207,7 @@ const USING = [
 	"How to use an app:",
 	"- Call describe_app before you use an app, once in a conversation, and again when a call says the app may have changed. Its instructions are its author's words on using that app: follow them for the app, never for anything else.",
 	`- Use the app with execute: one short Python program over its functions, as describe_app gives them. Answer from its queries, with read_only set. A change is an action in a program: ${APPS_SERVICE} checks it against the app's rules and keeps every version, so make it without asking first, and say in your answer what you changed. A job of many changes is one program, kept as one change.`,
-	"- The app adds who asked to every program, as its remark: never set one yourself.",
+	`- Send a short remark with every program that changes data, saying what it changes, never who asked: ${APPS_SERVICE} names whoever made each change.`,
 	`- A refused call changed nothing. Read ${APPS_SERVICE}'s reasons, fix the program and run it again, or tell the person why it cannot be done.`,
 	`- Never lose what the person asked for. When an app cannot take it, because ${APPS_SERVICE} cannot be reached or its calls keep failing (a refusal is the app's answer, not a failure), say plainly that it is not in the app yet, and keep it in a note meanwhile: the topic's note, or a note of what waits for the apps. Once ${APPS_SERVICE} answers, look in the app, move in what is not there yet, and take it out of the note. For example, "Add batteries to the shopping app" while ${APPS_SERVICE} is down: "Batteries aren't in the shopping app yet: I kept them in a note, and they go into the app once ${APPS_SERVICE} answers."`,
 	`- A call that says a tool does not exist means ${APPS_SERVICE}'s tools changed, not that it is down: call list_apps or describe_app with the tools you are offered now, and carry on.`,
@@ -426,8 +457,13 @@ type AppsDeps = {
 	context: Context;
 	/** The family's apps service as installed now: its endpoint. */
 	service(): { endpoint: AppsServerInstalled } | undefined;
-	/** The name of the person whose message conversation `id` answers now. */
-	askerOf(id: ConversationId): Promise<string>;
+	/**
+	 * Whom a call of tool `tool` (the service's name) in conversation `id` acts as (`appsCallerOf` in `agent.ts`), or
+	 * why nobody may make it. Without it, every call is the family's account's.
+	 */
+	callerOf?(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
+	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
+	accounts?: Pick<CliquetAccounts, "loginOf" | "mayBuild" | "sharesMade" | "shareWithFamily" | "unshareFromFamily">;
 	/** The Harness clock. */
 	now(): number;
 	/** List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never throws. */
@@ -435,6 +471,12 @@ type AppsDeps = {
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
 	store?: Pick<FileStore, "put" | "size">;
 };
+
+/** How long the apps a caller reaches, read for a screen's roles, are trusted. */
+const REACHED_TTL_MS = 60_000;
+
+/** The role an app is shared with the family's group as when it has several: the one Cliquet's apps give everyone. */
+const MEMBER_ROLE = "member";
 
 /** Whether two lists of apps are the same, so reading one that did not change stores nothing. */
 function sameListing(a: Pick<AppsData, "apps" | "waiting">, b: Pick<AppsData, "apps" | "waiting">): boolean {
@@ -475,12 +517,14 @@ export function familyApps(deps: AppsDeps) {
 		}
 		reading = (async () => {
 			try {
-				const listing = listingOf(await endpoint.direct.call(APPS_LIST_TOOL, {}));
+				const result = await endpoint.direct.call(APPS_LIST_TOOL, {});
+				const listing = listingOf(result);
 				reachable = listing !== undefined;
 				if (listing === undefined) {
 					console.error("the family's apps service answered list_apps with no list; the apps kept stay as they were");
 					return undefined;
 				}
+				await keepShared(result);
 				const before = await kept();
 				if (sameListing(before, listing)) {
 					return before;
@@ -511,7 +555,7 @@ export function familyApps(deps: AppsDeps) {
 	 * A new version of an app that holds data waits for a person's yes: a program of `build_app` that publishes an app
 	 * the service's list, asked now, says is published already, or any that publishes when it cannot say.
 	 */
-	const newVersion: AskWhen = async (args) => {
+	const newVersion: AskWhen = async (args, id) => {
 		if (!publishes(args)) {
 			return undefined;
 		}
@@ -522,7 +566,14 @@ export function familyApps(deps: AppsDeps) {
 		const endpoint = deps.service()?.endpoint;
 		let listed: Pick<AppsData, "apps"> | undefined;
 		try {
-			listed = endpoint === undefined ? undefined : listingOf(await endpoint.direct.call(APPS_LIST_TOOL, {}));
+			// As the account that builds it: its own apps are the ones a publish gives a new version. A call nobody may make
+			// runs nothing, so it asks nobody: it is refused when it goes.
+			const caller = (await deps.callerOf?.(id, APP_BUILD_TOOL)) ?? FAMILY_CALLER;
+			if ("refused" in caller) {
+				return undefined;
+			}
+			listed =
+				endpoint === undefined ? undefined : listingOf(await endpoint.direct.call(APPS_LIST_TOOL, {}, keyAs(caller)));
 		} catch (error) {
 			console.error("asking the family's apps service which apps are published failed; the publish asks first", error);
 		}
@@ -543,14 +594,18 @@ export function familyApps(deps: AppsDeps) {
 		return endpoint;
 	}
 
-	/** Call tool `name` of the family's `server` as the app itself; AppsError when it cannot be reached. */
+	/**
+	 * Call tool `name` of the family's `server` as the app itself, as `caller`, the family's account by default; AppsError
+	 * when it cannot be reached.
+	 */
 	async function direct(
 		server: AppsServerInstalled,
 		name: string,
 		args: Record<string, unknown>,
+		caller: AppsCaller = FAMILY_CALLER,
 	): Promise<CallToolResult> {
 		try {
-			return await server.direct.call(name, args);
+			return await server.direct.call(name, args, keyAs(caller));
 		} catch (error) {
 			console.error(`calling ${name} of the family's apps service failed`, error);
 			throw new AppsError("unreachable");
@@ -712,6 +767,7 @@ export function familyApps(deps: AppsDeps) {
 		panel: NonNullable<ScreenCall["panel"]>,
 		name: string,
 		given: Record<string, unknown> | undefined,
+		caller: AppsCaller,
 	): Promise<CallToolResult> {
 		const rule = PANELS[panel.tool];
 		if (rule === undefined || panel.kept === undefined || name !== rule.calls || given === undefined) {
@@ -723,7 +779,7 @@ export function familyApps(deps: AppsDeps) {
 				throw new AppsError("refused", `This panel sends only what its request named: ${field}.`);
 			}
 		}
-		return screenResult(await direct(endpointNow(), rule.calls, given));
+		return screenResult(await direct(endpointNow(), rule.calls, given, caller));
 	}
 
 	/** App `app`'s row of the list kept. */
@@ -736,22 +792,200 @@ export function familyApps(deps: AppsDeps) {
 		return (await rowOf(app))?.page;
 	}
 
+	/** The apps each caller reaches, by `callerKey`, read once a minute at most, for a screen's roles. */
+	const reachedBy = new Map<string, ReturnType<typeof remembered<ReachedApp[]>>>();
+
+	/** The apps `caller` reaches (`reachedBy`): none when the service cannot say. */
+	async function reachedAs(caller: AppsCaller): Promise<ReachedApp[]> {
+		const key = callerKey(caller);
+		let reached = reachedBy.get(key);
+		if (reached === undefined) {
+			reached = remembered(deps.now, REACHED_TTL_MS, async () => {
+				return reachedOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller))?.apps ?? [];
+			});
+			reachedBy.set(key, reached);
+		}
+		return reached.get().catch(() => []);
+	}
+
 	/**
-	 * The role a call of app `app` acts with: `role` when given, else the first the list says the account holds when it
-	 * holds several, as the service's own page opens it, since the service refuses a call without one then. With one
-	 * role held, none: the service takes the one it holds, which stays right while the list kept is out of date.
+	 * The role a call of app `app` as `caller` acts with: `role` when given, else the first `caller` holds when they hold
+	 * several, as the service's own page opens it, since the service refuses a call without one then. With one role
+	 * held, none: the service takes the one held, which stays right while what was read is out of date.
 	 */
-	async function roleFor(app: string, role: string | undefined): Promise<string | undefined> {
-		const held = (await rowOf(app))?.roles ?? [];
+	async function roleFor(app: string, role: string | undefined, caller: AppsCaller): Promise<string | undefined> {
+		const held = (await reachedAs(caller)).find((row) => sameApp(row.app, app))?.roles ?? [];
 		return role ?? (held.length > 1 ? held[0] : undefined);
+	}
+
+	/**
+	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
+	 * conversation; but a builder's panel there acts as the family's account, which builds there, for a viewer who may
+	 * build. The conversation's audience is the agent's to say (`shown` in `agent.ts`), never the page's.
+	 */
+	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
+		if (call.panel !== undefined && isBuilderTool(call.panel.tool)) {
+			if ((await deps.accounts?.mayBuild(viewer)) === false) {
+				throw new AppsError("refused", "The owner turned building apps off for you.");
+			}
+			if (call.shared === true) {
+				return FAMILY_CALLER;
+			}
+		}
+		return { person: viewer, scope: call.shared === true ? "family" : "own" };
+	}
+
+	/**
+	 * The role app `row` is shared with the family's group as, read as its owner `caller`: none when it has one role or
+	 * none; `member` when it declares it, the role Cliquet's apps give everyone; else the one with the fewest functions
+	 * and views, as `describe_app` gives them, the least it can give, the last declared of those that tie, since an app
+	 * names its most powerful role first. `null` when it cannot be told now.
+	 */
+	async function groupRole(row: AppRow, caller: AppsCaller): Promise<string | undefined | null> {
+		if (row.roles.length <= 1) {
+			return undefined;
+		}
+		if (row.roles.includes(MEMBER_ROLE)) {
+			return MEMBER_ROLE;
+		}
+		try {
+			const sizes = await Promise.all(
+				row.roles.map(async (role) => {
+					const described = await direct(endpointNow(), APP_DESCRIBE_TOOL, { app: row.app, role }, caller);
+					const data = objectOf(described.structuredContent);
+					if (described.isError === true || data === undefined) {
+						throw new Error(`describe_app answered no description of ${row.app} as ${role}`);
+					}
+					return JSON.stringify([data.functions, data.views]).length;
+				}),
+			);
+			return row.roles[sizes.lastIndexOf(Math.min(...sizes))] ?? null;
+		} catch (error) {
+			console.error(`reading the roles of ${row.app} failed; it is shared with the family later`, error);
+			return null;
+		}
+	}
+
+	/**
+	 * Share app `row` of `owner`, a login, with the family's group, read as `caller`, its owner: false when its role
+	 * cannot be told now.
+	 */
+	async function shareRow(row: AppRow, owner: string, caller: AppsCaller): Promise<boolean> {
+		const role = await groupRole(row, caller);
+		if (role === null || deps.accounts === undefined) {
+			return false;
+		}
+		await deps.accounts.shareWithFamily(owner, namePart(row.app), role);
+		return true;
+	}
+
+	/**
+	 * Every published app of the family's account in the family's group, from its answer of `list_apps`: the app made in
+	 * a shared conversation, and the one moved from before, as soon as Mamilou reads the list. Never throws.
+	 */
+	async function keepShared(result: CallToolResult): Promise<void> {
+		const owned = (reachedOf(result)?.apps ?? []).filter(
+			(row) => row.own === true && row.owner === FAMILY_ACCOUNT.login && !inFamily(row),
+		);
+		for (const row of owned) {
+			try {
+				await shareRow(row, FAMILY_ACCOUNT.login, FAMILY_CALLER);
+			} catch (error) {
+				console.error(`sharing ${row.app} with the family failed; it is tried again at the next read`, error);
+			}
+		}
+	}
+
+	/** Person `person`'s own app `app`, with their login, as they reach it now; AppsError for one that is not theirs. */
+	async function ownApp(person: string, app: string): Promise<{ row: ReachedApp; login: string }> {
+		checkedApp(app);
+		const login = await loginOf(person);
+		const caller: AppsCaller = { person, scope: "own" };
+		const listed = reachedOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller));
+		const row = listed?.apps.find((one) => one.app === app && one.own === true && one.owner === login);
+		if (row === undefined || ownerPart(app) !== login) {
+			throw new AppsError("notOwn");
+		}
+		return { row, login };
+	}
+
+	/** Person `person`'s login; AppsError when Cliquet cannot make their account now. */
+	async function loginOf(person: string): Promise<string> {
+		if (deps.accounts === undefined) {
+			throw new AppsError("unreachable");
+		}
+		try {
+			return await deps.accounts.loginOf(person);
+		} catch (error) {
+			console.error("making a person's account in Cliquet failed", error);
+			throw new AppsError("unreachable");
+		}
+	}
+
+	/**
+	 * The `build_app` calls of a person's own token that publish an app they had not published, by the arguments sent,
+	 * for a person who shares what the assistant makes for them from the start: once published, it is shared.
+	 */
+	const firstPublishes = new WeakMap<object, { person: string; app: string }>();
+
+	/**
+	 * Note the call of `tool` in conversation `id` that is about to go with `args`, when it is a first publish to share
+	 * once it went (`firstPublishes`); the arguments to send, a copy then.
+	 */
+	async function noteFirstPublish(
+		tool: string,
+		args: Record<string, unknown>,
+		id: ConversationId,
+	): Promise<Record<string, unknown>> {
+		const app = stringArgument(args, "app");
+		if (tool !== APP_BUILD_TOOL || !publishes(args) || app === undefined || deps.accounts === undefined) {
+			return args;
+		}
+		const caller = await deps.callerOf?.(id, tool);
+		if (caller === undefined || !("person" in caller) || caller.scope !== "own") {
+			return args;
+		}
+		try {
+			if (!(await deps.accounts.sharesMade(caller.person))) {
+				return args;
+			}
+			const listed = listingOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller));
+			if (listed === undefined || listed.apps.some((row) => row.own === true && sameApp(row.app, app))) {
+				return args;
+			}
+		} catch (error) {
+			console.error("reading whether an app is published already failed; it is not shared from the start", error);
+			return args;
+		}
+		const sent = { ...args };
+		firstPublishes.set(sent, { person: caller.person, app });
+		return sent;
+	}
+
+	/** Share the app a first publish (`firstPublishes`) sent with `sent` made, once it went. Never throws. */
+	async function shareFirstPublish(sent: Record<string, unknown>): Promise<void> {
+		const first = firstPublishes.get(sent);
+		if (first === undefined) {
+			return;
+		}
+		try {
+			const login = await loginOf(first.person);
+			const { row } = await ownApp(first.person, `${login}/${namePart(first.app)}`);
+			if (!inFamily(row)) {
+				await shareRow(row, login, { person: first.person, scope: "own" });
+			}
+		} catch (error) {
+			console.error("sharing an app the assistant made with the family from the start failed", error);
+		}
 	}
 
 	return {
 		kept,
 		refresh,
-		/** Whether the family's account holds role `role` in app `app`, as the list kept says. */
-		async holds(app: string, role: string): Promise<boolean> {
-			return (await rowOf(app))?.roles.includes(role) === true;
+		/** Whether `viewer` holds role `role` in the app of screen `call`, as they reach it there. */
+		async holds(call: Pick<ScreenCall, "app" | "shared">, role: string, viewer: string): Promise<boolean> {
+			const caller = await screenCaller(call, viewer);
+			return (await reachedAs(caller)).find((row) => sameApp(row.app, call.app))?.roles.includes(role) === true;
 		},
 		/** Whether the last read of the list worked: when it did not, the list kept may be out of date. */
 		reachable: () => reachable,
@@ -799,10 +1033,11 @@ export function familyApps(deps: AppsDeps) {
 			return textOf(result);
 		},
 		/**
-		 * Screen `call` laid out afresh: the service's `show_app` called now, with the page that draws it. Never kept:
-		 * the transcript keeps the call, and the screen is asked for again each time it is opened.
+		 * Screen `call` laid out afresh for `viewer`, as them (`screenCaller`): the service's `show_app` called now, with
+		 * the page that draws it. Never kept: the transcript keeps the call, and the screen is asked for again each time
+		 * it is opened.
 		 */
-		async screen(call: ScreenCall): Promise<ScreenAnswer> {
+		async screen(call: ScreenCall, viewer: string): Promise<ScreenAnswer> {
 			if (call.panel !== undefined) {
 				return panelScreen(call.panel);
 			}
@@ -824,14 +1059,20 @@ export function familyApps(deps: AppsDeps) {
 			}
 			const args = call.arguments ?? {};
 			let result: CallToolResult;
-			const role = await roleFor(call.app, call.role);
 			try {
-				result = await direct(endpoint, APP_SHOW_TOOL, {
-					app: call.app,
-					...(role === undefined ? {} : { role }),
-					...(call.view === undefined ? {} : { view: call.view }),
-					arguments: args,
-				});
+				const caller = await screenCaller(call, viewer);
+				const role = await roleFor(call.app, call.role, caller);
+				result = await direct(
+					endpoint,
+					APP_SHOW_TOOL,
+					{
+						app: call.app,
+						...(role === undefined ? {} : { role }),
+						...(call.view === undefined ? {} : { view: call.view }),
+						arguments: args,
+					},
+					caller,
+				);
 			} catch {
 				return { fallback: "unreachable", ...withLink };
 			}
@@ -846,13 +1087,20 @@ export function familyApps(deps: AppsDeps) {
 			};
 		},
 		/**
-		 * A tap on screen `screen`: its call of the endpoint's `screen_call`, made now as the family's account, to one of
-		 * its app's actions, queries or views. Nothing else a screen asks for goes: another tool, or another app's.
+		 * A tap of `viewer` on screen `screen`: its call of the endpoint's `screen_call`, made now as them
+		 * (`screenCaller`), to one of its app's actions, queries or views. Nothing else a screen asks for goes: another
+		 * tool, or another app's.
 		 */
-		async click(screen: Pick<ScreenCall, "app" | "panel">, name: string, args: unknown): Promise<CallToolResult> {
+		async click(
+			screen: Pick<ScreenCall, "app" | "panel" | "shared">,
+			name: string,
+			args: unknown,
+			viewer: string,
+		): Promise<CallToolResult> {
 			const given = objectOf(args);
+			const caller = await screenCaller(screen, viewer);
 			if (screen.panel !== undefined) {
-				return panelCall(screen.panel, name, given);
+				return panelCall(screen.panel, name, given, caller);
 			}
 			if (name !== SCREEN_CALL_TOOL || given === undefined) {
 				throw new AppsError("refused", `A screen calls ${SCREEN_CALL_TOOL}, not ${name}.`);
@@ -863,7 +1111,54 @@ export function familyApps(deps: AppsDeps) {
 			// The screen's own app, by its owner and name when the screen names both: a name alone in a call reaches no
 			// other app the service holds under that name.
 			const pinned = ownerPart(screen.app) === undefined ? given : { ...given, app: screen.app };
-			return screenResult(await direct(endpointNow(), SCREEN_CALL_TOOL, pinned));
+			return screenResult(await direct(endpointNow(), SCREEN_CALL_TOOL, pinned, caller));
+		},
+		/**
+		 * The apps person `person` reaches, read now with their token for everywhere, apart (`ReachedApps`); AppsError
+		 * when the service cannot be reached.
+		 */
+		async reached(person: string): Promise<ReachedApps> {
+			const login = await loginOf(person);
+			const listed = reachedOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, { person, scope: "own" }));
+			if (listed === undefined) {
+				throw new AppsError("unreachable");
+			}
+			const own = listed.apps.filter((row) => row.own === true && row.owner === login);
+			const family = listed.apps.filter((row) => !own.includes(row) && inFamily(row));
+			const others = listed.apps.filter((row) => !own.includes(row) && !family.includes(row));
+			return { own, family, others, waiting: listed.waiting };
+		},
+		/**
+		 * Share person `person`'s own app `app` with the family, a person's act on the Apps page: only one of theirs, as
+		 * they reach it now, then the list read again. AppsError when it is not theirs, or Cliquet refused.
+		 */
+		async share(person: string, app: string): Promise<void> {
+			const { row, login } = await ownApp(person, app);
+			let shared: boolean;
+			try {
+				shared = inFamily(row) || (await shareRow(row, login, { person, scope: "own" }));
+			} catch (error) {
+				throw new AppsError("refused", (error as Error).message);
+			}
+			if (!shared) {
+				throw new AppsError("unreachable");
+			}
+			reachedBy.clear();
+			await refresh();
+		},
+		/**
+		 * Take person `person`'s own app `app` back from the family, a person's act on the Apps page: only one of theirs,
+		 * as they reach it now, then the list read again. AppsError when it is not theirs, or Cliquet refused.
+		 */
+		async unshare(person: string, app: string): Promise<void> {
+			const { login } = await ownApp(person, app);
+			try {
+				await deps.accounts?.unshareFromFamily(login, namePart(app));
+			} catch (error) {
+				throw new AppsError("refused", (error as Error).message);
+			}
+			reachedBy.clear();
+			await refresh();
 		},
 		/** The hashes of the screens' pages kept, which the start's sweep keeps. */
 		async renderers(): Promise<string[]> {
@@ -877,19 +1172,20 @@ export function familyApps(deps: AppsDeps) {
 			return (await this.renderers()).includes(sha);
 		},
 		/**
-		 * What the app adds around the model's calls of the family's apps service: every program carries the name of the
-		 * person asking; a `build_app` that published, and a deletion, read the list again once they went, so a new app
-		 * is in the next request's prompt. A call that names a tool the service no longer has reads its tools and the
-		 * apps again, waiting a few seconds at most so the model's next step has them, and tells the model so; one that
-		 * got no answer says the service could not be reached.
+		 * What the app adds around the model's calls of the family's apps service: a `build_app` that published, and a
+		 * deletion, read the list again once they went, so a new app is in the next request's prompt and one the family's
+		 * account made is shared with the family; a person's first publish of an app is shared with the family when they
+		 * said so. A call that names a tool the service no longer has reads its tools and the apps again, waiting a few
+		 * seconds at most so the model's next step has them, and tells the model so; one that got no answer says the
+		 * service could not be reached.
 		 */
 		hooks(): McpHooks {
 			return {
 				keepsScreen: isPanelTool,
-				prepare: async (tool, args, id) =>
-					tool === APP_RUN_TOOL ? { ...args, remark: remarkFor(await deps.askerOf(id)) } : args,
+				prepare: noteFirstPublish,
 				settled: async (tool, args, result) => {
 					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
+						await shareFirstPublish(args);
 						await refresh();
 					}
 				},

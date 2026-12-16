@@ -72,7 +72,6 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 		harness,
 		context,
 		service: () => ({ endpoint }),
-		askerOf: async () => "Me",
 		now: () => 0,
 		store: {
 			put: async (chunks: Uint8Array[]) => {
@@ -114,7 +113,7 @@ test("a panel is drawn as its call kept it, with its own page, which never stand
 			kept: { page: PANEL, result: ASKED },
 		},
 	};
-	const drawn = await apps.screen(call);
+	const drawn = await apps.screen(call, OWNER);
 	assert.ok("renderer" in drawn, JSON.stringify(drawn));
 	assert.equal(drawn.layout, undefined, "a panel never lays itself out again");
 	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
@@ -124,22 +123,25 @@ test("a panel is drawn as its call kept it, with its own page, which never stand
 	assert.ok(await apps.isRenderer(drawn.renderer), "its page is served and swept as a screens' page is");
 
 	// A view drawn after it reads the renderer the endpoint names, not the panel's page.
-	const view = await apps.screen({ app: "family/compta" });
+	const view = await apps.screen({ app: "family/compta" }, OWNER);
 	assert.ok("renderer" in view);
 	assert.notEqual(view.renderer, drawn.renderer);
 	assert.deepEqual(read, [PANEL, RENDERER]);
 	// And the panel's page is read once.
-	await apps.screen(call);
+	await apps.screen(call, OWNER);
 	assert.deepEqual(read, [PANEL, RENDERER]);
 });
 
 test("a panel is drawn with the page its tool names now: the service serves only its latest", async () => {
 	const NEWER = "ui://cliquet/upload-5678.html";
 	const { apps, read } = await panelApps({ ask_for_data_file: NEWER }, [PANEL]);
-	const drawn = await apps.screen({
-		app: "family/compta",
-		panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
-	});
+	const drawn = await apps.screen(
+		{
+			app: "family/compta",
+			panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
+		},
+		OWNER,
+	);
 	assert.ok("renderer" in drawn, JSON.stringify(drawn));
 	assert.deepEqual(read, [NEWER], "never the one its call named, gone since");
 	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
@@ -148,14 +150,17 @@ test("a panel is drawn with the page its tool names now: the service serves only
 test("a panel shown before panels were kept says so, with the link its call gave when there is one", async () => {
 	const { apps } = await panelApps();
 	assert.deepEqual(
-		await apps.screen({ app: "family/compta", panel: { tool: "ask_for_data_file", input: { app: "compta" } } }),
+		await apps.screen({ app: "family/compta", panel: { tool: "ask_for_data_file", input: { app: "compta" } } }, OWNER),
 		{ fallback: "gone" },
 	);
 	const kept = { page: PANEL, result: { ...ASKED, link: "javascript:alert(1)" } };
-	const unreadable = await apps.screen({
-		app: "family/compta",
-		panel: { tool: "ask_for_data_file", input: {}, kept },
-	});
+	const unreadable = await apps.screen(
+		{
+			app: "family/compta",
+			panel: { tool: "ask_for_data_file", input: {}, kept },
+		},
+		OWNER,
+	);
 	assert.ok(!("link" in unreadable && unreadable.link), "only a web address is offered as a link");
 });
 
@@ -166,13 +171,13 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 		panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
 	};
 	const part = { app: ASKED.app, path: ASKED.path, size: 10, offset: 0, data: "aGVsbG8=" };
-	const answer = await apps.click(upload, "upload_file", part);
+	const answer = await apps.click(upload, "upload_file", part, OWNER);
 	assert.deepEqual(answer.structuredContent, { done: true, files: [] });
 	assert.deepEqual(calls.at(-1), { name: "upload_file", args: part });
 
 	const refusedOf = async (name: string, args: unknown) => {
 		const before = calls.length;
-		await assert.rejects(apps.click(upload, name, args), /panel/);
+		await assert.rejects(apps.click(upload, name, args, OWNER), /panel/);
 		assert.equal(calls.length, before, `${name} reached the service`);
 	};
 	await refusedOf("upload_file", { ...part, path: "data/other.csv" });
@@ -190,16 +195,21 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 			kept: { page: PANEL, result: { app: "compta", reference: "ref-1", link: ASKED.link } },
 		},
 	};
-	await apps.click(file, "upload_app_file", { reference: "ref-1", name: "bank.csv", size: 1, offset: 0, data: "" });
+	await apps.click(
+		file,
+		"upload_app_file",
+		{ reference: "ref-1", name: "bank.csv", size: 1, offset: 0, data: "" },
+		OWNER,
+	);
 	assert.equal(calls.at(-1)?.name, "upload_app_file");
 	await assert.rejects(
-		apps.click(file, "upload_app_file", { reference: "ref-2", name: "bank.csv", size: 1, offset: 0, data: "" }),
+		apps.click(file, "upload_app_file", { reference: "ref-2", name: "bank.csv", size: 1, offset: 0, data: "" }, OWNER),
 		/reference/,
 	);
-	await assert.rejects(apps.click(file, "upload_file", part), /upload_app_file/);
+	await assert.rejects(apps.click(file, "upload_file", part, OWNER), /upload_app_file/);
 	// A panel kept from before panels were kept calls nothing.
 	await assert.rejects(
-		apps.click({ app: "family/compta", panel: { tool: "ask_for_data_file", input: {} } }, "upload_file", part),
+		apps.click({ app: "family/compta", panel: { tool: "ask_for_data_file", input: {} } }, "upload_file", part, OWNER),
 	);
 });
 
