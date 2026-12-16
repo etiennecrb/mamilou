@@ -49,7 +49,7 @@ const TOOL_KINDS: readonly [RegExp, string, () => Child][] = [
 	[/^(bash|read|write|edit|create_artifact)$/, "computer", FileCodeIcon],
 	[/^(skill|read_pdf)$/, "read", FileTextIcon],
 	[/^update_plan$/, "plan", ListIcon],
-	[/^(list_apps|describe_app|execute|show_app|show|build_app|delete_app|accept_share)$/, "apps", LayoutGridIcon],
+	[/^(list_apps|describe_app|execute|show_app|show|build_app|delete_app)$/, "apps", LayoutGridIcon],
 ];
 
 /** What kind of tool `name` is, and its icon: a plug for one of no known kind. */
