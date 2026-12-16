@@ -448,6 +448,60 @@ test("the Apps page deletes a person's own app as them and the family's account'
 	}
 });
 
+test("a person the owner turned building off for may delete no app, the family's account's included, until it is on again", async () => {
+	fauxApps.reset();
+	const { createApp } = await import("../src/server/app.tsx");
+	const agent = await openApps();
+	const page = createApp(agent, { identify: async () => LEO });
+	const post = async (path: string, body: Record<string, string>) =>
+		(
+			await page.fetch(
+				new Request(`http://localhost${path}`, {
+					method: "POST",
+					headers: { "hx-request": "true" },
+					body: new URLSearchParams(body),
+				}),
+			)
+		).text();
+	try {
+		const me = agent.as(OWNER);
+		const leo = agent.as(LEO);
+		await chat(leo, "build the diary app", "barred-delete-diary");
+		const diary = `${await loginOf(agent, LEO)}/diary`;
+		await leo.apps.list();
+		assert.deepEqual([...(await leo.apps.deletable())].sort(), [diary, "family/shopping"].sort());
+
+		await me.usage?.setMayBuild(LEO, false);
+		assert.deepEqual([...(await leo.apps.deletable())], [], "the page offers him no Delete");
+		const deletes = () => fauxApps.callers.filter((call) => call.tool === "delete_app").length;
+		const before = deletes();
+		for (const [app, name] of [
+			["family/shopping", "shopping"],
+			[diary, "diary"],
+		] as const) {
+			await assert.rejects(
+				leo.apps.remove(app, name),
+				(error) => error instanceof AppsError && error.reason === "barred",
+				`${app} is refused, the family's account deleting nothing for him`,
+			);
+		}
+		const refused = await post("/apps/delete", { app: "family/shopping", confirm: "shopping" });
+		assert.match(
+			refused,
+			/Making apps is turned off for you, and deleting them with it: hide one you don’t want to see instead\./,
+		);
+		assert.match(refused, /href="\/apps\/family\/shopping"/, "still there");
+		assert.equal(deletes(), before, "nothing was asked of Cliquet");
+
+		await me.usage?.setMayBuild(LEO, true);
+		assert.deepEqual([...(await leo.apps.deletable())].sort(), [diary, "family/shopping"].sort());
+		await post("/apps/delete", { app: "family/shopping", confirm: "shopping" });
+		assert.equal(fauxApps.callers.findLast((call) => call.tool === "delete_app")?.login, "family");
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a person the owner turned building off for is never offered the builder, nor builds in a shared conversation", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
