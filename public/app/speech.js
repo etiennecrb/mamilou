@@ -244,7 +244,7 @@ async function speakInCloud(chunks, language, waking) {
 		return;
 	}
 	if (audio.state !== "running") {
-		fallBack(chunks, language);
+		fallBack(chunks, language, `the audio is ${audio.state} ${WAKE_MS} ms after the press`);
 		return;
 	}
 	const fetchAt = (index) => {
@@ -260,7 +260,7 @@ async function speakInCloud(chunks, language, waking) {
 			buffer = await next;
 		} catch (error) {
 			if (own === session) {
-				fallBack(chunks.slice(index), language, error.words);
+				fallBack(chunks.slice(index), language, error);
 			}
 			return;
 		}
@@ -271,9 +271,9 @@ async function speakInCloud(chunks, language, waking) {
 		next = index + 1 < chunks.length ? fetchAt(index + 1) : undefined;
 		try {
 			await playing;
-		} catch {
+		} catch (error) {
 			if (own === session) {
-				fallBack(chunks.slice(index), language);
+				fallBack(chunks.slice(index), language, error);
 			}
 			return;
 		}
@@ -284,19 +284,28 @@ async function speakInCloud(chunks, language, waking) {
 	stop();
 }
 
-/** The device's voice reads what the cloud voice could not, or the reading stops and says why (`words`, the server's). */
-function fallBack(chunks, language, words) {
+/**
+ * The device's voice reads what the cloud voice could not, or the reading stops and says why: in the server's words
+ * when the refusal (`reason`) carries them. Why the cloud voice gave up (an HTTP status, audio that would not decode,
+ * audio the system stopped) goes to the console, for whoever wonders why the voice changed: never what was read.
+ */
+function fallBack(chunks, language, reason) {
 	// A piece fetched ahead is not needed any more, nor one halted, which would play over the device's voice once the
 	// audio runs again.
 	reading.controller.abort();
 	reading.source?.stop();
-	if (voiceFor(language) !== undefined) {
+	const onDevice = voiceFor(language) !== undefined;
+	console.warn(
+		`read aloud: the cloud voice failed, ${onDevice ? "the device's voice reads on" : "the reading stops"}:`,
+		reason,
+	);
+	if (onDevice) {
 		const pieces = chunks.flatMap((lines) => lines.flatMap((line) => chunksOf(line)));
 		reading.utterances = speakOnDevice(pieces, language, () => stop());
 		return;
 	}
 	stop();
-	const said = words || stopControl()?.dataset.failedLabel || "";
+	const said = reason?.words || stopControl()?.dataset.failedLabel || "";
 	announce(said);
 	document.getElementById("toaster")?.toast?.({ category: "error", title: said });
 }
