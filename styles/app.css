@@ -2868,12 +2868,6 @@
 	.app-tile-menu {
 		@apply absolute end-2 top-2 z-10 has-[[aria-expanded=true]]:z-20;
 	}
-	.app-list {
-		@apply flex flex-col divide-y rounded-lg border;
-	}
-	.app-row {
-		@apply flex min-w-0 items-center gap-2 px-3 py-2;
-	}
 	/* An app's page: on a wide screen its screen under the page's header, as any page's content; on a phone, a thin bar
 	   in place of the header, as the panel's (`panel-header`), and the screen over the rest, edge to edge, inside the
 	   notch and the home bar. The frame's own height (app/screens.js) still grows past the screen, which then scrolls. */

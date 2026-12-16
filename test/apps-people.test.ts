@@ -110,7 +110,7 @@ test("two people each make an app in a private conversation, as themselves, and 
 		);
 		const leoReaches = await leo.apps.reached();
 		assert.ok(
-			[...leoReaches.own, ...leoReaches.family, ...leoReaches.others].every((row) => row.app !== `${zoeLogin}/diary`),
+			[...leoReaches.own, ...leoReaches.family].every((row) => row.app !== `${zoeLogin}/diary`),
 			"he never reaches hers",
 		);
 		// Asked for it, his assistant finds none.
@@ -204,7 +204,7 @@ test("a person's search and kept list find their own app, never another's privat
 		);
 		const his = await leo.apps.kept();
 		assert.ok(
-			[...his.own, ...his.family, ...his.others, ...his.waiting].every((row) => row.app !== diary),
+			[...his.own, ...his.family].every((row) => row.app !== diary),
 			"nothing of it kept for him",
 		);
 
@@ -429,7 +429,7 @@ test("the Apps page deletes a person's own app as them and the family's account'
 			(error) => error instanceof AppsError && error.reason === "notOwn",
 			"hers is hers to delete",
 		);
-		await assert.rejects(leo.apps.remove("marie/recipes", "recipes"), AppsError, "nor anyone else's");
+		await assert.rejects(leo.apps.remove("marie/films", "films"), AppsError, "nor anyone else's");
 		assert.deepEqual(deletes(), [], "nothing was asked of Cliquet");
 
 		await zoe.apps.remove(diary, "diary");

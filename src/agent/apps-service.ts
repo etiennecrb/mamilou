@@ -37,14 +37,13 @@ export function endpointAddress(base: string): string {
 }
 
 /**
- * The person's tools, the same for everyone: list the apps, describe one, run a program over its functions, show one
- * of its views, and accept or decline a share. An app's own functions are called inside `execute`'s program.
+ * The person's tools, the same for everyone: list the apps, describe one, run a program over its functions, and show
+ * one of its views. An app's own functions are called inside `execute`'s program.
  */
 export const APPS_LIST_TOOL = "list_apps";
 export const APP_DESCRIBE_TOOL = "describe_app";
 export const APP_RUN_TOOL = "execute";
 export const APP_SHOW_TOOL = "show_app";
-export const SHARE_ACCEPT_TOOL = "accept_share";
 /** The name `show_app` had in Cliquet's first version, which conversations from then still name in their transcript. */
 export const LEGACY_SHOW_TOOL = "show";
 /** The tool a drawn screen calls its app with, which the model is never offered. */
@@ -123,7 +122,7 @@ export function buildsApps(tools: readonly { name: string }[]): boolean {
  * - the builder's that read its docs and write, check and publish a draft go: a new version of an app that holds data
  *   asks first all the same (`apps.ts`).
  *
- * Every other tool is Never: accepting or declining a share and deleting an app are a person's, on the Apps page; a
+ * Every other tool is Never: deleting an app is a person's, on the Apps page, and no share waits for anyone here; a
  * screen's and a panel's relays are for those only; `preview_app` would tell the model the person sees a draft's view,
  * which the app draws nowhere; and nothing that shares an app, makes a token or a webhook is the model's, a new tool
  * the service adds included.

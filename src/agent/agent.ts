@@ -1957,8 +1957,6 @@ export async function openAgent(
 				reachable: () => apps.reachable(person),
 				/** Hide an app from Mamilou for them, or show it again: their prompt and their Apps page only. */
 				hide: (app: string, hidden: boolean) => apps.hide(person, app, hidden),
-				/** Accept a share that waits for them, as them. */
-				accept: (app: string) => apps.accept(person, app),
 				/** Delete one of their own apps, as them, or one of the family's account's, as it, confirmed by its name. */
 				remove: (app: string, confirm: string) => apps.remove(person, app, confirm),
 				/** The apps they may delete: their own, and the family's account's. */

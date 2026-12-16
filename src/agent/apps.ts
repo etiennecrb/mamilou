@@ -10,10 +10,10 @@
 //   conversation's person limited to the family's group, or the family's account for building in a shared
 //   conversation. So Cliquet's history names who made each change, and the app adds no name to a program's remark.
 // - The prompt's `apps` section names the apps the conversation reaches, as Mamilou last read the service's lists
-//   (`app.apps`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own apps, the
-//   family's and those shared with them alone; in a shared one, the family's alone, never anyone's own. Mamilou reads
-//   the family's list as the family's account, and a person's as them. The section changes only when a list does, so
-//   the prompt's cache holds. An app's own words, its instructions, come only in `describe_app`'s answer.
+//   (`app.apps`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own apps and
+//   the family's; in a shared one, the family's alone, never anyone's own. Mamilou reads the family's list as the
+//   family's account, and a person's as them. The section changes only when a list does, so the prompt's cache holds.
+//   An app's own words, its instructions, come only in `describe_app`'s answer.
 // - A screen acts as whoever looks at it, limited as the conversation it is in is.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -40,7 +40,6 @@ import {
 	type ScreenCall,
 	stringArgument,
 	viewFor,
-	type WaitingShare,
 } from "./apps-model.ts";
 import {
 	APP_BUILD_TOOL,
@@ -53,7 +52,6 @@ import {
 	isPanelTool,
 	PANELS,
 	SCREEN_CALL_TOOL,
-	SHARE_ACCEPT_TOOL,
 } from "./apps-service.ts";
 import { type CatalogEntry, resourceUriOf } from "./catalog.ts";
 import {
@@ -108,20 +106,21 @@ function rowsOf<T>(value: unknown, row: (item: Record<string, unknown>) => T | u
 		.slice(0, APPS_MAX);
 }
 
-/** An answer of `list_apps`: the apps the account that asked reaches, and the shares that wait for it. */
-type Listing = { apps: AppRow[]; waiting: WaitingShare[] };
+/** An answer of `list_apps`: the apps the account that asked reaches. */
+type Listing = { apps: AppRow[] };
 
 /**
- * The apps an account reaches and the shares that wait, from the answer of `list_apps`: each app's words cleaned of
- * what a reader cannot see and cut. An app of the account's own that was never published is a draft, with no page and
- * no role yet: it is left out until it is. `undefined` for an answer that is an error or holds no list.
+ * The apps an account reaches, from the answer of `list_apps`: each app's words cleaned of what a reader cannot see
+ * and cut. An app of the account's own that was never published is a draft, with no page and no role yet: it is left
+ * out until it is. The shares that wait for the account are not read: nothing here makes one, nor accepts one.
+ * `undefined` for an answer that is an error or holds no list.
  */
 export function listingOf(result: CallToolResult): Listing | undefined {
 	const data = result.structuredContent;
 	if (result.isError === true || typeof data !== "object" || data === null || Array.isArray(data)) {
 		return undefined;
 	}
-	const { apps, waiting } = data as Record<string, unknown>;
+	const { apps } = data as Record<string, unknown>;
 	if (!Array.isArray(apps)) {
 		return undefined;
 	}
@@ -150,16 +149,6 @@ export function listingOf(result: CallToolResult): Listing | undefined {
 				...(item.published === true ? { own: true as const } : {}),
 			};
 		}),
-		waiting: rowsOf(waiting, (item): WaitingShare | undefined => {
-			const app = appOf(item);
-			return app === undefined
-				? undefined
-				: {
-						app,
-						owner: line(item.owner, NAME_MAX) ?? ownerPart(app) ?? "",
-						role: line(item.role, NAME_MAX) ?? "",
-					};
-		}),
 	};
 }
 
@@ -168,14 +157,14 @@ export type ReachedApp = AppRow & { groups: string[] };
 
 /**
  * The apps a person reaches with their token for everywhere, apart: their own, published, which `groups` says the
- * family's group has or not; the family's, which the family's group gives them, each the family's account's (its
- * `owner` is `FAMILY_LOGIN`) or another person's; those someone shared with them alone; and the shares that wait for
- * them.
+ * family's group has or not; and the family's, which the family's group gives them, each the family's account's (its
+ * `owner` is `FAMILY_LOGIN`) or another person's. One that came to them some other way, shared with them alone, is
+ * neither: nothing here makes such a share, so it is left out.
  */
-export type ReachedApps = { own: ReachedApp[]; family: ReachedApp[]; others: ReachedApp[]; waiting: WaitingShare[] };
+export type ReachedApps = { own: ReachedApp[]; family: ReachedApp[] };
 
 /** The apps of an answer of `list_apps` (`listingOf`), each with the groups it comes through; `undefined` as there. */
-function reachedOf(result: CallToolResult): { apps: ReachedApp[]; waiting: WaitingShare[] } | undefined {
+function reachedOf(result: CallToolResult): { apps: ReachedApp[] } | undefined {
 	const listing = listingOf(result);
 	if (listing === undefined) {
 		return undefined;
@@ -191,10 +180,7 @@ function reachedOf(result: CallToolResult): { apps: ReachedApp[]; waiting: Waiti
 			);
 		}
 	}
-	return {
-		apps: listing.apps.map((row) => ({ ...row, groups: groups.get(row.app) ?? [] })),
-		waiting: listing.waiting,
-	};
+	return { apps: listing.apps.map((row) => ({ ...row, groups: groups.get(row.app) ?? [] })) };
 }
 
 /** Whom the app's own call acts as, for the service's connections: none for the family's account, its own. */
@@ -231,7 +217,7 @@ const USING = [
 	`- Never lose what the person asked for. When an app cannot take it, because ${APPS_SERVICE} cannot be reached or its calls keep failing (a refusal is the app's answer, not a failure), say plainly that it is not in the app yet, and keep it in a note meanwhile: the topic's note, or a note of what waits for the apps. Once ${APPS_SERVICE} answers, look in the app, move in what is not there yet, and take it out of the note. For example, "Add batteries to the shopping app" while ${APPS_SERVICE} is down: "Batteries aren't in the shopping app yet: I kept them in a note, and they go into the app once ${APPS_SERVICE} answers."`,
 	`- A call that says a tool does not exist means ${APPS_SERVICE}'s tools changed, not that it is down: call list_apps or describe_app with the tools you are offered now, and carry on.`,
 	`- show_app draws one of an app's views beside the conversation, for the person to look at and tap. It is an extra: answer in words all the same, from the app's queries. When a tool asks the person for a file, it shows them a panel in the conversation where they upload it: tell them it is there. ${APPS_SERVICE} has no web page here, so there is no link to an app or an upload to give.`,
-	"- A share sent to a person waits until they accept it on [the Apps page](/apps), where they also share their own apps with the family, hide an app from you or delete one: those are theirs, never yours.",
+	"- On [the Apps page](/apps) each person shares their own apps with the family, hides an app from you or deletes one: those are theirs, never yours.",
 	"- An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation. When a program says one is open, it was begun with the same account, perhaps in another conversation: see what it holds, tell the person, and ask before you commit it, roll it back or add to it.",
 ].join("\n");
 
@@ -300,13 +286,13 @@ function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): str
 	const view = viewFor(kept, audience.person);
 	const hidden = new Set(view.hidden);
 	const shown = (rows: readonly AppRow[]) => rows.filter((row) => !hidden.has(row.app));
-	const [own, family, others] = [shown(view.own), shown(view.family), shown(view.others)];
+	const [own, family] = [shown(view.own), shown(view.family)];
 	const making = audience.sharesMade
 		? "- The person chose to share what you make for them: an app you make here is shared with the family from its first publish, so it is the family's, and nothing anyone in the family must not see goes in it."
 		: "- What you make here stays the person's own: an app you make here is theirs alone until they share it with the family on the Apps page. When it is one the whole family would use, such as the chores, say they can share it there.";
 	return [
 		"In this conversation:",
-		"- It is the person's own, so you act as their own account: you reach their own apps, the family's, and those someone shared with them alone.",
+		"- It is the person's own, so you act as their own account: you reach their own apps and the family's.",
 		making,
 		`- The remark of builder.publish(remark), as every remark, says what changed, never who asked: ${APPS_SERVICE} names the person.`,
 		"",
@@ -317,7 +303,6 @@ function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): str
 			: appLines(own, (row) => (row.shared === true ? " (shared with the family)" : " (theirs alone)"))),
 		"The family's apps:",
 		...(family.length === 0 ? ["- (The family has no app yet.)"] : appLines(family)),
-		...(others.length === 0 ? [] : ["Shared with them alone:", ...appLines(others)]),
 	].join("\n");
 }
 
@@ -591,25 +576,21 @@ function familyOf(reached: ReachedApp[]): AppRow[] {
 }
 
 /** Person `login`'s apps apart (`ReachedApps`), from their own answer of `list_apps` (`reachedOf`). */
-function apart(login: string, listed: { apps: ReachedApp[]; waiting: WaitingShare[] }): ReachedApps {
+function apart(login: string, listed: { apps: ReachedApp[] }): ReachedApps {
 	const own = listed.apps.filter((row) => row.own === true && row.owner === login);
-	const family = listed.apps.filter((row) => !own.includes(row) && inFamily(row));
-	const others = listed.apps.filter((row) => !own.includes(row) && !family.includes(row));
-	return { own, family, others, waiting: listed.waiting };
+	return { own, family: listed.apps.filter((row) => !own.includes(row) && inFamily(row)) };
 }
 
 /** What is kept of a person's apps (`PersonApps`), from those they reach apart: their own, marked once shared. */
 function personOf(reached: ReachedApps): PersonApps {
 	return {
 		own: reached.own.map((row) => ({ ...rowOnly(row), ...(inFamily(row) ? { shared: true as const } : {}) })),
-		others: reached.others.map(rowOnly),
-		waiting: reached.waiting,
 	};
 }
 
 /**
  * Reads of a list, one at a time for each key: whoever asks while one runs gets the next, which they all share, since
- * a read that began before a change, an accepted share say, may miss it. A read never throws.
+ * a read that began before a change, a share with the family say, may miss it. A read never throws.
  */
 function queuedReads() {
 	const reading = new Map<string, Promise<unknown>>();
@@ -753,10 +734,7 @@ export function familyApps(deps: AppsDeps) {
 		await changeKept((doc) => {
 			doc.family = others(doc.family);
 			doc.people = Object.fromEntries(
-				Object.entries(doc.people).map(([person, theirs]) => [
-					person,
-					{ own: others(theirs.own), others: others(theirs.others), waiting: others(theirs.waiting) },
-				]),
+				Object.entries(doc.people).map(([person, theirs]) => [person, { own: others(theirs.own) }]),
 			);
 			doc.hidden = Object.fromEntries(
 				Object.entries(doc.hidden).map(([person, hidden]) => [person, hidden.filter((one) => one !== app)]),
@@ -1006,7 +984,7 @@ export function familyApps(deps: AppsDeps) {
 	 */
 	async function pageOf(app: string, viewer: string): Promise<string | undefined> {
 		const view = await viewOf(viewer);
-		return [...view.own, ...view.family, ...view.others].find((row) => sameApp(row.app, app))?.page;
+		return [...view.own, ...view.family].find((row) => sameApp(row.app, app))?.page;
 	}
 
 	/** The apps each caller reaches, by `callerKey`, read once a minute at most, for a screen's roles. */
@@ -1252,19 +1230,6 @@ export function familyApps(deps: AppsDeps) {
 				const others = hiddenFor(doc, person).filter((listed) => listed !== app);
 				doc.hidden = { ...doc.hidden, [person]: hidden ? [...others, app] : others };
 			});
-		},
-		/**
-		 * Accept every role of share `app`, which waits for person `person`, their act on the Apps page, as them; then read
-		 * their list again.
-		 */
-		async accept(person: string, app: string): Promise<string> {
-			checkedApp(app);
-			const result = await direct(endpointNow(), SHARE_ACCEPT_TOOL, { app }, { person, scope: "own" });
-			if (result.isError === true) {
-				throw new AppsError("refused", textOf(result));
-			}
-			await refreshPerson(person);
-			return textOf(result);
 		},
 		/**
 		 * The role the family would get of person `person`'s own app `app` if they shared it now, read as them: none when

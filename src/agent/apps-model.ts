@@ -1,10 +1,10 @@
 // The family's apps as the app keeps them and the interface reads them: the lists Mamilou read from the family's
-// apps service (`apps.ts`), the family's and each person's, the shares that wait, the apps each person hid from
-// Mamilou, and a call's name in the transcript. The interface reads this module, so it reaches no configuration.
+// apps service (`apps.ts`), the family's and each person's own, the apps each person hid from Mamilou, and a call's
+// name in the transcript. The interface reads this module, so it reaches no configuration.
 
 import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
 import { type Language, t } from "../i18n.ts";
-import { APP_DESCRIBE_TOOL, APP_SHOW_TOOL, APPS_LIST_TOOL, SHARE_ACCEPT_TOOL } from "./apps-service.ts";
+import { APP_DESCRIBE_TOOL, APP_SHOW_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
 
 /** The skill that makes an app, which brings the builder's tools into its conversation (`skills/creating-apps`). */
 export const CREATING_APPS_SKILL = "creating-apps";
@@ -29,9 +29,6 @@ export type AppRow = {
 	shared?: true;
 };
 
-/** A share that waits for a person to accept it: only its app, its owner and the role it gives. */
-export type WaitingShare = { app: string; owner: string; role: string };
-
 /**
  * Where a screens' page read from the family's apps service is kept: its bytes in the file store, or its refusal for
  * loading code from elsewhere. One that could not be read is not kept, and is read again at the next screen.
@@ -40,10 +37,10 @@ type RendererKept = { sha: string } | { refused: "outside" };
 
 /**
  * What Mamilou keeps of one person's apps, as they last read them with their own token: their own, published, each
- * `shared` once the family has it; those someone shared with them alone, which they accepted; and the shares that wait
- * for them.
+ * `shared` once the family has it. Nothing here shares an app with one person alone (`share_app` is never the
+ * model's, and nobody signs in to the service), so a list's other apps and its waiting shares are not kept.
  */
-export type PersonApps = { own: AppRow[]; others: AppRow[]; waiting: WaitingShare[] };
+export type PersonApps = { own: AppRow[] };
 
 /**
  * What the app keeps of the apps:
@@ -68,7 +65,7 @@ export type KeptApps = {
 /** Version 1: the one list the family's account read, the shares waiting for it, and the apps hidden for everyone. */
 type KeptAppsV1 = Pick<KeptApps, "renderers" | "panels"> & {
 	apps?: AppRow[];
-	waiting?: WaitingShare[];
+	waiting?: unknown;
 	hidden?: string[];
 };
 
@@ -102,15 +99,10 @@ export const AppsDoc = defineDoc<KeptApps>({
 	checkpointWhen: () => true,
 });
 
-/**
- * The apps one person sees, as kept: their own, the family's but their own, those shared with them alone, the shares
- * that wait for them, and those they hid from Mamilou.
- */
+/** The apps one person sees, as kept: their own, the family's but their own, and those they hid from Mamilou. */
 export type AppsView = {
 	own: AppRow[];
 	family: AppRow[];
-	others: AppRow[];
-	waiting: WaitingShare[];
 	hidden: string[];
 };
 
@@ -121,32 +113,24 @@ export function hiddenFor(kept: KeptApps | undefined, person: string): string[] 
 
 /**
  * What person `person` sees of the apps kept (`AppsView`). Their app the family has is theirs, never in the family's
- * too, and one of the family's is never among those shared with them alone.
+ * too.
  */
 export function viewFor(kept: KeptApps | undefined, person: string): AppsView {
-	const theirs = kept?.people[person];
-	const own = theirs?.own ?? [];
+	const own = kept?.people[person]?.own ?? [];
 	const mine = new Set(own.map((row) => row.app));
-	const family = (kept?.family ?? []).filter((row) => !mine.has(row.app));
-	const familys = new Set(family.map((row) => row.app));
 	return {
 		own,
-		family,
-		others: (theirs?.others ?? []).filter((row) => !mine.has(row.app) && !familys.has(row.app)),
-		waiting: theirs?.waiting ?? [],
+		family: (kept?.family ?? []).filter((row) => !mine.has(row.app)),
 		hidden: hiddenFor(kept, person),
 	};
 }
 
-/**
- * The apps a person sees as one list (`AppsView`), theirs first, then the family's, then those shared with them alone,
- * with the shares that wait for them and those they hid.
- */
-export type AppsData = { apps: AppRow[]; waiting: WaitingShare[]; hidden: string[] };
+/** The apps a person sees as one list (`AppsView`), theirs first, then the family's, with those they hid. */
+export type AppsData = { apps: AppRow[]; hidden: string[] };
 
 /** A person's view (`AppsView`) as one list (`AppsData`). */
 export function flatView(view: AppsView): AppsData {
-	return { apps: [...view.own, ...view.family, ...view.others], waiting: view.waiting, hidden: view.hidden };
+	return { apps: [...view.own, ...view.family], hidden: view.hidden };
 }
 
 /**
@@ -255,8 +239,5 @@ export function appCallLabel(tool: string, args: unknown, language: Language): s
 		const view = stringArgument(args, "view");
 		return view === undefined ? named : `${named} · ${words(view)}`;
 	}
-	if (tool === APP_DESCRIBE_TOOL) {
-		return `${named} · ${t(language, "appOpened")}`;
-	}
-	return tool === SHARE_ACCEPT_TOOL ? `${named} · ${t(language, "appShareAccepted")}` : named;
+	return tool === APP_DESCRIBE_TOOL ? `${named} · ${t(language, "appOpened")}` : named;
 }

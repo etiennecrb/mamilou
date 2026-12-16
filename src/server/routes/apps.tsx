@@ -87,7 +87,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	 */
 	async function appsPage(my: Me, read: boolean): Promise<AppsPageData> {
 		const listed = read ? await my.apps.list() : { view: await my.apps.kept(), read: my.apps.reachable() };
-		const view = listed?.view ?? { own: [], family: [], others: [], waiting: [], hidden: [] };
+		const view = listed?.view ?? { own: [], family: [], hidden: [] };
 		const [deletable, logins, people] = await Promise.all([
 			my.apps.deletable().catch(() => new Set<string>()),
 			my.apps.logins(),
@@ -161,12 +161,8 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		});
 	});
 
-	// Accepting a share, sharing one's own app with the family or taking it back, hiding an app from Mamilou, deleting
-	// one: a person's acts, never the model's.
-	app.post("/apps/shares", async (c) => {
-		const shared = field(await c.req.parseBody(), "app");
-		return appsChange(c, (my) => my.apps.accept(shared));
-	});
+	// Sharing one's own app with the family or taking it back, hiding an app from Mamilou, deleting one: a person's
+	// acts, never the model's.
 	app.post("/apps/share", async (c) => {
 		const shared = field(await c.req.parseBody(), "app");
 		return appsChange(c, (my) => my.apps.share(shared), "appsShareNotOwn");
