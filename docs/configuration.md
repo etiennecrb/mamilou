@@ -214,7 +214,7 @@ The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet): the 
 
 Its tools follow Cliquet's. They are listed at each start, each night, when the Apps page opens, and when a call names a tool Cliquet no longer has. A tool keeps its mode, and one the app does not know starts on Never. Everyone acts as the family's account for now, so every app is the family's, and nobody signs in to Cliquet. When the account may build apps, the same endpoint has the builder's tools, which a conversation has only once it makes an app.
 
-Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other. A deployment that switched one on as The family's apps service before keeps it as a plain connector, with its modes, but loses its Apps page until it runs its own Cliquet.
+Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other, whose tools that hand out access, such as `create_token`, its review proposes on Never. A deployment that switched one on as The family's apps service before keeps it as a plain connector, with its modes, but loses its Apps page until it runs its own Cliquet.
 
 ### The deployment's own Cliquet
 

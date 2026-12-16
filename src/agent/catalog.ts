@@ -18,7 +18,7 @@ import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-wor
 import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { type AddressProblem, publicAddress } from "./address.ts";
-import { FAMILY_APPS, familyAppsMode } from "./apps-service.ts";
+import { ACCESS_TOOLS, FAMILY_APPS, familyAppsMode } from "./apps-service.ts";
 import { BUILT_IN_CONNECTORS, builtInServer, type ConnectorView, takesKey } from "./connectors.ts";
 import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
@@ -322,7 +322,8 @@ function cleanSchema(value: unknown): JsonObject[string] {
  * Never. That is the server's word, so the owner confirms it.
  */
 function proposedMode(tool: Tool, index: number): Mode {
-	if (index >= CONNECTOR_TOOLS_MAX) {
+	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call.
+	if (index >= CONNECTOR_TOOLS_MAX || ACCESS_TOOLS.has(tool.name)) {
 		return "never";
 	}
 	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {

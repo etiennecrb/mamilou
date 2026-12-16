@@ -56,7 +56,10 @@ export const SCREEN_CALL_TOOL = "screen_call";
  */
 export const APP_BUILD_TOOL = "build_app";
 export const APP_DELETE_TOOL = "delete_app";
-/** The tools that hand out access to the account: sharing an app, making a token or a webhook. */
+/**
+ * The tools that hand out access to an account: sharing an app, making a token or a webhook. They are never the
+ * model's, here or on any server the owner adds that lists them (`proposedMode` in `catalog.ts`).
+ */
 export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 	"share_app",
 	"revoke_share",
