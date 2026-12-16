@@ -93,7 +93,7 @@ Cliquet:
   /apps/<owner>/<name>, over the whole page: its screen alone, on the view the app opens on, where the app's own tabs
   and role switch are; on a phone, it fills the screen under a thin bar, «App» (“App”), whose × goes back to
   the Apps page, as a swipe to the right on that bar or the screen's left edge does;
-- then «Partagées avec la famille» (“Shared with the family”): the apps someone shared, waiting, with only their name,
+- then «En attente pour toi» (“Waiting for you”): the apps someone shared, waiting, with only their name,
   owner and role, and «Accepter» (“Accept”), which only a person presses;
 - each app's menu: «Ouvrir dans Cliquet» (“Open in Cliquet”), «Masquer pour {assistant}» (“Hide from {assistant}”), which
   takes it out of your prompt and the list but keeps it in Cliquet, and «Supprimer…» (“Delete…”), for the family's own
