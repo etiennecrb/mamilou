@@ -26,7 +26,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { FAMILY_LOGIN } from "./apps-model.ts";
 import { endpointAddress } from "./apps-service.ts";
-import { type CliquetEmbed, CliquetError } from "./cliquet.ts";
+import { type CliquetEmbed, CliquetError, type CliquetGroup } from "./cliquet.ts";
 import { SignInsDoc } from "./connectors.ts";
 import type { Bearer } from "./mcp.ts";
 import type { Sealer } from "./seal.ts";
@@ -455,6 +455,10 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		async shareWithFamily(owner: string, name: string, role?: string): Promise<void> {
 			await joinFamily(owner);
 			await embed.shareWithGroup(FAMILY_GROUP, owner, name, role);
+		},
+		/** The apps shared with the family's group, each under a role: none while Cliquet has no such group. */
+		async familyShares(): Promise<CliquetGroup["apps"]> {
+			return (await embed.getGroup(FAMILY_GROUP))?.apps ?? [];
 		},
 		/** Take app `name` of `owner`, a login, back from the family's group, under every role. */
 		async unshareFromFamily(owner: string, name: string): Promise<void> {

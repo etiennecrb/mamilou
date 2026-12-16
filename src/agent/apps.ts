@@ -2,8 +2,8 @@
 // app's rules, with screens. They come with the built-in connector `family-apps`, there when the deployment configures
 // Cliquet (`connector-host.ts`). Each person has an account there, and the family one, `family`, which owns the apps
 // made in shared conversations (`cliquet-accounts.ts`). The family's apps are those of the group `family-group`: every
-// app the family's account owns is shared with it, which Mamilou keeps in step, and a person shares theirs with it on
-// the Apps page.
+// app the family's account owns is shared with it under each of its roles, which Mamilou keeps in step, and a person
+// shares theirs with it on the Apps page, under one role.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
 // - Each call acts as whom the agent says (`appsCallerOf` in `agent.ts`): a private conversation's person, a shared
@@ -547,7 +547,10 @@ type AppsDeps = {
 	 */
 	callerOf?(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
-	accounts?: Pick<CliquetAccounts, "loginOf" | "mayBuild" | "sharesMade" | "shareWithFamily" | "unshareFromFamily">;
+	accounts?: Pick<
+		CliquetAccounts,
+		"loginOf" | "mayBuild" | "sharesMade" | "shareWithFamily" | "unshareFromFamily" | "familyShares"
+	>;
 	/** The Harness clock. */
 	now(): number;
 	/** List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never throws. */
@@ -559,7 +562,10 @@ type AppsDeps = {
 /** How long the apps a caller reaches, read for a screen's roles, are trusted. */
 const REACHED_TTL_MS = 60_000;
 
-/** The role an app is shared with the family's group as when it has several: the one Cliquet's apps give everyone. */
+/**
+ * The role a person's own app is shared with the family's group as when it has several: the one Cliquet's apps give
+ * everyone. The family's account's apps are shared under every role (`keepShared`).
+ */
 const MEMBER_ROLE = "member";
 
 /** Whether two lists are the same, so reading one that did not change stores nothing. */
@@ -1044,10 +1050,10 @@ export function familyApps(deps: AppsDeps) {
 	}
 
 	/**
-	 * The role app `row` is shared with the family's group as, read as its owner `caller`: none when it has one role or
-	 * none; `member` when it declares it, the role Cliquet's apps give everyone; else the one with the fewest functions
-	 * and views, as `describe_app` gives them, the least it can give, the last declared of those that tie, since an app
-	 * names its most powerful role first. `null` when it cannot be told now.
+	 * The role a person's own app `row` is shared with the family's group as, read as its owner `caller`: none when it
+	 * has one role or none; `member` when it declares it, the role Cliquet's apps give everyone; else the one with the
+	 * fewest functions and views, as `describe_app` gives them, the least it can give, the last declared of those that
+	 * tie, since an app names its most powerful role first. `null` when it cannot be told now.
 	 */
 	async function groupRole(row: AppRow, caller: AppsCaller): Promise<string | undefined | null> {
 		if (row.roles.length <= 1) {
@@ -1088,16 +1094,47 @@ export function familyApps(deps: AppsDeps) {
 	}
 
 	/**
-	 * Every published app of the family's account in the family's group, from its answer of `list_apps`: the app made in
-	 * a shared conversation, and the one moved from before, as soon as Mamilou reads the list. Never throws.
+	 * Every published app of the family's account shared with the family's group under each role it declares, from its
+	 * answer of `list_apps`, so that whoever uses it in the family holds every role, as the family's account does: the
+	 * app made in a shared conversation, and the one moved from before, as soon as Mamilou reads the list. An app of one
+	 * role or none is shared once, naming none; the group is read only when an app has several, for the roles it has
+	 * already. Never throws: what fails is tried again at the next read.
 	 */
 	async function keepShared(reached: ReachedApp[]): Promise<void> {
-		const owned = reached.filter((row) => row.own === true && row.owner === FAMILY_LOGIN && !inFamily(row));
-		for (const row of owned) {
+		const { accounts } = deps;
+		if (accounts === undefined) {
+			return;
+		}
+		const owned = reached.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
+		let shares: { app: string; role: string | null }[] | undefined = [];
+		if (owned.some((row) => row.roles.length > 1)) {
 			try {
-				await shareRow(row, FAMILY_LOGIN, FAMILY_CALLER);
+				shares = await accounts.familyShares();
 			} catch (error) {
-				console.error(`sharing ${row.app} with the family failed; it is tried again at the next read`, error);
+				console.error(
+					"reading the family's group failed; its apps of several roles are shared at the next read",
+					error,
+				);
+				shares = undefined;
+			}
+		}
+		/** The roles app `row` is not shared with the family under yet: `undefined` for its one share naming none. */
+		const missingOf = (row: ReachedApp): (string | undefined)[] => {
+			if (row.roles.length <= 1) {
+				return inFamily(row) ? [] : [undefined];
+			}
+			const held = shares;
+			return held === undefined
+				? []
+				: row.roles.filter((role) => !held.some((share) => share.app === row.app && share.role === role));
+		};
+		for (const row of owned) {
+			for (const role of missingOf(row)) {
+				try {
+					await accounts.shareWithFamily(FAMILY_LOGIN, namePart(row.app), role);
+				} catch (error) {
+					console.error(`sharing ${row.app} with the family failed; it is tried again at the next read`, error);
+				}
 			}
 		}
 	}

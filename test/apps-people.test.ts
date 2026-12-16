@@ -372,6 +372,39 @@ test("a person shares their own app with the family and takes it back, and only 
 	}
 });
 
+test("an app of the family's account is shared with the family's group under each of its roles, a person's own under one", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const me = agent.as(OWNER);
+		const zoe = agent.as(ZOE);
+		const rolesShared = async (app: string) =>
+			((await familyGroup())?.apps ?? [])
+				.filter((one) => one.app === app)
+				.map((one) => one.role)
+				.sort();
+		fauxApps.add("family/allowance", { description: "Pocket money.", roles: ["parent", "child"], items: [] });
+		await me.apps.list();
+		assert.deepEqual(await rolesShared("family/allowance"), ["child", "parent"], "under every role it declares");
+		assert.deepEqual(await rolesShared("family/shopping"), ["member"], "one role: shared once, naming none");
+		await me.apps.list();
+		assert.deepEqual(await rolesShared("family/allowance"), ["child", "parent"], "read again, the same");
+		assert.deepEqual(
+			(await zoe.apps.reached()).family.find((row) => row.app === "family/allowance")?.roles.sort(),
+			["child", "parent"],
+			"anyone in the family holds every role of it, as the family's account does",
+		);
+
+		// Her own app of several roles goes to the family under one: the role Cliquet's apps give everyone.
+		const chores = `${await loginOf(agent, ZOE)}/chores`;
+		fauxApps.add(chores, { description: "Chores.", roles: ["boss", "member", "helper"], items: [] });
+		await zoe.apps.share(chores);
+		assert.deepEqual(await rolesShared(chores), ["member"]);
+	} finally {
+		await agent.close();
+	}
+});
+
 test("a person the owner turned building off for is never offered the builder, nor builds in a shared conversation", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
