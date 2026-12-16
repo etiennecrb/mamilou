@@ -1233,7 +1233,7 @@ const fr: Record<MessageKey, string> = {
 	themeLight: "Clair",
 	themeDark: "Sombre",
 	messageLabel: "Message",
-	messagePlaceholder: "Écris à {assistant}",
+	messagePlaceholder: "Écrire à {assistant}",
 	stop: "Arrêter",
 	send: "Envoyer",
 	sendError: "Impossible d’envoyer. Vérifie ta connexion et réessaie.",
