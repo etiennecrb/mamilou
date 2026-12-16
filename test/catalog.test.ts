@@ -418,7 +418,7 @@ test("a tool's new screens' page is no change to review, while gaining or losing
 	);
 });
 
-test("a stored catalog with an entry marked as the family's apps service migrates: the entry is a plain connector with its id, and the owner's modes go to the built-in's tools", async () => {
+test("a stored catalog with an entry marked as the family's apps service migrates: the entry is a plain connector with its id and its builder's tools Never, and the owner's modes go to the built-in's tools", async () => {
 	const tools = (modes: Record<string, string>) =>
 		Object.entries(modes).map(([name, mode]) => ({ name, description: name, inputSchema: { type: "object" }, mode }));
 	const entry = (id: string, modes: Record<string, string>, extra: Record<string, unknown> = {}) => ({
@@ -437,7 +437,15 @@ test("a stored catalog with an entry marked as the family's apps service migrate
 		entries: {
 			cliquet: entry(
 				"cliquet",
-				{ list_apps: "always", execute: "ask", build_app: "never", create_token: "never", grant_access: "always" },
+				{
+					list_apps: "always",
+					execute: "ask",
+					build_app: "always",
+					delete_app: "ask",
+					upload_app_file: "auto",
+					create_token: "never",
+					grant_access: "always",
+				},
 				{
 					followed: { at: 5, changes: { added: [], removed: ["docs"], changed: [], guidance: false } },
 					modesKept: { docs: "never" },
@@ -454,17 +462,31 @@ test("a stored catalog with an entry marked as the family's apps service migrate
 	assert.ok(migrated);
 	assert.equal("appsService" in migrated, false, "nothing is marked any more");
 	assert.deepEqual(Object.keys(migrated.entries), ["cliquet", "dict"], "each entry keeps its id");
+	// Its builder's tools go to every conversation now, where a publish over an app's data would not ask: Never.
 	assert.deepEqual(
 		migrated.entries.cliquet,
-		entry("cliquet", Object.fromEntries(old.entries.cliquet.tools.map((tool) => [tool.name, tool.mode]))),
-		"the marked one is a plain connector, its tools and modes as they were",
+		entry("cliquet", {
+			list_apps: "always",
+			execute: "ask",
+			build_app: "never",
+			delete_app: "never",
+			upload_app_file: "never",
+			create_token: "never",
+			grant_access: "always",
+		}),
+		"the marked one is a plain connector, its tools as they were, its builder's Never",
 	);
+	assert.equal(modeIn(migrated, "mcp__cliquet__build_app"), "never");
+	assert.equal(modeIn(migrated, "mcp__cliquet__execute"), "ask", "the rest keep their modes");
+	assert.deepEqual(migrated.entries.dict, old.entries.dict, "an entry never marked is as it was");
 	assert.deepEqual(migrated.modes, {
 		mcp__exa__web_fetch_exa: "always",
 		// A mode the owner set for the built-in's tool already stands.
 		mcp__family_apps__build_app: "ask",
-		// The owner's modes carry over, but those the service's table gives the tool anyway.
+		// The owner's modes carry over, as they were, but those the service's table gives the tool anyway.
 		mcp__family_apps__execute: "ask",
+		mcp__family_apps__delete_app: "ask",
+		mcp__family_apps__upload_app_file: "auto",
 		mcp__family_apps__grant_access: "always",
 		mcp__family_apps__docs: "never",
 	});

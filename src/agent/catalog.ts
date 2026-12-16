@@ -18,7 +18,7 @@ import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-wor
 import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { type AddressProblem, publicAddress } from "./address.ts";
-import { ACCESS_TOOLS, FAMILY_APPS, familyAppsMode } from "./apps-service.ts";
+import { ACCESS_TOOLS, FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
 import { BUILT_IN_CONNECTORS, builtInServer, type ConnectorView, takesKey } from "./connectors.ts";
 import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
@@ -195,14 +195,29 @@ type CatalogV1 = Omit<CatalogState, "entries"> & {
 };
 
 /**
+ * A tool of the entry that was marked as the family's apps service, as the plain connector it becomes keeps it: the
+ * builder's, deleting an app, and the panels' uploads go Never. Marked, the builder's came only to a conversation
+ * making an app, and a publish over an app's data asked first; a plain connector's tools go to every conversation, and
+ * only the built-in connector's publish asks. The owner may set them again on their page.
+ */
+function unmarkedTool(tool: CatalogTool): CatalogTool {
+	const uploads = Object.values(PANELS).some((panel) => panel.calls === tool.name);
+	return isBuilderTool(tool.name) || uploads ? { ...tool, mode: "never" } : tool;
+}
+
+/**
  * A version 1 catalog as version 2: the entry marked as the family's apps service is a plain connector, with its id,
- * and the modes the owner gave its tools, but those the service's table gives them, go with the built-in connector's
- * tools of the same name (`family-apps`), unless the owner set one of those already.
+ * its builder's tools Never (`unmarkedTool`); and the modes the owner gave its tools, but those the service's table
+ * gives them, go with the built-in connector's tools of the same name (`family-apps`), unless the owner set one of
+ * those already.
  */
 function catalogToV2(value: JsonObject): CatalogState {
 	const { appsService, ...old } = value as unknown as CatalogV1;
 	const entries = Object.fromEntries(
-		Object.entries(old.entries).map(([id, { followed: _followed, modesKept: _kept, ...entry }]) => [id, entry]),
+		Object.entries(old.entries).map(([id, { followed: _followed, modesKept: _kept, ...entry }]) => [
+			id,
+			id === appsService ? { ...entry, tools: entry.tools.map(unmarkedTool) } : entry,
+		]),
 	);
 	const marked = appsService === undefined ? undefined : old.entries[appsService];
 	const modes = { ...old.modes };
