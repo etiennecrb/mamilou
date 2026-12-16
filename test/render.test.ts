@@ -3307,7 +3307,26 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 		"only one's own is shared here",
 	);
 	// Deleting asks for its name again (app/apps.js), and only for what the viewer may delete.
-	assert.match(out, /data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-name="shopping"/);
+	assert.match(
+		out,
+		/data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-title="Shopping" data-app-name="shopping"/,
+	);
+	// Its dialog names the app as its tile does, and shows the name to type as code, both filled in by app/apps.js.
+	const { AppDeleteDialog } = await import("../src/ui/apps.tsx");
+	const dialog = await html(AppDeleteDialog({ language: "en" }));
+	assert.match(dialog, /<h2 id="app-delete-title">Delete <span data-app-delete-title="true"><\/span>\?<\/h2>/);
+	assert.match(
+		dialog,
+		/<p id="app-delete-detail">Its data is deleted for everyone who uses it\. Type its name, <code class="app-delete-name" data-app-delete-name="true"><\/code>, to confirm\.<\/p>/,
+	);
+	assert.match(dialog, /placeholder="The app’s name"/);
+	const dialogFr = await html(AppDeleteDialog({ language: "fr" }));
+	assert.match(dialogFr, /<h2 id="app-delete-title">Supprimer <span data-app-delete-title="true"><\/span> \?<\/h2>/);
+	assert.match(
+		dialogFr,
+		/Tape son nom, <code class="app-delete-name" data-app-delete-name="true"><\/code>, pour confirmer\./,
+	);
+	assert.match(dialogFr, /placeholder="Le nom de l’app"/);
 	assert.doesNotMatch(out, /data-app-delete="(zoe-4k2\/chores|marie\/films)"/, "another's they can only hide");
 	assert.doesNotMatch(out, /\/apps\/shares|>Accept</);
 	// A hidden app keeps its tile in its fold, with Show in its menu.

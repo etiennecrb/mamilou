@@ -5,6 +5,7 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Child } from "hono/jsx";
 import {
 	type AppRow,
 	type AppsView as AppsSeen,
@@ -180,6 +181,7 @@ function AppItem({
 							data-variant="destructive"
 							data-dialog-open="app-delete-dialog"
 							data-app-delete={row.app}
+							data-app-title={name}
 							data-app-name={namePart(row.app)}
 						>
 							<TrashIcon />
@@ -292,8 +294,22 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 }
 
 /**
- * Deleting an app, from its menu: the dialog asks for its name again, which app/apps.js fills in from the item that
- * opened it, and posts it with the app.
+ * `text` around its placeholder `{slot}`, which holds `filler`: the dialog's words, with a part app/apps.js fills in.
+ */
+function slotted(text: string, slot: string, filler: Child) {
+	const [before, after] = text.split(`{${slot}}`);
+	return (
+		<>
+			{before}
+			{filler}
+			{after}
+		</>
+	);
+}
+
+/**
+ * Deleting an app, from its menu: the dialog names the app as its tile does and asks for its name again, as its
+ * address writes it, which app/apps.js fills in from the item that opened it, and posts it with the app.
  */
 export function AppDeleteDialog({ language }: { language: Language }) {
 	return (
@@ -304,8 +320,12 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 			alert
 			header={
 				<>
-					<h2 id="app-delete-title">{t(language, "appsDeleteTitle")}</h2>
-					<p id="app-delete-detail" data-app-delete-detail data-template={t(language, "appsDeleteDetail")} />
+					<h2 id="app-delete-title">
+						{slotted(t(language, "appsDeleteTitle"), "app", <span data-app-delete-title />)}
+					</h2>
+					<p id="app-delete-detail">
+						{slotted(t(language, "appsDeleteDetail"), "name", <code class="app-delete-name" data-app-delete-name />)}
+					</p>
 				</>
 			}
 		>
