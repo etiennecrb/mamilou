@@ -21,7 +21,7 @@ import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
-import { appsExtension, type FamilyApps, familyApps } from "./apps.ts";
+import { appsExtension, type FamilyApps, familyApps, moveAppsPerson } from "./apps.ts";
 import {
 	AppsDoc,
 	type AppsView,
@@ -255,9 +255,10 @@ function fromPage(person: string, at: number): Source {
 /**
  * Give the owner's things to `to`, when the owner's address of record is another: `OWNER_EMAIL` changed, as when a
  * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their schedules, their
- * conversations, the stars and archives in their list, their name and their account in Cliquet follow, and so do their cap and their part of
- * this month's spend, as of `at` (`handOverSpend`). What has no owner written down is the owner's whoever that
- * is, so a first start only records the address. Runs at startup, before any request.
+ * conversations, the stars and archives in their list, their name, their account in Cliquet, their list of apps and
+ * those they hid follow, and so do their cap and their part of this month's spend, as of `at` (`handOverSpend`). What
+ * has no owner written down is the owner's whoever that is, so a first start only records the address. Runs at
+ * startup, before any request.
  */
 export async function handOver(harness: Harness, to: string, at = Date.now()): Promise<void> {
 	const from = (await harness.snapshot(People, context))?.owner;
@@ -320,8 +321,10 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 			delete people.pictures[from];
 		}
 		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), conversations);
-		// And their account in Cliquet, whose login and address never change there.
+		// And their account in Cliquet, whose login and address never change there, with their list of apps and those
+		// they hid.
 		await moveCliquetPerson(tx, from, to);
+		await moveAppsPerson(tx, from, to);
 		// And their devices, so their notifications go on without subscribing again.
 		const push = await tx.doc(Push);
 		if (push.devices.some((device) => device.person === from)) {
