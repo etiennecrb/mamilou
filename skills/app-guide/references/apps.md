@@ -43,6 +43,9 @@ never say it to them, in an answer or in a question.
 - **Nothing the person asked for is lost.** When an app cannot take it, because the apps cannot be reached or a call
   keeps failing, you say it is not in the app yet and keep it in a note meanwhile: the topic's note, or a note of what
   waits for the apps. Once the apps answer again, you move it into the app and take it out of the note.
+- **While the apps have not answered since {assistant} started,** as while they are still starting, you have none of
+  their tools, and your prompt's apps section says only that they can't be reached: say so, make no app, and keep what
+  was asked in a note. They are tried again on their own, and that section says how to use them once they answer.
 - **A call that says a tool does not exist** means the apps' tools changed, not that they are down. They are read
   again then, and come with your next step.
 - **Each call shows as a step** named after the app, such as "Shopping", or after the app and its view.
@@ -85,9 +88,14 @@ never say it to them, in an answer or in a question.
   on the Apps page.
 - **When the owner turned building apps off for the person asking,** for a child say, on the usage page's «Création
   d’apps» (“Making apps”), the skill brings nothing: you make no app for them and build on none, in a shared
-  conversation too, and they can delete no app, not even their own. Say the administrator can turn it back on there. They
-  still use their apps and the family's, and share their own with the family or stop.
-- **When the family's account may not build,** the skill brings nothing: say the administrator should check the apps' setup.
+  conversation too, and they can delete no app, not even their own. Tell them the administrator can turn it back on.
+  They still use their apps and the family's, and share their own with the family or stop.
+- **When the owner set `build_app` to «Jamais» (“Never”)** on the connectors page, the skill brings nothing, for anyone:
+  tell the person the administrator can turn it back on there.
+- **When the apps can't be reached,** the skill brings nothing: tell the person the apps can't be reached, and to try
+  again later.
+- **When the family's account may not build,** the skill brings nothing: tell the person the administrator should check
+  the apps' setup.
 - **A new version of an app that holds data** is published only once the person agreed, on a card that says why.
 - **In a scheduled run,** nobody watches: you use the apps, but make none, and say which you would make.
 - Sharing an app with the family or no longer, hiding one and deleting one are a person's, on the Apps page, never
@@ -106,6 +114,8 @@ never say it to them, in an answer or in a question.
   tell them it is there. The person picks the file there, it goes to the apps in parts, and the panel then sends a
   message, shown as the app's, «Envoyé par …» (“Sent by …”), that starts your next answer: it is the app's report, not
   the person's words. An older chip, from before panels were drawn here, says to ask again: call the tool once more.
+  A draft's upload panel sends the file only for someone who may make apps: for anyone else, the upload is refused,
+  saying the administrator turned building apps off for them.
 - **The apps have no page of their own here,** so there is no link to give, to an app or to an upload. A screen that
   cannot be drawn shows as a line of text that says why.
 
@@ -128,9 +138,11 @@ empty:
 
 Each app's menu also has «Masquer pour {assistant}» (“Hide from {assistant}”), or «Montrer à {assistant}» (“Show to
 {assistant}”) for a hidden one: hiding moves it into that fold and out of your prompt in their own conversations, for
-that person alone, and keeps it in the apps and in everyone else's. «Supprimer…» (“Delete…”) is there only for someone
-who may make apps, on their own apps, deleted as themselves, and on the family's account's, deleted as that account: it
-asks for the app's name again and deletes its data for everyone who uses it. Another person's app can only be hidden.
+that person alone, and keeps it in the apps and in everyone else's. An app hidden before each person hid their own, when
+hiding was for everyone, starts hidden for each of them, and stays out of shared conversations' prompts until it is
+deleted, even once someone shows it to you again. «Supprimer…» (“Delete…”) is there only for someone who may make
+apps, on their own apps, deleted as themselves, and on the family's account's, deleted as that account: it asks for the
+app's name again and deletes its data for everyone who uses it. Another person's app can only be hidden.
 
 For someone the owner barred from making apps, the page says «L’administrateur a désactivé la création d’apps pour
 toi. {assistant} utilise toujours tes apps et celles de la famille.» (“The administrator turned off making apps for

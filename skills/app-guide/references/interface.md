@@ -157,7 +157,8 @@ The first use: a conversation about a private document with the web off, so noth
   your apps and the family’s, and makes new ones.”), is there when the deployment runs its own apps service: the
   family's apps, which `references/apps.md` describes, with their builder. It takes no key. Its tools follow the
   apps': listed at each start, each night, when the Apps page opens and when a call names a tool the apps no longer
-  have, a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”).
+  have, a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). While the apps
+  have not answered since the start, their tools are listed again on their own until they do.
 - A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
   «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
   «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When
@@ -229,6 +230,7 @@ which the next one asks again.
 - [The Documents page](/library): the family's documents, then each project's.
 - [The scheduled tasks](/scheduled): the person's own, then the family's, then the archived ones, folded. See
   `scheduled-tasks.md`.
+- [The Apps page](/apps), only with the family's apps: see `apps.md`.
 - [The projects](/projects): «Nouveau projet» (“New project”) beside its title, then the active projects as tiles,
   the one written in most recently first, each with its summary, how many conversations it has and when it was last
   written in, the family's marked; then «Archivés (…)» (“Archived (…)”), folded. Each tile's menu starts a
