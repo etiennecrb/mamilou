@@ -29,6 +29,8 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `DOCKER_SOCKET` | — | The path of Docker's unix socket, such as `/var/run/docker.sock`: `bash`, `read`, `write` and `edit` in a container per conversation on that Docker ([how to set it up](#the-shell-on-docker)). Not with `SPRITES_TOKEN`. Whoever can use the socket is root on the machine, unless Docker is rootless |
 | `SANDBOX_IMAGE` | `mamilou-sandbox:latest` | With `DOCKER_SOCKET`: the image the containers run, built from `docker/sandbox.Dockerfile`. Docker never pulls it |
 | `SANDBOX_NAME` | `mamilou` | With `DOCKER_SOCKET`: names the volumes (`<name>-work`, `<name>-app`) and the containers (`<name>-<id>`). This database's own: another one is refused |
+| `CLIQUET_URL` | — | The deployment's own [Cliquet](#the-deployments-own-cliquet), in embed mode beside the app, such as `http://cliquet:8080` on a compose network: https, or http only to a loopback or private host. Needs `CLIQUET_EMBED_TOKEN` and `CONNECTOR_KEY`. Empty, there is none |
+| `CLIQUET_EMBED_TOKEN` | — | With `CLIQUET_URL`: the secret Cliquet's embed API takes, the same value as Cliquet's own `CLIQUET_EMBED_TOKEN`, at least 32 characters (`openssl rand -hex 32`). It acts as anyone on that Cliquet. Without `CLIQUET_URL` it is not used |
 | `PORT` | `8080` | Port to listen on |
 | `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` to reach it from another device |
 | `DATA_DIR` | `data/` in the app folder | The SQLite database (`app.sqlite`) and the stored files (`files/`); a relative path is read from the current directory |
@@ -209,3 +211,7 @@ The app needs the socket, and whoever can use it is root on the machine unless D
 The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet), as one account for the whole family. The owner makes an API token in Cliquet's console and adds Cliquet's endpoint, `https://<server>/me/mcp`, on the connectors page, with the header `Authorization` and the key `Bearer cliquet_…` (typing a key needs `CONNECTOR_KEY`). Then they switch The family's apps service on its card. Everyone acts as that account, so every app is the family's, and nobody else signs in to Cliquet. When the account may build apps, the same endpoint has the builder's tools, which a conversation has only once it makes an app; its card says whether it may.
 
 After Cliquet's change to one endpoint, an older catalog needs one step from the owner: removing the builder's connector (`/builder/mcp`), which Cliquet no longer serves. The endpoint's card takes in its new tools by itself.
+
+### The deployment's own Cliquet
+
+A deployment can run its own Cliquet beside the app, in the same Docker Compose project say. Cliquet then runs in embed mode: nobody signs in to it, and only the app reaches it, on a private network. `CLIQUET_URL` is its address there, and `CLIQUET_EMBED_TOKEN` the secret both share. With that secret, the app can make an account on Cliquet for each person and act as them, so keep it as a secret, never in a file you commit. [Cliquet's guide](https://github.com/etiennecrb/cliquet/blob/main/website/docs/guides/self-hosting/embed.md) says what its embed API does.
