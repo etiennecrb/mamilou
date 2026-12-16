@@ -1,7 +1,8 @@
 // Connectors: the services beyond the app a conversation can reach, each switched on or off. The built-in ones are a
-// line each in BUILT_IN_CONNECTORS: Exa's and Google Maps' MCP servers, and the family calendar, whose tools are the
-// app's own (`google-calendar.ts`) but which a person may want a conversation without all the same. The others are the
-// MCP servers the owner added to the catalog (`catalog.ts`).
+// line each in BUILT_IN_CONNECTORS: Exa's and Google Maps' MCP servers, the family calendar, whose tools are the app's
+// own (`google-calendar.ts`) but which a person may want a conversation without all the same, and the family's apps in
+// the deployment's own Cliquet (`apps-service.ts`). The others are the MCP servers the owner added to the catalog
+// (`catalog.ts`).
 //
 // A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
 // then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A conversation's person is its owner, a shared one's too, and
@@ -27,7 +28,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
-import { APPS_EXTENSION } from "./apps-model.ts";
+import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
 import type { CatalogState } from "./catalog.ts";
 import type { Sealed } from "./seal.ts";
 
@@ -51,10 +52,20 @@ export type BuiltInConnector = {
 	/** Its name and its sentence, in Settings and the composer's +. */
 	label: MessageKey;
 	about: MessageKey;
-	/** Its MCP server; absent for the family calendar, whose tools are the app's own. */
+	/** Its MCP server, reached with a key; absent for the family calendar, whose tools are the app's own. */
 	mcp?: McpAddress;
+	/**
+	 * Its MCP server's name, for one the app reaches by its own configuration, with no key: the family's apps service,
+	 * which the connector host builds (`connector-host.ts`).
+	 */
+	server?: string;
 	/** Its extensions beside its MCP server's, by name: the app's own tools that go with it. */
 	extensions?: readonly string[];
+	/**
+	 * The extensions a skill brings into a conversation, which it has only while the connector is on there: the family
+	 * apps' builder, once the conversation makes an app (`bringsOf` in `agent.ts`).
+	 */
+	brings?: readonly string[];
 	/** The interface's names for its tools, by the name the model calls them by. */
 	tools: Readonly<Record<string, MessageKey>>;
 };
@@ -109,6 +120,17 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 			calendar_delete: "toolCalendarDelete",
 		},
 	},
+	{
+		// There only when the deployment has a Cliquet of its own (`connector-host.ts`); its tools follow what the service
+		// lists, and are named by the model or from their arguments.
+		id: FAMILY_APPS,
+		label: "connectorApps",
+		about: "connectorAppsAbout",
+		server: FAMILY_APPS,
+		extensions: [APPS_EXTENSION],
+		brings: [APPS_BUILDER_EXTENSION],
+		tools: {},
+	},
 ];
 
 /** The name of MCP server `server`'s extension, which a conversation removes when its connector is off. */
@@ -116,17 +138,20 @@ export function mcpExtensionName(server: string): string {
 	return `mcp-${server}`;
 }
 
-/**
- * The extension of the family's apps service's builder (`connector-host.ts`): the builder's tools, apart from the
- * endpoint's, which only a conversation that is making an app has (`brought`).
- */
-export function appsBuilderExtension(id: string): string {
-	return `${mcpExtensionName(id)}-builder`;
+/** Built-in connector `connector`'s MCP server's name, when it has one. */
+export function builtInServer(connector: BuiltInConnector): string | undefined {
+	return connector.mcp?.server ?? connector.server;
+}
+
+/** Whether built-in connector `connector` is set up with a key, which the owner may type: an MCP server's, or the calendar's. */
+export function takesKey(connector: BuiltInConnector): boolean {
+	return connector.mcp !== undefined || connector.id === "calendar";
 }
 
 /** The name of connector `id`'s MCP server's extension, when it has one. */
 export function connectorServerExtension(id: string): string | undefined {
-	const server = BUILT_IN_CONNECTORS.find((listed) => listed.id === id)?.mcp?.server;
+	const connector = BUILT_IN_CONNECTORS.find((listed) => listed.id === id);
+	const server = connector === undefined ? undefined : builtInServer(connector);
 	return server === undefined ? undefined : mcpExtensionName(server);
 }
 
@@ -173,12 +198,15 @@ export const Connections = defineDoc<ConnectionsData>({
  * - `people`, by address then connector, what a sign-in keeps (its tokens) sealed with CONNECTOR_KEY, and whether it
  *   holds a token now;
  * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
- *   from when, and the review it is for when the owner signs in to read a server.
+ *   from when, and the review it is for when the owner signs in to read a server;
+ * - `cliquet`, the tokens of the accounts Mamilou keeps in the deployment's Cliquet, by login then scope, sealed with
+ *   CONNECTOR_KEY, which `cliquet-accounts.ts` alone writes.
  * Apart from the switches, so a token's refresh rewrites no one's choices.
  */
 type SignInsData = {
 	people: Record<string, Record<string, { sealed: Sealed; connected: boolean }>>;
 	pending: Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
+	cliquet?: Record<string, Record<string, Sealed>>;
 };
 
 export const SignInsDoc = defineDoc<SignInsData>({
@@ -252,7 +280,7 @@ export function connectorOn(
  */
 export type ConnectorView =
 	| { id: string; builtIn: true; label: MessageKey; about: MessageKey }
-	| { id: string; builtIn: false; label: string; about: string; apps?: true };
+	| { id: string; builtIn: false; label: string; about: string };
 
 /** A connector as Settings shows it: whether it is set up, and the person's choice. */
 export type ConnectorSetting = {
@@ -282,33 +310,35 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 		...BUILT_IN_CONNECTORS.map((connector) => ({
 			view: builtInView(connector),
 			extensions: connectorExtensions(connector.id),
-			brought: [],
+			brought: [...(connector.brings ?? [])],
 			fallback: state?.builtIn[connector.id]?.on ?? true,
 			signIn: false,
+			// One that takes no key is set up by the deployment alone: until it is, there is nothing to show of it.
+			shownUnset: takesKey(connector),
 		})),
 		...Object.values(state?.entries ?? {}).map((entry) => ({
-			view: {
-				id: entry.id,
-				builtIn: false as const,
-				label: entry.label,
-				about: entry.sentence,
-				...(state?.appsService === entry.id ? { apps: true as const } : {}),
-			},
-			// The family's apps service brings the family's apps: the prompt's section on them goes with its switch.
-			extensions: [mcpExtensionName(entry.id), ...(state?.appsService === entry.id ? [APPS_EXTENSION] : [])],
-			// Its builder's tools come only once a conversation makes an app.
-			brought: state?.appsService === entry.id ? [appsBuilderExtension(entry.id)] : [],
+			view: { id: entry.id, builtIn: false as const, label: entry.label, about: entry.sentence },
+			extensions: [mcpExtensionName(entry.id)],
+			brought: [],
 			fallback: entry.on,
 			signIn: entry.signIn !== undefined,
+			shownUnset: true,
 		})),
 	];
 }
 
 /**
  * A connector as the list gives it: how it is named, its extensions, those a skill brings into a conversation, its
- * default, and whether each person signs in.
+ * default, whether each person signs in, and whether Settings shows it while it is not set up.
  */
-type Listed = { view: ConnectorView; extensions: string[]; brought: string[]; fallback: boolean; signIn: boolean };
+type Listed = {
+	view: ConnectorView;
+	extensions: string[];
+	brought: string[];
+	fallback: boolean;
+	signIn: boolean;
+	shownUnset: boolean;
+};
 
 /** Whether `person` signed in to connector `id`, and their sign-in holds a token now. */
 function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
@@ -483,12 +513,14 @@ export function connectors(deps: ConnectorDeps) {
 						harness.snapshot(SignInsDoc, context),
 					]);
 					const set = new Set(installed().map(({ connector }) => connector.id));
-					return listedOf(deps.catalog()).map(({ view, fallback, signIn }) => ({
-						connector: view,
-						available: set.has(view.id),
-						on: connectorOn(view.id, undefined, choices, person, fallback),
-						...(signIn ? { signIn: { connected: connected(signIns, person, view.id) } } : {}),
-					}));
+					return listedOf(deps.catalog())
+						.filter(({ view, shownUnset }) => shownUnset || set.has(view.id))
+						.map(({ view, fallback, signIn }) => ({
+							connector: view,
+							available: set.has(view.id),
+							on: connectorOn(view.id, undefined, choices, person, fallback),
+							...(signIn ? { signIn: { connected: connected(signIns, person, view.id) } } : {}),
+						}));
 				},
 				/** Their choice for connector `id`, which their conversations follow from their next message. */
 				async choose(id: string, on: boolean): Promise<boolean> {

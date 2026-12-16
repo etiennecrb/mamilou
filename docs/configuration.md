@@ -29,7 +29,7 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 | `DOCKER_SOCKET` | — | The path of Docker's unix socket, such as `/var/run/docker.sock`: `bash`, `read`, `write` and `edit` in a container per conversation on that Docker ([how to set it up](#the-shell-on-docker)). Not with `SPRITES_TOKEN`. Whoever can use the socket is root on the machine, unless Docker is rootless |
 | `SANDBOX_IMAGE` | `mamilou-sandbox:latest` | With `DOCKER_SOCKET`: the image the containers run, built from `docker/sandbox.Dockerfile`. Docker never pulls it |
 | `SANDBOX_NAME` | `mamilou` | With `DOCKER_SOCKET`: names the volumes (`<name>-work`, `<name>-app`) and the containers (`<name>-<id>`). This database's own: another one is refused |
-| `CLIQUET_URL` | — | The deployment's own [Cliquet](#the-deployments-own-cliquet), in embed mode beside the app, such as `http://cliquet:8080` on a compose network: https, or http only to a loopback or private host. Needs `CLIQUET_EMBED_TOKEN` and `CONNECTOR_KEY`. Empty, there is none |
+| `CLIQUET_URL` | — | The deployment's own [Cliquet](#the-deployments-own-cliquet), in embed mode beside the app, such as `http://cliquet:8080` on a compose network: https, or http only to a loopback or private host. Needs `CLIQUET_EMBED_TOKEN` and `CONNECTOR_KEY`. Empty, there is none, and no [family apps](#the-familys-apps) |
 | `CLIQUET_EMBED_TOKEN` | — | With `CLIQUET_URL`: the secret Cliquet's embed API takes, the same value as Cliquet's own `CLIQUET_EMBED_TOKEN`, at least 32 characters (`openssl rand -hex 32`). It acts as anyone on that Cliquet. Without `CLIQUET_URL` it is not used |
 | `PORT` | `8080` | Port to listen on |
 | `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` to reach it from another device |
@@ -210,9 +210,11 @@ The app needs the socket, and whoever can use it is root on the machine unless D
 
 ## The family's apps
 
-The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet), as one account for the whole family. The owner makes an API token in Cliquet's console and adds Cliquet's endpoint, `https://<server>/me/mcp`, on the connectors page, with the header `Authorization` and the key `Bearer cliquet_…` (typing a key needs `CONNECTOR_KEY`). Then they switch The family's apps service on its card. Everyone acts as that account, so every app is the family's, and nobody else signs in to Cliquet. When the account may build apps, the same endpoint has the builder's tools, which a conversation has only once it makes an app; its card says whether it may.
+The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet): the deployment's own, set with `CLIQUET_URL` (below). There is nothing to type. The app makes one account there for the whole family, `family`, at its first need, and mints a token for it, kept sealed with `CONNECTOR_KEY`. Family apps is then a built-in connector on the connectors page, where the owner sets its tools' modes.
 
-After Cliquet's change to one endpoint, an older catalog needs one step from the owner: removing the builder's connector (`/builder/mcp`), which Cliquet no longer serves. The endpoint's card takes in its new tools by itself.
+Its tools follow Cliquet's. They are listed at each start, each night, when the Apps page opens, and when a call names a tool Cliquet no longer has. A tool keeps its mode, and one the app does not know starts on Never. Everyone acts as the family's account for now, so every app is the family's, and nobody signs in to Cliquet. When the account may build apps, the same endpoint has the builder's tools, which a conversation has only once it makes an app.
+
+Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other. A deployment that switched one on as The family's apps service before keeps it as a plain connector, with its modes, but loses its Apps page until it runs its own Cliquet.
 
 ### The deployment's own Cliquet
 

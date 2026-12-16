@@ -383,10 +383,10 @@ export function devModelProvider(ids?: readonly string[]) {
 			);
 		}
 		// The family's apps: the faux Cliquet's section names the connector, which is the namespace of its tools.
-		const service = new RegExp(`<mcp-([a-z0-9]+)>[^<]*${APPS_SERVICE} keeps the person's apps`).exec(
+		const service = new RegExp(`<mcp-([a-z0-9-]+)>[^<]*${APPS_SERVICE} keeps the person's apps`).exec(
 			systemText(messages),
 		)?.[1];
-		if (last?.role === "toolResult" && service !== undefined && last.toolName.startsWith(`mcp__${service}__`)) {
+		if (last?.role === "toolResult" && service !== undefined && last.toolName.startsWith(mcpToolName(service, ""))) {
 			return fauxAssistantMessage(
 				last.isError
 					? `${APPS_SERVICE} refused: ${contentText(last.content)}`

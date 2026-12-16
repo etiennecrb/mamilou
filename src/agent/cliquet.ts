@@ -3,8 +3,22 @@
 // runs in embed mode beside the app, and takes CLIQUET_EMBED_TOKEN, which acts as anyone on it, so the token and the
 // secrets it mints are never logged, and go nowhere but Cliquet's address.
 
+import type { McpConnection } from "./mcp.ts";
+
 /** How long one call may take: an app of a token that is starting answers 503 rather than wait. */
 const CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * The deployment's own Cliquet: its address and the secret its embed API takes (CLIQUET_URL and CLIQUET_EMBED_TOKEN),
+ * and for the faux one (`dev-apps.ts`) how it is reached instead of the network: its embed API's `fetch`, and its
+ * person's endpoint's connection with the headers given.
+ */
+export type CliquetSetup = {
+	url: string;
+	embedToken: string;
+	fetch?: typeof fetch;
+	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
+};
 
 /** An account, as the embed API answers it. */
 export type CliquetPerson = { login: string; email: string; rights: string[] };

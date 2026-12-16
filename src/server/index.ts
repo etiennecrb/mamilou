@@ -1,5 +1,6 @@
 import { serve } from "@hono/node-server";
 import { openAgent } from "../agent/agent.ts";
+import { devCliquet } from "../agent/dev-apps.ts";
 import { config } from "../config.ts";
 import { setAssistantName } from "../i18n.ts";
 import { createApp } from "./app.tsx";
@@ -26,7 +27,9 @@ function modelsLine(): string {
 		.join(" ");
 }
 
-const agent = await openAgent();
+// In development, with the faux model and no Cliquet of its own, the faux Cliquet is the deployment's (`dev-apps.ts`).
+const faux = config.models.models[config.models.default]?.model.startsWith("faux/") === true;
+const agent = await openAgent(undefined, undefined, undefined, config.cliquet ?? (faux ? devCliquet() : undefined));
 const app = createApp(agent);
 
 // A storage error closes the Harness for good. Exit, so the process stops (and Fly restarts it) instead of staying

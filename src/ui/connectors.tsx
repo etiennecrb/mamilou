@@ -28,7 +28,6 @@ import {
 import { connectorCopy } from "../agent/connectors.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
-import { momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { ConnectorIcon, PlugIcon, RotateCcwIcon, TrashIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
@@ -51,7 +50,6 @@ const PROBLEMS: Record<CatalogProblem, MessageKey> = {
 	noAppUrl: "catalogNoAppUrl",
 	notConnected: "catalogNotConnected",
 	signInRefused: "catalogSignInRefused",
-	notAppsService: "catalogNotAppsService",
 };
 
 /** Refusal `problem` as the page says it. */
@@ -183,55 +181,6 @@ function DefaultSwitch({ id, post, on, language }: { id: string; post: string; o
 	return <PostSwitch field={`${id}-default`} post={post} on={on} label={t(language, "catalogDefault")} />;
 }
 
-/**
- * Whether an apps service's endpoint is the family's apps service, whose apps come with it: a switch that posts at once
- * and answers with the page, which then says whether the family's account may build apps there.
- */
-function AppsServiceSwitch({
-	id,
-	post,
-	service,
-	language,
-	timeZone,
-}: {
-	id: string;
-	post: string;
-	service: NonNullable<AddedRow["appsService"]>;
-	language: Language;
-	timeZone?: string;
-}) {
-	const when = (time: number) => momentOf(time, language, timeZone ?? "UTC");
-	return (
-		<div class="flex flex-col gap-1">
-			<PostSwitch
-				field={`${id}-apps-service`}
-				post={post}
-				on={service.marked}
-				label={t(language, "catalogAppsService")}
-				swap
-			/>
-			<p class="text-xs text-muted-foreground">
-				{t(language, "catalogAppsServiceHint")}
-				{service.marked &&
-					` ${service.builds ? t(language, "catalogAppsServiceBuilder") : t(language, "catalogAppsServiceNoBuilder")}`}
-			</p>
-			{/* Its tools follow the service's: when they were last read, and what the last reading that changed them did. */}
-			{service.marked && (
-				<p class="text-xs text-muted-foreground">
-					{t(language, "catalogAppsServiceFollows")}
-					{service.read !== undefined && ` ${t(language, "catalogAppsServiceRead", { when: when(service.read) })}`}
-				</p>
-			)}
-			{service.marked && service.followed !== undefined && (
-				<div class="text-xs text-muted-foreground">
-					<p>{t(language, "catalogAppsServiceFollowed", { when: when(service.followed.at) })}</p>
-					<ChangeLines changes={service.followed.changes} language={language} />
-				</div>
-			)}
-		</div>
-	);
-}
-
 /** One input of a form, with its label and an optional hint under it. */
 export function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: Child }) {
 	return (
@@ -283,7 +232,7 @@ function BuiltInCard({
 			</div>
 			{row.key !== "none" && <p class="text-xs text-muted-foreground">{t(language, KEY_STATES[row.key])}</p>}
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
-			{sealing && (
+			{sealing && row.keyed && (
 				<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
 					<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
 						<Field id={`${id}-key-value`} label={t(language, row.calendar ? "catalogServiceKey" : "catalogKey")}>
@@ -338,13 +287,11 @@ function AddedCard({
 	sealing,
 	labels,
 	language,
-	timeZone,
 }: {
 	row: AddedRow;
 	sealing: boolean;
 	labels?: ToolLabels;
 	language: Language;
-	timeZone?: string;
 }) {
 	const id = `connector-${row.id}`;
 	const post = `/connectors/${row.id}`;
@@ -352,7 +299,7 @@ function AddedCard({
 		<li class="connector" id={id}>
 			<div class="connector-head">
 				<span class="flex text-muted-foreground">
-					<ConnectorIcon id={row.id} builtIn={false} apps={row.appsService?.marked} />
+					<ConnectorIcon id={row.id} builtIn={false} />
 				</span>
 				<div class="flex min-w-0 flex-1 flex-col">
 					<span class="text-sm font-medium">{row.label}</span>
@@ -386,15 +333,6 @@ function AddedCard({
 			{row.signsIn === true && <p class="text-xs text-muted-foreground">{t(language, "catalogSignsIn")}</p>}
 			{row.header !== undefined && <p class="text-xs text-muted-foreground">{t(language, "catalogKeyTyped")}</p>}
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
-			{row.appsService !== undefined && (
-				<AppsServiceSwitch
-					id={id}
-					post={`${post}/apps-service`}
-					service={row.appsService}
-					language={language}
-					timeZone={timeZone}
-				/>
-			)}
 			<Fold id={`${id}-words`} label={t(language, "catalogChange")}>
 				<form class="form grid gap-3" data-note-form hx-post={post}>
 					<WordsFields id={id} label={row.label} sentence={row.sentence} language={language} />
@@ -593,15 +531,12 @@ export function ConnectorsView({
 	page,
 	labels,
 	language,
-	timeZone,
 	error,
 	add,
 }: {
 	page: CatalogPage;
 	labels?: ToolLabels;
 	language: Language;
-	/** The time zone the times are written in, `TZ`'s. */
-	timeZone?: string;
 	error?: string;
 	add?: { values: AddValues; error: string };
 }) {
@@ -629,7 +564,7 @@ export function ConnectorsView({
 				) : (
 					<ul class="connectors">
 						{page.added.map((row) => (
-							<AddedCard row={row} sealing={page.sealing} labels={labels} language={language} timeZone={timeZone} />
+							<AddedCard row={row} sealing={page.sealing} labels={labels} language={language} />
 						))}
 					</ul>
 				)}

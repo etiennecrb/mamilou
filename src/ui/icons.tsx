@@ -1,5 +1,6 @@
 // The icons are Lucide's, some of them from Feather: their licences are in icons.LICENSE, beside this file.
 import type { Child } from "hono/jsx";
+import { FAMILY_APPS } from "../agent/apps-service.ts";
 
 export function PlusIcon() {
 	return (
@@ -817,10 +818,16 @@ export function PlugIcon() {
 	);
 }
 
-/** A connector's icon, by its id (`connectors.ts`): a plug for one the owner added, the globe for the web. */
-export function ConnectorIcon({ id, builtIn = true, apps }: { id: string; builtIn?: boolean; apps?: boolean }) {
+/**
+ * A connector's icon, by its id (`connectors.ts`): a plug for one the owner added, a grid for the family's apps, the
+ * globe for the web.
+ */
+export function ConnectorIcon({ id, builtIn = true }: { id: string; builtIn?: boolean }) {
 	if (!builtIn) {
-		return apps === true ? <LayoutGridIcon /> : <PlugIcon />;
+		return <PlugIcon />;
+	}
+	if (id === FAMILY_APPS) {
+		return <LayoutGridIcon />;
 	}
 	if (id === "maps") {
 		return <MapIcon />;

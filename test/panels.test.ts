@@ -13,7 +13,7 @@ delete process.env.MODELS;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { DEV_APPS_ENDPOINT, DEV_PANEL_HTML, fauxApps } = await import("../src/agent/dev-apps.ts");
+const { DEV_PANEL_HTML, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
 
 const OWNER = "me@localhost";
@@ -295,7 +295,7 @@ test("a screen given `message` says so when it starts, and its messages go there
 
 test("the model's request for a file leaves a chip whose panel uploads in parts through the app, then starts a turn as the app's", async () => {
 	const { createApp } = await import("../src/server/app.tsx");
-	const agent = await openAgent();
+	const agent = await openAgent(undefined, undefined, undefined, devCliquet());
 	const app = createApp(agent);
 	const stranger = createApp(agent, { identify: async () => "you@localhost" });
 	const post = (via: typeof app, path: string, body: string) =>
@@ -309,14 +309,6 @@ test("the model's request for a file leaves a chip whose panel uploads in parts 
 	const json = (via: typeof app, path: string, body: unknown) => post(via, path, JSON.stringify(body));
 	try {
 		const me = agent.as(OWNER);
-		const catalog = me.catalog;
-		assert.ok(catalog);
-		const endpoint = await catalog.confirm(
-			OWNER,
-			await catalog.propose(OWNER, { label: "Screens", sentence: "s", address: DEV_APPS_ENDPOINT }),
-			{ modes: {}, sentence: "yours" },
-		);
-		await catalog.mark(endpoint);
 		await me.apps.list();
 		const conversation = await me.start(
 			{ text: "send a file to import_items in the shopping app", files: [] },

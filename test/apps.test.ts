@@ -1,7 +1,8 @@
-// The family's apps, in the family's apps service: its endpoint recognized by its tools and the modes its tools start
-// in, the entry the owner marks, the list kept for the prompt's apps section, the remark every program carries, a
-// call's name in the transcript, the builder's tools a conversation has only once it makes an app, and a conversation
-// that uses an app end to end. The faux apps service (`dev-apps.ts`) stands in for the network.
+// The family's apps, in the deployment's own Cliquet: the built-in connector that reaches it as the family's account,
+// the modes its tools start in, the list kept for the prompt's apps section, the remark every program carries, a call's
+// name in the transcript, the builder's tools a conversation has only once it makes an app, its tools listed again as
+// the service changes, and a conversation that uses an app end to end. The faux Cliquet (`dev-apps.ts`) stands in for
+// the network.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,7 @@ delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.GOOGLE_CALENDAR_KEY;
 delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
+delete process.env.CLIQUET_URL;
 for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
 	delete process.env[name];
 }
@@ -25,54 +27,30 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { appsPrompt, familyApps, listingOf, remarkFor } = await import("../src/agent/apps.ts");
 const { appCallLabel, appName } = await import("../src/agent/apps-model.ts");
-const { familyAppsService, reviewed } = await import("../src/agent/catalog.ts");
+const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
-const { DEV_APPS_ENDPOINT, fauxApps } = await import("../src/agent/dev-apps.ts");
-const { DEV_MCP_ADDRESS } = await import("../src/agent/dev-mcp.ts");
-const { APP_PAGE_TYPE, storedMcpServer } = await import("../src/agent/mcp.ts");
+const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
+const { APP_PAGE_TYPE, mcpToolName, storedMcpServer } = await import("../src/agent/mcp.ts");
+const { modeIn } = await import("../src/agent/modes.ts");
 const { McpError, McpHttpError } = await import("@earendil-works/pi-mcp");
-const { isAppsEndpoint, isBuilderTool, splitGuidance } = await import("../src/agent/apps-service.ts");
+const { FAMILY_APPS, familyAppsMode, isBuilderTool, splitGuidance } = await import("../src/agent/apps-service.ts");
 const { toolLabel } = await import("../src/ui/tool-name.ts");
 type CatalogState = import("../src/agent/catalog.ts").CatalogState;
 
 const OWNER = "me@localhost";
 
-/**
- * The owner's catalog with only the faux Cliquet's endpoint, marked as the family's: the tests of this file share one
- * database, whose earlier connectors would stay on in a new conversation.
- */
-async function onlyFauxApps(agent: Awaited<ReturnType<typeof openAgent>>, label: string) {
-	const catalog = agent.as(OWNER).catalog;
-	assert.ok(catalog);
-	await catalog.mark(null);
-	for (const id of Object.keys((await catalog.state()).entries)) {
-		await catalog.remove(id);
-	}
-	const endpoint = await catalog.confirm(
-		OWNER,
-		await catalog.propose(OWNER, { label, sentence: "s", address: DEV_APPS_ENDPOINT }),
-		{ modes: {}, sentence: "yours" },
-	);
-	await catalog.mark(endpoint);
-	return catalog;
-}
+/** The agent with the faux Cliquet as the deployment's own, as the development server opens it. */
+const openApps = () => openAgent(undefined, undefined, undefined, devCliquet());
 
-test("the apps service's endpoint is told by its tools, and they start in its modes: only what uses an app or builds one goes", async () => {
-	const endpoint = await fauxApps.connection().listTools();
-	assert.equal(isAppsEndpoint(endpoint), true);
-	assert.equal(
-		isAppsEndpoint([{ name: "list_apps" }, { name: "execute" }]),
-		false,
-		"a server that lists only some of them is another",
-	);
+/** The name the model calls the family's apps service's tool `tool` by. */
+const family = (tool: string) => mcpToolName(FAMILY_APPS, tool);
 
-	const modes = Object.fromEntries(
-		reviewed({ tools: endpoint }, "cliquet").tools.map((tool) => [tool.name, tool.mode]),
-	);
+test("the family's apps' tools start in the service's modes: only what uses an app or builds one goes, and a tool it adds never does", async () => {
+	const listed = await fauxApps.connection().listTools();
 	// A program would be on Ask as any other server's destructive tool is: the service's goes. Accepting or declining
 	// a share and deleting an app are a person's, a screen's relay and a panel's upload are theirs alone, and a token is
 	// never the model's.
-	assert.deepEqual(modes, {
+	assert.deepEqual(Object.fromEntries(listed.map((tool) => [tool.name, modeIn(undefined, family(tool.name))])), {
 		list_apps: "always",
 		describe_app: "always",
 		execute: "always",
@@ -87,13 +65,15 @@ test("the apps service's endpoint is told by its tools, and they start in its mo
 		delete_app: "never",
 		create_token: "never",
 	});
+	assert.equal(familyAppsMode(family("grant_access")), "never", "a tool the table does not name starts on Never");
+	assert.equal(familyAppsMode("mcp__cliquet__execute"), undefined, "another server's is not the family's");
 	// The screens' page is kept with the tool that names it.
 	assert.equal(
-		reviewed({ tools: endpoint }, "cliquet").tools.find((tool) => tool.name === "show_app")?.resourceUri,
+		reviewed({ tools: listed }, FAMILY_APPS).tools.find((tool) => tool.name === "show_app")?.resourceUri,
 		"ui://faux/screen-0000faux.html",
 	);
 	// The builder's tools, and those that hand out access, are set apart from the person's.
-	assert.deepEqual(endpoint.map((tool) => tool.name).filter(isBuilderTool), [
+	assert.deepEqual(listed.map((tool) => tool.name).filter(isBuilderTool), [
 		"docs",
 		"build_app",
 		"delete_app",
@@ -110,32 +90,35 @@ test("the service's guidance is cut where it turns to the builder, and is all th
 	assert.deepEqual(splitGuidance(undefined), {});
 });
 
-test("the family's apps service is the marked endpoint, which says whether the account may build; unmarked, it is a connector like any other", () => {
-	const entry = (id: string, address: string, names: string[]) => ({
-		id,
-		label: id,
-		sentence: "s",
-		address,
-		on: true,
-		tools: names.map((name) => ({ name, description: name, inputSchema: {}, mode: "always" as const })),
-		by: OWNER,
-		at: 1,
-	});
-	const endpointTools = ["list_apps", "describe_app", "execute", "show_app", "accept_share"];
-	const state: CatalogState = {
-		entries: {
-			cliquet: entry("cliquet", "https://cliquet.example/me/mcp", [...endpointTools, "build_app", "delete_app"]),
-			other: entry("other", "https://elsewhere.example/me/mcp", endpointTools),
-		},
-		builtIn: {},
-		modes: {},
-		reviews: {},
-	};
-	assert.equal(familyAppsService(state), undefined, "nothing is the family's until the owner marks it");
-	const family = familyAppsService({ ...state, appsService: "cliquet" });
-	assert.equal(family?.endpoint.id, "cliquet");
-	assert.equal(family?.builds, true, "it lists the builder's tools");
-	assert.equal(familyAppsService({ ...state, appsService: "other" })?.builds, false, "an account that may not build");
+test("without a Cliquet of the deployment's there are no family apps: no connector, no Apps page, nothing on the owner's page", async () => {
+	const { createApp } = await import("../src/server/app.tsx");
+	const agent = await openAgent();
+	try {
+		const app = createApp(agent);
+		assert.equal(agent.appsOn(), false);
+		assert.equal((await app.fetch(new Request("http://localhost/apps"))).status, 404, "no Apps page");
+		assert.doesNotMatch(
+			await (await app.fetch(new Request("http://localhost/notes"))).text(),
+			/href="\/apps"/,
+			"nor its row in the sidebar",
+		);
+		const me = agent.as(OWNER);
+		assert.equal(await me.apps.list(), undefined);
+		const page = await me.catalog?.page();
+		assert.equal(
+			page?.builtIn.some((row) => row.connector.id === FAMILY_APPS),
+			false,
+			"the owner's page does not list it",
+		);
+		const settings = await me.connectors.settings();
+		assert.equal(
+			settings.some((listed) => listed.connector.id === FAMILY_APPS),
+			false,
+			"nor do a person's settings",
+		);
+	} finally {
+		await agent.close();
+	}
 });
 
 test("the list the service gives is kept cleaned: a name that is not owner/name and a draft are dropped, the account's own marked, and each word cut to a line", () => {
@@ -370,20 +353,20 @@ test("a call naming a tool the service no longer has reads its tools again once 
 	await server.close();
 });
 
-test("a call of the family's endpoint shows as a step named from its arguments: the app, then what was done", async () => {
-	const labels = {
-		mcp__cliquet__execute: { en: "Cliquet · execute", fr: "Cliquet · execute", byArguments: true as const },
-	};
+test("a call of the family's apps service shows as a step named from its arguments: the app, then what was done", async () => {
+	const execute = family("execute");
+	const labels = { [execute]: { en: "Family apps · execute", fr: "Apps de la famille · execute" } };
 	const args = { app: "family/pocket-money", code: "app.add_payment(amount=5)" };
-	assert.equal(toolLabel("en", "mcp__cliquet__execute", labels, args), "Pocket money", "a program is the app's");
-	assert.equal(
-		toolLabel("en", "mcp__cliquet__execute", labels),
-		"Cliquet · execute",
-		"without arguments, the connector's",
-	);
+	assert.equal(toolLabel("en", execute, labels, args), "Pocket money", "a program is the app's");
+	assert.equal(toolLabel("en", execute, labels), "Family apps · execute", "without arguments, the connector's");
 	assert.equal(toolLabel("en", "mcp__other__execute", {}, args), "other · execute", "another server's is not");
+	assert.equal(
+		toolLabel("en", family("build_app"), { [family("build_app")]: { en: "Family apps · build", fr: "x" } }, args),
+		"Family apps · build",
+		"the builder's is the connector's",
+	);
 	const { approvalLine } = await import("../src/ui/approval.tsx");
-	const answer = { call: "c1", tool: "mcp__cliquet__execute", answer: "once" as const, by: "you@localhost" };
+	const answer = { call: "c1", tool: execute, answer: "once" as const, by: "you@localhost" };
 	assert.equal(approvalLine(answer, "en", labels, args), "Allowed once: Pocket money", "as its card says");
 	assert.equal(appCallLabel("show_app", { app: "family/shopping", view: "by_aisle" }, "fr"), "Shopping · by aisle");
 	assert.equal(appCallLabel("show_app", { app: "family/shopping" }, "en"), "Shopping", "its first view");
@@ -392,25 +375,15 @@ test("a call of the family's endpoint shows as a step named from its arguments: 
 	assert.equal(appName("sam/reading_list"), "Reading list");
 });
 
-test("the family's apps service brings the apps section with its switch, and a conversation without it has none", async () => {
+test("the family's apps connector brings the apps section with its switch, and a conversation without it has none", async () => {
 	const { AgentDoc, createRegistry, defineExtension, Harness } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
 	const { buildModels } = await import("../src/agent/models.ts");
-	const cliquet = defineExtension({ name: "mcp-cliquet" });
+	const service = defineExtension({ name: "mcp-family-apps" });
 	const apps = defineExtension({ name: "apps" });
-	const builder = defineExtension({ name: "mcp-cliquet-builder" });
-	const all = [cliquet, apps, builder];
-	const entry = {
-		id: "cliquet",
-		label: "Cliquet",
-		sentence: "The family's apps.",
-		address: DEV_APPS_ENDPOINT,
-		on: true,
-		tools: [],
-		by: OWNER,
-		at: 1,
-	};
-	let state: CatalogState = { entries: { cliquet: entry }, builtIn: {}, modes: {}, reviews: {} };
+	const builder = defineExtension({ name: "mcp-family-apps-builder" });
+	let installed = [service, apps, builder];
+	const state: CatalogState = { entries: {}, builtIn: {}, modes: {}, reviews: {} };
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -420,7 +393,7 @@ test("the family's apps service brings the apps section with its switch, and a c
 		const keeper = connectors({
 			harness,
 			context,
-			byName: (name) => all.find((extension) => extension.name === name),
+			byName: (name) => installed.find((extension) => extension.name === name),
 			defaults: () => new Set(),
 			catalog: () => state,
 			audienceOf: async () => ({ owner: OWNER, shared: false }),
@@ -435,18 +408,30 @@ test("the family's apps service brings the apps section with its switch, and a c
 			return Array.isArray(stored) ? stored : (stored?.add ?? []);
 		};
 		await keeper.sync(id);
-		assert.deepEqual(await added(), ["mcp-cliquet"], "unmarked, a connector like any other");
-		state = { ...state, appsService: "cliquet" };
-		await keeper.sync(id);
-		assert.deepEqual(await added(), ["mcp-cliquet", "apps"], "the builder's tools only once it makes an app");
+		assert.deepEqual(await added(), ["mcp-family-apps", "apps"], "the builder's tools only once it makes an app");
 		await harness.commit(async (tx) => {
 			const own = await tx.doc(Allowed, id);
-			own.brought = ["mcp-cliquet-builder"];
+			own.brought = ["mcp-family-apps-builder"];
 			await keeper.select(tx, id, new Map(), OWNER);
 		}, context);
-		assert.deepEqual(await added(), ["mcp-cliquet", "apps", "mcp-cliquet-builder"], "brought by making an app");
-		await keeper.of(OWNER).toggle(id, "cliquet", false);
+		assert.deepEqual(await added(), ["mcp-family-apps", "apps", "mcp-family-apps-builder"], "brought by making an app");
+		await keeper.of(OWNER).toggle(id, FAMILY_APPS, false);
 		assert.deepEqual(await added(), [], "switched off, the section and the builder go with it");
+
+		// Without a Cliquet of the deployment's, nothing of it is installed, and no conversation has it.
+		installed = [];
+		const other = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		await keeper.sync(other);
+		const stored = (await harness.snapshot(AgentDoc, other, context))?.extensions;
+		assert.deepEqual(Array.isArray(stored) ? stored : (stored?.add ?? []), []);
+		assert.equal(
+			(await keeper.of(OWNER).settings()).some((listed) => listed.connector.id === FAMILY_APPS),
+			false,
+			"nor do Settings list it",
+		);
 	} finally {
 		await harness.close(context);
 	}
@@ -454,33 +439,10 @@ test("the family's apps service brings the apps section with its switch, and a c
 
 test("a conversation uses the family's app end to end: the list in its prompt, a program with who asked, the service's answer read back", async () => {
 	fauxApps.reset();
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
-		const catalog = me.catalog;
-		assert.ok(catalog);
-		assert.equal(await me.apps.list(), undefined, "no family's apps service yet");
-		const review = await catalog.propose(OWNER, {
-			label: "Cliquet",
-			sentence: "The family's apps.",
-			address: DEV_APPS_ENDPOINT,
-		});
-		const id = await catalog.confirm(OWNER, review, { modes: {}, sentence: "yours" });
-		const otherReview = await catalog.propose(OWNER, {
-			label: "Dictionary",
-			sentence: "Words.",
-			address: DEV_MCP_ADDRESS,
-		});
-		const other = await catalog.confirm(OWNER, otherReview, { modes: {}, sentence: "yours" });
-		assert.equal((await catalog.state()).entries[id]?.on, true);
-		await catalog.mark(id);
-		await assert.rejects(
-			catalog.mark(other),
-			/notAppsService/,
-			"only the service's endpoint is the family's apps service",
-		);
-		await catalog.remove(other);
-
+		assert.equal(agent.appsOn(), true);
 		const listed = await me.apps.list();
 		assert.equal(listed?.read, true);
 		assert.deepEqual(
@@ -510,71 +472,35 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 		// The builder's part of the service's guidance comes with its tools, which a conversation that made no app has not.
 		assert.match(system, /Cliquet keeps the person's apps/);
 		assert.doesNotMatch(system, /The person may also build apps here/);
-
-		// Taken off the family's apps service, the next request has no apps section.
-		await catalog.mark(null);
-		assert.equal(await me.apps.list(), undefined);
 	} finally {
 		await agent.close();
 	}
 });
 
-test("the owner's page offers The family's apps service on its endpoint's card, and says whether the account may build there", async () => {
+test("the owner's page lists the family's apps as a built-in connector, with the tools the service lists and no key to type", async () => {
+	fauxApps.reset();
 	const { ConnectorsView } = await import("../src/ui/connectors.tsx");
-	type Service = NonNullable<import("../src/agent/catalog.ts").AddedRow["appsService"]>;
-	const row = (id: string, appsService?: Service) => ({
-		id,
-		label: id === "apps" ? "Apps" : "Dictionary",
-		sentence: "s",
-		address: "https://apps.example/me/mcp",
-		on: true,
-		by: OWNER,
-		at: 1,
-		...(appsService === undefined ? {} : { appsService }),
-		tools: [],
-	});
-	const page = (appsService: Service) => ({
-		sealing: true,
-		builtIn: [],
-		added: [row("apps", appsService), row("dict")],
-		own: [],
-	});
-	const html = async (appsService: Service, language: "en" | "fr" = "en") =>
-		String(await ConnectorsView({ page: page(appsService), language, timeZone: "UTC" })?.toString());
-	const off = await html({ marked: false, builds: true });
-	assert.match(off, /hx-post="\/connectors\/apps\/apps-service"/);
-	assert.doesNotMatch(
-		off,
-		/hx-post="\/connectors\/dict\/apps-service"/,
-		"only the service's endpoint can be the family's",
-	);
-	assert.doesNotMatch(off, /build/i);
-	assert.match(await html({ marked: true, builds: true }), /may build apps here/);
-	assert.match(
-		await html({ marked: true, builds: false }),
-		/may not build apps here, so Mamilou makes none: ask Cliquet/,
-	);
-	// The service's name is the interface's constant, wherever the copy names it.
-	assert.match(await html({ marked: false, builds: true }), /The family(&#39;|')s apps service/);
-	assert.match(await html({ marked: true, builds: true }, "fr"), /Le service d’apps de la famille/);
-
-	// Its tools follow the service's: when they were last read, and what the last reading that changed them did.
-	assert.doesNotMatch(off, /Tools last read|Last change/, "an endpoint not marked is not followed");
-	const followed = {
-		marked: true,
-		builds: true,
-		read: Date.UTC(2026, 11, 8, 3, 0),
-		followed: {
-			at: Date.UTC(2026, 11, 7, 3, 0),
-			changes: { added: ["grant_access"], removed: ["create_token"], changed: ["describe_app"], guidance: true },
-		},
-	};
-	const following = await html(followed);
-	assert.match(following, /Its tools follow what Cliquet lists/);
-	assert.match(following, /Tools last read: 8 Dec 2026, 03:00\./);
-	assert.match(following, /Last change, 7 Dec 2026, 03:00:/);
-	assert.match(following, /New: grant_access.*Gone: create_token.*Changed: describe_app.*What it says changed\./s);
-	assert.match(await html(followed, "fr"), /Nouveaux : grant_access/);
+	const agent = await openApps();
+	try {
+		const page = await agent.as(OWNER).catalog?.page();
+		assert.ok(page);
+		const row = page.builtIn.find((listed) => listed.connector.id === FAMILY_APPS);
+		assert.equal(row?.available, true);
+		assert.equal(row?.keyed, false, "the deployment sets it up: there is no key to type");
+		assert.equal(row?.key, "none");
+		const tools = Object.fromEntries((row?.tools ?? []).map((tool) => [tool.name, tool.mode]));
+		assert.equal(tools[family("execute")], "always");
+		assert.equal(tools[family("build_app")], "always", "the builder's tools are listed too");
+		assert.equal(tools[family("create_token")], "never");
+		const html = async (language: "en" | "fr") => String(await ConnectorsView({ page, language })?.toString());
+		const en = await html("en");
+		assert.match(en, /Family apps/);
+		assert.match(en, /Uses the family(&#39;|’)s apps in Cliquet, and makes new ones\./);
+		assert.doesNotMatch(en, /hx-post="\/connectors\/family-apps\/key"/, "no key field");
+		assert.match(await html("fr"), /Apps de la famille/);
+	} finally {
+		await agent.close();
+	}
 });
 
 test("a build that publishes a new version of an app that holds data asks first; any other build goes as its mode says", async () => {
@@ -747,11 +673,9 @@ test("creating an app is a skill offered only with the family's apps, which brin
 	assert.equal(skill?.needsApps, true);
 	assert.equal(skill?.needsComputer, false);
 
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
-		const endpoint = (await (await onlyFauxApps(agent, "Family apps")).state()).appsService;
-		assert.ok(endpoint);
 		const entriesOf = async (id: Awaited<ReturnType<typeof me.start>>) => {
 			const opened = await me.get(id);
 			await opened?.waitForIdle(context);
@@ -763,26 +687,23 @@ test("creating an app is a skill offered only with the family's apps, which brin
 
 		const conversation = await me.start({ text: "use the creating-apps skill", files: [] }, "apps-skill", "en");
 		const said = await entriesOf(conversation);
-		assert.match(
-			said,
-			new RegExp(`mcp__${endpoint}__…, such as mcp__${endpoint}__build_app, are in this conversation`),
-		);
+		assert.match(said, /The builder's tools, such as mcp__family_apps__build_app, are in this conversation/);
 		const added = (JSON.parse(said) as { model?: { toolsAdded?: { name: string }[] }[] }[]).flatMap((entry) =>
 			(entry.model ?? []).flatMap((message) => (message.toolsAdded ?? []).map((tool) => tool.name)),
 		);
-		assert.ok(added.includes(`mcp__${endpoint}__build_app`), "its tools join the next request");
-		assert.ok(!added.includes(`mcp__${endpoint}__create_token`), "never what hands out access");
+		assert.ok(added.includes(family("build_app")), "its tools join the next request");
+		assert.ok(!added.includes(family("create_token")), "never what hands out access");
 		const other = await me.start({ text: "hello", files: [] }, "apps-other", "en");
 		assert.doesNotMatch(await entriesOf(other), /build_app/, "elsewhere it is not");
 
 		// The owner set build_app to Never: the skill says no app can be made, and brings nothing.
 		const catalog = me.catalog;
 		assert.ok(catalog);
-		await catalog.update(endpoint, { modes: { build_app: "never" } });
+		await catalog.setMode(family("build_app"), "never");
 		const barred = await me.start({ text: "use the creating-apps skill", files: [] }, "apps-skill-never", "en");
 		const refused = await entriesOf(barred);
 		assert.match(refused, /turned Cliquet's build_app off on the connectors page/);
-		assert.doesNotMatch(refused, new RegExp(`"name":"mcp__${endpoint}__build_app"`));
+		assert.doesNotMatch(refused, /"name":"mcp__family_apps__build_app"/);
 	} finally {
 		await agent.close();
 	}
@@ -812,7 +733,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 	const tools = await fauxApps.connection().listTools();
 	const server = storedMcpServer(
 		{
-			name: "cliquet",
+			name: FAMILY_APPS,
 			url: DEV_APPS_ENDPOINT,
 			screens: true,
 			connect: async () => fauxApps.connection(),
@@ -820,16 +741,16 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 		{ tools },
 		"Cliquet.",
 	);
-	const show = server.extension.tools?.find((tool) => tool.name === "mcp__cliquet__show_app");
+	const show = server.extension.tools?.find((tool) => tool.name === family("show_app"));
 	const result = await show?.execute({ app: "family/shopping" }, { conversationId: 3 } as never, context);
-	assert.deepEqual(result?.details, { server: "cliquet", tool: "show_app", screen: true });
+	assert.deepEqual(result?.details, { server: FAMILY_APPS, tool: "show_app", screen: true });
 	assert.doesNotMatch(JSON.stringify(result), /bread/, "the screen's data stays out of the transcript");
 	await server.close();
 
 	const call = {
 		type: "toolCall" as const,
 		id: "call-1",
-		name: "mcp__cliquet__show_app",
+		name: family("show_app"),
 		arguments: { app: "family/shopping", view: "by_aisle" },
 	};
 	const entries = [
@@ -855,7 +776,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 	const calls = callStates(entries as never);
 	assert.equal(isScreen(call, calls), true);
 	assert.equal(isStep(call, calls), false, "not a step: a chip in the answer");
-	const labels = { [call.name]: { en: "Cliquet · show app", fr: "Cliquet · show app", byArguments: true as const } };
+	const labels = { [call.name]: { en: "Family apps · show app", fr: "Apps de la famille · show app" } };
 	const html = String(
 		await Entries({
 			// biome-ignore lint/suspicious/noExplicitAny: a fixture stands in for the transcript's view.
@@ -874,7 +795,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 test("the Apps page lists the apps and a share that waits, which a person accepts; a hidden app leaves the list and the prompt", async () => {
 	fauxApps.reset();
 	const { createApp } = await import("../src/server/app.tsx");
-	const agent = await openAgent();
+	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => (await app.fetch(new Request(`http://localhost${path}`))).text();
 	const post = async (path: string, body: Record<string, string>) =>
@@ -888,15 +809,6 @@ test("the Apps page lists the apps and a share that waits, which a person accept
 			)
 		).text();
 	try {
-		await agent.as(OWNER).catalog?.mark(null);
-		assert.equal(
-			(await app.fetch(new Request("http://localhost/apps"))).status,
-			404,
-			"no Apps page without the service",
-		);
-		assert.doesNotMatch(await get("/notes"), /href="\/apps"/, "nor its row in the sidebar");
-		await onlyFauxApps(agent, "Apps page");
-
 		const page = await get("/apps");
 		assert.match(page, /<a href="\/apps" aria-current="page">/, "its row in the sidebar");
 		assert.match(page, /href="\/apps\/family\/shopping"/);
@@ -944,11 +856,10 @@ test("an app's page is its screen alone, as the app opens it, drawn as the first
 		items: [{ item: "rent", done: false }],
 	});
 	const { createApp } = await import("../src/server/app.tsx");
-	const agent = await openAgent();
+	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
 	try {
-		await onlyFauxApps(agent, "Two roles");
 		await (await get("/apps")).text();
 
 		const before = fauxApps.calls.length;
@@ -989,7 +900,7 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 		items: [{ item: "rent", done: false }],
 	});
 	const { createApp } = await import("../src/server/app.tsx");
-	const agent = await openAgent();
+	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
 	const tap = (body: unknown) =>
@@ -1006,7 +917,6 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 			await get(`/apps/family/accounts/screens?layout=${encodeURIComponent(JSON.stringify(layout))}`)
 		).json()) as Shown;
 	try {
-		await onlyFauxApps(agent, "Roles");
 		await agent.as(OWNER).apps.list();
 
 		// The person changes role inside the screen: a call of kind view as that role, which the module keeps.
@@ -1042,7 +952,7 @@ test("a screen opens from its chip with the stand-in renderer, and its button's 
 	const { screenHost } = (await import(new URL("../public/app/mcp-apps.js", import.meta.url).href)) as {
 		screenHost(options: Record<string, unknown>): Host;
 	};
-	const agent = await openAgent();
+	const agent = await openApps();
 	const app = createApp(agent);
 	const stranger = createApp(agent, { identify: async () => "you@localhost" });
 	const call = (path: string, body: unknown) =>
@@ -1055,7 +965,6 @@ test("a screen opens from its chip with the stand-in renderer, and its button's 
 		);
 	try {
 		const me = agent.as(OWNER);
-		await onlyFauxApps(agent, "Screens");
 		await me.apps.list();
 
 		const conversation = await me.start({ text: "show the shopping app", files: [] }, "apps-screen", "en");
@@ -1493,9 +1402,8 @@ async function until(check: () => Promise<boolean> | boolean, what: string) {
 
 test("a shared conversation and a scheduled run use the family's apps as a private one does, each program saying who asked", async () => {
 	fauxApps.reset();
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
-		await onlyFauxApps(agent, "Everywhere");
 		const me = agent.as(OWNER);
 		const marie = agent.as("marie@localhost");
 		const writes = () => fauxApps.calls.filter((call) => call.tool === "execute");
@@ -1626,10 +1534,8 @@ test("a read of the list asked while another runs waits for the next one, which 
 
 test("a scheduled run that loads the creating-apps skill is told to make no app, and never gets the builder", async () => {
 	fauxApps.reset();
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
-		const endpoint = (await (await onlyFauxApps(agent, "Runs")).state()).appsService;
-		assert.ok(endpoint);
 		const me = agent.as(OWNER);
 		const proposing = await me.start(
 			{ text: "schedule: use the creating-apps skill", files: [] },
@@ -1665,138 +1571,65 @@ test("a scheduled run that loads the creating-apps skill is told to make no app,
 			}
 			return false;
 		}, "the run's refusal");
-		assert.doesNotMatch(said, new RegExp(`mcp__${endpoint}__build_app`), "the builder never joins a run");
+		assert.doesNotMatch(said, /mcp__family_apps__build_app/, "the builder never joins a run");
 		assert.doesNotMatch(said, /The person may also build apps here/, "nor does its guidance");
 	} finally {
 		await agent.close();
 	}
 });
 
-test("a catalog read from Cliquet's first version still opens, and reading its endpoint again brings its tools now", async () => {
-	fauxApps.reset();
-	let agent = await openAgent();
-	let endpoint: string | undefined;
-	let builder: string | undefined;
-	try {
-		const catalog = await onlyFauxApps(agent, "Upgrade");
-		endpoint = (await catalog.state()).appsService;
-		assert.ok(endpoint);
-		// As a deployment from then holds it: the endpoint marked with the first version's tools, and its builder beside it.
-		fauxApps.asFirstVersion(true);
-		await catalog.confirm(OWNER, await catalog.reread(OWNER, endpoint), { modes: {}, sentence: "yours" });
-		builder = await catalog.confirm(
-			OWNER,
-			await catalog.propose(OWNER, {
-				label: "Family builder",
-				sentence: "s",
-				address: "https://faux.invalid/apps/builder/mcp",
-			}),
-			{ modes: {}, sentence: "yours" },
-		);
-		const before = await catalog.state();
-		assert.equal(before.appsService, endpoint);
-		assert.ok(before.entries[endpoint]?.tools.some((tool) => tool.name === "list_my_apps"));
-	} finally {
-		await agent.close();
-	}
+/** The modes of the family's apps service's tools the owner's page lists now, by the name the model calls them. */
+async function familyModes(agent: Awaited<ReturnType<typeof openApps>>): Promise<Record<string, string>> {
+	const page = await agent.as(OWNER).catalog?.page();
+	const row = page?.builtIn.find((listed) => listed.connector.id === FAMILY_APPS);
+	return Object.fromEntries((row?.tools ?? []).map((tool) => [tool.name, tool.mode]));
+}
 
-	// The service is Cliquet now, and the app starts again on that catalog.
-	fauxApps.asFirstVersion(false);
-	agent = await openAgent();
-	try {
-		const { createApp } = await import("../src/server/app.tsx");
-		const app = createApp(agent);
-		const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
-		assert.equal((await get("/connectors")).status, 200, "the connectors page opens");
-		assert.equal((await get("/apps")).status, 200, "the Apps page opens");
-		const me = agent.as(OWNER);
-		assert.ok(
-			(await me.apps.list())?.data.apps.some((row) => row.app === "family/shopping"),
-			"the list is read",
-		);
-		const catalog = me.catalog;
-		assert.ok(catalog && endpoint && builder);
-
-		// What the owner does after Cliquet's change to one endpoint: read the endpoint again, then remove the builder, which is gone.
-		await catalog.confirm(OWNER, await catalog.reread(OWNER, endpoint), { modes: {}, sentence: "yours" });
-		await assert.rejects(catalog.reread(OWNER, builder), "the first version's builder cannot be read again");
-		await catalog.remove(builder);
-		const after = await catalog.state();
-		assert.equal(after.appsService, endpoint, "it stays the family's apps service");
-		const modes = Object.fromEntries((after.entries[endpoint]?.tools ?? []).map((tool) => [tool.name, tool.mode]));
-		assert.equal(modes.execute, "always");
-		assert.equal(modes.build_app, "always");
-		assert.equal(modes.create_token, "never");
-		assert.equal(modes.list_my_apps, undefined, "the first version's tools are gone");
-		assert.equal(familyAppsService(after)?.builds, true);
-		assert.equal((await get("/connectors")).status, 200);
-
-		const conversation = await me.start({ text: "use the creating-apps skill", files: [] }, "apps-upgraded", "en");
-		const opened = await me.get(conversation);
-		await opened?.waitForIdle(context);
-		const view = opened === undefined ? undefined : await viewState(opened, context);
-		const said = JSON.stringify(view?.value.entries ?? []);
-		view?.dispose();
-		assert.match(said, new RegExp(`"name":"mcp__${endpoint}__build_app"`), "the builder comes with the skill");
-	} finally {
-		await agent.close();
-	}
-});
-
-test("the family's apps service follows the tools its endpoint lists now: new words with the owner's mode, a new tool on the service's, a dropped one gone, and the next request carries them", async () => {
-	fauxApps.reset();
-	const agent = await openAgent();
-	try {
-		const me = agent.as(OWNER);
-		const catalog = await onlyFauxApps(agent, "Following");
-		const id = (await catalog.state()).appsService;
-		assert.ok(id);
-		await catalog.update(id, { modes: { describe_app: "ask" } });
-		await catalog.follow();
-		const unchanged = (await catalog.state()).entries[id];
-		assert.equal(unchanged?.followed, undefined, "nothing is stored when nothing changed");
-
-		// A new version of the service: describe_app takes a new argument, a tool comes, another goes.
-		fauxApps.upgrade({
-			tools: (tools) => [
-				...tools
-					.filter((tool) => tool.name !== "create_token")
-					.map((tool) =>
-						tool.name === "describe_app"
-							? {
-									...tool,
-									description: "Describe one app, with every function when asked.",
-									inputSchema: {
-										...tool.inputSchema,
-										properties: {
-											...(tool.inputSchema.properties as object),
-											detail: { type: "boolean", description: "Whether to give every function's arguments." },
-										},
+/** A new version of the faux Cliquet: describe_app with new words, `added` listed, and `removed` gone. */
+function upgrade(options: { added?: string; removed?: string; listsAfterMs?: number }) {
+	fauxApps.upgrade({
+		...(options.listsAfterMs === undefined ? {} : { listsAfterMs: options.listsAfterMs }),
+		tools: (tools) => [
+			...tools
+				.filter((tool) => tool.name !== options.removed)
+				.map((tool) =>
+					tool.name === "describe_app"
+						? {
+								...tool,
+								description: "Describe one app, with every function when asked.",
+								inputSchema: {
+									...tool.inputSchema,
+									properties: {
+										...(tool.inputSchema.properties as object),
+										detail: { type: "boolean", description: "Whether to give every function's arguments." },
 									},
-								}
-							: tool,
-					),
-				{ name: "grant_access", description: "Give someone the family's account.", inputSchema: { type: "object" } },
-			],
-		});
-		// The Apps page opening reads them, as the start and the night do.
+								},
+							}
+						: tool,
+				),
+			...(options.added === undefined
+				? []
+				: [
+						{ name: options.added, description: "Give someone the family's account.", inputSchema: { type: "object" } },
+					]),
+		],
+	});
+}
+
+test("the family's apps service's tools follow what it lists now: new words with the owner's mode, a new tool on Never, a dropped one gone, and the next request carries them", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const me = agent.as(OWNER);
+		await me.catalog?.setMode(family("describe_app"), "ask");
+		upgrade({ added: "grant_access", removed: "create_token" });
+		// The Apps page opening lists them again, as the start, the night and a call of a gone tool do.
 		await me.apps.list();
-		await catalog.follow();
-		const entry = (await catalog.state()).entries[id];
-		const tool = (name: string) => entry?.tools.find((listed) => listed.name === name);
-		assert.equal(tool("describe_app")?.description, "Describe one app, with every function when asked.");
-		assert.equal(tool("describe_app")?.mode, "ask", "the owner's mode stays");
-		assert.equal(tool("grant_access")?.mode, "never", "a tool the service's table does not know is Never");
-		assert.equal(tool("create_token"), undefined, "a tool the service dropped goes");
-		assert.deepEqual(entry?.followed?.changes, {
-			added: ["grant_access"],
-			removed: ["create_token"],
-			changed: ["describe_app"],
-			guidance: false,
-		});
-		const row = (await catalog.page()).added.find((added) => added.id === id);
-		assert.ok(row?.appsService?.read !== undefined, "the card says when its tools were read");
-		assert.deepEqual(row?.appsService?.followed, entry?.followed);
+		await until(async () => (await familyModes(agent))[family("grant_access")] !== undefined, "the new tool");
+		const modes = await familyModes(agent);
+		assert.equal(modes[family("describe_app")], "ask", "the owner's mode stays");
+		assert.equal(modes[family("grant_access")], "never", "a tool the service's table does not know is Never");
+		assert.equal(modes[family("create_token")], undefined, "a tool the service dropped goes");
 
 		// A conversation's request has the new schema, and no tool that went.
 		const conversation = await me.start({ text: "add milk to the shopping app", files: [] }, "apps-followed", "en");
@@ -1806,8 +1639,8 @@ test("the family's apps service follows the tools its endpoint lists now: new wo
 		const said = JSON.stringify(view?.value.entries ?? []);
 		view?.dispose();
 		assert.match(said, /Whether to give every function's arguments\./);
-		assert.doesNotMatch(said, new RegExp(`mcp__${id}__create_token`));
-		assert.doesNotMatch(said, new RegExp(`mcp__${id}__grant_access`), "a Never tool is never offered");
+		assert.doesNotMatch(said, /mcp__family_apps__create_token/);
+		assert.doesNotMatch(said, /mcp__family_apps__grant_access/, "a Never tool is never offered");
 		assert.equal(fauxApps.calls.find((call) => call.tool === "execute")?.args.remark, "asked by Me", "it still works");
 	} finally {
 		fauxApps.reset();
@@ -1815,24 +1648,60 @@ test("the family's apps service follows the tools its endpoint lists now: new wo
 	}
 });
 
-test("a call under way on the family's endpoint finishes across a reading of its tools that builds it again", async () => {
+test("a token Cliquet refuses is minted again, and the call it refused goes through with the new one", async () => {
 	fauxApps.reset();
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
-		const catalog = await onlyFauxApps(agent, "In flight");
-		await catalog.follow();
-		fauxApps.upgrade({
-			tools: (tools) =>
-				tools.map((tool) => (tool.name === "describe_app" ? { ...tool, description: "Describe an app, anew." } : tool)),
-		});
-		// The Apps page reads the list while its opening reads the tools, which changed: the endpoint is built again.
+		assert.equal((await me.apps.list())?.read, true);
+		// As after a dev restart: the faux Cliquet forgot every token, the family's among them.
+		fauxApps.reset();
+		const listed = await me.apps.list();
+		assert.equal(listed?.read, true, "read with a token minted again");
+		assert.ok(listed?.data.apps.some((row) => row.app === "family/shopping"));
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a Cliquet that cannot be reached at the start leaves the family's apps there, listed once the Apps page opens", async () => {
+	fauxApps.reset();
+	const setup = devCliquet();
+	const reach = setup.connect;
+	assert.ok(reach);
+	let refusals = 1;
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		connect: async (url, headers) => {
+			if (refusals > 0) {
+				refusals -= 1;
+				throw new TypeError("fetch failed");
+			}
+			return reach(url, headers);
+		},
+	});
+	try {
+		assert.equal(agent.appsOn(), true, "the Apps page is there all the same");
+		assert.deepEqual(await familyModes(agent), {}, "with no tool yet");
+		const listed = await agent.as(OWNER).apps.list();
+		assert.equal(listed?.read, true, "its opening lists the service first, then reads the list");
+		assert.equal((await familyModes(agent))[family("execute")], "always");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a call under way on the family's apps service finishes across a listing of its tools that builds it again", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const me = agent.as(OWNER);
+		upgrade({ added: "grant_access" });
+		// The Apps page reads the list while its opening lists the tools, which changed: the service is built again.
 		const release = fauxApps.hold("list_apps");
 		const listing = me.apps.list();
 		await until(() => fauxApps.calls.some((call) => call.tool === "list_apps"), "the list is asked for");
-		await catalog.follow();
-		const id = (await catalog.state()).appsService ?? "";
-		assert.ok((await catalog.state()).entries[id]?.followed, "the tools changed, and the endpoint was built again");
+		await until(async () => (await familyModes(agent))[family("grant_access")] !== undefined, "built again");
 		release();
 		const listed = await listing;
 		assert.equal(listed?.read, true, "the list asked of the old connection is answered");
@@ -1843,26 +1712,14 @@ test("a call under way on the family's endpoint finishes across a reading of its
 	}
 });
 
-test("a conversation whose call names a tool the service dropped is told the tools changed, and its very next step has them as read again", async () => {
+test("a conversation whose call names a tool the service dropped is told the tools changed, and its very next step has them as listed again", async () => {
 	fauxApps.reset();
-	const agent = await openAgent();
+	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
-		const catalog = await onlyFauxApps(agent, "Renamed");
-		const id = (await catalog.state()).appsService;
-		assert.ok(id);
-		await catalog.follow();
-		// A new version of the service: a tool goes, and another has new words. The catalog still offers the old ones, and
-		// listing the new ones takes a moment, longer than the model's next step would wait for.
-		fauxApps.upgrade({
-			listsAfterMs: 300,
-			tools: (tools) =>
-				tools
-					.filter((tool) => tool.name !== "ask_for_app_file")
-					.map((tool) =>
-						tool.name === "describe_app" ? { ...tool, description: "Describe an app, as the new version does." } : tool,
-					),
-		});
+		// A new version of the service: a tool goes, and another has new words. The connector still offers the old ones,
+		// and listing the new ones takes a moment, longer than the model's next step would wait for.
+		upgrade({ removed: "ask_for_app_file", listsAfterMs: 300 });
 		const conversation = await me.start(
 			{ text: "send a file to add_item in the shopping app", files: [] },
 			"apps-tool-gone",
@@ -1887,12 +1744,17 @@ test("a conversation whose call names a tool the service dropped is told the too
 			/Cliquet answered, but it no longer has the tool ask_for_app_file: its tools changed, and were read again/,
 		);
 		assert.doesNotMatch(answered, /Unknown tool: 'ask_for_app_file'/);
-		assert.ok(
-			(await catalog.state()).entries[id]?.followed?.changes.removed.includes("ask_for_app_file"),
-			"the tools were read again before the call answered",
+		assert.equal(
+			(await familyModes(agent))[family("ask_for_app_file")],
+			undefined,
+			"the tools were listed again before the call answered",
 		);
-		// The step after the call, in the same turn, was asked with the tools as read again: only it can have their words.
-		assert.match(answered, /Describe an app, as the new version does\./, "the turn's next step has the new words");
+		// The step after the call, in the same turn, was asked with the tools as listed again: only it can have their words.
+		assert.match(
+			answered,
+			/Describe one app, with every function when asked\./,
+			"the turn's next step has the new words",
+		);
 
 		await me.send(opened, { text: "add jam to the shopping app", files: [] }, "apps-tool-gone-next", "en");
 		await opened.waitForIdle(context);

@@ -2,15 +2,18 @@
 // flow from a server read to a connector installed, the modes it gives, and the page only the owner reaches.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, Harness, type JsonObject } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Tool } from "@earendil-works/pi-mcp";
 import { isPublicIp, publicAddress } from "../src/agent/address.ts";
 import type { Agent } from "../src/agent/agent.ts";
 import { Catalog, CatalogError, type CatalogState, catalog, reviewed } from "../src/agent/catalog.ts";
-import { fauxApps } from "../src/agent/dev-apps.ts";
 import { DEV_MCP_ADDRESS, devMcpConnection } from "../src/agent/dev-mcp.ts";
 import { storedMcpServer } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
@@ -409,203 +412,91 @@ test("a tool's new screens' page is no change to review, while gaining or losing
 	);
 });
 
-test("the family's apps service follows what its endpoint lists, with the owner's modes, while any other connector waits for the owner's review", async () => {
-	const service = await fauxApps.connection().listTools();
-	let apps: { tools: Tool[]; instructions?: string } | Error = { tools: service, instructions: "Use the apps." };
-	let dictionary: Tool[] = [tool("look_up")];
-	let reads = 0;
-	await withCatalog(
-		async (owned, _harness, changes) => {
-			const add = async (label: string, address: string) =>
-				owned.confirm("me@localhost", await owned.propose("me@localhost", { label, sentence: "s", address }), {
-					modes: {},
-					sentence: "yours",
-				});
-			const dict = await add("Dictionary", "https://dict.example/mcp");
-			const id = await add("Apps", "https://apps.example/me/mcp");
-			await owned.update(id, { modes: { describe_app: "ask", docs: "never" } });
-
-			// Unmarked, the endpoint is a connector like any other: it is not read.
-			reads = 0;
-			await owned.follow();
-			assert.equal(reads, 0);
-			await owned.mark(id);
-			const marked = changes.count;
-			const before = JSON.stringify(await owned.state());
-			await owned.follow();
-			assert.equal(reads, 1);
-			assert.equal(JSON.stringify(await owned.state()), before, "a reading that changes nothing stores nothing");
-			assert.equal(changes.count, marked, "and installs nothing again");
-			assert.equal(owned.readAt(id), 1_000, "the card says when it was read");
-
-			// A new version: describe_app's words change, a tool comes and another goes, the guidance changes. The
-			// dictionary's tools change too, which waits for the owner.
-			apps = {
-				tools: [
-					...service
-						.filter((listed) => listed.name !== "create_token" && listed.name !== "docs")
-						.map((listed) =>
-							listed.name === "describe_app" ? { ...listed, description: "Describe an app, anew." } : listed,
-						),
-					tool("ask_for_data_file"),
-					tool("grant_access", { annotations: { readOnlyHint: true } }),
-				],
-				instructions: "Use the apps, anew.",
-			};
-			dictionary = [tool("look_up", { description: "Looks up, anew." })];
-			await owned.follow();
-			const state = await owned.state();
-			const entry = state.entries[id];
-			const modes = Object.fromEntries((entry?.tools ?? []).map((listed) => [listed.name, listed.mode]));
-			assert.equal(
-				entry?.tools.find((listed) => listed.name === "describe_app")?.description,
-				"Describe an app, anew.",
-			);
-			assert.equal(modes.describe_app, "ask", "the owner's mode stays");
-			assert.equal(modes.ask_for_data_file, "always", "a new tool the service's table knows takes its mode");
-			assert.equal(modes.grant_access, "never", "one it does not know is Never, whatever the server says of it");
-			assert.equal(modes.create_token, undefined, "a tool the service dropped goes");
-			assert.deepEqual(entry?.modesKept, { docs: "never" }, "with the owner's mode, when it is not the table's");
-			assert.equal(entry?.guidance, "Use the apps, anew.");
-			assert.deepEqual(entry?.followed, {
-				at: 1_000,
-				changes: {
-					added: ["ask_for_data_file", "grant_access"],
-					removed: ["docs", "create_token"],
-					changed: ["describe_app"],
-					guidance: true,
+test("a stored catalog with an entry marked as the family's apps service migrates: the entry is a plain connector with its id, and the owner's modes go to the built-in's tools", async () => {
+	const tools = (modes: Record<string, string>) =>
+		Object.entries(modes).map(([name, mode]) => ({ name, description: name, inputSchema: { type: "object" }, mode }));
+	const entry = (id: string, modes: Record<string, string>, extra: Record<string, unknown> = {}) => ({
+		id,
+		label: id,
+		sentence: "s",
+		address: `https://${id}.example/me/mcp`,
+		on: true,
+		tools: tools(modes),
+		by: "me@localhost",
+		at: 1,
+		...extra,
+	});
+	// As version 1 stored it: the marked entry followed its service, and kept the owner's mode of a tool it dropped.
+	const old = {
+		entries: {
+			cliquet: entry(
+				"cliquet",
+				{ list_apps: "always", execute: "ask", build_app: "never", create_token: "never", grant_access: "always" },
+				{
+					followed: { at: 5, changes: { added: [], removed: ["docs"], changed: [], guidance: false } },
+					modesKept: { docs: "never" },
 				},
-			});
-			assert.equal(changes.count, marked + 1, "installed as a confirmed review is");
-			assert.equal(
-				state.entries[dict]?.tools[0]?.description,
-				"Does look_up.",
-				"another connector keeps what was reviewed",
-			);
-			assert.equal(state.entries[dict]?.followed, undefined);
-
-			// A tool that comes back takes the mode the owner gave it, not the one the service's table gives it.
-			apps = { ...apps, tools: [...apps.tools, ...service.filter((listed) => listed.name === "docs")] };
-			await owned.follow();
-			const back = (await owned.state()).entries[id];
-			assert.equal(back?.tools.find((listed) => listed.name === "docs")?.mode, "never");
-			assert.equal(back?.modesKept, undefined);
-
-			// A reading that fails, or that is no longer the service's endpoint, changes nothing.
-			const kept = JSON.stringify(await owned.state());
-			apps = new Error("unreachable");
-			await owned.follow();
-			apps = { tools: [tool("look_up")] };
-			await owned.follow();
-			assert.equal(JSON.stringify(await owned.state()), kept);
-
-			// The owner's own review still wins: read again and confirmed, its modes are kept and the last change is
-			// the review's.
-			apps = { tools: service, instructions: "Use the apps." };
-			const again = await owned.review(await owned.reread("me@localhost", id));
-			assert.deepEqual(again?.changes?.removed, ["ask_for_data_file", "grant_access"]);
-			await owned.confirm("me@localhost", again?.id ?? "", { modes: { execute: "ask" }, sentence: "yours" });
-			const reviewed = (await owned.state()).entries[id];
-			assert.equal(reviewed?.followed, undefined);
-			assert.equal(reviewed?.tools.find((listed) => listed.name === "execute")?.mode, "ask");
-			assert.equal(reviewed?.tools.find((listed) => listed.name === "describe_app")?.mode, "ask");
+			),
+			dict: entry("dict", { look_up: "ask" }),
 		},
-		(address) => {
-			reads += address.startsWith("https://apps.example/") ? 1 : 0;
-			if (!address.startsWith("https://apps.example/")) {
-				return { tools: dictionary };
-			}
-			if (apps instanceof Error) {
-				throw apps;
-			}
-			return apps;
-		},
+		builtIn: {},
+		modes: { mcp__exa__web_fetch_exa: "always", mcp__family_apps__build_app: "ask" },
+		reviews: {},
+		appsService: "cliquet",
+	};
+	const migrated = Catalog.definition.migrate?.(structuredClone(old), 1);
+	assert.ok(migrated);
+	assert.equal("appsService" in migrated, false, "nothing is marked any more");
+	assert.deepEqual(Object.keys(migrated.entries), ["cliquet", "dict"], "each entry keeps its id");
+	assert.deepEqual(
+		migrated.entries.cliquet,
+		entry("cliquet", Object.fromEntries(old.entries.cliquet.tools.map((tool) => [tool.name, tool.mode]))),
+		"the marked one is a plain connector, its tools and modes as they were",
 	);
-});
+	assert.deepEqual(migrated.modes, {
+		mcp__exa__web_fetch_exa: "always",
+		// A mode the owner set for the built-in's tool already stands.
+		mcp__family_apps__build_app: "ask",
+		// The owner's modes carry over, but those the service's table gives the tool anyway.
+		mcp__family_apps__execute: "ask",
+		mcp__family_apps__grant_access: "always",
+		mcp__family_apps__docs: "never",
+	});
+	for (const [name, mode] of Object.entries(migrated.modes)) {
+		assert.equal(modeIn(migrated, name), mode);
+	}
+	assert.equal(modeIn(migrated, "mcp__family_apps__list_apps"), "always", "the table's own");
+	assert.equal(modeIn(migrated, "mcp__family_apps__create_token"), "never");
 
-test("the owner's mode of a tool the service dropped comes back with it through Refresh tools too, and unmarking forgets what following kept", async () => {
-	const service = await fauxApps.connection().listTools();
-	let apps: Tool[] = service;
-	await withCatalog(
-		async (owned) => {
-			const id = await owned.confirm(
-				"me@localhost",
-				await owned.propose("me@localhost", { label: "Apps", sentence: "s", address: "https://apps.example/me/mcp" }),
-				{ modes: {}, sentence: "yours" },
-			);
-			await owned.mark(id);
-			await owned.update(id, { modes: { build_app: "ask" } });
-			apps = service.filter((listed) => listed.name !== "build_app");
-			await owned.follow();
-			assert.deepEqual((await owned.state()).entries[id]?.modesKept, { build_app: "ask" });
-
-			// The owner reviews the tools while build_app is still gone: confirming keeps its mode for later.
-			await owned.confirm("me@localhost", await owned.reread("me@localhost", id), { modes: {}, sentence: "yours" });
-			assert.deepEqual((await owned.state()).entries[id]?.modesKept, { build_app: "ask" });
-
-			// It comes back, and the owner's review proposes their mode, not the service's table's.
-			apps = service;
-			const review = await owned.review(await owned.reread("me@localhost", id));
-			assert.equal(review?.tools.find((listed) => listed.name === "build_app")?.mode, "ask");
-			await owned.confirm("me@localhost", review?.id ?? "", { modes: {}, sentence: "yours" });
-			const entry = (await owned.state()).entries[id];
-			assert.equal(entry?.tools.find((listed) => listed.name === "build_app")?.mode, "ask");
-			assert.equal(entry?.modesKept, undefined);
-
-			// Unmarked, it is a connector like any other: what following kept goes, its tools stay. (The reading a confirm
-			// starts ends first.)
-			await owned.follow();
-			apps = service.filter((listed) => listed.name !== "build_app");
-			await owned.follow();
-			const followed = (await owned.state()).entries[id];
-			assert.ok(followed?.followed && followed.modesKept);
-			await owned.mark(null);
-			const unmarked = (await owned.state()).entries[id];
-			assert.equal(unmarked?.followed, undefined);
-			assert.equal(unmarked?.modesKept, undefined);
-			assert.deepEqual(unmarked?.tools, followed?.tools);
-		},
-		() => ({ tools: apps }),
+	// And as the Harness opens a catalog version 1 stored.
+	const dir = mkdtempSync(join(tmpdir(), "mamilou-catalog-"));
+	const first = await Harness.open(
+		await openNodeSqliteStorage(join(dir, "app.sqlite")),
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
+		context,
 	);
-});
-
-test("an entry marked while another's tools are being read is read too, once that reading ends", async () => {
-	const service = await fauxApps.connection().listTools();
-	let hold: Promise<void> | undefined;
-	const reads: string[] = [];
-	await withCatalog(
-		async (owned) => {
-			const add = async (label: string, address: string) =>
-				owned.confirm("me@localhost", await owned.propose("me@localhost", { label, sentence: "s", address }), {
-					modes: {},
-					sentence: "yours",
-				});
-			const first = await add("First", "https://one.example/me/mcp");
-			const second = await add("Second", "https://two.example/me/mcp");
-			await owned.mark(first);
-			reads.length = 0;
-			let release: () => void = () => undefined;
-			hold = new Promise<void>((resolve) => {
-				release = resolve;
-			});
-			const reading = owned.follow();
-			await new Promise((resolve) => setTimeout(resolve, 10));
-			assert.deepEqual(reads, ["https://one.example/me/mcp"]);
-			await owned.mark(second);
-			const asked = owned.follow();
-			hold = undefined;
-			release();
-			await Promise.all([reading, asked]);
-			assert.deepEqual(reads, ["https://one.example/me/mcp", "https://two.example/me/mcp"]);
-			assert.equal(owned.readAt(first), undefined, "a reading made moot by the mark says nothing");
-			assert.equal(owned.readAt(second), 1_000);
-		},
-		async (address) => {
-			reads.push(address);
-			await hold;
-			return { tools: service };
-		},
+	const CatalogV1 = defineDoc<JsonObject>({
+		kind: "app.connectors",
+		version: 1,
+		scope: "session",
+		initial: () => ({}),
+		checkpointWhen: () => true,
+	});
+	await first.commit(async (tx) => {
+		Object.assign(await tx.doc(CatalogV1), structuredClone(old));
+	}, context);
+	await first.close(context);
+	const second = await Harness.open(
+		await openNodeSqliteStorage(join(dir, "app.sqlite")),
+		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
+		context,
 	);
+	try {
+		assert.deepEqual(await second.snapshot(Catalog, context), migrated);
+	} finally {
+		await second.close(context);
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("each built-in connector says in a badge whether it is ready, and where its key comes from only when it has one", async () => {
@@ -613,6 +504,7 @@ test("each built-in connector says in a badge whether it is ready, and where its
 		connector: { id, builtIn: true as const, label: "connectorWeb" as const, about: "connectorWebAbout" as const },
 		available,
 		on: true,
+		keyed: true,
 		key,
 		calendar: false,
 		tools: [],

@@ -6,12 +6,8 @@
 // Adding one goes through a review. The app connects once and keeps what the server lists and says, cut and cleaned
 // as notes are (`visible`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is
 // what is offered: the stored tools build the connector's extension (`storedMcpServer` in `mcp.ts`), and the server is
-// never listed again until the owner reads it again, which shows what changed and is confirmed the same way.
-//
-// The family's apps service is the one exception (`follow`): it follows the tools its endpoint lists now, as its
-// screens' page does, since the service changes their words and adds tools from one version to the next. A tool it
-// kept takes its new words and keeps its mode, a new one takes the mode the service's table gives it (Never for any it
-// does not know), and one it dropped goes; the card says what changed.
+// never listed again until the owner reads it again, which shows what changed and is confirmed the same way. The
+// family's apps are a built-in connector, whose tools follow the service (`connector-host.ts`), never an entry here.
 //
 // A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-host.ts` opens it, to read a server
 // for a review as to install it. The interface reads this module for its types and limits, so it reaches no
@@ -22,8 +18,8 @@ import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-wor
 import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { type AddressProblem, publicAddress } from "./address.ts";
-import { appsToolMode, buildsApps, isAppsEndpoint } from "./apps-service.ts";
-import { BUILT_IN_CONNECTORS, type ConnectorView } from "./connectors.ts";
+import { FAMILY_APPS, familyAppsMode } from "./apps-service.ts";
+import { BUILT_IN_CONNECTORS, builtInServer, type ConnectorView, takesKey } from "./connectors.ts";
 import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { cut, plain, visible, visibleLine } from "./text.ts";
@@ -134,22 +130,12 @@ export type CatalogEntry = {
 	on: boolean;
 	tools: CatalogTool[];
 	guidance?: string;
-	/** For the family's apps service, the last reading of its tools that changed them, since the owner's review. */
-	followed?: Followed;
-	/**
-	 * For the family's apps service, the modes the owner gave tools the service no longer lists, other than the ones the
-	 * service's table gives them: a tool that comes back takes its mode again, never the table's.
-	 */
-	modesKept?: Record<string, Mode>;
 	by: string;
 	at: number;
 };
 
 /** What changed since the last review, for a connector read again. */
 export type ReviewChanges = { added: string[]; removed: string[]; changed: string[]; guidance: boolean };
-
-/** The last reading of the family's apps service's tools that changed them (`follow`): when, and what changed. */
-export type Followed = { at: number; changes: ReviewChanges };
 
 /** A server read for the owner's review, waiting for their answer. */
 export type Review = {
@@ -197,30 +183,62 @@ export type CatalogState = {
 	 * transcripts name it, and must not reach another server.
 	 */
 	retired?: string[];
-	/**
-	 * The entry the owner marked as the family's apps service, the apps service's endpoint: the family's apps come with it
-	 * (`apps.ts`).
-	 */
+};
+
+/**
+ * A catalog as version 1 stored it, when the owner marked an entry as the family's apps service, `appsService`, whose
+ * tools followed what the service listed (`followed`), keeping the modes of those it dropped (`modesKept`).
+ */
+type CatalogV1 = Omit<CatalogState, "entries"> & {
+	entries: Record<string, CatalogEntry & { followed?: unknown; modesKept?: Record<string, Mode> }>;
 	appsService?: string;
 };
 
-/** Changed only on the owner's page: every change is stored whole. */
+/**
+ * A version 1 catalog as version 2: the entry marked as the family's apps service is a plain connector, with its id,
+ * and the modes the owner gave its tools, but those the service's table gives them, go with the built-in connector's
+ * tools of the same name (`family-apps`), unless the owner set one of those already.
+ */
+function catalogToV2(value: JsonObject): CatalogState {
+	const { appsService, ...old } = value as unknown as CatalogV1;
+	const entries = Object.fromEntries(
+		Object.entries(old.entries).map(([id, { followed: _followed, modesKept: _kept, ...entry }]) => [id, entry]),
+	);
+	const marked = appsService === undefined ? undefined : old.entries[appsService];
+	const modes = { ...old.modes };
+	const owners: [string, Mode][] = [
+		...(marked?.tools ?? []).map((tool): [string, Mode] => [tool.name, tool.mode]),
+		...Object.entries(marked?.modesKept ?? {}),
+	];
+	for (const [tool, mode] of owners) {
+		const name = mcpToolName(FAMILY_APPS, tool);
+		if (mode !== familyAppsMode(name) && !Object.hasOwn(modes, name)) {
+			modes[name] = mode;
+		}
+	}
+	return { ...old, entries, modes };
+}
+
+/** Changed only on the owner's page: every change is stored whole. Version 2 ended marking an entry (`catalogToV2`). */
 export const Catalog = defineDoc<CatalogState>({
 	kind: "app.connectors",
-	version: 1,
+	version: 2,
 	scope: "session",
 	initial: () => ({ entries: {}, builtIn: {}, modes: {}, reviews: {} }),
+	migrate: (value, fromVersion) => (fromVersion >= 2 ? (value as unknown as CatalogState) : catalogToV2(value)),
 	checkpointWhen: () => true,
 });
 
 /** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none (CLOSED_TOOLS). */
 export type ToolRow = { name: string; mode: Mode; closed: boolean };
 
-/** A built-in connector as the owner's page shows it, with where its key comes from. */
+/** A built-in connector as the owner's page shows it, with where its key comes from when it takes one. */
 export type BuiltInRow = {
 	connector: ConnectorView;
 	available: boolean;
 	on: boolean;
+	/** Whether the owner may type a key for it: none for the family's apps, which the deployment's Cliquet sets up. */
+	keyed: boolean;
 	key: "typed" | "deployment" | "none";
 	/** Whether its key is a service account's JSON key, with a calendar ID beside it. */
 	calendar: boolean;
@@ -229,16 +247,10 @@ export type BuiltInRow = {
 };
 
 /** A connector the owner added, as their page shows it: never its key, only the header it goes in. */
-export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "followed" | "modesKept"> & {
+export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn"> & {
 	header?: string;
 	/** Whether each person signs in to it. */
 	signsIn?: boolean;
-	/**
-	 * For an apps service's endpoint with a key of the family's, which may be the family's apps service: whether it is,
-	 * and whether it lists the builder's tools, which it does only for an account that may build. Once marked, when its
-	 * tools were last read from the service since the app started (`read`), and the last reading that changed them.
-	 */
-	appsService?: { marked: boolean; builds: boolean; read?: number; followed?: Followed };
 	tools: ToolRow[];
 };
 
@@ -258,7 +270,6 @@ export type CatalogProblem =
 	| "unreachable"
 	| "tooLarge"
 	| "noTools"
-	| "notAppsService"
 	| "gone";
 
 /** A refusal of the catalog's, with the reason the page shows. */
@@ -310,13 +321,9 @@ function cleanSchema(value: unknown): JsonObject[string] {
  * guard judges as Exa's page fetch; destructive asks; anything else is judged. Past the first CONNECTOR_TOOLS_MAX,
  * Never. That is the server's word, so the owner confirms it.
  */
-function proposedMode(tool: Tool, index: number, appsEndpoint: boolean): Mode {
+function proposedMode(tool: Tool, index: number): Mode {
 	if (index >= CONNECTOR_TOOLS_MAX) {
 		return "never";
-	}
-	// The apps service's endpoint, whose tools the app knows.
-	if (appsEndpoint) {
-		return appsToolMode(tool.name);
 	}
 	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {
 		return "always";
@@ -346,7 +353,6 @@ export function reviewed(
 	// By the name the model calls a tool, which turns `.`, `-` and `/` into `_`: two names it makes one keep the first.
 	const seen = new Set<string>();
 	const tools: CatalogTool[] = [];
-	const appsEndpoint = isAppsEndpoint(listing.tools);
 	for (const tool of listing.tools) {
 		const called = mcpToolName(id, tool.name);
 		if (seen.has(called) || !/^[A-Za-z0-9_.\-/]{1,128}$/.test(tool.name)) {
@@ -358,8 +364,7 @@ export function reviewed(
 		}
 		const title = kept(tool.title ?? tool.annotations?.title, TOOL_TITLE_MAX);
 		const hints = hintsOf(tool.annotations);
-		const mode =
-			before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool, tools.length, appsEndpoint);
+		const mode = before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool, tools.length);
 		const resourceUri = resourceUriOf(tool);
 		tools.push({
 			name: tool.name,
@@ -404,47 +409,9 @@ function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">
 	};
 }
 
-/** Whether `changes` says anything changed. */
-function anyChange(changes: ReviewChanges): boolean {
-	return changes.added.length + changes.removed.length + changes.changed.length > 0 || changes.guidance;
-}
-
-/** The modes the owner gave tools of the family's apps service that are no longer listed, as `entry` keeps them. */
-function keptModes(entry: Pick<CatalogEntry, "modesKept">): Pick<CatalogTool, "name" | "mode">[] {
-	return Object.entries(entry.modesKept ?? {}).map(([name, mode]) => ({ name, mode }));
-}
-
-/**
- * The modes to keep of `tools`, those of the family's apps service it had or kept, for the ones `listed` no longer
- * names: only a mode other than the one the service's table gives, so a tool that comes back takes the owner's again.
- */
-function modesKeptOf(
-	tools: readonly Pick<CatalogTool, "name" | "mode">[],
-	listed: ReadonlySet<string>,
-): Record<string, Mode> | undefined {
-	const kept = Object.fromEntries(
-		tools
-			.filter((tool) => !listed.has(tool.name) && tool.mode !== appsToolMode(tool.name))
-			.map((tool) => [tool.name, tool.mode]),
-	);
-	return Object.keys(kept).length === 0 ? undefined : kept;
-}
-
-/** Sets `entry`'s kept modes to `kept`, or drops them for none. */
-function keepModes(entry: CatalogEntry, kept: Record<string, Mode> | undefined): void {
-	if (kept === undefined) {
-		delete entry.modesKept;
-	} else {
-		entry.modesKept = kept;
-	}
-}
-
 /** The ids a catalog connector cannot take: the built-in connectors' and their servers'. */
 const RESERVED_IDS = new Set(
-	BUILT_IN_CONNECTORS.flatMap((connector) => [
-		connector.id,
-		...(connector.mcp === undefined ? [] : [connector.mcp.server]),
-	]),
+	BUILT_IN_CONNECTORS.flatMap((connector) => [connector.id, builtInServer(connector) ?? connector.id]),
 );
 
 /** A new connector's id, from its label: lower-case letters and digits, unique among `taken`. */
@@ -643,113 +610,6 @@ export function catalog(deps: CatalogDeps) {
 		return { header: name, sealed: sealer.seal(typed, keyPurpose(id)) };
 	}
 
-	/** The reading of the family's apps service's tools under way, which a second asker shares. */
-	let following: Promise<void> | undefined;
-	/** How many readings one `follow` makes at most, for an entry marked while another was being read. */
-	const FOLLOW_ROUNDS = 3;
-	/** When the family's apps service's tools were last read, by its entry, since the app started. */
-	const readAt = new Map<string, number>();
-
-	/**
-	 * Read the family's apps service's tools as its endpoint lists them now, and store what changed in its entry, as a
-	 * review would read them, with the modes the owner gave the tools it kept. A reading that fails, or that is no longer
-	 * the service's endpoint, changes nothing, and the next one tries again.
-	 */
-	async function followService(entry: CatalogEntry): Promise<void> {
-		// The family's apps are the account's, never a person's sign-in (`mark`).
-		if (entry.signIn !== undefined) {
-			return;
-		}
-		const listing = await deps.read(
-			entry.address,
-			{ ...(entry.key === undefined ? {} : { key: plain(entry.key) }) },
-			entry.id,
-		);
-		// Its tools start in the service's modes only while it is the service's endpoint (`proposedMode`).
-		if (!isAppsEndpoint(listing.tools)) {
-			console.error("the family's apps service no longer lists the apps service's tools; its tools stay as reviewed");
-			return;
-		}
-		const at = now();
-		let accepted = false;
-		let changed = false;
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Catalog);
-			const current = doc.appsService === entry.id ? doc.entries[entry.id] : undefined;
-			// Read at the address and with the key the entry still has: the owner may have changed either meanwhile.
-			if (
-				current === undefined ||
-				current.address !== entry.address ||
-				JSON.stringify(current.key) !== JSON.stringify(entry.key)
-			) {
-				return;
-			}
-			accepted = true;
-			const kept = keptModes(current);
-			const next = reviewed(listing, current.id, [...current.tools, ...kept]);
-			const changes = changesOf(current, next);
-			if (!anyChange(changes)) {
-				return;
-			}
-			// The owner's mode of a tool that goes is kept for when it comes back; one listed again has it already.
-			const listed = new Set(next.tools.map((tool) => tool.name));
-			keepModes(current, modesKeptOf([...kept, ...current.tools], listed));
-			current.tools = next.tools;
-			if (next.guidance === undefined) {
-				delete current.guidance;
-			} else {
-				current.guidance = next.guidance;
-			}
-			current.followed = { at, changes };
-			changed = true;
-		}, context);
-		// Only a reading taken: one the owner's change of key, address or mark made moot says nothing of the tools.
-		if (accepted) {
-			readAt.set(entry.id, at);
-		}
-		if (changed) {
-			await deps.changed();
-		}
-	}
-
-	/** The entry marked as the family's apps service now. */
-	async function marked(): Promise<CatalogEntry | undefined> {
-		return familyAppsService((await harness.snapshot(Catalog, context)) ?? undefined)?.endpoint;
-	}
-
-	/**
-	 * Read the marked entry's tools (`followService`), and again while another entry was marked meanwhile, whose reading
-	 * the one under way could not be. A reading that fails is logged, and changes nothing.
-	 */
-	async function followMarked(): Promise<void> {
-		for (let round = 0; round < FOLLOW_ROUNDS; round++) {
-			const entry = await marked();
-			if (entry === undefined) {
-				return;
-			}
-			try {
-				await followService(entry);
-			} catch (error) {
-				console.error("reading the family's apps service's tools failed; they stay as they were", error);
-			}
-			if ((await marked())?.id === entry.id) {
-				return;
-			}
-		}
-	}
-
-	/** Start a reading of the family's apps service's tools, or share the one under way. Never throws. */
-	function follow(): Promise<void> {
-		following ??= followMarked()
-			.catch((error) => {
-				console.error("reading the family's apps service's tools failed; they stay as they were", error);
-			})
-			.finally(() => {
-				following = undefined;
-			});
-		return following;
-	}
-
 	return {
 		/** The catalog as it is: the connectors added, the built-in ones' choices, the modes, the reviews waiting. */
 		async state(): Promise<CatalogState> {
@@ -797,16 +657,6 @@ export function catalog(deps: CatalogDeps) {
 			return review.id;
 		},
 
-		/**
-		 * Bring the family's apps service's tools in line with what its endpoint lists now (`followService`): at the
-		 * start, at night, when the Apps page opens, and when a call names a tool the service no longer has (`apps.ts`).
-		 * Never throws: a reading that fails is logged, and changes nothing.
-		 */
-		follow,
-
-		/** When connector `id`'s tools were last read from the service by `follow`, since the app started. */
-		readAt: (id: string): number | undefined => readAt.get(id),
-
 		/** Read connector `id` again, for a review of what changed. Returns the review's id. */
 		async reread(by: string, id: string): Promise<string> {
 			const entry = (await this.state()).entries[id];
@@ -817,8 +667,7 @@ export function catalog(deps: CatalogDeps) {
 				entry.signIn === undefined
 					? { ...(entry.key === undefined ? {} : { key: entry.key }) }
 					: { signIn: { person: by } };
-			// The modes the owner gave the family's apps service's tools it no longer lists stand for those that came back.
-			const next = reviewed(await readServer(entry.address, as, id), id, [...entry.tools, ...keptModes(entry)]);
+			const next = reviewed(await readServer(entry.address, as, id), id, entry.tools);
 			const review: Review = {
 				id: crypto.randomUUID(),
 				connector: id,
@@ -881,7 +730,6 @@ export function catalog(deps: CatalogDeps) {
 			choice: { modes: Readonly<Record<string, Mode>>; sentence: "tidied" | "yours" },
 		): Promise<string> {
 			let made: string | undefined;
-			let refollow = false;
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(Catalog);
 				const review = doc.reviews[id];
@@ -905,11 +753,6 @@ export function catalog(deps: CatalogDeps) {
 					...plain(tool),
 					mode: (Object.hasOwn(choice.modes, tool.name) ? choice.modes[tool.name] : undefined) ?? tool.mode,
 				}));
-				// The family's apps service keeps the owner's modes of the tools it no longer lists, as a reading does.
-				const family = before !== undefined && doc.appsService === entryId;
-				const modesKept = family
-					? modesKeptOf([...keptModes(before), ...plain(before.tools)], new Set(tools.map((tool) => tool.name)))
-					: undefined;
 				// A connector read again keeps its words; a new one takes Mamilou's sentence, keeping the owner's beside it,
 				// or the owner's own.
 				const tidied = choice.sentence === "tidied" ? review.tidied : undefined;
@@ -933,19 +776,13 @@ export function catalog(deps: CatalogDeps) {
 					on: before?.on ?? true,
 					tools,
 					...(review.guidance === undefined ? {} : { guidance: review.guidance }),
-					...(modesKept === undefined ? {} : { modesKept }),
 					by,
 					at: now(),
 				};
 				delete doc.reviews[id];
 				made = entryId;
-				refollow = family;
 			}, context);
 			await deps.changed();
-			// A review read before the service's last reading would hold older words: the service's are read again.
-			if (refollow) {
-				void follow();
-			}
 			return made ?? "";
 		},
 
@@ -1026,9 +863,6 @@ export function catalog(deps: CatalogDeps) {
 				if (Object.hasOwn(doc.entries, id)) {
 					delete doc.entries[id];
 					doc.retired = [...(doc.retired ?? []), id];
-					if (doc.appsService === id) {
-						delete doc.appsService;
-					}
 					// Everyone's sign-in to it goes with it.
 					await deps.forgetSignIns(tx, id);
 				}
@@ -1044,8 +878,13 @@ export function catalog(deps: CatalogDeps) {
 			id: string,
 			change: { on?: boolean; key?: { value: string; calendarId?: string } | null },
 		): Promise<void> {
-			if (!BUILT_IN_CONNECTORS.some((connector) => connector.id === id)) {
+			const connector = BUILT_IN_CONNECTORS.find((listed) => listed.id === id);
+			if (connector === undefined) {
 				throw new CatalogError("gone");
+			}
+			// The family's apps take no key: the deployment's Cliquet sets them up.
+			if (change.key !== undefined && change.key !== null && !takesKey(connector)) {
+				throw new CatalogError("badKey");
 			}
 			let key: { sealed: Sealed; calendarId?: string } | null | undefined;
 			if (change.key === null) {
@@ -1090,36 +929,6 @@ export function catalog(deps: CatalogDeps) {
 					}
 				}
 				doc.builtIn[id] = choice;
-			}, context);
-			await deps.changed();
-		},
-
-		/**
-		 * Mark connector `id` as the family's apps service, or take the mark away (`null`): the family's apps come with the
-		 * marked one, which must be the apps service's endpoint with a key of the family's. Only one is marked at a time.
-		 */
-		async mark(id: string | null): Promise<void> {
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(Catalog);
-				// The entry unmarked is a connector like any other again: what following its service kept goes, its tools stay.
-				const previous = doc.appsService === undefined ? undefined : doc.entries[doc.appsService];
-				if (previous !== undefined && previous.id !== id) {
-					delete previous.followed;
-					delete previous.modesKept;
-				}
-				if (id === null) {
-					delete doc.appsService;
-					return;
-				}
-				const entry = doc.entries[id];
-				if (entry === undefined) {
-					throw new CatalogError("gone");
-				}
-				// The family's apps are the account's: one person's sign-in would give them to whoever signed in.
-				if (!isAppsEndpoint(entry.tools) || entry.signIn !== undefined) {
-					throw new CatalogError("notAppsService");
-				}
-				doc.appsService = id;
 			}, context);
 			await deps.changed();
 		},
@@ -1176,15 +985,4 @@ export function toolOf(tool: CatalogTool): Tool {
 		...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
 		...(tool.resourceUri === undefined ? {} : { _meta: { ui: { resourceUri: tool.resourceUri } } }),
 	};
-}
-
-/**
- * The family's apps service as the catalog `state` holds it: the entry marked, and whether it lists the builder's
- * tools, which the service lists only for an account that may build. `undefined` while none is marked.
- */
-export function familyAppsService(
-	state: CatalogState | undefined,
-): { endpoint: CatalogEntry; builds: boolean } | undefined {
-	const endpoint = state?.appsService === undefined ? undefined : state.entries[state.appsService];
-	return endpoint === undefined ? undefined : { endpoint, builds: buildsApps(endpoint.tools) };
 }

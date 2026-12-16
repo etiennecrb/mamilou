@@ -6,9 +6,6 @@ import { defineDoc } from "@earendil-works/pi-durable";
 import { type Language, t } from "../i18n.ts";
 import { APP_DESCRIBE_TOOL, APP_SHOW_TOOL, APPS_LIST_TOOL, SHARE_ACCEPT_TOOL } from "./apps-service.ts";
 
-/** The extension of the prompt's `apps` section, which comes with the family's apps service (`connectors.ts`). */
-export const APPS_EXTENSION = "apps";
-
 /** The skill that makes an app, which brings the builder's tools into its conversation (`skills/creating-apps`). */
 export const CREATING_APPS_SKILL = "creating-apps";
 

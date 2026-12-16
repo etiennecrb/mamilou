@@ -9,7 +9,14 @@ import {
 	McpSessionExpiredError,
 	type Tool,
 } from "@earendil-works/pi-mcp";
-import { type McpConnection, type McpServer, mcpToolName, openMcpServer } from "../src/agent/mcp.ts";
+import {
+	bearerAuth,
+	type McpConnection,
+	type McpServer,
+	mcpToolName,
+	openMcpServer,
+	readMcpServer,
+} from "../src/agent/mcp.ts";
 
 const search: Tool = {
 	name: "web_search_exa",
@@ -449,4 +456,51 @@ test("the server's API key never follows a redirect, to whatever host it points"
 		moved.close();
 		elsewhere.close();
 	}
+});
+
+test("a bearer's token goes in the Authorization header, and a 401 is handed to it once, then asked again with its new token", async () => {
+	const sent: (string | null)[] = [];
+	let valid = "first";
+	const refused: (string | undefined)[] = [];
+	const bearer = {
+		token: async () => valid,
+		refused: async (token: string | undefined) => {
+			refused.push(token);
+			valid = "second";
+		},
+	};
+	const accepted = "second";
+	// A server over plain HTTP that knows one token: an answer for each JSON-RPC request, nothing for a notification.
+	const server: typeof fetch = async (_input, init) => {
+		const authorization = new Headers(init?.headers).get("authorization");
+		sent.push(authorization);
+		if (authorization !== `Bearer ${accepted}`) {
+			return new Response("", { status: 401 });
+		}
+		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { id?: number; method?: string }) : {};
+		if (body.id === undefined) {
+			return new Response(null, { status: 202 });
+		}
+		const result =
+			body.method === "initialize"
+				? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } }
+				: { tools: [{ name: "list_apps", inputSchema: { type: "object" } }] };
+		return Response.json({ jsonrpc: "2.0", id: body.id, result });
+	};
+	const listing = await readMcpServer({
+		name: "family-apps",
+		url: "http://cliquet.internal:8080/me/mcp",
+		authProvider: bearerAuth(bearer),
+		fetch: server,
+	});
+	assert.deepEqual(
+		listing.tools.map((tool) => tool.name),
+		["list_apps"],
+	);
+	assert.deepEqual(refused, ["first"], "the token refused is handed over once");
+	assert.deepEqual(sent.slice(0, 2), ["Bearer first", "Bearer second"], "and the request asked again with the new one");
+	assert.ok(
+		sent.slice(1).every((header) => header === "Bearer second"),
+		"every request after carries it",
+	);
 });

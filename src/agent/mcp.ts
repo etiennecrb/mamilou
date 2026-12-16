@@ -18,6 +18,7 @@ import {
 	type AuthProvider,
 	type CallToolResult,
 	type ClientCapabilities,
+	McpAuthRequiredError,
 	McpClient,
 	McpConnectionClosedError,
 	McpError,
@@ -50,6 +51,65 @@ export type McpConnection = {
 	/** The server's own guidance, handed to the model when it sends any. */
 	readonly instructions?: string;
 };
+
+/** The bearer a server's requests carry: a token, and what to do when the server refuses it with a 401. */
+export type Bearer = { token(): Promise<string>; refused(token: string | undefined): Promise<void> };
+
+/** `bearer` as the HTTP transport takes it: it asks for the token before each request, and hands a 401 over once. */
+export function bearerAuth(bearer: Bearer): AuthProvider {
+	return { token: () => bearer.token(), onUnauthorized: ({ token }) => bearer.refused(token) };
+}
+
+/**
+ * A connection that `open` opens with the headers given, such as the faux Cliquet's (`dev-apps.ts`), carrying
+ * `bearer`'s token as the HTTP transport would: a 401, as it opens or at a request, which the server refused unrun, is
+ * handed to `bearer` once, and the connection opened again with the token it gives then, and the request asked again.
+ */
+export function bearerConnection(
+	bearer: Bearer,
+	open: (headers: Record<string, string>) => Promise<McpConnection>,
+): () => Promise<McpConnection> {
+	return async () => {
+		let token: string | undefined;
+		let current: McpConnection | undefined;
+		const connect = async (): Promise<McpConnection> => {
+			token = await bearer.token();
+			current = await open({ Authorization: `Bearer ${token}` });
+			return current;
+		};
+		const once = async <T>(ask: (connection: McpConnection) => Promise<T>): Promise<T> => {
+			try {
+				return await ask(current ?? (await connect()));
+			} catch (error) {
+				if (!(error instanceof McpAuthRequiredError)) {
+					throw error;
+				}
+				await bearer.refused(token);
+				await current?.close().catch(() => undefined);
+				current = undefined;
+				return ask(await connect());
+			}
+		};
+		const first = await once(async (connection) => connection);
+		return {
+			get instructions() {
+				return (current ?? first).instructions;
+			},
+			listTools: () => once((connection) => connection.listTools()),
+			callTool: (name, args, options) => once((connection) => connection.callTool(name, args, options)),
+			readResource: (uri, options) =>
+				once(async (connection) => {
+					if (connection.readResource === undefined) {
+						throw new Error("this connection reads no resource");
+					}
+					return connection.readResource(uri, options);
+				}),
+			close: async () => {
+				await current?.close();
+			},
+		};
+	};
+}
 
 /**
  * The MCP Apps extension (`io.modelcontextprotocol/ui`): a client that declares it draws the screens a tool's

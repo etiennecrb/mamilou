@@ -6,14 +6,15 @@ checks every change against those rules and keeps every version, so a mistake ca
 
 ## Where they come from
 
-- **One Cliquet account for the family.** The owner makes an API token in Cliquet's console and types it on the
-  connectors page for one connector, Cliquet's endpoint (`/me/mcp`), in the header `Authorization` as
-  `Bearer cliquet_…`. They switch «Le service d’apps de la famille» (“The family's apps service”) on its card. When the
-  account may build apps, the same endpoint has the builder's tools, which come only with the `creating-apps` skill.
+- **One Cliquet account for the family.** The deployment runs its own Cliquet beside {assistant}, and {assistant}
+  makes the family's account there itself: nobody types a token. The connectors page lists it as the built-in
+  connector «Apps de la famille» (“Family apps”). When the account may build apps, the same connector has the
+  builder's tools, which come only with the `creating-apps` skill.
 - **Everyone acts as that account.** Nobody else signs in to Cliquet. So every app is the family's: listed for everyone,
   read and changed by anyone, in any conversation, a shared one and a scheduled run included.
-- **Without the family's apps service,** or with its connector off in a conversation, there are no apps there, and
-  notes work as they always have.
+- **Without a Cliquet of the deployment's,** or with «Apps de la famille» (“Family apps”) off in a conversation, there
+  are no apps there, and notes work as they always have. A Cliquet the owner adds on the connectors page is a connector
+  like any other: its apps are not the family's, and there is no Apps page.
 
 ## Using one
 
@@ -52,8 +53,8 @@ checks every change against those rules and keeps every version, so a mistake ca
   to book is a note with its checklist; the shopping list is the shopping app.
 - **A note's list that moves into an app moves whole,** in one program, and the note is archived in the same turn. A
   note that holds more than the list keeps the rest: the list leaves it, and its summary says the list is in the app.
-- Your prompt's apps section has the rule with its examples, and only when the family's apps service is in the
-  conversation: without it, lists are notes as they always were.
+- Your prompt's apps section has the rule with its examples, and only when the family's apps are in the
+  conversation: without them, lists are notes as they always were.
 
 ## Making one
 
@@ -61,9 +62,8 @@ checks every change against those rules and keeps every version, so a mistake ca
   answer. Read the list first: making the same app twice is the likeliest mistake.
 - **The `creating-apps` skill** brings the builder's tools into the conversation: you agree what the app keeps, read
   Cliquet's guides and examples, write it, check it, publish it, then add its first lines through its functions. Only
-  a conversation that loaded the skill has them, and only while the family's apps service is on there.
-- **When the family's account may not build,** the connectors page says so on its card, and the skill brings nothing:
-  say the owner can ask Cliquet's operator.
+  a conversation that loaded the skill has them, and only while the family's apps are on there.
+- **When the family's account may not build,** the skill brings nothing: say the owner can ask Cliquet's operator.
 - **A new version of an app that holds data** is published only once the person agreed, on a card that says why.
 - **In a scheduled run,** nobody watches: you use the apps, but make none, and say which you would make.
 - Accepting a share and deleting an app are a person's, on the Apps page, never yours: say where.
@@ -86,8 +86,8 @@ checks every change against those rules and keeps every version, so a mistake ca
 
 ## The Apps page
 
-«Apps» (“Apps”) in the sidebar, beside the Notes, opens [the Apps page](/apps), only once the owner set up the
-family's apps service:
+«Apps» (“Apps”) in the sidebar, beside the Notes, opens [the Apps page](/apps), only when the deployment runs its own
+Cliquet:
 
 - the family's apps, as tiles (its name and description, its menu in the corner), each opening its own page,
   /apps/<owner>/<name>, over the whole page: its screen alone, on the view the app opens on, where the app's own tabs

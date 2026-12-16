@@ -32,7 +32,14 @@ import {
 	type ScreenMessageData,
 	screenCallOf,
 } from "./apps-model.ts";
-import { APP_BUILD_TOOL, APP_SHOW_TOOL, buildsApps, isAppsEndpoint, LEGACY_SHOW_TOOL, PANELS } from "./apps-service.ts";
+import {
+	APP_BUILD_TOOL,
+	APP_SHOW_TOOL,
+	APPS_BUILDER_EXTENSION,
+	FAMILY_APPS,
+	LEGACY_SHOW_TOOL,
+	PANELS,
+} from "./apps-service.ts";
 import type { ApprovalAnswer } from "./ask.ts";
 import { Asking, type Reply } from "./ask.ts";
 import {
@@ -48,20 +55,13 @@ import {
 	writeProposal,
 } from "./calendar.ts";
 import { LimitReached, limitsExtension, withheldAt } from "./caps.ts";
-import {
-	Catalog,
-	CatalogError,
-	type CatalogPage,
-	catalog,
-	catalogToolOf,
-	familyAppsService,
-	type Mode,
-	type ToolRow,
-} from "./catalog.ts";
+import { Catalog, CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
+import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
+import { type CliquetAccounts, cliquetAccounts } from "./cliquet-accounts.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
-import { Allowed, appsBuilderExtension, BUILT_IN_CONNECTORS, builtInView, connectors } from "./connectors.ts";
+import { Allowed, BUILT_IN_CONNECTORS, builtInView, connectors, takesKey } from "./connectors.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
@@ -329,12 +329,15 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 /**
  * Open the agent: its database, its connectors and its clocks. `built` is the model of each role, MODELS's unless a
  * test gives its own; a provider a role uses without a key stops the start before anything opens. `voiced` is the
- * dictation and cloud voice endpoints, TRANSCRIPTION's and SPEECH's unless a test gives its own.
+ * dictation and cloud voice endpoints, TRANSCRIPTION's and SPEECH's unless a test gives its own. `cliquet` is the
+ * deployment's own Cliquet, which the family's apps come from: CLIQUET_URL's unless the process or a test gives the
+ * faux one (`devCliquet` in `dev-apps.ts`); without one there are no family apps.
  */
 export async function openAgent(
 	clock?: AgentClock,
 	built: BuiltModels = buildModels(),
 	voiced: Voices = { transcription: config.transcription, speech: config.speech },
+	cliquet: CliquetSetup | undefined = config.cliquet,
 ) {
 	const { models, roles } = built;
 	await checkKeys(built);
@@ -366,16 +369,12 @@ export async function openAgent(
 	const ConversationSearch = conversationSearchExtension(() => ({ harness, lastMessageOf, timeZone: config.timeZone }));
 	const SchedulesExtension = schedulesExtension({ timeZone: config.timeZone, now });
 	const ScheduledRun = scheduledRunExtension();
-	// The prompt's section on the family's apps: installed, but selected only with the family's apps service, as an
-	// added connector's extension is (`connectors.ts`).
-	const AppsExtension = appsExtension();
 	const registry = createRegistry();
 	registry.install(Assistant);
 	registry.install(NotesExtension);
 	registry.install(ConversationSearch);
 	registry.install(SchedulesExtension);
 	registry.install(ScheduledRun);
-	registry.install(AppsExtension);
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`): every conversation's.
 	const Limits = limitsExtension({ owner: config.ownerEmail, timeZone: config.timeZone });
 	registry.install(Limits);
@@ -386,6 +385,12 @@ export async function openAgent(
 		const ShowMap = mapExtension();
 		registry.install(ShowMap);
 		extras.maps = [ShowMap];
+	}
+	// The prompt's section on the family's apps goes with their connector, there only with a Cliquet of the deployment's.
+	if (cliquet !== undefined) {
+		const AppsExtension = appsExtension();
+		registry.install(AppsExtension);
+		extras[FAMILY_APPS] = [AppsExtension];
 	}
 	const extensions: Extension[] = [];
 	// Pictures from Wikimedia Commons need no key: they are always there, and come into the workspace as assets. Saving
@@ -457,6 +462,8 @@ export async function openAgent(
 	let signing: SignIns;
 	// Made once the Harness is open, before the catalog is first applied.
 	let apps: FamilyApps;
+	// Made once the Harness is open, before the family's apps service is first listed.
+	let accounts: CliquetAccounts | undefined;
 	const host = connectorHost({
 		registry,
 		head,
@@ -486,6 +493,21 @@ export async function openAgent(
 		},
 		labels: toolLabels,
 		name: nameTools,
+		// The deployment's own Cliquet, as the account the family's apps act as (`cliquet-accounts.ts`), made once the
+		// Harness is open.
+		...(cliquet === undefined
+			? {}
+			: {
+					familyApps: {
+						connection: () => {
+							if (accounts === undefined) {
+								throw new Error("the family's apps service was reached before the Harness opened");
+							}
+							return accounts.connection();
+						},
+						...(cliquet.connect === undefined ? {} : { connect: cliquet.connect }),
+					},
+				}),
 		// The family's apps exist once the Harness is open, before the catalog is first applied.
 		appsHooks: () => apps.hooks(),
 		asksWhen: (name) => apps?.asksWhen(name),
@@ -512,7 +534,7 @@ export async function openAgent(
 				run: async () => {
 					setImmediate(() => {
 						void apps.refresh();
-						void owned.follow();
+						void host.relist();
 					});
 				},
 			},
@@ -643,8 +665,7 @@ export async function openAgent(
 		service: () => host.appsService(),
 		askerOf,
 		now,
-		// The catalog is made below; a call that names a tool the service no longer has comes after.
-		follow: () => owned.follow(),
+		follow: () => host.relist(),
 		store,
 	});
 	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
@@ -677,66 +698,59 @@ export async function openAgent(
 			),
 		validKey: (id, value) => id !== "calendar" || serviceAccountKeyOf(value) !== undefined,
 		signIn: () => signing.problem(),
-		changed: async () => {
-			const before = familyAppsService(host.state())?.endpoint.id;
-			await host.refresh(harness, context);
-			// A family's apps service newly marked: its list and its tools are read now, not awaited, so the page answers at
-			// once.
-			const after = familyAppsService(host.state())?.endpoint.id;
-			if (after !== undefined && after !== before) {
-				void apps.refresh();
-				void owned.follow();
-			}
-		},
+		changed: () => host.refresh(harness, context),
 		forgetSignIns: (tx, id) => signing.forget(tx, id),
 	});
 	await host.refresh(harness, context);
-	// The family's apps, and the tools of their service, as the service lists them now, not awaited: the start never
-	// waits on it.
-	void apps.refresh();
-	void owned.follow();
+	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
+	// the family's apps as it lists them now, not awaited.
+	if (cliquet !== undefined) {
+		accounts = cliquetAccounts({
+			harness,
+			context,
+			url: cliquet.url,
+			embed: cliquetEmbed({
+				url: cliquet.url,
+				token: cliquet.embedToken,
+				...(cliquet.fetch === undefined ? {} : { fetch: cliquet.fetch }),
+			}),
+			...(seal === undefined ? {} : { sealer: seal }),
+		});
+		await host.relist();
+		void apps.refresh();
+	}
 
 	/** The owner's page: every connector, with its tools' modes, and the app's own tools. */
 	async function catalogPage(person: string): Promise<CatalogPage> {
 		const [state, settings] = await Promise.all([owned.state(), keeper.of(person).settings()]);
 		const tools = host.tools();
 		const row = (name: string): ToolRow => ({ name, mode: modeIn(state, name), closed: CLOSED_TOOLS.has(name) });
-		const family = familyAppsService(state);
+		const available = (id: string) => settings.some((listed) => listed.connector.id === id && listed.available);
 		return {
 			sealing: owned.sealing,
-			builtIn: BUILT_IN_CONNECTORS.map((connector) => {
-				const calendarId = state.builtIn[connector.id]?.calendarId;
-				return {
-					connector: builtInView(connector),
-					available: settings.some((listed) => listed.connector.id === connector.id && listed.available),
-					on: state.builtIn[connector.id]?.on ?? true,
-					key: host.keyOf(connector.id),
-					calendar: connector.id === "calendar",
-					...(calendarId === undefined ? {} : { calendarId }),
-					tools: (tools.builtIn[connector.id] ?? []).map(row),
-				};
-			}),
+			// One that takes no key is the deployment's to set up: until it is, there is nothing to show of it.
+			builtIn: BUILT_IN_CONNECTORS.filter((connector) => takesKey(connector) || available(connector.id)).map(
+				(connector) => {
+					const calendarId = state.builtIn[connector.id]?.calendarId;
+					return {
+						connector: builtInView(connector),
+						available: available(connector.id),
+						on: state.builtIn[connector.id]?.on ?? true,
+						keyed: takesKey(connector),
+						key: host.keyOf(connector.id),
+						calendar: connector.id === "calendar",
+						...(calendarId === undefined ? {} : { calendarId }),
+						tools: (tools.builtIn[connector.id] ?? []).map(row),
+					};
+				},
+			),
 			// Never a key or a client's secret: a key's header, and whether each person signs in.
-			added: Object.values(state.entries).map(({ key, tools: listed, signIn, followed, modesKept: _, ...entry }) => {
-				const endpoint = signIn === undefined && isAppsEndpoint(listed);
-				const marked = family?.endpoint.id === entry.id;
-				const builds = buildsApps(listed);
-				// The family's apps service follows the tools its endpoint lists: when they were read, and what changed.
-				const read = marked ? owned.readAt(entry.id) : undefined;
-				const service = {
-					marked,
-					builds,
-					...(read === undefined ? {} : { read }),
-					...(marked && followed !== undefined ? { followed: plain(followed) } : {}),
-				};
-				return {
-					...plain(entry),
-					...(key === undefined ? {} : { header: key.header }),
-					...(signIn === undefined ? {} : { signsIn: true }),
-					...(endpoint ? { appsService: service } : {}),
-					tools: listed.map((tool) => ({ name: mcpToolName(entry.id, tool.name), mode: tool.mode, closed: false })),
-				};
-			}),
+			added: Object.values(state.entries).map(({ key, tools: listed, signIn, ...entry }) => ({
+				...plain(entry),
+				...(key === undefined ? {} : { header: key.header }),
+				...(signIn === undefined ? {} : { signsIn: true }),
+				tools: listed.map((tool) => ({ name: mcpToolName(entry.id, tool.name), mode: tool.mode, closed: false })),
+			})),
 			own: tools.own.map(row),
 		};
 	}
@@ -1064,24 +1078,25 @@ export async function openAgent(
 			return "This conversation is a scheduled run, with nobody watching: make no app here. Say in your answer which app you would make, and what for; a person makes it from a conversation.";
 		}
 		const service = host.appsService();
+		const build = mcpToolName(FAMILY_APPS, APP_BUILD_TOOL);
 		// A build_app the owner set to Never is never offered: no app can be made, as with an account that may not build.
-		const offered =
-			service !== undefined && modeIn(host.state(), mcpToolName(service.endpoint.entry.id, APP_BUILD_TOOL)) !== "never";
+		const offered = service !== undefined && modeIn(host.state(), build) !== "never";
 		if (service?.builds === true && !offered) {
 			return `The owner turned ${APPS_SERVICE}'s build_app off on the connectors page, so no app can be made now: tell the person the owner can set it back there.`;
 		}
-		if (service === undefined || !service.builds) {
-			return `The family's ${APPS_SERVICE} account may not build apps, so no app can be made now: tell the person the owner can ask ${APPS_SERVICE}'s operator to let the family's account build, then read the connector again on the connectors page.`;
+		if (service === undefined) {
+			return `${APPS_SERVICE} cannot be reached now, so no app can be made: tell the person to try again later.`;
 		}
-		const { entry } = service.endpoint;
-		const builder = appsBuilderExtension(entry.id);
+		if (!service.builds) {
+			return `The family's ${APPS_SERVICE} account may not build apps, so no app can be made now: tell the person the owner can ask ${APPS_SERVICE}'s operator to let the family's account build.`;
+		}
 		const owner = threadOwner(thread);
 		await api.commit(async (tx) => {
 			const doc = await tx.doc(Allowed, id);
-			doc.brought = [...new Set([...(doc.brought ?? []), builder])];
+			doc.brought = [...new Set([...(doc.brought ?? []), APPS_BUILDER_EXTENSION])];
 			await keeper.select(tx, id, new Map(), owner);
 		}, context);
-		return `The builder's tools, named mcp__${entry.id}__…, such as ${mcpToolName(entry.id, APP_BUILD_TOOL)}, are in this conversation from your next step.`;
+		return `The builder's tools, such as ${build}, are in this conversation from your next step.`;
 	}
 
 	// The notes are among them: the notes deleting a thread leaves as they are show in its menu. The libraries and a
@@ -1831,7 +1846,7 @@ export async function openAgent(
 								})),
 							)
 						: undefined,
-					apps: host.appsService() === undefined ? undefined : await apps.kept(),
+					apps: host.appsOn() ? await apps.kept() : undefined,
 					documents: computer,
 					textOf: conversationText,
 				};
@@ -1910,22 +1925,22 @@ export async function openAgent(
 				 */
 				async shown(id: ConversationId, call: string): Promise<ScreenCall | undefined> {
 					await readThread(id, person);
-					const endpoint = host.appsService()?.endpoint.entry.id;
 					const conversation = await harness.conversation(id, context);
-					if (endpoint === undefined || conversation === undefined) {
+					if (!host.appsOn() || conversation === undefined) {
 						return undefined;
 					}
 					const found = await toolCallIn(conversation, call, CALL_ENTRIES);
 					if (found === undefined) {
 						return undefined;
 					}
-					// A call made before the service named its tool `show_app` takes the same arguments.
-					const shows = [APP_SHOW_TOOL, LEGACY_SHOW_TOOL].map((tool) => mcpToolName(endpoint, tool));
+					// A call made before the service named its tool `show_app` takes the same arguments. One made by an entry the
+					// owner marked as the family's apps service before it was the built-in names that entry: it shows no screen.
+					const shows = [APP_SHOW_TOOL, LEGACY_SHOW_TOOL].map((tool) => mcpToolName(FAMILY_APPS, tool));
 					if (shows.includes(found.name)) {
 						return screenCallOf(found.arguments);
 					}
 					// A panel's call: drawn as its result kept it, with the page it named then.
-					const tool = Object.keys(PANELS).find((name) => mcpToolName(endpoint, name) === found.name);
+					const tool = Object.keys(PANELS).find((name) => mcpToolName(FAMILY_APPS, name) === found.name);
 					const input = objectOf(found.arguments);
 					if (tool === undefined || input === undefined || typeof input.app !== "string") {
 						return undefined;
@@ -1939,14 +1954,18 @@ export async function openAgent(
 				},
 				/**
 				 * The family's apps and the shares that wait, read again from the service, or as last kept when it cannot be
-				 * reached (`read` false). `undefined` while no catalog entry is the family's apps service.
+				 * reached (`read` false). `undefined` without a Cliquet of the deployment's.
 				 */
 				async list(): Promise<{ data: AppsData; read: boolean } | undefined> {
-					if (host.appsService() === undefined) {
+					if (!host.appsOn()) {
 						return undefined;
 					}
-					// The service's tools are read again too, not awaited: the page shows the list.
-					void owned.follow();
+					// The service's tools are listed again too: awaited only while it is not installed, as when it could not be
+					// reached at the start, else the page shows the list at once.
+					const relisting = host.relist();
+					if (host.appsService() === undefined) {
+						await relisting;
+					}
 					const read = await apps.refresh();
 					return { data: read ?? (await apps.kept()), read: read !== undefined };
 				},
@@ -2127,8 +2146,8 @@ export async function openAgent(
 		skills: offered.map((skill) => skill.name),
 		/** Whether there is a sandbox: the libraries exist only with one. */
 		computer,
-		/** Whether a catalog entry is the family's apps service now: the Apps page and the screens exist only then. */
-		appsOn: () => host.appsService() !== undefined,
+		/** Whether the deployment has a Cliquet of its own: the Apps page and the screens exist only then. */
+		appsOn: () => host.appsOn(),
 		/** Whether `sha` is a screens' page kept from the family's apps service, which the screens' route serves. */
 		isRenderer: (sha: string) => apps.isRenderer(sha),
 		/** Call `listener` when the family's apps' list is stored. It runs inside the commit: it must return at once. */
