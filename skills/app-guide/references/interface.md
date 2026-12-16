@@ -99,9 +99,11 @@ On an app's page, the swipe goes back to the Apps page instead.
 - The composer is a card: the text on top, then the + at the start of a row and Send at its end. On a phone at rest,
   empty, it is one rounded row, which opens into the card once tapped.
 - When the owner set up dictation, a mic left of Send, «Dicter» (“Dictate”), records what the person says: the
-  browser asks for the microphone the first time. While it listens it shows a red dot and the time, and a cross
-  beside it discards the recording. A second press stops it, and the text lands in the composer at the cursor, for the
-  person to check and edit before sending: it is never sent on its own. A recording stops by itself at 5 minutes.
+  browser asks for the microphone the first time. While it listens, the empty text says «J’écoute…» (“Listening…”),
+  the mic shows a red dot and the time, a bin before it discards the recording, and a check takes Send's place:
+  «Terminer et transcrire» (“Finish and transcribe”). The check, or a second press on the mic, stops it, and the text
+  lands in the composer at the cursor, for the person to check and edit before sending: it is never sent on its own.
+  A recording stops by itself at 5 minutes.
   Without that setting, or in a browser that cannot record, there is no mic; a phone's keyboard can still dictate.
 - The composer's + button attaches files, up to 25 MB each, and holds the conversation's switches: «Utiliser les
   documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.
