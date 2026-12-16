@@ -1713,6 +1713,17 @@ async function sweep(
 	if (coarse && appPage) {
 		at("opening an app's page on a phone");
 		const swiping = await open(context, `${base}${appPage}`, watch);
+		// The page's own streams as they open, by path: going back lands on the Apps page, whose stream must be open
+		// before the check leaves it, since WebKit reports a stream left while it connects as a failed access control
+		// check and an SSE error.
+		await swiping.addInitScript(() => {
+			window.openStreams = new Set();
+			document.addEventListener("htmx:sseOpen", (event) => {
+				if (event.target === document.body && event.detail.source) {
+					window.openStreams.add(new URL(event.detail.source.url).pathname);
+				}
+			});
+		});
 		// On a phone it opens as the panel does: a thin bar that says App and closes it, then the screen over the rest.
 		const opened = await swiping
 			.waitForSelector(".screen-frame", { timeout: 10_000 })
@@ -1744,6 +1755,7 @@ async function sweep(
 		const swipe = (x, y) =>
 			swiping.evaluate(
 				async ([x, y]) => {
+					window.openStreams?.clear();
 					const top = document.elementFromPoint(x, y);
 					for (const [type, at] of [
 						["touchstart", x],
@@ -1764,11 +1776,18 @@ async function sweep(
 				},
 				[x, y],
 			);
-		const back = () =>
-			swiping
+		const back = async () => {
+			const landed = await swiping
 				.waitForURL((url) => url.pathname === "/apps", { timeout: 10_000 })
 				.then(() => true)
 				.catch(() => false);
+			if (landed) {
+				await swiping
+					.waitForFunction(() => window.openStreams?.has("/apps/stream"), null, { timeout: 10_000 })
+					.catch(() => {});
+			}
+			return landed;
+		};
 		// From the bar, then from the strip along the left edge over the frame, which keeps its own touches.
 		const fromBar = await swipe(20, 30);
 		const barLanded = await back();
