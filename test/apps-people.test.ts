@@ -480,7 +480,7 @@ test("an app deleted is hidden no more, those hidden for everyone before each pe
 	}
 });
 
-test("a person the owner turned building off for may delete no app, the family's account's included, until it is on again", async () => {
+test("a person the owner turned building off for may delete no app, the family's account's included, nor upload to a draft, until it is on again", async () => {
 	fauxApps.reset();
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
@@ -531,6 +531,22 @@ test("a person the owner turned building off for may delete no app, the family's
 		);
 		assert.match(refused, /href="\/apps\/family\/shopping"/, "still there");
 		assert.equal(deletes(), before, "nothing was asked of Cliquet");
+		const upload = {
+			app: diary,
+			panel: {
+				tool: "ask_for_data_file",
+				input: {},
+				kept: { page: "ui://cliquet/upload.html", result: { app: diary, path: "data/days.csv" } },
+			},
+		};
+		const uploads = () => fauxApps.calls.filter((call) => call.tool === "upload_file").length;
+		const sent = uploads();
+		await assert.rejects(
+			leo.apps.click(upload, "upload_file", { app: diary, path: "data/days.csv", size: 1, offset: 0, data: "" }),
+			(error) => error instanceof AppsError && error.reason === "barred" && error.text === undefined,
+			"a draft's upload panel takes nothing from him, and the page words why in his language",
+		);
+		assert.equal(uploads(), sent);
 
 		await me.usage?.setMayBuild(LEO, true);
 		assert.deepEqual([...(await leo.apps.deletable())].sort(), [diary, "family/shopping"].sort());

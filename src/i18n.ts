@@ -359,6 +359,7 @@ const en = {
 	screenGone: "This panel was shown before Mamilou could draw it. Ask again for a new one.",
 	screenUnreachable: "The apps can't be reached right now, so this screen can't be shown.",
 	screenRefused: "This screen couldn't be shown: {reason}",
+	screenBarred: "The administrator turned off making apps for you.",
 	appOpened: "opening",
 	approvalBecauseNewVersion: "This app holds the family's data: a new version of it is published only once you agree.",
 	reviewTitle: "Review {label}",
@@ -1213,6 +1214,7 @@ const fr: Record<MessageKey, string> = {
 	screenGone: "Ce panneau date d’avant que Mamilou sache l’afficher. Redemande-le pour en avoir un nouveau.",
 	screenUnreachable: "Les apps ne répondent pas pour l’instant : cet écran ne peut pas s’afficher.",
 	screenRefused: "Cet écran n’a pas pu s’afficher : {reason}",
+	screenBarred: "L’administrateur a désactivé la création d’apps pour toi.",
 	appOpened: "ouverture",
 	approvalBecauseNewVersion:
 		"Cette app contient des données de la famille : une nouvelle version n’est publiée qu’avec ton accord.",

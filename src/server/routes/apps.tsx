@@ -22,12 +22,17 @@ const CALL_MAX = 64 * 1024;
  * What a refusal of the family's apps service says on the Apps page; `notOwn`, what the change refused for an app that
  * is not the viewer's says.
  */
-function refusalText(language: Language, error: AppsError, notOwn: MessageKey = "appsNotOwn"): string {
+function refusalText(
+	language: Language,
+	error: AppsError,
+	notOwn: MessageKey = "appsNotOwn",
+	barred: MessageKey = "appsBarred",
+): string {
 	if (error.reason === "refused") {
 		return t(language, "appsRefused", { reason: error.text ?? "" });
 	}
 	if (error.reason === "barred") {
-		return t(language, "appsBarred");
+		return t(language, barred);
 	}
 	return t(language, error.reason === "notOwn" ? notOwn : "appsCannotReach");
 }
@@ -312,7 +317,9 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			return c.json(result);
 		} catch (error) {
 			if (error instanceof AppsError) {
-				return c.text(error.text ?? refusalText(languageOf(c), error), error.reason === "unreachable" ? 502 : 409);
+				// A builder's panel, for someone the owner turned building off for, says only that.
+				const said = error.text ?? refusalText(languageOf(c), error, "appsNotOwn", "screenBarred");
+				return c.text(said, error.reason === "unreachable" ? 502 : 409);
 			}
 			throw error;
 		}

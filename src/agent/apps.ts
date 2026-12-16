@@ -1020,12 +1020,13 @@ export function familyApps(deps: AppsDeps) {
 	/**
 	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
 	 * conversation; but a builder's panel there acts as the family's account, which builds there, for a viewer who may
-	 * build. The conversation's audience is the agent's to say (`shown` in `agent.ts`), never the page's.
+	 * build, and to no one else (AppsError `barred`). The conversation's audience is the agent's to say (`shown` in
+	 * `agent.ts`), never the page's.
 	 */
 	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
 		if (call.panel !== undefined && isBuilderTool(call.panel.tool)) {
 			if ((await deps.accounts?.mayBuild(viewer)) === false) {
-				throw new AppsError("refused", "The administrator turned building apps off for you.");
+				throw new AppsError("barred");
 			}
 			if (call.shared === true) {
 				return FAMILY_CALLER;
