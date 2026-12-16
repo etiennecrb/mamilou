@@ -4,11 +4,16 @@
 # it that is not this image's, such as a Tailscale container sharing its network.
 set -Eeuo pipefail
 
-# SIGN_IN as the app reads it, trimmed (src/config.ts). Each check below names the modes it allows, so a value the
-# two read differently is refused here rather than let through.
-sign_in=${SIGN_IN:-}
-sign_in=${sign_in#"${sign_in%%[![:space:]]*}"}
-sign_in=${sign_in%"${sign_in##*[![:space:]]}"}
+# A variable as the app reads it, trimmed (src/config.ts).
+trimmed() {
+	local value=$1
+	value=${value#"${value%%[![:space:]]*}"}
+	printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+# Each check below names the SIGN_IN modes it allows, so a value the two read differently is refused here rather than
+# let through.
+sign_in=$(trimmed "${SIGN_IN:-}")
 
 if [[ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]]; then
 	# Anyone may reach the tunnel, and its connector reaches the app over loopback, where Fly's private network
@@ -63,7 +68,18 @@ data_dir=${DATA_DIR:-/data}
 mkdir -p -- "${data_dir}"
 chown -R node:node -- "${data_dir}"
 export HOME=/home/node
-as_node=(setpriv --reuid=node --regid=node --init-groups)
+# The app keeps node's own groups, and joins the group of the local sandbox's Docker socket when DOCKER_SOCKET names
+# one: compose's group_add and `docker run --group-add` give that group to the container's first process, and
+# setpriv's --init-groups would drop it again, rebuilding the groups from /etc/group, which does not know the host's
+# docker group. Reading the socket's group here also takes no setting from the owner. With rootless Docker, or Docker
+# Desktop, the socket shows as group 0: being in it lets node write only to a few man page folders of this image,
+# far less than the socket itself, which already controls the machine's Docker.
+node_groups=$(id -G node)
+docker_socket=$(trimmed "${DOCKER_SOCKET:-}")
+if [[ -S "${docker_socket}" ]]; then
+	node_groups+=" $(stat -c %g -- "${docker_socket}")"
+fi
+as_node=(setpriv --reuid=node --regid=node "--groups=${node_groups// /,}")
 as_connector=(setpriv --reuid=cloudflared --regid=cloudflared --init-groups --no-new-privs)
 
 # HOST and PORT come from the image. The app binds every interface so Fly's health check reaches it over the
