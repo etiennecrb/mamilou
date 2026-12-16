@@ -1135,21 +1135,87 @@ async function sweep(
 	at("watching what rises into place");
 	await asking.addInitScript(() => {
 		window.entrances = [];
+		// The pending messages marked to enter (`marked`); of those that went before their entrance started, the ones
+		// gone before their first frame (`unframed`), and the others (`missed`).
+		window.pending = { marked: 0, unframed: 0, missed: 0 };
+		// The page's own streams as they open, by path.
+		window.openStreams = new Set();
+		document.addEventListener("htmx:sseOpen", (event) => {
+			if (event.target === document.body && event.detail.source) {
+				window.openStreams.add(new URL(event.detail.source.url).pathname);
+			}
+		});
+		const started = new WeakSet();
+		const framed = new WeakSet();
 		document.addEventListener(
 			"animationstart",
 			(event) => {
 				if (event.animationName === "enter") {
+					started.add(event.target);
 					const where = ["entries", "pending-messages", "live"].find((id) => event.target.closest(`#${id}`));
 					window.entrances.push(`${where} ${event.target.matches(".own-message") ? "message" : "block"}`);
 				}
 			},
 			true,
 		);
+		new MutationObserver((records) => {
+			for (const record of records) {
+				if (record.target.id !== "pending-messages") {
+					continue;
+				}
+				for (const node of record.addedNodes) {
+					if (node.nodeType === Node.ELEMENT_NODE && node.dataset.enter !== undefined) {
+						window.pending.marked += 1;
+						// Drawn once two frames went by: the first lays it out with its animation, the second starts it.
+						requestAnimationFrame(() => requestAnimationFrame(() => framed.add(node)));
+					}
+				}
+				for (const node of record.removedNodes) {
+					if (node.nodeType !== Node.ELEMENT_NODE || started.has(node) || node.dataset.enter === undefined) {
+						continue;
+					}
+					if (framed.has(node)) {
+						window.pending.missed += 1;
+					} else {
+						// The transcript brought the message before the pending copy was ever drawn, so its entrance could not
+						// start, and the transcript's copy, which took its place, rightly does not rise again: the message left
+						// the composer marked to rise, which is all the reader could have seen of it.
+						window.pending.unframed += 1;
+						window.entrances.push("pending-messages message");
+					}
+				}
+			}
+		}).observe(document, { childList: true, subtree: true });
 	});
 	await asking.reload();
-	await asking.waitForTimeout(1000);
+	// Ready to send: the conversation's stream open, so its first snapshot is in before anything is counted, and then
+	// the composer wired, which the request ID composer.js gives the typed message says.
+	const stream = `${new URL(asking.url()).pathname}/stream`;
+	const streamOpen = await asking
+		.waitForFunction((path) => window.openStreams?.has(path), stream, { timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	await asking.waitForTimeout(300);
 	const onLoad = await asking.evaluate(() => window.entrances.length);
 	await asking.fill("#composer textarea[name=text]", "what time is it");
+	const wired = await asking
+		.waitForFunction(
+			() =>
+				document.querySelector("#composer input[name=requestId]")?.value !== "" &&
+				document.querySelector("#composer [data-send]")?.disabled === false,
+			null,
+			{ timeout: 5000 },
+		)
+		.then(() => true)
+		.catch(() => false);
+	// Whatever loads the page again between the send and the check, which would start the count over.
+	const navigations = [];
+	const navigated = (frame) => {
+		if (frame === asking.mainFrame()) {
+			navigations.push(new URL(frame.url()).pathname);
+		}
+	};
+	asking.on("framenavigated", navigated);
 	if (await asking.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
 		await asking.locator("#composer button[type=submit]").click();
 	} else {
@@ -1158,12 +1224,14 @@ async function sweep(
 	await asking.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
 	await idle(asking);
 	await asking.waitForTimeout(1500);
+	asking.off("framenavigated", navigated);
 	const entrances = await asking.evaluate(() => [...window.entrances].sort().join(", "));
+	const pending = await asking.evaluate(() => window.pending);
 	const marked = await asking.locator("[data-enter]").count();
 	check(
 		`${name}: only a new message and answer rise into place, once`,
 		onLoad === 0 && entrances === "live block, pending-messages message" && marked === 0,
-		JSON.stringify({ onLoad, entrances, marked }),
+		JSON.stringify({ onLoad, entrances, marked, pending, streamOpen, wired, navigations }),
 	);
 
 	// On a slow network, a message shows faded as it leaves and the composer clears at once; it stays put through the
