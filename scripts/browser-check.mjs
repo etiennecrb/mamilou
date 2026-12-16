@@ -1,6 +1,7 @@
 // The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and
-// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, and a
-// list and a long conversation for each context below), then in each engine named (chromium, webkit; both by default),
+// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, an app
+// of the person's own shared with the family from the Apps page once its dialog asked, and a list and a long
+// conversation for each context below), then in each engine named (chromium, webkit; both by default),
 // at desktop and phone width and on an emulated phone, each in a context of its own and the three at once, loads every
 // page and fails on any page error, console error or failed request, and tries what the modules do: the shortcut
 // hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap and by
@@ -326,6 +327,58 @@ async function seed(browser, base) {
 	const showing = await send(context, base, "show the shopping app");
 	const withScreen = new URL(showing.url()).pathname;
 	await showing.close();
+	// The Apps page: an app made in the person's own conversation is theirs alone, in Mine above the family's, until
+	// they share it from its menu, once the app's own dialog said what the family will see.
+	await (await send(context, base, "build the diary app")).close();
+	const appsPage = await open(context, `${base}/apps`);
+	const sections = await appsPage.locator("#notes-main h2[id^='apps-']").allTextContents();
+	check(
+		"chromium: the Apps page shows the person's own apps, then the family's",
+		sections[0] === "Mine" && sections[1] === "The family’s",
+		JSON.stringify(sections),
+	);
+	const diaryTile = () =>
+		appsPage.locator(".app-tile", { has: appsPage.locator(".app-tile-link", { hasText: "Diary" }) });
+	check(
+		"chromium: an app made in a private conversation is the person's alone",
+		((await diaryTile().textContent()) ?? "").includes("Only you"),
+	);
+	const confirming = appsPage.locator("#confirm-dialog");
+	const native = [];
+	appsPage.on("dialog", async (shown) => {
+		native.push(shown.message());
+		await shown.dismiss();
+	});
+	await diaryTile().locator(".app-tile-menu > button").click();
+	await appsPage.locator('[role=menuitem][hx-post="/apps/share"]').click();
+	// The dialog element is open, its box drawn by what it holds: whether it is open says it is shown.
+	const asked = await appsPage
+		.waitForFunction(() => document.getElementById("confirm-dialog")?.open === true, null, { timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	const question = asked ? await confirming.locator("[data-confirm-question]").textContent() : "";
+	const detail = asked ? await confirming.locator("[data-confirm-detail]").textContent() : "";
+	check(
+		"chromium: sharing one's own app asks first, saying what the family will see",
+		question === "Share Diary with the family?" && (detail ?? "").startsWith("Everyone in the family will see it"),
+		JSON.stringify({ question, detail, native }),
+	);
+	if (asked) {
+		await confirming.locator("[data-confirm-yes]").click();
+	}
+	const sharedNow = await appsPage
+		.waitForFunction(
+			() =>
+				[...document.querySelectorAll(".app-tile")].some(
+					(tile) => tile.textContent.includes("Diary") && tile.textContent.includes("Shared with the family"),
+				),
+			null,
+			{ timeout: 10_000 },
+		)
+		.then(() => true)
+		.catch(() => false);
+	check("chromium: once confirmed, the person's app is shared with the family", sharedNow);
+	await appsPage.close();
 	const projects = await open(context, `${base}/projects`);
 	await projects.locator("[data-new-project]").first().click();
 	await projects.fill("#project-form input[name=title]", "Trip to Lisbon");

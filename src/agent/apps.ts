@@ -1264,6 +1264,17 @@ export function familyApps(deps: AppsDeps) {
 			return textOf(result);
 		},
 		/**
+		 * The role the family would get of person `person`'s own app `app` if they shared it now, read as them: none when
+		 * the app has one role or none, or when it cannot be told now (`groupRole`).
+		 */
+		async familyRole(person: string, app: string): Promise<string | undefined> {
+			const row = (await viewOf(person)).own.find((one) => one.app === app);
+			if (row === undefined || row.roles.length <= 1) {
+				return undefined;
+			}
+			return (await groupRole(row, { person, scope: "own" })) ?? undefined;
+		},
+		/**
 		 * The apps person `person` may delete on the Apps page, as kept: their own, and the family's account's. Another
 		 * person's app, shared with the family or with them, is its owner's to delete: they can only hide it.
 		 */
