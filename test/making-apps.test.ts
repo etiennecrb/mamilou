@@ -1,5 +1,6 @@
 // Who may have the assistant make apps: the owner's switch for each person on the usage page, which nobody else
-// reaches, saved with the limits, kept when Cliquet cannot be told, and there only with the deployment's own Cliquet.
+// reaches, saved with the limits and kept when Cliquet cannot be told; and each person's switch in Settings to share
+// what it makes for them with the family, for someone who may. Both are there only with the deployment's own Cliquet.
 // Through the routes, on the agent with the faux Cliquet (`dev-apps.ts`) as the deployment's own.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -52,6 +53,16 @@ const post = (app: ReturnType<typeof createApp>, fields: [string, string][], lan
 		new Request("http://localhost/usage/limits", {
 			method: "POST",
 			headers: { "hx-request": "true", cookie: `lang=${language}` },
+			body: new URLSearchParams(fields),
+		}),
+	);
+
+/** POST `fields` to Settings' switch of what the assistant makes, as htmx does. */
+const share = (app: ReturnType<typeof createApp>, fields: Record<string, string>) =>
+	app.fetch(
+		new Request("http://localhost/settings/apps/shares-made", {
+			method: "POST",
+			headers: { "hx-request": "true" },
 			body: new URLSearchParams(fields),
 		}),
 	);
@@ -175,7 +186,48 @@ test("when Cliquet cannot be told, the owner's choice is kept and the page says 
 	}
 });
 
-test("without the deployment's own Cliquet, the usage page has no switch for making apps", async () => {
+test("a person shares what the assistant makes for them from Settings, off by default, the card fetched once seen", async () => {
+	const agent = await openApps();
+	try {
+		const zoe = appAs(agent, ZOE);
+		// Every page has the card's slot in You, which asks for it once seen.
+		assert.match(
+			await (await get(zoe, "/")).text(),
+			/<div id="settings-apps" hx-get="\/settings\/apps" hx-trigger="intersect once" hx-swap="outerHTML"><\/div>/,
+		);
+		const card = await (await get(zoe, "/settings/apps")).text();
+		assert.match(
+			card,
+			/^<div id="settings-apps" class="settings-card">.*<label class="settings-row-label" for="settings-shares-made">Share what Mamilou makes for me<\/label><div class="settings-row-hint" id="settings-shares-made-hint">An app Mamilou makes for you in a conversation of your own is shared with the family when it is first published\./s,
+		);
+		assert.match(
+			card,
+			/<input id="settings-shares-made" [^>]*role="switch" name="on" aria-describedby="settings-shares-made-hint" hx-post="\/settings\/apps\/shares-made" hx-trigger="change" hx-swap="none"\/>/,
+		);
+		assert.doesNotMatch(card, /checked/, "off by default");
+		assert.match(await (await get(zoe, "/settings/apps", "fr")).text(), /Partager ce que Mamilou crée pour moi/);
+
+		assert.equal((await share(zoe, { on: "on" })).status, 204);
+		assert.equal(await agent.as(ZOE).apps.sharesMade(), true);
+		assert.match(await (await get(zoe, "/settings/apps")).text(), /<input id="settings-shares-made" [^>]*checked=""/);
+		assert.equal(await agent.as(LEO).apps.sharesMade(), false, "hers alone");
+		assert.equal((await share(zoe, {})).status, 204);
+		assert.equal(await agent.as(ZOE).apps.sharesMade(), false);
+
+		// Someone the owner turned building off for has no card, and their switch is not found.
+		await agent.as(OWNER).usage?.setMayBuild(LEO, false);
+		const leo = appAs(agent, LEO);
+		const none = await get(leo, "/settings/apps");
+		assert.equal(none.status, 200);
+		assert.equal(await none.text(), "", "nothing, which takes the slot away");
+		assert.equal((await share(leo, { on: "on" })).status, 404);
+		assert.equal(await agent.as(LEO).apps.sharesMade(), false);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("without the deployment's own Cliquet, neither the usage page nor Settings has a switch for apps", async () => {
 	const agent = await openAgent();
 	try {
 		await agent.as(ZOE).setName("Zoé");
@@ -185,6 +237,10 @@ test("without the deployment's own Cliquet, the usage page has no switch for mak
 		assert.doesNotMatch(page, /Making apps|name="build:/);
 		assert.equal((await post(owner, [["budget", "3"], ...switched(ZOE, false)])).status, 200);
 		assert.equal((await agent.as(OWNER).usage?.limits())?.budget, 3);
+
+		const zoe = appAs(agent, ZOE);
+		assert.equal(await (await get(zoe, "/settings/apps")).text(), "");
+		assert.equal((await share(zoe, { on: "on" })).status, 404);
 	} finally {
 		await agent.close();
 	}

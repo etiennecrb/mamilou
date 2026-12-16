@@ -280,6 +280,9 @@ const en = {
 	usageBuildsHint: "Off, {assistant} makes no app for that person, a child say. They still use the apps they have.",
 	usageBuildOf: "{name} can have {assistant} make apps",
 	usageBuildsUntold: `Saved: {assistant} follows who can make apps from now on. ${APPS_SERVICE} can't be reached right now, so it hasn't been told yet.`,
+	settingsSharesMade: "Share what {assistant} makes for me",
+	settingsSharesMadeHint:
+		"An app {assistant} makes for you in a conversation of your own is shared with the family when it is first published. Off, it stays yours until you share it.",
 	usageYear: "Last 12 months",
 	usageDayAmount: "{day}: {amount}",
 	usageDayToday: "{day}, today: {amount}",
@@ -1110,6 +1113,9 @@ const fr: Record<MessageKey, string> = {
 		"Désactivé, {assistant} ne crée aucune app pour cette personne, un enfant par exemple. Elle utilise toujours les apps qu’elle a.",
 	usageBuildOf: "{name} peut demander des apps à {assistant}",
 	usageBuildsUntold: `Enregistré : {assistant} s’y tient dès maintenant. ${APPS_SERVICE} ne répond pas pour l’instant, il n’est donc pas encore prévenu.`,
+	settingsSharesMade: "Partager ce que {assistant} crée pour moi",
+	settingsSharesMadeHint:
+		"Une app que {assistant} crée pour toi dans une de tes conversations est partagée avec la famille dès sa première publication. Désactivé, elle reste à toi jusqu’à ce que tu la partages.",
 	usageYear: "Les 12 derniers mois",
 	usageDayAmount: "{day}\u00a0: {amount}",
 	usageDayToday: "{day}, aujourd’hui\u00a0: {amount}",
