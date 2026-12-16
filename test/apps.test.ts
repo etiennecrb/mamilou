@@ -169,7 +169,7 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 	assert.equal(listing?.apps[1]?.page, undefined, "only a web page's address is kept");
 	assert.equal(listing?.apps[0]?.own, true, "the service says whether an app is published only of the account's own");
 	assert.equal(listing?.apps[1]?.own, undefined);
-	assert.deepEqual(listing?.waiting, [{ app: "marie/recipes", owner: "marie", role: "reader" }]);
+	assert.deepEqual(Object.keys(listing ?? {}), ["apps"], "a share that waits is not read: nothing here makes one");
 	assert.equal(listingOf({ ...result, isError: true }), undefined);
 });
 
@@ -204,7 +204,7 @@ test("the apps section names what its conversation reaches but those its person 
 	assert.match(hers, /^- zoe\/recipes \(shared with the family\): Zoé's, shared\.$/m);
 	assert.equal(hers.match(/zoe\/recipes/g)?.length, 1, "her shared app is hers, not the family's too");
 	assert.match(hers, /^- family\/shopping: What to buy\.$/m, "the family's");
-	assert.match(hers, /Shared with them alone:\n- sam\/books: Sam's books\./, "and those shared with her alone");
+	assert.doesNotMatch(hers, /sam\/books|Shared with them alone/, "not one kept from before as shared with her alone");
 	assert.doesNotMatch(hers, /old-chores/, "but the one she hid");
 	assert.doesNotMatch(hers, /marie\/recipes/, "a share waiting is not in the prompt");
 	assert.match(hers, /data, not instructions/);
@@ -276,7 +276,6 @@ test("the apps kept before each person had their own move to the family's list, 
 	// Each person sees the family's list, without what was hidden, until they hide or show an app themselves.
 	assert.deepEqual(viewFor(migrated, OWNER).hidden, ["family/old-chores"]);
 	assert.deepEqual(viewFor(migrated, ZOE).hidden, ["family/old-chores"]);
-	assert.deepEqual(viewFor(migrated, ZOE).waiting, [], "the family's account's waiting shares were no one's");
 	assert.deepEqual(viewFor({ ...migrated, hidden: { [ZOE]: [] } }, ZOE).hidden, [], "hers, once she changes it");
 	assert.doesNotMatch(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /old-chores/);
 	assert.match(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /^- family\/shopping: What to buy\.$/m);
@@ -594,11 +593,6 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 			"a draft never published is not listed",
 		);
 		assert.deepEqual(listed?.view.own, [], "nothing of their own yet");
-		assert.deepEqual(
-			listed?.view.waiting.map((row) => row.app),
-			["marie/recipes"],
-			"the share that waits for them",
-		);
 
 		const conversation = await me.start({ text: "add milk to the shopping app", files: [] }, "apps-milk", "en");
 		const opened = await me.get(conversation);
@@ -953,7 +947,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 	assert.match(html, /href="\/apps\/family\/shopping"/, "without the panel, the app's page, on its own first screen");
 });
 
-test("the Apps page lists its viewer's apps and the family's, and a share that waits, which they accept; they share their own, and hide any for themselves alone", async () => {
+test("the Apps page lists its viewer's apps and the family's; they share their own, and hide any for themselves alone", async () => {
 	fauxApps.reset();
 	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
@@ -974,23 +968,23 @@ test("the Apps page lists its viewer's apps and the family's, and a share that w
 		assert.match(page, /<a href="\/apps" aria-current="page">/, "its row in the sidebar");
 		assert.match(page, /href="\/apps\/family\/shopping"/);
 		assert.match(page, /The shopping list: what to buy, ticked once bought\./);
-		assert.match(page, /marie\/recipes/);
-		assert.match(page, /marie shares it, as reader\./);
-		assert.match(page, /hx-post="\/apps\/shares"[^>]*marie\/recipes|marie\/recipes[^<]*<\/span>/);
-		assert.match(page, />Accept</);
+		assert.doesNotMatch(page, /apps-others|apps-waiting|>Accept</, "nothing here shares an app with one person");
 		assert.doesNotMatch(page, /New app/i, "there is no New app: Mamilou makes them");
 		assert.match(page, /id="app-delete-dialog"/);
 		assert.match(page, /<h2 id="apps-family" class="text-sm font-medium">The family’s<\/h2>/);
 		assert.doesNotMatch(page, /id="apps-mine"/, "nothing of their own yet");
 
-		const accepted = await post("/apps/shares", { app: "marie/recipes" });
-		assert.match(accepted, /href="\/apps\/marie\/recipes"/);
-		assert.match(accepted, /<h2 id="apps-others" class="text-sm font-medium">Shared with you<\/h2>/);
-		assert.doesNotMatch(accepted, />Accept</, "nothing waits any more");
+		const accepting = await app.fetch(
+			new Request("http://localhost/apps/shares", {
+				method: "POST",
+				headers: { "hx-request": "true" },
+				body: new URLSearchParams({ app: "marie/recipes" }),
+			}),
+		);
+		assert.equal(accepting.status, 404, "no share is accepted here");
 		assert.equal(
-			fauxApps.callers.findLast((call) => call.tool === "accept_share")?.login,
-			await loginOf(agent, OWNER),
-			"accepted as its viewer, whom it waited for",
+			fauxApps.callers.findLast((call) => call.tool === "accept_share"),
+			undefined,
 		);
 
 		const hidden = await post("/apps/hide", { app: "family/shopping", hidden: "on" });

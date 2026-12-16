@@ -2955,7 +2955,7 @@ test("an empty list says so beside its kind's icon, with a conversation to start
 	const apps = await html(
 		AppsView({
 			page: {
-				view: { own: [], family: [], others: [], waiting: [], hidden: [] },
+				view: { own: [], family: [], hidden: [] },
 				read: true,
 				deletable: new Set(),
 				makers: {},
@@ -3220,7 +3220,7 @@ test("a project's conversations show five, those waiting for an answer first, th
 	]);
 });
 
-test("the Apps page shows the viewer's own apps, each shared or theirs alone, then the family's with who made each, and the waiting shares as rows", async () => {
+test("the Apps page shows the viewer's own apps, each shared or theirs alone, then the family's with who made each", async () => {
 	const { AppsView } = await import("../src/ui/apps.tsx");
 	const shopping = {
 		app: "family/shopping",
@@ -3254,9 +3254,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 			page: {
 				view: {
 					own: [diary, budget, garden],
-					family: [shopping, recipes, chores],
-					others: [films],
-					waiting: [{ app: "marie/books", owner: "marie", role: "reader" }],
+					family: [shopping, recipes, chores, films],
 					hidden: ["family/recipes"],
 				},
 				read: true,
@@ -3273,9 +3271,8 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 		[
 			["apps-mine", "Mine"],
 			["apps-family", "The family’s"],
-			["apps-others", "Shared with you"],
-			["apps-waiting", "Waiting for you"],
 		],
+		"nothing here shares an app with one person, nor makes a share wait",
 	);
 	assert.match(
 		out,
@@ -3310,10 +3307,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	// Deleting asks for its name again (app/apps.js), and only for what the viewer may delete.
 	assert.match(out, /data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-name="shopping"/);
 	assert.doesNotMatch(out, /data-app-delete="(zoe-4k2\/chores|marie\/films)"/, "another's they can only hide");
-	assert.match(
-		out,
-		/<ul class="app-list"><li class="app-row" id="app-marie-books-waiting">.*?hx-post="\/apps\/shares"/s,
-	);
+	assert.doesNotMatch(out, /\/apps\/shares|>Accept</);
 	// A hidden app keeps its tile in its fold, with Show in its menu.
 	assert.match(
 		out,

@@ -15,8 +15,7 @@
 // to open it. It never runs with a real model.
 //
 // `fauxApps`, the process's own, is seeded: the family's account is `family`, with a shopping list and a draft it never
-// published; Marie's recipes wait for the development instance's own person, `me@localhost`, to accept them. A dev
-// instance with no CLIQUET_URL has it as the deployment's own Cliquet (`devCliquet`). Its family's own connection, with
+// published. A dev instance with no CLIQUET_URL has it as the deployment's own Cliquet (`devCliquet`). Its family's own connection, with
 // no token, at `DEV_APPS_ENDPOINT`, is how the catalog's address `https://faux.invalid/apps/me/mcp` reached it before
 // embed mode.
 // `build_app` publishes an app of the same shape under any name, when its program calls `builder.publish(…)`. A tool
@@ -41,8 +40,6 @@ export const DEV_APPS_ENDPOINT = "https://faux.invalid/apps/me/mcp";
 
 /** The seeded family account's login, which the family's own connection acts as. */
 const LOGIN = "family";
-/** The address Cliquet has for a development instance's own person, `me@localhost`, whom Marie's share waits for. */
-const DEV_PERSON_ADDRESS = "me@localhost.invalid";
 /** The stand-in renderer's address: Cliquet names its renderer by a hash of its content. */
 const DEV_RENDERER_URI = "ui://faux/screen-0000faux.html";
 /** Where the stand-in screen's link goes. */
@@ -639,7 +636,7 @@ function optionalString(body: Record<string, unknown>, field: string): string | 
 const given = (value: unknown): string | undefined =>
 	typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 
-/** The faux Cliquet's state as it starts: empty, or seeded with the family's account and apps, and Marie's waiting. */
+/** The faux Cliquet's state as it starts: empty, or seeded with the family's account and its apps. */
 function startingState(seeded: boolean) {
 	const state = {
 		people: new Map<string, Person>(),
@@ -669,17 +666,6 @@ function startingState(seeded: boolean) {
 			draft: true,
 			history: [],
 		});
-		// Marie has no account: her app was moved here, and waits for the development instance's own person, by the
-		// address Mamilou gives their account (`cliquetAddress`), to accept it.
-		state.apps.set("marie/recipes", {
-			owner: "marie",
-			description: "Marie's recipes.",
-			roles: ["reader"],
-			readOnly: true,
-			items: [{ item: "Ratatouille", done: false }],
-			history: [],
-		});
-		state.waiting.set(`email:${DEV_PERSON_ADDRESS}`, new Map([["marie/recipes", "reader"]]));
 	}
 	return state;
 }
@@ -711,9 +697,8 @@ type FauxCliquetOptions = { embedToken?: string; seeded?: boolean };
 /**
  * A faux Cliquet in embed mode, in memory: accounts, groups, tokens and apps, reached by the embed API (`fetch`) and by
  * each token's MCP connection (`connectionAs`), as Cliquet's `embed.py` and `/me/mcp` answer them. Seeded, it also has
- * the family's account, `family`, with its shopping list and a draft, and Marie's recipes waiting for it, which the
- * family's own connection (`connection`, at `DEV_APPS_ENDPOINT`) reaches with no token, as the app did before embed
- * mode.
+ * the family's account, `family`, with its shopping list and a draft, which the family's own connection (`connection`,
+ * at `DEV_APPS_ENDPOINT`) reaches with no token, as the app did before embed mode.
  */
 export function fauxCliquet(options: FauxCliquetOptions = {}) {
 	const seeded = options.seeded ?? false;

@@ -1,8 +1,7 @@
 // The apps on the page: the Apps page (`/apps`), which lists the viewer's own apps, each shared with the family or
-// theirs alone, the family's, with who made each, those shared with them alone, then the shares that wait for them; an
-// app's page (`/apps/<owner>/<name>`), its screen alone; the chip in an answer that opens a screen again; and the box a
-// screen is drawn in, which app/screens.js fills with a frame. The words of an app (its name, description, screens) are
-// its author's, drawn as text.
+// theirs alone, then the family's, with who made each; an app's page (`/apps/<owner>/<name>`), its screen alone; the
+// chip in an answer that opens a screen again; and the box a screen is drawn in, which app/screens.js fills with a
+// frame. The words of an app (its name, description, screens) are its author's, drawn as text.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
@@ -16,7 +15,6 @@ import {
 	ownerPart,
 	type ScreenMessageData,
 	screenCallOf,
-	type WaitingShare,
 } from "../agent/apps-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
@@ -41,8 +39,8 @@ export type AppsPageData = {
 	roles: Readonly<Record<string, string>>;
 };
 
-/** Whose an app is on the page: the viewer's own, the family's, or someone's who shared it with the viewer alone. */
-type AppKind = "own" | "family" | "others";
+/** Whose an app is on the page: the viewer's own, or the family's. */
+type AppKind = "own" | "family";
 
 /** An app's id on the page: its address's path, `owner/name`, made an element id. */
 function appId(app: string): string {
@@ -198,29 +196,6 @@ function AppItem({
 	);
 }
 
-/** A share that waits: only its app, its owner and the role it gives, with a button to accept it. */
-function WaitingItem({ share, language }: { share: WaitingShare; language: Language }) {
-	return (
-		<li class="app-row" id={`${appId(share.app)}-waiting`}>
-			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="text-sm font-medium">{share.app}</span>
-				<span class="text-xs text-muted-foreground">
-					{t(language, "appsWaitingLine", { owner: share.owner, role: share.role })}
-				</span>
-			</span>
-			<button
-				class="btn shrink-0"
-				data-size="sm"
-				type="button"
-				hx-post="/apps/shares"
-				hx-vals={JSON.stringify({ app: share.app })}
-			>
-				{t(language, "appsAccept")}
-			</button>
-		</li>
-	);
-}
-
 /** A section of the Apps page: its heading, a line that says what it holds, and its apps' tiles. */
 function AppsSection({
 	id,
@@ -255,8 +230,7 @@ function AppsSection({
 }
 
 /**
- * The Apps page's content: the viewer's own apps, then the family's, those shared with them alone, the shares that wait
- * for them, and those hidden from Mamilou, folded. A section with nothing in it is left out. There is no New app:
+ * The Apps page's content: the viewer's own apps, then the family's, and those hidden from Mamilou, folded. A section with nothing in it is left out. There is no New app:
  * Mamilou makes them. `error` says why a change was refused.
  */
 export function AppsView({ page, language, error }: { page: AppsPageData; language: Language; error?: string }) {
@@ -265,13 +239,12 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 	const kinds: [AppKind, readonly AppRow[]][] = [
 		["own", view.own],
 		["family", view.family],
-		["others", view.others],
 	];
 	const shown = (rows: readonly AppRow[]) => rows.filter((row) => !hidden.has(row.app));
 	const hiddenRows = kinds.flatMap(([kind, rows]) =>
 		rows.filter((row) => hidden.has(row.app)).map((row) => ({ kind, row })),
 	);
-	const [own, family, others] = [shown(view.own), shown(view.family), shown(view.others)];
+	const [own, family] = [shown(view.own), shown(view.family)];
 	return (
 		<div class="flex flex-col gap-6">
 			<ErrorAlert error={error} />
@@ -280,7 +253,7 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 					<section>{t(language, "appsUnreachable")}</section>
 				</div>
 			)}
-			{own.length + family.length + others.length === 0 && (
+			{own.length + family.length === 0 && (
 				<EmptyState
 					icon={<LayoutGridIcon />}
 					text={t(language, "appsNone")}
@@ -307,29 +280,6 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 					page={page}
 					language={language}
 				/>
-			)}
-			{others.length > 0 && (
-				<AppsSection
-					id="apps-others"
-					title={t(language, "appsOthers")}
-					rows={others}
-					kind="others"
-					page={page}
-					language={language}
-				/>
-			)}
-			{view.waiting.length > 0 && (
-				<section class="flex flex-col gap-2" aria-labelledby="apps-waiting">
-					<h2 id="apps-waiting" class="text-sm font-medium">
-						{t(language, "appsWaiting")}
-					</h2>
-					<p class="text-xs text-muted-foreground">{t(language, "appsWaitingHint")}</p>
-					<ul class="app-list">
-						{view.waiting.map((share) => (
-							<WaitingItem share={share} language={language} />
-						))}
-					</ul>
-				</section>
 			)}
 			{hiddenRows.length > 0 && (
 				<Fold id="apps-hidden" label={t(language, "appsHidden", { count: hiddenRows.length })}>

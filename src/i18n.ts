@@ -323,10 +323,6 @@ const en = {
 	appsDeleteDetail: `Its data is deleted from ${APPS_SERVICE} for everyone who uses it. Type its name, {name}, to confirm.`,
 	appsDeleteName: "The app's name",
 	appsDeleteConfirm: "Delete for good",
-	appsWaiting: "Waiting for you",
-	appsWaitingHint: `${APPS_SERVICE} shows only a share’s name, its owner and its role until you accept it.`,
-	appsWaitingLine: "{owner} shares it, as {role}.",
-	appsAccept: "Accept",
 	appsHidden: "Hidden from {assistant} ({count})",
 	appsRefused: `${APPS_SERVICE} refused: {reason}`,
 	appsNotOwn: "Only your own apps and the family’s can be deleted here: hide one someone else made instead.",
@@ -338,7 +334,6 @@ const en = {
 	appsMineHint:
 		"Apps {assistant} made for you in your own conversations. No one else sees one until you share it with the family.",
 	appsFamily: "The family’s",
-	appsOthers: "Shared with you",
 	appsSharedMark: "Shared with the family",
 	appsPrivateMark: "Only you",
 	appsByFamily: "By the family",
@@ -364,7 +359,6 @@ const en = {
 	screenRefused: `${APPS_SERVICE} couldn't show this screen: {reason}`,
 	screenOpenInService: `Open it in ${APPS_SERVICE}`,
 	appOpened: "opening",
-	appShareAccepted: "accepting the share",
 	approvalBecauseNewVersion: "This app holds the family's data: a new version of it is published only once you agree.",
 	reviewTitle: "Review {label}",
 	reviewIntro:
@@ -1180,10 +1174,6 @@ const fr: Record<MessageKey, string> = {
 	appsDeleteDetail: `Ses données sont supprimées de ${APPS_SERVICE} pour tous ceux qui l’utilisent. Tape son nom, {name}, pour confirmer.`,
 	appsDeleteName: "Le nom de l’app",
 	appsDeleteConfirm: "Supprimer définitivement",
-	appsWaiting: "En attente pour toi",
-	appsWaitingHint: `${APPS_SERVICE} ne montre d’un partage que son nom, son propriétaire et son rôle tant que tu ne l’as pas accepté.`,
-	appsWaitingLine: "{owner} la partage, comme {role}.",
-	appsAccept: "Accepter",
 	appsHidden: "Masquées pour {assistant} ({count})",
 	appsRefused: `${APPS_SERVICE} a refusé : {reason}`,
 	appsNotOwn: "Seules tes apps et celles de la famille se suppriment ici : masque plutôt celle d’une autre personne.",
@@ -1196,7 +1186,6 @@ const fr: Record<MessageKey, string> = {
 	appsMineHint:
 		"Les apps que {assistant} a faites pour toi dans tes conversations. Personne d’autre ne les voit tant que tu ne les partages pas avec la famille.",
 	appsFamily: "Celles de la famille",
-	appsOthers: "Partagées avec toi",
 	appsSharedMark: "Partagée avec la famille",
 	appsPrivateMark: "Toi seulement",
 	appsByFamily: "Par la famille",
@@ -1222,7 +1211,6 @@ const fr: Record<MessageKey, string> = {
 	screenRefused: `${APPS_SERVICE} n’a pas pu afficher cet écran : {reason}`,
 	screenOpenInService: `L’ouvrir dans ${APPS_SERVICE}`,
 	appOpened: "ouverture",
-	appShareAccepted: "acceptation du partage",
 	approvalBecauseNewVersion:
 		"Cette app contient des données de la famille : une nouvelle version n’est publiée qu’avec ton accord.",
 	reviewTitle: "Vérifier {label}",

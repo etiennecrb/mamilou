@@ -333,8 +333,8 @@ async function seed(browser, base) {
 	const appsPage = await open(context, `${base}/apps`);
 	const sections = await appsPage.locator("#notes-main h2[id^='apps-']").allTextContents();
 	check(
-		"chromium: the Apps page shows the person's own apps, then the family's",
-		sections[0] === "Mine" && sections[1] === "The family’s",
+		"chromium: the Apps page shows the person's own apps, then the family's, and nothing shared with one person",
+		sections.join() === "Mine,The family’s",
 		JSON.stringify(sections),
 	);
 	const diaryTile = () =>
