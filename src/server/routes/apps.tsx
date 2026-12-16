@@ -26,6 +26,9 @@ function refusalText(language: Language, error: AppsError, notOwn: MessageKey = 
 	if (error.reason === "refused") {
 		return t(language, "appsRefused", { reason: error.text ?? "" });
 	}
+	if (error.reason === "barred") {
+		return t(language, "appsBarred");
+	}
 	return t(language, error.reason === "notOwn" ? notOwn : "appsCannotReach");
 }
 

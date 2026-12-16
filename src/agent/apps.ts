@@ -355,10 +355,13 @@ export function appsExtension(): Extension {
 	});
 }
 
-/** A refusal of the family's apps service, with its words as the service wrote them, or why it could not be asked. */
+/**
+ * A refusal of the family's apps service, with its words as the service wrote them, or why it could not be asked:
+ * `barred` when the owner turned building off for the person, which deleting an app needs.
+ */
 export class AppsError extends Error {
 	constructor(
-		readonly reason: "unreachable" | "notOwn" | "refused",
+		readonly reason: "unreachable" | "notOwn" | "barred" | "refused",
 		readonly text?: string,
 	) {
 		super(text ?? `apps: ${reason}`);
@@ -1275,10 +1278,14 @@ export function familyApps(deps: AppsDeps) {
 			return (await groupRole(row, { person, scope: "own" })) ?? undefined;
 		},
 		/**
-		 * The apps person `person` may delete on the Apps page, as kept: their own, and the family's account's. Another
-		 * person's app, shared with the family or with them, is its owner's to delete: they can only hide it.
+		 * The apps person `person` may delete on the Apps page, as kept: their own, and the family's account's; none when
+		 * the owner turned building off for them, since Cliquet refuses them `delete_app`. Another person's app, shared
+		 * with the family or with them, is its owner's to delete: they can only hide it.
 		 */
 		async deletable(person: string): Promise<Set<string>> {
+			if ((await deps.accounts?.mayBuild(person)) === false) {
+				return new Set();
+			}
 			const view = await viewOf(person);
 			const family = view.family.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
 			return new Set([...view.own, ...family].map((row) => row.app));
@@ -1286,11 +1293,15 @@ export function familyApps(deps: AppsDeps) {
 		/**
 		 * Delete app `app` and its data, person `person`'s act on the Apps page, confirmed with its name typed again
 		 * (`confirm`), as whoever owns it: one of their own, as them, as their list read now says; or one of the family's
-		 * account's, which anyone in the family may delete, as that account, as its list read now says. Any other is
-		 * refused, never deleted as someone else.
+		 * account's, which anyone in the family who may build may delete, as that account, as its list read now says. Any
+		 * other is refused, never deleted as someone else; and every one when the owner turned building off for them,
+		 * as Cliquet refuses them `delete_app`, so the family's account never deletes for them what they could not.
 		 */
 		async remove(person: string, app: string, confirm: string): Promise<string> {
 			checkedApp(app);
+			if ((await deps.accounts?.mayBuild(person)) === false) {
+				throw new AppsError("barred");
+			}
 			let caller: AppsCaller;
 			if (ownerPart(app) === FAMILY_LOGIN) {
 				const family = await refresh();

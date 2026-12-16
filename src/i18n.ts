@@ -330,6 +330,7 @@ const en = {
 	appsHidden: "Hidden from {assistant} ({count})",
 	appsRefused: `${APPS_SERVICE} refused: {reason}`,
 	appsNotOwn: "Only your own apps and the family’s can be deleted here: hide one someone else made instead.",
+	appsBarred: "Making apps is turned off for you, and deleting them with it: hide one you don’t want to see instead.",
 	appsDeleteMismatch: "That isn't the app's name, {name}: nothing was deleted.",
 	appsCannotReach: `${APPS_SERVICE} can't be reached right now. Try again in a moment.`,
 	// The Apps page's sections, and sharing one's own app with the family.
@@ -1186,6 +1187,8 @@ const fr: Record<MessageKey, string> = {
 	appsHidden: "Masquées pour {assistant} ({count})",
 	appsRefused: `${APPS_SERVICE} a refusé : {reason}`,
 	appsNotOwn: "Seules tes apps et celles de la famille se suppriment ici : masque plutôt celle d’une autre personne.",
+	appsBarred:
+		"La création d’apps est désactivée pour toi, et leur suppression avec : masque plutôt celle que tu ne veux plus voir.",
 	appsDeleteMismatch: "Ce n’est pas le nom de l’app, {name} : rien n’a été supprimé.",
 	appsCannotReach: `${APPS_SERVICE} ne répond pas pour l’instant. Réessaie dans un moment.`,
 	// The Apps page's sections, and sharing one's own app with the family.
