@@ -8,7 +8,8 @@
 // such as `ana-k` for ana.k+tea@example.com, or that with a short key, `ana-k-4k2`, when it is taken or is not one. It
 // is chosen once and kept by address (`CliquetPeople`), never worked out again: a login never changes in Cliquet. So is
 // the address Cliquet has, which can't change there either; a dev address such as ana@localhost, which Cliquet would
-// refuse, goes as ana@localhost.invalid.
+// refuse, goes as ana@localhost.invalid. An address Cliquet has under another login already, as after Mamilou's data
+// was restored from before the account was made, gets that login back when the family's group has it (`make`).
 //
 // Each account has a token of each scope it uses: `own`, for everywhere it may go, and `family`, limited to the
 // family's group, which a person's calls in a shared conversation carry. Mamilou mints it through the embed API, and
@@ -143,6 +144,14 @@ const SPELT: Record<string, string> = { ø: "o", ß: "ss", ł: "l", æ: "ae", œ
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** How many logins are tried for one person before Mamilou gives up for now. */
 const LOGIN_TRIES = 6;
+/**
+ * What Cliquet answers when another account has the address (`EmailTaken` in `db.py`), whatever the login, and the
+ * login it names when that account waits for the address, as `cliquet-server import --email` makes one.
+ */
+const ADDRESS_HELD = /already has the email/;
+const WAITING_LOGIN = /make the account with the login ([a-z0-9-]+) to take it over/;
+/** What Cliquet answers for an address it takes for none, whatever the login. */
+const NOT_AN_ADDRESS = /is not an email address/;
 
 /** Whether `login` can be a login in Cliquet (`login_problem`), and is none of the family's. */
 function canBeLogin(login: string): boolean {
@@ -249,8 +258,25 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	const told = (kept: KeptPerson, rights: readonly string[]) => String(rightsOf(kept)) === String(rights);
 
 	/**
+	 * The login of the member of the family's group whose address in Cliquet is `address`: a person's account Mamilou
+	 * made, which joined the group at its first token. `undefined` when none has it.
+	 */
+	async function memberWith(address: string): Promise<string | undefined> {
+		for (const { login } of (await embed.getGroup(FAMILY_GROUP))?.members ?? []) {
+			if (login !== FAMILY_ACCOUNT.login && (await embed.getPerson(login))?.email === address) {
+				return login;
+			}
+		}
+		return undefined;
+	}
+
+	/**
 	 * Make person `email`'s account in Cliquet, with a login chosen as Cliquet's rule says and kept before it is sent,
 	 * so a login Cliquet took is never forgotten: the one kept, else the next of `loginCandidates`, each tried once.
+	 * When Cliquet has their address under another login already, as after Mamilou's data was restored from before
+	 * their account, that login is theirs again, if Cliquet names it or the family's group has it; else, as for an
+	 * address Cliquet refuses, no other login is tried, since each would be refused the same. Its errors never name
+	 * the person.
 	 */
 	async function make(email: string): Promise<CliquetAccount> {
 		const kept = await keptOf(email);
@@ -269,10 +295,26 @@ export function cliquetAccounts(deps: AccountsDeps) {
 			try {
 				await embed.putPerson(login, { email: address, rights });
 			} catch (error) {
-				// A login taken, or one Cliquet refuses: the next is tried.
 				if (!(error instanceof CliquetError && (error.status === 400 || error.status === 409))) {
 					throw error;
 				}
+				if (NOT_AN_ADDRESS.test(error.message)) {
+					throw new Error("Cliquet takes a person's address for none, so no account can be made for them");
+				}
+				if (ADDRESS_HELD.test(error.message)) {
+					const holder = WAITING_LOGIN.exec(error.message)?.[1] ?? (await memberWith(address));
+					if (holder === undefined || holder === login) {
+						throw new Error(
+							"another account in Cliquet has a person's address, and it is not in the family's group: no account can be made for them",
+						);
+					}
+					await keep(email, (person) => {
+						person.account = { login: holder, email: address };
+					});
+					login = holder;
+					continue;
+				}
+				// A login taken, or one Cliquet refuses: the next is tried.
 				login = undefined;
 				continue;
 			}

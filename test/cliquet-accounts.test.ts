@@ -221,6 +221,42 @@ test("each person's account is made at their first need with a login from their 
 	}
 });
 
+test("a person whose address Cliquet has under another login, as after a restore from an older backup, gets that account back, and one it cannot find is refused at once", async () => {
+	const { faux, harness, open, puts } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		// `ana` is someone else's in Cliquet, so Ana's account was made under a login with a key, then got a token.
+		await embed.putPerson("ana", { email: "ana@elsewhere.example", rights: [] });
+		const first = await open().accountOf("ana@example.com");
+		assert.match(first.login, /^ana-[a-z0-9]{3}$/);
+		await open().secret(first, "own");
+		// Mamilou's data restored from before her account was made: Cliquet still has it.
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(CliquetPeople)).people["ana@example.com"];
+		}, context);
+		const tried = puts.length;
+		const again = await open().accountOf("ana@example.com");
+		assert.equal(again.login, first.login, "her account, found again in the family's group");
+		assert.ok(puts.length - tried <= 3, "`ana`, perhaps one key, then hers");
+		assert.equal((await harness.snapshot(CliquetPeople, context))?.people["ana@example.com"]?.account?.made, true);
+		assert.deepEqual((await embed.getPerson(first.login))?.rights, ["build"]);
+
+		// An address an account outside the family's group has: refused at once, no other login tried, nor named.
+		await embed.putPerson("bobby", { email: "bob@example.com", rights: [] });
+		const before = puts.length;
+		await assert.rejects(open().accountOf("bob@example.com"), (error: Error) => {
+			assert.match(error.message, /another account in Cliquet has a person's address/);
+			assert.doesNotMatch(error.message, /bob/);
+			return true;
+		});
+		assert.equal(puts.length - before, 1, "one login tried");
+		await assert.rejects(open().accountOf("bob@example.com"));
+		assert.equal(puts.length - before, 2, "and the same one at the next need");
+	} finally {
+		await harness.close(context);
+	}
+});
+
 test("a person's token for everywhere and their token limited to the family's group never revoke each other", async () => {
 	const { faux, harness, open, mints } = await setUp();
 	try {
