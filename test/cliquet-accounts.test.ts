@@ -15,6 +15,7 @@ import {
 	emailLogin,
 	FAMILY_ACCOUNT,
 	FAMILY_GROUP,
+	moveCliquetPerson,
 	tokenPurpose,
 } from "../src/agent/cliquet-accounts.ts";
 import { SignInsDoc } from "../src/agent/connectors.ts";
@@ -252,6 +253,26 @@ test("a person whose address Cliquet has under another login, as after a restore
 		assert.equal(puts.length - before, 1, "one login tried");
 		await assert.rejects(open().accountOf("bob@example.com"));
 		assert.equal(puts.length - before, 2, "and the same one at the next need");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("an address whose account another address keeps, as the owner's old one after their address changed, never gets that account", async () => {
+	const { faux, harness, open } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const accounts = open();
+		const account = await accounts.accountOf("ana@example.com");
+		await accounts.secret(account, "own");
+		// Her address changed, as OWNER_EMAIL's does: her account, and its address in Cliquet, are the new one's.
+		await harness.commit((tx) => moveCliquetPerson(tx, "ana@example.com", "ana@new.example"), context);
+		await assert.rejects(open().accountOf("ana@example.com"), /none Mamilou may give them/);
+		const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
+		assert.notEqual(people["ana@example.com"]?.account?.login, account.login, "not hers to share");
+		assert.equal(people["ana@example.com"]?.account?.made, undefined);
+		assert.equal(await open().loginOf("ana@new.example"), account.login);
+		assert.equal((await embed.getPerson(account.login))?.email, "ana@example.com");
 	} finally {
 		await harness.close(context);
 	}

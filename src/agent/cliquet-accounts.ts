@@ -9,7 +9,8 @@
 // is chosen once and kept by address (`CliquetPeople`), never worked out again: a login never changes in Cliquet. So is
 // the address Cliquet has, which can't change there either; a dev address such as ana@localhost, which Cliquet would
 // refuse, goes as ana@localhost.invalid. An address Cliquet has under another login already, as after Mamilou's data
-// was restored from before the account was made, gets that login back when the family's group has it (`make`).
+// was restored from before the account was made, gets that login back when the family's group has it and no other
+// address keeps it, as the owner's new one keeps theirs after their address changed (`make`).
 //
 // Each account has a token of each scope it uses: `own`, for everywhere it may go, and `family`, limited to the
 // family's group, which a person's calls in a shared conversation carry. Mamilou mints it through the embed API, and
@@ -257,6 +258,12 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	/** Whether Cliquet having taken `rights` for a person is what is kept of them now (`kept`): then they are told. */
 	const told = (kept: KeptPerson, rights: readonly string[]) => String(rightsOf(kept)) === String(rights);
 
+	/** The address other than `email` whose kept account has login `login`, made or not; `undefined` when none. */
+	async function keeperOf(login: string, email: string): Promise<string | undefined> {
+		const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
+		return Object.keys(people).find((other) => other !== email && people[other]?.account?.login === login);
+	}
+
 	/**
 	 * The login of the member of the family's group whose address in Cliquet is `address`: a person's account Mamilou
 	 * made, which joined the group at its first token. `undefined` when none has it.
@@ -274,8 +281,9 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	 * Make person `email`'s account in Cliquet, with a login chosen as Cliquet's rule says and kept before it is sent,
 	 * so a login Cliquet took is never forgotten: the one kept, else the next of `loginCandidates`, each tried once.
 	 * When Cliquet has their address under another login already, as after Mamilou's data was restored from before
-	 * their account, that login is theirs again, if Cliquet names it or the family's group has it; else, as for an
-	 * address Cliquet refuses, no other login is tried, since each would be refused the same. Its errors never name
+	 * their account, that login is theirs again, if Cliquet names it or the family's group has it, and no other person
+	 * keeps it; else, as for an address Cliquet refuses, no other login is tried, since each would be refused the same.
+	 * A login another person keeps is never tried, as the owner's old address's after it changed. Its errors never name
 	 * the person.
 	 */
 	async function make(email: string): Promise<CliquetAccount> {
@@ -287,6 +295,10 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		for (let tries = 0; tries < LOGIN_TRIES; tries += 1) {
 			if (login === undefined) {
 				const next = candidates.next().value as string;
+				// Another person's already, as the owner's old address's after their address changed: never shared.
+				if ((await keeperOf(next, email)) !== undefined) {
+					continue;
+				}
 				await keep(email, (person) => {
 					person.account = { login: next, email: address };
 				});
@@ -303,9 +315,9 @@ export function cliquetAccounts(deps: AccountsDeps) {
 				}
 				if (ADDRESS_HELD.test(error.message)) {
 					const holder = WAITING_LOGIN.exec(error.message)?.[1] ?? (await memberWith(address));
-					if (holder === undefined || holder === login) {
+					if (holder === undefined || holder === login || (await keeperOf(holder, email)) !== undefined) {
 						throw new Error(
-							"another account in Cliquet has a person's address, and it is not in the family's group: no account can be made for them",
+							"another account in Cliquet has a person's address, and none Mamilou may give them: no account can be made for them",
 						);
 					}
 					await keep(email, (person) => {
