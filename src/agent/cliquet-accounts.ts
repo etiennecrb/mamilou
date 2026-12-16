@@ -20,6 +20,11 @@
 //
 // A token is minted under a name of its own scope, since Cliquet replaces a person's token of the same name: two scopes
 // of one login never revoke each other's.
+//
+// Who may build is the owner's choice, kept here first; each person's rights in Cliquet follow it. A change is marked
+// untold in the commit that keeps it, until Cliquet took it, and sent again at each reach while it is: before a call
+// as that person, and in the start-up's and each night's round (`retell`). So Cliquet does not go on refusing someone
+// the owner let build again while it was down.
 
 import { randomInt } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -84,10 +89,16 @@ export type AppsConnection = Bearer & { url: string };
 
 /**
  * What Mamilou keeps of each person's account, by the address they signed in with: the login and address it has in
- * Cliquet once chosen, and `made` once Cliquet made it; `build: false` when the owner turned building off for them;
- * `sharesMade` when the apps the assistant makes for them are shared with the family from the start. Nothing secret.
+ * Cliquet once chosen, and `made` once Cliquet made it; `build: false` when the owner turned building off for them,
+ * and `untold` from that choice's change until Cliquet took the rights it gives; `sharesMade` when the apps the
+ * assistant makes for them are shared with the family from the start. Nothing secret.
  */
-type KeptPerson = { account?: { login: string; email: string; made?: true }; build?: false; sharesMade?: true };
+type KeptPerson = {
+	account?: { login: string; email: string; made?: true };
+	build?: false;
+	untold?: true;
+	sharesMade?: true;
+};
 type CliquetPeopleData = { people: Record<string, KeptPerson> };
 
 /** A few lines, changed when a person first needs Cliquet or a setting changes: every change is stored whole. */
@@ -212,6 +223,8 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	const making = new Map<string, Promise<CliquetAccount>>();
 	/** The family's group being made, which a second asker shares. */
 	let grouping: Promise<void> | undefined;
+	/** The last telling of each person's rights to Cliquet, by address, settled: the next one waits for it (`tell`). */
+	const telling = new Map<string, Promise<void>>();
 	const keyOf = (login: string, scope: TokenScope) => `${login} ${scope}`;
 
 	/** What is kept of person `email`. */
@@ -231,6 +244,8 @@ export function cliquetAccounts(deps: AccountsDeps) {
 
 	/** The rights a person's account has: to build, unless the owner turned it off for them. */
 	const rightsOf = (kept: KeptPerson | undefined) => (kept?.build === false ? [] : ["build"]);
+	/** Whether Cliquet having taken `rights` for a person is what is kept of them now (`kept`): then they are told. */
+	const told = (kept: KeptPerson, rights: readonly string[]) => String(rightsOf(kept)) === String(rights);
 
 	/**
 	 * Make person `email`'s account in Cliquet, with a login chosen as Cliquet's rule says and kept before it is sent,
@@ -263,16 +278,64 @@ export function cliquetAccounts(deps: AccountsDeps) {
 			const made = login;
 			await keep(email, (person) => {
 				person.account = { login: made, email: address, made: true };
+				// The owner's choice changed while the account was made: it is told at the next reach.
+				if (told(person, rights)) {
+					delete person.untold;
+				} else {
+					person.untold = true;
+				}
 			});
 			return { login: made, email: address, rights };
 		}
 		throw new Error(`no login could be made in Cliquet for a person after ${LOGIN_TRIES} tries`);
 	}
 
-	/** Person `email`'s account: as kept once Cliquet made it, else made now, once for everyone who asks. */
+	/**
+	 * Tell Cliquet the rights kept for person `email` when it may not have them, once their account is made, after the
+	 * last telling for them: their PUTs go one at a time, so the last one sent carries the last choice read. Each reads
+	 * what is kept as it starts, and clears `untold` once Cliquet took it, unless the choice changed meanwhile, whose
+	 * own telling follows. Rejects when Cliquet cannot be told, `untold` left as it was.
+	 */
+	function tell(email: string): Promise<void> {
+		const turn = (telling.get(email) ?? Promise.resolve()).then(async () => {
+			const kept = await keptOf(email);
+			const account = kept?.account;
+			if (kept?.untold !== true || account?.made !== true) {
+				return;
+			}
+			const rights = rightsOf(kept);
+			await embed.putPerson(account.login, { email: account.email, rights });
+			await harness.commit(async (tx) => {
+				const person = (await tx.doc(CliquetPeople)).people[email];
+				if (person !== undefined && told(person, rights)) {
+					delete person.untold;
+				}
+			}, context);
+		});
+		const settled = turn.catch(() => undefined);
+		telling.set(email, settled);
+		void settled.then(() => {
+			if (telling.get(email) === settled) {
+				telling.delete(email);
+			}
+		});
+		return turn;
+	}
+
+	/**
+	 * Person `email`'s account: as kept once Cliquet made it, its rights told first when Cliquet may not have them, else
+	 * made now, once for everyone who asks.
+	 */
 	async function accountOf(email: string): Promise<CliquetAccount> {
 		const kept = await keptOf(email);
 		if (kept?.account?.made === true) {
+			if (kept.untold === true) {
+				// Waited for, so a person let build again is not refused by Cliquet at their next call; Cliquet down, it
+				// is told again at the next reach, and the call goes on.
+				await tell(email).catch((error) => {
+					console.error("telling Cliquet who may build failed; it is told again at the next reach", error);
+				});
+			}
 			return { login: kept.account.login, email: kept.account.email, rights: rightsOf(kept) };
 		}
 		let pending = making.get(email);
@@ -420,8 +483,9 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		/** Whether person `email` may build apps: yes, unless the owner turned it off for them. */
 		mayBuild: async (email: string): Promise<boolean> => (await keptOf(email))?.build !== false,
 		/**
-		 * Let person `email` build apps or not, as the owner says: kept, then their account's rights in Cliquet set again,
-		 * when it was made; one made later gets them as kept. Rejects when Cliquet cannot be told, the choice kept.
+		 * Let person `email` build apps or not, as the owner says: kept, marked untold in the same commit, then their
+		 * account's rights in Cliquet set again, when it was made; one made later gets them as kept. Rejects when Cliquet
+		 * cannot be told, the choice kept and told at the next reach.
 		 */
 		async setMayBuild(email: string, allowed: boolean): Promise<void> {
 			await keep(email, (person) => {
@@ -430,10 +494,29 @@ export function cliquetAccounts(deps: AccountsDeps) {
 				} else {
 					person.build = false;
 				}
+				person.untold = true;
 			});
-			const account = (await keptOf(email))?.account;
-			if (account?.made === true) {
-				await embed.putPerson(account.login, { email: account.email, rights: allowed ? ["build"] : [] });
+			await tell(email);
+		},
+		/**
+		 * Tell Cliquet the rights of each person whose account it may not have them for, one after the other, as at
+		 * start-up and each night. Never throws: a person it cannot tell stays marked, for the next reach.
+		 */
+		async retell(): Promise<void> {
+			let untold: string[];
+			try {
+				const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
+				untold = Object.entries(people).flatMap(([email, kept]) =>
+					kept.untold === true && kept.account?.made === true ? [email] : [],
+				);
+			} catch (error) {
+				console.error("reading whose rights Cliquet may not have failed; they are told at the next reach", error);
+				return;
+			}
+			for (const email of untold) {
+				await tell(email).catch((error) => {
+					console.error("telling Cliquet who may build failed; it is told again at the next reach", error);
+				});
 			}
 		},
 		/** Whether the apps the assistant makes for person `email` are shared with the family from the start: no by default. */

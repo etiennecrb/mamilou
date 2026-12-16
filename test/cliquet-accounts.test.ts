@@ -23,13 +23,31 @@ import { bearerConnection } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
 
-/** A faux Cliquet, the accounts over it in a fresh Harness, and the number of tokens minted so far. */
+/**
+ * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the accounts' PUTs so far
+ * by path, and a switch that makes Cliquet unreachable to the accounts, as when it is down.
+ */
 async function setUp(sealed = true) {
 	const faux = fauxCliquet({ seeded: true });
 	let mints = 0;
+	const puts: string[] = [];
+	let down = false;
+	let held: { match: RegExp; reached: () => void; until: Promise<void> } | undefined;
 	const counting: typeof fetch = async (input, init) => {
+		if (down) {
+			throw new TypeError("fetch failed");
+		}
+		if (init?.method === "PUT" && held?.match.test(String(input))) {
+			const { reached, until } = held;
+			held = undefined;
+			reached();
+			await until;
+		}
 		if (init?.method === "POST" && String(input).endsWith("/tokens")) {
 			mints += 1;
+		}
+		if (init?.method === "PUT") {
+			puts.push(new URL(String(input)).pathname);
 		}
 		return faux.fetch(input, init);
 	};
@@ -47,7 +65,33 @@ async function setUp(sealed = true) {
 			embed: cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: counting }),
 			...(sealed ? { sealer: seal } : {}),
 		});
-	return { faux, harness, seal, open, mints: () => mints };
+	return {
+		faux,
+		harness,
+		seal,
+		open,
+		mints: () => mints,
+		puts,
+		setDown: (on: boolean) => {
+			down = on;
+		},
+		/** Hold the next PUT whose address matches `match`, once it is `reached`, until it is released. */
+		hold: (match: RegExp) => {
+			let release = () => {};
+			let reached = () => {};
+			const reaching = new Promise<void>((resolve) => {
+				reached = resolve;
+			});
+			held = {
+				match,
+				reached: () => reached(),
+				until: new Promise((resolve) => {
+					release = resolve;
+				}),
+			};
+			return { reached: reaching, release: () => release() };
+		},
+	};
 }
 
 test("the family's account is made at the first need, its token minted once however many ask, and kept sealed for that account alone", async () => {
@@ -222,6 +266,90 @@ test("who may build is kept for each person and set again on their account, a to
 		assert.equal(await accounts.sharesMade("mia@example.com"), false, "nothing is shared from the start by default");
 		await accounts.setSharesMade("mia@example.com", true);
 		assert.equal(await accounts.sharesMade("mia@example.com"), true);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("who may build, changed while Cliquet cannot be reached, is kept, marked untold, and told at the next reach", async () => {
+	const { faux, harness, open, puts, setDown } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const untold = async (email: string) =>
+			(await harness.snapshot(CliquetPeople, context))?.people[email]?.untold === true;
+		let accounts = open();
+		const login = await accounts.loginOf("leo@example.com");
+		const path = new URL(`${DEV_CLIQUET_URL}/embed/people/${login}`).pathname;
+		const rights = async () => (await embed.getPerson(login))?.rights;
+		await accounts.setMayBuild("leo@example.com", false);
+		assert.deepEqual(await rights(), []);
+		assert.equal(await untold("leo@example.com"), false, "told at once while Cliquet answers");
+
+		// Turned back on while Cliquet is down: kept, the page told so, and Cliquet still refuses.
+		setDown(true);
+		await assert.rejects(accounts.setMayBuild("leo@example.com", true), /fetch failed/);
+		assert.equal(await accounts.mayBuild("leo@example.com"), true, "the choice is kept");
+		assert.equal(await untold("leo@example.com"), true);
+		const account = await accounts.accountOf("leo@example.com");
+		assert.deepEqual(account.login, login, "a call as them, still down, goes on");
+		assert.deepEqual(await rights(), []);
+
+		// Cliquet back, after a restart: the next call as them tells it first, once.
+		setDown(false);
+		accounts = open();
+		const before = puts.filter((one) => one === path).length;
+		await Promise.all([accounts.accountOf("leo@example.com"), accounts.loginOf("leo@example.com")]);
+		assert.deepEqual(await rights(), ["build"]);
+		assert.equal(await untold("leo@example.com"), false);
+		await accounts.accountOf("leo@example.com");
+		assert.equal(puts.filter((one) => one === path).length - before, 1, "told once, then not again");
+
+		// Turned off while Cliquet is down, then the round at start-up or at night tells it.
+		setDown(true);
+		await assert.rejects(accounts.setMayBuild("leo@example.com", false));
+		await accounts.retell();
+		assert.equal(await untold("leo@example.com"), true, "a round while Cliquet is down never throws");
+		setDown(false);
+		assert.deepEqual(await rights(), ["build"]);
+		await open().retell();
+		assert.deepEqual(await rights(), []);
+		assert.equal(await untold("leo@example.com"), false);
+		assert.equal(await accounts.mayBuild("leo@example.com"), false);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("who may build, changed while a person's account is made or told, ends in Cliquet as last kept", async () => {
+	const { faux, harness, open, hold } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const accounts = open();
+		const untold = async () =>
+			(await harness.snapshot(CliquetPeople, context))?.people["mia@example.com"]?.untold === true;
+		// Turned off while the account is made with the rights read before: marked, and told at the next reach.
+		const put = hold(/\/embed\/people\/mia$/);
+		const made = accounts.accountOf("mia@example.com");
+		await put.reached;
+		await accounts.setMayBuild("mia@example.com", false);
+		put.release();
+		const { login } = await made;
+		const rights = async () => (await embed.getPerson(login))?.rights;
+		assert.deepEqual(await rights(), ["build"], "made with the rights read before");
+		assert.equal(await untold(), true);
+		await accounts.accountOf("mia@example.com");
+		assert.deepEqual(await rights(), []);
+		assert.equal(await untold(), false);
+		// Then back and forth at once, with a call as them: Cliquet ends with the last choice.
+		await Promise.all([
+			accounts.setMayBuild("mia@example.com", true),
+			accounts.setMayBuild("mia@example.com", false),
+			accounts.accountOf("mia@example.com"),
+		]);
+		await accounts.accountOf("mia@example.com");
+		assert.equal(await accounts.mayBuild("mia@example.com"), false);
+		assert.deepEqual(await rights(), []);
+		assert.equal(await untold(), false, "told");
 	} finally {
 		await harness.close(context);
 	}
