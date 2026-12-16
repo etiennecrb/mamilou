@@ -28,8 +28,9 @@ import { toolLabel } from "./tool-name.ts";
 /**
  * What the Apps page shows: what the viewer sees of the apps, as last kept (`view`), whether the service answered when
  * the page read them (`read`), the apps they may delete there (`deletable`), who made each app another person made, by
- * its owner's login (`makers`), and the role the family would get of each of their own apps not shared yet, when it has
- * several (`roles`).
+ * its owner's login (`makers`), the role the family would get of each of their own apps not shared yet, when it has
+ * several (`roles`), and whether the owner lets the assistant make apps for them (`builds`), which the page says when
+ * not.
  */
 export type AppsPageData = {
 	view: AppsSeen;
@@ -37,6 +38,7 @@ export type AppsPageData = {
 	deletable: ReadonlySet<string>;
 	makers: Readonly<Record<string, string>>;
 	roles: Readonly<Record<string, string>>;
+	builds: boolean;
 };
 
 /** Whose an app is on the page: the viewer's own, or the family's. */
@@ -247,6 +249,7 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 					<section>{t(language, "appsUnreachable")}</section>
 				</div>
 			)}
+			{!page.builds && <p class="text-sm text-muted-foreground">{t(language, "appsMayNotBuild")}</p>}
 			{own.length + family.length === 0 && (
 				<EmptyState
 					icon={<LayoutGridIcon />}
