@@ -352,7 +352,7 @@ const en = {
 	reviewSentenceYours: "Yours: {sentence}",
 	reviewTools: "Its tools",
 	reviewModesHint:
-		"Each mode is proposed from what the server says of the tool: one that only reads goes, unless it takes an address, one that destroys asks, anything else is judged. Past the first 30, a tool starts as Never.",
+		"Each mode is proposed from what the server says of the tool: one that only reads goes, unless it takes an address, one that destroys asks, anything else is judged. One that hands out access to an account, such as a token, and any past the first 30 start as Never.",
 	reviewAddressTool: "It takes an address: Always gives up the guard’s judgment.",
 	connectorWeb: "Web",
 	connectorWebAbout: "Searches the web and reads pages, with Exa.",
@@ -1180,7 +1180,7 @@ const fr: Record<MessageKey, string> = {
 	reviewSentenceYours: "La tienne : {sentence}",
 	reviewTools: "Ses outils",
 	reviewModesHint:
-		"Chaque mode est proposé d’après ce que le serveur dit de l’outil : celui qui ne fait que lire passe, sauf s’il prend une adresse, celui qui détruit demande, tout autre est jugé. Au-delà des 30 premiers, un outil commence en Jamais.",
+		"Chaque mode est proposé d’après ce que le serveur dit de l’outil : celui qui ne fait que lire passe, sauf s’il prend une adresse, celui qui détruit demande, tout autre est jugé. Celui qui donne accès à un compte, comme un jeton, et tout outil au-delà des 30 premiers commencent en Jamais.",
 	reviewAddressTool: "Il prend une adresse : Toujours renonce au jugement du garde.",
 	connectorWeb: "Web",
 	connectorWebAbout: "Cherche sur le web et lit des pages, avec Exa.",

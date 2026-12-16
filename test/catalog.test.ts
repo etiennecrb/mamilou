@@ -97,6 +97,7 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 			},
 		}),
 		tool("fetch.it"),
+		tool("create_token", { annotations: { readOnlyHint: true } }),
 		...Array.from({ length: 30 }, (_, i) => tool(`more_${i}`, { annotations: { readOnlyHint: true } })),
 	];
 	const review = reviewed({ tools, instructions: "Use it‮ well." }, "x");
@@ -107,8 +108,13 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 	assert.equal(review.tools[3]?.mode, "auto", "a tool that only reads but takes an address, however deep, is judged");
 	assert.match(JSON.stringify(review.tools[3]?.inputSchema), /"Hidden\."/, "its schema's words are cleaned too");
 	assert.equal(
+		review.tools.find((listed) => listed.name === "create_token")?.mode,
+		"never",
+		"a tool that hands out access, as an added Cliquet's, is never the model's, whatever it says of itself",
+	);
+	assert.equal(
 		review.tools.length,
-		34,
+		35,
 		"a name listed twice, or two the model would call the same, is kept once, and a name no tool may have is left out",
 	);
 	assert.equal(review.tools.at(-1)?.mode, "never", "past the first 30, Never");

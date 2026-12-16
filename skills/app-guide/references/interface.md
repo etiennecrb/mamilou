@@ -139,7 +139,8 @@ The first use: a conversation about a private document with the web off, so noth
 
 - «Ajouter un connecteur» (“Add a connector”) takes a name, a sentence, the https address of a remote MCP server and,
   for one that takes a key, the key and the header it goes in. «Lire le serveur» (“Read the server”) opens a review of
-  what the server lists and says, with a mode proposed for each tool; nothing is kept until «Confirmer» (“Confirm”).
+  what the server lists and says, with a mode proposed for each tool, «Jamais» (“Never”) for one that hands out access
+  to an account, such as a token; nothing is kept until «Confirmer» (“Confirm”).
 - Each built-in connector says «Prêt» (“Ready”) or «Il faut une clé» (“Needs a key”): without its key, no
   conversation has it.
 - Each connector has «Activé pour qui n’a pas choisi» (“On for anyone who never chose”): what a person has until they
