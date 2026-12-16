@@ -536,7 +536,8 @@ export async function openAgent(
 		jobs: [
 			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
 			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
-			// the commit that arms the next sleep: a read reaches the apps service.
+			// the commit that arms the next sleep: a read reaches the apps service. Who may build is told again where
+			// Cliquet may not have it.
 			{
 				name: "apps",
 				rule: NIGHTLY,
@@ -545,6 +546,7 @@ export async function openAgent(
 						void apps.refresh();
 						void host.relist();
 						void apps.refreshPeople();
+						void accounts?.retell();
 					});
 				},
 			},
@@ -728,10 +730,11 @@ export async function openAgent(
 	});
 	await host.refresh(harness, context);
 	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
-	// the family's apps as it lists them now, not awaited.
+	// the family's apps as it lists them now, and who may build where Cliquet may not have it, not awaited.
 	if (cliquet !== undefined) {
 		await host.relist();
 		void apps.refresh();
+		void accounts?.retell();
 	}
 
 	/** The owner's page: every connector, with its tools' modes, and the app's own tools. */
