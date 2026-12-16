@@ -189,19 +189,25 @@
 	.btn.composer-attach {
 		@apply bg-secondary text-secondary-foreground hover:bg-accent dark:hover:bg-accent;
 	}
-	.composer-send {
+	/* Send, and dictation's check, which holds its corner while a recording runs (below). */
+	.composer-send,
+	.composer-dictate-done {
 		@apply disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100;
 	}
 	/* While a message is on its way (htmx's request class on the form), Send is a spinner, in its colours though it
-	   takes no second tap. */
+	   takes no second tap; so is the check while the server transcribes. */
 	.send-spinner,
-	.composer.htmx-request .composer-send > :not(.send-spinner) {
+	.dictate-spinner,
+	.composer.htmx-request .composer-send > :not(.send-spinner),
+	.composer[data-dictating="transcribing"] .composer-dictate-done > :not(.dictate-spinner) {
 		display: none;
 	}
-	.composer.htmx-request .composer-send {
+	.composer.htmx-request .composer-send,
+	.composer[data-dictating="transcribing"] .composer-dictate-done {
 		@apply bg-primary text-primary-foreground;
 	}
-	.composer.htmx-request .send-spinner {
+	.composer.htmx-request .send-spinner,
+	.composer[data-dictating="transcribing"] .dictate-spinner {
 		@apply flex motion-safe:animate-spin;
 	}
 
@@ -434,30 +440,38 @@
 		}
 	}
 
-	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send; while it
-	   records, a red dot and how long it has listened, with a cancel beside it; while the server transcribes, a spinner.
-	   On a phone at rest, a recording opens the composer into its card (above), so the timer and the cancel have room. */
+	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send. While it
+	   records, the mic shows a red dot and how long it has listened, a bin before it discards the recording, and a check
+	   takes Send's corner, in its colours: the one way on, where the thumb goes to finish, and far from the bin. Send
+	   has nothing to do with what is said, and comes back once the text lands. While the server transcribes, the check
+	   spins. On a phone at rest, a recording opens the composer into its card (above), so the row has room. */
 	.composer-dictate,
 	.composer-dictate-cancel,
+	.composer-dictate-done,
 	.dictate-dot,
-	.dictate-time,
-	.dictate-spinner {
+	.dictate-time {
 		display: none;
 	}
 	html[data-dictation] .composer-dictate,
-	html[data-dictation]
-		.composer:is([data-dictating="starting"], [data-dictating="recording"])
-		.composer-dictate-cancel {
+	html[data-dictation] .composer:is([data-dictating="starting"], [data-dictating="recording"]) .composer-dictate-cancel,
+	html[data-dictation] .composer[data-dictating] .composer-dictate-done {
 		display: inline-flex;
+	}
+	.composer[data-dictating] .composer-send {
+		display: none;
 	}
 	.btn.composer-dictate,
 	.btn.composer-dictate-cancel {
 		@apply text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent;
 	}
+	/* Apart from the timer, which finishes too: a finger meant for it never lands on the bin, nor on Stop beside it. */
+	.btn.composer-dictate-cancel {
+		@apply mx-1.5;
+	}
 	.composer[data-dictating="recording"] .btn.composer-dictate {
 		@apply w-auto gap-1.5 bg-destructive/10 px-3 text-destructive hover:bg-destructive/15 dark:bg-destructive/20 dark:hover:bg-destructive/25;
 	}
-	.composer:where([data-dictating="recording"], [data-dictating="transcribing"]) .composer-dictate > svg {
+	.composer:where([data-dictating="recording"]) .composer-dictate > svg {
 		display: none;
 	}
 	.composer[data-dictating="recording"] .dictate-dot {
@@ -465,9 +479,6 @@
 	}
 	.composer[data-dictating="recording"] .dictate-time {
 		@apply block text-sm font-medium tabular-nums;
-	}
-	.composer[data-dictating="transcribing"] .dictate-spinner {
-		@apply flex motion-safe:animate-spin;
 	}
 	.dictate-status {
 		@apply text-destructive;
