@@ -2865,6 +2865,10 @@
 	.app-tile-address {
 		@apply truncate text-xs text-muted-foreground;
 	}
+	/* The name to type to delete an app, in the dialog, written as the tile's address writes it. */
+	.app-delete-name {
+		@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.875em] break-all text-foreground;
+	}
 	.app-tile-menu {
 		@apply absolute end-2 top-2 z-10 has-[[aria-expanded=true]]:z-20;
 	}
