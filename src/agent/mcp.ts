@@ -541,10 +541,10 @@ function keeper(options: McpServerOptions): Keeper {
 export type McpListing = { tools: Tool[]; instructions?: string };
 
 /**
- * The connection a call of tool `tool` (the server's name) in conversation `id` goes through, or the sentence the model
- * reads when there is none.
+ * The connection a call of tool `tool` (the server's name) with `args` in conversation `id` goes through, or the
+ * sentence the model reads when there is none.
  */
-type KeeperOf = (id: ConversationId, tool: string) => Promise<Keeper | string>;
+type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Keeper | string>;
 
 /**
  * What the model reads when a person's sign-in ended: it cannot be renewed without them, so the call failed and they
@@ -591,7 +591,7 @@ function mcpExtension(
 			// is read-only but starts a new billed run, so it stays unsafe.
 			...(safe ? { replay: "safe" as const } : {}),
 			execute: async (args, api) => {
-				const keep = await keeperOf(api.conversationId, tool.name);
+				const keep = await keeperOf(api.conversationId, tool.name, args);
 				if (typeof keep === "string") {
 					return { output: [{ type: "text" as const, text: keep }], isError: true };
 				}
@@ -705,11 +705,11 @@ const IDLE_MS = 10 * 60_000;
 
 /**
  * Whom a server's calls act as, for a server each of whose callers has a connection of their own: the key of the one a
- * call of tool `tool` (the server's name) in conversation `id` acts as, or the sentence the model reads when nobody may
- * make it; and the server's options as caller `key`.
+ * call of tool `tool` (the server's name) with `args` in conversation `id` acts as, or the sentence the model reads
+ * when nobody may make it; and the server's options as caller `key`.
  */
 export type Callers = {
-	of(id: ConversationId, tool: string): Promise<string | { refused: string }>;
+	of(id: ConversationId, tool: string, args: unknown): Promise<string | { refused: string }>;
 	optionsFor(key: string): McpServerOptions;
 };
 
@@ -746,11 +746,11 @@ export function storedMcpServer(
 		held.idle.unref();
 		return held.keep;
 	};
-	const keeperOf: KeeperOf = async (id, tool) => {
+	const keeperOf: KeeperOf = async (id, tool, args) => {
 		if (callers === undefined) {
 			return keep;
 		}
-		const as = await callers.of(id, tool);
+		const as = await callers.of(id, tool, args);
 		return typeof as === "string" ? keeperAs(as) : as.refused;
 	};
 	/** Every connection, the server's own first, each given up as `end` says. */

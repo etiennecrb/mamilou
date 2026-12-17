@@ -100,10 +100,10 @@ type FamilyAppsReach = {
 	/** Its endpoint's address, and the bearer its requests carry as `caller`, the family's account by default. */
 	connection(caller?: AppsCaller): AppsConnection;
 	/**
-	 * Whom a call of tool `tool` (the service's name) in conversation `id` acts as, or the sentence the model reads when
-	 * nobody may make it (`cliquet-accounts.ts`).
+	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or the sentence the model
+	 * reads when nobody may make it (`cliquet-accounts.ts`).
 	 */
-	callerOf(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
+	callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
 	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */
 	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
 	/** What to do once the service is listed after it could not be at the start: what failed with it then. */
@@ -444,8 +444,8 @@ export function connectorHost(deps: HostDeps) {
 				...(guidance.builder === undefined ? {} : { instructions: guidance.builder }),
 			},
 			{
-				of: async (id, tool) => {
-					const caller = await reach.callerOf(id, tool);
+				of: async (id, tool, args) => {
+					const caller = await reach.callerOf(id, tool, args);
 					return "refused" in caller ? caller : callerKey(caller);
 				},
 				optionsFor: (key) => familyOptions(reach, callerOfKey(key)),
