@@ -74,22 +74,24 @@ On an app's page, the swipe goes back to the Apps page instead.
   version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
   read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
   Starring, renaming, sharing, moving or deleting the thread does it to every version.
-- Under each of your answers: a button back to its start, and «Plus» (“More”), a menu that says atop it when you
-  answered and how long you worked, and copies the answer with «Copier la réponse» (“Copy answer”).
-- In that menu, «Lire à voix haute» (“Read aloud”) reads the answer aloud: its text without the Markdown, a few words
+- Under each of your answers: a button back to its start, then the answer's actions. On a computer or a tablet each
+  is a button of its own, with its name on hover, and a line after them says when you answered and how long you
+  worked. On a phone they are in «Plus» (“More”), a menu that says that atop it. The first, «Copier la réponse» (“Copy
+  answer”), copies the answer.
+- «Lire à voix haute» (“Read aloud”) reads the answer aloud: its text without the Markdown, a few words
   saying there is code in place of each code block, and no source numbers. By default a voice of the person's own
   device reads, in the language the answer is written in, and only one that runs on the device, never one that sends
-  the text to the browser's maker, so nothing leaves the device; the item is hidden when the device has no such voice
+  the text to the browser's maker, so nothing leaves the device; it is hidden when the device has no such voice
   for the answer's language. When the owner set up a cloud voice, it reads instead, through Mamilou's server, at a
-  cost counted like messages, and the item shows on every device; when it fails or a spending limit is reached, the
+  cost counted like messages, and it shows on every device; when it fails or a spending limit is reached, the
   device's own voice reads the rest, if it has one. While it reads, «Arrêter la lecture» (“Stop reading”), above the
-  message box and in place of the item, stops it; reading another answer, leaving the page or switching to another app
+  message box and in place of Read aloud, stops it; reading another answer, leaving the page or switching to another app
   stops it too.
-- In the «Plus» (“More”) menu under your last answer to the person's last message, or as a button under its error
+- Among the actions under your last answer to the person's last message, or as a button under its error
   when you failed before answering, «Redemander» (“Ask again”) makes such a version with the same message, for
   another answer. It is offered only when your answer changed nothing beyond the conversation: not after
   a note was saved, nor after a tool of a connector the owner added.
-- In the «Plus» (“More”) menu under each of your answers, in a conversation of the person's own, «Créer une branche
+- Among the actions under each of your answers, in a conversation of the person's own, «Créer une branche
   ici» (“Branch from here”) starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
   without losing the first. It asks first, and the first stays as it is. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
   a step allowed «Autoriser dans cette conversation» (“Allow in this conversation”) in the first. A card of that answer

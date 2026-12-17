@@ -7,11 +7,11 @@
 // hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap and by
 // number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves on
 // a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the composer's model
-// picker, an answer's menu with its timing, and a message's editor opened from its menu by a long press on a touch
-// screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's
-// Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
-// foreground while its stream reconnects. What a context changes is its own, but for the faux apps service's one app,
-// which the contexts take turns with (`withApp`).
+// picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
+// editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a
+// phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
+// sideways, and no toast as a page comes back to the foreground while its stream reconnects. What a context changes is
+// its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1312,62 +1312,119 @@ async function sweep(
 		await unworked.close();
 	}
 
-	// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
-	// nothing sideways: a sheet on a touch screen.
-	at("opening an answer's menu");
-	const more = asking.locator("#entries .answer-toolbar button[aria-haspopup]").last();
-	/** Where `button`'s answer menu shows: in a sheet, or above or below it, wholly in the transcript under its header. */
-	const answerMenuOf = (button) =>
-		button.evaluate((node) => {
-			const popover = node.parentElement.querySelector("[data-popover]");
+	// A phone gathers an answer's actions in a menu. A wide screen shows them as buttons of their own, then when and how
+	// long, while the pointer is on the answer, and no menu: Copy answer copies the text the menu's item holds, and Read
+	// aloud shows only where the browser has a voice for the answer's language.
+	if (narrow) {
+		// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
+		// nothing sideways: a sheet on a touch screen.
+		at("opening an answer's menu");
+		const more = asking.locator("#entries .answer-toolbar button[aria-haspopup]").last();
+		/**
+		 * Where `button`'s answer menu shows: in a sheet, or above or below it, wholly in the transcript under its
+		 * header.
+		 */
+		const answerMenuOf = (button) =>
+			button.evaluate((node) => {
+				const popover = node.parentElement.querySelector("[data-popover]");
+				const scroller = document.getElementById("scroller");
+				const box = popover.getBoundingClientRect();
+				const view = scroller.getBoundingClientRect();
+				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+				return {
+					shown: popover.getAttribute("aria-hidden") === "false",
+					sheet: popover.matches(":popover-open"),
+					above: box.bottom <= node.getBoundingClientRect().top,
+					below: box.top >= node.getBoundingClientRect().bottom,
+					inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
+					note: popover.querySelector(".menu-note")?.textContent ?? "",
+					wide: scroller.scrollWidth - scroller.clientWidth,
+				};
+			});
+		await more.click();
+		await asking.waitForTimeout(400);
+		const answerMenu = await answerMenuOf(more);
+		check(
+			`${name}: an answer's menu says how long it worked and when, ${answerMenu.sheet ? "in a sheet" : "above its button"}`,
+			answerMenu.shown &&
+				(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
+				answerMenu.note.includes("Worked for") &&
+				answerMenu.wide <= 0,
+			JSON.stringify(answerMenu),
+		);
+		await more.focus();
+		await asking.keyboard.press("Escape");
+		await asking.waitForTimeout(400);
+		if (!answerMenu.sheet) {
+			// An answer just under the header has too little of the transcript above it: its menu opens below instead.
+			const first = asking.locator("#entries .answer-toolbar button[aria-haspopup]").first();
+			await first.evaluate((button) => {
+				const scroller = document.getElementById("scroller");
+				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+				scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header - 16;
+			});
+			await asking.waitForTimeout(300);
+			await first.click();
+			await asking.waitForTimeout(400);
+			const nearTop = await answerMenuOf(first);
+			check(
+				`${name}: an answer's menu just under the header opens where it shows whole`,
+				nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
+				JSON.stringify(nearTop),
+			);
+			await first.focus();
+			await asking.keyboard.press("Escape");
+			await asking.waitForTimeout(400);
+		}
+	} else {
+		at("an answer's own buttons");
+		const turn = asking.locator("#entries .turn:has(> .answer-toolbar)").last();
+		await turn.hover();
+		await asking.waitForTimeout(200);
+		const buttons = await turn.evaluate(async (node) => {
+			const toolbar = node.querySelector(":scope > .answer-toolbar");
+			const shown = (element) => element?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+			const read = toolbar.querySelector(".answer-actions > [data-speak]");
+			const html = document.documentElement.dataset;
+			const voices = (html.voices ?? "").split(" ");
+			const note = toolbar.querySelector(".answer-note");
+			const copy = toolbar.querySelector("[data-copy-answer]");
+			let copied;
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText: async (text) => (copied = text) },
+			});
+			copy.click();
+			await new Promise((resolve) => setTimeout(resolve, 100));
 			const scroller = document.getElementById("scroller");
-			const box = popover.getBoundingClientRect();
-			const view = scroller.getBoundingClientRect();
-			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+			const box = toolbar.getBoundingClientRect();
 			return {
-				shown: popover.getAttribute("aria-hidden") === "false",
-				sheet: popover.matches(":popover-open"),
-				above: box.bottom <= node.getBoundingClientRect().top,
-				below: box.top >= node.getBoundingClientRect().bottom,
-				inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
-				note: popover.querySelector(".menu-note")?.textContent ?? "",
+				menu: shown(toolbar.querySelector(":scope > .dropdown-menu")),
+				shown: [...toolbar.querySelectorAll(".answer-actions > .btn")]
+					.filter(shown)
+					.map((button) => button.getAttribute("aria-label") ?? button.querySelector(".sr-only")?.textContent),
+				read:
+					shown(read) ===
+					(voices.includes(read.dataset.lang) || (html.cloudVoice !== undefined && html.webAudio !== undefined)),
+				note: shown(note) ? note.textContent : "",
+				copied: Boolean(copied) && copied === toolbar.querySelector("[data-copy]").dataset.copy,
+				marked: copy.dataset.copied === "true",
+				inside: box.right <= scroller.getBoundingClientRect().right,
 				wide: scroller.scrollWidth - scroller.clientWidth,
 			};
 		});
-	await more.click();
-	await asking.waitForTimeout(400);
-	const answerMenu = await answerMenuOf(more);
-	check(
-		`${name}: an answer's menu says how long it worked and when, ${answerMenu.sheet ? "in a sheet" : "above its button"}`,
-		answerMenu.shown &&
-			(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
-			answerMenu.note.includes("Worked for") &&
-			answerMenu.wide <= 0,
-		JSON.stringify(answerMenu),
-	);
-	await more.focus();
-	await asking.keyboard.press("Escape");
-	await asking.waitForTimeout(400);
-	if (!answerMenu.sheet) {
-		// An answer just under the header has too little of the transcript above it: its menu opens below instead.
-		const first = asking.locator("#entries .answer-toolbar button[aria-haspopup]").first();
-		await first.evaluate((button) => {
-			const scroller = document.getElementById("scroller");
-			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
-			scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header - 16;
-		});
-		await asking.waitForTimeout(300);
-		await first.click();
-		await asking.waitForTimeout(400);
-		const nearTop = await answerMenuOf(first);
 		check(
-			`${name}: an answer's menu just under the header opens where it shows whole`,
-			nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
-			JSON.stringify(nearTop),
+			`${name}: an answer shows its actions as buttons, and how long it worked and when, without a menu`,
+			!buttons.menu &&
+				buttons.shown.includes("Copy answer") &&
+				buttons.read &&
+				buttons.note.includes("Worked for") &&
+				buttons.copied &&
+				buttons.marked &&
+				buttons.inside &&
+				buttons.wide <= 0,
+			JSON.stringify(buttons),
 		);
-		await first.focus();
-		await asking.keyboard.press("Escape");
-		await asking.waitForTimeout(400);
 	}
 
 	// A conversation's menu: a popover by its button under a pointer, a sheet along the bottom edge on a touch screen,

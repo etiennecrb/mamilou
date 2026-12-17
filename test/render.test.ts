@@ -1254,11 +1254,12 @@ test("each answered turn's menu copies its text, and code blocks have a copy but
 		"Let me check.\n\nIt is *noon*. &lt;b&gt;bold&lt;/b&gt;\n\n```js\nconst a = 1 &lt; 2;\n```",
 		"You&#39;re welcome.",
 	]);
-	// In the answer's menu, not on its toolbar.
+	// In the answer's menu, which holds its text; a wide screen's button copies it from there, once per answer.
 	assert.match(
 		out,
 		/<button type="button" role="menuitem" data-copy="[^"]*" data-copied-label="Copied"><svg[^>]*>.*?<\/svg>Copy answer<\/button>/s,
 	);
+	assert.equal(out.match(/<button class="btn copy-button"[^>]*data-copy-answer="true"/g)?.length, 2);
 	// The code block's button sits beside markdown-it's escaped code, and is the app's markup, not the model's.
 	assert.match(
 		out,
@@ -1285,8 +1286,8 @@ test("an answer offers to read it aloud after Copy answer, in the language it is
 		}),
 	);
 	const items = [
-		...out.matchAll(/<button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"([^>]*)>/g),
-	].map((match) => match[1]);
+		...out.matchAll(/<button type="button" role="menuitem" id="answer-(\d+)-speak" data-speak="answer-\1"([^>]*)>/g),
+	].map((match) => match[2]);
 	// The code phrase in the answer's language; an answer too short to tell is read in the page's.
 	assert.deepEqual(items, [
 		' data-lang="en" data-code-label="Code block."',
@@ -1296,13 +1297,27 @@ test("an answer offers to read it aloud after Copy answer, in the language it is
 	// Right after Copy answer, its labels in the page's language: one shows while the answer is read, one otherwise.
 	assert.match(
 		out,
-		/<\/svg>Copy answer<\/button><button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"[^>]*><svg[^>]*>.*?<\/svg><span class="speak-start">Read aloud<\/span><span class="speak-stop">Stop reading<\/span><\/button>/s,
+		/<\/svg>Copy answer<\/button><button type="button" role="menuitem" id="answer-\d+-speak" data-speak="answer-\d+"[^>]*><svg[^>]*>.*?<\/svg><span class="speak-start">Read aloud<\/span><span class="speak-stop">Stop reading<\/span><\/button>/s,
+	);
+	// A wide screen's button, after its Copy, says the same in its tooltip and to a screen reader, with its own id. It
+	// names its answer as the menu's item does, so either stops a reading the other started.
+	const buttons = [
+		...out.matchAll(/<button class="btn"[^>]*id="answer-(\d+)-read" data-speak="answer-\1"([^>]*)>/g),
+	].map((match) => match[2]);
+	assert.deepEqual(
+		buttons,
+		items.map((item) => `${item} data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"`),
+	);
+	assert.match(
+		out,
+		/data-copy-answer="true"[^>]*>(?:<svg[^>]*>.*?<\/svg>){2}<\/button><button class="btn"[^>]*id="answer-\d+-read"[^>]*><span class="speak-start"><svg[^>]*>.*?<\/svg><span class="sr-only">Read aloud<\/span><\/span><span class="speak-stop"><svg[^>]*>.*?<\/svg><span class="sr-only">Stop reading<\/span><\/span><\/button>/s,
 	);
 	const french = await html(Entries({ view: view([user("heure ?"), assistant("Il est midi.")]), language: "fr" }));
 	assert.match(
 		french,
 		/data-lang="fr" data-code-label="Bloc de code\."><svg[^>]*>.*?<\/svg><span class="speak-start">Lire à voix haute<\/span><span class="speak-stop">Arrêter la lecture<\/span>/s,
 	);
+	assert.match(french, /data-tooltip="Lire à voix haute" data-reading-tooltip="Arrêter la lecture"/);
 	// No answer, nothing to read.
 	assert.ok(!(await html(Entries({ view: view([user("hi")]), language: "en" }))).includes("data-speak"));
 });
@@ -1350,8 +1365,15 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 		html(Entries({ view: { conversation: { id: 4 }, entries, docs: {}, forks } as never, language }));
 	const out = await branched({ branch: true });
 	const posts = [...out.matchAll(/hx-post="\/c\/4\/branch" hx-vals="([^"]*)"/g)].map((match) => match[1]);
-	assert.deepEqual(posts, [`{&quot;entry&quot;:${answer.id}}`, `{&quot;entry&quot;:${later.id}}`]);
-	// In the answer's menu, not on its toolbar.
+	// Twice under each answer: a wide screen's button, and a phone's menu item.
+	const each = (id: number) => [`{&quot;entry&quot;:${id}}`, `{&quot;entry&quot;:${id}}`];
+	assert.deepEqual(posts, [...each(answer.id), ...each(later.id)]);
+	assert.match(
+		out,
+		new RegExp(
+			`<button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${answer.id}-branch" hx-post="/c/4/branch"[^>]*hx-disabled-elt="this" aria-label="Branch from here" data-tooltip="Branch from here" data-side="top"><svg`,
+		),
+	);
 	assert.match(
 		out,
 		/role="menuitem" hx-post="\/c\/4\/branch"[^>]*hx-disabled-elt="this"><svg[^>]*>.*?<\/svg>Branch from here<\/button>/s,
@@ -1363,6 +1385,7 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 	);
 	const french = await branched({ branch: true }, "fr");
 	assert.match(french, /<\/svg>Créer une branche ici<\/button>/);
+	assert.match(french, /aria-label="Créer une branche ici" data-tooltip="Créer une branche ici"/);
 	assert.match(
 		french,
 		/hx-confirm="Commencer une nouvelle conversation à partir de cette réponse \?" data-confirm-detail="La nouvelle conversation reprend d’ici, et celle-ci reste telle qu’elle est." data-confirm-label="Créer la branche"/,
@@ -1387,17 +1410,28 @@ test("the last answer offers to ask its message again when the reader may, and n
 			}),
 		);
 	const out = await draw({ branch: true, retry: 77 });
+	// A wide screen's button and a phone's menu item, which say why a limit refused them on the same line.
 	assert.deepEqual(
-		[...out.matchAll(/hx-post="\/c\/4\/retry" hx-vals="([^"]*)"/g)].map((match) => match[1]),
-		["{&quot;entry&quot;:77}"],
+		[
+			...out.matchAll(
+				/hx-post="\/c\/4\/retry" hx-vals="([^"]*)" hx-disabled-elt="this" data-refusal="retry-refusal-77"/g,
+			),
+		].map((match) => match[1]),
+		["{&quot;entry&quot;:77}", "{&quot;entry&quot;:77}"],
 	);
-	assert.ok(out.lastIndexOf("/retry") > out.indexOf("Still noon."), "under the last answer only");
-	// In the answer's menu, after Copy answer, above Branch from here.
+	assert.ok(out.indexOf("/retry") > out.indexOf("Still noon."), "under the last answer only");
+	// Between Read aloud and Branch from here, as a button and in the answer's menu.
+	assert.match(
+		out,
+		/id="answer-\d+-read"[^>]*>.*?<\/button><button class="btn"[^>]*id="answer-\d+-retry" hx-post="\/c\/4\/retry"[^>]*aria-label="Ask again" data-tooltip="Ask again" data-side="top"><svg[^>]*>.*?<\/svg><\/button><button class="btn"[^>]*id="answer-\d+-branch"/s,
+	);
 	assert.match(
 		out,
 		/role="menuitem" hx-post="\/c\/4\/retry"[^>]*><svg[^>]*>.*?<\/svg>Ask again<\/button><button type="button" role="menuitem" hx-post="\/c\/4\/branch"/s,
 	);
-	assert.match(await draw({ branch: true, retry: 77 }, "fr"), /<\/svg>Redemander<\/button>/);
+	const french = await draw({ branch: true, retry: 77 }, "fr");
+	assert.match(french, /<\/svg>Redemander<\/button>/);
+	assert.match(french, /aria-label="Redemander" data-tooltip="Redemander"/);
 	assert.ok(!(await draw({ branch: true })).includes("/retry"));
 	assert.ok(!(await draw({ branch: true, retry: 77 }, "en", true)).includes("/retry"));
 });
@@ -1648,7 +1682,7 @@ test("the page has one polite live region and a jump-to-latest pill, hidden unti
 	assert.match(page, /id="header-thread-trigger"[^>]*aria-label="Actions"/);
 });
 
-test("an answered turn ends with a toolbar: back to its start, and a menu that copies it, atop which it says how long the work took since the message and when it ended", async () => {
+test("an answered turn ends with a toolbar: back to its start, then its actions and how long the work took since the message and when it ended, as buttons and a line, and as a phone's menu", async () => {
 	const answer = (text: string, timestamp: number, durationMs?: number, stopReason = "stop") => ({
 		id: nextId++,
 		kind: "pi.assistant",
@@ -1668,8 +1702,9 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 	});
 	const start = Date.UTC(2026, 9, 23, 20, 29, 0);
 	// From the message, taken up 2 seconds before the first request, to the end of the last response: 36 seconds,
-	// ending at 22:29 in Paris, each on its line atop the menu, which describes it, and which opens over the answer, as
-	// both buttons' tooltips do: under the last answer, the composer would cut them.
+	// ending at 22:29 in Paris: on one line after a wide screen's buttons, and each on its line atop a phone's menu,
+	// which describes it. The menu and every tooltip open over the answer: under the last answer, the composer would
+	// cut them. The buttons hold no copy of the answer: Copy answer takes it from the menu's item.
 	const done = answer("Done.", start + 20_000, 14_000);
 	const out = await html(
 		Entries({
@@ -1681,7 +1716,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 	assert.match(
 		out,
 		new RegExp(
-			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button><button type="button" role="menuitem" id="answer-${done.id}-speak" data-speak="true" data-lang="en" data-code-label="Code block\\."><svg[^>]*>.*?</svg><span class="speak-start">Read aloud</span><span class="speak-stop">Stop reading</span></button></div></div></div></div></div>`,
+			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="answer-actions"><button class="btn copy-button" data-variant="ghost" data-size="icon-sm" type="button" data-copy-answer="true" aria-label="Copy answer" data-tooltip="Copy answer" data-copied-label="Copied" data-side="top"><svg[^>]*>.*?</svg><svg[^>]*>.*?</svg></button><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-read" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\." data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"><span class="speak-start"><svg[^>]*>.*?</svg><span class="sr-only">Read aloud</span></span><span class="speak-stop"><svg[^>]*>.*?</svg><span class="sr-only">Stop reading</span></span></button><p class="answer-note">Worked for 36 seconds · 23 Oct, 22:29</p></div><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button><button type="button" role="menuitem" id="answer-${done.id}-speak" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\."><svg[^>]*>.*?</svg><span class="speak-start">Read aloud</span><span class="speak-stop">Stop reading</span></button></div></div></div></div></div>`,
 			"s",
 		),
 	);
@@ -1697,6 +1732,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 		}),
 	);
 	assert.match(retried, />Worked for 5 min 5 sec\n23 Oct, 22:34<\/p>/);
+	assert.match(retried, /<p class="answer-note">Worked for 5 min 5 sec · 23 Oct, 22:34<\/p>/);
 	assert.equal(retried.match(/class="turn /g)?.length, 1);
 	assert.ok(!retried.includes('data-variant="destructive"'));
 	const french = await html(
@@ -1712,6 +1748,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 		Entries({ view: view([user("q"), answer("Old.", start)]), language: "en", timeZone: "Europe/Paris" }),
 	);
 	assert.match(legacy, /<p class="menu-note" id="answer-\d+-note">23 Oct, 22:29<\/p>/);
+	assert.match(legacy, /<p class="answer-note">23 Oct, 22:29<\/p>/);
 });
 
 const photo = { sha: "a".repeat(64), name: "photo.png", size: 2048, type: "image/png", origin: "upload" };
