@@ -73,19 +73,17 @@ export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The builder's tools that work on one app's draft, named by their `app`: from a private conversation, one of the
+ * family's apps goes as the family's account (`familyDraft` in `apps.ts`). Not `docs` or `preview_call`, which name no
+ * app, nor deleting or handing out access.
+ */
+const DRAFT_TOOLS = new Set([APP_BUILD_TOOL, "preview_app", "ask_for_data_file", "upload_file"]);
+
+/**
  * The tools that are the builder's, offered only in a conversation that is making an app (`bringsOf` in `agent.ts`),
  * with those that hand out access to the account, which are never offered at all.
  */
-const BUILDER_TOOLS = new Set([
-	"docs",
-	APP_BUILD_TOOL,
-	"preview_app",
-	"preview_call",
-	"ask_for_data_file",
-	"upload_file",
-	APP_DELETE_TOOL,
-	...ACCESS_TOOLS,
-]);
+const BUILDER_TOOLS = new Set(["docs", ...DRAFT_TOOLS, "preview_call", APP_DELETE_TOOL, ...ACCESS_TOOLS]);
 
 /**
  * The service's panels: tools whose screen is a panel of the service's own, kept with the call and drawn as it was, by
@@ -107,6 +105,11 @@ export function isPanelTool(name: string): boolean {
 /** Whether tool `name` of the family's endpoint is the builder's, offered only once a conversation makes an app. */
 export function isBuilderTool(name: string): boolean {
 	return BUILDER_TOOLS.has(name);
+}
+
+/** Whether tool `name` of the family's endpoint works on one app's draft, named by its `app` (`DRAFT_TOOLS`). */
+export function worksOnADraft(name: string): boolean {
+	return DRAFT_TOOLS.has(name);
 }
 
 /** Whether the endpoint's tools let the account build apps: the service lists the builder's only for one that may. */

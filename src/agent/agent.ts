@@ -26,12 +26,14 @@ import {
 	AppsDoc,
 	type AppsView,
 	CREATING_APPS_SKILL,
+	FAMILY_LOGIN,
 	flatView,
 	objectOf,
 	SCREEN_MESSAGE,
 	type ScreenCall,
 	type ScreenMessageData,
 	screenCallOf,
+	stringArgument,
 } from "./apps-model.ts";
 import {
 	APP_BUILD_TOOL,
@@ -1101,21 +1103,44 @@ export async function openAgent(
 		"The administrator turned building apps off for the person asking, so no app can be made or changed for them: tell them the administrator can turn it back on.";
 
 	/**
-	 * Whom a call of the family's apps service's tool `tool` in conversation `id` acts as (`cliquet-accounts.ts`): in a
-	 * private conversation, its person, as themselves; in a shared one, the person whose turn it is, limited to the
-	 * family's group, but the family's account to build or change an app, so it is the family's. The builder's tools go
-	 * only for a person who may build.
+	 * What the model reads when a private conversation's builder call names `app`, `family/<name>`, which the family has
+	 * not.
 	 */
-	async function appsCallerOf(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }> {
+	const noFamilyApp = (app: string) =>
+		`The family has no app ${app} to change, as the family's apps read now, so nothing was done. To change one of the family's apps, name it as list_apps lists it. A new app made in this private conversation is the person's own: name it alone, with no "${FAMILY_LOGIN}/" before it.`;
+	/** What the model reads when the family's apps could not be read to tell whether they have `app`, `family/<name>`. */
+	const familyAppsUnread = (app: string) =>
+		`The family's apps could not be read just now to tell whether ${app} is one of them, so nothing was done: try again in a moment, with the same name.`;
+
+	/**
+	 * Whom a call of the family's apps service's tool `tool` with `args` in conversation `id` acts as
+	 * (`cliquet-accounts.ts`): in a private conversation, its person, as themselves, but the family's account to change
+	 * one of the family's account's apps, named `family/<name>`, so the family's app stays the family's; in a shared one,
+	 * the person whose turn it is, limited to the family's group, but the family's account to build or change an app, so
+	 * it is the family's. The builder's tools go only for a person who may build.
+	 */
+	async function appsCallerOf(
+		id: ConversationId,
+		tool: string,
+		args: unknown,
+	): Promise<AppsCaller | { refused: string }> {
 		const [thread, person] = await Promise.all([threadOf(id), turnPersonOf(id)]);
 		const builds = isBuilderTool(tool);
 		if (builds && accounts !== undefined && !(await accounts.mayBuild(person))) {
 			return { refused: MAY_NOT_BUILD };
 		}
-		if (thread.shared !== true) {
+		if (thread.shared === true) {
+			return builds ? FAMILY_CALLER : { person, scope: "family" };
+		}
+		const family = await apps.familyDraft(tool, args);
+		if (family === undefined) {
 			return { person, scope: "own" };
 		}
-		return builds ? FAMILY_CALLER : { person, scope: "family" };
+		if (family === true) {
+			return FAMILY_CALLER;
+		}
+		const app = stringArgument(args, "app") ?? "";
+		return { refused: family === null ? familyAppsUnread(app) : noFamilyApp(app) };
 	}
 
 	/** How many entries back a screen's call is looked for. */

@@ -18,6 +18,7 @@ never say it to them, in an answer or in a question.
   a shared conversation is the family's, owned by the family's account. A person shares one of their own with the
   whole family, or stops sharing it, on [the Apps page](/apps). Nothing here shares an app with one person only.
 - **Each call acts as someone.** In a private conversation, as the person, who reaches their own apps and the
+  family's; but changing one of the family's account's apps there acts as the family's account, so the app stays the
   family's. In a shared conversation, as the person whose message you answer, who reaches only the family's apps
   there; but a build there acts as the family's account, so the app is the family's. In a scheduled run, as the
   task's person, only the family's apps for a family task.
@@ -35,10 +36,11 @@ never say it to them, in an answer or in a question.
   card, unless the owner set the tool to «Demander» (“Ask”) on the connectors page. Say in your answer what you
   changed.
 - **The apps' history names who made each change:** the person whose token made it, in a shared conversation too, or
-  the family's account for a build in a shared conversation. Send a short remark with each program that changes data,
-  saying what it changes, never who asked. The one exception: publishing an app in a shared conversation, where the
-  remark of `builder.publish(remark)` ends with who asked, such as "Adds a due date to each chore, asked by Zoé", since
-  the history names only the family's account there.
+  the family's account for a build in a shared conversation, and for a change to one of its apps from a private one.
+  Send a short remark with each program that changes data, saying what it changes, never who asked. The one
+  exception: publishing an app as the family's account, where the remark of `builder.publish(remark)` ends with who
+  asked, such as "Adds a due date to each chore, asked by Zoé", since the history names only the family's account
+  there.
 - **A refused change changed nothing.** The refusal says why: fix the program and run it again, or tell the person.
 - **Nothing the person asked for is lost.** When an app cannot take it, because the apps cannot be reached or a call
   keeps failing, you say it is not in the app yet and keep it in a note meanwhile: the topic's note, or a note of what
@@ -57,9 +59,9 @@ never say it to them, in an answer or in a question.
   family's; in a shared one, and a family task's run, the family's alone, never anyone's own. In a shared
   conversation, each change is made as whoever wrote the message you answer; in a run, as the task's person.
 - **At most one open transaction per app for each account,** from whichever conversation: the person's, or the
-  family's account's when you build in a shared conversation. When the apps say one is open, it was begun with the
-  same account, maybe in another conversation or a task's run: list its calls, tell the person what it holds, and ask
-  before you commit it, roll it back or add to it.
+  family's account's when you build in a shared conversation or change one of the family's apps from a private one.
+  When the apps say one is open, it was begun with the same account, maybe in another conversation or a task's run:
+  list its calls, tell the person what it holds, and ask before you commit it, roll it back or add to it.
 
 ## Notes or an app
 
@@ -86,6 +88,10 @@ never say it to them, in an answer or in a question.
   (“You”): then it is shared with the family when it is first published. What you make in a shared conversation is the
   family's. Say which in your answer, and, for an app of their own the whole family would use, that they can share it
   on the Apps page.
+- **Changing one of the family's apps** works from a private conversation too, for someone who may make apps: you name
+  it as the list does, `family/<name>`, and the change is made as the family's account, so the app stays the
+  family's. A name alone is the person's own app, a new one if they have none of that name. A family name the family
+  has no app of is refused. An app another person shared with the family stays theirs: only they change it.
 - **When the owner turned building apps off for the person asking,** for a child say, on the usage page's «Création
   d’apps» (“Making apps”), the skill brings nothing: you make no app for them and build on none, in a shared
   conversation too, and they can delete no app, not even their own. Tell them the administrator can turn it back on.
