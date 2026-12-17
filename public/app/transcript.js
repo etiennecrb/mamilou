@@ -518,10 +518,16 @@ function dropRequest(node, next) {
 		queueMicrotask(() => window.htmx?.process(node));
 	}
 }
-// The answer being read aloud keeps its item's mark, which makes it say Stop reading (app/speech.js): the server's HTML
-// has none, and the next answer's snapshots morph the turn it is in. Only that item: <body> names it.
+// The answer being read aloud keeps its controls' mark, which makes them say Stop reading (app/speech.js): the
+// server's HTML has none, and the next answer's snapshots morph the turn it is in. Only those controls: <body> names
+// their answer.
 const keepReading = (name, node, mutation) =>
-	!(name === "data-reading" && mutation === "remove" && node.id === document.body.dataset.reading);
+	!(
+		name === "data-reading" &&
+		mutation === "remove" &&
+		node.dataset?.speak !== undefined &&
+		node.dataset.speak === document.body.dataset.reading
+	);
 if (window.Idiomorph) {
 	window.Idiomorph.defaults.callbacks.beforeAttributeUpdated = (name, node, mutation) =>
 		keepOpen(name, node, mutation) &&
@@ -686,14 +692,23 @@ function showCopied(button) {
 	button.copiedTimer = setTimeout(() => delete button.dataset.copied, COPIED_MS);
 }
 
+/** What `button` copies: the code beside it, the text of its answer's menu item, or its own. */
+function copiedBy(button) {
+	if (button.hasAttribute("data-copy-code")) {
+		return (button.parentElement?.querySelector("pre")?.textContent ?? "").replace(/\n$/, "");
+	}
+	if (button.hasAttribute("data-copy-answer")) {
+		return button.closest(".answer-toolbar")?.querySelector("[data-copy]")?.dataset.copy ?? "";
+	}
+	return button.dataset.copy ?? "";
+}
+
 document.addEventListener("click", (event) => {
-	const button = event.target.closest?.("[data-copy], [data-copy-code]");
+	const button = event.target.closest?.("[data-copy], [data-copy-code], [data-copy-answer]");
 	if (!button) {
 		return;
 	}
-	const text = button.hasAttribute("data-copy-code")
-		? (button.parentElement?.querySelector("pre")?.textContent ?? "").replace(/\n$/, "")
-		: (button.dataset.copy ?? "");
+	const text = copiedBy(button);
 	navigator.clipboard?.writeText(text).then(
 		() => showCopied(button),
 		(error) => console.error("copy failed", error),

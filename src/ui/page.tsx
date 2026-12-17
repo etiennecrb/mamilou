@@ -580,7 +580,7 @@ export function Page({
 					<ArrowDownIcon />
 					<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
 				</button>
-				{/* Shown by app/speech.js while an answer is read aloud: the menu that started it closes on the click. */}
+				{/* Shown by app/speech.js while an answer is read aloud: a phone's menu that started it closes on the click. */}
 				<button
 					id="stop-reading"
 					class="btn stop-reading"

@@ -386,7 +386,7 @@
 		.code-block .copy-button {
 			@apply size-8;
 		}
-		/* An answer's two buttons sit apart, and their tap areas, 40px across, reach each other's edge: closer, a finger
+		/* An answer's buttons sit apart, and their tap areas, 40px across, reach each other's edge: closer, a finger
 		   meant for one would get the other. */
 		.answer-toolbar {
 			@apply gap-2;
@@ -1424,11 +1424,28 @@
 		inset: -0.375rem -0.125rem;
 	}
 
-	/* Under each answered turn: back to its start, then its menu. A pointer sees it while it hovers the turn or a key
+	/* Under each answered turn: back to its start, then its actions, each a button of its own and when and how long
+	   after them, or on a phone, short of room, in a menu. A pointer sees it while it hovers the turn or a key
 	   focuses the toolbar, or while it says why Ask again was refused; a touch screen, which has no hover, always does.
 	   It shows and hides at once: Safari can leave a fading-out element painted after it reaches transparent. */
 	.answer-toolbar {
 		@apply -mt-1 -ms-1.5 flex w-fit items-center gap-1 py-0.5 pe-3 text-xs text-muted-foreground;
+	}
+	.answer-actions {
+		@apply contents max-md:hidden;
+	}
+	.answer-toolbar > .dropdown-menu {
+		@apply md:hidden;
+	}
+	/* While the toolbar says why Ask again was refused, the line has the note's room. While an answer is read aloud,
+	   Stop reading floats over the transcript's end, at the composer's end: on a column narrow beside the sidebar it
+	   would cover the last answer's note, which goes. */
+	.answer-note {
+		@apply ms-1 whitespace-nowrap;
+	}
+	.answer-toolbar:has(> .limit-refusal:not([hidden])) .answer-note,
+	body[data-reading] #entries .turn:last-child > .answer-toolbar .answer-note {
+		display: none;
 	}
 	@media (hover: hover) {
 		.turn:not(:hover) > .answer-toolbar:not(:focus-within, :has(> .limit-refusal:not([hidden]))) {
@@ -1451,11 +1468,16 @@
 	   (data-web-audio, which app/speech.js sets), or else where the device has a voice of its own for the answer's
 	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. The
 	   hiding rule outranks Basecoat's item, and app/speech.js keeps the menu's keys off a hidden one. While an answer
-	   is read, its item says Stop reading. */
+	   is read, its item says Stop reading, and its button, with a square, says so to a screen reader and in its
+	   tooltip. */
 	.dropdown-menu [data-speak],
+	.answer-actions [data-speak],
 	[data-speak] .speak-stop,
 	[data-speak][data-reading] .speak-start {
 		display: none;
+	}
+	[data-speak][data-reading][data-reading-tooltip]::before {
+		content: attr(data-reading-tooltip);
 	}
 	html[data-cloud-voice][data-web-audio] [data-speak],
 	html[data-voices~="en"] [data-speak][data-lang="en"],
