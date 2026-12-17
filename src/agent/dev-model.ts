@@ -16,8 +16,8 @@
 // Told to "look up …", it calls the faux MCP server's tool when a connector offers it, and reads the answer back. With
 // the faux apps service as the family's (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a
 // program that calls the app's add_item, told to "show the <name> app", it shows the app's list screen, and told to
-// "build the <name> app", it loads the creating-apps skill, then publishes the app with build_app. Told to
-// "fail", it ends its answer with an error before writing anything.
+// "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, then publishes the app with
+// build_app. Told to "fail", it ends its answer with an error before writing anything.
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import {
 	type FauxResponseFactory,
@@ -411,9 +411,10 @@ export function devModelProvider(ids?: readonly string[]) {
 					: `Done in the app: ${contentText(last.content)}`,
 			);
 		}
-		// Told to "build the <name> app", it loads the creating-apps skill, unless the builder's tools are offered already,
-		// then publishes the app with build_app; when the skill brings none, it reads its answer back.
-		const building = /^build\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		// Told to "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, unless the builder's
+		// tools are offered already, then publishes the app with build_app; when the skill brings none, it reads its answer
+		// back.
+		const building = /^build\s+the\s+((?:[a-z0-9-]+\/)?[a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		if (
 			service !== undefined &&
 			building !== null &&

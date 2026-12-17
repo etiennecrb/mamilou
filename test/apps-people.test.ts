@@ -85,6 +85,38 @@ async function until(check: () => Promise<boolean> | boolean, what: string) {
 	}
 }
 
+/** The builder's tool as the model calls it. */
+const BUILD = "mcp__family_apps__build_app";
+
+/** The id of the build call conversation `id` of `me`'s waits on a card for, once it does: at most 10 s. */
+async function buildCard(me: Me, id: Awaited<ReturnType<typeof chat>>): Promise<string | undefined> {
+	const conversation = await me.get(id);
+	assert.ok(conversation);
+	for (let tries = 0; tries < 400; tries += 1) {
+		await new Promise((resolve) => setTimeout(resolve, 25));
+		const call = (await conversation.entries({}, 50, undefined, context)).items
+			.flatMap((entry) => entry.model ?? [])
+			.flatMap((message) => (message.role === "assistant" ? message.content : []))
+			.find((part) => part.type === "toolCall" && part.name === BUILD);
+		if (call?.type === "toolCall" && (await me.list("en")).find((chat) => chat.id === id)?.waiting === true) {
+			return call.id;
+		}
+	}
+	return undefined;
+}
+
+/** The answer the last build call of conversation `id` of `me`'s had, as JSON. */
+async function buildAnswer(me: Me, id: Awaited<ReturnType<typeof chat>>): Promise<string> {
+	const answered = (await (await me.get(id))?.entries({}, 5, undefined, context))?.items
+		.flatMap((entry) => entry.model ?? [])
+		.find((message) => message.role === "toolResult");
+	assert.equal(answered?.role === "toolResult" && answered.toolName, BUILD);
+	return JSON.stringify(answered);
+}
+
+/** How many calls of the builder's reached the faux Cliquet. */
+const builds = () => fauxApps.calls.filter((call) => call.tool === "build_app").length;
+
 /** The family's group as the faux Cliquet has it. */
 const familyGroup = () =>
 	cliquetEmbed({ url: devCliquet().url, token: fauxApps.embedToken, fetch: fauxApps.fetch }).getGroup(FAMILY_GROUP);
@@ -272,25 +304,80 @@ test("an app built in a shared conversation is the family's, in the family's gro
 		const conversation = await leo.get(shared);
 		assert.ok(conversation);
 		await leo.send(conversation, { text: "build the groceries app", files: [] }, "family-change", "en");
-		let card: string | undefined;
-		for (let tries = 0; card === undefined && tries < 400; tries += 1) {
-			await new Promise((resolve) => setTimeout(resolve, 25));
-			const call = (await conversation.entries({}, 50, undefined, context)).items
-				.flatMap((entry) => entry.model ?? [])
-				.flatMap((message) => (message.role === "assistant" ? message.content : []))
-				.find((part) => part.type === "toolCall" && part.name === "mcp__family_apps__build_app");
-			card = call?.type === "toolCall" ? call.id : undefined;
-			if (card !== undefined && (await leo.list("en")).find((chat) => chat.id === shared)?.waiting !== true) {
-				card = undefined;
-			}
-		}
+		const card = await buildCard(leo, shared);
 		assert.ok(card, "a new version of an app that holds data asks first");
-		assert.equal(await leo.approve(conversation, card, "mcp__family_apps__build_app", "once", "en"), "sent");
+		assert.equal(await leo.approve(conversation, card, BUILD, "once", "en"), "sent");
 		await conversation.waitForIdle(context);
 		// Allowed once, the next call publishes: the development model makes it when asked again.
 		await say(leo, shared, "build the groceries app", "family-change-again");
 		await until(() => whoChanged("family/groceries").length === 3, "the new version");
 		assert.deepEqual(whoChanged("family/groceries")[0], ["family", "embed: Mamilou"], "a new version, the family's");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a person who may build changes one of the family's apps from a private conversation, as the family's account, once a card allowed the new version", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const zoeLogin = await loginOf(agent, ZOE);
+		await chat(zoe, "add pears to the shopping app", "private-family-use");
+		assert.deepEqual(whoChanged("family/shopping"), [[zoeLogin, "embed: Mamilou"]], "she uses it as herself");
+
+		const own = await zoe.start({ text: "build the family/shopping app", files: [] }, "private-family-change", "en");
+		const conversation = await zoe.get(own);
+		assert.ok(conversation);
+		const card = await buildCard(zoe, own);
+		assert.ok(card, "a new version of the family's app that holds data asks first");
+		assert.equal(whoChanged("family/shopping").length, 1, "nothing published before she allowed it");
+		assert.equal(await zoe.approve(conversation, card, BUILD, "once", "en"), "sent");
+		await conversation.waitForIdle(context);
+		// Allowed once, the next call publishes: the development model makes it when asked again.
+		await say(zoe, own, "build the family/shopping app", "private-family-change-again");
+		await until(() => whoChanged("family/shopping").length === 2, "the new version");
+		assert.deepEqual(
+			whoChanged("family/shopping")[0],
+			["family", "embed: Mamilou"],
+			"the family's account published it, with its token for everywhere",
+		);
+		assert.deepEqual(fauxApps.history(`${zoeLogin}/shopping`), [], "and no app of her own was made in its place");
+		assert.ok(
+			(await zoe.apps.kept()).family.some((row) => row.app === "family/shopping"),
+			"it stays the family's",
+		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("an app made in a private conversation stays the person's, even named like a family app by its name alone, and a family name that is no app is refused", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const zoeLogin = await loginOf(agent, ZOE);
+		const own = await chat(zoe, "build the shopping app", "private-name-alone");
+		assert.deepEqual(whoChanged(`${zoeLogin}/shopping`), [[zoeLogin, "embed: Mamilou"]], "hers, made as her");
+		assert.deepEqual(whoChanged("family/shopping"), [], "the family's is untouched");
+		assert.notEqual((await zoe.list("en")).find((chat) => chat.id === own)?.waiting, true, "a new app asks nobody");
+		assert.deepEqual(
+			(await zoe.apps.reached()).own.map((row) => [row.app, row.groups]),
+			[[`${zoeLogin}/shopping`, []]],
+			"theirs alone, until she shares it",
+		);
+
+		const before = builds();
+		await say(zoe, own, "build the family/nothing app", "private-family-missing");
+		assert.equal(builds(), before, "the call never reaches the apps");
+		assert.deepEqual(fauxApps.history("family/nothing"), []);
+		const answered = await buildAnswer(zoe, own);
+		assert.match(
+			answered,
+			/The family has no app family\/nothing to change, as the family's apps read now, so nothing was done\./,
+		);
+		assert.match(answered, /name it alone, with no \\"family\/\\" before it/);
 	} finally {
 		await agent.close();
 	}
@@ -557,7 +644,7 @@ test("a person the owner turned building off for may delete no app, the family's
 	}
 });
 
-test("a person the owner turned building off for is never offered the builder, nor builds in a shared conversation", async () => {
+test("a person the owner turned building off for is never offered the builder, nor builds in a shared conversation, nor changes a family app from a private one", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
@@ -565,11 +652,12 @@ test("a person the owner turned building off for is never offered the builder, n
 		const leo = agent.as(LEO);
 		const zoe = agent.as(ZOE);
 		assert.equal(await leo.apps.mayBuild(), true, "everyone may by default");
+		// A private conversation of his that has the builder already, from before.
+		const brought = await chat(leo, "build the diary app", "barred-brought");
 		await me.usage?.setMayBuild(LEO, false);
 		assert.equal(await leo.apps.mayBuild(), false);
 		assert.equal(await me.usage?.mayBuild(LEO), false);
 
-		const builds = () => fauxApps.calls.filter((call) => call.tool === "build_app").length;
 		const before = builds();
 		const own = await chat(leo, "build the garden app", "barred-own");
 		const said = JSON.stringify((await (await leo.get(own))?.entries({}, 50, undefined, context))?.items ?? []);
@@ -590,11 +678,15 @@ test("a person the owner turned building off for is never offered the builder, n
 		assert.equal(builds(), afterZoe, "his turn's call never reaches Cliquet");
 		assert.deepEqual(fauxApps.history("family/weeds"), []);
 		assert.notEqual((await leo.list("en")).find((chat) => chat.id === shared)?.waiting, true, "nor asks anyone first");
-		const answered = (await (await leo.get(shared))?.entries({}, 5, undefined, context))?.items
-			.flatMap((entry) => entry.model ?? [])
-			.find((message) => message.role === "toolResult");
-		assert.equal(answered?.role === "toolResult" && answered.toolName, "mcp__family_apps__build_app");
-		assert.match(JSON.stringify(answered), /turned building apps off for the person asking/);
+		assert.match(await buildAnswer(leo, shared), /turned building apps off for the person asking/);
+
+		// Nor, in his private conversation that has the builder, one of the family's apps.
+		const shopping = fauxApps.history("family/shopping").length;
+		await say(leo, brought, "build the family/shopping app", "barred-family");
+		assert.equal(builds(), afterZoe, "his call never reaches Cliquet, as the family's account or as him");
+		assert.equal(fauxApps.history("family/shopping").length, shopping);
+		assert.notEqual((await leo.list("en")).find((chat) => chat.id === brought)?.waiting, true, "nor asks first");
+		assert.match(await buildAnswer(leo, brought), /turned building apps off for the person asking/);
 	} finally {
 		await agent.close();
 	}

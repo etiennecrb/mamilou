@@ -42,13 +42,16 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 		context,
 	);
 	const calls: { name: string; args: Record<string, unknown> }[] = [];
+	/** Whom each call went as: the family's account (`undefined`), or a caller's key. */
+	const callers: (string | undefined)[] = [];
 	const read: string[] = [];
 	const stored = new Map<string, string>();
 	const endpoint = {
 		entry: { id: "cliquet" },
 		direct: {
-			call: async (name: string, args: Record<string, unknown>) => {
+			call: async (name: string, args: Record<string, unknown>, as?: string) => {
 				calls.push({ name, args });
+				callers.push(as);
 				return { content: [{ type: "text" as const, text: "taken" }], structuredContent: { done: true, files: [] } };
 			},
 			read: async (uri: string) => {
@@ -86,7 +89,7 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 			size: async (sha: string) => (stored.has(sha) ? 1 : undefined),
 		},
 	});
-	return { apps, calls, read, harness };
+	return { apps, calls, callers, read, harness };
 }
 
 test("only the service's panels are kept with their call, and a kept panel reads back whole", () => {
@@ -211,6 +214,44 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 	await assert.rejects(
 		apps.click({ app: "family/compta", panel: { tool: "ask_for_data_file", input: {} } }, "upload_file", part, OWNER),
 	);
+});
+
+test("a draft's upload panel in a private conversation sends as the family's account for one of the family's apps, as its call went, else as the viewer", async () => {
+	const { AppsDoc } = await import("../src/agent/apps-model.ts");
+	const { apps, calls, callers, harness } = await panelApps();
+	await harness.commit(async (tx) => {
+		const doc = await tx.doc(AppsDoc);
+		doc.family = [{ app: "family/compta", owner: "family", description: "", roles: ["member"], own: true }];
+	}, context);
+	// As Cliquet answers: the call names the app as the model did, the answer, which the upload names again, alone.
+	const upload = (app: string) => ({
+		screen: {
+			app,
+			panel: {
+				tool: "ask_for_data_file",
+				input: { app, path: ASKED.path },
+				kept: { page: PANEL, result: { ...ASKED, app: "compta" } },
+			},
+		},
+		part: { app: "compta", path: ASKED.path, size: 10, offset: 0, data: "aGVsbG8=" },
+	});
+	const family = upload("family/compta");
+	await apps.click(family.screen, "upload_file", family.part, OWNER);
+	assert.deepEqual(calls.at(-1), { name: "upload_file", args: family.part });
+	assert.equal(callers.at(-1), undefined, "the family's draft, as the family's account");
+
+	const before = calls.length;
+	for (const app of ["compta", "me/compta"]) {
+		const { screen, part } = upload(app);
+		await apps.click(screen, "upload_file", part, OWNER);
+		assert.equal(callers.at(-1), `own ${OWNER}`, `${app}: their own draft, as them`);
+	}
+	// A call that named one of the family's apps went as the family's account, or drew no panel: the list kept, which
+	// no longer has it, does not change whose draft the file goes to.
+	const other = upload("family/other");
+	await apps.click(other.screen, "upload_file", other.part, OWNER);
+	assert.equal(callers.at(-1), undefined, "the family's draft, as the family's account");
+	assert.equal(calls.length, before + 3, "and the family's list is not read again");
 });
 
 test("a screen given `message` says so when it starts, and its messages go there in text, the person's role only", async () => {

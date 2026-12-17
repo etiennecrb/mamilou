@@ -8,7 +8,8 @@
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
 // - Each call acts as whom the agent says (`appsCallerOf` in `agent.ts`): a private conversation's person, a shared
 //   conversation's person limited to the family's group, or the family's account for building in a shared
-//   conversation. So Cliquet's history names who made each change, and the app adds no name to a program's remark.
+//   conversation, and for changing one of its apps, named `family/<name>`, from a private one. So Cliquet's history
+//   names who made each change, and the app adds no name to a program's remark.
 // - The prompt's `apps` section names the apps the conversation reaches, as Mamilou last read the service's lists
 //   (`app.apps`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own apps and
 //   the family's; in a shared one, the family's alone, never anyone's own. Mamilou reads the family's list as the
@@ -53,6 +54,7 @@ import {
 	isPanelTool,
 	PANELS,
 	SCREEN_CALL_TOOL,
+	worksOnADraft,
 } from "./apps-service.ts";
 import { type CatalogEntry, resourceUriOf } from "./catalog.ts";
 import {
@@ -204,7 +206,7 @@ const USING = [
 	"- A call that says a tool does not exist means the apps' tools changed, not that they are down: call list_apps or describe_app with the tools you are offered now, and carry on.",
 	`- show_app draws one of an app's views beside the conversation, for the person to look at and tap. It is an extra: answer in words all the same, from the app's queries. When a tool asks the person for a file, it shows them a panel in the conversation where they upload it: tell them it is there. The apps have no web page here, so there is no link to an app or an upload to give.`,
 	"- On [the Apps page](/apps) each person shares their own apps with the family, hides an app from you or deletes one: those are theirs, never yours.",
-	"- An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation. When a program says one is open, it was begun with the same account, perhaps in another conversation: see what it holds, tell the person, and ask before you commit it, roll it back or add to it.",
+	"- An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation or change one of the family's apps from a private one. When a program says one is open, it was begun with the same account, perhaps in another conversation: see what it holds, tell the person, and ask before you commit it, roll it back or add to it.",
 ].join("\n");
 
 /**
@@ -281,7 +283,8 @@ function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): str
 		"In this conversation:",
 		"- It is the person's own, so you act as their own account: you reach their own apps and the family's.",
 		making,
-		`- The remark of builder.publish(remark), as every remark, says what changed, never who asked: the apps' history names the person.`,
+		`- To change one of the family's apps with the builder, name it as listed, family/<name>, never by its name alone: a name alone is an app of the person's own, a new one if they have none of that name. You then act as the family's account, so the apps' history signs that change with it: when you publish it, with builder.publish(remark), end that remark with who asked, by the name of the person you are talking with, such as "Renames the app to Accounts, asked by Zoé": this is the exception to "never who asked". An app someone else shared with the family stays theirs to change.`,
+		`- The remark of any other publish, as every remark, says what changed, never who asked: the apps' history names the person.`,
 		"",
 		LINES,
 		"Their own apps, each saying whether the family has it:",
@@ -357,6 +360,12 @@ export async function moveAppsPerson(tx: Tx, from: string, to: string): Promise<
 		doc.hidden = { ...doc.hidden, [to]: [...hidden] };
 		delete doc.hidden[from];
 	}
+}
+
+/** The family's app, `family/<name>`, whose draft builder call `tool` with `args` works on, if it names one. */
+function familyDraftNamed(tool: string, args: unknown): string | undefined {
+	const app = worksOnADraft(tool) ? stringArgument(args, "app") : undefined;
+	return app !== undefined && ownerPart(app) === FAMILY_LOGIN ? app : undefined;
 }
 
 /**
@@ -539,10 +548,10 @@ type AppsDeps = {
 	/** The family's apps service as installed now: its endpoint. */
 	service(): { endpoint: AppsServerInstalled } | undefined;
 	/**
-	 * Whom a call of tool `tool` (the service's name) in conversation `id` acts as (`appsCallerOf` in `agent.ts`), or
-	 * why nobody may make it. Without it, every call is the family's account's.
+	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`appsCallerOf` in
+	 * `agent.ts`), or why nobody may make it. Without it, every call is the family's account's.
 	 */
-	callerOf?(id: ConversationId, tool: string): Promise<AppsCaller | { refused: string }>;
+	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
 	accounts?: Pick<
 		CliquetAccounts,
@@ -676,6 +685,24 @@ export function familyApps(deps: AppsDeps) {
 	}
 
 	/**
+	 * Whether builder call `tool` with `args` works on the draft of one of the family's account's own published apps:
+	 * `undefined` when it names no `family/<name>`; else whether the family has that app, as its list kept says, or,
+	 * when that says not, as its list read again now says: `null` when that read failed, so it cannot be told now.
+	 */
+	async function familyDraft(tool: string, args: unknown): Promise<boolean | undefined | null> {
+		const app = familyDraftNamed(tool, args);
+		if (app === undefined) {
+			return undefined;
+		}
+		const owns = (rows: readonly AppRow[] = []) => rows.some((row) => row.app === app && row.own === true);
+		if (owns((await kept()).family)) {
+			return true;
+		}
+		const read = await refresh();
+		return read === undefined ? null : owns(read);
+	}
+
+	/**
 	 * Read person `person`'s list again, as them, with their token for everywhere, and keep it when it changed: the apps
 	 * they reach, apart (`ReachedApps`). `undefined` when there is no family's apps service or it could not be read,
 	 * which leaves their list kept as it was. Their account is made at this first need.
@@ -777,11 +804,13 @@ export function familyApps(deps: AppsDeps) {
 		const endpoint = deps.service()?.endpoint;
 		let listed: Listing | undefined;
 		try {
-			// As the account that builds it: its own apps are the ones a publish gives a new version. A call nobody may make
-			// runs nothing, so it asks nobody: it is refused when it goes.
-			const caller = (await deps.callerOf?.(id, APP_BUILD_TOOL)) ?? FAMILY_CALLER;
+			// As the account that builds it, the family's for one of its apps named from a private conversation: its own
+			// apps are the ones a publish gives a new version. A call nobody may make runs nothing, so it asks nobody: it is
+			// refused when it goes. But one refused because the family's list cannot tell now whether it names one of the
+			// family's apps may go as the family's account once the list reads, so it asks first.
+			const caller = (await deps.callerOf?.(id, APP_BUILD_TOOL, args)) ?? FAMILY_CALLER;
 			if ("refused" in caller) {
-				return undefined;
+				return (await familyDraft(APP_BUILD_TOOL, args)) === null ? "approvalBecauseNewVersion" : undefined;
 			}
 			listed =
 				endpoint === undefined ? undefined : listingOf(await endpoint.direct.call(APPS_LIST_TOOL, {}, keyAs(caller)));
@@ -1019,16 +1048,20 @@ export function familyApps(deps: AppsDeps) {
 
 	/**
 	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
-	 * conversation; but a builder's panel there acts as the family's account, which builds there, for a viewer who may
-	 * build, and to no one else (AppsError `barred`). The conversation's audience is the agent's to say (`shown` in
-	 * `agent.ts`), never the page's.
+	 * conversation; but a builder's panel acts as the family's account where its call did, in a shared conversation, or
+	 * for one of the family's apps it named in a private one; for a viewer who may build, and to no one else (AppsError
+	 * `barred`). The conversation's audience is the agent's to say (`shown` in `agent.ts`), never the
+	 * page's.
 	 */
 	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
-		if (call.panel !== undefined && isBuilderTool(call.panel.tool)) {
+		const { panel } = call;
+		if (panel !== undefined && isBuilderTool(panel.tool)) {
 			if ((await deps.accounts?.mayBuild(viewer)) === false) {
 				throw new AppsError("barred");
 			}
-			if (call.shared === true) {
+			// As its call went, by the app it named, since the service's answer names it alone: in a private conversation, a
+			// draft's call that named one of the family's apps went as the family's account, or was refused and drew no panel.
+			if (call.shared === true || familyDraftNamed(panel.tool, panel.input) !== undefined) {
 				return FAMILY_CALLER;
 			}
 		}
@@ -1170,7 +1203,7 @@ export function familyApps(deps: AppsDeps) {
 		if (tool !== APP_BUILD_TOOL || !publishes(args) || app === undefined || deps.accounts === undefined) {
 			return args;
 		}
-		const caller = await deps.callerOf?.(id, tool);
+		const caller = await deps.callerOf?.(id, tool, args);
 		if (caller === undefined || !("person" in caller) || caller.scope !== "own") {
 			return args;
 		}
@@ -1211,6 +1244,7 @@ export function familyApps(deps: AppsDeps) {
 	return {
 		kept,
 		refresh,
+		familyDraft,
 		refreshPerson,
 		refreshPeople,
 		/** What person `person` sees of the apps, as kept (`AppsView`). */
@@ -1443,7 +1477,7 @@ export function familyApps(deps: AppsDeps) {
 				settled: async (tool, args, result, id) => {
 					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
 						await shareFirstPublish(args);
-						const caller = await deps.callerOf?.(id, tool);
+						const caller = await deps.callerOf?.(id, tool, args);
 						await Promise.all([
 							refresh(),
 							caller !== undefined && "person" in caller ? refreshPerson(caller.person) : undefined,

@@ -29,6 +29,7 @@ const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt, familyApps, listingO
 	"../src/agent/apps.ts"
 );
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
+const { FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
@@ -335,18 +336,28 @@ test("the apps kept before each person had their own move to the family's list, 
 	}
 });
 
-test("a publish in a shared conversation names who asked in its remark, since the family's account signs it; elsewhere a remark never does", () => {
+test("a publish the family's account signs names who asked in its remark, in a shared conversation or for a family app changed from a private one; any other remark never does", () => {
 	const shared = appsPrompt(undefined);
 	assert.match(
 		shared,
 		/history signs what you build here with the family's account\. So when you publish one, with builder\.publish\(remark\), end that remark with who asked, by the name their message gives/,
 	);
+	assert.doesNotMatch(shared, /family\/<name>/, "a shared conversation builds every app as the family's");
 	for (const sharesMade of [false, true]) {
 		const own = appsPrompt(undefined, { person: OWNER, sharesMade });
-		assert.doesNotMatch(own, /end that remark with who asked/);
 		assert.match(
 			own,
-			/The remark of builder\.publish\(remark\), as every remark, says what changed, never who asked: the apps' history names the person\./,
+			/To change one of the family's apps with the builder, name it as listed, family\/<name>, never by its name alone: a name alone is an app of the person's own, a new one if they have none of that name\./,
+			"how to name a family app to change it",
+		);
+		assert.match(
+			own,
+			/You then act as the family's account, so the apps' history signs that change with it: when you publish it, with builder\.publish\(remark\), end that remark with who asked, by the name of the person you are talking with/,
+			"its remark names who asked",
+		);
+		assert.match(
+			own,
+			/The remark of any other publish, as every remark, says what changed, never who asked: the apps' history names the person\./,
 		);
 	}
 });
@@ -726,6 +737,109 @@ test("a build that publishes a new version of an app that holds data asks first;
 		"approvalBecauseNewVersion",
 		"unsure, it asks",
 	);
+});
+
+test("publishing a family app from a private conversation asks first, listed as the family's account", async () => {
+	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
+	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
+	const { buildModels } = await import("../src/agent/models.ts");
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels().models, registry: createRegistry() },
+		context,
+	);
+	try {
+		// The family's account lists the shopping app as its own; the person, who reaches it through the family's group,
+		// does not, and has a diary of their own.
+		const listings: Record<string, unknown> = {
+			family: {
+				apps: [{ app: "family/shopping", owner: "family", description: "", roles: ["member"], published: true }],
+			},
+			zoe: {
+				apps: [
+					{ app: "family/shopping", owner: "family", description: "", roles: ["member"] },
+					{ app: "zoe/diary", owner: "zoe", description: "", roles: ["member"], published: true },
+				],
+			},
+		};
+		let down = false;
+		const endpoint = {
+			entry: { id: "cliquet" },
+			direct: {
+				call: async (_name: string, _args: unknown, as?: string) => {
+					if (down) {
+						throw new Error("unreachable");
+					}
+					return { content: [], structuredContent: listings[as === undefined ? "family" : "zoe"] };
+				},
+				read: async () => ({ contents: [] }),
+				list: async () => [],
+			},
+		};
+		const asked: unknown[] = [];
+		const apps = familyApps({
+			harness,
+			context,
+			service: () => ({ endpoint }),
+			// As the agent decides in a private conversation: the family's account for one of its apps named with its owner,
+			// and a refusal for one it does not have or cannot tell.
+			callerOf: async (_id, tool, args) => {
+				asked.push(args);
+				const family = await apps.familyDraft(tool, args);
+				if (family === undefined) {
+					return { person: ZOE, scope: "own" };
+				}
+				return family === true ? FAMILY_CALLER : { refused: "not now" };
+			},
+			now: () => 0,
+		});
+		const build = apps.asksWhen("mcp__cliquet__build_app");
+		const publish = 'builder.publish("Renames the app, asked by Zoé")';
+		assert.equal(
+			await build?.({ app: "family/shopping", code: publish }, 1 as never, context),
+			"approvalBecauseNewVersion",
+			"a new version of the family's app that holds data waits on a card",
+		);
+		assert.deepEqual(
+			asked.at(-1),
+			{ app: "family/shopping", code: publish },
+			"the caller was chosen with the call's own",
+		);
+		assert.equal(
+			await build?.({ app: "shopping", code: publish }, 1 as never, context),
+			undefined,
+			"named alone, it is a new app of the person's own",
+		);
+		assert.equal(await build?.({ app: "diary", code: publish }, 1 as never, context), "approvalBecauseNewVersion");
+
+		// Every builder's tool that works on a draft follows the family's app it names; the other tools, a name alone and a
+		// family name that is no app do not.
+		for (const tool of ["build_app", "preview_app", "ask_for_data_file", "upload_file"]) {
+			assert.equal(await apps.familyDraft(tool, { app: "family/shopping" }), true, tool);
+		}
+		assert.equal(await apps.familyDraft("build_app", { app: "family/nothing" }), false);
+		assert.equal(await apps.familyDraft("build_app", { app: "shopping" }), undefined);
+		for (const tool of ["preview_call", "execute", "delete_app", "share_app"]) {
+			assert.equal(await apps.familyDraft(tool, { app: "family/shopping" }), undefined, tool);
+		}
+		// When the family's list cannot be read again, an app it does not keep cannot be told apart from none.
+		down = true;
+		assert.equal(await apps.familyDraft("build_app", { app: "family/nothing" }), null);
+		assert.equal(await apps.familyDraft("build_app", { app: "family/shopping" }), true, "the list kept still says");
+		// Refused only for now, a publish asks first all the same: it may go as the family's account once the list reads.
+		assert.equal(
+			await build?.({ app: "family/later", code: publish }, 1 as never, context),
+			"approvalBecauseNewVersion",
+		);
+		down = false;
+		assert.equal(
+			await build?.({ app: "family/nothing", code: publish }, 1 as never, context),
+			undefined,
+			"one the family's list says it has not is refused, so it asks nobody",
+		);
+	} finally {
+		await harness.close(context);
+	}
 });
 
 test("a call whose condition says why asks first whatever its mode, and its card allows that call only", async () => {
@@ -1758,7 +1872,7 @@ test("one open transaction per app for each account, as Cliquet gives each calle
 	const prompt = appsPrompt(undefined);
 	assert.match(
 		prompt,
-		/An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation\./,
+		/An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation or change one of the family's apps from a private one\./,
 	);
 	assert.match(
 		prompt,
