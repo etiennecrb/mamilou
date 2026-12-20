@@ -9,7 +9,7 @@
 // alone once it is shared, since then everyone reads what the model writes there.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { defineDoc, type Harness } from "@earendil-works/pi-durable";
+import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { type FileStore, FileTooLarge, fileType, isInlineImage } from "./files.ts";
 import { visibleLine } from "./text.ts";
 
@@ -27,7 +27,17 @@ const PICTURE_MAX = 200_000;
  * stored file (`files.ts`), and the owner's address of record: the one the owner's things are under. When
  * `OWNER_EMAIL` changes, they move to the new one at the next start (`agent.ts`).
  */
-export type PeopleData = { names: Record<string, string>; pictures?: Record<string, string>; owner?: string };
+export type PeopleData = {
+	names: Record<string, string>;
+	pictures?: Record<string, string>;
+	owner?: string;
+	/**
+	 * The name each person who left had given themselves, by address (`forgetProfile`): what they shared still says who
+	 * wrote it. It lists nobody: a person is one of `names`, never one of these. Absent until someone who gave a name
+	 * leaves.
+	 */
+	left?: Record<string, string>;
+};
 
 /**
  * A few names and pictures, changed now and then: every change is stored whole. Version 2 added `pictures`, which a
@@ -52,9 +62,9 @@ export function addressName(email: string): string {
 	return first.charAt(0).toUpperCase() + first.slice(1);
 }
 
-/** What person `email` is called: the name they gave, or one from their address. */
+/** What person `email` is called: the name they gave, the one they had when they left, or one from their address. */
 export function nameOf(people: PeopleData | undefined, email: string): string {
-	return people?.names[email] ?? addressName(email);
+	return people?.names[email] ?? people?.left?.[email] ?? addressName(email);
 }
 
 /** Person `email`'s profile picture, by its hash, or `undefined` while they have none. */
@@ -87,14 +97,38 @@ export function ownerFor(audience: Audience): string | undefined {
 	return "person" in audience ? audience.person : undefined;
 }
 
+/**
+ * Inside the commit that removes `person` from the family (`removePerson` in `agent.ts`): the name they gave is kept
+ * as the name of someone who left, and their picture goes, its bytes at the next start's sweep, as a replaced
+ * picture's do. Someone who gave no name keeps the one from their address. Every change of the document is stored
+ * whole, so no older revision keeps the picture. Run again, it changes nothing.
+ */
+export async function forgetProfile(tx: Tx, person: string): Promise<void> {
+	const doc = await tx.doc(People);
+	const name = doc.names[person];
+	if (name !== undefined) {
+		doc.left = { ...doc.left, [person]: name };
+		delete doc.names[person];
+	}
+	if (doc.pictures?.[person] !== undefined) {
+		delete doc.pictures[person];
+	}
+}
+
 /** What `person` changes of themselves, in Settings: the name they give themselves and their picture. */
 export function profileOf(harness: Harness, store: FileStore, person: string) {
 	return {
-		/** Give themselves a name; an empty one goes back to the one from their address. */
+		/**
+		 * Give themselves a name; an empty one goes back to the one from their address. Either way, someone who left and
+		 * came back no longer has the name they left with.
+		 */
 		async setName(name: string): Promise<void> {
 			const clean = cleanPersonName(name);
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(People);
+				if (doc.left?.[person] !== undefined) {
+					delete doc.left[person];
+				}
 				if (clean === "") {
 					delete doc.names[person];
 				} else {
