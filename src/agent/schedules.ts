@@ -180,6 +180,75 @@ export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promi
 	}
 }
 
+/** What removing a person does to the schedules, for the administrator to read before they confirm. */
+export type LeaverSchedules = {
+	/** Their own, which go, with their runs. */
+	own: Pick<Schedule, "id" | "title">[];
+	/** The family's they last changed, which stay and run as the heir from then on. */
+	family: Pick<Schedule, "id" | "title">[];
+};
+
+/** What removing `leaver` would do to the schedules (`removeFromSchedules`), inside a commit; it changes nothing. */
+export async function leaverSchedules(tx: Tx, leaver: string): Promise<LeaverSchedules> {
+	const { schedules } = await tx.doc(Schedules);
+	const named = (listed: Schedule[]) => listed.map(({ id, title }) => ({ id, title }));
+	return {
+		own: named(schedules.filter((schedule) => schedule.owner === leaver)),
+		family: named(schedules.filter((schedule) => schedule.owner === undefined && schedule.changedBy === leaver)),
+	};
+}
+
+/**
+ * What `removeFromSchedules` leaves to do once its commit is stored: the clocks of the schedules it dropped, to stop
+ * (`stopClocks` in `scheduling.ts`), and the conversations of their runs under way, to abort.
+ */
+export type DroppedSchedules = { clocks: { schedule: number; clock: number }[]; running: ConversationId[] };
+
+/**
+ * Take `leaver`, who left the family, out of the schedules, inside the commit that removes them (`removePerson` in
+ * `agent.ts`). Their own go, with their runs' lines. A schedule that stays no longer has them as who last changed it,
+ * which is who a family's run acts as and who hears that it failed: that is `heir` from then on; and they leave its
+ * muted list. Who set a schedule up stays, and the runs' records. Each document this changes is stored whole, so no
+ * older revision of it keeps their prompts or their runs' lines; a run's finished task keeps its message as any
+ * deleted schedule's does. Run again, it changes nothing. It reads and writes documents only, so no table write
+ * before it matters; but it comes before the commit forgets their conversations (`forgetInSchedules`), which takes
+ * the conversations out of the runs' lines it reads.
+ */
+export async function removeFromSchedules(tx: Tx, leaver: string, heir: string): Promise<DroppedSchedules> {
+	const data = await tx.doc(Schedules);
+	const before = plain(data.schedules);
+	const dropped: DroppedSchedules = { clocks: [], running: [] };
+	for (const schedule of before) {
+		if (schedule.owner !== leaver) {
+			continue;
+		}
+		if (schedule.clock !== undefined) {
+			dropped.clocks.push({ schedule: schedule.id, clock: schedule.clock });
+		}
+		const doc = await tx.doc(ScheduleRuns, String(schedule.id), null);
+		for (const run of doc.runs) {
+			if (run.state === "running" && run.conversation !== undefined) {
+				dropped.running.push(run.conversation);
+			}
+		}
+		if (doc.runs.length > 0) {
+			doc.runs = [];
+			markErased(doc);
+		}
+	}
+	const kept = before.filter((schedule) => schedule.owner !== leaver);
+	const handed = changed(kept, (schedule) => ({
+		...schedule,
+		changedBy: schedule.changedBy === leaver ? heir : schedule.changedBy,
+		...(schedule.muted === undefined ? {} : { muted: schedule.muted.filter((person) => person !== leaver) }),
+	}));
+	if (handed !== undefined || kept.length !== before.length) {
+		data.schedules = handed ?? kept;
+		markErased(data);
+	}
+	return dropped;
+}
+
 /** `runs` with `run` first, or in the place of the run of the same due time, the oldest past RUNS_KEPT dropped. */
 export function withRun(runs: readonly Run[], run: Run): Run[] {
 	const others = runs.filter((listed) => listed.due !== run.due).map((listed) => ({ ...listed }));

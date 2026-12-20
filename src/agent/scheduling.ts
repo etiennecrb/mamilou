@@ -18,6 +18,7 @@ import {
 	actionOf,
 	addSchedule,
 	checkedFields,
+	type DroppedSchedules,
 	NOTHING_TO_REPORT_TOOL,
 	nextDue,
 	notifies,
@@ -135,7 +136,8 @@ export function scheduler(deps: SchedulerDeps) {
 
 	/**
 	 * A run's work: its message sent, which a retry after a restart finds by its request ID, and its answer waited for;
-	 * then the turn recapped, and how it went. A conversation deleted meanwhile, or a run someone stopped, is stopped.
+	 * then the turn recapped, and how it went. A conversation deleted meanwhile, a schedule deleted before the message
+	 * went, or a run someone stopped, is stopped.
 	 */
 	async function runScheduled(input: RunInput, runContext: Context): Promise<RunOutcome> {
 		const conversation = await harness.conversation(input.conversation, runContext);
@@ -166,7 +168,19 @@ export function scheduler(deps: SchedulerDeps) {
 		if (capped !== undefined) {
 			return { state: "failed", limit: capped };
 		}
-		const submission = await conversation.submit({ type: "input", content, requestId, entry }, runContext);
+		// Admitted in the commit that reads its schedule: one deleted since the run opened, as when its person left the
+		// family, sends nothing, so no run of it starts once it is gone. A message a crashed attempt sent goes on.
+		const admitted = await harness.commit(async (tx) => {
+			const sent = await tx.submissionByRequest(conversation.id, requestId);
+			const kept = (await tx.doc(Schedules)).schedules.some((schedule) => schedule.id === input.schedule);
+			return sent === undefined && !kept
+				? undefined
+				: conversation.admit(tx, { type: "input", content, requestId, entry });
+		}, runContext);
+		const submission = admitted === undefined ? undefined : await harness.submission(admitted, runContext);
+		if (submission === undefined) {
+			return { state: "stopped" };
+		}
 		const settled = await submission.wait(runContext);
 		await explainUnanswered(conversation, settled, input.title, language);
 		if (settled.status === "unanswered" || settled.type !== "input") {
@@ -455,6 +469,13 @@ export function scheduler(deps: SchedulerDeps) {
 		/** A run's work, which the clocks reach (`ClockHost`). */
 		runs: { conversationFor: runConversation, run: runScheduled, settle: settleRun, notify: notifyRun },
 		decide: decideSchedule,
+		/**
+		 * Stop the clocks of the schedules a commit dropped (`removeFromSchedules`), once it is stored, as deleting one
+		 * does: `removePerson` in `agent.ts` calls it. It never throws: a clock left asleep stops itself when it wakes.
+		 */
+		stopClocks: async (dropped: DroppedSchedules["clocks"]): Promise<void> => {
+			await Promise.all(dropped.map(({ clock, schedule }) => stopClock(clock, schedule)));
+		},
 		/**
 		 * What `person` does with schedules: theirs and the family's. Mamilou proposes them and they approve; on the
 		 * Scheduled page they run one now, pause, archive or mute it, change it or delete it. Each change throws a
