@@ -440,6 +440,28 @@ test("create_artifact keeps a snapshot of a workspace file and lists it once, as
 	await assert.rejects(tool.execute({ path: "missing.txt" }, toolApi(env, doc), context), /Cannot open missing.txt/);
 });
 
+test("create_artifact as a conversation's first call finds an attachment, put in the workspace before it reads", async () => {
+	const store = tempStore();
+	const stored = await store.put([bytes("Total: 42 €")]);
+	const upload = {
+		sha: stored.sha,
+		name: "facture.txt",
+		size: stored.size,
+		type: "text/plain",
+		origin: "upload" as const,
+	};
+	const doc = { files: [upload] as import("../src/agent/files.ts").StoredFile[] };
+	const workspace = new Map<string, Uint8Array>();
+	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
+	assert.ok(tool !== undefined);
+
+	// No coding tool ran before it: the attachment is in the workspace only if this call puts it there.
+	const result = await tool.execute({ path: "attachments/facture.txt" }, toolApi(memoryEnv(workspace), doc), context);
+	const artifact = (result.details as { artifact: import("../src/agent/files.ts").StoredFile }).artifact;
+	assert.deepEqual([artifact.sha, artifact.name, artifact.origin], [stored.sha, "facture.txt", "artifact"]);
+	assert.deepEqual(doc.files, [upload, artifact], "the attachment stays listed, beside what was handed over");
+});
+
 test("without a sandbox, a text file goes in the message, and a file the model cannot read is refused", async () => {
 	const { context: agentContext, openAgent } = await import("../src/agent/agent.ts");
 	const { BadFile } = await import("../src/agent/files.ts");
