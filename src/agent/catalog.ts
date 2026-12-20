@@ -54,8 +54,6 @@ export const KEY_PREFIX_MAX = 32;
 export const KEY_MAX = 8_000;
 /** Longest calendar ID. */
 export const CALENDAR_ID_MAX = 300;
-/** The tools a connector offers at most; the ones beyond start as Never, so one server cannot fill the prompt. */
-const CONNECTOR_TOOLS_MAX = 30;
 /** How much of a server's guidance, and of each tool's description, is kept. */
 const GUIDANCE_MAX = 4_000;
 const TOOL_DESCRIPTION_MAX = 1_000;
@@ -373,13 +371,14 @@ function screenOnly(tool: Pick<Tool, "_meta">): boolean {
 
 /**
  * The mode a tool starts in, from what the server says of it: read-only goes, unless it takes an address, which the
- * guard judges as Exa's page fetch; destructive asks; anything else is judged. Past the first CONNECTOR_TOOLS_MAX,
- * Never. That is the server's word, so the owner confirms it.
+ * guard judges as Exa's page fetch; destructive asks; anything else is judged. Never for its place in the server's list:
+ * a large server's tools are found by search, not sent at every request (`tool-search.ts`). That is the server's word,
+ * so the owner confirms it.
  */
-function proposedMode(tool: Tool, index: number): Mode {
+function proposedMode(tool: Tool): Mode {
 	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call; nor is one
 	// only a screen may call, and an added connector's screens are never drawn.
-	if (index >= CONNECTOR_TOOLS_MAX || ACCESS_TOOLS.has(tool.name) || screenOnly(tool)) {
+	if (ACCESS_TOOLS.has(tool.name) || screenOnly(tool)) {
 		return "never";
 	}
 	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {
@@ -421,7 +420,7 @@ export function reviewed(
 		}
 		const title = kept(tool.title ?? tool.annotations?.title, TOOL_TITLE_MAX);
 		const hints = hintsOf(tool.annotations);
-		const mode = before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool, tools.length);
+		const mode = before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool);
 		const resourceUri = resourceUriOf(tool);
 		tools.push({
 			name: tool.name,
