@@ -334,13 +334,16 @@ after(() => {
 
 /**
  * A clock the test moves on: the Harness reads the time from it, and its timers run as they would, while `advance`
- * runs at once those that fall due, as the clocks' sleeps do.
+ * runs at once those that fall due, as the clocks' sleeps do, and has the others wait for what is left of their time
+ * on the moved clock. A timer is due a millisecond or two after the time its sleep names, since its delay was counted
+ * from an earlier reading of the clock: after `advance` to that very time it runs then, not at once.
  */
 function fakeClock(start: number) {
 	let offset = start - Date.now();
-	const timers = new Set<{ at: number; fire: () => void }>();
+	const timers = new Set<{ at: number; fire: () => void; wait: () => void }>();
 	const now = () => Date.now() + offset;
 	const setTimer: SetTimer = (callback, delayMs) => {
+		let real: NodeJS.Timeout | undefined;
 		const timer = {
 			at: now() + delayMs,
 			fire: () => {
@@ -348,9 +351,13 @@ function fakeClock(start: number) {
 				clearTimeout(real);
 				callback();
 			},
+			wait: () => {
+				clearTimeout(real);
+				real = setTimeout(timer.fire, Math.min(Math.max(0, timer.at - now()), 2 ** 31 - 1));
+				real.unref();
+			},
 		};
-		const real = setTimeout(timer.fire, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-		real.unref();
+		timer.wait();
 		timers.add(timer);
 		return () => {
 			timers.delete(timer);
@@ -359,8 +366,12 @@ function fakeClock(start: number) {
 	};
 	const advance = (to: number) => {
 		offset = to - Date.now();
-		for (const timer of [...timers].filter((candidate) => candidate.at <= now())) {
-			timer.fire();
+		for (const timer of [...timers]) {
+			if (timer.at <= now()) {
+				timer.fire();
+			} else {
+				timer.wait();
+			}
 		}
 	};
 	return { now, setTimer, advance };
