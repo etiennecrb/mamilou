@@ -26,6 +26,7 @@ const { context } = await import("../src/agent/agent.ts");
 const { openFileStore } = await import("../src/agent/files.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import("../src/agent/people.ts");
+const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
 const { ledger } = await import("../src/agent/usage.ts");
 const { storedRevisions } = await import("./revisions.ts");
 
@@ -96,6 +97,52 @@ test("a person who left keeps the name they gave on what they shared, without th
 		assert.deepEqual((await people()).left, {});
 	} finally {
 		await costs.close();
+		await harness.close(context);
+	}
+});
+
+test("a person who left has no device left, and a device someone else has turned notifications on from since stays", async () => {
+	const { path, harness } = await bare("push");
+	const device = (name: string, person: string, at: number) => ({
+		endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+		p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+		auth: "BTBZMqHH6r4Tts7J_aSIgg",
+		person,
+		language: "fr" as const,
+		origin: "https://mamilou.example",
+		at,
+	});
+	const devices = async () => (await harness.snapshot(Push, context))?.devices ?? [];
+	try {
+		// Marie's phone, the tablet the family shares, which she subscribed first and the owner after her, and his phone.
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Push);
+			for (const added of [
+				device("marie-phone", MARIE, 1),
+				device("tablet", MARIE, 2),
+				device("owner-phone", OWNER, 3),
+				device("tablet", OWNER, 4),
+			]) {
+				doc.devices = withDevice(doc.devices, added) ?? doc.devices;
+			}
+		}, context);
+		assert.equal((await devices()).length, 3);
+
+		await harness.commit((tx) => forgetDevices(tx, MARIE), context);
+		const kept = await devices();
+		assert.deepEqual(
+			kept.map(({ endpoint, person }) => `${person} ${endpoint.split("/").at(-1)}`).sort(),
+			[`${OWNER} owner-phone`, `${OWNER} tablet`],
+			"the tablet is the owner's now, and stays",
+		);
+		assert.ok(
+			storedRevisions(path, [Push.definition.kind]).every((revision) => !revision.content.includes("marie-phone")),
+			"no older revision keeps her phone's address",
+		);
+
+		await harness.commit((tx) => forgetDevices(tx, MARIE), context);
+		assert.deepEqual(await devices(), kept, "again, nothing changes");
+	} finally {
 		await harness.close(context);
 	}
 });

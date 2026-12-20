@@ -24,7 +24,7 @@ import {
 	sign,
 } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness } from "@earendil-works/pi-durable";
+import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { cut, visibleLine } from "./text.ts";
 
@@ -158,6 +158,19 @@ export function withDevice(devices: readonly Device[], device: Device): Device[]
 		theirs.slice(0, Math.max(0, theirs.length - DEVICES_MAX + 1)).map((listed) => listed.endpoint),
 	);
 	return [...others.filter((listed) => !dropped.has(listed.endpoint)), { ...device, at: same?.at ?? device.at }];
+}
+
+/**
+ * Inside the commit that removes `person` from the family (`removePerson` in `agent.ts`): their devices take no
+ * notification any more. By whose they are, never by endpoint: a device someone else turned notifications on from
+ * since is theirs (`withDevice`), and stays. The devices are stored whole, so no older revision keeps an endpoint.
+ * Run again, it changes nothing.
+ */
+export async function forgetDevices(tx: Tx, person: string): Promise<void> {
+	const doc = await tx.doc(Push);
+	if (doc.devices.some((device) => device.person === person)) {
+		doc.devices = doc.devices.filter((device) => device.person !== person).map((device) => ({ ...device }));
+	}
 }
 
 /** A new key pair for the app. */
