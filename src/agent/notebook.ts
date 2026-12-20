@@ -5,11 +5,12 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { Files } from "./files.ts";
-import { dropOtherProjects, Library } from "./library.ts";
+import { dropOtherProjects, eraseLibrary, Library } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
 import type { EditRevisions, NotesData, Source } from "./note-model.ts";
 import {
 	editNotes,
+	eraseNotesOf,
 	expiredTrash,
 	type NoteEdit,
 	NoteError,
@@ -58,6 +59,26 @@ async function endProjects(tx: Tx, ids: readonly number[]): Promise<void> {
 			await dropOtherProjects(tx, id, undefined);
 		}
 	});
+}
+
+/**
+ * Inside the commit that removes `leaver` from the family (`removePerson` in `agent.ts`): erase their notes and
+ * projects for good, in any state, with their versions and their libraries, and the versions of the notes that stay
+ * saved while they were theirs (`eraseNotesOf`). The family's notes and documents and every other person's stay as
+ * they are, with the leaver's address where one says who wrote or added something. No older revision of a document
+ * this changes keeps what it erased; the files' bytes go at the next start's sweep.
+ *
+ * It reads and writes documents only, so it runs anywhere in that commit, after a table write too, and before or after
+ * the leaver's conversations are deleted (`removeThreadsOf` in `forget.ts`). It takes no conversation out of a project
+ * as `endProjects` does: a person's project holds only their private conversations, which that deletion takes, and a
+ * note's id is never given twice. Run again, it changes nothing. Returns the ids of the notes and projects it erased.
+ */
+export async function removeNotesOf(tx: Tx, leaver: string): Promise<number[]> {
+	const erased = await eraseNotesOf(tx, leaver);
+	for (const id of erased) {
+		await eraseLibrary(tx, id);
+	}
+	return erased;
 }
 
 /** Erase the notes that have been in the trash TRASH_DAYS, inside the commit of its nightly job (`clocks.ts`). */
