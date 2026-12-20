@@ -244,6 +244,49 @@ export function signIns(deps: SignInDeps) {
 		return connector;
 	}
 
+	/**
+	 * Revoke at its server the token of `kept`, the sign-in `person` had to `connector`, which a commit just forgot: the
+	 * refresh token, else the access token, where the server names a revocation endpoint. A key they typed has nothing
+	 * to revoke. It never throws: a request that fails, or gets no answer in FLOW_TIMEOUT_MS, is only logged, and the
+	 * token goes nowhere but in that one request.
+	 */
+	async function revoke(
+		person: string,
+		connector: string,
+		kept: { sealed: Sealed; key?: true } | undefined,
+	): Promise<void> {
+		let state: McpOAuthState | undefined;
+		try {
+			state = sealer === undefined ? undefined : keptState(kept, sealer, person, connector);
+		} catch {
+			// Not the error: it may quote what was sealed.
+			console.error(`revoking a sign-in to the ${connector} connector failed: what was kept of it does not read`);
+		}
+		const revocation = state?.discovery?.authorizationServerMetadata?.revocation_endpoint;
+		const token = state?.tokens?.refresh_token ?? state?.tokens?.access_token;
+		if (typeof revocation !== "string" || token === undefined || state === undefined) {
+			return;
+		}
+		try {
+			const clientId = state.clientInformation?.client_id;
+			const secret = state.clientInformation?.client_secret ?? (await typedSecret({ person, connector }));
+			// A confidential client authenticates, or the server refuses to revoke.
+			const body = new URLSearchParams({
+				token,
+				...(clientId === undefined ? {} : { client_id: clientId }),
+				...(secret === undefined ? {} : { client_secret: secret }),
+			});
+			await deps.fetchFor(state.serverUrl)(revocation, {
+				method: "POST",
+				headers: { "content-type": "application/x-www-form-urlencoded" },
+				body: body.toString(),
+				signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
+			});
+		} catch (error) {
+			console.error(`revoking a sign-in to the ${connector} connector failed`, error);
+		}
+	}
+
 	return {
 		problem,
 
@@ -401,32 +444,16 @@ export function signIns(deps: SignInDeps) {
 		 * that; a key they typed has nothing to revoke.
 		 */
 		async disconnect(person: string, connector: string): Promise<void> {
-			const kept = (await harness.snapshot(SignInsDoc, context))?.people[person]?.[connector];
-			const state = sealer === undefined ? undefined : keptState(kept, sealer, person, connector);
-			const secret = state?.clientInformation?.client_secret ?? (await typedSecret({ person, connector }));
-			await harness.commit(async (tx) => {
-				delete (await tx.doc(SignInsDoc)).people[person]?.[connector];
+			const kept = await harness.commit(async (tx) => {
+				const theirs = (await tx.doc(SignInsDoc)).people[person];
+				const had = theirs?.[connector];
+				if (theirs === undefined || had === undefined) {
+					return undefined;
+				}
+				delete theirs[connector];
+				return plain(had);
 			}, context);
-			const revocation = state?.discovery?.authorizationServerMetadata?.revocation_endpoint;
-			const token = state?.tokens?.refresh_token ?? state?.tokens?.access_token;
-			const clientId = state?.clientInformation?.client_id;
-			if (typeof revocation !== "string" || token === undefined || state === undefined) {
-				return;
-			}
-			// A confidential client authenticates, or the server refuses to revoke.
-			const body = new URLSearchParams({
-				token,
-				...(clientId === undefined ? {} : { client_id: clientId }),
-				...(secret === undefined ? {} : { client_secret: secret }),
-			});
-			await deps
-				.fetchFor(state.serverUrl)(revocation, {
-					method: "POST",
-					headers: { "content-type": "application/x-www-form-urlencoded" },
-					body: body.toString(),
-					signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
-				})
-				.catch((error) => console.error(`revoking a sign-in to the ${connector} connector failed`, error));
+			await revoke(person, connector, kept);
 		},
 	};
 }
