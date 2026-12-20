@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
-import type { CatalogEntry, CatalogState, PersonalKey } from "./catalog.ts";
+import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog.ts";
 import type { Sealed } from "./seal.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
@@ -179,10 +179,17 @@ export function toolLabelKey(name: string): MessageKey | undefined {
 }
 
 /**
- * Each person's choices in Settings, by address, then by connector: on or off. A connector they never set has the
- * catalog's default.
+ * Each person's choices in Settings, by address:
+ * - `people`, by connector: on or off. A connector they never set has the catalog's default.
+ * - `modes`, for a connector each person's, by connector then by the name the model calls its tool by: the mode they
+ *   set for themselves, which only makes the owner's stricter (`modes.ts`). Kept when they disconnect, forgotten with
+ *   the connector (`forgetOwnModes`). Added beside the switches, with no new version: a deployment from before it
+ *   ignores it.
  */
-type ConnectionsData = { people: Record<string, Record<string, boolean>> };
+type ConnectionsData = {
+	people: Record<string, Record<string, boolean>>;
+	modes?: Record<string, Record<string, Record<string, Mode>>>;
+};
 
 /** A few switches, changed now and then: every change is stored whole. */
 export const Connections = defineDoc<ConnectionsData>({
@@ -192,6 +199,25 @@ export const Connections = defineDoc<ConnectionsData>({
 	initial: () => ({ people: {} }),
 	checkpointWhen: () => true,
 });
+
+/** The mode `person` set for themselves on tool `tool` of connector `connector`, each person's, when they set one. */
+export function ownModeIn(
+	doc: ConnectionsData | undefined,
+	person: string,
+	connector: string,
+	tool: string,
+): Mode | undefined {
+	const set = doc?.modes?.[person]?.[connector];
+	return set !== undefined && Object.hasOwn(set, tool) ? set[tool] : undefined;
+}
+
+/** Inside `tx`, forget the modes everyone set for themselves on connector `connector`'s tools: it was removed. */
+export async function forgetOwnModes(tx: Tx, connector: string): Promise<void> {
+	const doc = await tx.doc(Connections);
+	for (const theirs of Object.values(doc.modes ?? {})) {
+		delete theirs[connector];
+	}
+}
 
 /**
  * How each person connected the connectors that are each person's, and the other tokens Mamilou keeps:
