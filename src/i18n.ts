@@ -232,6 +232,7 @@ const en = {
 	catalogNoAppUrl: "A connector each person signs in to needs the deployment to set APP_URL and CONNECTOR_KEY.",
 	catalogNotConnected: "Sign in to it first: Settings, Connectors, Connect.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
+	catalogKeyRefused: "The server refused that key: check it, and type it again.",
 	catalogSignIn: "Each person signs in with their own account",
 	catalogSignInHint:
 		"For a service that is each person’s, such as an app they use. It is in their private conversations only, and takes no key.",
@@ -1082,6 +1083,7 @@ const fr: Record<MessageKey, string> = {
 		"Un connecteur auquel chacun se connecte demande au déploiement de définir APP_URL et CONNECTOR_KEY.",
 	catalogNotConnected: "Connecte-toi d’abord : Réglages, Connecteurs, Se connecter.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
+	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
 	catalogSignIn: "Chacun se connecte avec son propre compte",
 	catalogSignInHint:
 		"Pour un service propre à chacun, comme une appli qu’il utilise. Il n’est que dans ses conversations privées, et ne prend pas de clé.",

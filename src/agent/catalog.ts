@@ -1,7 +1,9 @@
 // The connectors' catalog: what the owner decided about each connector, on their page (`/connectors`). The built-in
 // connectors are in the code (`connectors.ts`); here are their default, the key the owner typed for one, and the modes
 // the owner gave the tools that are not a catalog connector's. Beside them are the connectors the owner added: a
-// remote MCP server each, at a public https address (`address.ts`), with a key of the family's or none.
+// remote MCP server each, at a public https address (`address.ts`). Each is the family's, with a key of the family's or
+// none, or each person's (`isPersonal`), which each person connects with their own sign-in (`signin.ts`), their own
+// key, sent in the header the owner named after the word they named, or either way.
 //
 // Adding one goes through a review. The app connects once and keeps what the server lists and says, cut and cleaned
 // as notes are (`visible`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is
@@ -10,8 +12,10 @@
 // family's apps are a built-in connector, whose tools follow the service (`connector-host.ts`), never an entry here.
 //
 // A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-host.ts` opens it, to read a server
-// for a review as to install it. The interface reads this module for its types and limits, so it reaches no
-// configuration: the sealer and the server come in as deps.
+// for a review as to install it. A person's own key is sealed for them here too, once the server listed its tools with
+// it (`saveKey`), and kept as their connection (`keepPersonalKey`); the owner's own, typed when they add a connector,
+// is kept the same way, and goes with its review when it is never confirmed. The interface reads this module for its
+// types and limits, so it reaches no configuration: the sealer and the server come in as deps.
 
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-works/pi-durable";
@@ -24,10 +28,11 @@ import {
 	builtInServer,
 	type ConnectorView,
 	isPersonal,
+	keepPersonalKey,
 	type PersonalWays,
 	takesKey,
 } from "./connectors.ts";
-import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
+import { type McpListing, mcpToolName, PersonalKeyError, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { cut, plain, visible, visibleLine } from "./text.ts";
 
@@ -43,6 +48,8 @@ export const CONNECTOR_LABEL_MAX = 40;
 export const CONNECTOR_SENTENCE_MAX = 200;
 /** Longest header name a key goes in. */
 export const KEY_HEADER_MAX = 64;
+/** Longest word before each person's key in its header, such as `Bearer`. */
+export const KEY_PREFIX_MAX = 32;
 /** Longest key: a service account's JSON key, the family calendar's, is the longest kind. */
 export const KEY_MAX = 8_000;
 /** Longest calendar ID. */
@@ -303,6 +310,7 @@ export type CatalogProblem =
 	| "noAppUrl"
 	| "notConnected"
 	| "signInRefused"
+	| "keyRefused"
 	| "unreachable"
 	| "tooLarge"
 	| "noTools"
@@ -481,27 +489,56 @@ export function keyPurpose(id: string): string {
 	return `connector-key:${id}`;
 }
 
-/** What the owner types for a new connector. */
+/**
+ * The purpose a person's own key is sealed for: whose, for which connector, so it opens for no one else, nowhere else,
+ * and never as a sign-in.
+ */
+export function personalKeyPurpose(connector: string, person: string): string {
+	return `person-key:${connector}:${person}`;
+}
+
+/** What the header of each person's key carries: the word the owner named, a space, then the key. */
+export function personalKeyValue(personalKey: PersonalKey, key: string): string {
+	return personalKey.prefix === undefined ? key : `${personalKey.prefix} ${key}`;
+}
+
+/**
+ * What the owner types for a new connector. With none of `signIn` and `personalKey`, it is the family's, with the key
+ * typed in `header`, or none. With either, it is each person's, and `key` is the owner's own.
+ */
 type ConnectorForm = {
 	label: string;
 	sentence: string;
 	address: string;
+	/** The header the family's key goes in, or, with `personalKey`, each person's. */
 	header?: string;
+	/** The family's key, or, for one each person's, the owner's own, which the server is read with. */
 	key?: string;
 	/** Each person signs in, rather than a key of the family's; with a client ID for a server that registers none. */
 	signIn?: boolean;
 	clientId?: string;
 	clientSecret?: string;
+	/**
+	 * Each person types a key of their own, sent in `header` after `prefix`, such as `Bearer`; beside `signIn`, either
+	 * way. The owner types theirs in `key`; with a sign-in too, they may type none and sign in instead.
+	 */
+	personalKey?: boolean;
+	prefix?: string;
 };
 
 /** Longest client ID or secret the owner types for a server that lets no client register itself. */
 export const CLIENT_MAX = 500;
 
 /**
- * How a server is read: with a key of the family's, or as a person who signed in to it, the owner reading it for its
- * review (`review`) or later (none).
+ * How a server is read: with a key of the family's or none; as a person who signed in to it, the owner reading it for
+ * its review (`review`); with a person's own key, just typed and not kept yet (`typed`); or as a person's connection to
+ * catalog connector `id` as it is kept, their sign-in or their key (`own`).
  */
-export type ReadAs = { key?: CatalogKey; signIn?: { person: string; review?: string } };
+export type ReadAs =
+	| { key?: CatalogKey }
+	| { signIn: { person: string; review?: string } }
+	| { typed: PersonalKey & { value: string } }
+	| { own: string };
 
 /** What the catalog works with: the open Harness, the sealer when CONNECTOR_KEY is set, and how a server is read. */
 type CatalogDeps = {
@@ -509,7 +546,10 @@ type CatalogDeps = {
 	context: Context;
 	sealer?: Sealer;
 	now: () => number;
-	/** Connects to the server at `address` for connector `id`, as `as` says, once: what it lists and says. */
+	/**
+	 * Connects to the server at `address` for connector `id`, as `as` says, once: what it lists and says. A person's
+	 * own key that is gone or refused throws a PersonalKeyError.
+	 */
 	read(address: string, as: ReadAs, id: string): Promise<McpListing>;
 	/** Whether a connector can take each person's sign-in: CONNECTOR_KEY and APP_URL are set, or what is missing. */
 	signIn(): CatalogProblem | undefined;
@@ -543,6 +583,18 @@ function sentenceOf(text: string): string {
 
 /** A header name a key may go in. */
 const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
+/** A word that may come before each person's key in its header. */
+const PREFIX = new RegExp(`^[A-Za-z0-9._-]{1,${KEY_PREFIX_MAX}}$`);
+
+/** The header and the word before the key the owner named for each person's key, checked; a CatalogError otherwise. */
+function personalKeyOf(header: string | undefined, prefix: string | undefined): PersonalKey {
+	const name = header?.trim() ?? "";
+	const word = prefix?.trim() ?? "";
+	if (!HEADER.test(name) || (word !== "" && !PREFIX.test(word))) {
+		throw new CatalogError("badKey");
+	}
+	return { header: name, ...(word === "" ? {} : { prefix: word }) };
+}
 
 /** The owner's catalog: what they add, review, change and remove. Only the owner reaches it (`agent.as`). */
 export function catalog(deps: CatalogDeps) {
@@ -556,9 +608,12 @@ export function catalog(deps: CatalogDeps) {
 			if (error instanceof CatalogError) {
 				throw error;
 			}
-			// A sign-in that ended, or none yet: the owner connects in Settings first.
+			// A sign-in that ended, or none yet, or no key kept: the owner connects in Settings first.
 			if (error instanceof McpOAuthAuthorizationRequiredError) {
 				throw new CatalogError("notConnected");
+			}
+			if (error instanceof PersonalKeyError) {
+				throw new CatalogError(error.refused ? "keyRefused" : "notConnected");
 			}
 			console.error(`reading the MCP server at ${new URL(address).host} for the catalog failed`, error);
 			throw new CatalogError("unreachable");
@@ -566,10 +621,10 @@ export function catalog(deps: CatalogDeps) {
 	}
 
 	/**
-	 * Store `review`, letting go of the ones that waited too long, with the owner's sign-in made for one when no
-	 * connector keeps it.
+	 * Store `review`, letting go of the ones that waited too long, with the owner's own connection made for one when no
+	 * connector keeps it; and keep `ownKey`, the key the owner typed to read it, as their connection to it.
 	 */
-	async function keep(review: Review): Promise<void> {
+	async function keep(review: Review, ownKey?: Sealed): Promise<void> {
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(Catalog);
 			for (const [id, listed] of Object.entries(doc.reviews)) {
@@ -585,6 +640,9 @@ export function catalog(deps: CatalogDeps) {
 				}
 			}
 			doc.reviews[review.id] = review;
+			if (ownKey !== undefined) {
+				await keepPersonalKey(tx, review.by, review.connector, ownKey);
+			}
 		}, context);
 	}
 
@@ -631,6 +689,52 @@ export function catalog(deps: CatalogDeps) {
 		return { ...(key === undefined ? {} : { key }), ...read };
 	}
 
+	/**
+	 * What a review of a server each person types a key for starts with: the header and word the owner named, and the
+	 * server read with the owner's own key, which is kept as theirs (`ownKey`). With a sign-in too, the owner may type
+	 * none: the review then waits for them to sign in, as one each person signs in to does.
+	 */
+	async function personalKeyRead(
+		id: string,
+		address: string,
+		by: string,
+		form: ConnectorForm,
+	): Promise<{ read: Partial<Review> & Pick<Review, "tools">; ownKey?: Sealed }> {
+		const personalKey = personalKeyOf(form.header, form.prefix);
+		const signIn = form.signIn === true ? signInRead(id, { ...form, key: "" }) : undefined;
+		const typed = (form.key ?? "").trim();
+		if (typed === "") {
+			if (signIn === undefined) {
+				throw new CatalogError("badKey");
+			}
+			return { read: { personalKey, ...signIn } };
+		}
+		const value = checkedKey(personalKey.header, typed);
+		const seal = sealing();
+		const listing = await readServer(address, { typed: { ...personalKey, value } }, id);
+		return {
+			read: { personalKey, ...(signIn === undefined ? {} : { signIn: signIn.signIn }), ...reviewed(listing, id) },
+			ownKey: seal.seal(value, personalKeyPurpose(id, by)),
+		};
+	}
+
+	/** The sealer, or a CatalogError without CONNECTOR_KEY. */
+	function sealing(): Sealer {
+		if (sealer === undefined) {
+			throw new CatalogError("noConnectorKey");
+		}
+		return sealer;
+	}
+
+	/** A key typed for header `header`, trimmed; a CatalogError for a header or a key that cannot be sent. */
+	function checkedKey(header: string, typed: string): string {
+		const value = typed.trim();
+		if (value === "" || !HEADER.test(header) || value.length > KEY_MAX || /[\r\n]/.test(value)) {
+			throw new CatalogError("badKey");
+		}
+		return value;
+	}
+
 	/** A key typed with a header, checked and sealed for connector `id`; `undefined` for none. */
 	function sealedKey(id: string, header: string | undefined, value: string | undefined): CatalogKey | undefined {
 		const typed = value?.trim() ?? "";
@@ -638,13 +742,7 @@ export function catalog(deps: CatalogDeps) {
 			return undefined;
 		}
 		const name = header?.trim() ?? "";
-		if (!HEADER.test(name) || typed.length > KEY_MAX || /[\r\n]/.test(typed)) {
-			throw new CatalogError("badKey");
-		}
-		if (sealer === undefined) {
-			throw new CatalogError("noConnectorKey");
-		}
-		return { header: name, sealed: sealer.seal(typed, keyPurpose(id)) };
+		return { header: name, sealed: sealing().seal(checkedKey(name, typed), keyPurpose(id)) };
 	}
 
 	return {
@@ -677,7 +775,10 @@ export function catalog(deps: CatalogDeps) {
 			const id = connectorId(label, new Set(taken));
 			// Tidied while the server is read: the two wait on nothing of each other.
 			const tidying = deps.tidy(label, sentence).catch(() => undefined);
-			const read = form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form);
+			const { read, ownKey } =
+				form.personalKey === true
+					? await personalKeyRead(id, address.href, by, form)
+					: { read: form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form) };
 			const tidied = await tidying;
 			const review: Review = {
 				id: crypto.randomUUID(),
@@ -690,19 +791,20 @@ export function catalog(deps: CatalogDeps) {
 				by,
 				at: now(),
 			};
-			await keep(review);
+			await keep(review, ownKey);
 			return review.id;
 		},
 
-		/** Read connector `id` again, for a review of what changed. Returns the review's id. */
+		/**
+		 * Read connector `id` again, for a review of what changed: as the owner's own connection to it when it is each
+		 * person's. Returns the review's id.
+		 */
 		async reread(by: string, id: string): Promise<string> {
 			const entry = (await this.state()).entries[id];
 			if (entry === undefined) {
 				throw new CatalogError("gone");
 			}
-			const as: ReadAs = isPersonal(entry)
-				? { signIn: { person: by } }
-				: { ...(entry.key === undefined ? {} : { key: entry.key }) };
+			const as: ReadAs = isPersonal(entry) ? { own: by } : { ...(entry.key === undefined ? {} : { key: entry.key }) };
 			const next = reviewed(await readServer(entry.address, as, id), id, entry.tools);
 			const review: Review = {
 				id: crypto.randomUUID(),
@@ -822,6 +924,30 @@ export function catalog(deps: CatalogDeps) {
 			}, context);
 			await deps.changed();
 			return made ?? "";
+		},
+
+		/**
+		 * Keep `value`, the key `person` typed for connector `id`, which takes each person's own, as their connection to
+		 * it, in place of a sign-in: only once its server listed its tools with it. A key it refuses, or a server it cannot
+		 * reach, throws a CatalogError and keeps nothing. It needs CONNECTOR_KEY alone.
+		 */
+		async saveKey(person: string, id: string, value: string): Promise<void> {
+			const entry = (await this.state()).entries[id];
+			const personalKey = entry?.personalKey;
+			if (entry === undefined || personalKey === undefined) {
+				throw new CatalogError("gone");
+			}
+			const checked = checkedKey(personalKey.header, value);
+			const seal = sealing();
+			await readServer(entry.address, { typed: { ...plain(personalKey), value: checked } }, id);
+			const sealed = seal.seal(checked, personalKeyPurpose(id, person));
+			await harness.commit(async (tx) => {
+				// Removed while it was read: nothing to keep it for.
+				if ((await tx.doc(Catalog)).entries[id]?.personalKey === undefined) {
+					throw new CatalogError("gone");
+				}
+				await keepPersonalKey(tx, person, id, sealed);
+			}, context);
 		},
 
 		/**

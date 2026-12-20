@@ -194,9 +194,10 @@ export const Connections = defineDoc<ConnectionsData>({
 });
 
 /**
- * The sign-ins to the connectors each person signs in to, which `signin.ts` alone writes:
- * - `people`, by address then connector, what a sign-in keeps (its tokens) sealed with CONNECTOR_KEY, and whether it
- *   holds a token now;
+ * How each person connected the connectors that are each person's, and the other tokens Mamilou keeps:
+ * - `people`, by address then connector, one way each (`Connection`): what a sign-in keeps (its tokens), which
+ *   `signin.ts` writes, or the key they typed (`key`), which `keepPersonalKey` writes; sealed with CONNECTOR_KEY, and
+ *   whether it holds a token now, which a key always does. A key typed replaces a sign-in, and a sign-in begun a key;
  * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
  *   from when, and the review it is for when the owner signs in to read a server;
  * - `cliquet`, the tokens of the accounts Mamilou keeps in the deployment's Cliquet, by login then scope, sealed with
@@ -204,10 +205,16 @@ export const Connections = defineDoc<ConnectionsData>({
  * Apart from the switches, so a token's refresh rewrites no one's choices.
  */
 type SignInsData = {
-	people: Record<string, Record<string, { sealed: Sealed; connected: boolean }>>;
+	people: Record<string, Record<string, Connection>>;
 	pending: Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
 	cliquet?: Record<string, Record<string, Sealed>>;
 };
+
+/**
+ * A person's connection to a connector that is each person's: a sign-in's state, sealed for its sign-in
+ * (`signInPurpose`), or with `key`, the key they typed, sealed for them (`personalKeyPurpose`).
+ */
+type Connection = { sealed: Sealed; connected: boolean; key?: true };
 
 export const SignInsDoc = defineDoc<SignInsData>({
 	kind: "app.sign-ins",
@@ -216,6 +223,18 @@ export const SignInsDoc = defineDoc<SignInsData>({
 	initial: () => ({ people: {}, pending: {} }),
 	checkpointWhen: () => true,
 });
+
+/** The key `person` typed for `connector`, sealed, when their connection to it is one: `undefined` for a sign-in or none. */
+export function personalKeyIn(doc: SignInsData | undefined, person: string, connector: string): Sealed | undefined {
+	const kept = doc?.people[person]?.[connector];
+	return kept?.key === true ? kept.sealed : undefined;
+}
+
+/** Inside `tx`, keep `sealed`, the key `person` typed for `connector`, as their connection to it, in place of any. */
+export async function keepPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<void> {
+	const doc = await tx.doc(SignInsDoc);
+	doc.people[person] = { ...doc.people[person], [connector]: { sealed, connected: true, key: true } };
+}
 
 /** Who allowed something in a conversation, by their address, and when. */
 export type Allowance = { by: string; at: number };
@@ -362,14 +381,17 @@ type Listed = {
 	shownUnset: boolean;
 };
 
-/** Whether `person` connected connector `id`, and their sign-in holds a token now. */
+/** Whether `person` connected connector `id`: with their key, or a sign-in that holds a token now. */
 function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
 	return signIns?.people[person]?.[id]?.connected === true;
 }
 
 /** How `person` connected connector `id`, when they did. */
-function connectedBy(signIns: SignInsData | undefined, person: string, id: string): { connected?: "signIn" } {
-	return connected(signIns, person, id) ? { connected: "signIn" } : {};
+function connectedBy(signIns: SignInsData | undefined, person: string, id: string): { connected?: "signIn" | "key" } {
+	if (!connected(signIns, person, id)) {
+		return {};
+	}
+	return { connected: personalKeyIn(signIns, person, id) === undefined ? "signIn" : "key" };
 }
 
 /**
@@ -428,7 +450,7 @@ type ConnectorDeps = {
 	isShared(tx: Tx, id: ConversationId): Promise<boolean>;
 	/**
 	 * Whose conversation `id` is, the person its connectors follow, and whether it is shared with the family, where no
-	 * one's sign-in goes. Given a `reader`, throws NotYours unless they read it.
+	 * one's sign-in or key goes. Given a `reader`, throws NotYours unless they read it.
 	 */
 	audienceOf(id: ConversationId, reader?: string): Promise<{ owner: string; shared: boolean }>;
 };
