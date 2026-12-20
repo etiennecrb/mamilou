@@ -489,7 +489,7 @@ test("a call naming a tool the service no longer has reads its tools again once 
 
 	// A reading that takes too long: the call answers after a few seconds all the same, promising nothing.
 	clock = 60_000;
-	let release = () => undefined as void;
+	let release: () => void = () => undefined;
 	reading = new Promise<void>((resolve) => {
 		release = resolve;
 	});
