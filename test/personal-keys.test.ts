@@ -2,14 +2,16 @@
 // the key, and reads the server with their own key; a person's key is checked against the server, sealed for them, and
 // sent only on their own calls, read again at each request; it is never offered or sent in a shared conversation; a
 // connector may take a sign-in or a key, one person each way; a person with no connection to it is refused before any
-// request, apart from one whose sign-in ended; and the family's key still reaches everyone. The faux server that takes
-// a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request's key.
+// request; a sign-in whose token the server refuses and that cannot be renewed ends, so Settings offers Connect again
+// and the next call is refused too; and the family's key still reaches everyone. The faux server that takes a key
+// (`dev-mcp.ts`) is reached through a `fetch` that hears every request's key.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: a key needs no sign-in's address.
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-personal-keys-"));
@@ -35,6 +37,7 @@ const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connectors.ts
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, devKeyFetch, devSignInFetch } =
 	await import("../src/agent/dev-mcp.ts");
 type DevKeyRequest = import("../src/agent/dev-mcp.ts").DevKeyRequest;
+const { SettingsDialog } = await import("../src/ui/settings.tsx");
 
 /** The faux dictionary's tools, as a review keeps them. */
 const TOOLS: CatalogEntry["tools"] = [
@@ -53,6 +56,16 @@ type Keys = Omit<Connectors, "call"> & {
 	heard: DevKeyRequest[];
 	/** The catalog's clock. */
 	at: { now: number };
+	/**
+	 * The tokens the faux server refuses, by the status it answers a request with one, once heard: 401, a token it takes
+	 * no more, or 403, one short of the scope a call needs.
+	 */
+	refusing: Map<string, 401 | 403>;
+	/**
+	 * What the faux authorization server answers a request of a call's sign-in to `path` with, when set and it answers:
+	 * else what it always does, new tokens at a renewal included.
+	 */
+	authorization: { answer?: (path: string) => Promise<Response | undefined> };
 	/** Call the faux dictionary's lookup of connector `id` in `whose` conversation: its text, and whether it failed. */
 	call(id: string, whose: Whose): Promise<{ text: string; isError: boolean }>;
 	/** The keys the faux server heard since the last call of `fresh`, by method. */
@@ -66,16 +79,37 @@ type Keys = Omit<Connectors, "call"> & {
  */
 async function withKeys(entries: CatalogEntry[], use: (keys: Keys) => Promise<void>, appUrl?: string) {
 	const heard: DevKeyRequest[] = [];
-	const server = devKeyFetch((request) => heard.push(request));
+	const takes = devKeyFetch((request) => heard.push(request));
+	const refusing: Keys["refusing"] = new Map();
+	const server = async (init?: RequestInit) => {
+		const key = new Headers(init?.headers).get(DEV_KEY_HEADER.header)?.slice(`${DEV_KEY_HEADER.prefix} `.length);
+		const status = key === undefined ? undefined : refusing.get(key);
+		if (status === undefined) {
+			return takes(DEV_KEY_ADDRESS, init);
+		}
+		heard.push({ key, method: undefined });
+		const headers = new Headers();
+		if (status === 403) {
+			headers.set("www-authenticate", 'Bearer error="insufficient_scope", scope="words"');
+		}
+		return new Response("refused", { status, headers });
+	};
+	const authorization: Keys["authorization"] = {};
 	const at = { now: 1_000 };
 	const reach = {
 		entries,
 		// The connector that takes a sign-in or a key is at the faux sign-in address, whose metadata names it. What a
-		// call's sign-in asks elsewhere, once refused, goes to the faux authorization server.
+		// call's sign-in asks elsewhere, once refused, goes to the faux authorization server, unless `authorization`
+		// answers it.
 		fetchFor: (address: string) =>
 			[DEV_KEY_ADDRESS, DEV_SIGN_IN_ADDRESS].includes(address)
-				? (input: string | URL, init?: RequestInit) =>
-						String(input) === address ? server(DEV_KEY_ADDRESS, init) : devSignInFetch(APP)(input, init)
+				? async (input: string | URL, init?: RequestInit) => {
+						if (String(input) === address) {
+							return server(init);
+						}
+						const answered = await authorization.answer?.(new URL(String(input)).pathname);
+						return answered ?? devSignInFetch(APP)(input, init);
+					}
 				: undefined,
 		signInFetch: devSignInFetch(APP),
 		...(appUrl === undefined ? {} : { appUrl }),
@@ -87,6 +121,8 @@ async function withKeys(entries: CatalogEntry[], use: (keys: Keys) => Promise<vo
 			...fixture,
 			heard,
 			at,
+			refusing,
+			authorization,
 			async call(id, whose) {
 				const { text, isError } = await fixture.call(id, "lookup_word", whose, { word: "cat" });
 				return { text, isError };
@@ -135,50 +171,209 @@ test("a person's own key goes on their calls only, in the header the owner named
 	});
 });
 
-test("a call as a person not connected now sends nothing, and a token refused during a call reads that the sign-in ended", async () => {
+/** What a call reads, refused before any request, as a person not connected now. */
+const NOT_CONNECTED = {
+	text: "The person is not connected to this connector right now, so the call was not made. Tell them they can connect it in Settings, Connectors, then try again.",
+	isError: true,
+};
+
+/** Keep `tokens` as Ann's sign-in to connector `signed`, connected, as a sign-in she finished would. */
+async function signedIn(keys: Keys, tokens: { access_token: string; refresh_token?: string }): Promise<void> {
+	const state = { serverUrl: DEV_SIGN_IN_ADDRESS, tokens: { token_type: "Bearer", ...tokens } };
+	await keys.harness.commit(async (tx) => {
+		(await tx.doc(SignInsDoc)).people[ANN] = {
+			signed: { sealed: keys.seal.seal(JSON.stringify(state), signInPurpose("signed", ANN)), connected: true },
+		};
+	}, context);
+}
+
+/** Ann's sign-in to connector `signed`: whether it is connected, and what it keeps, opened. */
+async function annsSignIn(keys: Keys) {
+	const kept = (await keys.harness.snapshot(SignInsDoc, context))?.people[ANN]?.signed;
+	const opened = kept === undefined ? undefined : keys.seal.open(kept.sealed, signInPurpose("signed", ANN));
+	return {
+		connected: kept?.connected,
+		state: opened === undefined ? undefined : (JSON.parse(opened) as McpOAuthState),
+	};
+}
+
+/**
+ * Ann's sign-in to connector `signed` ended during her call: it keeps its client and the server's metadata, but no
+ * token, nor a state or verifier the call left; Settings offers her Connect again; and her next call is refused before
+ * any request, though her connection may still be open.
+ */
+async function assertEnded(keys: Keys): Promise<void> {
+	const { connected, state } = await annsSignIn(keys);
+	assert.equal(connected, false, "her sign-in is not connected");
+	assert.deepEqual(Object.keys(state ?? {}).sort(), ["clientInformation", "discovery", "serverUrl"]);
+	const settings = String(
+		await SettingsDialog({
+			next: "/",
+			language: "en",
+			theme: "system",
+			viewer: { email: ANN, name: "Ann", connectors: await keys.keeper.of(ANN).settings() },
+		}).toString(),
+	);
+	assert.match(settings, /hx-post="\/settings\/connectors\/signed\/connect"/, "Settings offers Connect again");
+	assert.doesNotMatch(settings, /\/settings\/connectors\/signed\/disconnect/);
+	assert.deepEqual(await keys.call("signed", "ann"), NOT_CONNECTED);
+	assert.deepEqual(keys.fresh(), [], "nothing reaches the server");
+}
+
+test("a call as a person not connected now sends nothing, and a sign-in whose token is refused during a call, with nothing to renew it, ends", async () => {
 	await withKeys(
 		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
 		async (keys) => {
-			const refused = {
-				text: "The person is not connected to this connector right now, so the call was not made. Tell them they can connect it in Settings, Connectors, then try again.",
-				isError: true,
-			};
-			assert.deepEqual(await keys.call("signed", "bob"), refused, "Bob never connected it");
+			assert.deepEqual(await keys.call("signed", "bob"), NOT_CONNECTED, "Bob never connected it");
 			assert.deepEqual(keys.fresh(), [], "nothing reaches the server, not even without a token");
 
 			// A sign-in begun and never finished holds no token: still nothing is sent.
 			await keys.signing.begin({ person: BOB, connector: "signed" });
 			assert.equal((await keys.harness.snapshot(SignInsDoc, context))?.people[BOB]?.signed?.connected, false);
-			assert.deepEqual(await keys.call("signed", "bob"), refused, "Bob's sign-in is not finished");
+			assert.deepEqual(await keys.call("signed", "bob"), NOT_CONNECTED, "Bob's sign-in is not finished");
 			assert.deepEqual(keys.fresh(), []);
 
-			// Ann's sign-in holds a token the server takes no more, and nothing to renew it with: it ends during her call.
-			const ending = {
-				serverUrl: DEV_SIGN_IN_ADDRESS,
-				tokens: { access_token: DEV_KEY_REFUSED, token_type: "Bearer" },
-			};
-			await keys.harness.commit(async (tx) => {
-				(await tx.doc(SignInsDoc)).people[ANN] = {
-					signed: { sealed: keys.seal.seal(JSON.stringify(ending), signInPurpose("signed", ANN)), connected: true },
-				};
-			}, context);
+			// Ann's sign-in holds a token the server takes, and nothing to renew it with: her connection opens with it.
+			await signedIn(keys, { access_token: "ann-token" });
+			assert.equal((await keys.call("signed", "ann")).isError, false);
+			keys.fresh();
+
+			// The server takes it no more: her sign-in ends during her call.
+			keys.refusing.set("ann-token", 401);
 			const ann = await keys.call("signed", "ann");
 			assert.equal(ann.isError, true);
 			assert.match(ann.text, /^This connector's sign-in has ended, so the call was not made\./);
 			const sent = keys.fresh();
-			assert.ok(sent.length > 0 && sent.every((key) => key === DEV_KEY_REFUSED), "her token went, and was refused");
+			assert.ok(sent.length > 0 && sent.every((key) => key === "ann-token"), "her token went, and was refused");
+			await assertEnded(keys);
+		},
+		APP,
+	);
+});
 
-			// One that ended already, its token let go after a refused renewal, holds none: nothing is sent.
-			await keys.harness.commit(async (tx) => {
-				(await tx.doc(SignInsDoc)).people[ANN] = {
-					signed: {
-						sealed: keys.seal.seal(JSON.stringify({ serverUrl: DEV_SIGN_IN_ADDRESS }), signInPurpose("signed", ANN)),
-						connected: false,
-					},
+test("a sign-in whose renewal the server refuses ends the same way, with no state or verifier the call left", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			let renewals = 0;
+			keys.authorization.answer = async (path) => {
+				if (path !== "/token") {
+					return undefined;
+				}
+				renewals += 1;
+				return Response.json({ error: "invalid_grant" }, { status: 400 });
+			};
+			await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+			keys.refusing.set("ann-token", 401);
+			assert.match((await keys.call("signed", "ann")).text, /^This connector's sign-in has ended/);
+			assert.equal(renewals, 1, "its renewal was asked, and refused");
+			assert.deepEqual(keys.fresh(), ["ann-token"], "her token went, and was refused");
+			await assertEnded(keys);
+		},
+		APP,
+	);
+});
+
+test("a sign-in whose renewal fails for now stays connected, and its next call asks for the renewal again", async () => {
+	const failures: [string, () => Promise<Response>][] = [
+		["server_error", async () => Response.json({ error: "server_error" }, { status: 400 })],
+		["a 503 without JSON", async () => new Response("try again later", { status: 503 })],
+		[
+			"a network error",
+			async () => {
+				throw new TypeError("fetch failed");
+			},
+		],
+	];
+	for (const [failure, fail] of failures) {
+		await withKeys(
+			[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+			async (keys) => {
+				let renewals = 0;
+				let failing = true;
+				keys.authorization.answer = async (path) => {
+					if (path !== "/token") {
+						return undefined;
+					}
+					renewals += 1;
+					return failing ? fail() : undefined;
 				};
-			}, context);
-			assert.deepEqual(await keys.call("signed", "ann"), refused, "Ann's sign-in ended");
-			assert.deepEqual(keys.fresh(), []);
+				await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+				keys.refusing.set("ann-token", 401);
+				assert.equal((await keys.call("signed", "ann")).isError, true, failure);
+				assert.equal(renewals, 1, `${failure}: its renewal was asked`);
+				const { connected, state } = await annsSignIn(keys);
+				assert.equal(connected, true, `${failure}: her sign-in stays`);
+				assert.deepEqual(state?.tokens, {
+					token_type: "Bearer",
+					access_token: "ann-token",
+					refresh_token: "ann-refresh",
+				});
+
+				// The authorization server answers again: her next call renews her token, and goes with the new one.
+				failing = false;
+				keys.fresh();
+				assert.equal((await keys.call("signed", "ann")).isError, false, failure);
+				assert.equal(renewals, 2, `${failure}: her next call asked for the renewal again`);
+				const [refused, ...renewed] = keys.fresh();
+				assert.equal(refused, "ann-token");
+				assert.ok(renewed.length > 0 && renewed.every((key) => key === "faux-token"), failure);
+			},
+			APP,
+		);
+	}
+});
+
+test("a sign-in made again while a refused one is being ended keeps its new token, and the next call goes with it", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			await signedIn(keys, { access_token: "ann-token" });
+			keys.refusing.set("ann-token", 401);
+			// While her call's sign-in, with nothing to renew it, asks the authorization server, Ann signs in again, at a
+			// server that gives no refresh token either.
+			let again = false;
+			keys.authorization.answer = async () => {
+				if (!again) {
+					again = true;
+					await signedIn(keys, { access_token: "ann-new-token" });
+				}
+				return undefined;
+			};
+			assert.match((await keys.call("signed", "ann")).text, /^This connector's sign-in has ended/, "that call failed");
+			assert.ok(again);
+			const { connected, state } = await annsSignIn(keys);
+			assert.equal(connected, true, "her new sign-in stays");
+			assert.equal(state?.tokens?.access_token, "ann-new-token");
+			keys.fresh();
+			assert.equal((await keys.call("signed", "ann")).isError, false);
+			const sent = keys.fresh();
+			assert.ok(
+				sent.length > 0 && sent.every((key) => key === "ann-new-token"),
+				"her next call goes with her new token",
+			);
+		},
+		APP,
+	);
+});
+
+test("a token short of the scope a call needs keeps its sign-in, and its next call goes with it", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			await signedIn(keys, { access_token: "ann-token" });
+			keys.refusing.set("ann-token", 403);
+			assert.equal((await keys.call("signed", "ann")).isError, true);
+			assert.deepEqual(keys.fresh(), ["ann-token"]);
+			const { connected, state } = await annsSignIn(keys);
+			assert.equal(connected, true, "her sign-in stays");
+			assert.equal(state?.tokens?.access_token, "ann-token");
+
+			// A call the token is enough for still goes with it.
+			keys.refusing.delete("ann-token");
+			assert.equal((await keys.call("signed", "ann")).isError, false);
+			const sent = keys.fresh();
+			assert.ok(sent.length > 0 && sent.every((key) => key === "ann-token"));
 		},
 		APP,
 	);
