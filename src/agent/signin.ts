@@ -16,7 +16,8 @@
 // authorization server that host names, both public https, with redirects refused (`publicFetch`), never to the model,
 // a page or the log. pi-mcp refreshes a token on a 401, once for every call waiting on it, and the new one is stored
 // here; a refused token that nothing can renew ends the sign-in (`end`): its tokens are let go, the call fails with a
-// sentence the model reads (`SIGN_IN_ENDED`), and Settings shows Connect again.
+// sentence the model reads (`SIGN_IN_ENDED`), and Settings shows Connect again. A call refused while the sign-in still
+// holds fails with another, which says to try again (`SignInHeldError`).
 //
 // The owner's own sign-in, made to read a server at its review, is kept as theirs from the start; the client Mamilou
 // registered then is handed to the review (`registeredOf`), and is the connector's once they confirm it.
@@ -37,6 +38,7 @@ import {
 import { assistantName } from "../i18n.ts";
 import { Catalog, CatalogError, type CatalogProblem, type SignInClient, signInPurpose } from "./catalog.ts";
 import { SignInsDoc } from "./connectors.ts";
+import { SignInHeldError } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { plain } from "./text.ts";
 
@@ -205,11 +207,11 @@ export function signIns(deps: SignInDeps) {
 	 * End `target`'s sign-in, once the server refused its token `refused` at a call and nothing can renew it: it keeps
 	 * its client and the server's metadata, but no token, nor the state and verifier the call's flow left, since a call
 	 * never starts a sign-in; and it reads as not connected, so Settings offers Connect again and their next call is
-	 * refused before any request. A key they typed stays.
+	 * refused before any request. A key they typed stays. Returns whether their sign-in still holds.
 	 */
-	async function end(target: SignInTarget, refused: string | undefined): Promise<void> {
+	async function end(target: SignInTarget, refused: string | undefined): Promise<boolean> {
 		const { sealer: seal } = ready();
-		await harness.commit(async (tx) => {
+		return harness.commit(async (tx) => {
 			const kept = (await tx.doc(SignInsDoc)).people[target.person]?.[target.connector];
 			const state = keptState(kept, seal, target.person, target.connector);
 			// Nothing renews it when pi-mcp let its tokens go, the server having refused their renewal for good, or when it
@@ -218,11 +220,12 @@ export function signIns(deps: SignInDeps) {
 			const tokens = state?.tokens;
 			const stays = tokens !== undefined && (tokens.access_token !== refused || tokens.refresh_token !== undefined);
 			if (kept === undefined || state === undefined || stays) {
-				return;
+				return stays;
 			}
 			const { tokens: _tokens, tokensExpireAt: _expiry, oauthState: _state, codeVerifier: _verifier, ...ended } = state;
 			kept.sealed = sealFor(JSON.stringify(ended), target);
 			kept.connected = false;
+			return false;
 		}, context);
 	}
 
@@ -339,7 +342,7 @@ export function signIns(deps: SignInDeps) {
 		/**
 		 * The transport's auth of `target`'s calls to their connector's server: their token, refreshed on a 401. A refused
 		 * one that nothing can renew ends their sign-in (`end`); not one short of a scope, which still works for their
-		 * other tools.
+		 * other tools. A call refused while their sign-in still holds throws a SignInHeldError, not one that says it ended.
 		 */
 		async authProvider(target: SignInTarget): Promise<AuthProvider> {
 			const { address, client } = await found(target);
@@ -350,13 +353,18 @@ export function signIns(deps: SignInDeps) {
 					try {
 						await adapted.onUnauthorized?.(unauthorized);
 					} catch (error) {
-						const challenge = parseWwwAuthenticate(unauthorized.response.headers.get("www-authenticate"));
-						if (error instanceof McpOAuthAuthorizationRequiredError && challenge.error !== "insufficient_scope") {
-							await end(target, unauthorized.token).catch((failure) =>
-								console.error(`ending a sign-in to the ${target.connector} connector failed`, failure),
-							);
+						if (!(error instanceof McpOAuthAuthorizationRequiredError)) {
+							throw error;
 						}
-						throw error;
+						const challenge = parseWwwAuthenticate(unauthorized.response.headers.get("www-authenticate"));
+						const held =
+							challenge.error === "insufficient_scope" ||
+							(await end(target, unauthorized.token).catch((failure) => {
+								// Not known to hold: the call fails as pi-mcp failed it.
+								console.error(`ending a sign-in to the ${target.connector} connector failed`, failure);
+								return false;
+							}));
+						throw held ? new SignInHeldError() : error;
 					}
 				},
 			};

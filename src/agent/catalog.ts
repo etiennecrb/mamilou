@@ -32,7 +32,7 @@ import {
 	type PersonalWays,
 	takesKey,
 } from "./connectors.ts";
-import { type McpListing, mcpToolName, PersonalKeyError, screenPageOf } from "./mcp.ts";
+import { type McpListing, mcpToolName, PersonalKeyError, SignInHeldError, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { cut, plain, visible, visibleLine } from "./text.ts";
 
@@ -619,6 +619,11 @@ export function catalog(deps: CatalogDeps) {
 		} catch (error) {
 			if (error instanceof CatalogError) {
 				throw error;
+			}
+			// Read with a sign-in that still holds, which the server refused all the same (its renewal failed for now,
+			// say): they try again later, not connect it.
+			if (error instanceof SignInHeldError) {
+				throw new CatalogError("signInRefused");
 			}
 			// Read as the owner's own connection, a sign-in that ended, or none, or no key kept: they connect it in
 			// Settings first. Read for a review, with the sign-in they just made for it: the server refused it.

@@ -123,6 +123,15 @@ export class PersonalKeyError extends Error {
 }
 
 /**
+ * The server refused a call's token though the person's sign-in still holds: a renewal that failed for now, a sign-in
+ * made meanwhile, or a token short of the scope this call needs. Unlike the McpOAuthAuthorizationRequiredError it
+ * refines, nothing ended, so the model reads that it may try again (`SIGN_IN_HELD`), not to connect again.
+ */
+export class SignInHeldError extends McpOAuthAuthorizationRequiredError {
+	override name = "SignInHeldError";
+}
+
+/**
  * `send` with a person's own key added to each request, in header `header`: `value` gives it, read again for each
  * request, so a key changed or forgotten takes effect at the next one, the session's close included. Throws a
  * PersonalKeyError, before anything is sent when there is no key, and when the server refuses it.
@@ -595,6 +604,13 @@ const SIGN_IN_ENDED =
 	"This connector's sign-in has ended, so the call was not made. Tell the person to connect it again in Settings, Connectors, then try again.";
 
 /**
+ * What the model reads when the server refused a call though the person's sign-in still holds (`SignInHeldError`):
+ * Settings shows them connected, so connecting again is not the way; a later call may well go.
+ */
+const SIGN_IN_HELD =
+	"The server refused this call though the person's sign-in still holds, so the call was not made. Try again in a moment; if it keeps failing, tell them to disconnect the connector in Settings, Connectors, and connect it again.";
+
+/**
  * What the model reads when the person's own key is gone at a request: they disconnected it meanwhile, or it no longer
  * opens. A person not connected is refused before (`personOf`).
  */
@@ -653,7 +669,8 @@ function mcpExtension(
 					result = await keep.call(tool.name, sent, safe);
 				} catch (error) {
 					if (error instanceof McpOAuthAuthorizationRequiredError) {
-						return { output: [{ type: "text" as const, text: SIGN_IN_ENDED }], isError: true };
+						const text = error instanceof SignInHeldError ? SIGN_IN_HELD : SIGN_IN_ENDED;
+						return { output: [{ type: "text" as const, text }], isError: true };
 					}
 					if (error instanceof PersonalKeyError) {
 						const text = error.refused ? KEY_REFUSED : KEY_MISSING;
