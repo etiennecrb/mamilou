@@ -10,10 +10,9 @@ import { cleanAnswer, oneLine } from "./text.ts";
 
 /**
  * Labels written by the model: tool name → language → label. Filled in place, so a page rendered before the answer
- * arrives shows the fallback until its next snapshot. A tool that relays calls to apps (`byArguments`) is named from
- * each call's arguments instead: the app, then its tool (`apps-model.ts`).
+ * arrives shows the fallback until its next snapshot.
  */
-export type ToolLabels = Record<string, Partial<Record<Language, string>> & { byArguments?: true }>;
+export type ToolLabels = Record<string, Partial<Record<Language, string>>>;
 
 /** One tool the model is asked to name, with the description it is asked to read. */
 type ToolLabelSource = { name: string; description: string };

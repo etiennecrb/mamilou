@@ -15,8 +15,9 @@
 // scheduled run told to "say nothing" ends with nothing_to_report, and one told it is "done" pauses its schedule.
 // Told to "look up …", it calls the faux MCP server's tool when a connector offers it, and reads the answer back. With
 // the faux apps service as the family's (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a
-// program that calls the app's add_item, and told to "show the <name> app", it shows the app's list screen. Told to
-// "fail", it ends its answer with an error before writing anything.
+// program that calls the app's add_item, told to "show the <name> app", it shows the app's list screen, and told to
+// "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, then publishes the app with
+// build_app. Told to "fail", it ends its answer with an error before writing anything.
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import {
 	type FauxResponseFactory,
@@ -27,6 +28,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { APPS_SERVICE } from "../i18n.ts";
+import { CREATING_APPS_SKILL } from "./apps-model.ts";
 import { ASK_TOOL } from "./ask.ts";
 import { CALENDAR_CREATE_TOOL } from "./calendar.ts";
 import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "./describe.ts";
@@ -67,6 +69,22 @@ function notesIndex(messages: readonly Message[]): [string, string][] {
 		.filter((message) => message.role === "system")
 		.flatMap((message) => [...systemText([message]).matchAll(/^- (.+?) \(#(\d+)/gm)])
 		.map((match) => [match[1] ?? "", match[2] ?? ""]);
+}
+
+/** The names of the tools offered now: those added, and not removed since. */
+function offeredTools(messages: readonly Message[]): Set<string> {
+	const offered = new Set<string>();
+	for (const message of messages) {
+		if (message.role === "system") {
+			for (const tool of message.toolsAdded ?? []) {
+				offered.add(tool.name);
+			}
+			for (const tool of message.toolsRemoved ?? []) {
+				offered.delete(tool.name);
+			}
+		}
+	}
+	return offered;
 }
 
 /** The results of the tools called since the person's last message, oldest first. */
@@ -383,14 +401,45 @@ export function devModelProvider(ids?: readonly string[]) {
 			);
 		}
 		// The family's apps: the faux Cliquet's section names the connector, which is the namespace of its tools.
-		const service = new RegExp(`<mcp-([a-z0-9]+)>[^<]*${APPS_SERVICE} keeps the person's apps`).exec(
+		const service = new RegExp(`<mcp-([a-z0-9-]+)>[^<]*${APPS_SERVICE} keeps the person's apps`).exec(
 			systemText(messages),
 		)?.[1];
-		if (last?.role === "toolResult" && service !== undefined && last.toolName.startsWith(`mcp__${service}__`)) {
+		if (last?.role === "toolResult" && service !== undefined && last.toolName.startsWith(mcpToolName(service, ""))) {
 			return fauxAssistantMessage(
 				last.isError
 					? `${APPS_SERVICE} refused: ${contentText(last.content)}`
 					: `Done in the app: ${contentText(last.content)}`,
+			);
+		}
+		// Told to "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, unless the builder's
+		// tools are offered already, then publishes the app with build_app; when the skill brings none, it reads its answer
+		// back.
+		const building = /^build\s+the\s+((?:[a-z0-9-]+\/)?[a-z0-9-]+)\s+app\.?$/i.exec(asked);
+		if (
+			service !== undefined &&
+			building !== null &&
+			(last?.role === "user" || (last?.role === "toolResult" && last.toolName === SKILL_TOOL))
+		) {
+			const build = mcpToolName(service, "build_app");
+			calls += 1;
+			if (offeredTools(messages).has(build)) {
+				const code = `builder.publish("first version of ${building[1] ?? ""}")`;
+				return fauxAssistantMessage(
+					[fauxToolCall(build, { app: building[1] ?? "", code }, { id: `dev-call-${calls}` })],
+					{
+						stopReason: "toolUse",
+					},
+				);
+			}
+			if (last?.role === "toolResult") {
+				// What loading the skill brought, its last paragraph, says why: the skill's text itself would be long to stream.
+				return fauxAssistantMessage(`No app made: ${contentText(last.content).split("\n\n").at(-1)}`);
+			}
+			return fauxAssistantMessage(
+				[fauxToolCall(SKILL_TOOL, { name: CREATING_APPS_SKILL }, { id: `dev-call-${calls}` })],
+				{
+					stopReason: "toolUse",
+				},
 			);
 		}
 		const adding = /^add\s+(.+?)\s+to\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);

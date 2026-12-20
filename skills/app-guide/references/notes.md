@@ -32,7 +32,8 @@
 - **A list the family acts on:** shopping, packing, things to do before a trip, films to watch, presents. Checklist
   lines, grouped under headings when it helps (by aisle, by bag, by day), so `show_note` can show one part. With the
   family's apps (`apps.md`), a list that stands alone is an app instead, and a note keeps only the boxes inside its
-  text, such as what is left to book in a trip's plan, and the private lists, such as presents, which no app may hold.
+  text, such as what is left to book in a trip's plan, and the private lists, such as presents, unless an app of the
+  person's own can keep them.
 - **The family's memory:** Family, for what helps everywhere; a topic's note for what helps only there, even when it
   is about a person.
 - **A plan:** a trip, a move, a party. What is decided and why, what is left open, and a checklist of what is left to

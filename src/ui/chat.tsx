@@ -90,6 +90,7 @@ import { ArtifactCard, AssetChip, Gallery, type GalleryPicture, MessageFiles } f
 import {
 	ArrowUpIcon,
 	ArrowUpToLineIcon,
+	CheckIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	CircleDollarSignIcon,
@@ -99,6 +100,7 @@ import {
 	PencilIcon,
 	RotateCcwIcon,
 	Spinner,
+	StopIcon,
 	UsersIcon,
 	Volume2Icon,
 } from "./icons.tsx";
@@ -154,15 +156,17 @@ function durationOf(ms: number, language: Language): string {
 
 /**
  * Under an answered turn: a button back to its start (app/transcript.js puts the question it answers at the top, where
- * following stops), then a menu of the rest. Atop the menu, when the answer was written and how long the work took,
- * from the person's message (`since`, or the first request's start when the turn follows a divider instead) to the end
- * of the last response, through every response, retry and tool call between; an answer from before pi-ai measured
- * responses gives only its time. Then Copy answer, which copies its text (app/transcript.js), Read aloud, which
- * reads it with a voice of the device in the language it is written in (app/speech.js), Ask again, under the last
- * answer, and Branch from here. The menu, and both buttons' tooltips, open above their button, over the answer, so the
- * last answer's do not run past the transcript's end, where the composer cuts them; on a phone the menu is a sheet.
- * With a pointer the toolbar shows on hover; a touch screen, which has no hover, always shows it. Ask again refused for
- * a limit says why beside the menu (`RefusalLine`).
+ * following stops), then the answer's actions. A wide screen shows each as a button of its own, then a note of when the
+ * answer was written and how long the work took; a phone, which has the room for two buttons, gathers them in a menu,
+ * with that note atop it (the CSS shows one or the other). The work is timed from the person's message (`since`, or the
+ * first request's start when the turn follows a divider instead) to the end of the last response, through every
+ * response, retry and tool call between; an answer from before pi-ai measured responses gives only its time. The
+ * actions: Copy answer, which copies its text (app/transcript.js), Read aloud, which reads it with a voice of the
+ * device in the language it is written in (app/speech.js), Ask again, under the last answer, and Branch from here. The
+ * menu, and the buttons' tooltips, open above their button, over the answer, so the last answer's do not run past the
+ * transcript's end, where the composer cuts them; on a phone the menu is a sheet. With a pointer the toolbar shows on
+ * hover; a touch screen, which has no hover, always shows it. Ask again refused for a limit says why beside the
+ * toolbar (`RefusalLine`).
  */
 function AnswerToolbar({
 	entry,
@@ -201,6 +205,25 @@ function AnswerToolbar({
 		const when = dateFormat(language, { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 		parts.push(when.format(ended));
 	}
+	// What each action does, the same as a button and as a menu item. Read aloud's names the answer it reads.
+	const speakAttributes = {
+		"data-speak": `answer-${entry}`,
+		"data-lang": spoken,
+		"data-code-label": t(spoken, "spokenCodeBlock"),
+	};
+	const askAttributes = retry === undefined ? undefined : retryAttributes(retry);
+	const branchAttributes =
+		branch === undefined
+			? undefined
+			: {
+					"hx-post": branch,
+					"hx-vals": JSON.stringify({ entry }),
+					"hx-confirm": t(language, "branchQuestion"),
+					"data-confirm-detail": t(language, "branchDetail"),
+					"data-confirm-label": t(language, "branchConfirm"),
+					"data-confirm-variant": "primary",
+					"hx-disabled-elt": "this",
+				};
 	return (
 		<div class="answer-toolbar">
 			<button
@@ -216,6 +239,76 @@ function AnswerToolbar({
 			>
 				<ArrowUpToLineIcon />
 			</button>
+			{/* Copy answer takes the text from the menu's item, which holds it. Read aloud names its answer as the menu's
+			    item does (data-speak), so either stops it (app/speech.js); Ask again and Branch from here come and go,
+			    and their ids let the morphs match them. */}
+			<div class="answer-actions">
+				<button
+					class="btn copy-button"
+					data-variant="ghost"
+					data-size="icon-sm"
+					type="button"
+					data-copy-answer
+					aria-label={t(language, "copyAnswer")}
+					data-tooltip={t(language, "copyAnswer")}
+					data-copied-label={t(language, "copied")}
+					data-side="top"
+				>
+					<CopyIcon />
+					<CheckIcon />
+				</button>
+				<button
+					class="btn"
+					data-variant="ghost"
+					data-size="icon-sm"
+					type="button"
+					id={`answer-${entry}-read`}
+					{...speakAttributes}
+					data-tooltip={t(language, "readAloud")}
+					data-reading-tooltip={t(language, "stopReading")}
+					data-side="top"
+				>
+					<span class="speak-start">
+						<Volume2Icon />
+						<span class="sr-only">{t(language, "readAloud")}</span>
+					</span>
+					<span class="speak-stop">
+						<StopIcon />
+						<span class="sr-only">{t(language, "stopReading")}</span>
+					</span>
+				</button>
+				{askAttributes !== undefined && (
+					<button
+						class="btn"
+						data-variant="ghost"
+						data-size="icon-sm"
+						type="button"
+						id={`answer-${entry}-retry`}
+						{...askAttributes}
+						aria-label={t(language, "retryAnswer")}
+						data-tooltip={t(language, "retryAnswer")}
+						data-side="top"
+					>
+						<RotateCcwIcon />
+					</button>
+				)}
+				{branchAttributes !== undefined && (
+					<button
+						class="btn"
+						data-variant="ghost"
+						data-size="icon-sm"
+						type="button"
+						id={`answer-${entry}-branch`}
+						{...branchAttributes}
+						aria-label={t(language, "branchFromHere")}
+						data-tooltip={t(language, "branchFromHere")}
+						data-side="top"
+					>
+						<GitBranchIcon />
+					</button>
+				)}
+				{parts.length > 0 && <p class="answer-note">{parts.join(" · ")}</p>}
+			</div>
 			<ActionsMenu
 				id={`answer-${entry}`}
 				menu={`answer-${entry}-menu`}
@@ -229,45 +322,20 @@ function AnswerToolbar({
 					<CopyIcon />
 					{t(language, "copyAnswer")}
 				</button>
-				{/* Hidden until the device has a voice of its own for the answer's language (app/speech.js, app.css). Its id
-				    names the answer being read, through the snapshots that morph the transcript. */}
-				<button
-					type="button"
-					role="menuitem"
-					id={`answer-${entry}-speak`}
-					data-speak
-					data-lang={spoken}
-					data-code-label={t(spoken, "spokenCodeBlock")}
-				>
+				{/* Hidden until the device has a voice of its own for the answer's language (app/speech.js, app.css). */}
+				<button type="button" role="menuitem" id={`answer-${entry}-speak`} {...speakAttributes}>
 					<Volume2Icon />
 					<span class="speak-start">{t(language, "readAloud")}</span>
 					<span class="speak-stop">{t(language, "stopReading")}</span>
 				</button>
-				{retry !== undefined && (
-					<button
-						type="button"
-						role="menuitem"
-						hx-post={retry.post}
-						hx-vals={JSON.stringify({ entry: retry.entry })}
-						hx-disabled-elt="this"
-						data-refusal={refusalId(retry)}
-					>
+				{askAttributes !== undefined && (
+					<button type="button" role="menuitem" {...askAttributes}>
 						<RotateCcwIcon />
 						{t(language, "retryAnswer")}
 					</button>
 				)}
-				{branch !== undefined && (
-					<button
-						type="button"
-						role="menuitem"
-						hx-post={branch}
-						hx-vals={JSON.stringify({ entry })}
-						hx-confirm={t(language, "branchQuestion")}
-						data-confirm-detail={t(language, "branchDetail")}
-						data-confirm-label={t(language, "branchConfirm")}
-						data-confirm-variant="primary"
-						hx-disabled-elt="this"
-					>
+				{branchAttributes !== undefined && (
+					<button type="button" role="menuitem" {...branchAttributes}>
 						<GitBranchIcon />
 						{t(language, "branchFromHere")}
 					</button>
@@ -280,6 +348,14 @@ function AnswerToolbar({
 
 /** The id of the line that says why Ask again of `retry`'s message was refused. */
 const refusalId = (retry: { entry: number }) => `retry-refusal-${retry.entry}`;
+
+/** What makes a button ask `retry`'s message again, and names the line that says why a limit refused it. */
+const retryAttributes = (retry: { post: string; entry: number }) => ({
+	"hx-post": retry.post,
+	"hx-vals": JSON.stringify({ entry: retry.entry }),
+	"hx-disabled-elt": "this",
+	"data-refusal": refusalId(retry),
+});
 
 /**
  * Where the page says why a limit refused what a button asked (`data-refusal` names it): hidden and empty until then,
@@ -297,16 +373,7 @@ function RefusalLine({ id }: { id: string }) {
 function FailedRetry({ retry, language }: { retry: { post: string; entry: number }; language: Language }) {
 	return (
 		<div class="failed-retry">
-			<button
-				class="btn"
-				data-variant="outline"
-				data-size="sm"
-				type="button"
-				hx-post={retry.post}
-				hx-vals={JSON.stringify({ entry: retry.entry })}
-				hx-disabled-elt="this"
-				data-refusal={refusalId(retry)}
-			>
+			<button class="btn" data-variant="outline" data-size="sm" type="button" {...retryAttributes(retry)}>
 				<RotateCcwIcon />
 				{t(language, "retryAnswer")}
 			</button>

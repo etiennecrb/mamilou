@@ -4,14 +4,14 @@ import { CatalogError } from "../../agent/catalog.ts";
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";
 import { problemText } from "../../ui/connectors.tsx";
-import { SettingsPicture } from "../../ui/settings.tsx";
+import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { type Context, type Env, field, languageOf, type Me } from "../http.ts";
 import type { Views } from "../views.tsx";
 
 /**
- * The person's own settings: their name and picture, their connectors, the devices their notifications go to, and
- * everyone's pictures.
+ * The person's own settings: their name and picture, what the assistant makes for them, their connectors, the devices
+ * their notifications go to, and everyone's pictures.
  */
 export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	const { fileResponse, me, viewerOf } = views;
@@ -59,6 +59,36 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 		const my = me(c);
 		await my.removePicture();
 		return profileResponse(c, my);
+	});
+
+	// --- Apps --------------------------------------------------------------------------------------------------
+	/**
+	 * Whether they have the card of what the assistant makes for them: with the deployment's own Cliquet, when they may
+	 * have it make apps. Both are what Mamilou keeps, read without asking Cliquet.
+	 */
+	const makesApps = async (my: Me) => agent.appsOn() && (await my.apps.mayBuild());
+
+	// The card, which You fetches the first time it is seen: nothing for someone who does not have it, which takes its
+	// slot away.
+	app.get("/settings/apps", async (c) => {
+		const my = me(c);
+		if (!(await makesApps(my))) {
+			return c.html("");
+		}
+		const sharesMade = await my.apps.sharesMade();
+		return c.html(await (<AppsSettings sharesMade={sharesMade} language={languageOf(c)} />).toString());
+	});
+
+	// Whether an app the assistant makes for them in a conversation of their own is shared with the family at its first
+	// publish: the switch shows what it says, so the answer is empty. Someone without the card is answered not found.
+	app.post("/settings/apps/shares-made", async (c) => {
+		const on = field(await c.req.parseBody(), "on") === "on";
+		const my = me(c);
+		if (!(await makesApps(my))) {
+			return c.notFound();
+		}
+		await my.apps.setSharesMade(on);
+		return c.body(null, 204);
 	});
 
 	// A connector their conversations have, or no longer have, from their next message: the switch in Settings shows

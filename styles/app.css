@@ -189,19 +189,25 @@
 	.btn.composer-attach {
 		@apply bg-secondary text-secondary-foreground hover:bg-accent dark:hover:bg-accent;
 	}
-	.composer-send {
+	/* Send, and dictation's check, which holds its corner while a recording runs (below). */
+	.composer-send,
+	.composer-dictate-done {
 		@apply disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100;
 	}
 	/* While a message is on its way (htmx's request class on the form), Send is a spinner, in its colours though it
-	   takes no second tap. */
+	   takes no second tap; so is the check while the server transcribes. */
 	.send-spinner,
-	.composer.htmx-request .composer-send > :not(.send-spinner) {
+	.dictate-spinner,
+	.composer.htmx-request .composer-send > :not(.send-spinner),
+	.composer[data-dictating="transcribing"] .composer-dictate-done > :not(.dictate-spinner) {
 		display: none;
 	}
-	.composer.htmx-request .composer-send {
+	.composer.htmx-request .composer-send,
+	.composer[data-dictating="transcribing"] .composer-dictate-done {
 		@apply bg-primary text-primary-foreground;
 	}
-	.composer.htmx-request .send-spinner {
+	.composer.htmx-request .send-spinner,
+	.composer[data-dictating="transcribing"] .dictate-spinner {
 		@apply flex motion-safe:animate-spin;
 	}
 
@@ -226,7 +232,8 @@
 	/* One rounded card, like the Claude apps' composer: the text across the whole width, then a row of its own for the
 	   buttons, the + at the start and Send (and Stop) at the end. On a phone at rest, empty and unfocused, it is one pill
 	   instead: the +, the placeholder and Send on one row (below). The buttons sit in the same corners either way, so the
-	   change moves neither them nor the card's bottom edge. Its radius is the buttons' plus their padding.
+	   change moves neither them nor the card's bottom edge, but for an answer's Stop, which holds Send's corner in the
+	   pill. Its radius is the buttons' plus their padding.
 	   The outline button's surface: lighter than the page, so the composer reads as a card rather than a cut-out.
 	   On the home page it sits in Basecoat's `.empty`, which centres and balances its lines for the heading: both are
 	   inherited, so the card says its own: a message starts at the left as in a conversation, and does not move its
@@ -379,7 +386,7 @@
 		.code-block .copy-button {
 			@apply size-8;
 		}
-		/* An answer's two buttons sit apart, and their tap areas, 40px across, reach each other's edge: closer, a finger
+		/* An answer's buttons sit apart, and their tap areas, 40px across, reach each other's edge: closer, a finger
 		   meant for one would get the other. */
 		.answer-toolbar {
 			@apply gap-2;
@@ -395,15 +402,25 @@
 	/* A phone's composer at rest, empty and with no file: one pill, the placeholder between the + and Send. Once its
 	   text is focused (data-open, which app/composer.js keeps until the focus goes nowhere), or holds words or files,
 	   it opens into the card's two rows, and stays so while it holds them. A tap on the + at rest leaves the pill. The
-	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines. */
+	   model picker waits for the card: beside the placeholder, a name of any length would squeeze it onto more lines.
+	   While an answer runs, Stop takes Send's corner, as Send has nothing to send in an empty pill: four buttons would
+	   leave the placeholder a few words' room. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
 		.composer:not(
 				[data-open],
 				[data-dictating],
 				:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
 			) {
+			/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
+			   taller. One longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
+			   ellipsis on a textarea's: from the end of its text, inside the padding. The pill holds no text of the
+			   person's, which the fade would hide. */
 			& > .composer-input {
 				@apply col-span-1 col-start-2 min-h-12 px-1.5 py-3;
+				mask-image: linear-gradient(to left, transparent 0.375rem, #000 2.5rem);
+			}
+			& > .composer-input::placeholder {
+				@apply truncate;
 			}
 			& > .composer-lead,
 			& > .composer-actions {
@@ -412,33 +429,49 @@
 			& > .composer-lead > .composer-model {
 				@apply hidden;
 			}
+			body[data-busy="true"] & > .composer-actions {
+				& > .composer-send {
+					@apply hidden;
+				}
+				& > .stop-button {
+					@apply order-last;
+				}
+			}
 		}
 	}
 
-	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send; while it
-	   records, a red dot and how long it has listened, with a cancel beside it; while the server transcribes, a spinner.
-	   On a phone at rest, a recording opens the composer into its card (above), so the timer and the cancel have room. */
+	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send. While it
+	   records, the mic shows a red dot and how long it has listened, a bin before it discards the recording, and a check
+	   takes Send's corner, in its colours: the one way on, where the thumb goes to finish, and far from the bin. Send
+	   has nothing to do with what is said, and comes back once the text lands. While the server transcribes, the check
+	   spins. On a phone at rest, a recording opens the composer into its card (above), so the row has room. */
 	.composer-dictate,
 	.composer-dictate-cancel,
+	.composer-dictate-done,
 	.dictate-dot,
-	.dictate-time,
-	.dictate-spinner {
+	.dictate-time {
 		display: none;
 	}
 	html[data-dictation] .composer-dictate,
-	html[data-dictation]
-		.composer:is([data-dictating="starting"], [data-dictating="recording"])
-		.composer-dictate-cancel {
+	html[data-dictation] .composer:is([data-dictating="starting"], [data-dictating="recording"]) .composer-dictate-cancel,
+	html[data-dictation] .composer[data-dictating] .composer-dictate-done {
 		display: inline-flex;
+	}
+	.composer[data-dictating] .composer-send {
+		display: none;
 	}
 	.btn.composer-dictate,
 	.btn.composer-dictate-cancel {
 		@apply text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent;
 	}
+	/* Apart from the timer, which finishes too: a finger meant for it never lands on the bin, nor on Stop beside it. */
+	.btn.composer-dictate-cancel {
+		@apply mx-1.5;
+	}
 	.composer[data-dictating="recording"] .btn.composer-dictate {
 		@apply w-auto gap-1.5 bg-destructive/10 px-3 text-destructive hover:bg-destructive/15 dark:bg-destructive/20 dark:hover:bg-destructive/25;
 	}
-	.composer:where([data-dictating="recording"], [data-dictating="transcribing"]) .composer-dictate > svg {
+	.composer:where([data-dictating="recording"]) .composer-dictate > svg {
 		display: none;
 	}
 	.composer[data-dictating="recording"] .dictate-dot {
@@ -446,9 +479,6 @@
 	}
 	.composer[data-dictating="recording"] .dictate-time {
 		@apply block text-sm font-medium tabular-nums;
-	}
-	.composer[data-dictating="transcribing"] .dictate-spinner {
-		@apply flex motion-safe:animate-spin;
 	}
 	.dictate-status {
 		@apply text-destructive;
@@ -1394,11 +1424,28 @@
 		inset: -0.375rem -0.125rem;
 	}
 
-	/* Under each answered turn: back to its start, then its menu. A pointer sees it while it hovers the turn or a key
+	/* Under each answered turn: back to its start, then its actions, each a button of its own and when and how long
+	   after them, or on a phone, short of room, in a menu. A pointer sees it while it hovers the turn or a key
 	   focuses the toolbar, or while it says why Ask again was refused; a touch screen, which has no hover, always does.
 	   It shows and hides at once: Safari can leave a fading-out element painted after it reaches transparent. */
 	.answer-toolbar {
 		@apply -mt-1 -ms-1.5 flex w-fit items-center gap-1 py-0.5 pe-3 text-xs text-muted-foreground;
+	}
+	.answer-actions {
+		@apply contents max-md:hidden;
+	}
+	.answer-toolbar > .dropdown-menu {
+		@apply md:hidden;
+	}
+	/* While the toolbar says why Ask again was refused, the line has the note's room. While an answer is read aloud,
+	   Stop reading floats over the transcript's end, at the composer's end: on a column narrow beside the sidebar it
+	   would cover the last answer's note, which goes. */
+	.answer-note {
+		@apply ms-1 whitespace-nowrap;
+	}
+	.answer-toolbar:has(> .limit-refusal:not([hidden])) .answer-note,
+	body[data-reading] #entries .turn:last-child > .answer-toolbar .answer-note {
+		display: none;
 	}
 	@media (hover: hover) {
 		.turn:not(:hover) > .answer-toolbar:not(:focus-within, :has(> .limit-refusal:not([hidden]))) {
@@ -1421,11 +1468,16 @@
 	   (data-web-audio, which app/speech.js sets), or else where the device has a voice of its own for the answer's
 	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. The
 	   hiding rule outranks Basecoat's item, and app/speech.js keeps the menu's keys off a hidden one. While an answer
-	   is read, its item says Stop reading. */
+	   is read, its item says Stop reading, and its button, with a square, says so to a screen reader and in its
+	   tooltip. */
 	.dropdown-menu [data-speak],
+	.answer-actions [data-speak],
 	[data-speak] .speak-stop,
 	[data-speak][data-reading] .speak-start {
 		display: none;
+	}
+	[data-speak][data-reading][data-reading-tooltip]::before {
+		content: attr(data-reading-tooltip);
 	}
 	html[data-cloud-voice][data-web-audio] [data-speak],
 	html[data-voices~="en"] [data-speak][data-lang="en"],
@@ -2835,14 +2887,12 @@
 	.app-tile-address {
 		@apply truncate text-xs text-muted-foreground;
 	}
+	/* The name to type to delete an app, in the dialog, written as the tile's address writes it. */
+	.app-delete-name {
+		@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.875em] break-all text-foreground;
+	}
 	.app-tile-menu {
 		@apply absolute end-2 top-2 z-10 has-[[aria-expanded=true]]:z-20;
-	}
-	.app-list {
-		@apply flex flex-col divide-y rounded-lg border;
-	}
-	.app-row {
-		@apply flex min-w-0 items-center gap-2 px-3 py-2;
 	}
 	/* An app's page: on a wide screen its screen under the page's header, as any page's content; on a phone, a thin bar
 	   in place of the header, as the panel's (`panel-header`), and the screen over the rest, edge to edge, inside the
@@ -2918,8 +2968,5 @@
 		.screen-line[data-waiting] {
 			@apply animate-pulse;
 		}
-	}
-	.screen-link {
-		@apply text-foreground underline underline-offset-2;
 	}
 }

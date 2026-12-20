@@ -435,22 +435,28 @@ test("the composer's + switches each connector, with the draft's sent with its f
 			language: "fr",
 			library: { on: true },
 			connectors: {
-				switches: ["wiki", "recipes", "cliquet"].map((id) => ({
-					connector: {
-						id,
-						builtIn: false as const,
-						label: id,
-						about: ".",
-						...(id === "cliquet" ? { apps: true as const } : {}),
+				switches: [
+					...["wiki", "recipes"].map((id) => ({
+						connector: { id, builtIn: false as const, label: id, about: "." },
+						on: true,
+					})),
+					{
+						connector: {
+							id: "family-apps",
+							builtIn: true as const,
+							label: "connectorApps" as const,
+							about: "connectorAppsAbout" as const,
+						},
+						on: true,
 					},
-					on: true,
-				})),
+				],
 			},
 		}),
 	);
 	const itemOf = (id: string) =>
 		new RegExp(`data-composer-switch="connector-${id}">(.*?)</button>`).exec(four)?.[1] ?? "";
-	assert.match(itemOf("cliquet"), /<rect width="7"/, "the menu keeps each switch's icon: the apps' grid");
+	assert.match(itemOf("family-apps"), /<rect width="7"/, "the menu keeps each switch's icon: the apps' grid");
+	assert.match(itemOf("family-apps"), /Apps de la famille/);
 	assert.doesNotMatch(itemOf("wiki"), /<rect/, "another connector's plug");
 	assert.equal(four.match(/aria-checked="true"/g)?.length, 4, "the library ticks as a connector does");
 

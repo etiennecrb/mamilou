@@ -1,13 +1,15 @@
 // The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and
-// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, and a
-// list and a long conversation for each context below), then in each engine named (chromium, webkit; both by default),
+// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, an app
+// of the person's own shared with the family from the Apps page once its dialog asked, and a list and a long
+// conversation for each context below), then in each engine named (chromium, webkit; both by default),
 // at desktop and phone width and on an emulated phone, each in a context of its own and the three at once, loads every
 // page and fails on any page error, console error or failed request, and tries what the modules do: the shortcut
 // hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap and by
 // number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves on
 // a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the composer's model
-// picker, an answer's menu with its timing, and a message's editor opened from its menu by a long press on a touch
-// screen; the home composer's text at the left; and, on a phone, a conversation with long content that slides nothing
+// picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
+// editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a
+// phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
 // sideways, and no toast as a page comes back to the foreground while its stream reconnects. What a context changes is
 // its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
@@ -274,20 +276,10 @@ async function seed(browser, base) {
 		"chromium: a row's menu still opens once a morph has moved it",
 		(await moved.getAttribute("aria-expanded")) === "true",
 	);
-	// The faux Cliquet as the family's, through the owner's connectors page's posts, and a conversation that shows the
-	// shopping app's screen.
+	// The faux Cliquet is the family's apps' built-in connector here, as the development server opens it. Two added
+	// connectors beside it, the faux one twice, so the composer's + holds three switches.
 	const posting = async (path, body) =>
 		fetch(`${base}${path}`, { method: "POST", headers: { "hx-request": "true" }, body: new URLSearchParams(body) });
-	const review = (
-		await posting("/connectors", {
-			label: "Family apps",
-			sentence: "The family's apps.",
-			address: "https://faux.invalid/apps/me/mcp",
-		})
-	).headers.get("hx-redirect");
-	await posting(review, { sentence: "yours" });
-	await posting("/connectors/familyapps/apps-service", { on: "on" });
-	// Two more added connectors, the faux one twice, so the composer's + holds three switches.
 	for (const label of ["Words", "Dictionary"]) {
 		const lookup = (
 			await posting("/connectors", { label, sentence: "Looks words up.", address: "https://faux.invalid/mcp" })
@@ -335,6 +327,58 @@ async function seed(browser, base) {
 	const showing = await send(context, base, "show the shopping app");
 	const withScreen = new URL(showing.url()).pathname;
 	await showing.close();
+	// The Apps page: an app made in the person's own conversation is theirs alone, in Mine above the family's, until
+	// they share it from its menu, once the app's own dialog said what the family will see.
+	await (await send(context, base, "build the diary app")).close();
+	const appsPage = await open(context, `${base}/apps`);
+	const sections = await appsPage.locator("#notes-main h2[id^='apps-']").allTextContents();
+	check(
+		"chromium: the Apps page shows the person's own apps, then the family's, and nothing shared with one person",
+		sections.join() === "Mine,The family’s",
+		JSON.stringify(sections),
+	);
+	const diaryTile = () =>
+		appsPage.locator(".app-tile", { has: appsPage.locator(".app-tile-link", { hasText: "Diary" }) });
+	check(
+		"chromium: an app made in a private conversation is the person's alone",
+		((await diaryTile().textContent()) ?? "").includes("Only you"),
+	);
+	const confirming = appsPage.locator("#confirm-dialog");
+	const native = [];
+	appsPage.on("dialog", async (shown) => {
+		native.push(shown.message());
+		await shown.dismiss();
+	});
+	await diaryTile().locator(".app-tile-menu > button").click();
+	await appsPage.locator('[role=menuitem][hx-post="/apps/share"]').click();
+	// The dialog element is open, its box drawn by what it holds: whether it is open says it is shown.
+	const asked = await appsPage
+		.waitForFunction(() => document.getElementById("confirm-dialog")?.open === true, null, { timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	const question = asked ? await confirming.locator("[data-confirm-question]").textContent() : "";
+	const detail = asked ? await confirming.locator("[data-confirm-detail]").textContent() : "";
+	check(
+		"chromium: sharing one's own app asks first, saying what the family will see",
+		question === "Share Diary with the family?" && (detail ?? "").startsWith("Everyone in the family will see it"),
+		JSON.stringify({ question, detail, native }),
+	);
+	if (asked) {
+		await confirming.locator("[data-confirm-yes]").click();
+	}
+	const sharedNow = await appsPage
+		.waitForFunction(
+			() =>
+				[...document.querySelectorAll(".app-tile")].some(
+					(tile) => tile.textContent.includes("Diary") && tile.textContent.includes("Shared with the family"),
+				),
+			null,
+			{ timeout: 10_000 },
+		)
+		.then(() => true)
+		.catch(() => false);
+	check("chromium: once confirmed, the person's app is shared with the family", sharedNow);
+	await appsPage.close();
 	const projects = await open(context, `${base}/projects`);
 	await projects.locator("[data-new-project]").first().click();
 	await projects.fill("#project-form input[name=title]", "Trip to Lisbon");
@@ -731,6 +775,49 @@ async function sweep(
 			(restingRows.phone ? restingRows.beside : restingRows.below),
 		JSON.stringify({ focusedRows, restingRows }),
 	);
+	// A phone's pill while an answer runs: Stop holds Send's corner, and the placeholder keeps to one line however narrow
+	// the screen (an iPhone's Display Zoom gives 320 px) and however long her name.
+	if (restingRows.phone) {
+		at("reading a phone's resting composer while an answer runs");
+		const chat = await look(withFile);
+		await chat.setViewportSize({ width: 320, height: chat.viewportSize()?.height ?? 700 });
+		// Set and read in one go, two frames apart: a stream update in between could take data-busy away.
+		const pill = await chat.evaluate(async () => {
+			const form = document.getElementById("composer");
+			const text = form.elements.text;
+			document.activeElement?.blur();
+			document.body.dataset.busy = "true";
+			// Empty, as the pill is: a draft kept from another check would open the card.
+			text.value = "";
+			text.placeholder = "Écrire à Grand-mère Louise-Marie";
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			const style = getComputedStyle(text);
+			// Between one line and two, so a sub-pixel never decides it.
+			const oneLine =
+				1.5 * Number.parseFloat(style.lineHeight) +
+				Number.parseFloat(style.paddingTop) +
+				Number.parseFloat(style.paddingBottom);
+			const shown = [...form.querySelectorAll(".composer-actions > .btn")]
+				.filter((button) => button.offsetWidth > 0)
+				.sort((a, b) => a.getBoundingClientRect().right - b.getBoundingClientRect().right);
+			return {
+				height: text.getBoundingClientRect().height,
+				oneLine,
+				wrap: getComputedStyle(text, "::placeholder").whiteSpace,
+				last: shown.at(-1)?.className,
+				send: form.querySelector("[data-send]").offsetWidth,
+			};
+		});
+		check(
+			`${name}: a phone's pill keeps its placeholder on one line beside Stop, which holds Send's corner`,
+			pill.height < pill.oneLine &&
+				pill.wrap === "nowrap" &&
+				pill.send === 0 &&
+				/\bstop-button\b/.test(pill.last ?? ""),
+			JSON.stringify(pill),
+		);
+		await chat.close();
+	}
 
 	if ((page.viewportSize()?.width ?? 1280) < 768) {
 		await page.getByRole("button", { name: "Show sidebar" }).first().click();
@@ -1048,21 +1135,87 @@ async function sweep(
 	at("watching what rises into place");
 	await asking.addInitScript(() => {
 		window.entrances = [];
+		// The pending messages marked to enter (`marked`); of those that went before their entrance started, the ones
+		// gone before their first frame (`unframed`), and the others (`missed`).
+		window.pending = { marked: 0, unframed: 0, missed: 0 };
+		// The page's own streams as they open, by path.
+		window.openStreams = new Set();
+		document.addEventListener("htmx:sseOpen", (event) => {
+			if (event.target === document.body && event.detail.source) {
+				window.openStreams.add(new URL(event.detail.source.url).pathname);
+			}
+		});
+		const started = new WeakSet();
+		const framed = new WeakSet();
 		document.addEventListener(
 			"animationstart",
 			(event) => {
 				if (event.animationName === "enter") {
+					started.add(event.target);
 					const where = ["entries", "pending-messages", "live"].find((id) => event.target.closest(`#${id}`));
 					window.entrances.push(`${where} ${event.target.matches(".own-message") ? "message" : "block"}`);
 				}
 			},
 			true,
 		);
+		new MutationObserver((records) => {
+			for (const record of records) {
+				if (record.target.id !== "pending-messages") {
+					continue;
+				}
+				for (const node of record.addedNodes) {
+					if (node.nodeType === Node.ELEMENT_NODE && node.dataset.enter !== undefined) {
+						window.pending.marked += 1;
+						// Drawn once two frames went by: the first lays it out with its animation, the second starts it.
+						requestAnimationFrame(() => requestAnimationFrame(() => framed.add(node)));
+					}
+				}
+				for (const node of record.removedNodes) {
+					if (node.nodeType !== Node.ELEMENT_NODE || started.has(node) || node.dataset.enter === undefined) {
+						continue;
+					}
+					if (framed.has(node)) {
+						window.pending.missed += 1;
+					} else {
+						// The transcript brought the message before the pending copy was ever drawn, so its entrance could not
+						// start, and the transcript's copy, which took its place, rightly does not rise again: the message left
+						// the composer marked to rise, which is all the reader could have seen of it.
+						window.pending.unframed += 1;
+						window.entrances.push("pending-messages message");
+					}
+				}
+			}
+		}).observe(document, { childList: true, subtree: true });
 	});
 	await asking.reload();
-	await asking.waitForTimeout(1000);
+	// Ready to send: the conversation's stream open, so its first snapshot is in before anything is counted, and then
+	// the composer wired, which the request ID composer.js gives the typed message says.
+	const stream = `${new URL(asking.url()).pathname}/stream`;
+	const streamOpen = await asking
+		.waitForFunction((path) => window.openStreams?.has(path), stream, { timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	await asking.waitForTimeout(300);
 	const onLoad = await asking.evaluate(() => window.entrances.length);
 	await asking.fill("#composer textarea[name=text]", "what time is it");
+	const wired = await asking
+		.waitForFunction(
+			() =>
+				document.querySelector("#composer input[name=requestId]")?.value !== "" &&
+				document.querySelector("#composer [data-send]")?.disabled === false,
+			null,
+			{ timeout: 5000 },
+		)
+		.then(() => true)
+		.catch(() => false);
+	// Whatever loads the page again between the send and the check, which would start the count over.
+	const navigations = [];
+	const navigated = (frame) => {
+		if (frame === asking.mainFrame()) {
+			navigations.push(new URL(frame.url()).pathname);
+		}
+	};
+	asking.on("framenavigated", navigated);
 	if (await asking.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
 		await asking.locator("#composer button[type=submit]").click();
 	} else {
@@ -1071,12 +1224,14 @@ async function sweep(
 	await asking.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
 	await idle(asking);
 	await asking.waitForTimeout(1500);
+	asking.off("framenavigated", navigated);
 	const entrances = await asking.evaluate(() => [...window.entrances].sort().join(", "));
+	const pending = await asking.evaluate(() => window.pending);
 	const marked = await asking.locator("[data-enter]").count();
 	check(
 		`${name}: only a new message and answer rise into place, once`,
 		onLoad === 0 && entrances === "live block, pending-messages message" && marked === 0,
-		JSON.stringify({ onLoad, entrances, marked }),
+		JSON.stringify({ onLoad, entrances, marked, pending, streamOpen, wired, navigations }),
 	);
 
 	// On a slow network, a message shows faded as it leaves and the composer clears at once; it stays put through the
@@ -1157,62 +1312,119 @@ async function sweep(
 		await unworked.close();
 	}
 
-	// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
-	// nothing sideways: a sheet on a touch screen.
-	at("opening an answer's menu");
-	const more = asking.locator("#entries .answer-toolbar button[aria-haspopup]").last();
-	/** Where `button`'s answer menu shows: in a sheet, or above or below it, wholly in the transcript under its header. */
-	const answerMenuOf = (button) =>
-		button.evaluate((node) => {
-			const popover = node.parentElement.querySelector("[data-popover]");
+	// A phone gathers an answer's actions in a menu. A wide screen shows them as buttons of their own, then when and how
+	// long, while the pointer is on the answer, and no menu: Copy answer copies the text the menu's item holds, and Read
+	// aloud shows only where the browser has a voice for the answer's language.
+	if (narrow) {
+		// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
+		// nothing sideways: a sheet on a touch screen.
+		at("opening an answer's menu");
+		const more = asking.locator("#entries .answer-toolbar button[aria-haspopup]").last();
+		/**
+		 * Where `button`'s answer menu shows: in a sheet, or above or below it, wholly in the transcript under its
+		 * header.
+		 */
+		const answerMenuOf = (button) =>
+			button.evaluate((node) => {
+				const popover = node.parentElement.querySelector("[data-popover]");
+				const scroller = document.getElementById("scroller");
+				const box = popover.getBoundingClientRect();
+				const view = scroller.getBoundingClientRect();
+				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+				return {
+					shown: popover.getAttribute("aria-hidden") === "false",
+					sheet: popover.matches(":popover-open"),
+					above: box.bottom <= node.getBoundingClientRect().top,
+					below: box.top >= node.getBoundingClientRect().bottom,
+					inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
+					note: popover.querySelector(".menu-note")?.textContent ?? "",
+					wide: scroller.scrollWidth - scroller.clientWidth,
+				};
+			});
+		await more.click();
+		await asking.waitForTimeout(400);
+		const answerMenu = await answerMenuOf(more);
+		check(
+			`${name}: an answer's menu says how long it worked and when, ${answerMenu.sheet ? "in a sheet" : "above its button"}`,
+			answerMenu.shown &&
+				(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
+				answerMenu.note.includes("Worked for") &&
+				answerMenu.wide <= 0,
+			JSON.stringify(answerMenu),
+		);
+		await more.focus();
+		await asking.keyboard.press("Escape");
+		await asking.waitForTimeout(400);
+		if (!answerMenu.sheet) {
+			// An answer just under the header has too little of the transcript above it: its menu opens below instead.
+			const first = asking.locator("#entries .answer-toolbar button[aria-haspopup]").first();
+			await first.evaluate((button) => {
+				const scroller = document.getElementById("scroller");
+				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+				scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header - 16;
+			});
+			await asking.waitForTimeout(300);
+			await first.click();
+			await asking.waitForTimeout(400);
+			const nearTop = await answerMenuOf(first);
+			check(
+				`${name}: an answer's menu just under the header opens where it shows whole`,
+				nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
+				JSON.stringify(nearTop),
+			);
+			await first.focus();
+			await asking.keyboard.press("Escape");
+			await asking.waitForTimeout(400);
+		}
+	} else {
+		at("an answer's own buttons");
+		const turn = asking.locator("#entries .turn:has(> .answer-toolbar)").last();
+		await turn.hover();
+		await asking.waitForTimeout(200);
+		const buttons = await turn.evaluate(async (node) => {
+			const toolbar = node.querySelector(":scope > .answer-toolbar");
+			const shown = (element) => element?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+			const read = toolbar.querySelector(".answer-actions > [data-speak]");
+			const html = document.documentElement.dataset;
+			const voices = (html.voices ?? "").split(" ");
+			const note = toolbar.querySelector(".answer-note");
+			const copy = toolbar.querySelector("[data-copy-answer]");
+			let copied;
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText: async (text) => (copied = text) },
+			});
+			copy.click();
+			await new Promise((resolve) => setTimeout(resolve, 100));
 			const scroller = document.getElementById("scroller");
-			const box = popover.getBoundingClientRect();
-			const view = scroller.getBoundingClientRect();
-			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+			const box = toolbar.getBoundingClientRect();
 			return {
-				shown: popover.getAttribute("aria-hidden") === "false",
-				sheet: popover.matches(":popover-open"),
-				above: box.bottom <= node.getBoundingClientRect().top,
-				below: box.top >= node.getBoundingClientRect().bottom,
-				inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
-				note: popover.querySelector(".menu-note")?.textContent ?? "",
+				menu: shown(toolbar.querySelector(":scope > .dropdown-menu")),
+				shown: [...toolbar.querySelectorAll(".answer-actions > .btn")]
+					.filter(shown)
+					.map((button) => button.getAttribute("aria-label") ?? button.querySelector(".sr-only")?.textContent),
+				read:
+					shown(read) ===
+					(voices.includes(read.dataset.lang) || (html.cloudVoice !== undefined && html.webAudio !== undefined)),
+				note: shown(note) ? note.textContent : "",
+				copied: Boolean(copied) && copied === toolbar.querySelector("[data-copy]").dataset.copy,
+				marked: copy.dataset.copied === "true",
+				inside: box.right <= scroller.getBoundingClientRect().right,
 				wide: scroller.scrollWidth - scroller.clientWidth,
 			};
 		});
-	await more.click();
-	await asking.waitForTimeout(400);
-	const answerMenu = await answerMenuOf(more);
-	check(
-		`${name}: an answer's menu says how long it worked and when, ${answerMenu.sheet ? "in a sheet" : "above its button"}`,
-		answerMenu.shown &&
-			(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
-			answerMenu.note.includes("Worked for") &&
-			answerMenu.wide <= 0,
-		JSON.stringify(answerMenu),
-	);
-	await more.focus();
-	await asking.keyboard.press("Escape");
-	await asking.waitForTimeout(400);
-	if (!answerMenu.sheet) {
-		// An answer just under the header has too little of the transcript above it: its menu opens below instead.
-		const first = asking.locator("#entries .answer-toolbar button[aria-haspopup]").first();
-		await first.evaluate((button) => {
-			const scroller = document.getElementById("scroller");
-			const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
-			scroller.scrollTop += button.getBoundingClientRect().top - scroller.getBoundingClientRect().top - header - 16;
-		});
-		await asking.waitForTimeout(300);
-		await first.click();
-		await asking.waitForTimeout(400);
-		const nearTop = await answerMenuOf(first);
 		check(
-			`${name}: an answer's menu just under the header opens where it shows whole`,
-			nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
-			JSON.stringify(nearTop),
+			`${name}: an answer shows its actions as buttons, and how long it worked and when, without a menu`,
+			!buttons.menu &&
+				buttons.shown.includes("Copy answer") &&
+				buttons.read &&
+				buttons.note.includes("Worked for") &&
+				buttons.copied &&
+				buttons.marked &&
+				buttons.inside &&
+				buttons.wide <= 0,
+			JSON.stringify(buttons),
 		);
-		await first.focus();
-		await asking.keyboard.press("Escape");
-		await asking.waitForTimeout(400);
 	}
 
 	// A conversation's menu: a popover by its button under a pointer, a sheet along the bottom edge on a touch screen,
@@ -1679,6 +1891,17 @@ async function sweep(
 	if (coarse && appPage) {
 		at("opening an app's page on a phone");
 		const swiping = await open(context, `${base}${appPage}`, watch);
+		// The page's own streams as they open, by path: going back lands on the Apps page, whose stream must be open
+		// before the check leaves it, since WebKit reports a stream left while it connects as a failed access control
+		// check and an SSE error.
+		await swiping.addInitScript(() => {
+			window.openStreams = new Set();
+			document.addEventListener("htmx:sseOpen", (event) => {
+				if (event.target === document.body && event.detail.source) {
+					window.openStreams.add(new URL(event.detail.source.url).pathname);
+				}
+			});
+		});
 		// On a phone it opens as the panel does: a thin bar that says App and closes it, then the screen over the rest.
 		const opened = await swiping
 			.waitForSelector(".screen-frame", { timeout: 10_000 })
@@ -1710,6 +1933,7 @@ async function sweep(
 		const swipe = (x, y) =>
 			swiping.evaluate(
 				async ([x, y]) => {
+					window.openStreams?.clear();
 					const top = document.elementFromPoint(x, y);
 					for (const [type, at] of [
 						["touchstart", x],
@@ -1730,11 +1954,18 @@ async function sweep(
 				},
 				[x, y],
 			);
-		const back = () =>
-			swiping
+		const back = async () => {
+			const landed = await swiping
 				.waitForURL((url) => url.pathname === "/apps", { timeout: 10_000 })
 				.then(() => true)
 				.catch(() => false);
+			if (landed) {
+				await swiping
+					.waitForFunction(() => window.openStreams?.has("/apps/stream"), null, { timeout: 10_000 })
+					.catch(() => {});
+			}
+			return landed;
+		};
 		// From the bar, then from the strip along the left edge over the frame, which keeps its own touches.
 		const fromBar = await swipe(20, 30);
 		const barLanded = await back();
