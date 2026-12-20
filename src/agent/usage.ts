@@ -12,7 +12,8 @@
 // Who pays a run is the person whose input started it, its `by` (`transcript.ts`), in a shared conversation too, and a
 // steer that joins the run changes nothing; a scheduled run's is its task's owner, or the family for a family task.
 // The family's records name no conversation, so a conversation erased (`purgeDeleted`) leaves no number behind: its
-// own `app.spend` goes with it, and its spend stays in the month.
+// own `app.spend` goes with it, and its spend stays in the month. A person removed from the family leaves what they
+// spent in each month too, under no name, and whoever takes over what they shared pays what they paid (`foldSpend`).
 //
 // This module reads no configuration (the family's time zone and the conversations' owners come from the agent), so
 // the interface may import its types.
@@ -34,7 +35,7 @@ import {
 	type UsageState,
 } from "@earendil-works/pi-durable";
 import type { Charge } from "./complete.ts";
-import { nameOf, type PeopleData } from "./people.ts";
+import { nameOf, People, type PeopleData } from "./people.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { localDay } from "./zone.ts";
 
@@ -93,6 +94,11 @@ export type MonthTotals = {
 	total: number;
 	family: number;
 	people: Record<string, number>;
+	/**
+	 * What the people who left the family since had spent, all together (`foldSpend`): out of `people`, still in
+	 * `total`. Absent until someone who spent that month leaves.
+	 */
+	left?: number;
 	days: Record<string, number>;
 	alerts: Partial<Record<`${AlertLevel}`, number>>;
 	/** When each alert's push went: one reached and not pushed is pushed at the next start. Absent before #51. */
@@ -206,8 +212,9 @@ export type BudgetAlert = { level: AlertLevel; month: string };
 export type PersonSpend = { email: string; name: string; spent: number; cap?: number };
 
 /**
- * A month as the owner's page shows it: its total, the family's own requests, each person who spent, most first, each
- * day that has records, the budget alerts sent, and the limits as they are now.
+ * A month as the owner's page shows it: its total, the family's own requests, each person who spent, most first, what
+ * the people who left since had spent, each day that has records, the budget alerts sent, and the limits as they are
+ * now.
  */
 export type UsageReport = {
 	month: string;
@@ -216,6 +223,8 @@ export type UsageReport = {
 	total: number;
 	family: number;
 	people: PersonSpend[];
+	/** With `family` and `people`, it adds up to `total`. Absent while nobody who spent that month left. */
+	left?: number;
 	days: { day: string; spent: number }[];
 	alerts: { level: AlertLevel; at: number }[];
 	limits: Limits;
@@ -426,6 +435,54 @@ export async function handOverSpend(
 			spend.payer = { ...spend.payer, person: to };
 		}
 	}
+}
+
+/**
+ * Inside the commit that removes `leaver` from the family (`removePerson` in `agent.ts`), and again once the requests
+ * of the runs it stopped are recorded (`foldLate`): their cap goes; in each of `months`, those that have records
+ * (`months`), what they spent joins what the people who left spent, so they are no longer one of the month's people
+ * and its total stands; and each of `conversations`, those that stay, whose latest run they paid is `heir`'s to pay
+ * until someone else writes in it. The days' records keep their address: they say who asked what, and nothing reads
+ * them to act. Writes documents only. Run again, it changes nothing unless a request was charged to them since.
+ */
+export async function foldSpend(
+	tx: Tx,
+	leaver: string,
+	heir: string,
+	months: readonly string[],
+	conversations: readonly ConversationId[],
+): Promise<void> {
+	const limits = await tx.doc(UsageLimits);
+	if (limits.personCaps[leaver] !== undefined) {
+		delete limits.personCaps[leaver];
+	}
+	for (const month of months) {
+		const totals = await tx.doc(UsageMonth, month, null);
+		const spent = totals.people[leaver];
+		if (spent !== undefined) {
+			totals.left = (totals.left ?? 0) + spent;
+			delete totals.people[leaver];
+		}
+	}
+	for (const id of conversations) {
+		const spend = await tx.doc(ConversationSpend, id);
+		if (spend.payer?.person === leaver) {
+			spend.payer = { ...spend.payer, person: heir };
+		}
+	}
+}
+
+/**
+ * The people the limits form lists, by address: whoever spent in the month `totals` are of, the people who gave a
+ * name, those `known` lists, and those with a cap.
+ */
+function listed(
+	totals: Readonly<MonthTotals>,
+	people: Readonly<PeopleData>,
+	known: Iterable<string>,
+	caps: Readonly<Record<string, number>>,
+): Set<string> {
+	return new Set([...Object.keys(totals.people), ...Object.keys(people.names), ...known, ...Object.keys(caps)]);
 }
 
 /** A usage's counts, as `Counted` keeps them. */
@@ -874,15 +931,27 @@ export function ledger(deps: LedgerDeps) {
 					return at === undefined ? [] : [{ level, at }];
 				}),
 				limits: set,
+				...(totals.left === undefined ? {} : { left: totals.left }),
 			};
 		},
 		months,
 		limits,
-		/** Change the limits as `change` says; a LimitsError, which says why, changes nothing. */
-		async setLimits(change: LimitsChange): Promise<Limits> {
+		/**
+		 * Change the limits as `change` says; a LimitsError, which says why, changes nothing. With `known`, those the
+		 * form lists whatever they spent (`people`), a cap for someone the form would not list is ignored: a form
+		 * rendered before a person was removed does not bring them back.
+		 */
+		async setLimits(change: LimitsChange, known?: Iterable<string>): Promise<Limits> {
 			return harness.commit(async (tx) => {
 				const data = await tx.doc(UsageLimits);
-				changeLimits(data, change);
+				let asked = change;
+				if (change.personCaps !== undefined && known !== undefined) {
+					const totals = await tx.doc(UsageMonth, monthOf(now(), timeZone), null);
+					const shown = listed(totals, await tx.doc(People), known, data.personCaps);
+					const caps = Object.entries(change.personCaps).filter(([person]) => shown.has(person));
+					asked = { ...change, personCaps: Object.fromEntries(caps) };
+				}
+				changeLimits(data, asked);
 				return limitsOf(data);
 			}, context);
 		},
@@ -892,15 +961,35 @@ export function ledger(deps: LedgerDeps) {
 		 */
 		async people(people: PeopleData, known: Iterable<string>): Promise<PersonSpend[]> {
 			const [totals, set] = await Promise.all([totalsOf(monthOf(now(), timeZone)), limits()]);
-			const emails = new Set([
-				...Object.keys(totals.people),
-				...Object.keys(people.names),
-				...known,
-				...Object.keys(set.personCaps),
-			]);
-			return [...emails]
+			return [...listed(totals, people, known, set.personCaps)]
 				.map((email) => personSpend(people, set, email, spentBy(totals, email)))
 				.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
+		},
+		/**
+		 * Once the commit that removed `leaver` is stored and the runs it stopped are over: fold again
+		 * (`foldSpend`) what those runs were charged to them meanwhile, in the months that have records now. And the
+		 * runs their input started, now over, stop saying who pays `conversations`' next requests, title or recap:
+		 * whoever paid the latest run does, `heir` where that was them.
+		 */
+		async foldLate(leaver: string, heir: string, conversations: readonly ConversationId[]): Promise<void> {
+			await flush();
+			const all = await months();
+			const stale = await harness.commit(async (tx) => {
+				const theirs: [ConversationId, EntryId][] = [];
+				for (const id of conversations) {
+					const entry = starters.get(id);
+					if (entry !== undefined && (await payerOfEntry(tx, id, entry))?.person === leaver) {
+						theirs.push([id, entry]);
+					}
+				}
+				await foldSpend(tx, leaver, heir, all, conversations);
+				return theirs;
+			}, context);
+			for (const [id, entry] of stale) {
+				if (starters.get(id) === entry) {
+					starters.delete(id);
+				}
+			}
 		},
 	};
 }
