@@ -11,6 +11,7 @@ import { createRegistry, defineDoc, Harness, type JsonObject } from "@earendil-w
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Tool } from "@earendil-works/pi-mcp";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { isPublicIp, publicAddress, publicFetch } from "../src/agent/address.ts";
 import type { Agent } from "../src/agent/agent.ts";
 import { Catalog, CatalogError, type CatalogState, catalog, reviewed } from "../src/agent/catalog.ts";
@@ -290,6 +291,43 @@ test("the owner's form is refused with its reason: no name, an address that is n
 			assert.equal(await problem({}), "noTools");
 		},
 		() => ({ tools: [] }),
+	);
+});
+
+test("a review that waits for the owner's sign-in sends them to sign in on it, and only a confirmed connector to Settings", async () => {
+	let refused = false;
+	await withCatalog(
+		async (owned) => {
+			const problem = async (promise: Promise<unknown>) =>
+				promise.then(
+					() => "done",
+					(error) => (error instanceof CatalogError ? error.problem : String(error)),
+				);
+			const form = { label: "Signed", sentence: "y", address: "https://signed.example/mcp", signIn: true };
+			const id = await owned.propose("me@localhost", form);
+			assert.equal(
+				await problem(owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" })),
+				"notSignedIn",
+				"confirmed before the owner signed in to read it",
+			);
+
+			// The sign-in made for it, which the server refuses all the same: the review still waits for one.
+			refused = true;
+			assert.equal(await problem(owned.readSignedIn(id)), "signInRefused");
+			refused = false;
+			await owned.readSignedIn(id);
+			const made = await owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" });
+
+			// Read again as the owner's own connection, which they no longer have: they connect it in Settings.
+			refused = true;
+			assert.equal(await problem(owned.reread("me@localhost", made)), "notConnected");
+		},
+		() => {
+			if (refused) {
+				throw new McpOAuthAuthorizationRequiredError();
+			}
+			return { tools: [tool("look_up")] };
+		},
 	);
 });
 

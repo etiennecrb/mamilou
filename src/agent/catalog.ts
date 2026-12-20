@@ -309,6 +309,7 @@ export type CatalogProblem =
 	| "noConnectorKey"
 	| "noAppUrl"
 	| "notConnected"
+	| "notSignedIn"
 	| "signInRefused"
 	| "keyRefused"
 	| "unreachable"
@@ -619,9 +620,10 @@ export function catalog(deps: CatalogDeps) {
 			if (error instanceof CatalogError) {
 				throw error;
 			}
-			// A sign-in that ended, or none yet, or no key kept: the owner connects in Settings first.
+			// Read as the owner's own connection, a sign-in that ended, or none, or no key kept: they connect it in
+			// Settings first. Read for a review, with the sign-in they just made for it: the server refused it.
 			if (error instanceof McpOAuthAuthorizationRequiredError) {
-				throw new CatalogError("notConnected");
+				throw new CatalogError("signIn" in as ? "signInRefused" : "notConnected");
 			}
 			if (error instanceof PersonalKeyError) {
 				throw new CatalogError(error.refused ? "keyRefused" : "notConnected");
@@ -886,9 +888,9 @@ export function catalog(deps: CatalogDeps) {
 				if (review === undefined || review.at <= now() - REVIEW_TTL_MS) {
 					throw new CatalogError("gone");
 				}
-				// A server each person signs in to is read only once the owner did.
+				// A server each person signs in to is read only once the owner did, on its review: it is in no Settings yet.
 				if (waitsForSignIn(review)) {
-					throw new CatalogError("notConnected");
+					throw new CatalogError("notSignedIn");
 				}
 				const entryId = review.connector;
 				const before = doc.entries[entryId];
