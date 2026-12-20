@@ -451,8 +451,9 @@ export type FauxChange = {
 type Kept = FauxApp & { owner: string; draft?: boolean; forGroup?: string; history: FauxChange[] };
 
 /**
- * An account: its login, its email, `null` for one imported with none, which the embed API's first `PUT` gives it,
- * whether it may build, whether the embed API made it, and whether it was deleted, its login kept.
+ * An account: its login; its email, `null` for one imported with none, which the embed API's first `PUT` gives it,
+ * and for a deleted one; whether it may build, whether the embed API made it, and whether it was deleted, its login
+ * kept.
  */
 type Person = { login: string; email: string | null; builds: boolean; embedded: boolean; deleted: boolean };
 
@@ -1444,7 +1445,10 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		}
 		const holder = people.get(login);
 		if (holder?.deleted) {
-			throw new Refused(409, `The account ${login} was deleted, and its login stays reserved: use another login.`);
+			throw new Refused(
+				409,
+				`The account ${login} was deleted, and its login is kept so that nobody takes it: use another login.`,
+			);
 		}
 		if (holder !== undefined && holder.email !== email && !(holder.email === null && !holder.embedded)) {
 			throw new Refused(
@@ -1468,7 +1472,11 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		return json(holder === undefined ? 201 : 200, personView(person));
 	}
 
-	/** `DELETE /embed/people/{login}`: the account deleted, with everything it owns, its tokens and its places. */
+	/**
+	 * `DELETE /embed/people/{login}`: the account deleted, with everything it owns, its tokens and its places. Its login
+	 * stays reserved, and nothing else of it: its address is free for a new account, and its rights go (`_close` in
+	 * Cliquet's `db.py`).
+	 */
 	function deletePerson(login: string): Response {
 		const person = live(login);
 		for (const group of groups.values()) {
@@ -1486,7 +1494,7 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		}
 		grants.delete(login);
 		waiting.delete(login);
-		person.deleted = true;
+		Object.assign(person, { email: null, builds: false, deleted: true });
 		return new Response(null, { status: 204 });
 	}
 
