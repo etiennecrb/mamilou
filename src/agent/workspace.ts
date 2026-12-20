@@ -3,9 +3,9 @@
 // come back shrunk.
 //
 // Attachments and assets are copied in by the conversation's own daemon, so they belong to its user and no other
-// conversation can read them, and only before a `read`, `write`, `edit` or `bash` call: never when a message is sent or
-// an asset fetched, so a sleeping or unreachable sandbox fails neither. Nor, on a Sprite, through `sprite.filesystem()`,
-// which acts as the Sprite's `sprite` user, outside the launcher.
+// conversation can read them, and only before a `read`, `write`, `edit`, `bash` or `create_artifact` call: never when a
+// message is sent or an asset fetched, so a sleeping or unreachable sandbox fails neither. Nor, on a Sprite, through
+// `sprite.filesystem()`, which acts as the Sprite's `sprite` user, outside the launcher.
 //
 // The app decodes no image: a phone photo takes several hundred MB to decode, more than the deployment's Machine has to
 // spare. `read` gets an image as a copy Pillow makes in the sandbox, upright and within the size models take, which Pi
@@ -86,7 +86,10 @@ const FILES_GUIDE = [
 	"pdftotext -layout reads a PDF's text and pdftoppm -png -r 100 renders its pages. pandoc converts between text formats (.docx, .odt, .epub, Markdown, HTML), soffice --headless --convert-to converts and renders office files, tesseract -l fra+eng reads text in an image, and heif-convert turns an iPhone .heic photo into a .jpg. After making a document, render it and look at the result.",
 ].join("\n\n");
 
-/** The tools that touch the workspace: before each runs, the conversation's attachments and assets are put in it. */
+/**
+ * The coding tools, which touch the workspace: before each runs, the conversation's attachments and assets are put in
+ * it, as they are before `create_artifact` reads it.
+ */
 const WORKSPACE_TOOLS = ["read", "write", "edit", "bash"];
 
 /**
@@ -107,8 +110,8 @@ async function removeOwned(env: ExecutionEnv, path: string, context: Context) {
 
 /**
  * The workspace's files: `create_artifact`, and the coding tools wrapped so that the conversation's attachments are in
- * `attachments/` and its assets in `assets/` before they run. Installed beside the coding tools, only when there is a
- * sandbox.
+ * `attachments/` and its assets in `assets/` before they run, as before `create_artifact` reads. Installed beside the
+ * coding tools, only when there is a sandbox.
  */
 export function workspaceExtension(store: FileStore): Extension {
 	// The attachments, assets and library files each conversation has in its workspace, as far as this process knows, by
@@ -203,6 +206,8 @@ export function workspaceExtension(store: FileStore): Extension {
 			if (env === undefined) {
 				throw new Error("This conversation has no workspace.");
 			}
+			// The file may be one the app puts there, such as an attachment handed back as it is.
+			await placeOnce(api, context);
 			const opened = await env.openBinaryReader(args.path, {}, context);
 			if (!opened.ok) {
 				throw new Error(`Cannot open ${args.path}: ${opened.error.message}`);
