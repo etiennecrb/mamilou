@@ -1,7 +1,7 @@
 // Forks of a thread: its versions and its branches, how deleting one keeps what a branch still reads, and what the
 // startup purge erases, by this version of the app and by the one before it. One scenario on one database, in order.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,12 +10,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
+	AssistantEntry,
 	type Conversation,
 	type ConversationId,
 	type Cursor,
 	type EntryId,
+	type ToolExecutionApi,
+	type ToolRegistration,
+	ToolResultEntry,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 
@@ -417,6 +422,219 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		assert.deepEqual(theirs, ["early.txt"]);
 		assert.equal((await entriesOf(source)).filter((entry) => entry.kind === "pi.assistant").length, answers);
 		assert.ok(!JSON.stringify(await entriesOf(source)).includes("only bread"));
+	} finally {
+		await agent.close();
+	}
+});
+
+/**
+ * A file the assistant hands over in `conversation`, as `create_artifact` leaves it: its bytes stored, the call that
+ * named `path` and its result in the transcript, and the file listed as an artifact.
+ */
+async function handOver(agent: Agent, conversation: Conversation, path: string, content: string, name: string) {
+	const { ARTIFACT_TOOL, Files } = await import("../src/agent/files.ts");
+	const { sha } = await uploaded(agent, content, name);
+	const artifact = { sha, name, size: content.length, type: "text/markdown", origin: "artifact" as const };
+	const call = `artifact-${conversation.id}-${path}-${sha.slice(0, 8)}`;
+	await conversation.commit(async (tx) => {
+		await tx.appendEntry(AssistantEntry, conversation.id, {
+			model: [
+				{
+					role: "assistant",
+					content: [{ type: "toolCall", id: call, name: ARTIFACT_TOOL, arguments: { path } }],
+					api: "faux",
+					provider: "faux",
+					model: "faux-1",
+					usage: {
+						input: 0,
+						output: 0,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 0,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					stopReason: "toolUse",
+					timestamp: Date.now(),
+				},
+			],
+		} as never);
+		await tx.appendEntry(ToolResultEntry, conversation.id, {
+			model: [
+				{
+					role: "toolResult",
+					toolCallId: call,
+					toolName: ARTIFACT_TOOL,
+					content: [{ type: "text", text: `${name} is in the conversation.` }],
+					details: { artifact },
+					isError: false,
+					timestamp: Date.now(),
+				},
+			],
+			data: { diagnostics: [] },
+		} as never);
+		const doc = await tx.doc(Files, conversation.id);
+		doc.files = [...doc.files.map((file) => ({ ...file })), artifact];
+	}, context);
+	return artifact;
+}
+
+/** What conversation `conversation` is still to put back in its workspace: each file's name and path. */
+async function toPutBack(conversation: Conversation) {
+	const { Files } = await import("../src/agent/files.ts");
+	const doc = await read(conversation, async (tx) => plain(await tx.doc(Files, conversation.id)));
+	return doc.restore?.map((made) => [made.name, made.path]);
+}
+
+test("a fork is to put back the files its own history handed over, each at its path and in its last version there", async () => {
+	const { Files } = await import("../src/agent/files.ts");
+	const agent = await openAgent();
+	try {
+		const my = agent.as(OWNER);
+		const assistants = async (conversation: Conversation) =>
+			(await entriesOf(conversation)).filter((entry) => entry.kind === "pi.assistant").length;
+		const messages = async (conversation: Conversation) =>
+			(await entriesOf(conversation)).filter((entry) => entry.kind === "app.message");
+		const id = await my.start({ text: "make me the slides", files: [] }, "put-back-source", "en");
+		const source = await my.get(id);
+		assert.ok(source);
+		const first = (await answered(source, 1)).filter((entry) => entry.kind === "pi.assistant").at(-1);
+		assert.ok(first);
+		// What the first answer handed over: the slides, notes by a path from the root, a file from outside its directory,
+		// and a draft whose card the person deletes later.
+		await handOver(agent, source, "slides.md", "# Slides\n", "slides.md");
+		await handOver(agent, source, `/work/${id}/out/notes.md`, "Notes\n", "notes.md");
+		await handOver(agent, source, "/tmp/scratch.md", "Scratch\n", "scratch.md");
+		const draft = await handOver(agent, source, "draft.md", "Draft\n", "draft.md");
+		// And a file with no extension, where the second answer makes a folder.
+		await handOver(agent, source, "archive", "Archive\n", "archive.md");
+		// The second answer changes the slides, handed over again from the same place, and makes a poster.
+		await my.send(source, { text: "shorter, and a poster", files: [] }, "put-back-second", "en");
+		const second = (await answered(source, (await assistants(source)) + 1))
+			.filter((entry) => entry.kind === "pi.assistant")
+			.at(-1);
+		assert.ok(second);
+		await handOver(agent, source, "./slides.md", "# Slides, shorter\n", "Slides, shorter.md");
+		await handOver(agent, source, "poster.md", "Poster\n", "poster.md");
+		await handOver(agent, source, "archive/2026.md", "2026\n", "2026.md");
+		// Then a file where the notes' folder was.
+		await handOver(agent, source, "out", "Out\n", "out.md");
+		assert.equal(await my.removeFile(id, draft.sha, "draft.md"), true);
+		assert.equal(await toPutBack(source), undefined, "a conversation that is no fork has nothing to put back");
+
+		// A branch from the first answer, made after the second: the first answer's slides, and nothing from after it.
+		const early = await my.get(await my.branch(source, first.id));
+		assert.ok(early);
+		const before = [
+			["slides.md", "slides.md"],
+			["notes.md", "out/notes.md"],
+			["archive.md", "archive"],
+		];
+		assert.deepEqual(await toPutBack(early), before);
+		assert.deepEqual(
+			await read(early, async (tx) => plain((await tx.doc(Files, early.id)).files.map((file) => file.name))),
+			["slides.md", "notes.md", "scratch.md", "archive.md"],
+			"the file from outside its directory is still its card's, to download",
+		);
+
+		// A branch from the last answer: each path's last version, and nothing a later one replaced by a folder or put
+		// under a file, which could not be put back beside it. Asked twice, it is one branch with one list.
+		const late = await my.get(await my.branch(source, second.id));
+		assert.ok(late);
+		assert.equal(await my.branch(source, second.id), late.id);
+		const all = [
+			["Slides, shorter.md", "slides.md"],
+			["poster.md", "poster.md"],
+			["2026.md", "archive/2026.md"],
+			["out.md", "out"],
+		];
+		assert.deepEqual(await toPutBack(late), all);
+
+		// A version made by asking the last message again, or by editing it: what was handed over before the message, and
+		// nothing the answers it replaces made.
+		const [opening, last] = await messages(source);
+		assert.ok(opening && last);
+		// How many answers a version of the last message starts with: once it has one more, it is answered.
+		const kept = (await entriesOf(source)).filter(
+			(entry) => entry.kind === "pi.assistant" && entry.id < last.id,
+		).length;
+		const again = await my.get(await my.retry(source, last.id, "en"));
+		assert.ok(again);
+		await answered(again, kept + 1);
+		assert.deepEqual(await toPutBack(again), before);
+		// Edited in the branch, which ran no command yet: the version's list is its own history's, never the branch's.
+		const edited = await my.get(await my.edit(late, last.id, "longer", "put-back-edit", "en"));
+		assert.ok(edited);
+		await answered(edited, kept + 1);
+		assert.deepEqual(await toPutBack(late), all);
+		assert.deepEqual(await toPutBack(edited), before);
+		// A version of the first message has no history, so nothing to put back, though it takes the branch's files.
+		const anew = await my.get(await my.edit(late, opening.id, "make me a poster", "put-back-anew", "en"));
+		assert.ok(anew);
+		await answered(anew, 1);
+		assert.equal(await toPutBack(anew), undefined);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a branch made after the assistant handed a file over finds that file in its workspace before its first command", async () => {
+	const { Files, openFileStore } = await import("../src/agent/files.ts");
+	const { workspaceExtension } = await import("../src/agent/workspace.ts");
+	const agent = await openAgent();
+	try {
+		const my = agent.as(OWNER);
+		const id = await my.start({ text: "make me the slides", files: [] }, "put-back-workspace", "en");
+		const source = await my.get(id);
+		assert.ok(source);
+		const answer = (await answered(source, 1)).filter((entry) => entry.kind === "pi.assistant").at(-1);
+		assert.ok(answer);
+		await handOver(agent, source, "slides.md", "# Slides\n", "slides.md");
+		const notes = await handOver(agent, source, `/work/${id}/out/notes.md`, "Notes\n", "notes.md");
+		const branch = await my.get(await my.branch(source, answer.id));
+		assert.ok(branch);
+
+		// The branch's first command, in a folder that starts empty, through the environment the sandbox's follows
+		// (`NodeExecutionEnv`), and the branch's own documents.
+		const folder = mkdtempSync(join(tmpdir(), "mamilou-branch-"));
+		const env = new NodeExecutionEnv({ cwd: folder });
+		const api = {
+			conversationId: branch.id,
+			env,
+			snapshot: async () => read(branch, async (tx) => plain(await tx.doc(Files, branch.id))),
+			commit: (change: (tx: Tx) => Promise<unknown>) => branch.commit(change, context),
+		} as unknown as ToolExecutionApi;
+		const store = openFileStore(join(process.env.DATA_DIR ?? "", "files"));
+		const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
+		assert.ok(wrap !== undefined && "tool" in wrap);
+		const seen: string[][] = [];
+		const bash = {
+			name: "bash",
+			execute: async () => {
+				for (const path of readdirSync(folder, { recursive: true, encoding: "utf8" }).sort()) {
+					seen.push([
+						path,
+						statSync(join(folder, path)).isFile() ? readFileSync(join(folder, path), "utf8") : "a folder",
+					]);
+				}
+				return {};
+			},
+		} as unknown as ToolRegistration;
+		try {
+			await wrap.wrap(bash).execute({}, api, context);
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+		assert.deepEqual(seen, [
+			["out", "a folder"],
+			["out/notes.md", "Notes\n"],
+			["slides.md", "# Slides\n"],
+		]);
+		assert.equal(await toPutBack(branch), undefined, "put back once");
+
+		// Deleted in the branch, the notes leave the branch's own directory, where they were put back.
+		assert.equal(await my.removeFile(branch.id, notes.sha, "notes.md"), true);
+		const removed = await read(branch, async (tx) => plain((await tx.doc(Files, branch.id)).removed));
+		assert.deepEqual(removed, [{ sha: notes.sha, name: "notes.md", origin: "artifact", path: "out/notes.md" }]);
 	} finally {
 		await agent.close();
 	}

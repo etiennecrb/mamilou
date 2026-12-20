@@ -94,17 +94,31 @@ export type RemovedFile = { sha: string; name: string; origin: FileOrigin; path?
 export const removedKey = (file: Pick<StoredFile, "sha" | "name">) => `${file.sha}/${file.name}`;
 
 /**
- * The files a conversation lists, and those the person deleted from it. Version 2 added `removed`, which a version 1
- * list has none of.
+ * A file the assistant handed over in the history a fork keeps, put back in the fork's workspace before its next
+ * command: its stored bytes, at the path it was handed over from (`path`, relative to the conversation's directory).
  */
-export const Files = defineDoc<{ files: StoredFile[]; removed?: RemovedFile[] }>({
+export type HandedOver = { sha: string; name: string; path: string };
+
+/** Whether `files` still list what `made` names as an artifact: the person did not delete its card. */
+export const stillListed = (files: readonly StoredFile[], made: Pick<HandedOver, "sha" | "name">) =>
+	files.some((file) => file.origin === "artifact" && file.sha === made.sha && file.name === made.name);
+
+type ConversationFiles = { files: StoredFile[]; removed?: RemovedFile[]; restore?: HandedOver[] };
+
+/**
+ * The files a conversation lists, those the person deleted from it, and those to put back in its workspace
+ * (`restore`), which only a fork has (`forkIn` in `forks.ts`), until each is put back or let go (`workspace.ts`).
+ * Version 2 added `removed`, which a version 1 list has none of; `restore` came with no version of its own, and a list
+ * without it has nothing to put back.
+ */
+export const Files = defineDoc<ConversationFiles>({
 	kind: "app.files",
 	version: 2,
 	scope: "conversation",
 	history: "latest",
 	fork: "current",
 	initial: () => ({ files: [] }),
-	migrate: (value) => value as unknown as { files: StoredFile[]; removed?: RemovedFile[] },
+	migrate: (value) => value as unknown as ConversationFiles,
 	// A short list of small records: stored whole at every change, like `app.title`.
 	checkpointWhen: () => true,
 });

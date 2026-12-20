@@ -8,6 +8,10 @@
 // it saw, the calls held for approval), and its extensions as they were where the fork starts. The fork commit puts
 // each right. The same commit lists a branch on the conversation it was made from (`app.fork`'s `branches`,
 // `threads.ts`), which finds it again.
+//
+// A fork's workspace in the sandbox is a folder of its own, which starts empty. The fork commit lists the files its
+// history handed over, and the stored copy of each is put back there before the fork's first command
+// (`workspace.ts`): what its transcript shows as a card, and none of the other working files.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -17,6 +21,7 @@ import {
 	type ConversationRecord,
 	type Cursor,
 	type EntryId,
+	type EntryRecord,
 	type Extension,
 	type Harness,
 	LiveDoc,
@@ -26,7 +31,7 @@ import { t } from "../i18n.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar.ts";
 import { Allowed, toolLabelKey } from "./connectors.ts";
-import { Files, isMessageEntry, MESSAGE, type MessageData, removedKey } from "./files.ts";
+import { Files, type HandedOver, isMessageEntry, MESSAGE, type MessageData, removedKey, stillListed } from "./files.ts";
 import type { ForkMarks, VersionSlot } from "./fork-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
@@ -34,6 +39,7 @@ import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage.ts";
+import { handOvers, inWorkspace } from "./workspace.ts";
 
 /** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
 export class ForkError extends Error {}
@@ -50,8 +56,8 @@ const PAGE = 500;
 /**
  * The app's tools that change something beyond their conversation: an answer that called one is not asked again,
  * which would do it twice. The app's other tools, and the built-in connectors', read, propose on a card, or write in
- * the conversation's own workspace, which a version starts anew; any other tool, an added connector's, counts as a
- * change, since nothing says it is not one.
+ * the conversation's own workspace, of which a version gets nothing the answers it replaces made; any other tool, an
+ * added connector's, counts as a change, since nothing says it is not one.
  */
 const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_pause"]);
 
@@ -111,7 +117,8 @@ export function forkings(deps: ForkDeps) {
 	 * - its connectors' switches, but of the calls held for approval only those still open where it starts (`open`),
 	 *   whose cards it shows, and for a branch none of the tools allowed for the rest of the conversation: they were
 	 *   allowed there;
-	 * - of its files, the library's and those its history up to `at` names;
+	 * - of its files, the library's and those its history up to `at` names; and to put back in its workspace, which
+	 *   starts empty, those that history handed over (`historyOf`), but the ones deleted since;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
 	 * - its extensions as they are now, without a scheduled run's;
 	 * - its entry of MODELS, and the model it gives;
@@ -168,6 +175,13 @@ export function forkings(deps: ForkDeps) {
 			files.files = files.files
 				.filter((file) => file.origin === "library" || named.includes(file.sha))
 				.map((file) => ({ ...file }));
+			// Set or deleted every time: the list copied with the source's files is the source's own, still to put back there.
+			const restore = (history?.handedOver ?? []).filter((made) => stillListed(files.files, made));
+			if (restore.length === 0) {
+				delete files.restore;
+			} else {
+				files.restore = restore;
+			}
 			await tx.retireDoc(NotesSeen, id);
 			await deps.inherit(tx, source, id, new Map([[deps.run, false]]));
 			await deps.configureModel(tx, id, history);
@@ -194,23 +208,28 @@ export function forkings(deps: ForkDeps) {
 
 	/**
 	 * Conversation `source`'s history up to entry `at`, its parents' part included, as text to look for file hashes in,
-	 * and the entry of MODELS the last message there that switched went out on. Entries never change, so it is read
-	 * outside the commit that forks.
+	 * the entry of MODELS the last message there that switched went out on, and the files it handed over
+	 * (`handedOver`): for each path in the workspace, the last one, at that path relative to a conversation's
+	 * directory, and none whose path a later one made a folder of or put under a file. One handed over from outside
+	 * the directory of the conversation it was made in is left out. Entries never change, so it is read outside the
+	 * commit that forks.
 	 */
 	async function historyOf(
 		source: ConversationId,
 		at: EntryId,
-	): Promise<{ text: string; switched: string | undefined }> {
+	): Promise<{ text: string; switched: string | undefined; handedOver: HandedOver[] }> {
 		const conversation = await harness.conversation(source, context);
 		if (conversation === undefined) {
 			throw new ForkError(`conversation ${source} is unknown`);
 		}
+		const entries: EntryRecord[] = [];
 		const parts: string[] = [];
 		let switched: string | undefined;
 		let cursor: Cursor | undefined;
 		do {
 			const page = await conversation.entries({ order: "ascending", maxEntryId: at }, PAGE, cursor, context);
 			for (const entry of page.items) {
+				entries.push(entry);
 				parts.push(JSON.stringify([entry.data ?? null, entry.model ?? null]));
 				if (entry.kind === MESSAGE) {
 					switched = (entry.data as MessageData).model?.entry ?? switched;
@@ -218,7 +237,21 @@ export function forkings(deps: ForkDeps) {
 			}
 			cursor = page.next;
 		} while (cursor !== undefined);
-		return { text: parts.join("\n"), switched };
+		const last = new Map<string, HandedOver>();
+		for (const { file, path, conversationId } of handOvers(entries)) {
+			const inside = inWorkspace(path, conversationId);
+			if (inside === undefined) {
+				continue;
+			}
+			// A file handed over where a folder was, or under what was a file, says the earlier ones were gone by then.
+			for (const earlier of last.keys()) {
+				if (earlier.startsWith(`${inside}/`) || inside.startsWith(`${earlier}/`)) {
+					last.delete(earlier);
+				}
+			}
+			last.set(inside, { sha: file.sha, name: file.name, path: inside });
+		}
+		return { text: parts.join("\n"), switched, handedOver: [...last.values()] };
 	}
 
 	/** Whether a run is under way in conversation `id`, or a scheduled run has not ended there yet. */
