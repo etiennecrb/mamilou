@@ -476,7 +476,7 @@ test("told to search the notes, the dev model searches them without a card, and 
 		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === searched)?.notes, []);
 		const page = await (await app.fetch(new Request(`http://localhost/c/${searched}`))).text();
 		assert.doesNotMatch(page, /class="panel-item" href="\/notes\//, "its panel lists no note it read");
-		assert.match(page, /<span class="activity-label">Searching notes<\/span>/, "its step says what it does");
+		assert.match(page, /<span class="activity-step-label">Searching notes<\/span>/, "its step says what it does");
 	} finally {
 		await agent.close();
 	}
