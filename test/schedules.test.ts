@@ -12,7 +12,16 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { AgentDoc, type ConversationId, type SetTimer } from "@earendil-works/pi-durable";
+import {
+	AgentDoc,
+	type ConversationId,
+	createRegistry,
+	Harness,
+	type SetTimer,
+	type TaskId,
+	type Tx,
+} from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
 
@@ -29,9 +38,23 @@ process.env.APP_URL = "http://127.0.0.1:8765";
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
-const { instantAt, nextDue, ruleOf, ScheduleError, scheduleText, schedulesPrompt } = await import(
-	"../src/agent/schedules.ts"
-);
+const {
+	addSchedule,
+	instantAt,
+	leaverSchedules,
+	nextDue,
+	removeFromSchedules,
+	ruleOf,
+	SCHEDULED,
+	ScheduleError,
+	Schedules,
+	scheduleText,
+	schedulesPrompt,
+} = await import("../src/agent/schedules.ts");
+const { clocks } = await import("../src/agent/clocks.ts");
+const { scheduler } = await import("../src/agent/scheduling.ts");
+const { buildModels } = await import("../src/agent/models.ts");
+const { FAUX_MODELS } = await import("../src/config.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { isScheduleProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
@@ -42,6 +65,7 @@ const { Sidebar } = await import("../src/ui/sidebar.tsx");
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
+const THIRD = "them@localhost";
 const TZ = "Europe/Paris";
 
 test("a time the clocks skip runs at the first that exists, and one they repeat runs once", () => {
@@ -388,9 +412,12 @@ async function until(check: () => Promise<boolean> | boolean, what: string) {
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
-/** Asks the dev model to schedule `prompt` and approves the card, for the family or not; the schedule's id. */
-async function scheduled(agent: Agent, prompt: string, family?: boolean): Promise<number> {
-	const me = agent.as(OWNER);
+/**
+ * Asks the dev model to schedule `prompt` and approves the card, for the family or not, as `person`; the schedule's
+ * id.
+ */
+async function scheduled(agent: Agent, prompt: string, family?: boolean, person = OWNER): Promise<number> {
+	const me = agent.as(person);
 	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}`, "en");
 	await until(async () => (await me.list("en")).find((chat) => chat.id === id)?.waiting === true, "the card");
 	const conversation = await me.get(id);
@@ -1157,4 +1184,201 @@ test("schedule_open gives a schedule whole: whose, when, why it is paused, its l
 	assert.match(text, /Its runs go in the project Sorties\./);
 	assert.match(text, /- Wednesday 2026-11-18 09:00 answered: En vente !/);
 	assert.ok(text.endsWith("Its prompt:\nOuvre https://example.org et dis si c'est en vente."));
+});
+
+/** Runs `change` in a commit of the app's, as the commit that removes a person would. */
+async function inCommit<T>(agent: Agent, change: (tx: Tx) => Promise<T>): Promise<T> {
+	return (await committer(agent)).commit(change, BACKGROUND_CONTEXT);
+}
+
+/** A conversation to commit through: any of OTHER's, who asked for a schedule. */
+async function committer(agent: Agent) {
+	const any = (await agent.as(OTHER).list("en"))[0];
+	const conversation = any === undefined ? undefined : await agent.as(OTHER).get(any.id);
+	assert.ok(conversation);
+	return conversation;
+}
+
+test("once a person left, their own task never runs again, a restart included, and the family's they last changed runs as the heir, who hears it failed", async () => {
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	const clock = fakeClock(Date.parse("2027-01-20T05:00:00Z"));
+	let agent = await openAgent(clock);
+	let own = 0;
+	let staying = 0;
+	/** How the run due at `due` of the schedule of the one who stays went: the proof that time passed. */
+	const stayedRun = async (due: number) =>
+		(await agent.as(THIRD).schedules.list())
+			.find((item) => item.schedule.id === staying)
+			?.runs.find((run) => run.due === due)?.state;
+	try {
+		const me = agent.as(OWNER);
+		const leaver = agent.as(OTHER);
+		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}heir`, ...KEYS }, "en", "https://mamilou.example"));
+		assert.ok(await leaver.push.add({ endpoint: `${ENDPOINT}leaver`, ...KEYS }, "en", "https://mamilou.example"));
+		own = await scheduled(agent, "What time is it, for the one who leaves?", false, OTHER);
+		const family = await scheduled(agent, "family, please fail once someone left", true, OTHER);
+		staying = await scheduled(agent, "What time is it, for the one who stays?", false, THIRD);
+		await leaver.schedules.mute(family, true);
+		// A run of their own, so its line is there to erase.
+		await leaver.schedules.runNow(own);
+		const ownRuns = async () => (await leaver.schedules.list()).find((item) => item.schedule.id === own)?.runs ?? [];
+		await until(async () => (await ownRuns())[0]?.state === "answered", "the leaver's own run");
+
+		assert.deepEqual(await inCommit(agent, (tx) => leaverSchedules(tx, OTHER)), {
+			own: [{ id: own, title: "Dev schedule" }],
+			family: [{ id: family, title: "Dev schedule" }],
+		});
+		const stayed = (await agent.as(THIRD).schedules.list()).find((item) => item.schedule.id === staying);
+		const dropped = await inCommit(agent, (tx) => removeFromSchedules(tx, OTHER, OWNER));
+		assert.deepEqual(
+			dropped.clocks.map((clock) => clock.schedule),
+			[own],
+		);
+		assert.deepEqual(dropped.running, []);
+		assert.deepEqual(await inCommit(agent, (tx) => leaverSchedules(tx, OTHER)), { own: [], family: [] });
+
+		// Run again, it changes nothing: not even the count of what it erased.
+		const after = await inCommit(agent, async (tx) => JSON.stringify(await tx.doc(Schedules)));
+		assert.deepEqual(await inCommit(agent, (tx) => removeFromSchedules(tx, OTHER, OWNER)), { clocks: [], running: [] });
+		assert.equal(await inCommit(agent, async (tx) => JSON.stringify(await tx.doc(Schedules))), after);
+
+		assert.equal(await itemOf(agent, own), undefined, "their own is gone");
+		const kept = (await itemOf(agent, family))?.schedule;
+		assert.deepEqual(
+			{ setBy: kept?.setBy, changedBy: kept?.changedBy, muted: kept?.muted },
+			{ setBy: OTHER, changedBy: OWNER, muted: [] },
+			"their name stays on what they set up, and it acts as the heir",
+		);
+		assert.deepEqual(
+			(await agent.as(THIRD).schedules.list()).find((item) => item.schedule.id === staying),
+			stayed,
+			"another person's is untouched",
+		);
+
+		pushed.length = 0;
+		const due = Date.parse("2027-01-20T06:30:00Z");
+		clock.advance(due);
+		const familyRun = async () => (await runsOf(agent, family)).find((run) => run.due === due);
+		await until(async () => (await familyRun())?.state === "failed", "the family's failed run");
+		const ran = (await familyRun())?.conversation;
+		assert.equal((await me.list("en")).find((chat) => chat.id === ran)?.owner.email, OWNER, "it ran as the heir");
+		await until(() => pushed.some((push) => push.tag === `c${ran}`), "the failure's notification");
+		// Told on each device of the heir's, the ones earlier tests added included, and on none of the leaver's.
+		const told = pushed.filter((push) => push.tag === `c${ran}`).map((push) => push.device);
+		assert.ok(told.includes("heir") && !told.includes("leaver"), `told on ${told.join(", ")}`);
+		// The one who stays had theirs run at that time: the leaver's would have by now.
+		await until(async () => (await stayedRun(due)) === "answered", "the run of the one who stays");
+		assert.ok(
+			!(await leaver.list("en")).some((chat) => chat.mine && chat.lastMessageAt >= due),
+			"nothing ran as the leaver",
+		);
+	} finally {
+		await agent.close();
+	}
+	// No stored revision keeps their prompt, and their runs' document holds one whole value, with no line.
+	const revisions = storedRevisions(path, ["app.schedules", "app.schedule-runs"]);
+	assert.ok(!revisions.some((revision) => revision.content.includes("for the one who leaves")));
+	assert.deepEqual(
+		revisions
+			.filter((revision) => revision.kind === "app.schedule-runs" && revision.key === String(own))
+			.map((revision) => [revision.revision, revision.content]),
+		[["base", '{"runs":[],"erasures":1}']],
+	);
+
+	// A start arms a clock for every running schedule in the document: theirs is not in it.
+	agent = await openAgent(clock);
+	try {
+		const due = Date.parse("2027-01-21T06:30:00Z");
+		clock.advance(due);
+		await until(async () => (await stayedRun(due)) === "answered", "the run of the one who stays");
+		assert.equal(await itemOf(agent, own), undefined);
+	} finally {
+		await agent.close();
+	}
+	assert.equal(runTasks(path).filter((task) => task.input.schedule === own).length, 1, "only the run they asked for");
+});
+
+test("a run of a task deleted before its message went sends nothing, as when its person left just as it opened", async () => {
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
+	const clock = fakeClock(Date.parse("2027-01-22T05:00:00Z"));
+	const agent = await openAgent(clock);
+	try {
+		const leaver = agent.as(OTHER);
+		const own = await scheduled(agent, "What time is it, for the run that never starts?", false, OTHER);
+		const through = await committer(agent);
+		// The removal is the very next commit after the one that opens the run: the run's task has sent nothing yet.
+		const [, dropped] = await Promise.all([
+			leaver.schedules.runNow(own),
+			through.commit((tx) => removeFromSchedules(tx, OTHER, OWNER), BACKGROUND_CONTEXT),
+		]);
+		assert.equal(dropped.running.length, 1, "the run under way is named, for the removal to abort");
+		const [running] = dropped.running;
+		const conversation = await leaver.get(running as ConversationId);
+		assert.ok(conversation);
+		// What the removal does next: nothing to stop yet, since nothing was sent.
+		await conversation.abort(BACKGROUND_CONTEXT);
+		const task = () => runTasks(path).find((candidate) => candidate.input.schedule === own);
+		await until(() => task()?.status === "terminal", "the run's task ended");
+		const entries = (await conversation.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items;
+		assert.ok(!entries.some((entry) => entry.kind === SCHEDULED), "its message was never sent");
+		assert.ok(!entries.some((entry) => (entry.model ?? []).length > 0), "and the model never asked");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("the clocks of the schedules a removal dropped are stopped, and stopping them again fails nothing", async () => {
+	const never = async (): Promise<never> => {
+		throw new Error("no run opens in this test");
+	};
+	const now = () => Date.parse("2027-01-23T05:00:00Z");
+	const Clock = clocks({
+		timeZone: TZ,
+		now,
+		jobs: [],
+		conversationFor: never,
+		run: never,
+		settle: never,
+		notify: never,
+	});
+	const registry = createRegistry();
+	registry.install(Clock.extension);
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels(FAUX_MODELS).models, registry, now },
+		BACKGROUND_CONTEXT,
+	);
+	try {
+		await Clock.startClocks(harness, BACKGROUND_CONTEXT);
+		harness.resume();
+		// Only the Harness and the clocks are used: nothing runs.
+		const scheduling = scheduler({
+			harness,
+			clock: Clock,
+			now,
+			timeZone: TZ,
+			notifications: {},
+			conversations: {},
+		} as never);
+		const fields = { title: "Morning", prompt: "What time is it?", rule: ruleOf({ repeat: "daily", time: "07:30" }) };
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Schedules);
+			for (const person of [OTHER, THIRD]) {
+				await Clock.arm(tx, addSchedule(doc, { ...fields, family: false }, person, now()));
+			}
+		}, BACKGROUND_CONTEXT);
+		const statusOf = async (clock: number | undefined) =>
+			(await harness.getTask(clock as TaskId, BACKGROUND_CONTEXT))?.state.status;
+		const staying = (await harness.snapshot(Schedules, BACKGROUND_CONTEXT))?.schedules[1]?.clock;
+		await until(async () => (await statusOf(staying)) === "sleeping", "the clocks asleep");
+
+		const dropped = await harness.commit((tx) => removeFromSchedules(tx, OTHER, OWNER), BACKGROUND_CONTEXT);
+		assert.equal(dropped.clocks.length, 1);
+		await scheduling.stopClocks(dropped.clocks);
+		await until(async () => (await statusOf(dropped.clocks[0]?.clock)) === "terminal", "the dropped one's clock ended");
+		assert.equal(await statusOf(staying), "sleeping", "another person's clock sleeps on");
+		await scheduling.stopClocks(dropped.clocks);
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
 });
