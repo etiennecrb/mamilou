@@ -4,6 +4,7 @@ import {
 	type ConversationRecord,
 	type Cursor,
 	defineDoc,
+	type ScanOrder,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
@@ -191,12 +192,12 @@ export function changeThread(state: ThreadState, change: ThreadChange, person: s
 	}
 }
 
-/** Every conversation record, inside a commit, oldest first. */
-export async function allRecords(tx: Tx): Promise<ConversationRecord[]> {
+/** Every conversation record, inside a commit, oldest first unless `order` says newest first. */
+export async function allRecords(tx: Tx, order: ScanOrder = "ascending"): Promise<ConversationRecord[]> {
 	const records: ConversationRecord[] = [];
 	let cursor: Cursor | undefined;
 	do {
-		const page = await tx.scanConversations({}, 100, cursor);
+		const page = await tx.scanConversations({ order }, 100, cursor);
 		records.push(...page.items);
 		cursor = page.next;
 	} while (cursor !== undefined);
