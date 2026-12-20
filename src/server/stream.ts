@@ -1,6 +1,9 @@
+import { Duplex } from "node:stream";
+import { constants, createBrotliCompress, createGzip } from "node:zlib";
 import type { Conversation, ConversationView } from "@earendil-works/pi-durable";
 import type { Context } from "hono";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
+import { parseAccept } from "hono/utils/accept";
 import { context, NotYours } from "../agent/agent.ts";
 import { shownNotes } from "../agent/excerpt.ts";
 import type { ForkMarks } from "../agent/fork-model.ts";
@@ -34,11 +37,56 @@ type Frames = {
 };
 
 /**
+ * How a stream is compressed for a browser whose `Accept-Encoding` is `header`: brotli when it accepts it, else gzip,
+ * else not at all. A coding the header does not name takes the quality of `*`, if any.
+ */
+export function streamEncoding(header: string | undefined): "br" | "gzip" | "identity" {
+	const accepted = parseAccept(header ?? "");
+	const quality = (coding: string) =>
+		(accepted.find((entry) => entry.type.toLowerCase() === coding) ?? accepted.find((entry) => entry.type === "*"))
+			?.q ?? 0;
+	if (quality("br") > 0) {
+		return "br";
+	}
+	return quality("gzip") > 0 ? "gzip" : "identity";
+}
+
+/**
+ * Hono's SSE `response`, compressed with `encoding` by one compressor for the life of the stream. It keeps its window
+ * across events, so a snapshot costs on the wire only what changed since the ones before, and every write is flushed,
+ * so each event and keepalive reaches the page at once. The browser going cancels the compressed body, and through the
+ * pipe Hono's, which ends the stream. `no-transform` asks a proxy to leave the bytes as they are.
+ */
+function compressed(response: Response, encoding: ReturnType<typeof streamEncoding>): Response {
+	const headers = new Headers(response.headers);
+	headers.set("Cache-Control", "no-cache, no-transform");
+	headers.append("Vary", "Accept-Encoding");
+	let body: ReadableStream<Uint8Array> | null = response.body;
+	if (body !== null && encoding !== "identity") {
+		headers.set("Content-Encoding", encoding);
+		const compressor =
+			encoding === "br"
+				? createBrotliCompress({
+						flush: constants.BROTLI_OPERATION_FLUSH,
+						// Quality 5 brought one long answer's events, 1.3 MB in all, down to 9 KB, cheaply. The snapshot that
+						// repeats is `live`, the answer being written (about 11 KB for a long one): a 1 MB window rather than
+						// Node's 4 MB holds many of them, in about half the memory per stream.
+						params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 20 },
+					})
+				: createGzip({ flush: constants.Z_SYNC_FLUSH });
+		body = body.pipeThrough(Duplex.toWeb(compressor) as ReadableWritablePair<Uint8Array, Uint8Array>);
+	}
+	return new Response(body, { status: response.status, headers });
+}
+
+/**
  * An SSE stream whose `body` sets up its sends and returns: the stream then stays open, with a keepalive, until the
- * browser goes, and every timer and `cleanup` is undone. `what` names it in the log when a send fails.
+ * browser goes, and every timer and `cleanup` is undone. `what` names it in the log when a send fails. It is
+ * compressed as the browser allows (`compressed`).
  */
 function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, frames: Frames) => Promise<void>) {
-	return streamSSE(c, async (stream) => {
+	const encoding = streamEncoding(c.req.header("Accept-Encoding"));
+	const response = streamSSE(c, async (stream) => {
 		// Register the disconnect handler before any await: Hono only notifies handlers registered at that moment,
 		// and a phone that reloads or switches tabs during setup must not leave a watcher running.
 		const closed = new Promise<void>((resolve) => stream.onAbort(resolve));
@@ -89,6 +137,7 @@ function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, fra
 			}
 		}
 	});
+	return compressed(response, encoding);
 }
 
 /**
@@ -155,7 +204,9 @@ function shownKey(view: ConversationView, notes: NotesData): string {
  *
  * Every event is a complete snapshot of its part, never a delta: a dropped event costs nothing, and a client that
  * reconnects simply receives the current state first. That is also how Pi Durable's views work. Each is drawn from the
- * whole transcript, the entries before a compaction included, which are read once (`wholeView`).
+ * whole transcript, the entries before a compaction included, which are read once (`wholeView`). The stream's one
+ * compressor (`compressed`) keeps what it sent, so a snapshot nearly the same as the one before costs little more than
+ * what changed.
  */
 export function streamConversation(
 	c: Context,
