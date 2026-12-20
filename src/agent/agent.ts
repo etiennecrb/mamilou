@@ -133,6 +133,7 @@ import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } 
 import { firstMessage } from "./steps.ts";
 import { plain } from "./text.ts";
 import {
+	allRecords,
 	audienceOf,
 	changeThread,
 	deletionOf,
@@ -907,16 +908,7 @@ export async function openAgent(
 
 	/** Every conversation record in the database, newest first. */
 	async function allConversations(): Promise<ConversationRecord[]> {
-		return harness.commit(async (tx) => {
-			const records: ConversationRecord[] = [];
-			let cursor: Cursor | undefined;
-			do {
-				const page = await tx.scanConversations({ order: "descending" }, 100, cursor);
-				records.push(...page.items);
-				cursor = page.next;
-			} while (cursor !== undefined);
-			return records;
-		}, context);
+		return harness.commit((tx) => allRecords(tx, "descending"), context);
 	}
 
 	// The root conversation is created on the first run and is the first chat in the sidebar. It is not recreated once
