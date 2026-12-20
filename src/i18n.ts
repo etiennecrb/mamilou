@@ -1056,7 +1056,7 @@ const fr: Record<MessageKey, string> = {
 	catalogIntro:
 		"Ce que les conversations atteignent hors de {assistant}, chaque connecteur à la famille ou à chacun, et qui autorise les appels de chaque outil.",
 	catalogDefaults:
-		"Chacun active ou coupe un connecteur dans les Réglages : ici, tu fixes ce qu’ils ont tant qu’ils n’ont pas choisi.",
+		"Chacun active ou coupe un connecteur dans les Préférences : ici, tu fixes ce qu’ils ont tant qu’ils n’ont pas choisi.",
 	catalogNoSealing:
 		"Les clés se saisissent ici une fois que le déploiement définit CONNECTOR_KEY. D’ici là, tu n’ajoutes que des connecteurs sans clé, et ceux intégrés utilisent les clés du déploiement.",
 	catalogBuiltIn: "Intégrés",
@@ -1090,7 +1090,7 @@ const fr: Record<MessageKey, string> = {
 	catalogName: "Nom",
 	catalogSentence: "À quoi il sert",
 	catalogSentenceHint:
-		"Une phrase. La famille la lit dans les Réglages, et {assistant} la lit pour savoir quand s’en servir.",
+		"Une phrase. La famille la lit dans les Préférences, et {assistant} la lit pour savoir quand s’en servir.",
 	catalogAddress: "Adresse",
 	catalogAddressHint: "L’adresse https d’un serveur MCP distant.",
 	catalogWhose: "À qui il est",
