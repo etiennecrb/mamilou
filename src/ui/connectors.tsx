@@ -66,6 +66,11 @@ const MODE_LABELS: Record<Mode, MessageKey> = {
 	never: "modeNever",
 };
 
+/** Mode `mode` as the connectors' page and Settings name it. */
+export function modeText(language: Language, mode: Mode): string {
+	return t(language, MODE_LABELS[mode]);
+}
+
 /** A mode's choice: on the page it posts at once, in a review it is the form's field `mode:<tool>`. */
 function ModeSelect({
 	tool,
@@ -93,7 +98,7 @@ function ModeSelect({
 		>
 			{MODES_LISTED.map((value) => (
 				<option value={value} selected={value === mode}>
-					{t(language, MODE_LABELS[value])}
+					{modeText(language, value)}
 				</option>
 			))}
 		</select>
