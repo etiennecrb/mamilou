@@ -143,6 +143,20 @@ export async function sandboxForgotten(
 	}, context);
 }
 
+/**
+ * What a pi-env daemon, or the connection to it, said of a failure: the fields of pi-env's `RemoteError`, such as the
+ * system's `code`, and `lost` when the connection was. The app's pi-env and the one `@flydotio/pi-durable-sprites`
+ * brings are two copies, each with a class of its own, so the error is told by its name and its fields, never by its
+ * class. `undefined` for any other error.
+ */
+export function remoteFields(error: unknown): Record<string, unknown> | undefined {
+	if (!(error instanceof Error) || error.name !== "RemoteError") {
+		return undefined;
+	}
+	const fields = (error as { fields?: unknown }).fields;
+	return typeof fields === "object" && fields !== null ? (fields as Record<string, unknown>) : undefined;
+}
+
 /** A conversation's working directory and home in the sandbox. */
 export function conversationDir(id: ConversationId): string {
 	if (!Number.isSafeInteger(id) || id < 0) {

@@ -73,6 +73,8 @@ On an app's page, the swipe goes back to the Apps page instead.
   version stays. Arrows under the message, «Version précédente» (“Previous version”) and «Version suivante» (“Next
   version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
   read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
+  The version has a directory of its own on your computer: it starts with the files you handed over before that
+  message, as you handed them over, and none of your other working files, which you make again when you need them.
   Starring, renaming, sharing, moving or deleting the thread does it to every version.
 - Under each of your answers: a button back to its start, then the answer's actions. On a computer or a tablet each
   is a button of its own, with its name on hover, and a line after them says when you answered and how long you
@@ -93,7 +95,9 @@ On an app's page, the swipe goes back to the Apps page instead.
   a note was saved, nor after a tool of a connector the owner added.
 - Among the actions under each of your answers, in a conversation of the person's own, «Créer une branche
   ici» (“Branch from here”) starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
-  without losing the first. It asks first, and the first stays as it is. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
+  without losing the first. It asks first, and the first stays as it is. Its directory on your computer is its own: it
+  starts with the files you handed over up to that answer, each as you last handed it over there, and none of your
+  other working files, which you make again when you need them. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
   a step allowed «Autoriser dans cette conversation» (“Allow in this conversation”) in the first. A card of that answer
   the person already decided stays decided there, so nothing is written twice. Not while you work on a scheduled
   task's run.

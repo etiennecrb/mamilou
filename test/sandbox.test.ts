@@ -5,19 +5,27 @@
 // `sandbox-docker-real.test.ts`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
+import {
+	type ConversationId,
+	createRegistry,
+	Harness,
+	type ToolExecutionApi,
+	type ToolRegistration,
+} from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
+import { type HandedOver, openFileStore, type StoredFile } from "../src/agent/files.ts";
 import { buildModels } from "../src/agent/models.ts";
 import {
 	conversationDir,
@@ -45,6 +53,7 @@ import {
 	SKILLS_SCRIPT,
 	type SpriteSandboxOptions,
 } from "../src/agent/sandbox-sprite.ts";
+import { workspaceExtension } from "../src/agent/workspace.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
 
@@ -716,6 +725,47 @@ test("on Docker, a failure keeps the daemon's reason: a missing path is not foun
 		assert.equal(info.ok ? "found" : info.error.code, "not_found");
 		const ran = await env.exec("sleep 5", { cwd: dir, timeout: 0.2 }, context);
 		assert.equal(ran.ok ? "ran" : ran.error.code, "timeout");
+	});
+});
+
+test("on Docker, a file handed over is put back in a fork's folder through the daemon: under a short name, then moved whole", async (t) => {
+	await withRealDaemon({}, async ({ sandbox }, dir) => {
+		const env = sandbox.env(target(1));
+		// The daemon runs here, in `dir`: that is the conversation's directory, not a container's /work/1.
+		env.cwd = dir;
+		const store = openFileStore(join(dir, ".store"));
+		// More than one piece of a write, under the longest name a folder takes, in folders that are not there yet.
+		const content = randomBytes(700_000);
+		const { sha, size } = await store.put([content]);
+		const longest = `${"n".repeat(251)}.bin`;
+		const chart: StoredFile = { sha, name: "chart.bin", size, type: "application/octet-stream", origin: "artifact" };
+		// And one the daemon refuses, under what is a file: let go, by what the daemon said.
+		await writeFile(join(dir, "note.txt"), "a note\n");
+		const doc: { files: StoredFile[]; restore?: HandedOver[] } = {
+			files: [chart],
+			restore: [
+				{ sha, name: "chart.bin", path: "note.txt/chart.bin" },
+				{ sha, name: "chart.bin", path: `out/deep/${longest}` },
+			],
+		};
+		const api = {
+			conversationId: id(1),
+			env,
+			snapshot: async () => doc,
+			commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => doc }),
+		} as unknown as ToolExecutionApi;
+		const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
+		assert.ok(wrap !== undefined && "tool" in wrap);
+		const bash = { name: "bash", execute: async () => ({}) } as unknown as ToolRegistration;
+		const logged = t.mock.method(console, "error", () => undefined);
+		await wrap.wrap(bash).execute({}, api, context);
+
+		assert.deepEqual(await readdir(join(dir, "out/deep")), [longest], "nothing is left under the short name");
+		assert.ok((await readFile(join(dir, "out/deep", longest))).equals(content));
+		assert.equal(await readFile(join(dir, "note.txt"), "utf8"), "a note\n");
+		assert.equal(logged.mock.callCount(), 1);
+		assert.match(String(logged.mock.calls[0]?.arguments[0]), /putting note\.txt\/chart\.bin back/);
+		assert.ok(!("restore" in doc));
 	});
 });
 

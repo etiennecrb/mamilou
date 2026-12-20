@@ -30,6 +30,7 @@ attached.
 
 It is a Linux machine apart from the app: a Fly Sprite, or a container on the family's own server, as the owner set it
 up. It works the same either way. Each conversation has its own directory, which keeps its files for the rest of the
-conversation and which no other conversation sees. It has Python and the usual command-line tools, and the programs
+conversation and which no other conversation sees. A branch or a version of a conversation has a directory of its
+own: it starts with the files you handed over in the history it keeps, and none of your other working files. It has Python and the usual command-line tools, and the programs
 the skills use (Word, Excel, PowerPoint, PDF). It has no network: nothing is installed or fetched from it. A picture from Wikimedia Commons reaches
 it only through your own picture tools, which save it for a document you make.

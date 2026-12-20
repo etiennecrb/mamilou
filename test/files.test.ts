@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
+import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
+import { FileError } from "@earendil-works/pi-durable/env";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -23,7 +24,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const files = await import("../src/agent/files.ts");
 const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, openFileStore } = files;
-const { artifactPath, workspaceExtension } = await import("../src/agent/workspace.ts");
+const { artifactPath, handOvers, inWorkspace, workspaceExtension } = await import("../src/agent/workspace.ts");
 const { ARTIFACT_TOOL } = await import("../src/agent/files.ts");
 
 const context = BACKGROUND_CONTEXT;
@@ -167,6 +168,15 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 			workspace.delete(path);
 			return ok(undefined);
 		},
+		async renameFile(from: string, to: string) {
+			const content = workspace.get(from);
+			if (content === undefined) {
+				return missing(from);
+			}
+			workspace.delete(from);
+			workspace.set(to, content);
+			return ok(undefined);
+		},
 		async exec(command: string[], options: { onOutput: (text: string, context: unknown, info: object) => void }) {
 			this.commands.push(command);
 			if (image.failure !== undefined) {
@@ -194,7 +204,11 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 /** A tool call's API around one conversation's `app.files` document. */
 function toolApi(
 	env: ReturnType<typeof memoryEnv>,
-	doc: { files: import("../src/agent/files.ts").StoredFile[]; removed?: import("../src/agent/files.ts").RemovedFile[] },
+	doc: {
+		files: import("../src/agent/files.ts").StoredFile[];
+		removed?: import("../src/agent/files.ts").RemovedFile[];
+		restore?: import("../src/agent/files.ts").HandedOver[];
+	},
 ) {
 	return {
 		conversationId: 3,
@@ -322,6 +336,396 @@ test("an artifact's path in the workspace is the one its last create_artifact ca
 	];
 	assert.equal(artifactPath(entries, artifact), "out/budget.csv");
 	assert.equal(artifactPath(entries, { ...artifact, name: "other.csv" }), undefined);
+
+	// Handed over by a path from the root, in a conversation a fork reads: the fork has it in its own directory, at the
+	// same place, so that is where a deletion there removes it. A path outside the directory stays as it was given.
+	const from = (id: number, entry: EntryRecord) => ({ ...entry, conversationId: id as ConversationId });
+	const parents = [from(7, call("c3", "/work/7/out/budget.csv")), from(7, result("c3", artifact))];
+	assert.equal(artifactPath(parents, artifact), "out/budget.csv");
+	const outside = [from(7, call("c4", "/tmp/budget.csv")), from(7, result("c4", artifact))];
+	assert.equal(artifactPath(outside, artifact), "/tmp/budget.csv");
+});
+
+test("a history's hand-overs are its create_artifact results that made a file, each with its call's path and conversation", () => {
+	const artifact = (sha: string, name: string) =>
+		({ sha: sha.repeat(64), name, size: 3, type: "text/plain", origin: "artifact" }) as const;
+	const entry = (id: number, message: object) =>
+		({ conversationId: id as ConversationId, model: [message] }) as unknown as EntryRecord;
+	const call = (id: string, name: string, path: unknown) => ({
+		role: "assistant",
+		content: [{ type: "toolCall", id, name, arguments: { path } }],
+	});
+	const result = (id: string, toolName: string, details?: object) => ({
+		role: "toolResult",
+		toolCallId: id,
+		toolName,
+		details,
+	});
+	const entries = [
+		entry(7, call("c1", ARTIFACT_TOOL, "slides.md")),
+		entry(7, result("c1", ARTIFACT_TOOL, { artifact: artifact("a", "slides.md") })),
+		// A call that failed made nothing, a call without a path names none, and another tool's file is no hand-over.
+		entry(7, call("c2", ARTIFACT_TOOL, "missing.md")),
+		entry(7, result("c2", ARTIFACT_TOOL)),
+		entry(7, call("c3", ARTIFACT_TOOL, 3)),
+		entry(7, result("c3", ARTIFACT_TOOL, { artifact: artifact("b", "three") })),
+		entry(7, call("c4", "write", "notes.md")),
+		entry(7, result("c4", "write", { artifact: artifact("c", "notes.md") })),
+		// In the fork that reads them, its own come after its parent's.
+		entry(9, call("c5", ARTIFACT_TOOL, "./slides.md")),
+		entry(9, result("c5", ARTIFACT_TOOL, { artifact: artifact("d", "Slides, shorter.md") })),
+	];
+	assert.deepEqual(
+		handOvers(entries).map((made) => [made.file.name, made.path, made.conversationId]),
+		[
+			["slides.md", "slides.md", 7],
+			["Slides, shorter.md", "./slides.md", 9],
+		],
+	);
+});
+
+test("a path is in a conversation's workspace when it is under its directory, however it is spelled", () => {
+	const inside = (path: string) => inWorkspace(path, 7 as ConversationId);
+	assert.equal(inside("out/chart.png"), "out/chart.png");
+	assert.equal(inside("./a.txt"), "a.txt", "two spellings of one path are one");
+	assert.equal(inside("out/../a.txt"), "a.txt");
+	assert.equal(inside("/work/7/out/chart.png"), "out/chart.png", "from the root, it is made relative");
+	assert.equal(inside("~/out/chart.png"), "out/chart.png", "the directory is the conversation's home too");
+	assert.equal(inside("./~/chart.png"), "./~/chart.png", "a folder named ~ there is never read as the home");
+	for (const outside of [
+		"",
+		".",
+		"~",
+		"..",
+		"../8/a.txt",
+		"out/../../a.txt",
+		"/work/7",
+		"/work/70/a.txt",
+		"/etc/passwd",
+	]) {
+		assert.equal(inside(outside), undefined, outside);
+	}
+	assert.equal(inside("/work/7/../8/a.txt"), undefined, "another conversation's directory, through its own");
+	assert.equal(inside("file:///work/7/a.txt"), undefined);
+});
+
+/** The workspace extension's `read`, wrapped around a tool that does nothing, as a conversation's coding tool runs. */
+function wrappedRead(store: ReturnType<typeof tempStore>) {
+	const read = { name: "read", execute: async () => ({}) } as unknown as ToolRegistration;
+	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	assert.ok(wrap !== undefined && "tool" in wrap);
+	return wrap.wrap(read);
+}
+
+const text = (content: Uint8Array | undefined) =>
+	content === undefined ? undefined : new TextDecoder().decode(content);
+
+/** `content` stored, and as a conversation lists it once the assistant handed it over as `name`. */
+async function handedOver(store: ReturnType<typeof tempStore>, content: string, name: string) {
+	const stored = await store.put([bytes(content)]);
+	return {
+		sha: stored.sha,
+		name,
+		size: stored.size,
+		type: fileType(bytes(content), name),
+		origin: "artifact" as const,
+	};
+}
+
+test("before a fork's first command, the files its history handed over are put back at their paths from the store, once", async () => {
+	const store = tempStore();
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const chart = await handedOver(store, "a chart", "chart.png");
+	const deleted = await handedOver(store, "a draft", "draft.md");
+	const doc: Parameters<typeof toolApi>[1] = {
+		// The draft's card was deleted since the fork: it is listed no more, and stays out of the workspace.
+		files: [slides, chart],
+		restore: [
+			{ sha: slides.sha, name: "slides.md", path: "slides.md" },
+			{ sha: deleted.sha, name: "draft.md", path: "draft.md" },
+			{ sha: chart.sha, name: "chart.png", path: "out/chart.png" },
+		],
+	};
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	await wrappedRead(store).execute({}, toolApi(env, doc), context);
+	assert.deepEqual([...workspace.keys()].sort(), ["out/chart.png", "slides.md"]);
+	assert.equal(text(workspace.get("slides.md")), "# Slides");
+	assert.equal(text(workspace.get("out/chart.png")), "a chart");
+	assert.ok(!("restore" in doc), "the list is gone: each is put back once");
+
+	// The assistant changes one and removes the other: neither this process nor the next one puts them back.
+	workspace.set("slides.md", bytes("# Slides, shorter"));
+	workspace.delete("out/chart.png");
+	await wrappedRead(store).execute({}, toolApi(env, doc), context);
+	assert.deepEqual(
+		[...workspace.entries()].map(([path, content]) => [path, text(content)]),
+		[["slides.md", "# Slides, shorter"]],
+	);
+	assert.equal(env.writes, 2);
+});
+
+test("a file already at a handed-over file's path is left as it is, and one whose bytes are gone is let go while the others land", async (t) => {
+	const store = tempStore();
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const chart = await handedOver(store, "a chart", "chart.png");
+	// Listed, but its bytes are not in the store, as after a database restored without its files.
+	const lost = { ...slides, sha: "e".repeat(64), name: "lost.md" };
+	const doc: Parameters<typeof toolApi>[1] = {
+		files: [slides, lost, chart],
+		restore: [
+			{ sha: slides.sha, name: "slides.md", path: "slides.md" },
+			{ sha: lost.sha, name: "lost.md", path: "lost.md" },
+			{ sha: chart.sha, name: "chart.png", path: "out/chart.png" },
+		],
+	};
+	const workspace = new Map([["slides.md", bytes("# Slides, as the conversation has them")]]);
+	const logged = t.mock.method(console, "error", () => undefined);
+	await wrappedRead(store).execute({}, toolApi(memoryEnv(workspace), doc), context);
+	assert.deepEqual([...workspace.entries()].map(([path, content]) => [path, text(content)]).sort(), [
+		["out/chart.png", "a chart"],
+		["slides.md", "# Slides, as the conversation has them"],
+	]);
+	assert.equal(logged.mock.callCount(), 1);
+	assert.match(
+		String(logged.mock.calls[0]?.arguments[0]),
+		/putting lost\.md back in conversation 3's workspace failed/,
+	);
+	assert.ok(!("restore" in doc), "nothing is tried again");
+});
+
+/**
+ * What pi-env's daemon, or its connection, said of a failure, as the environment keeps it for the cause of its
+ * `FileError`: a `RemoteError` of a copy of pi-env that is not the app's, as a Sprite's environment makes them, so
+ * nothing can tell it by its class.
+ */
+class RemoteError extends Error {
+	readonly code: string;
+	constructor(readonly fields: Record<string, unknown>) {
+		super(String(fields.message));
+		this.name = "RemoteError";
+		this.code = String(fields.code);
+	}
+}
+
+/** The daemon's answer `code` about `path`, under the `FileError` code the environment has for it, if any. */
+const answered = (code: string, path: string, as: FileError["code"] = "unknown") =>
+	new FileError(as, `${code}: ${path}`, path, new RemoteError({ code, message: `${code}: ${path}`, path }));
+
+/** No answer: the connection to the daemon was lost under the call. */
+const noAnswer = (path: string) =>
+	new FileError(
+		"unknown",
+		"pi-env connection lost",
+		path,
+		new RemoteError({ code: "unknown", message: "pi-env connection lost", lost: true }),
+	);
+
+/** Makes `env`'s writes fail with what `failure` gives for their path, leaving a cut file behind as a lost one does. */
+function failWrites(
+	env: ReturnType<typeof memoryEnv>,
+	workspace: Map<string, Uint8Array>,
+	failure: (path: string) => FileError | undefined,
+) {
+	const write = env.writeFile.bind(env);
+	const failing = env as unknown as { writeFile: (path: string, content: Uint8Array) => Promise<unknown> };
+	failing.writeFile = async (path, content) => {
+		const error = failure(path);
+		if (error === undefined) {
+			return write(path, content);
+		}
+		workspace.set(path, content.subarray(0, 2));
+		return { ok: false as const, error };
+	};
+}
+
+const shown = (workspace: Map<string, Uint8Array>) =>
+	[...workspace.entries()].map(([path, content]) => [path, text(content)]).sort();
+
+test("a put-back the sandbox answers it cannot do is let go at once, whatever the reason, and the others land", async (t) => {
+	const store = tempStore();
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const chart = await handedOver(store, "a chart", "chart.png");
+	const doc: Parameters<typeof toolApi>[1] = {
+		files: [slides, chart],
+		restore: [
+			{ sha: chart.sha, name: "chart.png", path: "locked/chart.png" },
+			{ sha: chart.sha, name: "chart.png", path: "local/chart.png" },
+			{ sha: chart.sha, name: "chart.png", path: "full/chart.png" },
+			{ sha: chart.sha, name: "chart.png", path: "readonly/chart.png" },
+			{ sha: chart.sha, name: "chart.png", path: "odd/chart.png" },
+			{ sha: slides.sha, name: "slides.md", path: "slides.md" },
+		],
+	};
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	// A path its user cannot write, by the environment's own code, from a daemon or from an environment with none; a
+	// full disk and a read-only one, which the environment has no code for; and an error nobody knows.
+	const answers: Record<string, (path: string) => FileError> = {
+		locked: (path) => answered("EACCES", path, "permission_denied"),
+		local: (path) => new FileError("permission_denied", `EACCES: ${path}`, path),
+		full: (path) => answered("ENOSPC", path),
+		readonly: (path) => answered("EROFS", path),
+		odd: (path) => answered("EODD", path),
+	};
+	failWrites(env, workspace, (path) => answers[path.split("/")[0] ?? ""]?.(path));
+	const logged = t.mock.method(console, "error", () => undefined);
+
+	await wrappedRead(store).execute({}, toolApi(env, doc), context);
+	assert.deepEqual(shown(workspace), [["slides.md", "# Slides"]], "nothing cut is left behind either");
+	assert.equal(logged.mock.callCount(), 5, "each is said in the log");
+	assert.ok(!("restore" in doc), "none is tried again: tried before every command, they would stop its tools");
+});
+
+test("a put-back the sandbox does not answer fails the command every time, and the list keeps what is still to try", async (t) => {
+	const store = tempStore();
+	const chart = await handedOver(store, "a chart", "chart.png");
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const notes = await handedOver(store, "notes", "notes.md");
+	const [first, second, third] = [
+		{ sha: chart.sha, name: "chart.png", path: "out/chart.png" },
+		{ sha: slides.sha, name: "slides.md", path: "deck/slides.md" },
+		{ sha: notes.sha, name: "notes.md", path: "notes.md" },
+	];
+	const doc: Parameters<typeof toolApi>[1] = { files: [chart, slides, notes], restore: [first, second, third] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	// Each way of not answering: a connection lost, a daemon that did not start, a connection closed, a call aborted.
+	const silences = [
+		noAnswer,
+		(path: string) => new FileError("unknown", "no daemon", path, new RemoteError({ code: "spawn_error", lost: true })),
+		(path: string) => new FileError("unknown", "Connection closed", path, new RemoteError({ code: "unknown" })),
+		(path: string) => new FileError("aborted", "aborted", path, new RemoteError({ code: "aborted" })),
+		(path: string) => new FileError("unknown", "socket hang up", path, new Error("socket hang up")),
+		// Lost with the system's word for it: still no answer about the file.
+		(path: string) =>
+			new FileError("unknown", "reset", path, new RemoteError({ code: "ECONNRESET", message: "reset", lost: true })),
+	];
+	let command = 0;
+	failWrites(env, workspace, (path) => (path.startsWith("deck/") ? silences[command]?.(path) : undefined));
+	const logged = t.mock.method(console, "error", () => undefined);
+
+	// More commands than a failure that may pass is given, in one process: this one is never counted.
+	const read = wrappedRead(store);
+	for (; command < silences.length; command += 1) {
+		await assert.rejects(read.execute({}, toolApi(env, doc), context), FileError);
+		assert.deepEqual(doc.restore, [second, third], "the one put back is off the list, the others wait");
+		assert.deepEqual(shown(workspace), [
+			// The cut file is under a short name of its own in the folder, never at the path, to be taken for the whole one.
+			[`deck/.${slides.sha.slice(0, 8)}.part`, "# "],
+			["out/chart.png", "a chart"],
+		]);
+	}
+	assert.equal(logged.mock.callCount(), 0);
+
+	await read.execute({}, toolApi(env, doc), context);
+	assert.deepEqual(shown(workspace), [
+		["deck/slides.md", "# Slides"],
+		["notes.md", "notes"],
+		["out/chart.png", "a chart"],
+	]);
+	assert.ok(!("restore" in doc));
+});
+
+test("a put-back whose failure may pass is tried again by the next command, and let go at the third", async (t) => {
+	const store = tempStore();
+	const chart = await handedOver(store, "a chart", "chart.png");
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const notes = await handedOver(store, "notes", "notes.md");
+	const [busy, broken, unread, last] = [
+		{ sha: chart.sha, name: "chart.png", path: "busy/chart.png" },
+		{ sha: chart.sha, name: "chart.png", path: "broken/chart.png" },
+		{ sha: notes.sha, name: "notes.md", path: "notes.md" },
+		{ sha: slides.sha, name: "slides.md", path: "slides.md" },
+	];
+	const doc: Parameters<typeof toolApi>[1] = { files: [chart, slides, notes], restore: [busy, broken, unread, last] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	// A folder busy once, and a disk that fails every time.
+	let busyFor = 1;
+	failWrites(env, workspace, (path) => {
+		if (path.startsWith("busy/") && busyFor > 0) {
+			busyFor -= 1;
+			return answered("EBUSY", path);
+		}
+		return path.startsWith("broken/") ? answered("EIO", path) : undefined;
+	});
+	// And a stored copy that cannot be read, though it is there.
+	const unreadable = {
+		...store,
+		read: async (sha: string) => {
+			if (sha === notes.sha) {
+				throw Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" });
+			}
+			return store.read(sha);
+		},
+	};
+	const logged = t.mock.method(console, "error", () => undefined);
+	// One extension, as one process: the tries are counted there.
+	const read = wrappedRead(unreadable);
+	const command = () => read.execute({}, toolApi(env, doc), context);
+
+	// Each is tried, and the command fails once the others are settled: the last one lands at the first command.
+	await assert.rejects(command(), /EBUSY/);
+	assert.deepEqual(doc.restore, [busy, broken, unread], "the list keeps those to try again, and only those");
+	assert.equal(text(workspace.get("slides.md")), "# Slides");
+	// The busy folder passed: its file lands, and the two others fail their second command.
+	await assert.rejects(command(), /EIO/);
+	assert.deepEqual(doc.restore, [broken, unread]);
+	assert.equal(logged.mock.callCount(), 0);
+	// The third lets both go: two failed commands, however many files failed.
+	await command();
+	assert.equal(logged.mock.callCount(), 2);
+	assert.match(String(logged.mock.calls[0]?.arguments[0]), /putting broken\/chart\.png back in conversation 3's/);
+	assert.match(String(logged.mock.calls[1]?.arguments[0]), /putting notes\.md back in conversation 3's/);
+	assert.deepEqual(shown(workspace), [
+		["busy/chart.png", "a chart"],
+		["slides.md", "# Slides"],
+	]);
+	assert.ok(!("restore" in doc));
+});
+
+test("the deleted files leave first, then the handed-over ones are put back, then the conversation's files are placed", async () => {
+	const store = tempStore();
+	const report = await handedOver(store, "the report, second version", "report.md");
+	const plan = await handedOver(store, "the plan, as the assistant changed it", "plan.md");
+	const invoice = await handedOver(store, "the invoice, filled in", "facture.txt");
+	const library = await store.put([bytes("the plan, as the library has it")]);
+	const upload = await store.put([bytes("the invoice")]);
+	const doc: Parameters<typeof toolApi>[1] = {
+		files: [
+			report,
+			plan,
+			invoice,
+			{ ...plan, sha: library.sha, origin: "library", library: { note: 1, file: 1, dir: "project" } },
+			{ ...invoice, sha: upload.sha, origin: "upload" },
+		],
+		// The report's first version, whose card the person deleted: its path is still to clear.
+		removed: [{ sha: "a".repeat(64), name: "report.md", origin: "artifact", path: "report.md" }],
+		restore: [
+			{ sha: report.sha, name: "report.md", path: "report.md" },
+			{ sha: plan.sha, name: "plan.md", path: "project/plan.md" },
+			{ sha: invoice.sha, name: "facture.txt", path: "attachments/facture.txt" },
+		],
+	};
+	const workspace = new Map<string, Uint8Array>();
+	await wrappedRead(store).execute({}, toolApi(memoryEnv(workspace), doc), context);
+	assert.equal(
+		text(workspace.get("report.md")),
+		"the report, second version",
+		"put back after the deletion cleared its path",
+	);
+	assert.equal(
+		text(workspace.get("project/plan.md")),
+		"the plan, as the library has it",
+		"a library's file is the library's copy",
+	);
+	assert.equal(
+		text(workspace.get("attachments/facture.txt")),
+		"the invoice, filled in",
+		"as an attachment the assistant changed stays changed",
+	);
+	assert.deepEqual([doc.removed?.[0]?.path, doc.restore], [undefined, undefined]);
 });
 
 test("an asset gets a name of its own in assets/, apart from the uploads, and is copied there before a coding tool runs", async () => {
@@ -460,6 +864,20 @@ test("create_artifact as a conversation's first call finds an attachment, put in
 	const artifact = (result.details as { artifact: import("../src/agent/files.ts").StoredFile }).artifact;
 	assert.deepEqual([artifact.sha, artifact.name, artifact.origin], [stored.sha, "facture.txt", "artifact"]);
 	assert.deepEqual(doc.files, [upload, artifact], "the attachment stays listed, beside what was handed over");
+});
+
+test("create_artifact as a fork's first call finds a file put back, to hand it over again", async () => {
+	const store = tempStore();
+	const slides = await handedOver(store, "# Slides", "slides.md");
+	const doc: Parameters<typeof toolApi>[1] = {
+		files: [slides],
+		restore: [{ sha: slides.sha, name: "slides.md", path: "out/slides.md" }],
+	};
+	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
+	assert.ok(tool !== undefined);
+	const result = await tool.execute({ path: "out/slides.md" }, toolApi(memoryEnv(new Map()), doc), context);
+	assert.deepEqual((result.details as { artifact: unknown }).artifact, slides);
+	assert.deepEqual(doc.files, [slides], "the same file again is listed once");
 });
 
 test("without a sandbox, a text file goes in the message, and a file the model cannot read is refused", async () => {

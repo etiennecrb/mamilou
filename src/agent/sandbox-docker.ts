@@ -27,6 +27,7 @@ import {
 	flushDir,
 	OTHER_OWNER,
 	PYTHON_DIR,
+	remoteFields,
 	SANDBOX_SKILLS_DIR,
 	type Sandbox,
 	SandboxLost,
@@ -405,13 +406,10 @@ function ownConnection(connection: DaemonConnection): Connection {
 	return translated as unknown as Connection;
 }
 
-/** `error` as this pi-env's `RemoteError` when it is another copy's, told by its name and its fields; else as it is. */
+/** `error` as this pi-env's `RemoteError` when it is another copy's (`remoteFields`); else as it is. */
 function ownError(error: unknown): unknown {
-	if (!(error instanceof Error) || error instanceof RemoteError || error.name !== "RemoteError") {
-		return error;
-	}
-	const fields = (error as { fields?: unknown }).fields;
-	return typeof fields === "object" && fields !== null ? new RemoteError(fields as Record<string, unknown>) : error;
+	const fields = error instanceof RemoteError ? undefined : remoteFields(error);
+	return fields === undefined ? error : new RemoteError(fields);
 }
 
 /** The container as the daemon's process for `DaemonConnection`. */
