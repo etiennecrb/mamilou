@@ -11,7 +11,7 @@ import { createRegistry, defineDoc, Harness, type JsonObject } from "@earendil-w
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Tool } from "@earendil-works/pi-mcp";
-import { isPublicIp, publicAddress } from "../src/agent/address.ts";
+import { isPublicIp, publicAddress, publicFetch } from "../src/agent/address.ts";
 import type { Agent } from "../src/agent/agent.ts";
 import { Catalog, CatalogError, type CatalogState, catalog, reviewed } from "../src/agent/catalog.ts";
 import { DEV_MCP_ADDRESS, devMcpConnection } from "../src/agent/dev-mcp.ts";
@@ -22,6 +22,7 @@ import { sealer } from "../src/agent/seal.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { ConnectorsView, ReviewView } from "../src/ui/connectors.tsx";
+import { overLoopback, type Sent } from "./loopback.ts";
 
 test("a connector's address is a public https host, without a name and password, its fragment dropped", () => {
 	assert.equal((publicAddress("https://mcp.example.com/mcp#x") as URL).href, "https://mcp.example.com/mcp");
@@ -60,6 +61,38 @@ test("only addresses of the public internet count as public, an IPv4 one written
 	]) {
 		assert.ok(!isPublicIp(ip), ip);
 	}
+});
+
+test("a form goes to a connector's host as its text under the type its caller set, and a body of another kind is refused", async () => {
+	const heard: (Sent & { url: string })[] = [];
+	await overLoopback(
+		(url, sent) => {
+			heard.push({ url: url.href, ...sent });
+			return Response.json({ access_token: "a-token", token_type: "Bearer" });
+		},
+		async () => {
+			// A sign-in's token request, as pi-mcp sends it.
+			const answered = await publicFetch(new URL("https://auth.example.com/token"), {
+				method: "POST",
+				headers: { Accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+				body: new URLSearchParams({ grant_type: "authorization_code", code: "a b&c=d" }),
+			});
+			assert.equal(answered.status, 200);
+			assert.deepEqual(await answered.json(), { access_token: "a-token", token_type: "Bearer" });
+			assert.equal(heard.length, 1);
+			const [form] = heard;
+			assert.equal(form?.url, "https://auth.example.com/token");
+			assert.equal(form?.method, "POST");
+			assert.equal(form?.headers.get("content-type"), "application/x-www-form-urlencoded");
+			assert.equal(form?.body, "grant_type=authorization_code&code=a+b%26c%3Dd");
+
+			await assert.rejects(
+				async () => publicFetch("https://auth.example.com/token", { method: "POST", body: new Blob(["code"]) }),
+				TypeError,
+			);
+			assert.equal(heard.length, 1, "nothing was sent");
+		},
+	);
 });
 
 test("a sealed key opens only with its key and for what it was sealed for", () => {
