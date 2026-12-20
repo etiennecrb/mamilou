@@ -106,7 +106,7 @@ import {
 	threadOwner,
 	versionsOf,
 } from "./threads.ts";
-import { generateTitle } from "./title.ts";
+import { generateTitle, titleFrom } from "./title.ts";
 import { sentLine } from "./tools.ts";
 import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
 import type { Charger, Limit } from "./usage.ts";
@@ -173,6 +173,14 @@ export function textOfUserEntry(entry: EntryRecord): string {
 	}
 	const message = entry.model?.find((candidate) => candidate.role === "user");
 	return message === undefined ? "" : contentText(message.content, " ");
+}
+
+/**
+ * The title an entry gives its conversation until the model has named it: the first line of what the person wrote.
+ * `undefined` when the entry is no message, or one with no words.
+ */
+export function openingTitle(entry: EntryRecord): string | undefined {
+	return isMessageEntry(entry) ? titleFrom(textOfUserEntry(entry)) || undefined : undefined;
 }
 
 /** What a queued input says, for a notice that quotes it, as `textOfUserEntry` says it once placed. */

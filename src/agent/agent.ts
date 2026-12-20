@@ -101,7 +101,7 @@ import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, librarySha
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { keptScreenOf, mcpToolName } from "./mcp.ts";
-import { messenger, type OutgoingMessage, textOfUserEntry } from "./messaging.ts";
+import { messenger, type OutgoingMessage, openingTitle } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
@@ -993,10 +993,8 @@ export async function openAgent(
 			if (!isMessageEntry(entry)) {
 				continue;
 			}
-			opening ??= { title: undefined };
-			const title = titleFrom(textOfUserEntry(entry));
-			if (title !== "") {
-				opening.title = title;
+			opening = { title: openingTitle(entry) };
+			if (opening.title !== undefined) {
 				break;
 			}
 		}
