@@ -29,7 +29,7 @@ const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt, familyApps, listingO
 	"../src/agent/apps.ts"
 );
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
-const { FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
+const { CliquetPeople, FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
@@ -1550,6 +1550,10 @@ test("each person's list is kept apart, and when a read of it fails they still s
 			now: () => 0,
 			accounts: { loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1") } as never,
 		});
+		// Her account as kept once the service made it: a list is kept only for the account it was read as.
+		await harness.commit(async (tx) => {
+			(await tx.doc(CliquetPeople)).people[ZOE] = { account: { login: "zoe-1", email: ZOE, made: true } };
+		}, context);
 		await apps.refresh();
 		await apps.refreshPerson(ZOE);
 		const hers = await apps.view(ZOE);
