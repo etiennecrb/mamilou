@@ -112,6 +112,39 @@ export function bearerConnection(
 }
 
 /**
+ * A person's own key that is gone, since they disconnected, or that the server refused with a 401 or a 403: the call
+ * was not made, or not run, and the model reads why (`KEY_MISSING`, `KEY_REFUSED`).
+ */
+export class PersonalKeyError extends Error {
+	override name = "PersonalKeyError";
+	constructor(readonly refused: boolean) {
+		super(refused ? "the server refused the person's key" : "the person's key is gone");
+	}
+}
+
+/**
+ * `send` with a person's own key added to each request, in header `header`: `value` gives it, read again for each
+ * request, so a key changed or forgotten takes effect at the next one, the session's close included. Throws a
+ * PersonalKeyError, before anything is sent when there is no key, and when the server refuses it.
+ */
+export function keyedFetch(send: McpFetch, header: string, value: () => Promise<string | undefined>): McpFetch {
+	return async (input, init) => {
+		const key = await value();
+		if (key === undefined) {
+			throw new PersonalKeyError(false);
+		}
+		const headers = new Headers(init?.headers);
+		headers.set(header, key);
+		const response = await send(input, { ...init, headers });
+		if (response.status === 401 || response.status === 403) {
+			await response.body?.cancel().catch(() => undefined);
+			throw new PersonalKeyError(true);
+		}
+		return response;
+	};
+}
+
+/**
  * The MCP Apps extension (`io.modelcontextprotocol/ui`): a client that declares it draws the screens a tool's
  * `_meta.ui.resourceUri` names, so the server sends a screen's data with the call's result rather than a line of text.
  */
@@ -139,7 +172,10 @@ export type McpServerOptions = {
 	 * redirect is refused either way.
 	 */
 	fetch?: McpFetch;
-	/** A person's sign-in, for a server that takes one: the transport adds their token and refreshes it on a 401. */
+	/**
+	 * A person's sign-in, for a server that takes one: the transport adds their token and refreshes it on a 401. A
+	 * person's own key comes in through `fetch` instead (`keyedFetch`).
+	 */
 	authProvider?: AuthProvider;
 	connectTimeoutMs?: number;
 	callTimeoutMs?: number;
@@ -274,6 +310,11 @@ export type McpServer = {
 	 * finish on the old connection rather than fail. Only a server with one connection has it.
 	 */
 	retire?(): Promise<void>;
+	/**
+	 * Close person `person`'s connection, for a server whose calls carry each person's own sign-in or key, once theirs
+	 * changed: their next call opens a new one, never going on with the old.
+	 */
+	drop?(person: string): Promise<void>;
 };
 
 /** `mcp__<server>__<tool>`, sanitized like pi's own MCP bridge, with a hash suffix when the name is too long. */
@@ -553,6 +594,14 @@ type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Kee
 const SIGN_IN_ENDED =
 	"This connector's sign-in has ended, so the call was not made. Tell the person to connect it again in Settings, Connectors, then try again.";
 
+/** What the model reads when the person's own key is gone: they disconnected it meanwhile. */
+const KEY_MISSING =
+	"This connector is not connected for the person any more, so the call was not made. Tell them to connect it again in Settings, Connectors, then try again.";
+
+/** What the model reads when the server refused the person's own key. */
+const KEY_REFUSED =
+	"The server refused the person's key, so the call was not made. Tell them to type their key again in Settings, Connectors, then try again.";
+
 /**
  * Some of a server's tools set apart in an extension of their own, `name`, over the same connection, so that a
  * conversation can have them or not apart from the rest: the tools `tools` picks, with the part of the server's
@@ -602,6 +651,10 @@ function mcpExtension(
 				} catch (error) {
 					if (error instanceof McpOAuthAuthorizationRequiredError) {
 						return { output: [{ type: "text" as const, text: SIGN_IN_ENDED }], isError: true };
+					}
+					if (error instanceof PersonalKeyError) {
+						const text = error.refused ? KEY_REFUSED : KEY_MISSING;
+						return { output: [{ type: "text" as const, text }], isError: true };
 					}
 					const failure = failureOf(error);
 					const instead = failure === undefined ? undefined : await hooks?.failed?.(tool.name, failure);
@@ -796,15 +849,15 @@ export function storedMcpServer(
 
 /** Whose a server's calls are: the person a conversation's calls act as, and how to reach the server as them. */
 export type Personal = {
-	/** The person conversation `id` acts as, or the sentence the model reads where nobody's sign-in may go. */
+	/** The person conversation `id` acts as, or the sentence the model reads where nobody's sign-in or key may go. */
 	personOf(id: ConversationId): Promise<string | { refused: string }>;
-	/** The server's options as `person`: their sign-in. */
+	/** The server's options as `person`: their sign-in, or their own key. */
 	optionsFor(person: string): Promise<McpServerOptions>;
 };
 
 /**
- * An MCP server built from the reviewed tools, whose calls carry each person's own sign-in: one connection per person,
- * opened at their first call and closed when idle (IDLE_MS).
+ * An MCP server built from the reviewed tools, whose calls carry each person's own sign-in or key: one connection per
+ * person, opened at their first call and closed when idle (IDLE_MS), or when theirs changes (`drop`).
  */
 export function personalMcpServer(name: string, listing: McpListing, opening: string, personal: Personal): McpServer {
 	// A person's keeper is in the map before its options are awaited: two calls at once share one connection.
@@ -843,6 +896,7 @@ export function personalMcpServer(name: string, listing: McpListing, opening: st
 	};
 	return {
 		...mcpExtension(name, listing, keeperOf, { opening }),
+		drop,
 		async close() {
 			closed = true;
 			await Promise.all([...open.keys()].map(drop));

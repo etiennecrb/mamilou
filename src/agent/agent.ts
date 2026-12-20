@@ -71,11 +71,27 @@ import {
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
-import { Allowed, BUILT_IN_CONNECTORS, builtInView, connectors, personalOf, takesKey } from "./connectors.ts";
+import {
+	Allowed,
+	BUILT_IN_CONNECTORS,
+	builtInView,
+	connectors,
+	personalKeyIn,
+	personalOf,
+	SignInsDoc,
+	takesKey,
+} from "./connectors.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
-import { DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "./dev-mcp.ts";
+import {
+	DEV_KEY_ADDRESS,
+	DEV_MCP_ADDRESS,
+	DEV_SIGN_IN_ADDRESS,
+	devKeyFetch,
+	devMcpConnection,
+	devSignInFetch,
+} from "./dev-mcp.ts";
 import {
 	BadFile,
 	cleanName,
@@ -491,13 +507,14 @@ export async function openAgent(
 				callContext,
 			),
 		...(seal === undefined ? {} : { sealer: seal }),
-		// With the faux model, the faux address reaches the faux MCP server (`dev-mcp.ts`), never the network.
+		// With the faux model, the faux addresses reach the faux MCP servers (`dev-mcp.ts`), never the network: the ones
+		// that take each person's sign-in or key through a `fetch` of their own, which hears the headers.
 		...(faux
 			? {
 					connectionFor: (address: string) =>
-						address === DEV_MCP_ADDRESS || address === DEV_SIGN_IN_ADDRESS
-							? async () => devMcpConnection()
-							: fauxApps.connectionFor(address),
+						address === DEV_MCP_ADDRESS ? async () => devMcpConnection() : fauxApps.connectionFor(address),
+					fetchFor: (address: string) =>
+						address === DEV_KEY_ADDRESS || address === DEV_SIGN_IN_ADDRESS ? devKeyFetch() : undefined,
 				}
 			: {}),
 		// The family calendar needs a service account's key, and is the one service reached without MCP
@@ -534,7 +551,9 @@ export async function openAgent(
 		appsHooks: () => apps.hooks(),
 		asksWhen: (name) => apps?.asksWhen(name),
 		signIns: () => signing,
-		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in.
+		personalKeyOf: async (person, connector) =>
+			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in or key.
 		personOf: async (id) => {
 			const audience = audienceOf(await threadOf(id));
 			return "person" in audience ? audience.person : undefined;
@@ -741,6 +760,9 @@ export async function openAgent(
 		changed: () => host.refresh(harness, context),
 		forgetSignIns: (tx, id) => signing.forget(tx, id),
 	});
+	// What the owner's page reaches of it: everything but a person's own key, which only that person saves
+	// (`connectors.saveKey`), closing their open connection as it does.
+	const { saveKey: _personsOwn, ...ownersCatalog } = owned;
 	await host.refresh(harness, context);
 	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
 	// the family's apps as it lists them now, and who may build where Cliquet may not have it, not awaited.
@@ -1931,20 +1953,36 @@ export async function openAgent(
 			},
 			/**
 			 * Their connectors in Settings, and the switches of the conversations they write in (`connectors.ts`), and their
-			 * sign-ins to the ones each person signs in to (`signin.ts`).
+			 * own connections to the ones each person's: their sign-ins (`signin.ts`) and their keys (`catalog.ts`).
 			 */
 			connectors: {
 				...keeper.of(person),
 				/** Start their sign-in to connector `id`: the address of the server's sign-in page their browser goes to. */
 				connect: (id: string) => signing.begin({ person, connector: id }),
-				/** Forget their sign-in to connector `id`: their conversations stop having it at their next message. */
-				disconnect: (id: string) => signing.disconnect(person, id),
+				/**
+				 * Keep `key`, which they typed for connector `id`, as their connection to it, once its server listed its tools
+				 * with it: a CatalogError otherwise (`keyRefused`, `unreachable`, `badKey`, `noConnectorKey`, `gone`), and
+				 * nothing kept. Their next call goes with it, in place of what they had.
+				 */
+				async saveKey(id: string, key: string): Promise<void> {
+					await owned.saveKey(person, id, key);
+					await host.drop(id, person);
+				},
+				/**
+				 * Forget their connection to connector `id`, a sign-in or a key: their conversations stop having it at their
+				 * next message, and a call before that is refused.
+				 */
+				async disconnect(id: string): Promise<void> {
+					await signing.disconnect(person, id);
+					await host.drop(id, person);
+				},
 				/**
 				 * Their browser came back from a server's sign-in: keep what it gave, and, when it was the owner signing in to
 				 * read a server for its review, read it. Returns the review it was for, when it was.
 				 */
 				async signedIn(answer: { state: string; code: string; iss?: string }): Promise<{ review?: string }> {
 					const target = await signing.finish(person, answer);
+					await host.drop(target.connector, person);
 					if (target.review === undefined) {
 						return {};
 					}
@@ -2075,7 +2113,7 @@ export async function openAgent(
 			catalog:
 				person === config.ownerEmail
 					? {
-							...owned,
+							...ownersCatalog,
 							page: () => catalogPage(person),
 							/** The owner signs in to review `id`'s server, to read it: the address their browser goes to. */
 							async signInFor(id: string): Promise<URL> {
