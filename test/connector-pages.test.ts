@@ -1,8 +1,9 @@
 // The pages of a connector the family's or each person's: the owner's add form says whose it is and posts only the
 // fields of that choice, the owner signs in first only when the review waits for it, the connectors page, a review and
 // Settings say whose each connector is, and a person types their own key in Settings, kept when the server takes it
-// and refused in place otherwise. No key typed is ever drawn back. The faux servers (`dev-mcp.ts`) answer: the one at
-// DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
+// and refused in place otherwise. No key typed is ever drawn back. Once connected, a person makes its tools stricter
+// for themselves in Settings, never looser than the administrator's. The faux servers (`dev-mcp.ts`) answer: the one
+// at DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS }
 const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 type ConnectorSetting = import("../src/agent/connectors.ts").ConnectorSetting;
+type OwnToolMode = import("../src/agent/modes.ts").OwnToolMode;
 type AddedRow = import("../src/agent/catalog.ts").AddedRow;
 type Review = import("../src/agent/catalog.ts").Review;
 type Language = import("../src/i18n.ts").Language;
@@ -353,10 +355,191 @@ test("a person saves their own key in Settings: a refused one is said in place i
 	assert.match(out, new RegExp(`hx-post="/settings/connectors/${id}/disconnect"`));
 	assert.match(out, /role="switch"/);
 	assert.doesNotMatch(out, /ann-key|role="alert"/);
+	assert.match(
+		out,
+		new RegExp(`<details id="settings-connector-${id}-modes" class="notes-fold w-full">`),
+		"their modes",
+	);
 	assert.equal(await connected(), "key");
 
 	const disconnected = await post(ANN, `/settings/connectors/${id}/disconnect`, {});
 	assert.equal(disconnected.status, 204);
 	assert.equal(disconnected.headers.get("hx-refresh"), "true");
 	assert.equal(await connected(), undefined, "Disconnect forgot the key");
+});
+
+/** The select of tool `tool`'s own mode on connector `id` in `out`, with its options. */
+const modeSelect = (out: string, id: string, tool: string) =>
+	new RegExp(`<select id="settings-connector-${id}-mode-${tool}"[\\s\\S]*?</select>`).exec(out)?.[0] ?? "";
+
+/** The options of a select, as `value:label`, the selected one marked `*`. */
+const options = (select: string) =>
+	[...select.matchAll(/<option value="([^"]+)"( selected="")?>([^<]*)<\/option>/g)].map(
+		([, value, selected, label]) => `${selected === undefined ? "" : "*"}${value}:${label}`,
+	);
+
+test("Settings offers a person their own modes once they connected one each person's, from the administrator's to stricter", async () => {
+	const tools = (id: string): OwnToolMode[] => [
+		{ name: `mcp__${id}__lookup_word`, label: "Look up a word", owner: "always", applies: "always" },
+		{ name: `mcp__${id}__save_word`, label: "Save a word", owner: "ask", own: "never", applies: "never" },
+		// The administrator made it stricter since than theirs: theirs no longer applies.
+		{ name: `mcp__${id}__send_postcard`, label: "Send a postcard", owner: "ask", own: "auto", applies: "ask" },
+	];
+	const viewer = {
+		email: ANN,
+		name: "Ann",
+		connectors: [
+			setting("family"),
+			setting("types", { signIn: false, key: { header: "x-api-key" } }),
+			setting("keyed", { signIn: false, key: { header: "x-api-key" }, connected: "key" }),
+		],
+		modes: { family: tools("family"), types: tools("types"), keyed: tools("keyed") },
+	};
+	const en = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	assert.doesNotMatch(row(en, "family"), /-modes"/, "a family connector's modes are the administrator's alone");
+	assert.doesNotMatch(row(en, "types"), /-modes"/, "not before they connected it");
+	assert.match(
+		row(en, "keyed"),
+		/<details id="settings-connector-keyed-modes" class="notes-fold w-full">[\s\S]*?<span>Your modes<\/span>[\s\S]*?Make its tools stricter for you alone: the stricter of your mode and the administrator’s applies\./,
+	);
+	const lookup = modeSelect(en, "keyed", "mcp__keyed__lookup_word");
+	assert.deepEqual(options(lookup), [
+		"*administrator:The administrator’s (Always)",
+		"auto:Auto",
+		"ask:Ask",
+		"never:Never",
+	]);
+	assert.match(lookup, /aria-label="Mode of Look up a word"/);
+	assert.match(
+		lookup,
+		/hx-post="\/settings\/connectors\/keyed\/modes" hx-vals="\{&quot;tool&quot;:&quot;mcp__keyed__lookup_word&quot;\}"/,
+	);
+	assert.match(lookup, /hx-target="closest li" hx-swap="outerHTML"/);
+	assert.deepEqual(options(modeSelect(en, "keyed", "mcp__keyed__save_word")), [
+		"administrator:The administrator’s (Ask)",
+		"ask:Ask",
+		"*never:Never",
+	]);
+	assert.deepEqual(options(modeSelect(en, "keyed", "mcp__keyed__send_postcard")), [
+		"*administrator:The administrator’s (Ask)",
+		"ask:Ask",
+		"never:Never",
+	]);
+
+	const fr = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	assert.match(
+		row(fr, "keyed"),
+		/<span>Tes modes<\/span>[\s\S]*?le plus strict de ton mode et de celui de l’administrateur s’applique\./,
+	);
+	assert.deepEqual(options(modeSelect(fr, "keyed", "mcp__keyed__lookup_word")), [
+		"*administrator:Celui de l’administrateur (Toujours)",
+		"auto:Auto",
+		"ask:Demander",
+		"never:Jamais",
+	]);
+});
+
+test("a person makes a tool stricter for themselves in Settings: its line answers in place, and a looser mode or a family connector is refused and said in their language", async () => {
+	const me = agent.as(OWNER);
+	const ann = agent.as(ANN);
+	assert.ok(me.catalog);
+	const review = await reviewOf(
+		await post(OWNER, "/connectors", {
+			...words("Mode words", DEV_KEY_ADDRESS),
+			whose: "person",
+			personalKey: "on",
+			keyHeader: "Authorization",
+			prefix: "Bearer",
+			ownKey: "owner-key",
+		}),
+	);
+	const id = await me.catalog.confirm(OWNER, review.id, { modes: {}, sentence: "yours" });
+	const lookup = `mcp__${id}__lookup_word`;
+	const save = `mcp__${id}__save_word`;
+	await me.catalog.setMode(lookup, "always");
+	await me.catalog.setMode(save, "ask");
+	const theirs = async (tool: string) => (await ann.connectors.modes(id)).find(({ name }) => name === tool);
+	const line = async (body: Record<string, string>, language: Language = "en") => {
+		const answer = await post(ANN, `/settings/connectors/${id}/modes`, body, language);
+		assert.equal(answer.status, 200, "said in place, not a failure");
+		return answer.text();
+	};
+
+	// Connected, their Settings has their modes.
+	assert.equal((await post(ANN, `/settings/connectors/${id}/key`, { key: "ann-key" })).status, 200);
+	const page = await createApp(agent, { identify: async () => ANN }).fetch(new Request("http://localhost/"));
+	assert.match(await page.text(), new RegExp(`<details id="settings-connector-${id}-modes"`), "in the page's Settings");
+
+	const asked = await line({ tool: lookup, mode: "ask" });
+	assert.match(asked, /^<li class="connector-tool flex-wrap">/);
+	assert.deepEqual(options(asked), [
+		"administrator:The administrator’s (Always)",
+		"auto:Auto",
+		"*ask:Ask",
+		"never:Never",
+	]);
+	assert.doesNotMatch(asked, /role="alert"/);
+	assert.deepEqual(await theirs(lookup), {
+		name: lookup,
+		label: "Look up a word",
+		owner: "always",
+		own: "ask",
+		applies: "ask",
+	});
+	assert.deepEqual(options(await line({ tool: lookup, mode: "administrator" })).slice(0, 1), [
+		"*administrator:The administrator’s (Always)",
+	]);
+	assert.equal((await theirs(lookup))?.own, undefined, "back to the administrator's");
+
+	// A select of before the administrator made it Ask, or no mode at all: refused, with what is offered now.
+	const looser: Record<string, string>[] = [
+		{ tool: save, mode: "auto" },
+		{ tool: save },
+		{ tool: save, mode: "sometimes" },
+	];
+	for (const [language, said] of [
+		["en", "Choose a mode at least as strict as the administrator’s."],
+		["fr", "Choisis un mode au moins aussi strict que celui de l’administrateur."],
+	] as const) {
+		for (const body of looser) {
+			const refused = await line(body, language);
+			assert.match(
+				refused,
+				new RegExp(`<p class="w-full text-xs text-destructive" id="[^"]+-refused" role="alert">${said}</p>`),
+			);
+			assert.match(refused, /aria-invalid="true"/);
+			assert.deepEqual(
+				options(refused).map((option) => option.split(":")[0]),
+				["*administrator", "ask", "never"],
+			);
+			assert.equal((await theirs(save))?.own, undefined, "nothing kept");
+		}
+	}
+	const gone = await line({ tool: `mcp__${id}__no_such_tool`, mode: "never" });
+	assert.match(
+		gone,
+		/^<li class="connector-tool"><p [^>]*role="alert">This tool is no longer one of the connector’s\.<\/p><\/li>$/,
+	);
+
+	// The family's own words, whose modes are the administrator's alone.
+	const family = await me.catalog.confirm(
+		OWNER,
+		(await reviewOf(await post(OWNER, "/connectors", words("Family mode words", DEV_MCP_ADDRESS)))).id,
+		{ modes: {}, sentence: "yours" },
+	);
+	for (const [language, said] of [
+		["en", "This connector is the family’s: its tools’ modes are the administrator’s alone."],
+		["fr", "Ce connecteur est à la famille : les modes de ses outils sont ceux de l’administrateur seulement."],
+	] as const) {
+		const answer = await post(
+			ANN,
+			`/settings/connectors/${family}/modes`,
+			{ tool: `mcp__${family}__lookup_word`, mode: "never" },
+			language,
+		);
+		assert.equal(answer.status, 200);
+		const refused = await answer.text();
+		assert.match(refused, new RegExp(`role="alert">${said}</p></li>$`));
+		assert.doesNotMatch(refused, /<select/);
+	}
 });
