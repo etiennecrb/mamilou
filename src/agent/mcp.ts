@@ -588,13 +588,16 @@ export type McpListing = { tools: Tool[]; instructions?: string };
 type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Keeper | string>;
 
 /**
- * What the model reads when a person's sign-in ended: it cannot be renewed without them, so the call failed and they
- * connect again in Settings.
+ * What the model reads when a person's sign-in ends during a call, its token refused: it cannot be renewed without them,
+ * so the call failed and they connect again in Settings. One that had ended already is refused before (`personOf`).
  */
 const SIGN_IN_ENDED =
 	"This connector's sign-in has ended, so the call was not made. Tell the person to connect it again in Settings, Connectors, then try again.";
 
-/** What the model reads when the person's own key is gone: they disconnected it meanwhile. */
+/**
+ * What the model reads when the person's own key is gone at a request: they disconnected it meanwhile, or it no longer
+ * opens. A person not connected is refused before (`personOf`).
+ */
 const KEY_MISSING =
 	"This connector is not connected for the person any more, so the call was not made. Tell them to connect it again in Settings, Connectors, then try again.";
 
@@ -849,7 +852,10 @@ export function storedMcpServer(
 
 /** Whose a server's calls are: the person a conversation's calls act as, and how to reach the server as them. */
 export type Personal = {
-	/** The person conversation `id` acts as, or the sentence the model reads where nobody's sign-in or key may go. */
+	/**
+	 * The person conversation `id` acts as, or the sentence the model reads where nobody's sign-in or key may go, or its
+	 * person is not connected now: their call then sends nothing.
+	 */
 	personOf(id: ConversationId): Promise<string | { refused: string }>;
 	/** The server's options as `person`: their sign-in, or their own key. */
 	optionsFor(person: string): Promise<McpServerOptions>;

@@ -45,7 +45,7 @@ const { lastAnswer } = await import("./answers.ts");
 const { CatalogError, catalog, waitsForSignIn } = await import("../src/agent/catalog.ts");
 type Review = import("../src/agent/catalog.ts").Review;
 const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { connectors, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
+const { connectedIn, connectors, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps, fauxCliquet } = await import("../src/agent/dev-apps.ts");
 type FauxCliquet = import("../src/agent/dev-apps.ts").FauxCliquet;
 const { mcpToolName } = await import("../src/agent/mcp.ts");
@@ -303,6 +303,8 @@ async function withOutside(typed: Client | undefined, use: (outside: Outside) =>
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		isConnected: async (person, connector) =>
+			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
 		personOf,
 		calendar: () => {
 			throw new Error("no calendar here");
@@ -482,17 +484,12 @@ test("each person signs in to an outside Cliquet through the provider its endpoi
 		assert.equal((await outside.call("list_apps", "ann")).isError, false);
 		assert.deepEqual(outside.fresh(), { bearers: new Set([`Bearer ${provider.given.ann}`]), logins: new Set(["ann"]) });
 
-		// Bob never signed in: his conversations have none of its tools, and a call carries no one's token.
+		// Bob never signed in: his conversations have none of its tools, and a call reaches nothing.
 		assert.ok(!(await outside.added("bob")).includes(`mcp-${ID}`));
 		const bob = await outside.call("list_apps", "bob");
 		assert.equal(bob.isError, true);
-		assert.match(bob.text, /connect it again in Settings/);
-		const heard = outside.fresh();
-		assert.deepEqual(heard.logins, new Set(), "Cliquet ran nothing for him");
-		assert.ok(
-			[...heard.bearers].every((bearer) => bearer === null),
-			"and heard no token",
-		);
+		assert.match(bob.text, /is not connected to this connector right now[\s\S]*connect it in Settings/);
+		assert.deepEqual(outside.fresh(), { bearers: new Set(), logins: new Set() }, "Cliquet heard nothing from him");
 
 		assert.ok(!(await outside.added("shared")).includes(`mcp-${ID}`));
 		const shared = await outside.call("list_apps", "shared");

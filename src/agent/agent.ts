@@ -75,6 +75,7 @@ import {
 	Allowed,
 	BUILT_IN_CONNECTORS,
 	builtInView,
+	connectedIn,
 	connectors,
 	forgetOwnModes,
 	personalKeyIn,
@@ -555,6 +556,8 @@ export async function openAgent(
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		isConnected: async (person, connector) =>
+			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
 		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in or key.
 		personOf: async (id) => {
 			const audience = audienceOf(await threadOf(id));
