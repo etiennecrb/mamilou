@@ -16,6 +16,7 @@
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +51,8 @@ function startInstance() {
 		HOST: "127.0.0.1",
 		MODELS: JSON.stringify(models),
 		TRANSCRIPTION: JSON.stringify({ baseUrl: "http://127.0.0.1:9/v1", model: "none", pricePerMinute: 0 }),
+		// A key of its own to seal the keys typed in it with, so a person can type theirs (`seed`).
+		CONNECTOR_KEY: randomBytes(32).toString("base64"),
 	};
 	const child = spawn(process.execPath, ["dist/server/index.js"], { env, stdio: ["ignore", "pipe", "inherit"] });
 	const url = new Promise((resolve, reject) => {
@@ -217,6 +220,57 @@ async function send(context, base, text, file, watch) {
 	return page;
 }
 
+/**
+ * A connector each person connects with their own key, the faux server's (`dev-mcp.ts`), added as each person's with
+ * the owner's own key, which is theirs then. In Settings, the owner disconnects it; a key the server refuses is said
+ * under its field, which comes back empty; one it takes connects it, Settings still open on it.
+ */
+async function ownKey(context, base, posting) {
+	const review = (
+		await posting("/connectors", {
+			label: "Glossary",
+			sentence: "Looks words up.",
+			address: "https://faux.invalid/key",
+			whose: "person",
+			personalKey: "on",
+			keyHeader: "Authorization",
+			prefix: "Bearer",
+			ownKey: "owner-key",
+		})
+	).headers.get("hx-redirect");
+	await posting(review, { sentence: "yours" });
+	const page = await open(context, `${base}/`);
+	const settings = async () => {
+		await page.locator("#person .person-name").click();
+		await page.locator("#settings-connectors-tab").click();
+	};
+	const row = page.locator("#settings-connector-glossary-row");
+	await settings();
+	await Promise.all([page.waitForEvent("load"), row.getByRole("button", { name: "Disconnect" }).click()]);
+	await settings();
+	await row.locator("input[name=key]").fill("refused-key");
+	await row.getByRole("button", { name: "Save" }).click();
+	const refused = await row
+		.getByRole("alert")
+		.textContent({ timeout: 10_000 })
+		.catch(() => "");
+	const emptied = await row.locator("input[name=key]").inputValue();
+	await row.locator("input[name=key]").fill("glossary-key");
+	await row.getByRole("button", { name: "Save" }).click();
+	const connected = await row
+		.getByText("Connected with your own key.")
+		.waitFor({ timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	const stillOpen = await page.evaluate(() => document.getElementById("settings-dialog")?.open === true);
+	check(
+		"chromium: a key typed in Settings that the server refuses is said in place, and one it takes connects, Settings still open",
+		refused === "The server refused that key: check it, and type it again." && emptied === "" && connected && stillOpen,
+		JSON.stringify({ refused, emptied, connected, open: stillOpen }),
+	);
+	await page.close();
+}
+
 async function seed(browser, base) {
 	const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
 	const withFile = new URL(
@@ -286,6 +340,7 @@ async function seed(browser, base) {
 		).headers.get("hx-redirect");
 		await posting(lookup, { sentence: "yours" });
 	}
+	await ownKey(context, base, posting);
 	// A conversation's switches post at once: three flipped within one round trip all hold once the page is read again.
 	const switching = await send(context, base, "what time is it");
 	await switching.locator("#composer-menu-trigger").click();

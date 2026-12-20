@@ -244,7 +244,7 @@ const en = {
 	catalogTooLarge: "The server lists more than {assistant} can review.",
 	catalogNoTools: "The server lists no tool.",
 	catalogNoAppUrl: "A connector each person signs in to needs the deployment to set APP_URL and CONNECTOR_KEY.",
-	catalogNotConnected: "Sign in to it first: Settings, Connectors, Connect.",
+	catalogNotConnected: "Connect it first, with your own sign-in or key: Settings, Connectors.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
 	catalogKeyRefused: "The server refused that key: check it, and type it again.",
 	catalogSignIn: "Their own sign-in",
@@ -263,8 +263,14 @@ const en = {
 	reviewSignInHint: "{assistant} reads this server as you: sign in to it, and its tools show here.",
 	connectorConnect: "Connect",
 	connectorDisconnect: "Disconnect",
-	connectorConnectHint: "Sign in with your own account to use it in your private conversations.",
+	connectorConnectHint:
+		"Sign in with your own account to use it in your private conversations and your own scheduled tasks.",
+	connectorKeyHint: "Type your own key to use it in your private conversations and your own scheduled tasks.",
+	connectorEitherHint:
+		"Sign in with your own account, or type your own key, to use it in your private conversations and your own scheduled tasks.",
 	connectorSignedIn: "Connected with your own account.",
+	connectorKeyed: "Connected with your own key.",
+	connectorKey: "Your key",
 	connectorUnavailable: "Not set up yet.",
 	signInFailed: "The sign-in did not complete: {reason}",
 	catalogGone: "That is no longer there. Start again.",
@@ -1115,7 +1121,7 @@ const fr: Record<MessageKey, string> = {
 	catalogNoTools: "Le serveur ne liste aucun outil.",
 	catalogNoAppUrl:
 		"Un connecteur auquel chacun se connecte demande au déploiement de définir APP_URL et CONNECTOR_KEY.",
-	catalogNotConnected: "Connecte-toi d’abord : Réglages, Connecteurs, Se connecter.",
+	catalogNotConnected: "Connecte-le d’abord, avec ta propre connexion ou ta propre clé : Préférences, Connecteurs.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
 	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
 	catalogSignIn: "Sa propre connexion",
@@ -1135,8 +1141,15 @@ const fr: Record<MessageKey, string> = {
 	reviewSignInHint: "{assistant} lit ce serveur en ton nom : connecte-toi, et ses outils s’affichent ici.",
 	connectorConnect: "Se connecter",
 	connectorDisconnect: "Se déconnecter",
-	connectorConnectHint: "Connecte-toi avec ton propre compte pour t’en servir dans tes conversations privées.",
+	connectorConnectHint:
+		"Connecte-toi avec ton propre compte pour t’en servir dans tes conversations privées et tes propres tâches programmées.",
+	connectorKeyHint:
+		"Saisis ta propre clé pour t’en servir dans tes conversations privées et tes propres tâches programmées.",
+	connectorEitherHint:
+		"Connecte-toi avec ton propre compte, ou saisis ta propre clé, pour t’en servir dans tes conversations privées et tes propres tâches programmées.",
 	connectorSignedIn: "Connecté avec ton propre compte.",
+	connectorKeyed: "Connecté avec ta propre clé.",
+	connectorKey: "Ta clé",
 	connectorUnavailable: "Pas encore configuré.",
 	signInFailed: "La connexion n’a pas abouti : {reason}",
 	catalogGone: "Ce n’est plus là. Recommence.",

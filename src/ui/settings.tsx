@@ -1,7 +1,8 @@
 import type { Child } from "hono/jsx";
+import { KEY_MAX } from "../agent/catalog.ts";
 import { type ConnectorSetting, connectorCopy } from "../agent/connectors.ts";
 import { NAME_MAX } from "../agent/people.ts";
-import { LANGUAGES, type Language, t } from "../i18n.ts";
+import { LANGUAGES, type Language, type MessageKey, t } from "../i18n.ts";
 import { Dialog } from "./dialog.tsx";
 import {
 	BellIcon,
@@ -80,25 +81,30 @@ function SettingsSection({
 /**
  * A row of a settings card: what it is (`label`, for its control when `labelFor` names it) and a muted line under it,
  * then its control at the end, which goes under them where the row is too narrow for both. `lead` is an icon or a
- * picture before them; `hint` may be several lines, which app/settings.js shows one at a time.
+ * picture before them; `hint` may be several lines, which app/settings.js shows one at a time. `below` takes the row's
+ * width under them, as a field does.
  */
 function SettingsRow({
+	id,
 	label,
 	labelFor,
 	hint,
 	hintId,
 	lead,
 	children,
+	below,
 }: {
+	id?: string;
 	label: Child;
 	labelFor?: string;
 	hint?: Child;
 	hintId?: string;
 	lead?: Child;
 	children?: Child;
+	below?: Child;
 }) {
 	return (
-		<div class="settings-row">
+		<div class="settings-row" id={id}>
 			{lead !== undefined && <span class="settings-row-lead">{lead}</span>}
 			<div class="settings-row-text">
 				{labelFor === undefined ? (
@@ -115,6 +121,7 @@ function SettingsRow({
 				)}
 			</div>
 			{children !== undefined && <div class="settings-row-control">{children}</div>}
+			{below}
 		</div>
 	);
 }
@@ -403,10 +410,168 @@ function PushSettings({ pushKey, language }: { pushKey: string; language: Langua
 	);
 }
 
+/** What a connector each person's asks of someone who did not connect it yet, by the ways it takes. */
+function toConnectHint(personal: NonNullable<ConnectorSetting["personal"]>): MessageKey {
+	if (personal.key === undefined) {
+		return "connectorConnectHint";
+	}
+	return personal.signIn ? "connectorEitherHint" : "connectorKeyHint";
+}
+
 /**
- * The connectors their conversations have (`connectors.ts`), a row each: a switch, which posts at once and answers
- * nothing, since the switch already shows what it says. One that is not set up has its switch off and disabled, and
- * says so; one each person signs in to offers Connect until they did, and Disconnect after. The owner's way to the
+ * One connector's row in Settings: its switch, which posts at once and answers nothing, since the switch already shows
+ * what it says. One that is not set up has its switch off and disabled, and says so. Each says whose it is: the
+ * family's, or each person's, which offers what it takes until they connected it, Connect for their own sign-in and a
+ * field for their own key, and Disconnect after. A key saved answers with this row again, connected, or saying why the
+ * key was refused (`refused`), the field empty: a key is never sent back.
+ */
+export function ConnectorRow({
+	setting,
+	refused,
+	language,
+}: {
+	setting: ConnectorSetting;
+	refused?: string;
+	language: Language;
+}) {
+	const { connector, available, on, personal } = setting;
+	const id = `settings-connector-${connector.id}`;
+	const copy = connectorCopy(language, connector);
+	const toConnect = personal !== undefined && personal.connected === undefined;
+	let control: Child;
+	if (toConnect) {
+		control = personal.signIn ? (
+			<button
+				class="btn"
+				data-variant="outline"
+				data-size="sm"
+				type="button"
+				disabled={!available}
+				aria-describedby={`${id}-about`}
+				hx-post={`/settings/connectors/${connector.id}/connect`}
+				hx-swap="none"
+			>
+				{t(language, "connectorConnect")}
+			</button>
+		) : undefined;
+	} else {
+		control = (
+			<>
+				{personal?.connected !== undefined && (
+					<button
+						class="btn"
+						data-variant="ghost"
+						data-size="sm"
+						type="button"
+						hx-post={`/settings/connectors/${connector.id}/disconnect`}
+						hx-swap="none"
+					>
+						{t(language, "connectorDisconnect")}
+					</button>
+				)}
+				<input
+					id={id}
+					class="input"
+					type="checkbox"
+					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
+					role="switch"
+					name="on"
+					checked={available && on}
+					disabled={!available}
+					aria-describedby={`${id}-about`}
+					hx-post={`/settings/connectors/${connector.id}`}
+					hx-trigger="change"
+					hx-swap="none"
+				/>
+			</>
+		);
+	}
+	return (
+		<SettingsRow
+			id={`${id}-row`}
+			label={copy.label}
+			labelFor={toConnect ? undefined : id}
+			hintId={`${id}-about`}
+			lead={<ConnectorIcon id={connector.id} builtIn={connector.builtIn} />}
+			hint={
+				<>
+					<p>{copy.about}</p>
+					{!available && <p>{t(language, "connectorUnavailable")}</p>}
+					<p>{t(language, personal === undefined ? "whoseFamily" : "whosePerson")}</p>
+					{toConnect && <p>{t(language, toConnectHint(personal))}</p>}
+					{personal?.connected !== undefined && (
+						<p>{t(language, personal.connected === "key" ? "connectorKeyed" : "connectorSignedIn")}</p>
+					)}
+				</>
+			}
+			below={
+				toConnect &&
+				personal.key !== undefined && (
+					<KeyForm id={id} connector={connector.id} available={available} refused={refused} language={language} />
+				)
+			}
+		>
+			{control}
+		</SettingsRow>
+	);
+}
+
+/**
+ * The field a person types their own key in, for a connector each person's that takes one, under its row as the name's
+ * is: Save reads the server with it, and the row comes back connected, or saying why it was refused.
+ */
+function KeyForm({
+	id,
+	connector,
+	available,
+	refused,
+	language,
+}: {
+	id: string;
+	connector: string;
+	available: boolean;
+	refused?: string;
+	language: Language;
+}) {
+	const field = `${id}-key`;
+	return (
+		<form
+			class="settings-row-field flex-wrap"
+			hx-post={`/settings/connectors/${connector}/key`}
+			hx-target={`#${id}-row`}
+			hx-swap="outerHTML"
+			hx-disabled-elt="find button"
+		>
+			<label class="sr-only" for={field}>
+				{t(language, "connectorKey")}
+			</label>
+			<input
+				id={field}
+				class="input min-w-0 flex-1"
+				type="password"
+				name="key"
+				required
+				maxlength={KEY_MAX}
+				autocomplete="off"
+				placeholder={t(language, "connectorKey")}
+				disabled={!available}
+				aria-invalid={refused === undefined ? undefined : "true"}
+				aria-describedby={refused === undefined ? `${id}-about` : `${id}-about ${field}-refused`}
+			/>
+			<button class="btn" data-variant="outline" type="submit" disabled={!available}>
+				{t(language, "save")}
+			</button>
+			{refused !== undefined && (
+				<p class="w-full text-xs text-destructive" id={`${field}-refused`} role="alert">
+					{refused}
+				</p>
+			)}
+		</form>
+	);
+}
+
+/**
+ * The connectors their conversations have (`connectors.ts`), a row each (`ConnectorRow`). The owner's way to the
  * catalog is a row of its own.
  */
 function ConnectorSettings({
@@ -422,71 +587,9 @@ function ConnectorSettings({
 		<>
 			{connectors.length > 0 && (
 				<div class="settings-card">
-					{connectors.map(({ connector, available, on, personal }) => {
-						const id = `settings-connector-${connector.id}`;
-						const copy = connectorCopy(language, connector);
-						const toConnect = personal !== undefined && personal.connected === undefined;
-						return (
-							<SettingsRow
-								label={copy.label}
-								labelFor={toConnect ? undefined : id}
-								hintId={`${id}-about`}
-								lead={<ConnectorIcon id={connector.id} builtIn={connector.builtIn} />}
-								hint={
-									<>
-										<p>{copy.about}</p>
-										{!available && <p>{t(language, "connectorUnavailable")}</p>}
-										{toConnect && <p>{t(language, "connectorConnectHint")}</p>}
-										{personal?.connected !== undefined && <p>{t(language, "connectorSignedIn")}</p>}
-									</>
-								}
-							>
-								{toConnect ? (
-									<button
-										class="btn"
-										data-variant="outline"
-										data-size="sm"
-										type="button"
-										disabled={!available}
-										aria-describedby={`${id}-about`}
-										hx-post={`/settings/connectors/${connector.id}/connect`}
-										hx-swap="none"
-									>
-										{t(language, "connectorConnect")}
-									</button>
-								) : (
-									<>
-										{personal?.connected !== undefined && (
-											<button
-												class="btn"
-												data-variant="ghost"
-												data-size="sm"
-												type="button"
-												hx-post={`/settings/connectors/${connector.id}/disconnect`}
-												hx-swap="none"
-											>
-												{t(language, "connectorDisconnect")}
-											</button>
-										)}
-										<input
-											id={id}
-											class="input"
-											type="checkbox"
-											// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
-											role="switch"
-											name="on"
-											checked={available && on}
-											disabled={!available}
-											aria-describedby={`${id}-about`}
-											hx-post={`/settings/connectors/${connector.id}`}
-											hx-trigger="change"
-											hx-swap="none"
-										/>
-									</>
-								)}
-							</SettingsRow>
-						);
-					})}
+					{connectors.map((setting) => (
+						<ConnectorRow setting={setting} language={language} />
+					))}
 				</div>
 			)}
 			<p class="settings-note">{t(language, "connectorsHint")}</p>
