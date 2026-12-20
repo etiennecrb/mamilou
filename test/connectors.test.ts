@@ -27,6 +27,7 @@ import {
 	toolLabelKey,
 } from "../src/agent/connectors.ts";
 import { buildModels } from "../src/agent/models.ts";
+import { modeIn } from "../src/agent/modes.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { Composer } from "../src/ui/composer.tsx";
@@ -127,6 +128,7 @@ async function withConnectors(
 		context,
 		defaults: () => defaults,
 		catalog: () => catalogState,
+		mode: (name) => modeIn(catalogState, name),
 		isShared: async (_tx, id) => shared.has(id),
 		byName: (name) => registry.snapshot().extension(name),
 		// Conversations are Ann's unless `owners` says otherwise; another reader of one not `shared` is refused, as

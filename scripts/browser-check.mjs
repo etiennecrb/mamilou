@@ -341,6 +341,17 @@ async function seed(browser, base) {
 		await posting(lookup, { sentence: "yours" });
 	}
 	await ownKey(context, base, posting);
+	// An added connector's tools are in no request until a search finds them: the faux model searches, then looks the
+	// word up, and the transcript names the search as a step.
+	const looking = await send(context, base, "look up apple");
+	const looked = await looking.evaluate(() => document.querySelector("main")?.textContent ?? "");
+	check(
+		"chromium: a word is looked up with an added connector's tool once a search found it",
+		/The dictionary says/.test(looked) &&
+			/Looking for a connector’s tools|Recherche des outils d’un connecteur/.test(looked),
+		looked.slice(-400),
+	);
+	await looking.close();
 	// A conversation's switches post at once: three flipped within one round trip all hold once the page is read again.
 	const switching = await send(context, base, "what time is it");
 	await switching.locator("#composer-menu-trigger").click();

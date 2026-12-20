@@ -172,6 +172,7 @@ import {
 } from "./threads.ts";
 import { titleFrom } from "./title.ts";
 import { generateToolLabels, needsToolLabel, type ToolLabels } from "./tool-labels.ts";
+import { toolSearchExtension } from "./tool-search.ts";
 import { assistantExtension } from "./tools.ts";
 import {
 	oneDecisionAtATime,
@@ -565,6 +566,10 @@ export async function openAgent(
 		},
 	});
 
+	// The search of the added connectors' tools, which are in no request until found (`tool-search.ts`). Outside the
+	// default list: a conversation adds it while it has such a connector on (`connectors.ts`).
+	registry.install(toolSearchExtension(() => host.state()));
+
 	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
 	// A run's work is `scheduling`'s, made once the Harness is open and before a clock can wake.
 	const Clock = clocks({
@@ -689,6 +694,7 @@ export async function openAgent(
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		mode: (name) => modeIn(host.state(), name),
 		audienceOf: async (id, reader) => {
 			const thread = reader === undefined ? await threadOf(id) : await readThread(id, reader);
 			return { owner: threadOwner(thread), shared: !("person" in audienceOf(thread)) };
@@ -961,6 +967,11 @@ export async function openAgent(
 	for (const record of await allConversations()) {
 		const conversation = await harness.conversation(record.id, context);
 		await conversation?.configure(await choices.atStart(record.id), context);
+		// A run left unfinished goes on below without a message to choose its connectors: chosen again here, so its next
+		// steps have the search of the added ones' tools (`tool-search.ts`), which a run begun before there was one lacks.
+		if ((await harness.snapshot(LiveDoc, record.id, context))?.run !== undefined) {
+			await keeper.sync(record.id);
+		}
 		const files = (await harness.snapshot(Files, record.id, context))?.files ?? [];
 		const project = (await harness.snapshot(Thread, record.id, context))?.project;
 		if (holdsOtherProject(files, project)) {
