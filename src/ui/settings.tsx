@@ -8,6 +8,7 @@ import {
 	ChevronRightIcon,
 	CircleDollarSignIcon,
 	ConnectorIcon,
+	LayoutGridIcon,
 	LogOutIcon,
 	MonitorIcon,
 	MoonIcon,
@@ -169,9 +170,55 @@ export function SettingsPicture({ viewer, language }: { viewer: Viewer; language
 	);
 }
 
+/** The id of their apps' card in You, and of the slot it is loaded into. */
+const APPS_SETTINGS = "settings-apps";
+
 /**
- * You: their picture and name in one card, then, behind Access, signing out, so a shared laptop or tablet goes to
- * someone else. The name's form is outside the picture's row, which a change answers with, so what is typed stays.
+ * Where their apps' card goes in You, fetched from `/settings/apps` the first time You is seen, so a page load asks
+ * nothing: the card in its place (`AppsSettings`), or nothing, which takes the slot away, without the deployment's own
+ * Cliquet or when the owner turned building apps off for them. Empty, it has no height to show while it waits.
+ */
+function AppsSettingsSlot() {
+	return <div id={APPS_SETTINGS} hx-get="/settings/apps" hx-trigger="intersect once" hx-swap="outerHTML" />;
+}
+
+/**
+ * Their apps' card in You: whether an app the assistant makes for them in a conversation of their own is shared with
+ * the family at its first publish, off by default. A switch that posts at once and answers nothing, as a connector's.
+ */
+export function AppsSettings({ sharesMade, language }: { sharesMade: boolean; language: Language }) {
+	const id = "settings-shares-made";
+	return (
+		<div id={APPS_SETTINGS} class="settings-card">
+			<SettingsRow
+				label={t(language, "settingsSharesMade")}
+				labelFor={id}
+				hint={t(language, "settingsSharesMadeHint")}
+				hintId={`${id}-hint`}
+				lead={<LayoutGridIcon />}
+			>
+				<input
+					id={id}
+					class="input"
+					type="checkbox"
+					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
+					role="switch"
+					name="on"
+					checked={sharesMade}
+					aria-describedby={`${id}-hint`}
+					hx-post="/settings/apps/shares-made"
+					hx-trigger="change"
+					hx-swap="none"
+				/>
+			</SettingsRow>
+		</div>
+	);
+}
+
+/**
+ * You: their picture and name in one card, their usage, what the assistant makes for them when they may have it make
+ * apps, then, behind Access, signing out, so a shared laptop or tablet goes to someone else. The name's form is outside
+ * the picture's row, which a change answers with, so what is typed stays.
  */
 function YouSettings({ viewer, language }: { viewer: Viewer; language: Language }) {
 	return (
@@ -226,6 +273,7 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 					)}
 				</div>
 			)}
+			<AppsSettingsSlot />
 			{viewer.signOut !== undefined && (
 				<div class="settings-card">
 					<a class="settings-row settings-row-link" href={viewer.signOut}>
@@ -383,13 +431,7 @@ function ConnectorSettings({
 								label={copy.label}
 								labelFor={toConnect ? undefined : id}
 								hintId={`${id}-about`}
-								lead={
-									<ConnectorIcon
-										id={connector.id}
-										builtIn={connector.builtIn}
-										apps={!connector.builtIn && connector.apps}
-									/>
-								}
+								lead={<ConnectorIcon id={connector.id} builtIn={connector.builtIn} />}
 								hint={
 									<>
 										<p>{copy.about}</p>
@@ -468,7 +510,8 @@ function ConnectorSettings({
 }
 
 /**
- * The one place preferences live, in sections: You (the name, the picture and this month's spend), Appearance (the
+ * The one place preferences live, in sections: You (the name, the picture, this month's spend and what the assistant
+ * makes for them, the last fetched once seen), Appearance (the
  * theme and the language), Notifications and Connectors, each only when it has something for this viewer, its settings
  * rows in inset cards.
  * Wider than a phone, a vertical tab list on the left shows one at a time (app/settings.js), and the section scrolls

@@ -18,7 +18,7 @@ import {
 	PaperclipIcon,
 	PlusIcon,
 	StopIcon,
-	XIcon,
+	TrashIcon,
 } from "./icons.tsx";
 import { moneyOf } from "./money.ts";
 
@@ -76,7 +76,7 @@ export function Composer({
 			name: `connector-${connector.id}`,
 			on,
 			post: connectors?.post === undefined ? undefined : `${connectors.post}/${connector.id}`,
-			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} apps={!connector.builtIn && connector.apps} />,
+			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} />,
 			label: connectorCopy(language, connector).label,
 		})),
 	];
@@ -214,9 +214,11 @@ export function Composer({
 }
 
 /**
- * The composer's dictation (app/dictation.js): a cancel that shows only while it records, and the mic, which records on
- * a press, then shows a red dot and how long it has listened, and on a second press stops and spins while the server
- * transcribes. Both are buttons of their own, never the form's submit. Each state's label is the copy it takes.
+ * The composer's dictation (app/dictation.js): the mic, which records on a press. While it records, the mic shows a red
+ * dot and how long it has listened, a bin before it discards the recording, and a check takes Send's corner: the
+ * check stops the recording and has it transcribed, as a second press on the mic does, and spins while the server
+ * transcribes. All are buttons of their own, never the form's submit. Each state's label is the copy it takes, and the
+ * text says it is listening, then transcribing, in the copy the mic carries.
  */
 function Dictation({ language }: { language: Language }) {
 	return (
@@ -230,7 +232,7 @@ function Dictation({ language }: { language: Language }) {
 				data-side="top"
 				data-dictate-cancel
 			>
-				<XIcon />
+				<TrashIcon />
 			</button>
 			<button
 				class="btn composer-dictate"
@@ -241,11 +243,22 @@ function Dictation({ language }: { language: Language }) {
 				data-side="top"
 				data-dictate
 				data-stop-label={t(language, "dictateStop")}
+				data-listening-label={t(language, "dictateListening")}
 				data-transcribing-label={t(language, "dictateTranscribing")}
 			>
 				<MicIcon />
 				<span class="dictate-dot" />
 				<span class="dictate-time" data-dictate-time />
+			</button>
+			<button
+				class="btn composer-dictate-done"
+				type="button"
+				aria-label={t(language, "dictateStop")}
+				data-tooltip={t(language, "dictateStop")}
+				data-side="top"
+				data-dictate-done
+			>
+				<CheckIcon />
 				<span class="dictate-spinner">
 					<LoaderIcon />
 				</span>

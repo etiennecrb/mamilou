@@ -1,6 +1,6 @@
 // Dictation: the composer's mic records what the person says, Mamilou's server has it transcribed by the provider the
 // admin set (TRANSCRIPTION), and the text lands in the composer at the caret, for the person to check and send. Nothing
-// leaves on its own. A recording stops by itself at 5 minutes; cancel, or leaving the page, discards it.
+// leaves on its own. A recording stops by itself at 5 minutes; its bin, or leaving the page, discards it.
 import { composer, focusComposer } from "./composer.js";
 import { answered, fetchFailed, requestFailed } from "./connection.js";
 import { announce } from "./transcript.js";
@@ -56,10 +56,14 @@ document.addEventListener("input", (event) => {
 // --- Recording -----------------------------------------------------------------------------------------------------
 // The recording under way, from the press that asks for the microphone until its text lands or it is discarded: one at
 // a time. Its state is on the composer (`data-dictating`): starting while the browser asks for the microphone,
-// recording, transcribing; app.css draws the mic and its cancel from it.
+// recording, transcribing; app.css draws the mic, its bin and its check from it.
 let session;
 
-/** Puts `state` on the composer, and the mic's label for it; none for the mic at rest. */
+/**
+ * Puts `state` on the composer, and the label of the mic and of its check for it; none for the mic at rest. The check
+ * takes a press only while it records, and the empty text says what happens to what is said: listening, then
+ * transcribing.
+ */
 function show(state) {
 	const form = composer();
 	const button = mic();
@@ -73,9 +77,19 @@ function show(state) {
 	} else if (state === "transcribing") {
 		label = button.dataset.transcribingLabel;
 	}
-	button.setAttribute("aria-label", label);
-	button.setAttribute("data-tooltip", label);
+	// The check shows only while it records or transcribes, where its label is the mic's.
+	const done = form.querySelector("[data-dictate-done]");
+	for (const control of [button, done]) {
+		control.setAttribute("aria-label", label);
+		control.setAttribute("data-tooltip", label);
+	}
 	button.disabled = state === "transcribing";
+	done.disabled = state !== "recording";
+	const box = form.elements.text;
+	box.dataset.idlePlaceholder ??= box.placeholder;
+	box.placeholder =
+		{ recording: button.dataset.listeningLabel, transcribing: button.dataset.transcribingLabel }[state] ??
+		box.dataset.idlePlaceholder;
 	if (state === undefined) {
 		delete form.dataset.dictating;
 	} else {
@@ -272,6 +286,12 @@ function insert(text) {
 document.addEventListener("click", (event) => {
 	if (event.target.closest?.("[data-dictate-cancel]")) {
 		discard();
+		return;
+	}
+	if (event.target.closest?.("[data-dictate-done]")) {
+		if (session?.recorder?.state === "recording") {
+			stop(session);
+		}
 		return;
 	}
 	if (!event.target.closest?.("[data-dictate]")) {

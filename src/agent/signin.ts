@@ -10,10 +10,11 @@
 //
 // What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `app.sign-ins`
 // (`SignInsDoc`), per person and connector, sealed with CONNECTOR_KEY (`seal.ts`): a backup alone cannot act for
-// anyone. This module alone writes it. It goes only to the connector's host and to the authorization server that host
-// names, both public https, with redirects refused (`publicFetch`), never to the model, a page or the log. pi-mcp
-// refreshes a token on a 401, once for every call waiting on it, and the new one is stored here; when the sign-in
-// ends, the call fails with a sentence the model reads (`SIGN_IN_ENDED`), and Settings shows Connect again.
+// anyone. This module alone writes it, but for the Cliquet tokens (`cliquet-accounts.ts`). It goes only to the
+// connector's host and to the authorization server that host names, both public https, with redirects refused
+// (`publicFetch`), never to the model, a page or the log. pi-mcp refreshes a token on a 401, once for every call
+// waiting on it, and the new one is stored here; when the sign-in ends, the call fails with a sentence the model reads
+// (`SIGN_IN_ENDED`), and Settings shows Connect again.
 //
 // The owner's own sign-in, made to read a server at its review, is kept as theirs from the start; the client Mamilou
 // registered then is handed to the review (`registeredOf`), and is the connector's once they confirm it.

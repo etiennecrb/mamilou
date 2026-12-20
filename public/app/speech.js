@@ -5,7 +5,8 @@
 // reads to show each item or not. Where the owner set a cloud voice (data-cloud-voice on <html>) and the browser has
 // Web Audio (data-web-audio, set here), it reads instead, through Mamilou's server, and the device's voice takes over
 // from the first piece that fails. The answer being read is named on <body> (data-reading), which shows Stop reading
-// over the composer: the transcript's snapshots morph #entries whole, and would drop anything set inside it.
+// over the composer: the transcript's snapshots morph #entries whole, and would drop anything set inside it. An
+// answer's controls, its menu's item and a wide screen's button, name it alike (data-speak), so either stops it.
 // One answer is read at a time, the page's (speechSynthesis is), until it ends, is stopped, or the page goes away.
 import { announce } from "./transcript.js";
 
@@ -23,8 +24,8 @@ const BLOCK = /^(P|LI|UL|OL|H[1-6]|BLOCKQUOTE|TABLE|TR|TD|TH|DL|DT|DD|DIV|HR|BR)
 /** The device's own voices. */
 let voices = [];
 /**
- * The answer being read: its item's id, its utterances, held so Chrome does not collect one before it ends, and with
- * the cloud voice what stops its requests and its audio.
+ * The answer being read: its controls' name for it (data-speak), its utterances, held so Chrome does not collect one
+ * before it ends, and with the cloud voice what stops its requests and its audio.
  */
 let reading;
 /** The page's one AudioContext, made or woken within a click, as iOS asks. */
@@ -244,7 +245,7 @@ async function speakInCloud(chunks, language, waking) {
 		return;
 	}
 	if (audio.state !== "running") {
-		fallBack(chunks, language);
+		fallBack(chunks, language, `the audio is ${audio.state} ${WAKE_MS} ms after the press`);
 		return;
 	}
 	const fetchAt = (index) => {
@@ -260,7 +261,7 @@ async function speakInCloud(chunks, language, waking) {
 			buffer = await next;
 		} catch (error) {
 			if (own === session) {
-				fallBack(chunks.slice(index), language, error.words);
+				fallBack(chunks.slice(index), language, error);
 			}
 			return;
 		}
@@ -271,9 +272,9 @@ async function speakInCloud(chunks, language, waking) {
 		next = index + 1 < chunks.length ? fetchAt(index + 1) : undefined;
 		try {
 			await playing;
-		} catch {
+		} catch (error) {
 			if (own === session) {
-				fallBack(chunks.slice(index), language);
+				fallBack(chunks.slice(index), language, error);
 			}
 			return;
 		}
@@ -284,19 +285,28 @@ async function speakInCloud(chunks, language, waking) {
 	stop();
 }
 
-/** The device's voice reads what the cloud voice could not, or the reading stops and says why (`words`, the server's). */
-function fallBack(chunks, language, words) {
+/**
+ * The device's voice reads what the cloud voice could not, or the reading stops and says why: in the server's words
+ * when the refusal (`reason`) carries them. Why the cloud voice gave up (an HTTP status, audio that would not decode,
+ * audio the system stopped) goes to the console, for whoever wonders why the voice changed: never what was read.
+ */
+function fallBack(chunks, language, reason) {
 	// A piece fetched ahead is not needed any more, nor one halted, which would play over the device's voice once the
 	// audio runs again.
 	reading.controller.abort();
 	reading.source?.stop();
-	if (voiceFor(language) !== undefined) {
+	const onDevice = voiceFor(language) !== undefined;
+	console.warn(
+		`read aloud: the cloud voice failed, ${onDevice ? "the device's voice reads on" : "the reading stops"}:`,
+		reason,
+	);
+	if (onDevice) {
 		const pieces = chunks.flatMap((lines) => lines.flatMap((line) => chunksOf(line)));
 		reading.utterances = speakOnDevice(pieces, language, () => stop());
 		return;
 	}
 	stop();
-	const said = words || stopControl()?.dataset.failedLabel || "";
+	const said = reason?.words || stopControl()?.dataset.failedLabel || "";
 	announce(said);
 	document.getElementById("toaster")?.toast?.({ category: "error", title: said });
 }
@@ -318,7 +328,7 @@ function start(item) {
 	if (blocks.length === 0 || !(cloud || device)) {
 		return;
 	}
-	reading = { id: item.id };
+	reading = { answer: item.dataset.speak };
 	if (cloud) {
 		// Within the click, as iOS asks: the audio, and the device's voice, which may have to take over.
 		audio ??= new AudioContext();
@@ -335,9 +345,19 @@ function start(item) {
 			() => stop(),
 		);
 	}
-	item.dataset.reading = "";
-	document.body.dataset.reading = item.id;
+	markControls();
+	document.body.dataset.reading = reading.answer;
 	announce(stopControl()?.dataset.startedLabel ?? "");
+}
+
+/** The controls that read `answer` aloud: its menu's item and, on a wide screen, its own button. */
+const controlsOf = (answer) => document.querySelectorAll(`[data-speak="${CSS.escape(answer)}"]`);
+
+/** Marks the controls of the answer being read, which then say Stop reading. */
+function markControls() {
+	for (const control of controlsOf(reading.answer)) {
+		control.dataset.reading = "";
+	}
 }
 
 /** Ends the reading, if one goes on, at once; `said`, when the reader stopped it, says so. */
@@ -346,12 +366,14 @@ function stop(said = false) {
 	if (reading === undefined) {
 		return;
 	}
-	const { id, controller, source } = reading;
+	const { answer, controller, source } = reading;
 	reading = undefined;
 	controller?.abort();
 	source?.stop();
 	synth?.cancel();
-	delete document.getElementById(id)?.dataset.reading;
+	for (const control of controlsOf(answer)) {
+		delete control.dataset.reading;
+	}
 	delete document.body.dataset.reading;
 	if (said) {
 		announce(stopControl()?.dataset.stoppedLabel ?? "");
@@ -387,18 +409,17 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	const item = event.target.closest?.("[data-speak]");
-	if (item && item.id === reading?.id) {
+	if (item && item.dataset.speak === reading?.answer) {
 		stop(true);
 	} else if (item) {
 		start(item);
 	}
 });
 
-// A snapshot that drew the answer's turn anew, rather than morphing it, brings its item without the mark.
+// A snapshot that drew the answer's turn anew, rather than morphing it, brings its controls without the mark.
 document.addEventListener("htmx:afterSettle", () => {
-	const item = reading === undefined ? undefined : document.getElementById(reading.id);
-	if (item && item.dataset.reading === undefined) {
-		item.dataset.reading = "";
+	if (reading !== undefined) {
+		markControls();
 	}
 });
 

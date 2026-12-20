@@ -3,11 +3,19 @@
 // - a built-in MCP connector is connected with the key the owner typed, else the deployment's, and listed again; a new
 //   key reconnects it, and none leaves it out;
 // - the family calendar is built with the key and calendar the owner typed, else the deployment's;
-// - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), or, for the family's apps
-//   service, the ones its endpoint last listed (`follow` in `catalog.ts`), its requests through `publicFetch`
-//   (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being offered its
-//   tools at their next request;
+// - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), its requests through
+//   `publicFetch` (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being
+//   offered its tools at their next request;
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`).
+//
+// The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
+// (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
+// it acts as, as the agent says (`appsCallerOf` in `agent.ts`). Its tools follow what the service lists to the family's
+// account, which may build (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it
+// no longer has (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as
+// when Cliquet was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts`
+// defines it: its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's
+// apps.
 //
 // The host's default list follows: the built-in connectors' extensions are in it, so a conversation removes one that
 // is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). This is the only
@@ -18,21 +26,24 @@ import type { ConversationId, Extension, Harness, Registry } from "@earendil-wor
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { publicFetch } from "./address.ts";
 import type { AppsServerInstalled } from "./apps.ts";
-import { isBuilderTool, splitGuidance } from "./apps-service.ts";
+import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
 import {
 	Catalog,
 	type CatalogEntry,
 	type CatalogKey,
 	type CatalogState,
-	familyAppsService,
 	keyPurpose,
 	type ReadAs,
+	reviewed,
 	toolOf,
 } from "./catalog.ts";
-import { appsBuilderExtension, BUILT_IN_CONNECTORS, type BuiltInConnector } from "./connectors.ts";
+import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
+import { BUILT_IN_CONNECTORS, type BuiltInConnector, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
 import {
+	bearerAuth,
+	bearerConnection,
 	type McpConnection,
 	type McpHooks,
 	type McpListing,
@@ -80,7 +91,34 @@ type HostDeps = {
 	appsHooks?(): McpHooks;
 	/** When a call of tool `name` asks first whatever its mode, as the family's apps say (`apps.ts`). */
 	asksWhen?(name: string): AskWhen | undefined;
+	/** The deployment's own Cliquet, when it has one: the family's apps service is reached through it. */
+	familyApps?: FamilyAppsReach;
 };
+
+/** How the family's apps service is reached. */
+type FamilyAppsReach = {
+	/** Its endpoint's address, and the bearer its requests carry as `caller`, the family's account by default. */
+	connection(caller?: AppsCaller): AppsConnection;
+	/**
+	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or the sentence the model
+	 * reads when nobody may make it (`cliquet-accounts.ts`).
+	 */
+	callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
+	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */
+	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
+	/** What to do once the service is listed after it could not be at the start: what failed with it then. */
+	listed?(): void;
+	/** The first wait before the service, which could not be listed, is listed again: FAMILY_FIRST_RETRY_MS. */
+	retryMs?: number;
+};
+
+/** How often, at most, the family's apps service is listed again while it could not be. */
+const FAMILY_RETRY_MS = 60_000;
+/**
+ * The first wait before the family's apps service, which could not be listed since the start, is listed again on its
+ * own, doubled after each failure up to FAMILY_RETRY_MS.
+ */
+const FAMILY_FIRST_RETRY_MS = 2_000;
 
 /** What the model reads when a connector each person signs in to is called in a shared conversation. */
 const SHARED_REFUSED =
@@ -112,8 +150,8 @@ export function connectorHost(deps: HostDeps) {
 	const added = new Map<string, Connected>();
 	let calendar: { extension: Extension; fingerprint: string; client: CalendarClient } | undefined;
 	let state: CatalogState | undefined;
-	/** The family's apps service as the catalog last applied says, worked out once for that catalog. */
-	let familyOf: { state: CatalogState | undefined; service: ReturnType<typeof familyAppsService> } | undefined;
+	/** The family's apps service's tools as last listed, cleaned as a review cleans them, while it is installed. */
+	let familyTools: CatalogEntry["tools"] = [];
 	/** The host's default list, made again whenever what is installed changes. */
 	let listed: Extension[] = [...deps.head, ...deps.tail];
 	let queue: Promise<void> = Promise.resolve();
@@ -146,13 +184,29 @@ export function connectorHost(deps: HostDeps) {
 		return [...(server === undefined ? [] : [server]), ...(deps.extras[connector.id] ?? []), ...own];
 	}
 
+	/**
+	 * Every extension of built-in connector `connector` installed now, those it brings into a conversation included: its
+	 * server's, its tools set apart (`McpPart`), the app's own that go with it.
+	 */
+	function allExtensionsOf(connector: BuiltInConnector): Extension[] {
+		const server = builtIn.get(connector.id)?.server;
+		return [...extensionsOf(connector), ...(server === undefined ? [] : apartOf(server))];
+	}
+
+	/** The extensions of `server`'s tools set apart from its own (`McpPart`). */
+	function apartOf(server: McpServer): readonly Extension[] {
+		return server.extensions.filter((extension) => extension !== server.extension);
+	}
+
 	/** Install `approvals` again over every tool there is now, with the catalog's modes, and make the default list. */
 	function reinstallApprovals(): void {
 		const connectors = BUILT_IN_CONNECTORS.flatMap(extensionsOf);
 		const extensions = [...deps.head, ...connectors, ...deps.tail];
-		// A catalog connector's tools, those it set apart in an extension of their own included (`McpPart`).
+		// The tools a connector set apart in an extension of their own, which a conversation adds (`McpPart`), and a
+		// catalog connector's.
+		const apart = [...builtIn.values()].flatMap(({ server }) => apartOf(server));
 		const catalogExtensions = [...added.values()].flatMap(({ server }) => server.extensions);
-		const tools = [...extensions, ...catalogExtensions].flatMap((extension) => extension.tools ?? []);
+		const tools = [...extensions, ...apart, ...catalogExtensions].flatMap((extension) => extension.tools ?? []);
 		const approvals = approvalExtension(
 			tools,
 			deps.guard,
@@ -286,11 +340,8 @@ export function connectorHost(deps: HostDeps) {
 
 	/** Install catalog connector `entry`, unless it is installed as it is. */
 	async function applyEntry(entry: CatalogEntry): Promise<void> {
-		// The family's apps service: its builder's tools go in an extension of their own, which making an app brings.
-		const family = familyAppsService(state)?.endpoint.id === entry.id;
 		// Its modes are the approvals' business: a change of them alone builds nothing again.
 		const fingerprint = JSON.stringify({
-			family,
 			address: entry.address,
 			key: entry.key,
 			signIn: entry.signIn,
@@ -303,32 +354,31 @@ export function connectorHost(deps: HostDeps) {
 		if (before?.fingerprint === fingerprint) {
 			return;
 		}
-		const guidance = family ? splitGuidance(entry.guidance) : { endpoint: entry.guidance };
 		const listing: McpListing = {
 			tools: entry.tools.map(toolOf),
-			...(guidance.endpoint === undefined ? {} : { instructions: guidance.endpoint }),
+			...(entry.guidance === undefined ? {} : { instructions: entry.guidance }),
 		};
 		const opening = `${entry.label}: ${entry.sentence}`;
-		// The family's endpoint is the one server whose screens the app draws.
-		const options = family
-			? { ...optionsOf(entry.id, entry.address, entry.key), screens: true }
-			: optionsOf(entry.id, entry.address, entry.key);
-		const part = family
-			? {
-					name: appsBuilderExtension(entry.id),
-					tools: isBuilderTool,
-					...(guidance.builder === undefined ? {} : { instructions: guidance.builder }),
-				}
-			: undefined;
+		const options = optionsOf(entry.id, entry.address, entry.key);
 		const server =
 			entry.signIn === undefined
-				? storedMcpServer(options, listing, opening, family ? deps.appsHooks?.() : undefined, part)
+				? storedMcpServer(options, listing, opening)
 				: personalMcpServer(entry.id, listing, opening, {
 						personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
 						optionsFor: (person) => signedInOptions(entry.id, entry.address, { person }),
 					});
+		swapServer(before?.server, server);
+		added.set(entry.id, { server, fingerprint });
+		for (const tool of entry.tools) {
+			const label = `${entry.label} · ${tool.title ?? tool.name}`;
+			deps.labels[mcpToolName(entry.id, tool.name)] = { en: label, fr: label };
+		}
+	}
+
+	/** Install `server`'s extensions in place of `before`'s, which is retired once its calls under way settle. */
+	function swapServer(before: McpServer | undefined, server: McpServer): void {
 		const installing = new Set(server.extensions.map((extension) => extension.name));
-		for (const extension of before?.server.extensions ?? []) {
+		for (const extension of before?.extensions ?? []) {
 			if (!installing.has(extension.name)) {
 				registry.uninstall(extension);
 			}
@@ -336,19 +386,137 @@ export function connectorHost(deps: HostDeps) {
 		for (const extension of server.extensions) {
 			registry.install(extension);
 		}
-		added.set(entry.id, { server, fingerprint });
 		if (before !== undefined) {
-			retireServer(before.server);
+			retireServer(before);
 		}
-		for (const tool of entry.tools) {
-			const label = `${entry.label} · ${tool.title ?? tool.name}`;
-			// A call of the family's apps is named from its arguments: the app, then what was done (`apps-model.ts`).
-			deps.labels[mcpToolName(entry.id, tool.name)] = {
-				en: label,
-				fr: label,
-				...(family && !isBuilderTool(tool.name) ? { byArguments: true as const } : {}),
-			};
+	}
+
+	/**
+	 * The family's apps service's options as `caller`, the family's account by default: its endpoint, as the bearer of
+	 * that account, with plain `fetch`, since its address is private by design, and its screens drawn.
+	 */
+	function familyOptions(reach: FamilyAppsReach, caller?: AppsCaller): McpServerOptions {
+		const connection = reach.connection(caller);
+		const { url } = connection;
+		const open = reach.connect;
+		return {
+			name: FAMILY_APPS,
+			url,
+			screens: true,
+			authProvider: bearerAuth(connection),
+			...(open === undefined ? {} : { connect: bearerConnection(connection, (headers) => open(url, headers)) }),
+		};
+	}
+
+	/**
+	 * List the family's apps service's tools as the family's account, which may build, and build it again when they or
+	 * its guidance changed: cleaned as a review cleans them, the builder's apart, with the hooks of the family's apps,
+	 * each call made as whom it acts as. Throws when it cannot be listed.
+	 */
+	async function listFamily(reach: FamilyAppsReach): Promise<void> {
+		const options = familyOptions(reach);
+		const read = reviewed(await readMcpServer(options), FAMILY_APPS);
+		// Their modes are the approvals' business, and a tool's screens' page changes with each version of the service.
+		const fingerprint = JSON.stringify({
+			guidance: read.guidance,
+			tools: read.tools.map(({ mode: _mode, resourceUri, ...tool }) => ({
+				...tool,
+				screens: resourceUri !== undefined,
+			})),
+		});
+		const before = builtIn.get(FAMILY_APPS);
+		familyTools = read.tools;
+		if (before?.fingerprint === fingerprint) {
+			return;
 		}
+		const guidance = splitGuidance(read.guidance);
+		const server = storedMcpServer(
+			options,
+			{
+				tools: read.tools.map(toolOf),
+				...(guidance.endpoint === undefined ? {} : { instructions: guidance.endpoint }),
+			},
+			"",
+			deps.appsHooks?.(),
+			{
+				name: APPS_BUILDER_EXTENSION,
+				tools: isBuilderTool,
+				...(guidance.builder === undefined ? {} : { instructions: guidance.builder }),
+			},
+			{
+				of: async (id, tool, args) => {
+					const caller = await reach.callerOf(id, tool, args);
+					return "refused" in caller ? caller : callerKey(caller);
+				},
+				optionsFor: (key) => familyOptions(reach, callerOfKey(key)),
+			},
+		);
+		swapServer(before?.server, server);
+		builtIn.set(FAMILY_APPS, { server, fingerprint });
+		deps.name(server.tools);
+		reinstallApprovals();
+	}
+
+	/**
+	 * The listing of the family's apps service under way, which a second asker shares, and when the last began: never
+	 * before the start's.
+	 */
+	let relisting: Promise<void> | undefined;
+	let relistedAt: number | undefined;
+
+	/** The next listing on its own while the family's apps service was never listed, and the wait before the one after. */
+	let retrying: ReturnType<typeof setTimeout> | undefined;
+	let retryWait: number | undefined;
+	let closed = false;
+
+	/** Whether the family's apps service is installed, as once it was listed. */
+	const familyInstalled = () => builtIn.has(FAMILY_APPS);
+
+	/**
+	 * List the family's apps service again on its own, while it was never listed, as when Cliquet was not listening yet
+	 * at the start: after a wait doubled each time, until a listing works, then what failed with it (`listed`).
+	 */
+	function retryFamily(reach: FamilyAppsReach): void {
+		if (retrying !== undefined || closed || familyInstalled()) {
+			return;
+		}
+		const wait = retryWait ?? reach.retryMs ?? FAMILY_FIRST_RETRY_MS;
+		retryWait = Math.min(wait * 2, FAMILY_RETRY_MS);
+		retrying = setTimeout(() => {
+			retrying = undefined;
+			void (async () => {
+				// A listing that fails tries again on its own (`relist`).
+				await relist();
+				if (familyInstalled() && !closed) {
+					retryWait = undefined;
+					reach.listed?.();
+				}
+			})();
+		}, wait);
+		retrying.unref?.();
+	}
+
+	/**
+	 * List the family's apps service's tools again (`listFamily`), or share the listing under way. Never throws: while
+	 * it was never listed, it is listed again on its own (`retryFamily`).
+	 */
+	function relist(): Promise<void> {
+		const reach = deps.familyApps;
+		if (reach === undefined) {
+			return Promise.resolve();
+		}
+		relisting ??= (async () => {
+			relistedAt = Date.now();
+			try {
+				await listFamily(reach);
+			} catch (error) {
+				console.error("listing the family's apps service failed; its tools stay as they were", error);
+			}
+			retryFamily(reach);
+		})().finally(() => {
+			relisting = undefined;
+		});
+		return relisting;
 	}
 
 	/** Bring what is installed in line with the catalog `next`. */
@@ -366,7 +534,7 @@ export function connectorHost(deps: HostDeps) {
 
 	/** What the page lists of built-in connector `connector`: the tools it has now, or the ones the code names. */
 	function builtInTools(connector: BuiltInConnector): string[] {
-		const names = extensionsOf(connector).flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name));
+		const names = allExtensionsOf(connector).flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name));
 		return names.length > 0 ? names : Object.keys(connector.tools);
 	}
 
@@ -382,32 +550,37 @@ export function connectorHost(deps: HostDeps) {
 		/** Where built-in connector `id`'s key comes from: typed in the catalog, the deployment's, or none. */
 		keyOf(id: string): "typed" | "deployment" | "none" {
 			const connector = BUILT_IN_CONNECTORS.find((listed) => listed.id === id);
+			if (connector === undefined || !takesKey(connector)) {
+				return "none";
+			}
 			if (state?.builtIn[id]?.key !== undefined) {
 				return "typed";
 			}
-			const mcp = connector?.mcp;
+			const mcp = connector.mcp;
 			const deployed = mcp === undefined ? config.googleCalendar : config[mcp.key];
 			return deployed === undefined ? "none" : "deployment";
 		},
 		/** The catalog as last applied, which the connectors and the modes read. */
 		state: () => state,
 		/**
-		 * The family's apps service as installed now: its endpoint, and whether it lists the builder's tools; `undefined`
-		 * when none.
+		 * The family's apps service as installed now: its endpoint, and whether it lists the builder's tools, which it
+		 * does only for an account that may build; `undefined` while it is not. One there could not be listed is listed
+		 * again, once a minute at most, besides on its own (`retryFamily`).
 		 */
 		appsService(): { endpoint: AppsServerInstalled; builds: boolean } | undefined {
-			// Worked out once for each catalog applied: pages and screens ask for it on every request.
-			if (familyOf === undefined || familyOf.state !== state) {
-				familyOf = { state, service: familyAppsService(state) };
+			const direct = builtIn.get(FAMILY_APPS)?.server.direct;
+			if (direct === undefined) {
+				if (relistedAt !== undefined && relistedAt <= Date.now() - FAMILY_RETRY_MS) {
+					void relist();
+				}
+				return undefined;
 			}
-			const { service } = familyOf;
-			const installed = (entry: CatalogEntry | undefined): AppsServerInstalled | undefined => {
-				const direct = entry === undefined ? undefined : added.get(entry.id)?.server.direct;
-				return entry === undefined || direct === undefined ? undefined : { entry, direct };
-			};
-			const endpoint = installed(service?.endpoint);
-			return endpoint === undefined || service === undefined ? undefined : { endpoint, builds: service.builds };
+			return { endpoint: { entry: { id: FAMILY_APPS, tools: familyTools }, direct }, builds: buildsApps(familyTools) };
 		},
+		/** Whether the deployment has a Cliquet of its own, which the family's apps come from, reachable or not. */
+		appsOn: () => deps.familyApps !== undefined,
+		/** List the family's apps service's tools again, as the night and the Apps page do; settles once listed. */
+		relist,
 		/** The host's default list: the app's own, the built-in connectors', and the approvals last. */
 		defaults: () => listed,
 		/** The built-in MCP servers connected now, for the startup log. */
@@ -435,6 +608,8 @@ export function connectorHost(deps: HostDeps) {
 			);
 		},
 		async close(): Promise<void> {
+			closed = true;
+			clearTimeout(retrying);
 			await Promise.all(
 				[...[...builtIn.values(), ...added.values()].map((connected) => connected.server), ...retiring].map((server) =>
 					server.close(),

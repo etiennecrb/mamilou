@@ -1,5 +1,6 @@
 // The icons are Lucide's, some of them from Feather: their licences are in icons.LICENSE, beside this file.
 import type { Child } from "hono/jsx";
+import { FAMILY_APPS } from "../agent/apps-service.ts";
 
 export function PlusIcon() {
 	return (
@@ -817,10 +818,16 @@ export function PlugIcon() {
 	);
 }
 
-/** A connector's icon, by its id (`connectors.ts`): a plug for one the owner added, the globe for the web. */
-export function ConnectorIcon({ id, builtIn = true, apps }: { id: string; builtIn?: boolean; apps?: boolean }) {
+/**
+ * A connector's icon, by its id (`connectors.ts`): a plug for one the owner added, a grid for the family's apps, the
+ * globe for the web.
+ */
+export function ConnectorIcon({ id, builtIn = true }: { id: string; builtIn?: boolean }) {
 	if (!builtIn) {
-		return apps === true ? <LayoutGridIcon /> : <PlugIcon />;
+		return <PlugIcon />;
+	}
+	if (id === FAMILY_APPS) {
+		return <LayoutGridIcon />;
 	}
 	if (id === "maps") {
 		return <MapIcon />;
@@ -839,17 +846,6 @@ export function LayoutGridIcon() {
 			<rect width="7" height="7" x="14" y="3" rx="1" />
 			<rect width="7" height="7" x="14" y="14" rx="1" />
 			<rect width="7" height="7" x="3" y="14" rx="1" />
-		</Lucide>
-	);
-}
-
-/** A page that opens elsewhere: Lucide's external-link. */
-export function ExternalLinkIcon() {
-	return (
-		<Lucide>
-			<path d="M15 3h6v6" />
-			<path d="M10 14 21 3" />
-			<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
 		</Lucide>
 	);
 }

@@ -27,7 +27,7 @@ async function prompt(): Promise<string> {
 
 test("she is Mamilou until the family names her, in the copy of both languages, the manifest and her prompt", async () => {
 	assert.equal(t("en", "messagePlaceholder"), "Message Mamilou");
-	assert.equal(t("fr", "messagePlaceholder"), "Écris à Mamilou");
+	assert.equal(t("fr", "messagePlaceholder"), "Écrire à Mamilou");
 	assert.equal(manifestBody("v", "en").name, "Mamilou");
 	const text = await prompt();
 	assert.match(text, /^You are Mamilou\./);

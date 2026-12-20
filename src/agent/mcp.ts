@@ -18,6 +18,7 @@ import {
 	type AuthProvider,
 	type CallToolResult,
 	type ClientCapabilities,
+	McpAuthRequiredError,
 	McpClient,
 	McpConnectionClosedError,
 	McpError,
@@ -50,6 +51,65 @@ export type McpConnection = {
 	/** The server's own guidance, handed to the model when it sends any. */
 	readonly instructions?: string;
 };
+
+/** The bearer a server's requests carry: a token, and what to do when the server refuses it with a 401. */
+export type Bearer = { token(): Promise<string>; refused(token: string | undefined): Promise<void> };
+
+/** `bearer` as the HTTP transport takes it: it asks for the token before each request, and hands a 401 over once. */
+export function bearerAuth(bearer: Bearer): AuthProvider {
+	return { token: () => bearer.token(), onUnauthorized: ({ token }) => bearer.refused(token) };
+}
+
+/**
+ * A connection that `open` opens with the headers given, such as the faux Cliquet's (`dev-apps.ts`), carrying
+ * `bearer`'s token as the HTTP transport would: a 401, as it opens or at a request, which the server refused unrun, is
+ * handed to `bearer` once, and the connection opened again with the token it gives then, and the request asked again.
+ */
+export function bearerConnection(
+	bearer: Bearer,
+	open: (headers: Record<string, string>) => Promise<McpConnection>,
+): () => Promise<McpConnection> {
+	return async () => {
+		let token: string | undefined;
+		let current: McpConnection | undefined;
+		const connect = async (): Promise<McpConnection> => {
+			token = await bearer.token();
+			current = await open({ Authorization: `Bearer ${token}` });
+			return current;
+		};
+		const once = async <T>(ask: (connection: McpConnection) => Promise<T>): Promise<T> => {
+			try {
+				return await ask(current ?? (await connect()));
+			} catch (error) {
+				if (!(error instanceof McpAuthRequiredError)) {
+					throw error;
+				}
+				await bearer.refused(token);
+				await current?.close().catch(() => undefined);
+				current = undefined;
+				return ask(await connect());
+			}
+		};
+		const first = await once(async (connection) => connection);
+		return {
+			get instructions() {
+				return (current ?? first).instructions;
+			},
+			listTools: () => once((connection) => connection.listTools()),
+			callTool: (name, args, options) => once((connection) => connection.callTool(name, args, options)),
+			readResource: (uri, options) =>
+				once(async (connection) => {
+					if (connection.readResource === undefined) {
+						throw new Error("this connection reads no resource");
+					}
+					return connection.readResource(uri, options);
+				}),
+			close: async () => {
+				await current?.close();
+			},
+		};
+	};
+}
 
 /**
  * The MCP Apps extension (`io.modelcontextprotocol/ui`): a client that declares it draws the screens a tool's
@@ -187,13 +247,14 @@ function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult): KeptScre
 
 /**
  * A server the app itself calls, outside any conversation: a page's list or a person's click. Each goes through the
- * same connection as the model's calls, and is never retried after a lost connection unless the tool may run twice.
+ * server's own connection, or the one of caller `as` (`Callers`), and is never retried after a lost connection unless
+ * the tool may run twice.
  */
 export type McpDirect = {
-	call(name: string, args: Record<string, unknown>): Promise<CallToolResult>;
-	read(uri: string): Promise<ReadResourceResult>;
+	call(name: string, args: Record<string, unknown>, as?: string): Promise<CallToolResult>;
+	read(uri: string, as?: string): Promise<ReadResourceResult>;
 	/** The tools the server lists now, which may differ from those the owner reviewed. */
-	list(): Promise<Tool[]>;
+	list(as?: string): Promise<Tool[]>;
 };
 
 export type McpServer = {
@@ -479,8 +540,11 @@ function keeper(options: McpServerOptions): Keeper {
 /** A server's tools and guidance, as a keeper's connection lists them. */
 export type McpListing = { tools: Tool[]; instructions?: string };
 
-/** The connection a call of conversation `id` goes through, or the sentence the model reads when there is none. */
-type KeeperOf = (id: ConversationId) => Promise<Keeper | string>;
+/**
+ * The connection a call of tool `tool` (the server's name) with `args` in conversation `id` goes through, or the
+ * sentence the model reads when there is none.
+ */
+type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Keeper | string>;
 
 /**
  * What the model reads when a person's sign-in ended: it cannot be renewed without them, so the call failed and they
@@ -527,7 +591,7 @@ function mcpExtension(
 			// is read-only but starts a new billed run, so it stays unsafe.
 			...(safe ? { replay: "safe" as const } : {}),
 			execute: async (args, api) => {
-				const keep = await keeperOf(api.conversationId);
+				const keep = await keeperOf(api.conversationId, tool.name, args);
 				if (typeof keep === "string") {
 					return { output: [{ type: "text" as const, text: keep }], isError: true };
 				}
@@ -636,11 +700,25 @@ export async function readMcpServer(options: McpServerOptions): Promise<McpListi
 	}
 }
 
+/** How long a person's connection stays open after its last call. */
+const IDLE_MS = 10 * 60_000;
+
+/**
+ * Whom a server's calls act as, for a server each of whose callers has a connection of their own: the key of the one a
+ * call of tool `tool` (the server's name) with `args` in conversation `id` acts as, or the sentence the model reads
+ * when nobody may make it; and the server's options as caller `key`.
+ */
+export type Callers = {
+	of(id: ConversationId, tool: string, args: unknown): Promise<string | { refused: string }>;
+	optionsFor(key: string): McpServerOptions;
+};
+
 /**
  * An MCP server built from the tools and guidance the catalog stored, which it never lists again; it connects at its
  * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the app
  * gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension of
- * their own, `part`, over the same connection.
+ * their own, `part`, over the same connections. With `callers`, each call goes through its caller's connection, opened
+ * at their first call and closed when idle (IDLE_MS); the app's own calls too when they name one, else `options`'.
  */
 export function storedMcpServer(
 	options: McpServerOptions,
@@ -648,22 +726,56 @@ export function storedMcpServer(
 	opening: string,
 	hooks?: McpHooks,
 	part?: McpPart,
+	callers?: Callers,
 ): McpServer {
 	const keep = keeper(options);
+	/** Each caller's connection, opened at their first call, and when it closes once idle. */
+	const kept = new Map<string, { keep: Keeper; idle?: NodeJS.Timeout }>();
+	/** The connection of caller `as`, or the server's own without one. */
+	const keeperAs = (as: string | undefined): Keeper => {
+		if (as === undefined || callers === undefined) {
+			return keep;
+		}
+		const held = kept.get(as) ?? { keep: keeper(callers.optionsFor(as)) };
+		kept.set(as, held);
+		clearTimeout(held.idle);
+		held.idle = setTimeout(() => {
+			kept.delete(as);
+			void held.keep.retire();
+		}, IDLE_MS);
+		held.idle.unref();
+		return held.keep;
+	};
+	const keeperOf: KeeperOf = async (id, tool, args) => {
+		if (callers === undefined) {
+			return keep;
+		}
+		const as = await callers.of(id, tool, args);
+		return typeof as === "string" ? keeperAs(as) : as.refused;
+	};
+	/** Every connection, the server's own first, each given up as `end` says. */
+	const all = async (end: (keeping: Keeper) => Promise<void>) => {
+		const keepers = [keep, ...[...kept.values()].map((held) => held.keep)];
+		for (const held of kept.values()) {
+			clearTimeout(held.idle);
+		}
+		kept.clear();
+		await Promise.all(keepers.map(end));
+	};
 	// The app's own call of a tool may run again after a lost connection when the server says it only reads.
 	const safeOf = (name: string) => mayRunTwice(listing.tools.find((tool) => tool.name === name));
 	const screens = options.screens === true;
 	const apart = part === undefined ? [] : listing.tools.filter((tool) => part.tools(tool.name));
 	const main =
 		part === undefined ? listing : { ...listing, tools: listing.tools.filter((tool) => !apart.includes(tool)) };
-	const made = mcpExtension(options.name, main, async () => keep, { opening, hooks, screens });
+	const made = mcpExtension(options.name, main, keeperOf, { opening, hooks, screens });
 	const extra =
 		part === undefined
 			? undefined
 			: mcpExtension(
 					options.name,
 					{ tools: apart, ...(part.instructions === undefined ? {} : { instructions: part.instructions }) },
-					async () => keep,
+					keeperOf,
 					{ hooks, screens, extensionName: part.name },
 				);
 	const tools = extra === undefined ? made.tools : [...made.tools, ...extra.tools];
@@ -673,17 +785,14 @@ export function storedMcpServer(
 		tools,
 		label: toolsLabel(options.name, tools.length),
 		direct: {
-			call: (name, args) => keep.call(name, args, safeOf(name)),
-			read: (uri) => keep.read(uri),
-			list: () => keep.list(),
+			call: (name, args, as) => keeperAs(as).call(name, args, safeOf(name)),
+			read: (uri, as) => keeperAs(as).read(uri),
+			list: (as) => keeperAs(as).list(),
 		},
-		close: () => keep.close(),
-		retire: () => keep.retire(),
+		close: () => all((keeping) => keeping.close()),
+		retire: () => all((keeping) => keeping.retire()),
 	};
 }
-
-/** How long a person's connection stays open after its last call. */
-const IDLE_MS = 10 * 60_000;
 
 /** Whose a server's calls are: the person a conversation's calls act as, and how to reach the server as them. */
 export type Personal = {

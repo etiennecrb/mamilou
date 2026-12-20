@@ -1,7 +1,7 @@
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
-import { APPS_EXTENSION } from "./apps-model.ts";
+import { APPS_EXTENSION } from "./apps-service.ts";
 import { ASK_TOOL, askTool } from "./ask.ts";
 import { SHOW_IMAGES_TOOL } from "./commons.ts";
 import { connectorExtensions, connectorServerExtension } from "./connectors.ts";
@@ -96,7 +96,7 @@ function appGuide(options: AssistantOptions, has: Has): string {
 		"",
 		"What each capability is for, by what the person gets:",
 		has.apps
-			? "- Notes are what you keep of what the family tells you and works out with you, as text someone reads: you start them and keep them current as you go, and each one's text takes the shape its topic needs: the family's memory, in Family; a plan or a design, with its decisions, the options set aside, why, and the few boxes left to tick in it; a project's brief; what was tried and what came of it. The family reads them, ticks their boxes and corrects them in the panel and on the Notes page. A list that stands alone is one of the family's apps instead, as the apps section says, unless someone in the family must not see it, such as presents: that stays in the asker's own note."
+			? "- Notes are what you keep of what the family tells you and works out with you, as text someone reads: you start them and keep them current as you go, and each one's text takes the shape its topic needs: the family's memory, in Family; a plan or a design, with its decisions, the options set aside, why, and the few boxes left to tick in it; a project's brief; what was tried and what came of it. The family reads them, ticks their boxes and corrects them in the panel and on the Notes page. A list that stands alone is an app instead, as the apps section says. One someone in the family must not see, such as presents, never goes in an app the family has: it goes in an app of the asker's alone where that section allows one, and in their own note anywhere else."
 			: "- Notes are what you keep of what the family tells you and works out with you: you start them and keep them current as you go, and each one's text takes the shape its topic needs: a list to tick, such as shopping, packing or things to do; the family's memory, in Family; a plan or a design, with its decisions, the options set aside and why; a project's brief; what was tried and what came of it. The family reads them, ticks their boxes and corrects them in the panel and on the Notes page.",
 		`- ${SHOW_NOTE_TOOL} puts the note itself, or a part of it, in your answer: they tick its boxes right there, and the note follows. Whenever someone will act on a list, show it rather than copy its lines, which nobody can tick, or only link it.`,
 		`- ${ASK_TOOL} turns a choice into one tap, when their answer changes what you do next and you can name the likely answers: ask with it rather than listing the options in your text.`,
@@ -106,7 +106,7 @@ function appGuide(options: AssistantOptions, has: Has): string {
 		"- A scheduled task lets you act when nobody asks: a reminder, a summary, a watch. It can run between two days, and its run pauses it once its job is done.",
 		...(options.connectors?.() === true
 			? [
-					"- The web, maps, the family calendar and the services the owner added are connectors, which a person turns on or off for their conversations in Settings and for one conversation in the composer's +: a conversation may have none of them. When someone asks for one this conversation does not have, say where to turn it on rather than doing without in silence; for a service no connector gives, the owner can add one on their connectors page.",
+					"- The web, maps, the family calendar and the services the administrator added are connectors, which a person turns on or off for their conversations in Settings and for one conversation in the composer's +: a conversation may have none of them. When someone asks for one this conversation does not have, say where to turn it on rather than doing without in silence; for a service no connector gives, the administrator can add one on their connectors page.",
 				]
 			: []),
 		...(options.computer

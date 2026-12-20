@@ -31,6 +31,8 @@ const { Notes } = await import("../src/agent/notes.ts");
 const { People } = await import("../src/agent/people.ts");
 const { Push } = await import("../src/agent/push.ts");
 const { Thread } = await import("../src/agent/threads.ts");
+const { CliquetPeople } = await import("../src/agent/cliquet-accounts.ts");
+const { AppsDoc } = await import("../src/agent/apps-model.ts");
 const { Files, MESSAGE } = await import("../src/agent/files.ts");
 const { NoteError } = await import("../src/agent/notes.ts");
 const { createApp } = await import("../src/server/app.tsx");
@@ -262,7 +264,7 @@ test("a picture outlives the start's sweep, which removes the one it replaced", 
 	}
 });
 
-test("when the owner's address changes, their conversations, notes, stars, name, picture and devices follow it", async () => {
+test("when the owner's address changes, their conversations, notes, stars, name, picture, devices, Cliquet account and apps follow it", async () => {
 	const agent = await openAgent();
 	const me = agent.as(OWNER);
 	const id = await chat(me, "Please add Paddington to my films list");
@@ -287,7 +289,25 @@ test("when the owner's address changes, their conversations, notes, stars, name,
 		context,
 	);
 	try {
+		// Their account in Cliquet, as kept when they first used the family's apps, their own list and the apps they hid.
+		const films = { app: "me-4k2/films", owner: "me-4k2", description: "Films to see.", roles: [] };
+		await harness.commit(async (tx) => {
+			(await tx.doc(CliquetPeople)).people[OWNER] = { account: { login: "me-4k2", email: "me@localhost.invalid" } };
+			const apps = await tx.doc(AppsDoc);
+			apps.people = { [OWNER]: { own: [films] }, [MARIE]: { own: [] } };
+			apps.hidden = { [OWNER]: ["family/old-chores"], [MARIE]: ["family/shopping"] };
+		}, context);
 		await handOver(harness, "etienne@example.org");
+		assert.deepEqual((await harness.snapshot(CliquetPeople, context))?.people, {
+			"etienne@example.org": { account: { login: "me-4k2", email: "me@localhost.invalid" } },
+		});
+		const apps = await harness.snapshot(AppsDoc, context);
+		assert.deepEqual(apps?.people, { "etienne@example.org": { own: [films] }, [MARIE]: { own: [] } });
+		assert.deepEqual(
+			apps?.hidden,
+			{ "etienne@example.org": ["family/old-chores"], [MARIE]: ["family/shopping"] },
+			"what they hid stays hidden, and nobody else's moves",
+		);
 		const thread = await harness.snapshot(Thread, id, context);
 		assert.equal(thread?.owner, "etienne@example.org");
 		assert.deepEqual(thread?.pinnedBy, ["etienne@example.org"]);

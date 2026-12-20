@@ -547,6 +547,40 @@ test("CONNECTOR_KEY is 32 bytes in base64, and anything else stops the start", a
 	await assert.rejects(configWith({ CONNECTOR_KEY: Buffer.alloc(16).toString("base64") }), /CONNECTOR_KEY must be/);
 });
 
+const CONNECTOR_KEY = Buffer.alloc(32, 1).toString("base64");
+const EMBED_TOKEN = "cliquet-embed-0123456789abcdef0123456789";
+
+test("CLIQUET_URL with its embed token reaches the deployment's Cliquet, and without it there is none", async () => {
+	const cliquet = { CLIQUET_URL: "http://cliquet:8080/", CLIQUET_EMBED_TOKEN: EMBED_TOKEN, CONNECTOR_KEY };
+	assert.deepEqual((await configWith(cliquet)).cliquet, { url: "http://cliquet:8080", embedToken: EMBED_TOKEN });
+	assert.equal(
+		(await configWith({ ...cliquet, CLIQUET_URL: "https://cliquet.example.org" })).cliquet?.url,
+		"https://cliquet.example.org",
+	);
+	// Leaving Cliquet out takes emptying its address alone: the token may stay in the compose file's .env.
+	assert.equal((await configWith({ ...cliquet, CLIQUET_URL: "" })).cliquet, undefined);
+	assert.equal((await configWith({ ...cliquet, CLIQUET_URL: undefined, CONNECTOR_KEY: undefined })).cliquet, undefined);
+});
+
+test("CLIQUET_URL is https, or http only to a private host, and needs its embed token and CONNECTOR_KEY", async () => {
+	const cliquet = { CLIQUET_URL: "http://cliquet:8080", CLIQUET_EMBED_TOKEN: EMBED_TOKEN, CONNECTOR_KEY };
+	for (const [values, message] of [
+		[{ CLIQUET_URL: "http://cliquet.example.org" }, /CLIQUET_URL must be https, or http only to a loopback or private/],
+		[{ CLIQUET_URL: "cliquet:8080" }, /CLIQUET_URL must be an absolute https URL/],
+		[{ CLIQUET_URL: `http://x:${EMBED_TOKEN}@cliquet:8080` }, /CLIQUET_URL must have no user name, password/],
+		[{ CLIQUET_EMBED_TOKEN: undefined }, /CLIQUET_EMBED_TOKEN must be set with CLIQUET_URL/],
+		[{ CLIQUET_EMBED_TOKEN: "too-short" }, /CLIQUET_EMBED_TOKEN must be at least 32 characters/],
+		[{ CLIQUET_EMBED_TOKEN: `${EMBED_TOKEN} with spaces` }, /CLIQUET_EMBED_TOKEN must be at least 32 characters/],
+		[{ CONNECTOR_KEY: undefined }, /CONNECTOR_KEY must be set with CLIQUET_URL/],
+	] as const) {
+		await assert.rejects(
+			configWith({ ...cliquet, ...values }),
+			(error: Error) => message.test(error.message) && !error.message.includes(EMBED_TOKEN),
+			JSON.stringify(values),
+		);
+	}
+});
+
 test("the assistant keeps the software's name unless ASSISTANT_NAME names her otherwise, and a name that is not one stops the start", async () => {
 	assert.equal((await configWith({ ASSISTANT_NAME: undefined })).assistantName, undefined);
 	assert.equal((await configWith({ ASSISTANT_NAME: " Claudine " })).assistantName, "Claudine");
