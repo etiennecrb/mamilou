@@ -69,6 +69,12 @@ export type CliquetEmbed = {
 	/** The account, or `undefined` when nobody has the login. */
 	getPerson(login: string): Promise<CliquetPerson | undefined>;
 	/**
+	 * Deletes the account and everything it owns: its apps with their data, its tokens, its places in groups and the
+	 * shares of its apps. Its login stays reserved for ever; its address is free again. Done too when no live account
+	 * has the login, as when it was deleted already, so a second try after a lost answer succeeds.
+	 */
+	deletePerson(login: string): Promise<void>;
+	/**
 	 * Mints a token that acts as the person, for everywhere, or limited to a group or to apps, and replaces their token
 	 * of the same name: `revoked` lists the tokens that went with it. `secret` is shown this once.
 	 */
@@ -122,7 +128,7 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 		return { status: response.status, body: (text === "" ? undefined : JSON.parse(text)) as T };
 	}
 
-	/** What a GET answers, or `undefined` when there is nothing of that name. */
+	/** What a call answers, or `undefined` when there is nothing of that name. */
 	async function find<T>(request: Call): Promise<T | undefined> {
 		try {
 			return (await call<T>(request)).body;
@@ -145,6 +151,9 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 		},
 		async getPerson(login) {
 			return await find<CliquetPerson>({ method: "GET", path: ["people", login] });
+		},
+		async deletePerson(login) {
+			await find({ method: "DELETE", path: ["people", login] });
 		},
 		async mintToken(login, body) {
 			const { body: made } = await call<CliquetToken & { token: string; revoked: { id: string; name: string }[] }>({

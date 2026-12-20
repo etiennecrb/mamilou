@@ -76,6 +76,23 @@ test("getPerson and getGroup answer undefined when Cliquet has nothing of that n
 	assert.equal(sent[1]?.url, "http://cliquet:8080/embed/groups/family-group");
 });
 
+test("deletePerson deletes the account at its path, takes one already gone as done, and rejects when Cliquet deleted nothing", async () => {
+	const { client, sent } = fake(
+		[204],
+		[404, { error: "Nobody has the login 'paul' here: make the account first." }],
+		[500, { error: "The account paul couldn't be deleted, and nothing was: try again." }],
+	);
+	assert.equal(await client.deletePerson("paul"), undefined);
+	assert.equal(sent[0]?.url, "http://cliquet:8080/embed/people/paul");
+	assert.equal(sent[0]?.method, "DELETE");
+	assert.equal(sent[0]?.body, undefined);
+	assert.equal(await client.deletePerson("paul"), undefined, "a second try after a lost answer");
+	await assert.rejects(
+		client.deletePerson("paul"),
+		(error: unknown) => error instanceof CliquetError && error.status === 500 && /nothing was/.test(error.message),
+	);
+});
+
 test("mintToken posts its body, and hands back the secret apart from the token and what it replaced", async () => {
 	const token = {
 		id: "tok_new",
