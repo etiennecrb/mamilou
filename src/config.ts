@@ -180,25 +180,22 @@ function isPrivateHost(hostname: string): boolean {
 }
 
 /**
- * A voice setting's `baseUrl`, without its trailing slash: an absolute https URL, or http to a loopback or private host,
- * such as a Whisper beside the app in Docker. It is quoted only once it is known to hold no user name, password or
- * query, where a key could be.
+ * The base address of a service the app calls, without its trailing slash: an absolute https URL, or http to a loopback
+ * or private host, such as a Whisper or a Cliquet beside the app in Docker. `label` names the setting in its errors,
+ * which quote the address only once it is known to hold no user name, password or query, where a secret could be, and
+ * `secret` says where the secret goes instead.
  */
-function baseUrlOf(name: string, value: string): string {
+function baseUrlOf(label: string, value: string, example: string, secret: string): string {
 	const url = URL.canParse(value) ? new URL(value) : undefined;
 	if (url === undefined || !(url.protocol === "https:" || url.protocol === "http:")) {
-		throw new Error(`${name} "baseUrl" must be an absolute https URL, such as https://api.openai.com/v1`);
+		throw new Error(`${label} must be an absolute https URL, such as ${example}`);
 	}
 	if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
-		throw new Error(
-			`${name} "baseUrl" must have no user name, password, query or fragment: the key goes in the variable "keyVariable" names`,
-		);
+		throw new Error(`${label} must have no user name, password, query or fragment: ${secret}`);
 	}
 	if (url.protocol === "http:" && !isPrivateHost(url.hostname)) {
-		// The host alone: a key could have been pasted in the path.
-		throw new Error(
-			`${name} "baseUrl" must be https, or http only to a loopback or private host, got http to "${url.host}"`,
-		);
+		// The host alone: a secret could have been pasted in the path.
+		throw new Error(`${label} must be https, or http only to a loopback or private host, got http to "${url.host}"`);
 	}
 	return url.href.replace(/\/+$/, "");
 }
@@ -235,7 +232,12 @@ function voiceOf(name: string, value: string | undefined, shape: VoiceShape): Re
 		}
 		read[key] = typeof field === "string" ? field.trim() : field;
 	}
-	read.baseUrl = baseUrlOf(name, read.baseUrl as string);
+	read.baseUrl = baseUrlOf(
+		`${name} "baseUrl"`,
+		read.baseUrl as string,
+		"https://api.openai.com/v1",
+		'the key goes in the variable "keyVariable" names',
+	);
 	const variable = read.keyVariable;
 	if (typeof variable === "string") {
 		// In capitals, as a variable's name is written and no provider's key is: a key pasted here is never quoted.
@@ -534,6 +536,37 @@ function connectorKeyOf(value: string | undefined): Uint8Array | undefined {
 	return new Uint8Array(bytes);
 }
 
+const connectorKey = connectorKeyOf(setting("CONNECTOR_KEY"));
+
+/** The deployment's own Cliquet (`agent/cliquet.ts`): its address, and the secret its embed API takes. */
+type CliquetConfig = { url: string; embedToken: string };
+
+/**
+ * CLIQUET_URL and CLIQUET_EMBED_TOKEN: the deployment's own Cliquet, run in embed mode beside the app, and the secret
+ * its embed API takes, Cliquet's own CLIQUET_EMBED_TOKEN. Without the address there is no Cliquet, and the token is
+ * not used, so leaving Cliquet out takes emptying the address alone. With it, the token is required, and so is
+ * CONNECTOR_KEY, which seals what the app keeps of each person's Cliquet. No error quotes the token.
+ */
+function cliquetOf(url: string | undefined, token: string | undefined): CliquetConfig | undefined {
+	if (url === undefined) {
+		return undefined;
+	}
+	const base = baseUrlOf("CLIQUET_URL", url, "http://cliquet:8080", "the secret goes in CLIQUET_EMBED_TOKEN");
+	if (token === undefined) {
+		throw new Error("CLIQUET_EMBED_TOKEN must be set with CLIQUET_URL: the secret Cliquet's embed API takes");
+	}
+	// What Cliquet takes, and what a header can carry.
+	if (!/^[\x21-\x7e]{32,}$/.test(token)) {
+		throw new Error(
+			"CLIQUET_EMBED_TOKEN must be at least 32 characters, with no space, as Cliquet requires: `openssl rand -hex 32` writes one",
+		);
+	}
+	if (connectorKey === undefined) {
+		throw new Error("CONNECTOR_KEY must be set with CLIQUET_URL: what the app keeps of Cliquet is sealed with it");
+	}
+	return { url: base, embedToken: token };
+}
+
 /** The database's file in DATA_DIR. */
 const DATABASE_FILE = "app.sqlite";
 
@@ -574,7 +607,9 @@ export const config = {
 	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds only
 	 * connectors that take no key, and the built-in ones keep the deployment's.
 	 */
-	connectorKey: connectorKeyOf(env.CONNECTOR_KEY?.trim() || undefined),
+	connectorKey,
+	/** The deployment's own Cliquet, run in embed mode beside the app, and its embed API's secret, or none. */
+	cliquet: cliquetOf(setting("CLIQUET_URL"), setting("CLIQUET_EMBED_TOKEN")),
 	/** The app's own address, which a connector's sign-in comes back to; without it no connector takes a sign-in. */
 	appUrl: appUrlOf(env.APP_URL?.trim() || undefined),
 	/** Where `bash`, `read`, `write` and `edit` run: a Fly Sprite, this machine's Docker, or nowhere. */

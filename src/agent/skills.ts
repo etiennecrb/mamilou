@@ -26,7 +26,7 @@ import {
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { parse } from "yaml";
 import { withAssistant } from "../i18n.ts";
-import { APPS_EXTENSION } from "./apps-model.ts";
+import { APPS_EXTENSION } from "./apps-service.ts";
 import { fitsArchive, SANDBOX_SKILLS_DIR, type SandboxFile } from "./sandbox.ts";
 
 /** The app's skills, found from this module (in `src/agent/` or `dist/agent/`), not from the current directory. */

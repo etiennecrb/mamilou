@@ -14,7 +14,7 @@ On an app's page, the swipe goes back to the Apps page instead.
   by their names and words. It also starts a conversation (in a project too), opens a page or Settings, and switches
   the theme. With nothing typed, it shows the latest conversations.
 - Rows for the pages: «Notes» (“Notes”), «Documents» (“Documents”, only when {assistant} has her computer), «Tâches
-  programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps service, `apps.md`) and «Projets»
+  programmées» (“Scheduled”), «Apps» (“Apps”, only with the family's apps, `apps.md`) and «Projets»
   (“Projects”). The Projects row opens the Projects page, where «Nouveau projet» (“New project”) makes one, and its
   arrow unfolds the active projects, one row each that opens its page, with its menu at the end. It starts folded,
   but in a project's page or conversation. A project's conversations are in the list below and on its page. Archived
@@ -35,10 +35,13 @@ On an app's page, the swipe goes back to the Apps page instead.
 - At the foot, who is signed in, which opens «Préférences» (“Settings”) on a tap anywhere on it: tabs down the left on a
   wide screen, and on a phone the whole screen, its sections one after another. Each section's rows are in cards, each
   with its control at the end: «Toi» (“You”), their name and picture, «Ta consommation» (“Your usage”), what their own
-  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), and, behind
-  Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop; «Apparence» (“Appearance”), «Thème»
-  (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and «Langue» (“Language”); «Notifications»
-  (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch each.
+  conversations and tasks cost this month in dollars, «Environ … ce mois-ci» (“About … this month”), with the family's
+  apps and when they may have you make apps, «Partager les apps que {assistant} crée pour moi» (“Share the apps
+  {assistant} makes for me”), off by default, which shares an app you make for them in their own conversations with the
+  family when it is first published (`apps.md`), and, behind Cloudflare Access only, «Se déconnecter» (“Sign out”) on a shared laptop;
+  «Apparence» (“Appearance”), «Thème» (“Theme”), «Clair» (“Light”), «Sombre» (“Dark”) or «Système» (“System”), and
+  «Langue» (“Language”); «Notifications» (“Notifications”) for the device; and «Connecteurs» (“Connectors”), a switch
+  each.
 
 ## A conversation
 
@@ -71,22 +74,24 @@ On an app's page, the swipe goes back to the Apps page instead.
   version”), go from one to another, and the sidebar shows the thread once. Your earlier answers are gone from what you
   read, but what their steps changed stays changed: the message says which steps ran, so check before doing it again.
   Starring, renaming, sharing, moving or deleting the thread does it to every version.
-- Under each of your answers: a button back to its start, and «Plus» (“More”), a menu that says atop it when you
-  answered and how long you worked, and copies the answer with «Copier la réponse» (“Copy answer”).
-- In that menu, «Lire à voix haute» (“Read aloud”) reads the answer aloud: its text without the Markdown, a few words
+- Under each of your answers: a button back to its start, then the answer's actions. On a computer or a tablet each
+  is a button of its own, with its name on hover, and a line after them says when you answered and how long you
+  worked. On a phone they are in «Plus» (“More”), a menu that says that atop it. The first, «Copier la réponse» (“Copy
+  answer”), copies the answer.
+- «Lire à voix haute» (“Read aloud”) reads the answer aloud: its text without the Markdown, a few words
   saying there is code in place of each code block, and no source numbers. By default a voice of the person's own
   device reads, in the language the answer is written in, and only one that runs on the device, never one that sends
-  the text to the browser's maker, so nothing leaves the device; the item is hidden when the device has no such voice
+  the text to the browser's maker, so nothing leaves the device; it is hidden when the device has no such voice
   for the answer's language. When the owner set up a cloud voice, it reads instead, through Mamilou's server, at a
-  cost counted like messages, and the item shows on every device; when it fails or a spending limit is reached, the
+  cost counted like messages, and it shows on every device; when it fails or a spending limit is reached, the
   device's own voice reads the rest, if it has one. While it reads, «Arrêter la lecture» (“Stop reading”), above the
-  message box and in place of the item, stops it; reading another answer, leaving the page or switching to another app
+  message box and in place of Read aloud, stops it; reading another answer, leaving the page or switching to another app
   stops it too.
-- In the «Plus» (“More”) menu under your last answer to the person's last message, or as a button under its error
+- Among the actions under your last answer to the person's last message, or as a button under its error
   when you failed before answering, «Redemander» (“Ask again”) makes such a version with the same message, for
   another answer. It is offered only when your answer changed nothing beyond the conversation: not after
   a note was saved, nor after a tool of a connector the owner added.
-- In the «Plus» (“More”) menu under each of your answers, in a conversation of the person's own, «Créer une branche
+- Among the actions under each of your answers, in a conversation of the person's own, «Créer une branche
   ici» (“Branch from here”) starts a new conversation that holds everything up to that answer and then goes on alone: to try another direction
   without losing the first. It asks first, and the first stays as it is. It keeps the first's project, sharing and connectors, starts unstarred, and asks again for
   a step allowed «Autoriser dans cette conversation» (“Allow in this conversation”) in the first. A card of that answer
@@ -99,9 +104,11 @@ On an app's page, the swipe goes back to the Apps page instead.
 - The composer is a card: the text on top, then the + at the start of a row and Send at its end. On a phone at rest,
   empty, it is one rounded row, which opens into the card once tapped.
 - When the owner set up dictation, a mic left of Send, «Dicter» (“Dictate”), records what the person says: the
-  browser asks for the microphone the first time. While it listens it shows a red dot and the time, and a cross
-  beside it discards the recording. A second press stops it, and the text lands in the composer at the cursor, for the
-  person to check and edit before sending: it is never sent on its own. A recording stops by itself at 5 minutes.
+  browser asks for the microphone the first time. While it listens, the empty text says «J’écoute…» (“Listening…”),
+  the mic shows a red dot and the time, a bin before it discards the recording, and a check takes Send's place:
+  «Terminer et transcrire» (“Finish and transcribe”). The check, or a second press on the mic, stops it, and the text
+  lands in the composer at the cursor, for the person to check and edit before sending: it is never sent on its own.
+  A recording stops by itself at 5 minutes.
   Without that setting, or in a browser that cannot record, there is no mic; a phone's keyboard can still dictate.
 - The composer's + button attaches files, up to 25 MB each, and holds the conversation's switches: «Utiliser les
   documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.
@@ -137,7 +144,8 @@ The first use: a conversation about a private document with the web off, so noth
 
 - «Ajouter un connecteur» (“Add a connector”) takes a name, a sentence, the https address of a remote MCP server and,
   for one that takes a key, the key and the header it goes in. «Lire le serveur» (“Read the server”) opens a review of
-  what the server lists and says, with a mode proposed for each tool; nothing is kept until «Confirmer» (“Confirm”).
+  what the server lists and says, with a mode proposed for each tool, «Jamais» (“Never”) for one that hands out access
+  to an account, such as a token; nothing is kept until «Confirmer» (“Confirm”).
 - Each built-in connector says «Prêt» (“Ready”) or «Il faut une clé» (“Needs a key”): without its key, no
   conversation has it.
 - Each connector has «Activé pour qui n’a pas choisi» (“On for anyone who never chose”): what a person has until they
@@ -147,23 +155,24 @@ The first use: a conversation about a private document with the web off, so noth
   time, or «Jamais» (“Never”), never offered to you. A step that waits on its own card, such as a calendar change, has
   none.
 - A key typed there replaces the deployment's, only once the deployment has the key it is sealed with.
-- A Cliquet endpoint has «Le service d’apps de la famille» (“The family's apps service”): switched on, its apps are
-  the family's, which `references/apps.md` describes, and its builder comes with them. Its tools follow Cliquet's:
-  read again at each start, each night, when the Apps page opens and when a call names a tool Cliquet no longer has,
-  a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). Its card says when they
-  were last read and what last changed.
+- «Apps de la famille» (“Family apps”), «Utilise tes apps et celles de la famille, et en crée de nouvelles.» (“Uses
+  your apps and the family’s, and makes new ones.”), is there when the deployment runs its own apps service: the
+  family's apps, which `references/apps.md` describes, with their builder. It takes no key. Its tools follow the
+  apps': listed at each start, each night, when the Apps page opens and when a call names a tool the apps no longer
+  have, a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). While the apps
+  have not answered since the start, their tools are listed again on their own until they do.
 - A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
   «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
   «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When
   their sign-in has ended, a call fails and says so: send them to connect again.
 
-Asked to connect a new service, say the owner adds it there, if the service offers a remote MCP server: you cannot add
+Asked to connect a new service, say the administrator adds it there, if the service offers a remote MCP server: you cannot add
 one yourself.
 
 ## What it costs
 
 Every request to the model costs the owner money, at the model's catalog price, and so do dictation and read aloud's
-cloud voice, when the admin set them up, at the price of their settings; the device's own voices cost nothing. The
+cloud voice, when the owner set them up, at the price of their settings; the device's own voices cost nothing. The
 amounts are in US dollars and are estimates, from what the provider reports: they can drift from the provider's bill,
 and they leave out the same key used elsewhere.
 
@@ -191,8 +200,15 @@ and they leave out the same key used elsewhere.
   for each person the owner may cap, whether they spent or not. The budget and the caps are off until the owner sets
   them. A refused amount saves nothing: its field says why, right under it, and is brought into view, and the form
   keeps what was typed.
+- **Who can have you make apps,** with the family's apps, in the same form: «Création d’apps» (“Making apps”), a
+  switch for each of those people, «… peut demander des apps à {assistant}» (“… can have {assistant} make apps”), on
+  by default. Off, you make no app for that person, a child say, and build on none, and they can delete no app, the
+  family's included; they still use the apps they have, and share their own. When the apps can't be reached, the
+  choice is saved all the same and you follow it at once, and the form says «Enregistré : {assistant} s’y tient dès
+  maintenant, et les apps seront prévenues dès qu’elles répondront.» (“Saved: {assistant} follows it from now on, and
+  the apps are told as soon as they answer.”).
 
-Asked what the family spends, send the owner to that page, and suggest a spend limit in the provider's console too.
+Asked what the family spends, say the administrator sees it on that page, and suggest a spend limit in the provider's console too.
 
 ## The panel
 
@@ -216,6 +232,7 @@ which the next one asks again.
 - [The Documents page](/library): the family's documents, then each project's.
 - [The scheduled tasks](/scheduled): the person's own, then the family's, then the archived ones, folded. See
   `scheduled-tasks.md`.
+- [The Apps page](/apps), only with the family's apps: see `apps.md`.
 - [The projects](/projects): «Nouveau projet» (“New project”) beside its title, then the active projects as tiles,
   the one written in most recently first, each with its summary, how many conversations it has and when it was last
   written in, the family's marked; then «Archivés (…)» (“Archived (…)”), folded. Each tile's menu starts a

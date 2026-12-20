@@ -1,48 +1,146 @@
-// The family's apps on the page: the Apps page (`/apps`), which lists them, then the shares that wait; an app's page
-// (`/apps/<owner>/<name>`), its screen alone; the chip in an answer that opens a screen again; and the box a screen is
-// drawn in, which app/screens.js fills with a frame. The words of an app (its name, description, screens) are its
-// author's, drawn as text.
+// The apps on the page: the Apps page (`/apps`), which lists the viewer's own apps, each shared with the family or
+// theirs alone, then the family's, with who made each; an app's page (`/apps/<owner>/<name>`), its screen alone; the
+// chip in an answer that opens a screen again; and the box a screen is drawn in, which app/screens.js fills with a
+// frame. The words of an app (its name, description, screens) are its author's, drawn as text.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Child } from "hono/jsx";
 import {
 	type AppRow,
-	type AppsData,
+	type AppsView as AppsSeen,
 	appName,
 	appPath,
+	FAMILY_LOGIN,
 	namePart,
 	ownerPart,
 	type ScreenMessageData,
 	screenCallOf,
-	shownApps,
-	type WaitingShare,
 } from "../agent/apps-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { Dialog } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
-import { ExternalLinkIcon, EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon } from "./icons.tsx";
+import { EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { ErrorAlert, Fold } from "./notes.tsx";
 import { toolLabel } from "./tool-name.ts";
 
 /**
- * What the Apps page shows: the list as last kept, whether the service answered when the page read it (`read`), and the apps
- * the family's account owns, which a person may delete there.
+ * What the Apps page shows: what the viewer sees of the apps, as last kept (`view`), whether the service answered when
+ * the page read them (`read`), the apps they may delete there (`deletable`), who made each app another person made, by
+ * its owner's login (`makers`), the role the family would get of each of their own apps not shared yet, when it has
+ * several (`roles`), and whether the owner lets the assistant make apps for them (`builds`), which the page says when
+ * not.
  */
-export type AppsPageData = { data: AppsData; read: boolean; own: ReadonlySet<string> };
+export type AppsPageData = {
+	view: AppsSeen;
+	read: boolean;
+	deletable: ReadonlySet<string>;
+	makers: Readonly<Record<string, string>>;
+	roles: Readonly<Record<string, string>>;
+	builds: boolean;
+};
+
+/** Whose an app is on the page: the viewer's own, or the family's. */
+type AppKind = "own" | "family";
 
 /** An app's id on the page: its address's path, `owner/name`, made an element id. */
 function appId(app: string): string {
 	return `app-${app.replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
+/** The line under an app's description: whether the family has it, for one's own; else who made it. */
+function AppWhose({
+	row,
+	kind,
+	page,
+	language,
+}: {
+	row: AppRow;
+	kind: AppKind;
+	page: AppsPageData;
+	language: Language;
+}) {
+	if (kind === "own") {
+		return row.shared === true ? (
+			<span class="badge self-start" data-variant="secondary">
+				<UsersIcon />
+				{t(language, "appsSharedMark")}
+			</span>
+		) : (
+			<span class="badge self-start" data-variant="outline">
+				{t(language, "appsPrivateMark")}
+			</span>
+		);
+	}
+	const text =
+		row.owner === FAMILY_LOGIN
+			? t(language, "appsByFamily")
+			: t(language, "appsBy", { name: page.makers[row.owner] ?? row.owner });
+	return <span class="text-xs text-muted-foreground">{text}</span>;
+}
+
 /**
- * One of the family's apps, a tile in the grid: its icon, its name, its description in two lines at most, what is
- * wrong with it, and its address; the whole tile opens its page, and its menu sits in the corner, beside the link
- * rather than in it.
+ * The menu's item that shares one's own app with the family, or stops sharing it, once the app's own dialog said what
+ * the family will see.
  */
-function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hidden?: boolean; language: Language }) {
+function ShareItem({ row, page, language }: { row: AppRow; page: AppsPageData; language: Language }) {
+	const app = appName(row.app);
+	const role = page.roles[row.app];
+	if (row.shared === true) {
+		return (
+			<button
+				type="button"
+				role="menuitem"
+				hx-post="/apps/unshare"
+				hx-vals={JSON.stringify({ app: row.app })}
+				hx-confirm={t(language, "appsUnshareTitle", { app })}
+				data-confirm-detail={t(language, "appsUnshareDetail")}
+				data-confirm-label={t(language, "appsUnshareConfirm")}
+			>
+				<UsersIcon />
+				{t(language, "appsUnshare")}
+			</button>
+		);
+	}
+	return (
+		<button
+			type="button"
+			role="menuitem"
+			hx-post="/apps/share"
+			hx-vals={JSON.stringify({ app: row.app })}
+			hx-confirm={t(language, "appsShareTitle", { app })}
+			data-confirm-detail={
+				role === undefined ? t(language, "appsShareDetail") : t(language, "appsShareDetailRole", { role })
+			}
+			data-confirm-label={t(language, "appsShareConfirm")}
+			data-confirm-variant="primary"
+		>
+			<UsersIcon />
+			{t(language, "appsShare")}
+		</button>
+	);
+}
+
+/**
+ * An app, a tile in the grid: its icon, its name, its description in two lines at most, whose it is, what is wrong with
+ * it, and its address; the whole tile opens its page, and its menu sits in the corner, beside the link rather than in
+ * it.
+ */
+function AppItem({
+	row,
+	kind,
+	page,
+	hidden,
+	language,
+}: {
+	row: AppRow;
+	kind: AppKind;
+	page: AppsPageData;
+	hidden?: boolean;
+	language: Language;
+}) {
 	const id = appId(row.app);
 	const name = appName(row.app);
 	return (
@@ -54,6 +152,7 @@ function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hi
 				{name}
 			</a>
 			{row.description !== "" && <p class="app-tile-description">{row.description}</p>}
+			<AppWhose row={row} kind={kind} page={page} language={language} />
 			{row.problem !== undefined && <p class="text-xs text-destructive">{row.problem}</p>}
 			<code class="app-tile-address">{row.app}</code>
 			<ActionsMenu
@@ -62,12 +161,7 @@ function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hi
 				label={t(language, "appsActionsFor", { app: name })}
 				class="app-tile-menu"
 			>
-				{row.page !== undefined && (
-					<a role="menuitem" href={row.page} target="_blank" rel="noopener noreferrer">
-						<ExternalLinkIcon />
-						{t(language, "appsOpenInService")}
-					</a>
-				)}
+				{kind === "own" && <ShareItem row={row} page={page} language={language} />}
 				<button
 					type="button"
 					role="menuitem"
@@ -77,7 +171,7 @@ function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hi
 					{hidden === true ? <EyeIcon /> : <EyeOffIcon />}
 					{t(language, hidden === true ? "appsShow" : "appsHide")}
 				</button>
-				{own && (
+				{page.deletable.has(row.app) && (
 					<>
 						{/* biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role. */}
 						<hr role="separator" />
@@ -87,6 +181,7 @@ function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hi
 							data-variant="destructive"
 							data-dialog-open="app-delete-dialog"
 							data-app-delete={row.app}
+							data-app-title={name}
 							data-app-name={namePart(row.app)}
 						>
 							<TrashIcon />
@@ -99,37 +194,55 @@ function AppItem({ row, own, hidden, language }: { row: AppRow; own: boolean; hi
 	);
 }
 
-/** A share that waits: only its app, its owner and the role it gives, with a button to accept it. */
-function WaitingItem({ share, language }: { share: WaitingShare; language: Language }) {
+/** A section of the Apps page: its heading, a line that says what it holds, and its apps' tiles. */
+function AppsSection({
+	id,
+	title,
+	hint,
+	rows,
+	kind,
+	page,
+	language,
+}: {
+	id: string;
+	title: string;
+	hint?: string;
+	rows: readonly AppRow[];
+	kind: AppKind;
+	page: AppsPageData;
+	language: Language;
+}) {
 	return (
-		<li class="app-row" id={`${appId(share.app)}-waiting`}>
-			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="text-sm font-medium">{share.app}</span>
-				<span class="text-xs text-muted-foreground">
-					{t(language, "appsWaitingLine", { owner: share.owner, role: share.role })}
-				</span>
-			</span>
-			<button
-				class="btn shrink-0"
-				data-size="sm"
-				type="button"
-				hx-post="/apps/shares"
-				hx-vals={JSON.stringify({ app: share.app })}
-			>
-				{t(language, "appsAccept")}
-			</button>
-		</li>
+		<section class="flex flex-col gap-2" aria-labelledby={id}>
+			<h2 id={id} class="text-sm font-medium">
+				{title}
+			</h2>
+			{hint !== undefined && <p class="text-xs text-muted-foreground">{hint}</p>}
+			<ul class="app-tiles" aria-labelledby={id}>
+				{rows.map((row) => (
+					<AppItem row={row} kind={kind} page={page} language={language} />
+				))}
+			</ul>
+		</section>
 	);
 }
 
 /**
- * The Apps page's content: the family's apps, then the shares that wait to be accepted, then those hidden from
- * Mamilou, folded. There is no New app: Mamilou makes them. `error` says why a change was refused.
+ * The Apps page's content: the viewer's own apps, then the family's, and those hidden from Mamilou, folded. A section with nothing in it is left out. There is no New app:
+ * Mamilou makes them. `error` says why a change was refused.
  */
 export function AppsView({ page, language, error }: { page: AppsPageData; language: Language; error?: string }) {
-	const shown = shownApps(page.data);
-	const hidden = new Set(page.data.hidden);
-	const hiddenRows = page.data.apps.filter((row) => hidden.has(row.app));
+	const { view } = page;
+	const hidden = new Set(view.hidden);
+	const kinds: [AppKind, readonly AppRow[]][] = [
+		["own", view.own],
+		["family", view.family],
+	];
+	const shown = (rows: readonly AppRow[]) => rows.filter((row) => !hidden.has(row.app));
+	const hiddenRows = kinds.flatMap(([kind, rows]) =>
+		rows.filter((row) => hidden.has(row.app)).map((row) => ({ kind, row })),
+	);
+	const [own, family] = [shown(view.own), shown(view.family)];
 	return (
 		<div class="flex flex-col gap-6">
 			<ErrorAlert error={error} />
@@ -138,37 +251,40 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 					<section>{t(language, "appsUnreachable")}</section>
 				</div>
 			)}
-			{shown.length === 0 ? (
+			{!page.builds && <p class="text-sm text-muted-foreground">{t(language, "appsMayNotBuild")}</p>}
+			{own.length + family.length === 0 && (
 				<EmptyState
 					icon={<LayoutGridIcon />}
 					text={t(language, "appsNone")}
 					action={{ href: "/", label: t(language, "startConversation") }}
 				/>
-			) : (
-				<ul class="app-tiles" aria-label={t(language, "apps")}>
-					{shown.map((row) => (
-						<AppItem row={row} own={page.own.has(row.app)} language={language} />
-					))}
-				</ul>
 			)}
-			{page.data.waiting.length > 0 && (
-				<section class="flex flex-col gap-2" aria-labelledby="apps-waiting">
-					<h2 id="apps-waiting" class="text-sm font-medium">
-						{t(language, "appsWaiting")}
-					</h2>
-					<p class="text-xs text-muted-foreground">{t(language, "appsWaitingHint")}</p>
-					<ul class="app-list">
-						{page.data.waiting.map((share) => (
-							<WaitingItem share={share} language={language} />
-						))}
-					</ul>
-				</section>
+			{own.length > 0 && (
+				<AppsSection
+					id="apps-mine"
+					title={t(language, "appsMine")}
+					hint={t(language, "appsMineHint")}
+					rows={own}
+					kind="own"
+					page={page}
+					language={language}
+				/>
+			)}
+			{family.length > 0 && (
+				<AppsSection
+					id="apps-family"
+					title={t(language, "appsFamily")}
+					rows={family}
+					kind="family"
+					page={page}
+					language={language}
+				/>
 			)}
 			{hiddenRows.length > 0 && (
 				<Fold id="apps-hidden" label={t(language, "appsHidden", { count: hiddenRows.length })}>
 					<ul class="app-tiles">
-						{hiddenRows.map((row) => (
-							<AppItem row={row} own={page.own.has(row.app)} hidden language={language} />
+						{hiddenRows.map(({ kind, row }) => (
+							<AppItem row={row} kind={kind} page={page} hidden language={language} />
 						))}
 					</ul>
 				</Fold>
@@ -178,8 +294,22 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 }
 
 /**
- * Deleting an app, from its menu: the dialog asks for its name again, which app/apps.js fills in from the item that
- * opened it, and posts it with the app.
+ * `text` around its placeholder `{slot}`, which holds `filler`: the dialog's words, with a part app/apps.js fills in.
+ */
+function slotted(text: string, slot: string, filler: Child) {
+	const [before, after] = text.split(`{${slot}}`);
+	return (
+		<>
+			{before}
+			{filler}
+			{after}
+		</>
+	);
+}
+
+/**
+ * Deleting an app, from its menu: the dialog names the app as its tile does and asks for its name again, as its
+ * address writes it, which app/apps.js fills in from the item that opened it, and posts it with the app.
  */
 export function AppDeleteDialog({ language }: { language: Language }) {
 	return (
@@ -190,8 +320,12 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 			alert
 			header={
 				<>
-					<h2 id="app-delete-title">{t(language, "appsDeleteTitle")}</h2>
-					<p id="app-delete-detail" data-app-delete-detail data-template={t(language, "appsDeleteDetail")} />
+					<h2 id="app-delete-title">
+						{slotted(t(language, "appsDeleteTitle"), "app", <span data-app-delete-title />)}
+					</h2>
+					<p id="app-delete-detail">
+						{slotted(t(language, "appsDeleteDetail"), "name", <code class="app-delete-name" data-app-delete-name />)}
+					</p>
 				</>
 			}
 		>

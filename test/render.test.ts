@@ -1254,11 +1254,12 @@ test("each answered turn's menu copies its text, and code blocks have a copy but
 		"Let me check.\n\nIt is *noon*. &lt;b&gt;bold&lt;/b&gt;\n\n```js\nconst a = 1 &lt; 2;\n```",
 		"You&#39;re welcome.",
 	]);
-	// In the answer's menu, not on its toolbar.
+	// In the answer's menu, which holds its text; a wide screen's button copies it from there, once per answer.
 	assert.match(
 		out,
 		/<button type="button" role="menuitem" data-copy="[^"]*" data-copied-label="Copied"><svg[^>]*>.*?<\/svg>Copy answer<\/button>/s,
 	);
+	assert.equal(out.match(/<button class="btn copy-button"[^>]*data-copy-answer="true"/g)?.length, 2);
 	// The code block's button sits beside markdown-it's escaped code, and is the app's markup, not the model's.
 	assert.match(
 		out,
@@ -1285,8 +1286,8 @@ test("an answer offers to read it aloud after Copy answer, in the language it is
 		}),
 	);
 	const items = [
-		...out.matchAll(/<button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"([^>]*)>/g),
-	].map((match) => match[1]);
+		...out.matchAll(/<button type="button" role="menuitem" id="answer-(\d+)-speak" data-speak="answer-\1"([^>]*)>/g),
+	].map((match) => match[2]);
 	// The code phrase in the answer's language; an answer too short to tell is read in the page's.
 	assert.deepEqual(items, [
 		' data-lang="en" data-code-label="Code block."',
@@ -1296,13 +1297,27 @@ test("an answer offers to read it aloud after Copy answer, in the language it is
 	// Right after Copy answer, its labels in the page's language: one shows while the answer is read, one otherwise.
 	assert.match(
 		out,
-		/<\/svg>Copy answer<\/button><button type="button" role="menuitem" id="answer-\d+-speak" data-speak="true"[^>]*><svg[^>]*>.*?<\/svg><span class="speak-start">Read aloud<\/span><span class="speak-stop">Stop reading<\/span><\/button>/s,
+		/<\/svg>Copy answer<\/button><button type="button" role="menuitem" id="answer-\d+-speak" data-speak="answer-\d+"[^>]*><svg[^>]*>.*?<\/svg><span class="speak-start">Read aloud<\/span><span class="speak-stop">Stop reading<\/span><\/button>/s,
+	);
+	// A wide screen's button, after its Copy, says the same in its tooltip and to a screen reader, with its own id. It
+	// names its answer as the menu's item does, so either stops a reading the other started.
+	const buttons = [
+		...out.matchAll(/<button class="btn"[^>]*id="answer-(\d+)-read" data-speak="answer-\1"([^>]*)>/g),
+	].map((match) => match[2]);
+	assert.deepEqual(
+		buttons,
+		items.map((item) => `${item} data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"`),
+	);
+	assert.match(
+		out,
+		/data-copy-answer="true"[^>]*>(?:<svg[^>]*>.*?<\/svg>){2}<\/button><button class="btn"[^>]*id="answer-\d+-read"[^>]*><span class="speak-start"><svg[^>]*>.*?<\/svg><span class="sr-only">Read aloud<\/span><\/span><span class="speak-stop"><svg[^>]*>.*?<\/svg><span class="sr-only">Stop reading<\/span><\/span><\/button>/s,
 	);
 	const french = await html(Entries({ view: view([user("heure ?"), assistant("Il est midi.")]), language: "fr" }));
 	assert.match(
 		french,
 		/data-lang="fr" data-code-label="Bloc de code\."><svg[^>]*>.*?<\/svg><span class="speak-start">Lire à voix haute<\/span><span class="speak-stop">Arrêter la lecture<\/span>/s,
 	);
+	assert.match(french, /data-tooltip="Lire à voix haute" data-reading-tooltip="Arrêter la lecture"/);
 	// No answer, nothing to read.
 	assert.ok(!(await html(Entries({ view: view([user("hi")]), language: "en" }))).includes("data-speak"));
 });
@@ -1350,8 +1365,15 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 		html(Entries({ view: { conversation: { id: 4 }, entries, docs: {}, forks } as never, language }));
 	const out = await branched({ branch: true });
 	const posts = [...out.matchAll(/hx-post="\/c\/4\/branch" hx-vals="([^"]*)"/g)].map((match) => match[1]);
-	assert.deepEqual(posts, [`{&quot;entry&quot;:${answer.id}}`, `{&quot;entry&quot;:${later.id}}`]);
-	// In the answer's menu, not on its toolbar.
+	// Twice under each answer: a wide screen's button, and a phone's menu item.
+	const each = (id: number) => [`{&quot;entry&quot;:${id}}`, `{&quot;entry&quot;:${id}}`];
+	assert.deepEqual(posts, [...each(answer.id), ...each(later.id)]);
+	assert.match(
+		out,
+		new RegExp(
+			`<button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${answer.id}-branch" hx-post="/c/4/branch"[^>]*hx-disabled-elt="this" aria-label="Branch from here" data-tooltip="Branch from here" data-side="top"><svg`,
+		),
+	);
 	assert.match(
 		out,
 		/role="menuitem" hx-post="\/c\/4\/branch"[^>]*hx-disabled-elt="this"><svg[^>]*>.*?<\/svg>Branch from here<\/button>/s,
@@ -1363,6 +1385,7 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 	);
 	const french = await branched({ branch: true }, "fr");
 	assert.match(french, /<\/svg>Créer une branche ici<\/button>/);
+	assert.match(french, /aria-label="Créer une branche ici" data-tooltip="Créer une branche ici"/);
 	assert.match(
 		french,
 		/hx-confirm="Commencer une nouvelle conversation à partir de cette réponse \?" data-confirm-detail="La nouvelle conversation reprend d’ici, et celle-ci reste telle qu’elle est." data-confirm-label="Créer la branche"/,
@@ -1387,17 +1410,28 @@ test("the last answer offers to ask its message again when the reader may, and n
 			}),
 		);
 	const out = await draw({ branch: true, retry: 77 });
+	// A wide screen's button and a phone's menu item, which say why a limit refused them on the same line.
 	assert.deepEqual(
-		[...out.matchAll(/hx-post="\/c\/4\/retry" hx-vals="([^"]*)"/g)].map((match) => match[1]),
-		["{&quot;entry&quot;:77}"],
+		[
+			...out.matchAll(
+				/hx-post="\/c\/4\/retry" hx-vals="([^"]*)" hx-disabled-elt="this" data-refusal="retry-refusal-77"/g,
+			),
+		].map((match) => match[1]),
+		["{&quot;entry&quot;:77}", "{&quot;entry&quot;:77}"],
 	);
-	assert.ok(out.lastIndexOf("/retry") > out.indexOf("Still noon."), "under the last answer only");
-	// In the answer's menu, after Copy answer, above Branch from here.
+	assert.ok(out.indexOf("/retry") > out.indexOf("Still noon."), "under the last answer only");
+	// Between Read aloud and Branch from here, as a button and in the answer's menu.
+	assert.match(
+		out,
+		/id="answer-\d+-read"[^>]*>.*?<\/button><button class="btn"[^>]*id="answer-\d+-retry" hx-post="\/c\/4\/retry"[^>]*aria-label="Ask again" data-tooltip="Ask again" data-side="top"><svg[^>]*>.*?<\/svg><\/button><button class="btn"[^>]*id="answer-\d+-branch"/s,
+	);
 	assert.match(
 		out,
 		/role="menuitem" hx-post="\/c\/4\/retry"[^>]*><svg[^>]*>.*?<\/svg>Ask again<\/button><button type="button" role="menuitem" hx-post="\/c\/4\/branch"/s,
 	);
-	assert.match(await draw({ branch: true, retry: 77 }, "fr"), /<\/svg>Redemander<\/button>/);
+	const french = await draw({ branch: true, retry: 77 }, "fr");
+	assert.match(french, /<\/svg>Redemander<\/button>/);
+	assert.match(french, /aria-label="Redemander" data-tooltip="Redemander"/);
 	assert.ok(!(await draw({ branch: true })).includes("/retry"));
 	assert.ok(!(await draw({ branch: true, retry: 77 }, "en", true)).includes("/retry"));
 });
@@ -1648,7 +1682,7 @@ test("the page has one polite live region and a jump-to-latest pill, hidden unti
 	assert.match(page, /id="header-thread-trigger"[^>]*aria-label="Actions"/);
 });
 
-test("an answered turn ends with a toolbar: back to its start, and a menu that copies it, atop which it says how long the work took since the message and when it ended", async () => {
+test("an answered turn ends with a toolbar: back to its start, then its actions and how long the work took since the message and when it ended, as buttons and a line, and as a phone's menu", async () => {
 	const answer = (text: string, timestamp: number, durationMs?: number, stopReason = "stop") => ({
 		id: nextId++,
 		kind: "pi.assistant",
@@ -1668,8 +1702,9 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 	});
 	const start = Date.UTC(2026, 9, 23, 20, 29, 0);
 	// From the message, taken up 2 seconds before the first request, to the end of the last response: 36 seconds,
-	// ending at 22:29 in Paris, each on its line atop the menu, which describes it, and which opens over the answer, as
-	// both buttons' tooltips do: under the last answer, the composer would cut them.
+	// ending at 22:29 in Paris: on one line after a wide screen's buttons, and each on its line atop a phone's menu,
+	// which describes it. The menu and every tooltip open over the answer: under the last answer, the composer would
+	// cut them. The buttons hold no copy of the answer: Copy answer takes it from the menu's item.
 	const done = answer("Done.", start + 20_000, 14_000);
 	const out = await html(
 		Entries({
@@ -1681,7 +1716,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 	assert.match(
 		out,
 		new RegExp(
-			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button><button type="button" role="menuitem" id="answer-${done.id}-speak" data-speak="true" data-lang="en" data-code-label="Code block\\."><svg[^>]*>.*?</svg><span class="speak-start">Read aloud</span><span class="speak-stop">Stop reading</span></button></div></div></div></div></div>`,
+			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="answer-actions"><button class="btn copy-button" data-variant="ghost" data-size="icon-sm" type="button" data-copy-answer="true" aria-label="Copy answer" data-tooltip="Copy answer" data-copied-label="Copied" data-side="top"><svg[^>]*>.*?</svg><svg[^>]*>.*?</svg></button><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-read" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\." data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"><span class="speak-start"><svg[^>]*>.*?</svg><span class="sr-only">Read aloud</span></span><span class="speak-stop"><svg[^>]*>.*?</svg><span class="sr-only">Stop reading</span></span></button><p class="answer-note">Worked for 36 seconds · 23 Oct, 22:29</p></div><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="answer-${done.id}-trigger" aria-haspopup="menu" aria-controls="answer-${done.id}-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button><div data-popover="true" id="answer-${done.id}-popover" aria-hidden="true" data-side="top" data-align="start"><p class="menu-note" id="answer-${done.id}-note">Worked for 36 seconds\n23 Oct, 22:29</p><div role="menu" id="answer-${done.id}-menu" aria-labelledby="answer-${done.id}-trigger" aria-describedby="answer-${done.id}-note"><button type="button" role="menuitem" data-copy="Looking\\.\n\nDone\\." data-copied-label="Copied"><svg[^>]*>.*?</svg>Copy answer</button><button type="button" role="menuitem" id="answer-${done.id}-speak" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\."><svg[^>]*>.*?</svg><span class="speak-start">Read aloud</span><span class="speak-stop">Stop reading</span></button></div></div></div></div></div>`,
 			"s",
 		),
 	);
@@ -1697,6 +1732,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 		}),
 	);
 	assert.match(retried, />Worked for 5 min 5 sec\n23 Oct, 22:34<\/p>/);
+	assert.match(retried, /<p class="answer-note">Worked for 5 min 5 sec · 23 Oct, 22:34<\/p>/);
 	assert.equal(retried.match(/class="turn /g)?.length, 1);
 	assert.ok(!retried.includes('data-variant="destructive"'));
 	const french = await html(
@@ -1712,6 +1748,7 @@ test("an answered turn ends with a toolbar: back to its start, and a menu that c
 		Entries({ view: view([user("q"), answer("Old.", start)]), language: "en", timeZone: "Europe/Paris" }),
 	);
 	assert.match(legacy, /<p class="menu-note" id="answer-\d+-note">23 Oct, 22:29<\/p>/);
+	assert.match(legacy, /<p class="answer-note">23 Oct, 22:29<\/p>/);
 });
 
 const photo = { sha: "a".repeat(64), name: "photo.png", size: 2048, type: "image/png", origin: "upload" };
@@ -2454,7 +2491,7 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(!refused.includes('name="file"'), "a refused file is not sent");
 });
 
-test("the composer has a mic left of Send only with dictation, in a new chat's composer and a conversation's, which never sends the form", async () => {
+test("the composer has a mic left of Send only with dictation, with a bin and a check of its own, in a new chat's composer and a conversation's, none of which sends the form", async () => {
 	const frame = { language: "fr", theme: "system", labels: {}, timeZone: "UTC", assetVersion: "test-build" } as const;
 	const draft = (dictation?: boolean) => html(Page({ ...frame, conversations: [], dictation }));
 	const conversation = (dictation?: boolean) =>
@@ -2471,14 +2508,18 @@ test("the composer has a mic left of Send only with dictation, in a new chat's c
 		const actions = /<div class="composer-actions">(.*?)<\/div><\/form>/s.exec(page)?.[1] ?? "";
 		const mic = /<button class="btn composer-dictate"[^>]*>/.exec(actions)?.[0] ?? "";
 		const cancel = /<button class="btn composer-dictate-cancel"[^>]*>/.exec(actions)?.[0] ?? "";
+		const done = /<button class="btn composer-dictate-done"[^>]*>/.exec(actions)?.[0] ?? "";
 		assert.match(mic, /type="button"/, "a mic in the composer's row");
 		assert.match(mic, /aria-label="Dicter"/);
-		assert.match(mic, /data-stop-label="Arrêter et transcrire"/);
-		assert.match(cancel, /type="button" aria-label="Annuler la dictée"/);
+		assert.match(mic, /data-stop-label="Terminer et transcrire"/);
+		assert.match(mic, /data-listening-label="J’écoute…"/, "what the empty text says while it records");
+		assert.match(cancel, /type="button" aria-label="Supprimer l’enregistrement"/);
+		assert.match(done, /type="button" aria-label="Terminer et transcrire"/, "the check never sends the form");
 		assert.ok(
 			actions.indexOf("composer-dictate-cancel") < actions.indexOf('composer-dictate"') &&
-				actions.indexOf('composer-dictate"') < actions.indexOf("data-send"),
-			"cancel, then the mic, then Send",
+				actions.indexOf('composer-dictate"') < actions.indexOf("composer-dictate-done") &&
+				actions.indexOf("composer-dictate-done") < actions.indexOf("data-send"),
+			"the bin, the mic, the check, then Send, which the check stands in for while it records",
 		);
 		// What app/dictation.js says, in the page's language, on a line that is not a live region of its own.
 		assert.match(page, /<p class="dictate-status[^"]*" hidden="" data-denied="Le micro est bloqué\.[^"]*"/);
@@ -2806,7 +2847,7 @@ test("a link to the app's own pages opens in place, any other link in a new tab"
 			view: view([
 				user("save it"),
 				assistant(
-					"Saved in [Films to watch](/notes/7), see [the chat](/c/3), not [this](/notes/7/delete) or [that](https://example.com/notes/7).",
+					"Saved in [Films to watch](/notes/7), see [the chat](/c/3) and [the Apps page](/apps), not [this](/notes/7/delete) or [that](https://example.com/notes/7).",
 				),
 			]),
 			language: "en",
@@ -2814,6 +2855,7 @@ test("a link to the app's own pages opens in place, any other link in a new tab"
 	);
 	assert.ok(out.includes('<a href="/notes/7">Films to watch</a>'));
 	assert.ok(out.includes('<a href="/c/3">the chat</a>'));
+	assert.ok(out.includes('<a href="/apps">the Apps page</a>'));
 	assert.ok(out.includes('<a href="/notes/7/delete" target="_blank" rel="noopener noreferrer">this</a>'));
 	assert.ok(out.includes('<a href="https://example.com/notes/7" target="_blank" rel="noopener noreferrer">that</a>'));
 });
@@ -2949,9 +2991,19 @@ test("an empty list says so beside its kind's icon, with a conversation to start
 	assert.doesNotMatch(notes, /New note/);
 
 	const apps = await html(
-		AppsView({ page: { data: { apps: [], waiting: [], hidden: [] }, read: true, own: new Set() }, language: "fr" }),
+		AppsView({
+			page: {
+				view: { own: [], family: [], hidden: [] },
+				read: true,
+				deletable: new Set(),
+				makers: {},
+				roles: {},
+				builds: true,
+			},
+			language: "fr",
+		}),
 	);
-	assert.match(apps, /<p class="empty-state-text">La famille n’a pas encore d’app/);
+	assert.match(apps, /<p class="empty-state-text">Pas encore d’app/);
 	assert.match(apps, /href="\/"><svg[^>]*>.*?<\/svg>Commencer une conversation<\/a>/);
 
 	const family = initialNotes().notes[0];
@@ -3207,7 +3259,7 @@ test("a project's conversations show five, those waiting for an answer first, th
 	]);
 });
 
-test("the Apps page shows the family's apps as tiles that open their page, the waiting shares as rows", async () => {
+test("the Apps page shows the viewer's own apps, each shared or theirs alone, then the family's with who made each", async () => {
 	const { AppsView } = await import("../src/ui/apps.tsx");
 	const shopping = {
 		app: "family/shopping",
@@ -3215,38 +3267,134 @@ test("the Apps page shows the family's apps as tiles that open their page, the w
 		description: "The shopping list: what to buy, ticked once bought.",
 		roles: ["owner"],
 		page: "https://apps.example/family/shopping",
+		own: true as const,
 	};
-	const recipes = { app: "family/recipes", owner: "family", description: "", roles: ["owner"] };
+	const recipes = { app: "family/recipes", owner: "family", description: "", roles: ["owner"], own: true as const };
+	const chores = { app: "zoe-4k2/chores", owner: "zoe-4k2", description: "Who does what.", roles: [] };
+	const diary = { app: "me-7p1/diary", owner: "me-7p1", description: "My days.", roles: [], own: true as const };
+	const budget = {
+		app: "me-7p1/budget",
+		owner: "me-7p1",
+		description: "",
+		roles: ["owner", "member"],
+		own: true as const,
+	};
+	const garden = {
+		app: "me-7p1/garden",
+		owner: "me-7p1",
+		description: "",
+		roles: [],
+		own: true as const,
+		shared: true as const,
+	};
+	const films = { app: "marie/films", owner: "marie", description: "Films to see.", roles: ["reader"] };
 	const out = await html(
 		AppsView({
 			page: {
-				data: {
-					apps: [shopping, recipes],
-					waiting: [{ app: "marie/films", owner: "marie", role: "reader" }],
+				view: {
+					own: [diary, budget, garden],
+					family: [shopping, recipes, chores, films],
 					hidden: ["family/recipes"],
 				},
 				read: true,
-				own: new Set(["family/shopping"]),
+				deletable: new Set(["family/shopping", "family/recipes", diary.app, budget.app, garden.app]),
+				makers: { "zoe-4k2": "Zoé" },
+				roles: { [budget.app]: "member" },
+				builds: true,
 			},
 			language: "en",
 		}),
 	);
+	const sections = [...out.matchAll(/<h2 id="(apps-[a-z]+)" class="text-sm font-medium">([^<]+)<\/h2>/g)];
+	assert.deepEqual(
+		sections.map((one) => [one[1], one[2]]),
+		[
+			["apps-mine", "Mine"],
+			["apps-family", "The family’s"],
+		],
+		"nothing here shares an app with one person, nor makes a share wait",
+	);
 	assert.match(
 		out,
-		/<ul class="app-tiles" aria-label="Apps"><li class="app-tile" id="app-family-shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
+		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family-shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
 	);
-	// Its menu, beside the link rather than in it, still deletes it by asking for its name again (app/apps.js).
-	assert.match(out, /data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-name="shopping"/);
+	assert.match(out, /id="app-zoe-4k2-chores">.*?By Zoé<\/span>/s, "another person's, by their name");
+	assert.match(out, /id="app-marie-films">.*?By marie<\/span>/s, "someone outside the family, by their login");
+	assert.match(out, /id="app-me-7p1-diary">.*?<span class="badge self-start" data-variant="outline">Only you<\/span>/s);
+	assert.match(out, /id="app-me-7p1-garden">.*?<\/svg>Shared with the family<\/span>/s);
+
+	// One's own app is shared once the dialog said what the family will see, and with which role when it has several.
+	const share = (app: string) =>
+		new RegExp(
+			`hx-post="/apps/share" hx-vals="\\{&quot;app&quot;:&quot;${app.replace("/", "\\/")}&quot;\\}" hx-confirm="([^"]*)" data-confirm-detail="([^"]*)" data-confirm-label="Share" data-confirm-variant="primary"`,
+		);
+	const diaryShare = out.match(share(diary.app));
+	assert.equal(diaryShare?.[1], "Share Diary with the family?");
+	assert.match(
+		diaryShare?.[2] ?? "",
+		/^Everyone in the family will see it on their Apps page and in their conversations with Mamilou, and can use it and its data\. You can stop sharing it at any time\.$/,
+	);
+	assert.match(out.match(share(budget.app))?.[2] ?? "", /can use it and its data as “member”, one of its roles\./);
 	assert.match(
 		out,
-		/<ul class="app-list"><li class="app-row" id="app-marie-films-waiting">.*?hx-post="\/apps\/shares"/s,
+		/hx-post="\/apps\/unshare" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/garden&quot;\}" hx-confirm="Stop sharing Garden with the family\?" data-confirm-detail="The family will no longer see it or use it\. It stays yours, with its data\." data-confirm-label="Stop sharing">/,
 	);
+	assert.doesNotMatch(
+		out,
+		/\/apps\/share" hx-vals="\{&quot;app&quot;:&quot;(family|zoe|marie)/,
+		"only one's own is shared here",
+	);
+	// Deleting asks for its name again (app/apps.js), and only for what the viewer may delete.
+	assert.match(
+		out,
+		/data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-title="Shopping" data-app-name="shopping"/,
+	);
+	// Its dialog names the app as its tile does, and shows the name to type as code, both filled in by app/apps.js.
+	const { AppDeleteDialog } = await import("../src/ui/apps.tsx");
+	const dialog = await html(AppDeleteDialog({ language: "en" }));
+	assert.match(dialog, /<h2 id="app-delete-title">Delete <span data-app-delete-title="true"><\/span>\?<\/h2>/);
+	assert.match(
+		dialog,
+		/<p id="app-delete-detail">Its data is deleted for everyone who uses it\. Type its name, <code class="app-delete-name" data-app-delete-name="true"><\/code>, to confirm\.<\/p>/,
+	);
+	assert.match(dialog, /placeholder="The app’s name"/);
+	const dialogFr = await html(AppDeleteDialog({ language: "fr" }));
+	assert.match(dialogFr, /<h2 id="app-delete-title">Supprimer <span data-app-delete-title="true"><\/span> \?<\/h2>/);
+	assert.match(
+		dialogFr,
+		/Tape son nom, <code class="app-delete-name" data-app-delete-name="true"><\/code>, pour confirmer\./,
+	);
+	assert.match(dialogFr, /placeholder="Le nom de l’app"/);
+	assert.doesNotMatch(out, /data-app-delete="(zoe-4k2\/chores|marie\/films)"/, "another's they can only hide");
+	assert.doesNotMatch(out, /\/apps\/shares|>Accept</);
 	// A hidden app keeps its tile in its fold, with Show in its menu.
 	assert.match(
 		out,
 		/<details id="apps-hidden" class="notes-fold">.*?<ul class="app-tiles"><li class="app-tile" id="app-family-recipes">.*?<\/svg>Show to Mamilou<\/button>/s,
 	);
 	assert.doesNotMatch(out, /id="app-family-recipes">.*?app-tile-description/s, "no empty description line");
+	assert.doesNotMatch(out, /turned off making apps/, "nothing said of making apps to one who may");
+
+	// A person the owner barred from making apps: the page says so, and offers no Delete, since Cliquet refuses it them.
+	const page = { view: { own: [diary, garden], family: [shopping], hidden: [] }, makers: {}, roles: {} };
+	const barred = (language: "en" | "fr") =>
+		html(AppsView({ page: { ...page, read: true, deletable: new Set(), builds: false }, language }));
+	const en = await barred("en");
+	assert.match(
+		en,
+		/<p class="text-sm text-muted-foreground">The administrator turned off making apps for you\. Mamilou still uses your apps and the family’s\.<\/p>/,
+	);
+	assert.doesNotMatch(en, /data-app-delete/, "no Delete, on their own apps or the family's");
+	assert.match(en, /hx-post="\/apps\/share" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/diary/, "sharing stays");
+	assert.match(
+		en,
+		/hx-post="\/apps\/unshare" hx-vals="\{&quot;app&quot;:&quot;me-7p1\/garden/,
+		"and so does unsharing",
+	);
+	assert.match(
+		await barred("fr"),
+		/L’administrateur a désactivé la création d’apps pour toi\. Mamilou utilise toujours tes apps et celles de la famille\./,
+	);
 });
 
 test("Settings groups its sections under tabs, one shown at a time when wide, each only when it has something", async () => {

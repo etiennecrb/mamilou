@@ -1,5 +1,6 @@
 // The Apps page: deleting an app asks for its name again, in the page's one dialog, which its menu item opens
-// (`data-dialog-open`) and this fills with the app; the dialog posts and closes once the page's content came back.
+// (`data-dialog-open`) and this fills with the app, named as its tile does, and the name to type, as its address
+// writes it; the dialog posts and closes once the page's content came back.
 
 import { closeDialog } from "./dialogs.js";
 
@@ -14,8 +15,8 @@ document.addEventListener("click", (event) => {
 	const form = box.querySelector("[data-app-delete-form]");
 	form.elements.app.value = item.dataset.appDelete;
 	form.elements.confirm.value = "";
-	const detail = box.querySelector("[data-app-delete-detail]");
-	detail.textContent = (detail.dataset.template ?? "").replace("{name}", item.dataset.appName ?? "");
+	box.querySelector("[data-app-delete-title]").textContent = item.dataset.appTitle ?? "";
+	box.querySelector("[data-app-delete-name]").textContent = item.dataset.appName ?? "";
 	// After the dialog opened, by the generic trigger: the field takes the focus.
 	queueMicrotask(() => form.elements.confirm.focus());
 });

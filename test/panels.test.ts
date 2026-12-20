@@ -13,7 +13,7 @@ delete process.env.MODELS;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { DEV_APPS_ENDPOINT, DEV_PANEL_HTML, fauxApps } = await import("../src/agent/dev-apps.ts");
+const { DEV_PANEL_HTML, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
 
 const OWNER = "me@localhost";
@@ -42,13 +42,16 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 		context,
 	);
 	const calls: { name: string; args: Record<string, unknown> }[] = [];
+	/** Whom each call went as: the family's account (`undefined`), or a caller's key. */
+	const callers: (string | undefined)[] = [];
 	const read: string[] = [];
 	const stored = new Map<string, string>();
 	const endpoint = {
 		entry: { id: "cliquet" },
 		direct: {
-			call: async (name: string, args: Record<string, unknown>) => {
+			call: async (name: string, args: Record<string, unknown>, as?: string) => {
 				calls.push({ name, args });
+				callers.push(as);
 				return { content: [{ type: "text" as const, text: "taken" }], structuredContent: { done: true, files: [] } };
 			},
 			read: async (uri: string) => {
@@ -72,7 +75,6 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 		harness,
 		context,
 		service: () => ({ endpoint }),
-		askerOf: async () => "Me",
 		now: () => 0,
 		store: {
 			put: async (chunks: Uint8Array[]) => {
@@ -87,7 +89,7 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 			size: async (sha: string) => (stored.has(sha) ? 1 : undefined),
 		},
 	});
-	return { apps, calls, read, harness };
+	return { apps, calls, callers, read, harness };
 }
 
 test("only the service's panels are kept with their call, and a kept panel reads back whole", () => {
@@ -114,7 +116,7 @@ test("a panel is drawn as its call kept it, with its own page, which never stand
 			kept: { page: PANEL, result: ASKED },
 		},
 	};
-	const drawn = await apps.screen(call);
+	const drawn = await apps.screen(call, OWNER);
 	assert.ok("renderer" in drawn, JSON.stringify(drawn));
 	assert.equal(drawn.layout, undefined, "a panel never lays itself out again");
 	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
@@ -124,22 +126,25 @@ test("a panel is drawn as its call kept it, with its own page, which never stand
 	assert.ok(await apps.isRenderer(drawn.renderer), "its page is served and swept as a screens' page is");
 
 	// A view drawn after it reads the renderer the endpoint names, not the panel's page.
-	const view = await apps.screen({ app: "family/compta" });
+	const view = await apps.screen({ app: "family/compta" }, OWNER);
 	assert.ok("renderer" in view);
 	assert.notEqual(view.renderer, drawn.renderer);
 	assert.deepEqual(read, [PANEL, RENDERER]);
 	// And the panel's page is read once.
-	await apps.screen(call);
+	await apps.screen(call, OWNER);
 	assert.deepEqual(read, [PANEL, RENDERER]);
 });
 
 test("a panel is drawn with the page its tool names now: the service serves only its latest", async () => {
 	const NEWER = "ui://cliquet/upload-5678.html";
 	const { apps, read } = await panelApps({ ask_for_data_file: NEWER }, [PANEL]);
-	const drawn = await apps.screen({
-		app: "family/compta",
-		panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
-	});
+	const drawn = await apps.screen(
+		{
+			app: "family/compta",
+			panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
+		},
+		OWNER,
+	);
 	assert.ok("renderer" in drawn, JSON.stringify(drawn));
 	assert.deepEqual(read, [NEWER], "never the one its call named, gone since");
 	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
@@ -148,14 +153,17 @@ test("a panel is drawn with the page its tool names now: the service serves only
 test("a panel shown before panels were kept says so, with the link its call gave when there is one", async () => {
 	const { apps } = await panelApps();
 	assert.deepEqual(
-		await apps.screen({ app: "family/compta", panel: { tool: "ask_for_data_file", input: { app: "compta" } } }),
+		await apps.screen({ app: "family/compta", panel: { tool: "ask_for_data_file", input: { app: "compta" } } }, OWNER),
 		{ fallback: "gone" },
 	);
 	const kept = { page: PANEL, result: { ...ASKED, link: "javascript:alert(1)" } };
-	const unreadable = await apps.screen({
-		app: "family/compta",
-		panel: { tool: "ask_for_data_file", input: {}, kept },
-	});
+	const unreadable = await apps.screen(
+		{
+			app: "family/compta",
+			panel: { tool: "ask_for_data_file", input: {}, kept },
+		},
+		OWNER,
+	);
 	assert.ok(!("link" in unreadable && unreadable.link), "only a web address is offered as a link");
 });
 
@@ -166,13 +174,13 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 		panel: { tool: "ask_for_data_file", input: {}, kept: { page: PANEL, result: ASKED } },
 	};
 	const part = { app: ASKED.app, path: ASKED.path, size: 10, offset: 0, data: "aGVsbG8=" };
-	const answer = await apps.click(upload, "upload_file", part);
+	const answer = await apps.click(upload, "upload_file", part, OWNER);
 	assert.deepEqual(answer.structuredContent, { done: true, files: [] });
 	assert.deepEqual(calls.at(-1), { name: "upload_file", args: part });
 
 	const refusedOf = async (name: string, args: unknown) => {
 		const before = calls.length;
-		await assert.rejects(apps.click(upload, name, args), /panel/);
+		await assert.rejects(apps.click(upload, name, args, OWNER), /panel/);
 		assert.equal(calls.length, before, `${name} reached the service`);
 	};
 	await refusedOf("upload_file", { ...part, path: "data/other.csv" });
@@ -190,17 +198,60 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 			kept: { page: PANEL, result: { app: "compta", reference: "ref-1", link: ASKED.link } },
 		},
 	};
-	await apps.click(file, "upload_app_file", { reference: "ref-1", name: "bank.csv", size: 1, offset: 0, data: "" });
+	await apps.click(
+		file,
+		"upload_app_file",
+		{ reference: "ref-1", name: "bank.csv", size: 1, offset: 0, data: "" },
+		OWNER,
+	);
 	assert.equal(calls.at(-1)?.name, "upload_app_file");
 	await assert.rejects(
-		apps.click(file, "upload_app_file", { reference: "ref-2", name: "bank.csv", size: 1, offset: 0, data: "" }),
+		apps.click(file, "upload_app_file", { reference: "ref-2", name: "bank.csv", size: 1, offset: 0, data: "" }, OWNER),
 		/reference/,
 	);
-	await assert.rejects(apps.click(file, "upload_file", part), /upload_app_file/);
+	await assert.rejects(apps.click(file, "upload_file", part, OWNER), /upload_app_file/);
 	// A panel kept from before panels were kept calls nothing.
 	await assert.rejects(
-		apps.click({ app: "family/compta", panel: { tool: "ask_for_data_file", input: {} } }, "upload_file", part),
+		apps.click({ app: "family/compta", panel: { tool: "ask_for_data_file", input: {} } }, "upload_file", part, OWNER),
 	);
+});
+
+test("a draft's upload panel in a private conversation sends as the family's account for one of the family's apps, as its call went, else as the viewer", async () => {
+	const { AppsDoc } = await import("../src/agent/apps-model.ts");
+	const { apps, calls, callers, harness } = await panelApps();
+	await harness.commit(async (tx) => {
+		const doc = await tx.doc(AppsDoc);
+		doc.family = [{ app: "family/compta", owner: "family", description: "", roles: ["member"], own: true }];
+	}, context);
+	// As Cliquet answers: the call names the app as the model did, the answer, which the upload names again, alone.
+	const upload = (app: string) => ({
+		screen: {
+			app,
+			panel: {
+				tool: "ask_for_data_file",
+				input: { app, path: ASKED.path },
+				kept: { page: PANEL, result: { ...ASKED, app: "compta" } },
+			},
+		},
+		part: { app: "compta", path: ASKED.path, size: 10, offset: 0, data: "aGVsbG8=" },
+	});
+	const family = upload("family/compta");
+	await apps.click(family.screen, "upload_file", family.part, OWNER);
+	assert.deepEqual(calls.at(-1), { name: "upload_file", args: family.part });
+	assert.equal(callers.at(-1), undefined, "the family's draft, as the family's account");
+
+	const before = calls.length;
+	for (const app of ["compta", "me/compta"]) {
+		const { screen, part } = upload(app);
+		await apps.click(screen, "upload_file", part, OWNER);
+		assert.equal(callers.at(-1), `own ${OWNER}`, `${app}: their own draft, as them`);
+	}
+	// A call that named one of the family's apps went as the family's account, or drew no panel: the list kept, which
+	// no longer has it, does not change whose draft the file goes to.
+	const other = upload("family/other");
+	await apps.click(other.screen, "upload_file", other.part, OWNER);
+	assert.equal(callers.at(-1), undefined, "the family's draft, as the family's account");
+	assert.equal(calls.length, before + 3, "and the family's list is not read again");
 });
 
 test("a screen given `message` says so when it starts, and its messages go there in text, the person's role only", async () => {
@@ -295,7 +346,7 @@ test("a screen given `message` says so when it starts, and its messages go there
 
 test("the model's request for a file leaves a chip whose panel uploads in parts through the app, then starts a turn as the app's", async () => {
 	const { createApp } = await import("../src/server/app.tsx");
-	const agent = await openAgent();
+	const agent = await openAgent(undefined, undefined, undefined, devCliquet());
 	const app = createApp(agent);
 	const stranger = createApp(agent, { identify: async () => "you@localhost" });
 	const post = (via: typeof app, path: string, body: string) =>
@@ -309,14 +360,6 @@ test("the model's request for a file leaves a chip whose panel uploads in parts 
 	const json = (via: typeof app, path: string, body: unknown) => post(via, path, JSON.stringify(body));
 	try {
 		const me = agent.as(OWNER);
-		const catalog = me.catalog;
-		assert.ok(catalog);
-		const endpoint = await catalog.confirm(
-			OWNER,
-			await catalog.propose(OWNER, { label: "Screens", sentence: "s", address: DEV_APPS_ENDPOINT }),
-			{ modes: {}, sentence: "yours" },
-		);
-		await catalog.mark(endpoint);
 		await me.apps.list();
 		const conversation = await me.start(
 			{ text: "send a file to import_items in the shopping app", files: [] },

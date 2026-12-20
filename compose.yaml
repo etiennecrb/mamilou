@@ -1,0 +1,193 @@
+# Mamilou on one machine, with Docker Compose: the app, its local sandbox, and the family's apps in a Cliquet of its
+# own. Settings come from .env, which starts as a copy of .env.example; COMPOSE_PROFILES there picks the way in and
+# whether Cliquet runs.
+#
+#   cp .env.example .env    # then fill it in, as its comments say
+#   docker compose up -d --build
+#
+# It needs Docker Engine 26 or later, as the app's sandbox does (docs/configuration.md#the-shell-on-docker); the
+# start_interval of Cliquet's health check needs 25.
+#
+# No port is published on the host. People come in through one of two ways, each a profile:
+#
+# - tailscale: a Tailscale container serves the app over https to the tailnet (Tailscale Serve, from
+#   docker/tailscale-serve.json), and names each person in Tailscale-User-Login. The app shares that container's
+#   network and listens on its loopback, where only Serve reaches it.
+# - cloudflare: a Cloudflare Tunnel, whose connector the app's image runs beside the app when CLOUDFLARE_TUNNEL_TOKEN
+#   is set, behind Cloudflare Access.
+#
+# The apps profile adds Cliquet. Without it, and with CLIQUET_URL empty, Mamilou runs with no apps.
+#
+# The app and Cliquet each hold the host's Docker socket, to run their sandboxes, and whoever holds it controls the
+# host unless Docker is rootless: docs/trust-model.md says what that costs. Their containers never meet: the app's
+# are named after SANDBOX_NAME (mamilou-<id>), Cliquet's after its prefix (mamilou-cliquet-<login>). A second
+# deployment on the same Docker needs its own of each.
+name: mamilou
+
+# What both ways in share: the one app, its database in the data volume, and its sandbox on the host's Docker.
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: mamilou:latest
+  restart: unless-stopped
+  # Both ways in run the same app on the same database, which takes one writer. Compose refuses two services with one
+  # container name, so the two profiles together stop before anything starts ("container name ... is already in
+  # use"), and so does starting one while the other's container is still there: `docker compose down` first.
+  container_name: ${COMPOSE_PROJECT_NAME}-app
+  volumes:
+    - data:/data
+    # The image's entrypoint joins the socket's group by itself, whatever its number.
+    - ${HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+  depends_on:
+    # Only when the apps profile runs it, and once it answers, so the app lists its tools at the start: without the
+    # profile, or should it never answer, the app starts all the same, and lists them once it does.
+    cliquet:
+      condition: service_healthy
+      required: false
+
+# The settings both ways in pass to the app, from .env; docs/configuration.md says what each does. Only these reach
+# the app: add the line of another setting, or of another provider's key, here. The app listens on its own loopback
+# only, where Serve, or the tunnel's connector, reaches it.
+x-app-environment: &app-environment
+  HOST: 127.0.0.1
+  OWNER_EMAIL: ${OWNER_EMAIL:-}
+  MODELS: ${MODELS:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  FIREWORKS_API_KEY: ${FIREWORKS_API_KEY:-}
+  MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  CONNECTOR_KEY: ${CONNECTOR_KEY:-}
+  APP_URL: ${APP_URL:-}
+  ASSISTANT_NAME: ${ASSISTANT_NAME:-}
+  TZ: ${TZ:-}
+  TRANSCRIPTION: ${TRANSCRIPTION:-}
+  SPEECH: ${SPEECH:-}
+  EXA_API_KEY: ${EXA_API_KEY:-}
+  GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+  GOOGLE_MAPS_EMBED_KEY: ${GOOGLE_MAPS_EMBED_KEY:-}
+  GOOGLE_CALENDAR_KEY: ${GOOGLE_CALENDAR_KEY:-}
+  GOOGLE_CALENDAR_ID: ${GOOGLE_CALENDAR_ID:-}
+  CLIQUET_URL: ${CLIQUET_URL:-}
+  CLIQUET_EMBED_TOKEN: ${CLIQUET_EMBED_TOKEN:-}
+  # The shell: a container per conversation on the host's Docker, from the sandbox service's image below.
+  DOCKER_SOCKET: /var/run/docker.sock
+  SANDBOX_IMAGE: mamilou-sandbox:latest
+
+services:
+  # The way in on a tailnet: Serve gives https, and the person's login in Tailscale-User-Login.
+  app-tailscale:
+    <<: *app
+    profiles: [tailscale]
+    network_mode: service:tailscale
+    environment:
+      <<: *app-environment
+      SIGN_IN: header
+      IDENTITY_HEADER: Tailscale-User-Login
+      # Serve connects from the shared loopback. Never the tailnet's addresses: any device on it could name anyone.
+      TRUSTED_PROXIES: 127.0.0.1
+      FAMILY: ${FAMILY:-}
+
+  tailscale:
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    profiles: [tailscale]
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-mamilou}
+    environment:
+      # Needed only until the container has signed in once: it keeps its sign-in in its state volume.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-mamilou}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale:/var/lib/tailscale
+      - ./docker/tailscale-serve.json:/config/serve.json:ro
+
+  # The way in through a Cloudflare Tunnel, whose connector runs in the app's own container, behind Cloudflare Access.
+  app-cloudflare:
+    <<: *app
+    profiles: [cloudflare]
+    environment:
+      <<: *app-environment
+      SIGN_IN: access
+      ACCESS_TEAM: ${ACCESS_TEAM:-}
+      ACCESS_AUD: ${ACCESS_AUD:-}
+      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+  # The image of the app's sandbox containers. The app makes the containers, so Compose only builds it.
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/sandbox.Dockerfile
+    image: mamilou-sandbox:latest
+    scale: 0
+
+  # The family's apps: Cliquet in embed mode, where nobody signs in and only the app reaches it, at http://cliquet:8080
+  # on this project's network. Its own sandboxes, one container per person, run on the host's Docker.
+  #
+  # Cliquet publishes no image, so its server and its sandbox are built from its source, at the same pinned commit in
+  # both contexts: change both together. Then `docker compose up -d --build`, and remove Cliquet's sandbox containers
+  # (`docker ps -aq --filter label=cliquet.sandbox=1 | xargs -r docker rm -f`), which it makes again.
+  cliquet:
+    build:
+      context: https://github.com/etiennecrb/cliquet.git#c2d19f20217657c94705c0222e162e71a5d1099e
+      dockerfile: docker/server.Dockerfile
+    image: mamilou-cliquet-server:latest
+    profiles: [apps]
+    restart: unless-stopped
+    # Root only to read the socket's group, as the app's entrypoint does, then the image's own user, nonroot, with that
+    # group: the owner sets no GID, and rootless Docker, where the socket shows as group 0, works the same. So run its
+    # commands as that user too, or root would own what they write: `docker compose exec -u nonroot cliquet ...`.
+    user: root
+    entrypoint:
+      - sh
+      - -c
+      - exec setpriv --reuid=nonroot --regid=nonroot --groups="$$(id -g nonroot),$$(stat -c %g /var/run/docker.sock)" -- "$$@"
+      - cliquet
+    command: [cliquet-server, run, --host, 0.0.0.0, --port, "8080"]
+    environment:
+      CLIQUET_AUTH: embed
+      CLIQUET_EMBED_TOKEN: ${CLIQUET_EMBED_TOKEN:-}
+      CLIQUET_SECRET_KEY: ${CLIQUET_SECRET_KEY:-}
+      CLIQUET_BASE_URL: http://cliquet:8080
+      CLIQUET_EXECUTOR: docker
+      CLIQUET_SANDBOX_IMAGE: mamilou-cliquet-sandbox:latest
+      CLIQUET_SANDBOX_PREFIX: mamilou-cliquet-
+      # Each sandbox mounts only its person's folder of this volume, named below as this setting names it.
+      CLIQUET_SANDBOX_SOCKETS: /sockets
+      CLIQUET_SANDBOX_SOCKETS_VOLUME: mamilou_cliquet_sockets
+    volumes:
+      - cliquet:/data
+      - cliquet-sockets:/sockets
+      - ${HOST_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      # Checked this often while it starts, so the app waits for it no longer than it takes.
+      start_interval: 2s
+
+  # The image of Cliquet's sandbox containers, which Cliquet makes: Compose only builds it.
+  cliquet-sandbox:
+    build:
+      context: https://github.com/etiennecrb/cliquet.git#c2d19f20217657c94705c0222e162e71a5d1099e
+      dockerfile: docker/sandbox.Dockerfile
+    image: mamilou-cliquet-sandbox:latest
+    profiles: [apps]
+    scale: 0
+
+volumes:
+  # The app's database and files: what to back up.
+  data:
+  tailscale:
+  # Cliquet's database and the family's apps: back it up too.
+  cliquet:
+  cliquet-sockets:
+    name: mamilou_cliquet_sockets

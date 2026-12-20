@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
 import { CatalogError, MODES_LISTED, type Mode, type Review } from "../../agent/catalog.ts";
-import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { type AddValues, ConnectorsView, problemText, ReviewView } from "../../ui/connectors.tsx";
 import { ConnectorsPage } from "../../ui/page.tsx";
@@ -51,14 +50,7 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 		const page = await owned(c).page();
 		return (
 			(await (
-				<ConnectorsView
-					page={page}
-					labels={agent.toolLabels}
-					language={languageOf(c)}
-					timeZone={config.timeZone}
-					error={error}
-					add={add}
-				/>
+				<ConnectorsView page={page} labels={agent.toolLabels} language={languageOf(c)} error={error} add={add} />
 			).toString()) ?? ""
 		);
 	}
@@ -273,11 +265,6 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 		change(c, (catalog) => catalog.update(c.req.param("id"), { key: null })),
 	);
 	app.post("/connectors/:id/remove", (c) => change(c, (catalog) => catalog.remove(c.req.param("id"))));
-	// The family's apps service: marked, its apps come with it; unmarked, it is a connector like any other.
-	app.post("/connectors/:id/apps-service", async (c) => {
-		const on = field(await c.req.parseBody(), "on") === "on";
-		return change(c, (catalog) => catalog.mark(on ? c.req.param("id") : null));
-	});
 	// Read again: its review opens with what changed.
 	app.post("/connectors/:id/read", (c) => change(c, (catalog) => catalog.reread(me(c).person, c.req.param("id"))));
 }

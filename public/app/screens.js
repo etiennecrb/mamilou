@@ -80,20 +80,11 @@ function contextOf(box) {
 	};
 }
 
-/** The box's line of text, in place of a screen: why it is not drawn, and where to open it instead. */
-export function showLine(box, text, link, linkText) {
+/** The box's line of text, in place of a screen: why it is not drawn. */
+export function showLine(box, text) {
 	const line = document.createElement("p");
 	line.className = "screen-line";
 	line.textContent = text;
-	if (link) {
-		const anchor = document.createElement("a");
-		anchor.href = link;
-		anchor.target = "_blank";
-		anchor.rel = "noopener noreferrer";
-		anchor.className = "screen-link";
-		anchor.textContent = linkText ?? link;
-		line.append(" ", anchor);
-	}
 	box.replaceChildren(line);
 }
 
@@ -160,7 +151,7 @@ async function screenOf(box) {
 function draw(box, screen) {
 	unmountScreen(box, false);
 	if (!screen.renderer) {
-		showLine(box, screen.fallback?.text ?? box.dataset.failed ?? "", screen.fallback?.link, screen.fallback?.linkText);
+		showLine(box, screen.fallback?.text ?? box.dataset.failed ?? "");
 		return;
 	}
 	const frame = document.createElement("iframe");

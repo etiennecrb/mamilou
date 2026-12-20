@@ -6,7 +6,8 @@
 //
 // Where a tool starts, so only the exceptions are written down: a query to a fixed service, a note, the clock, the
 // sandbox (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
-// A catalog connector's tool starts as the owner confirmed it at the review. What is closed by construction has no
+// A catalog connector's tool starts as the owner confirmed it at the review, and one of the family's apps service as its
+// table says, Never for a tool it does not know (`apps-service.ts`). What is closed by construction has no
 // mode (CLOSED_TOOLS): a calendar change, asking for a document and a schedule already wait on their own cards.
 //
 // The `approvals` extension wraps every tool whose mode is not Always, and is installed again whenever a mode or the
@@ -28,6 +29,7 @@ import {
 	wrapTool,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { familyAppsMode } from "./apps-service.ts";
 import {
 	APPROVAL,
 	APPROVAL_LINES,
@@ -61,9 +63,12 @@ export const CLOSED_TOOLS: ReadonlySet<string> = new Set([
 	"schedule_delete",
 ]);
 
-/** Tool `name`'s mode before the owner changed it. */
+/**
+ * Tool `name`'s mode before the owner changed it. The family's apps service's tools start as its table says, Never for
+ * one it does not name (`apps-service.ts`).
+ */
 export function modeOf(name: string): Mode {
-	return MODES.get(name) ?? "always";
+	return MODES.get(name) ?? familyAppsMode(name) ?? "always";
 }
 
 /**

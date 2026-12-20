@@ -4,10 +4,11 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
 import { AppsError, type ScreenAnswer } from "../../agent/apps.ts";
-import { AppsDoc, appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
+import { appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
 import { isSha } from "../../agent/files.ts";
+import { nameOf } from "../../agent/people.ts";
 import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
-import { type Language, t } from "../../i18n.ts";
+import { type Language, type MessageKey, t } from "../../i18n.ts";
 import { type AppsPageData, AppsView, AppView } from "../../ui/apps.tsx";
 import { AppPage, AppsPage } from "../../ui/page.tsx";
 import { type Context, type Env, field, languageOf, type Me, pageResponse, SCREEN_CALL_BODY } from "../http.ts";
@@ -17,19 +18,28 @@ import type { Views } from "../views.tsx";
 /** The longest screen call a frame may post: a button's arguments are a line's worth of data. */
 const CALL_MAX = 64 * 1024;
 
-/** What a refusal of the family's apps service says on the Apps page. */
-function refusalText(language: Language, error: AppsError): string {
+/**
+ * What a refusal of the family's apps service says on the Apps page; `notOwn`, what the change refused for an app that
+ * is not the viewer's says.
+ */
+function refusalText(
+	language: Language,
+	error: AppsError,
+	notOwn: MessageKey = "appsNotOwn",
+	barred: MessageKey = "appsBarred",
+): string {
 	if (error.reason === "refused") {
 		return t(language, "appsRefused", { reason: error.text ?? "" });
 	}
-	const keys = { unreachable: "appsCannotReach", notOwn: "appsNotOwn" } as const;
-	return t(language, keys[error.reason]);
+	if (error.reason === "barred") {
+		return t(language, barred);
+	}
+	return t(language, error.reason === "notOwn" ? notOwn : "appsCannotReach");
 }
 
 /**
  * A screen as the page's frame module takes it: the address of the page that draws it, the arguments it was shown with,
- * the result to hand it and how it lays itself out again; or a line of text, with the app's own page in the service to
- * open instead.
+ * the result to hand it and how it lays itself out again; or a line of text that says why it is not drawn.
  */
 function screenJson(answer: ScreenAnswer, language: Language) {
 	if ("renderer" in answer) {
@@ -45,12 +55,7 @@ function screenJson(answer: ScreenAnswer, language: Language) {
 		answer.fallback === "refused"
 			? t(language, "screenRefused", { reason: answer.text ?? "" })
 			: t(language, keys[answer.fallback]);
-	return {
-		fallback: {
-			text,
-			...(answer.link === undefined ? {} : { link: answer.link, linkText: t(language, "screenOpenInService") }),
-		},
-	};
+	return { fallback: { text } };
 }
 
 /**
@@ -58,8 +63,8 @@ function screenJson(answer: ScreenAnswer, language: Language) {
  * and of a conversation's chips, a tap on a screen, and the screens' page itself. Every route here is not found while
  * no catalog entry is the family's apps service.
  *
- * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as the family's
- * account, with no mode and no card.
+ * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as them, with no
+ * mode and no card.
  */
 export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	const { frameOf, me, onConversation, renderThreads } = views;
@@ -74,17 +79,32 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	/**
-	 * The Apps page's data: the list read again from the service when the page opens (`read`), or as kept, after a change
-	 * that read it already and when the page's content is fetched again.
+	 * The Apps page's data: what the viewer sees of the apps, read again from the service when the page opens (`read`),
+	 * or as kept, after a change that read them already and when the page's content is fetched again; who made each
+	 * app another person in the family made, by their name; the role the family would get of each of the viewer's own
+	 * apps not shared yet, when it has several and Cliquet answers; and whether the owner lets them have apps made.
 	 */
 	async function appsPage(my: Me, read: boolean): Promise<AppsPageData> {
-		const listed = read ? await my.apps.list() : { data: await my.apps.kept(), read: my.apps.reachable() };
-		const own = await my.apps.own().catch(() => new Set<string>());
-		return {
-			data: listed?.data ?? AppsDoc.definition.initial(),
-			read: listed?.read ?? false,
-			own,
-		};
+		const listed = read ? await my.apps.list() : { view: await my.apps.kept(), read: my.apps.reachable() };
+		const view = listed?.view ?? { own: [], family: [], hidden: [] };
+		const [deletable, logins, people, builds] = await Promise.all([
+			my.apps.deletable().catch(() => new Set<string>()),
+			my.apps.logins(),
+			my.people(),
+			my.apps.mayBuild(),
+		]);
+		const makers = Object.fromEntries(Object.entries(logins).map(([login, email]) => [login, nameOf(people, email)]));
+		// The role an app of several would go to the family as is asked of Cliquet: not while it cannot be reached.
+		const reached = listed?.read === true;
+		const several = reached ? view.own.filter((row) => row.shared !== true && row.roles.length > 1) : [];
+		const roles = Object.fromEntries(
+			(
+				await Promise.all(
+					several.map(async (row) => [row.app, await my.apps.familyRole(row.app).catch(() => undefined)] as const),
+				)
+			).filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
+		);
+		return { view, read: reached, deletable, makers, roles, builds };
 	}
 
 	/** The Apps page's content, saying why a change was refused; read again from the service only when the page opens. */
@@ -93,13 +113,16 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		return (await (<AppsView page={page} language={languageOf(c)} error={error} />).toString()) ?? "";
 	}
 
-	/** Make a change on the Apps page, and answer with its content, saying why when the service refused. */
-	async function appsChange(c: Context, change: (my: Me) => Promise<unknown>) {
+	/**
+	 * Make a change on the Apps page, and answer with its content, saying why when the service refused, with `notOwn`
+	 * for an app that is not the viewer's.
+	 */
+	async function appsChange(c: Context, change: (my: Me) => Promise<unknown>, notOwn?: MessageKey) {
 		try {
 			await change(me(c));
 		} catch (error) {
 			if (error instanceof AppsError) {
-				return c.html(await appsMain(c, refusalText(languageOf(c), error)));
+				return c.html(await appsMain(c, refusalText(languageOf(c), error, notOwn)));
 			}
 			throw error;
 		}
@@ -138,10 +161,15 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		});
 	});
 
-	// Accepting a share, hiding an app from Mamilou, deleting one: a person's acts, never the model's.
-	app.post("/apps/shares", async (c) => {
+	// Sharing one's own app with the family or taking it back, hiding an app from Mamilou, deleting one: a person's
+	// acts, never the model's.
+	app.post("/apps/share", async (c) => {
 		const shared = field(await c.req.parseBody(), "app");
-		return appsChange(c, (my) => my.apps.accept(shared));
+		return appsChange(c, (my) => my.apps.share(shared), "appsShareNotOwn");
+	});
+	app.post("/apps/unshare", async (c) => {
+		const unshared = field(await c.req.parseBody(), "app");
+		return appsChange(c, (my) => my.apps.unshare(unshared), "appsShareNotOwn");
 	});
 	app.post("/apps/hide", async (c) => {
 		const form = await c.req.parseBody();
@@ -255,8 +283,8 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 				return c.text("Bad request", 400);
 			}
 			call = { ...call, view: layout.view, arguments: objectOf(args) };
-			// The role the person chose inside the screen, only one the family's account holds there.
-			if (typeof layout.role === "string" && (await me(c).apps.holds(call.app, layout.role))) {
+			// The role the person chose inside the screen, only one they hold there.
+			if (typeof layout.role === "string" && (await me(c).apps.holds(call, layout.role))) {
 				call = { ...call, role: layout.role };
 			}
 		}
@@ -266,8 +294,8 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	/**
-	 * A tap on screen `screen`: the call its button makes, as the family's account, the result handed back; or the one
-	 * call a panel makes, a part of the file the person chose say.
+	 * A tap on screen `screen`: the call its button makes, as the person, the result handed back; or the one call a panel
+	 * makes, a part of the file the person chose say.
 	 */
 	async function clickResponse(c: Context, screen: ScreenCall) {
 		const text = await c.req.text();
@@ -289,7 +317,9 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			return c.json(result);
 		} catch (error) {
 			if (error instanceof AppsError) {
-				return c.text(error.text ?? refusalText(languageOf(c), error), error.reason === "unreachable" ? 502 : 409);
+				// A builder's panel, for someone the owner turned building off for, says only that.
+				const said = error.text ?? refusalText(languageOf(c), error, "appsNotOwn", "screenBarred");
+				return c.text(said, error.reason === "unreachable" ? 502 : 409);
 			}
 			throw error;
 		}
