@@ -1827,6 +1827,18 @@
 	form.htmx-request .connector-read {
 		@apply hidden;
 	}
+	/* The add form shows the fields of whose a connector is, and of each way each person connects it once ticked: a
+	   part's own class, not a utility, which would outrank the rule hiding it. Hidden fields still post, and the server
+	   reads only those of the choice made, so the form needs no script. */
+	.connector-choice {
+		@apply grid gap-3;
+	}
+	.connector-add:has([name="whose"][value="person"]:checked) .connector-family,
+	.connector-add:not(:has([name="whose"][value="person"]:checked)) .connector-person,
+	.connector-add:not(:has([name="signIn"]:checked)) .connector-sign-in,
+	.connector-add:not(:has([name="personalKey"]:checked)) .connector-key {
+		@apply hidden;
+	}
 	/* Folded parts, opened by their line, whose chevron turns: the archive, the trash, a note's versions and each
 	   version. */
 	.notes-fold > summary {

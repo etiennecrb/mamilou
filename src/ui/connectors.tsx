@@ -17,6 +17,7 @@ import {
 	CONNECTOR_SENTENCE_MAX,
 	KEY_HEADER_MAX,
 	KEY_MAX,
+	KEY_PREFIX_MAX,
 	MODES_LISTED,
 	type Mode,
 	type Review,
@@ -25,7 +26,7 @@ import {
 	takesAddress,
 	waitsForSignIn,
 } from "../agent/catalog.ts";
-import { connectorCopy } from "../agent/connectors.ts";
+import { connectorCopy, type PersonalWays, personalOf } from "../agent/connectors.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { EmptyState } from "./empty.tsx";
@@ -331,8 +332,7 @@ function AddedCard({
 					</button>
 				</ActionsMenu>
 			</div>
-			{row.personal !== undefined && <p class="text-xs text-muted-foreground">{t(language, "catalogSignsIn")}</p>}
-			{row.header !== undefined && <p class="text-xs text-muted-foreground">{t(language, "catalogKeyTyped")}</p>}
+			<Whose row={row} language={language} />
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
 			<Fold id={`${id}-words`} label={t(language, "catalogChange")}>
 				<form class="form grid gap-3" data-note-form hx-post={post}>
@@ -449,39 +449,183 @@ function KeyFields({
 	);
 }
 
+/** How each person connects a connector that is each person's, in a sentence: their sign-in, their key, or either. */
+function waysText(language: Language, personal: PersonalWays): string {
+	const key = personal.key;
+	if (key === undefined) {
+		return t(language, "catalogSignsIn");
+	}
+	// The header as the server reads it, the key itself left out.
+	const header = `${key.header}: ${key.prefix === undefined ? "" : `${key.prefix} `}…`;
+	return t(language, personal.signIn ? "catalogSignsInOrKey" : "catalogTypesKey", { header });
+}
+
+/** Whose a connector is, on its card: the family's, with the key typed here when it has one, or each person's, and how. */
+function Whose({ row, language }: { row: AddedRow; language: Language }) {
+	const { personal } = row;
+	let how: string | undefined;
+	if (personal !== undefined) {
+		how = waysText(language, personal);
+	} else if (row.header !== undefined) {
+		how = t(language, "catalogKeyTyped");
+	}
+	return (
+		<p class="text-xs text-muted-foreground">
+			<span class="font-medium text-foreground">
+				{t(language, personal === undefined ? "whoseFamily" : "whosePerson")}
+			</span>
+			{how !== undefined && ` ${how}`}
+		</p>
+	);
+}
+
+/** A way each person connects a connector, a box to tick with what it means under it. */
+function WayBox({
+	id,
+	name,
+	label,
+	hint,
+	checked,
+}: {
+	id: string;
+	name: string;
+	label: string;
+	hint: string;
+	checked?: boolean;
+}) {
+	return (
+		<label class="flex items-start gap-2 text-sm" for={id}>
+			<input class="input" id={id} type="checkbox" name={name} value="on" checked={checked} />
+			<span class="flex min-w-0 flex-col">
+				{label}
+				<span class="text-xs text-muted-foreground">{hint}</span>
+			</span>
+		</label>
+	);
+}
+
 /**
- * The choice of a server each person signs in to, and the client the owner typed for one that registers none. A key is
- * then left empty.
+ * Whose a new connector is, and the fields of each choice: the family's key, or how each person connects it, their own
+ * sign-in with the client the owner typed for a server that registers none, their own key in the header and after the
+ * word the owner names, with the owner's own key, or both. The fields of a choice not made are hidden by the page's
+ * styles (`connector-add`), with no script, and still post: the server reads only those of the choice made.
  */
-function SignInFields({ id, language }: { id: string; language: Language }) {
+function WhoseFields({ id, values, language }: { id: string; values?: AddValues; language: Language }) {
+	const person = values?.person === true;
 	return (
 		<>
-			<label class="flex items-start gap-2 text-sm" for={`${id}-sign-in`}>
-				<input class="input" id={`${id}-sign-in`} type="checkbox" name="signIn" value="on" />
-				<span class="flex min-w-0 flex-col">
-					{t(language, "catalogSignIn")}
-					<span class="text-xs text-muted-foreground">{t(language, "catalogSignInHint")}</span>
-				</span>
-			</label>
-			<Field id={`${id}-client-id`} label={t(language, "catalogClientId")} hint={t(language, "catalogClientHint")}>
-				<input class="input" id={`${id}-client-id`} name="clientId" maxlength={CLIENT_MAX} autocomplete="off" />
-			</Field>
-			<Field id={`${id}-client-secret`} label={t(language, "catalogClientSecret")}>
-				<input
-					class="input"
-					id={`${id}-client-secret`}
-					name="clientSecret"
-					type="password"
-					maxlength={CLIENT_MAX}
-					autocomplete="off"
+			<fieldset class="schedule-chips">
+				<legend class="schedule-chips-label">{t(language, "catalogWhose")}</legend>
+				<label>
+					<input type="radio" name="whose" value="family" checked={!person} />
+					{t(language, "catalogFamilys")}
+				</label>
+				<label>
+					<input type="radio" name="whose" value="person" checked={person} />
+					{t(language, "catalogPersons")}
+				</label>
+			</fieldset>
+			<div class="connector-choice connector-family">
+				<p class="text-xs text-muted-foreground">{t(language, "catalogFamilysHint")}</p>
+				<KeyFields id={id} header={values?.header} language={language} />
+			</div>
+			<div class="connector-choice connector-person">
+				<p class="text-xs text-muted-foreground">{t(language, "catalogPersonsHint")}</p>
+				<WayBox
+					id={`${id}-sign-in`}
+					name="signIn"
+					label={t(language, "catalogSignIn")}
+					hint={t(language, "catalogSignInHint")}
+					checked={values?.signIn}
 				/>
-			</Field>
+				<div class="connector-choice connector-sign-in">
+					<Field id={`${id}-client-id`} label={t(language, "catalogClientId")} hint={t(language, "catalogClientHint")}>
+						<input
+							class="input"
+							id={`${id}-client-id`}
+							name="clientId"
+							value={values?.clientId}
+							maxlength={CLIENT_MAX}
+							autocomplete="off"
+						/>
+					</Field>
+					<Field id={`${id}-client-secret`} label={t(language, "catalogClientSecret")}>
+						<input
+							class="input"
+							id={`${id}-client-secret`}
+							name="clientSecret"
+							type="password"
+							maxlength={CLIENT_MAX}
+							autocomplete="off"
+						/>
+					</Field>
+				</div>
+				<WayBox
+					id={`${id}-personal-key`}
+					name="personalKey"
+					label={t(language, "catalogPersonalKey")}
+					hint={t(language, "catalogPersonalKeyHint")}
+					checked={values?.personalKey}
+				/>
+				<div class="connector-choice connector-key">
+					<Field
+						id={`${id}-key-header`}
+						label={t(language, "catalogHeader")}
+						hint={t(language, "catalogKeyHeaderHint")}
+					>
+						<input
+							class="input"
+							id={`${id}-key-header`}
+							name="keyHeader"
+							value={values?.keyHeader}
+							placeholder="Authorization"
+							maxlength={KEY_HEADER_MAX}
+							autocomplete="off"
+						/>
+					</Field>
+					<Field id={`${id}-prefix`} label={t(language, "catalogPrefix")} hint={t(language, "catalogPrefixHint")}>
+						<input
+							class="input"
+							id={`${id}-prefix`}
+							name="prefix"
+							value={values?.prefix}
+							placeholder="Bearer"
+							maxlength={KEY_PREFIX_MAX}
+							autocomplete="off"
+						/>
+					</Field>
+					<Field id={`${id}-own-key`} label={t(language, "catalogOwnKey")} hint={t(language, "catalogOwnKeyHint")}>
+						<input
+							class="input"
+							id={`${id}-own-key`}
+							name="ownKey"
+							type="password"
+							maxlength={KEY_MAX}
+							autocomplete="off"
+						/>
+					</Field>
+				</div>
+			</div>
 		</>
 	);
 }
 
-/** What the owner typed in the form to add a connector, to show it again when it was refused. */
-export type AddValues = { label?: string; sentence?: string; address?: string; header?: string };
+/**
+ * What the owner typed in the form to add a connector, to show it again when it was refused: never a key or a secret.
+ * `person` when it is each person's, with the ways they connect it and where their key goes.
+ */
+export type AddValues = {
+	label?: string;
+	sentence?: string;
+	address?: string;
+	header?: string;
+	person?: boolean;
+	signIn?: boolean;
+	personalKey?: boolean;
+	keyHeader?: string;
+	prefix?: string;
+	clientId?: string;
+};
 
 /** The form that adds a connector: it reads the server, then the review opens. */
 function AddForm({
@@ -497,7 +641,13 @@ function AddForm({
 }) {
 	const id = "connector-add";
 	return (
-		<form class="form grid gap-3" id={id} data-note-form hx-post="/connectors" hx-disabled-elt="find button">
+		<form
+			class="form connector-add grid gap-3"
+			id={id}
+			data-note-form
+			hx-post="/connectors"
+			hx-disabled-elt="find button"
+		>
 			<ErrorAlert error={error} />
 			<WordsFields id={id} label={values?.label} sentence={values?.sentence} language={language} />
 			<Field id={`${id}-address`} label={t(language, "catalogAddress")} hint={t(language, "catalogAddressHint")}>
@@ -513,8 +663,8 @@ function AddForm({
 					autocomplete="off"
 				/>
 			</Field>
-			{sealing && <KeyFields id={id} header={values?.header} language={language} />}
-			{sealing && <SignInFields id={id} language={language} />}
+			{/* Without CONNECTOR_KEY, no key can be typed: one that takes none is the family's. */}
+			{sealing && <WhoseFields id={id} values={values} language={language} />}
 			<div>
 				<button class="btn" data-size="sm" type="submit">
 					<span class="connector-reading">{t(language, "catalogReading")}</span>
@@ -610,10 +760,15 @@ function ChangeLines({ changes, language }: { changes: ReviewChanges; language: 
 export function ReviewView({ review, language, error }: { review: Review; language: Language; error?: string }) {
 	const post = `/connectors/reviews/${review.id}`;
 	const changes = review.changes;
+	const { personal } = personalOf(review);
 	return (
 		<form class="notes" id="connector-review" hx-post={post} data-note-form>
 			<ErrorAlert error={error} />
-			<p class="text-sm text-muted-foreground">{t(language, "reviewIntro")}</p>
+			{/* Whose it is, as the owner chose when they added it, and how each person connects it. */}
+			<p class="text-sm text-muted-foreground">
+				{t(language, personal === undefined ? "reviewIntroFamily" : "reviewIntroPerson")}
+			</p>
+			{personal !== undefined && <p class="text-xs text-muted-foreground">{waysText(language, personal)}</p>}
 			<p class="text-xs break-all text-muted-foreground">{t(language, "reviewAddress", { address: review.address })}</p>
 			{changes !== undefined && (
 				<div class="text-sm">

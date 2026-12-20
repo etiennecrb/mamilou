@@ -172,7 +172,8 @@ const en = {
 	connectorsHint:
 		"What your conversations reach beyond {assistant}. A conversation can turn one on or off for itself, in the + by the message box.",
 	connectorsManage: "Manage the connectors",
-	catalogIntro: "What the family’s conversations reach beyond {assistant}, and who allows each tool’s calls.",
+	catalogIntro:
+		"What conversations reach beyond {assistant}, each connector the family’s or each person’s, and who allows each tool’s calls.",
 	catalogDefaults:
 		"Each person turns a connector on or off in Settings: here you set what they have until they choose.",
 	catalogNoSealing:
@@ -210,8 +211,21 @@ const en = {
 		"One sentence. The family reads it in Settings, and {assistant} reads it to know when to use it.",
 	catalogAddress: "Address",
 	catalogAddressHint: "The https address of a remote MCP server.",
+	catalogWhose: "Whose it is",
+	catalogFamilys: "The family’s",
+	catalogFamilysHint: "With a key of the family’s, or none. Every conversation reaches it, shared ones included.",
+	catalogPersons: "Each person’s",
+	catalogPersonsHint:
+		"Each person connects it on their own. It reaches only their private conversations and their own scheduled tasks.",
 	catalogHeader: "Header of the key",
 	catalogHeaderHint: "Such as x-api-key or Authorization. Leave the key empty for a server that takes none.",
+	catalogKeyHeaderHint: "Such as Authorization or x-api-key.",
+	catalogPrefix: "Word before the key",
+	catalogPrefixHint: "Such as Bearer. Leave it empty to send the key alone.",
+	catalogOwnKey: "Your own key",
+	catalogOwnKeyHint:
+		"{assistant} reads the server with it, and it becomes your own connection. With their own sign-in ticked too, you may leave it empty and sign in instead.",
+	catalogNoWay: "Choose how each person connects: their own sign-in, their own key, or both.",
 	catalogRead: "Read the server",
 	catalogReading: "Reading the server…",
 	catalogReadAgain: "Refresh tools",
@@ -233,13 +247,18 @@ const en = {
 	catalogNotConnected: "Sign in to it first: Settings, Connectors, Connect.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
 	catalogKeyRefused: "The server refused that key: check it, and type it again.",
-	catalogSignIn: "Each person signs in with their own account",
-	catalogSignInHint:
-		"For a service that is each person’s, such as an app they use. It is in their private conversations only, and takes no key.",
+	catalogSignIn: "Their own sign-in",
+	catalogSignInHint: "Each person signs in to the server with their own account.",
+	catalogPersonalKey: "Their own key",
+	catalogPersonalKeyHint: "Each person types their own key in Settings, sent in the header you name.",
 	catalogClientId: "Client ID",
 	catalogClientSecret: "Client secret",
 	catalogClientHint: "Only for a server that does not let {assistant} register itself: the client its owner gave you.",
-	catalogSignsIn: "Each person signs in.",
+	whoseFamily: "The family’s.",
+	whosePerson: "Each person’s.",
+	catalogSignsIn: "Each person signs in with their own account.",
+	catalogTypesKey: "Each person types their own key ({header}).",
+	catalogSignsInOrKey: "Each person signs in with their own account, or types their own key ({header}).",
 	reviewSignIn: "Sign in to read it",
 	reviewSignInHint: "{assistant} reads this server as you: sign in to it, and its tools show here.",
 	connectorConnect: "Connect",
@@ -364,8 +383,10 @@ const en = {
 	appOpened: "opening",
 	approvalBecauseNewVersion: "This app holds the family's data: a new version of it is published only once you agree.",
 	reviewTitle: "Review {label}",
-	reviewIntro:
-		"What the server lists and says will be in the family’s conversations: read it before you confirm. What you confirm is what {assistant} offers, until you refresh its tools.",
+	reviewIntroFamily:
+		"It is the family’s: what the server lists and says will be in every conversation, shared ones included. Read it before you confirm. What you confirm is what {assistant} offers, until you refresh its tools.",
+	reviewIntroPerson:
+		"It is each person’s: what the server lists and says will be in their private conversations and their own scheduled tasks, once each connects it. Read it before you confirm. What you confirm is what {assistant} offers, until you refresh its tools.",
 	reviewAddress: "Address: {address}",
 	reviewNoChange: "Nothing changed since the last reading.",
 	reviewAdded: "New: {tools}",
@@ -1020,7 +1041,7 @@ const fr: Record<MessageKey, string> = {
 		"Ce que tes conversations atteignent hors de {assistant}. Une conversation peut en activer ou en couper un pour elle-même, dans le + près de la zone de message.",
 	connectorsManage: "Gérer les connecteurs",
 	catalogIntro:
-		"Ce que les conversations de la famille atteignent hors de {assistant}, et qui autorise les appels de chaque outil.",
+		"Ce que les conversations atteignent hors de {assistant}, chaque connecteur à la famille ou à chacun, et qui autorise les appels de chaque outil.",
 	catalogDefaults:
 		"Chacun active ou coupe un connecteur dans les Réglages : ici, tu fixes ce qu’ils ont tant qu’ils n’ont pas choisi.",
 	catalogNoSealing:
@@ -1059,8 +1080,21 @@ const fr: Record<MessageKey, string> = {
 		"Une phrase. La famille la lit dans les Réglages, et {assistant} la lit pour savoir quand s’en servir.",
 	catalogAddress: "Adresse",
 	catalogAddressHint: "L’adresse https d’un serveur MCP distant.",
+	catalogWhose: "À qui il est",
+	catalogFamilys: "À la famille",
+	catalogFamilysHint: "Avec une clé de la famille, ou aucune. Toutes les conversations l’atteignent, même partagées.",
+	catalogPersons: "À chacun",
+	catalogPersonsHint:
+		"Chacun le connecte de son côté. Il n’atteint que ses conversations privées et ses propres tâches programmées.",
 	catalogHeader: "En-tête de la clé",
 	catalogHeaderHint: "Par exemple x-api-key ou Authorization. Laisse la clé vide pour un serveur qui n’en prend pas.",
+	catalogKeyHeaderHint: "Par exemple Authorization ou x-api-key.",
+	catalogPrefix: "Mot avant la clé",
+	catalogPrefixHint: "Par exemple Bearer. Laisse-le vide pour envoyer la clé seule.",
+	catalogOwnKey: "Ta propre clé",
+	catalogOwnKeyHint:
+		"{assistant} lit le serveur avec, et elle devient ta propre connexion. Si Sa propre connexion est cochée aussi, tu peux la laisser vide et te connecter à la place.",
+	catalogNoWay: "Choisis comment chacun se connecte : sa propre connexion, sa propre clé, ou les deux.",
 	catalogRead: "Lire le serveur",
 	catalogReading: "Lecture du serveur…",
 	catalogReadAgain: "Actualiser les outils",
@@ -1084,14 +1118,19 @@ const fr: Record<MessageKey, string> = {
 	catalogNotConnected: "Connecte-toi d’abord : Réglages, Connecteurs, Se connecter.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
 	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
-	catalogSignIn: "Chacun se connecte avec son propre compte",
-	catalogSignInHint:
-		"Pour un service propre à chacun, comme une appli qu’il utilise. Il n’est que dans ses conversations privées, et ne prend pas de clé.",
+	catalogSignIn: "Sa propre connexion",
+	catalogSignInHint: "Chacun se connecte au serveur avec son propre compte.",
+	catalogPersonalKey: "Sa propre clé",
+	catalogPersonalKeyHint: "Chacun saisit sa propre clé dans les Préférences, envoyée dans l’en-tête que tu nommes.",
 	catalogClientId: "ID client",
 	catalogClientSecret: "Secret client",
 	catalogClientHint:
 		"Seulement pour un serveur qui ne laisse pas {assistant} s’enregistrer : le client que son propriétaire t’a donné.",
-	catalogSignsIn: "Chacun se connecte.",
+	whoseFamily: "À la famille.",
+	whosePerson: "À chacun.",
+	catalogSignsIn: "Chacun se connecte avec son propre compte.",
+	catalogTypesKey: "Chacun saisit sa propre clé ({header}).",
+	catalogSignsInOrKey: "Chacun se connecte avec son propre compte, ou saisit sa propre clé ({header}).",
 	reviewSignIn: "Se connecter pour le lire",
 	reviewSignInHint: "{assistant} lit ce serveur en ton nom : connecte-toi, et ses outils s’affichent ici.",
 	connectorConnect: "Se connecter",
@@ -1221,8 +1260,10 @@ const fr: Record<MessageKey, string> = {
 	approvalBecauseNewVersion:
 		"Cette app contient des données de la famille : une nouvelle version n’est publiée qu’avec ton accord.",
 	reviewTitle: "Vérifier {label}",
-	reviewIntro:
-		"Ce que le serveur liste et dit sera dans les conversations de la famille : lis-le avant de confirmer. Ce que tu confirmes est ce que {assistant} propose, jusqu’à ce que tu actualises ses outils.",
+	reviewIntroFamily:
+		"Il est à la famille : ce que le serveur liste et dit sera dans toutes les conversations, même partagées. Lis-le avant de confirmer. Ce que tu confirmes est ce que {assistant} propose, jusqu’à ce que tu actualises ses outils.",
+	reviewIntroPerson:
+		"Il est à chacun : ce que le serveur liste et dit sera dans ses conversations privées et ses propres tâches programmées, une fois que chacun l’a connecté. Lis-le avant de confirmer. Ce que tu confirmes est ce que {assistant} propose, jusqu’à ce que tu actualises ses outils.",
 	reviewAddress: "Adresse : {address}",
 	reviewNoChange: "Rien n’a changé depuis la dernière lecture.",
 	reviewAdded: "Nouveaux : {tools}",

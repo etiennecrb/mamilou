@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import type { Agent } from "../../agent/agent.ts";
-import { CatalogError, MODES_LISTED, type Mode, type Review } from "../../agent/catalog.ts";
+import { CatalogError, MODES_LISTED, type Mode, type Review, waitsForSignIn } from "../../agent/catalog.ts";
 import { t } from "../../i18n.ts";
 import { type AddValues, ConnectorsView, problemText, ReviewView } from "../../ui/connectors.tsx";
 import { ConnectorsPage } from "../../ui/page.tsx";
@@ -131,32 +131,55 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 	app.get("/connectors/main", async (c) => c.html(await connectorsMain(c)));
 	app.get("/connectors/stream", (c) => stream(c, () => connectorsMain(c)));
 
-	// A new connector: its server is read, and its review opens. Refused, the form comes back with what was typed.
+	// A new connector: its server is read, and its review opens, or, for one each person signs in to that the owner did
+	// not type a key of their own for, their sign-in to read it first. Only the fields of whose it is count: the
+	// family's (`header`, `key`), the default, or each person's, by their own sign-in (`signIn`, `clientId`,
+	// `clientSecret`), their own key (`personalKey`, `keyHeader`, `prefix`, the owner's own `ownKey`), or both. Refused,
+	// the form comes back with what was typed, but its keys and secret.
 	app.post("/connectors", async (c) => {
 		const form = await c.req.parseBody();
-		const shown = {
-			label: field(form, "label"),
-			sentence: field(form, "sentence"),
-			address: field(form, "address"),
+		const person = field(form, "whose") === "person";
+		const signIn = person && field(form, "signIn") === "on";
+		const personalKey = person && field(form, "personalKey") === "on";
+		const words = { label: field(form, "label"), sentence: field(form, "sentence"), address: field(form, "address") };
+		const shown: AddValues = {
+			...words,
 			header: field(form, "header"),
+			person,
+			signIn,
+			personalKey,
+			keyHeader: field(form, "keyHeader"),
+			prefix: field(form, "prefix"),
+			clientId: field(form, "clientId"),
 		};
+		const refused = async (error: string) => c.html(await connectorsMain(c, undefined, { values: shown, error }));
+		// Each person's with no way to connect it would be the family's, in every conversation: never by default.
+		if (person && !signIn && !personalKey) {
+			return refused(t(languageOf(c), "catalogNoWay"));
+		}
 		try {
 			const catalog = owned(c);
-			const signIn = field(form, "signIn") === "on";
 			const id = await catalog.propose(me(c).person, {
-				...shown,
-				key: field(form, "key"),
-				signIn,
-				clientId: field(form, "clientId"),
-				clientSecret: field(form, "clientSecret"),
+				...words,
+				...(person
+					? {
+							signIn,
+							personalKey,
+							...(signIn ? { clientId: shown.clientId, clientSecret: field(form, "clientSecret") } : {}),
+							...(personalKey ? { header: shown.keyHeader, prefix: shown.prefix, key: field(form, "ownKey") } : {}),
+						}
+					: { header: shown.header, key: field(form, "key") }),
 			});
-			// One each person signs in to is read as the owner, once they signed in to it.
-			const next = signIn ? (await catalog.signInFor(id)).href : `/connectors/reviews/${id}`;
+			const review = await catalog.review(id);
+			const next =
+				review !== undefined && waitsForSignIn(review)
+					? (await catalog.signInFor(id)).href
+					: `/connectors/reviews/${id}`;
 			c.header("HX-Redirect", next);
 			return c.body(null, 204);
 		} catch (error) {
 			if (error instanceof CatalogError) {
-				return c.html(await connectorsMain(c, undefined, { values: shown, error: reason(c, error) }));
+				return refused(reason(c, error));
 			}
 			throw error;
 		}
