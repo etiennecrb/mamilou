@@ -1,8 +1,9 @@
 // Each person's own modes on the tools of a connector each person's: stricter than the owner's only, the stricter of
 // the two applying at each call, as the person the conversation acts as set it. Their Ask holds the call on a card,
-// their Auto asks the guard, their Never refuses the call; another person, a shared conversation and a family
-// connector are unchanged. Through the app, the card shows in their private conversation and in their own scheduled
-// run, their modes outlast a Disconnect, and go with the connector. The faux server that takes a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request.
+// their Auto asks the guard, their Never refuses the call and leaves the tool out of what their conversations offer the
+// model; another person, a shared conversation and a family connector are unchanged. Through the app, the card shows
+// in their private conversation and in their own scheduled run, their modes outlast a Disconnect, and go with the
+// connector. The faux server that takes a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -12,6 +13,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
+	AgentDoc,
 	type ConversationId,
 	createRegistry,
 	Harness,
@@ -38,7 +40,7 @@ const { Catalog, catalog, keyPurpose } = await import("../src/agent/catalog.ts")
 type CatalogEntry = import("../src/agent/catalog.ts").CatalogEntry;
 type Mode = import("../src/agent/catalog.ts").Mode;
 const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { Connections, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
+const { Connections, connectors, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 type Verdict = import("../src/agent/guard.ts").Verdict;
 type GuardCall = import("../src/agent/guard.ts").GuardCall;
@@ -100,6 +102,8 @@ type Fixture = {
 	call(whose: Whose, name?: string, callId?: string): Promise<Called>;
 	/** The requests the faux server heard since the last call of `fresh`. */
 	fresh(): number;
+	/** The tools `whose` conversation leaves out of what it offers the model, once its connectors were synced. */
+	hidden(whose: Whose): Promise<string[]>;
 	/** The approvals extension installed now. */
 	approvals(): unknown;
 	conversations: Record<Whose, ConversationId>;
@@ -107,7 +111,7 @@ type Fixture = {
 
 /**
  * The catalog with a connector each person types a key for (`dict`) and one with a key of the family's (`fam`), the
- * host and each person's modes on a fresh Harness. Ann and Bob each typed their key.
+ * host, the connectors and each person's modes on a fresh Harness. Ann and Bob each typed their key.
  */
 async function withModes(use: (fixture: Fixture) => Promise<void>) {
 	const registry = createRegistry();
@@ -176,6 +180,15 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 	});
 	await owned.saveKey(ANN, "dict", "ann-key");
 	await owned.saveKey(BOB, "dict", "bob-key");
+	const keeper = connectors({
+		harness,
+		context,
+		byName: (name) => registry.snapshot().extension(name),
+		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
+		catalog: () => host.state(),
+		isShared: async (_tx, id) => id === conversations.shared,
+		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
+	});
 	let calls = 0;
 	const fixture: Fixture = {
 		harness,
@@ -212,6 +225,12 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 			const count = heard;
 			heard = 0;
 			return count;
+		},
+		async hidden(whose) {
+			const id = conversations[whose];
+			await keeper.sync(id);
+			const stored = (await harness.snapshot(AgentDoc, id, context))?.modelTools;
+			return stored === null || stored === undefined || Array.isArray(stored) ? [] : [...(stored.remove ?? [])];
 		},
 		approvals: () => registry.snapshot().extension("approvals"),
 	};
@@ -256,7 +275,7 @@ test("a person's Ask on a tool the owner set Always holds their call on a card, 
 	});
 });
 
-test("a person's Never refuses their call with a sentence the model reads, even where the tool was allowed", async () => {
+test("a person's Never refuses their call with a sentence the model reads, and leaves the tool out of their conversations", async () => {
 	await withModes(async (fixture) => {
 		// Allowed in her conversation before she turned it off: off wins.
 		await fixture.modesOf(ANN).setMode("dict", LOOKUP, "ask");
@@ -273,8 +292,13 @@ test("a person's Never refuses their call with a sentence the model reads, even 
 		assert.match(refused.text, /Do not call it again/);
 		assert.equal(fixture.fresh(), 0, "nothing reached the server");
 		assert.equal((await fixture.call("bob")).isError, false, "Bob's goes");
+
+		assert.deepEqual(await fixture.hidden("ann"), [LOOKUP], "not offered to the model in her conversation");
+		assert.deepEqual(await fixture.hidden("bob"), []);
+		assert.deepEqual(await fixture.hidden("shared"), []);
 		await fixture.modesOf(ANN).setMode("dict", LOOKUP, undefined);
-		assert.equal((await fixture.call("ann")).isError, false, "back to the owner's Always");
+		assert.deepEqual(await fixture.hidden("ann"), [], "offered again once she goes back to the owner's");
+		assert.equal((await fixture.call("ann")).isError, false);
 	});
 });
 
@@ -401,9 +425,15 @@ test("through the app, a person's own Ask shows the card in their conversation, 
 
 		await ann.connectors.setMode(id, lookup, "never");
 		const off = await ann.start({ text: "look up dog", files: [] }, "look-up-dog", "en");
-		assert.match(await lastAnswer(agent, ANN, off), /That didn't work: The person turned this tool off/);
+		// The faux model calls it all the same, from its section: the Harness refuses what it does not offer.
+		assert.match(await lastAnswer(agent, ANN, off), /That didn't work: [\s\S]*is not available/);
 		const conversation = await ann.get(off);
 		assert.ok(conversation);
+		const offered = await conversation.commit(
+			async (tx) => JSON.parse(JSON.stringify((await tx.doc(AgentDoc, off)).modelTools)),
+			context,
+		);
+		assert.deepEqual(offered, { remove: [lookup] }, "not offered to the model");
 
 		await ann.connectors.disconnect(id);
 		const kept = (await ann.connectors.modes(id)).find((row) => row.name === lookup);
