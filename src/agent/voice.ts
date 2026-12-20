@@ -170,9 +170,7 @@ export function pricedSeconds(provider: number | undefined, page: number | undef
 
 /** What a voice answered a person: the result, a limit that refused it (`owner` when they are the owner), or a failure. */
 export type VoiceAnswer<T> =
-	| { status: "done"; value: T }
-	| { status: "refused"; limit: Limit; owner: boolean }
-	| { status: "failed" };
+	{ status: "done"; value: T } | { status: "refused"; limit: Limit; owner: boolean } | { status: "failed" };
 
 /** What the voices need of the agent. */
 type VoiceDeps = {

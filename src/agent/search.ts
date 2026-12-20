@@ -25,16 +25,7 @@ export type SearchAction = "settings" | "theme-light" | "theme-dark";
 
 /** What a result's icon shows. */
 export type SearchIconName =
-	| "conversation"
-	| "note"
-	| "project"
-	| "document"
-	| "schedule"
-	| "app"
-	| "new"
-	| "settings"
-	| "light"
-	| "dark";
+	"conversation" | "note" | "project" | "document" | "schedule" | "app" | "new" | "settings" | "light" | "dark";
 
 /**
  * One result: its title, where it opens (`href`) or what the page does (`action`), and its line of context: the text

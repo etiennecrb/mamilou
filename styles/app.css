@@ -407,10 +407,10 @@
 	   leave the placeholder a few words' room. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
 		.composer:not(
-				[data-open],
-				[data-dictating],
-				:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
-			) {
+			[data-open],
+			[data-dictating],
+			:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
+		) {
 			/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
 			   taller. One longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
 			   ellipsis on a textarea's: from the end of its text, inside the padding. The pill holds no text of the
