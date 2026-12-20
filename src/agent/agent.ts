@@ -160,6 +160,7 @@ import {
 	openDatabase,
 	purgeDeleted,
 	readable,
+	storedTitle,
 	Thread,
 	type ThreadChange,
 	type ThreadState,
@@ -1036,8 +1037,7 @@ export async function openAgent(
 
 	/** Conversation `id`'s title: the one stored, else its first message's. */
 	async function titleOf(id: ConversationId, opening: Opening, language: Language): Promise<string> {
-		const stored = (await harness.snapshot(Title, id, context))?.title ?? "";
-		return stored === "" ? (opening.title ?? t(language, "newConversation")) : stored;
+		return (await storedTitle(harness, id, context)) ?? opening.title ?? t(language, "newConversation");
 	}
 
 	/**

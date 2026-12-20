@@ -18,8 +18,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { FileError, Result } from "@earendil-works/pi-durable/env";
-import { type Connection, packagedDaemon, RemoteExecutionEnv } from "@earendil-works/pi-env";
-import type { DaemonProcess } from "@flydotio/pi-durable-sprites";
+import { type Connection, packagedDaemon, RemoteError, RemoteExecutionEnv } from "@earendil-works/pi-env";
+import type { DaemonConnection, DaemonProcess } from "@flydotio/pi-durable-sprites";
 import { type ContainerConfig, type ContainerProcess, DockerEngine, DockerError } from "./docker.ts";
 import {
 	conversationDir,
@@ -341,10 +341,9 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 		where: `Docker volume ${volumes.work}`,
 		prepare,
 		open,
-		// `DaemonConnection` has `Connection`'s public interface; only its transport differs.
 		env: (id, connection) =>
 			new DockerEnv({
-				connection: connection as unknown as Connection,
+				connection: ownConnection(connection),
 				id: `docker:${name}`,
 				cwd: conversationDir(id),
 			}),
@@ -380,6 +379,39 @@ function volumeMount(volume: string, target: string, subpath?: string, readOnly 
 		ReadOnly: readOnly,
 		VolumeOptions: { NoCopy: true, ...(subpath === undefined ? {} : { Subpath: subpath }) },
 	};
+}
+
+/**
+ * `connection` as this pi-env's `Connection`, whose public interface it has: only its transport differs, and the class
+ * of its failures. Those are the `RemoteError` of the pi-env `@flydotio/pi-durable-sprites` brings, another copy than
+ * this one, where `RemoteExecutionEnv` would not find what the daemon said: a missing file, a command past its time
+ * and a lost connection would all be unknown failures. So each failure leaves here as this copy's, with its fields.
+ */
+function ownConnection(connection: DaemonConnection): Connection {
+	const own = async <T>(run: () => Promise<T>): Promise<T> => {
+		try {
+			return await run();
+		} catch (error) {
+			throw ownError(error);
+		}
+	};
+	const translated: Pick<DaemonConnection, "info" | "session" | "request" | "close" | "kill"> = {
+		info: () => own(() => connection.info()),
+		session: () => own(() => connection.session()),
+		request: (op, json, options) => own(() => connection.request(op, json, options)),
+		close: () => connection.close(),
+		kill: (id, session) => connection.kill(id, session),
+	};
+	return translated as unknown as Connection;
+}
+
+/** `error` as this pi-env's `RemoteError` when it is another copy's, told by its name and its fields; else as it is. */
+function ownError(error: unknown): unknown {
+	if (!(error instanceof Error) || error instanceof RemoteError || error.name !== "RemoteError") {
+		return error;
+	}
+	const fields = (error as { fields?: unknown }).fields;
+	return typeof fields === "object" && fields !== null ? new RemoteError(fields as Record<string, unknown>) : error;
 }
 
 /** The container as the daemon's process for `DaemonConnection`. */

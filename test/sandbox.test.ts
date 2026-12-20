@@ -704,6 +704,21 @@ test("on Docker, operations reach the daemon through the attach stream, and the 
 	});
 });
 
+test("on Docker, a failure keeps the daemon's reason: a missing path is not found, and a command past its time timed out", async () => {
+	await withRealDaemon({}, async ({ sandbox }, dir) => {
+		const env = sandbox.env(target(1));
+		const missing = join(dir, "missing");
+		const read = await env.readTextFile(missing, context);
+		assert.equal(read.ok ? "read" : read.error.code, "not_found");
+		const listed = await env.listDir(missing, context);
+		assert.equal(listed.ok ? "listed" : listed.error.code, "not_found");
+		const info = await env.fileInfo(missing, context);
+		assert.equal(info.ok ? "found" : info.error.code, "not_found");
+		const ran = await env.exec("sleep 5", { cwd: dir, timeout: 0.2 }, context);
+		assert.equal(ran.ok ? "ran" : ran.error.code, "timeout");
+	});
+});
+
 test("on Docker, a daemon left idle stops through its stdin, and the next operation starts a new container with its name", async () => {
 	await withRealDaemon({ idleMs: 100 }, async ({ docker, sandbox }, dir) => {
 		const env = sandbox.env(target(1));

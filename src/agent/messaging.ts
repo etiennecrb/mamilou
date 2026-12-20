@@ -100,6 +100,7 @@ import {
 	audienceOf,
 	chatSource,
 	readable,
+	storedTitle,
 	Thread,
 	type ThreadState,
 	Title,
@@ -287,7 +288,7 @@ export function messenger(deps: MessengerDeps) {
 		naming.add(conversation.id);
 		try {
 			// A retried POST starts a second request: whichever title lands first stands.
-			if (((await harness.snapshot(Title, conversation.id, context))?.title ?? "") !== "") {
+			if ((await storedTitle(harness, conversation.id, context)) !== undefined) {
 				return;
 			}
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(TITLE_TIMEOUT_MS)]);
@@ -486,8 +487,7 @@ export function messenger(deps: MessengerDeps) {
 					}, context);
 		const text = summaryOf({ text: message.text, files });
 		// The first message names the conversation, and the model writes that name once the message is admitted.
-		const stored = (await harness.snapshot(Title, conversation.id, context))?.title ?? "";
-		const first = stored === "" && (await openingOf(conversation.id))?.title === undefined;
+		const first = (await titleOf(conversation.id)) === undefined;
 		await beforeMessage(conversation.id);
 		const earlier = (await lastMessageAt(conversation)) !== undefined;
 		const framing = await framed(conversation, person, await contentOf(message.text, files), replaces);
@@ -1055,8 +1055,7 @@ export function messenger(deps: MessengerDeps) {
 
 	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
 	async function titleOf(id: ConversationId): Promise<string | undefined> {
-		const stored = (await harness.snapshot(Title, id, context))?.title ?? "";
-		return stored === "" ? (await openingOf(id))?.title : stored;
+		return (await storedTitle(harness, id, context)) ?? (await openingOf(id))?.title;
 	}
 
 	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */

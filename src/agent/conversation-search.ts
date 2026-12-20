@@ -62,9 +62,9 @@ import {
 	Fork,
 	latestVersion,
 	readable,
+	storedTitle,
 	Thread,
 	type ThreadState,
-	Title,
 	threadOwner,
 	versionRoot,
 } from "./threads.ts";
@@ -416,7 +416,7 @@ async function matchedLines(
 			continue;
 		}
 		const { row, read } = first;
-		const title = (await deps.harness.snapshot(Title, id, BACKGROUND_CONTEXT))?.title || read.opening;
+		const title = (await storedTitle(deps.harness, id, BACKGROUND_CONTEXT)) ?? read.opening;
 		const archived = reader !== undefined && row.thread.archivedBy.includes(reader) ? ", archived" : "";
 		lines.push({ line: `# ${title ?? t("en", "newConversation")} (/c/${id}${archived})`, match: false });
 		const matched = new Set(group.map((hit) => hit.said.id));
