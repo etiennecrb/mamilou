@@ -5,6 +5,7 @@ import {
 	type Cursor,
 	defineDoc,
 	type Harness,
+	LiveDoc,
 	type ScanOrder,
 	type Tx,
 } from "@earendil-works/pi-durable";
@@ -244,11 +245,16 @@ function ancestorsOf(live: readonly ConversationRecord[], byId: ReadonlyMap<Conv
 	return ancestors;
 }
 
-/** Thread `id`'s versions: the conversation its first version is, and every version of that one. */
-function chainIn(all: readonly Known[], id: ConversationId): ConversationId[] {
-	const root = versionRoot(all.find((known) => known.record.id === id)?.fork, id);
+/** The versions of threads `ids`: the conversation each one's first version is, and every version of that one. */
+function chainsIn(all: readonly Known[], ids: readonly ConversationId[]): ConversationId[] {
+	const forks = new Map(all.map((known) => [known.record.id, known.fork]));
+	const roots = new Set(ids.map((id) => versionRoot(forks.get(id), id)));
 	return all
-		.filter((known) => known.record.id === root || (known.fork.kind === "version" && known.fork.of === root))
+		.filter(
+			(known) =>
+				roots.has(known.record.id) ||
+				(known.fork.kind === "version" && known.fork.of !== undefined && roots.has(known.fork.of)),
+		)
 		.map((known) => known.record.id);
 }
 
@@ -263,17 +269,17 @@ export async function versionsOf(tx: Tx, id: ConversationId): Promise<Conversati
 	return [root, ...(versions ?? [])];
 }
 
+/** What a deletion marks: the conversations that are `deleted`, the `tombstones`, and those nothing names any more. */
+type Deletion = { deleted: ConversationId[]; tombstones: ConversationId[]; forgotten: ConversationId[] };
+
 /**
- * Inside a commit, what deleting thread `id` does: every version of the thread, and every conversation already
+ * Inside a commit, what deleting threads `ids` at once does: every version of each, and every conversation already
  * deleted, is `deleted`, or a `tombstone` while a live conversation reads its history through it (a branch made from
  * it). A tombstone whose last such branch goes is `deleted` then. `forgotten` are the conversations no note, library
- * file or run names any more (`forget.ts`): the thread's versions and the conversations their tasks own, never a branch
+ * file or run names any more (`forget.ts`): the threads' versions and the conversations their tasks own, never a branch
  * that stays.
  */
-export async function deletionOf(
-	tx: Tx,
-	id: ConversationId,
-): Promise<{ deleted: ConversationId[]; tombstones: ConversationId[]; forgotten: ConversationId[] }> {
+export async function deletionOfAll(tx: Tx, ids: readonly ConversationId[]): Promise<Deletion> {
 	const all: Known[] = [];
 	for (const record of await allRecords(tx)) {
 		all.push({
@@ -282,7 +288,7 @@ export async function deletionOf(
 			fork: await tx.doc(Fork, record.id),
 		});
 	}
-	const chain = new Set(chainIn(all, id));
+	const chain = new Set(chainsIn(all, ids));
 	const live = all.filter((known) => isLive(known) && !chain.has(known.record.id)).map((known) => known.record);
 	const needed = ancestorsOf(live, new Map(all.map((known) => [known.record.id, known.record])));
 	const gone = all.filter(
@@ -301,9 +307,79 @@ export async function deletionOf(
 			}
 		}
 	}
-	const ids = (kept: boolean) =>
+	const marked = (kept: boolean) =>
 		gone.filter((known) => needed.has(known.record.id) === kept).map((known) => known.record.id);
-	return { deleted: ids(false), tombstones: ids(true), forgotten: [...forgotten] };
+	return { deleted: marked(false), tombstones: marked(true), forgotten: [...forgotten] };
+}
+
+/** Inside a commit, what deleting thread `id` does (`deletionOfAll`). */
+export function deletionOf(tx: Tx, id: ConversationId): Promise<Deletion> {
+	return deletionOfAll(tx, [id]);
+}
+
+/**
+ * Inside a commit, mark what a deletion says (`deletionOfAll`): each conversation deleted or a tombstone, for everyone,
+ * and starred by nobody. Returns those that were there until now, whose runs the caller stops once the commit is
+ * stored.
+ */
+export async function markDeleted(tx: Tx, marked: Pick<Deletion, "deleted" | "tombstones">): Promise<ConversationId[]> {
+	const visible: ConversationId[] = [];
+	for (const [ids, visibility] of [
+		[marked.deleted, "deleted"],
+		[marked.tombstones, "tombstone"],
+	] as const) {
+		for (const id of ids) {
+			const doc = await tx.doc(Thread, id);
+			if (doc.visibility === visibility) {
+				continue;
+			}
+			if (doc.visibility === "visible") {
+				visible.push(id);
+			}
+			doc.pinnedBy = [];
+			doc.visibility = visibility;
+		}
+	}
+	return visible;
+}
+
+/**
+ * A person's conversations, as removing them from the family finds them (`removeThreadsOf` in `forget.ts`): every
+ * conversation that is theirs by name and still there, each version of a thread and each quiet run on its own.
+ */
+type PersonThreads = {
+	/** Their private ones, which nobody else reads: deleted with them. */
+	private: ConversationId[];
+	/** Those they shared with the family, a family project's included: kept, and the heir's from then on. */
+	shared: ConversationId[];
+	/** How many threads those are, as a list counts them: a thread's versions are one, and a quiet run is none. */
+	threads: { private: number; shared: number };
+	/** Those of the two with a run under way. */
+	running: ConversationId[];
+};
+
+/**
+ * Inside a commit, before its first table write: what is `person`'s among the conversations, for the dialog that
+ * removes them (`agent.ts`) and for the removal itself. A conversation from before people names nobody, so it is the
+ * owner's and never theirs.
+ */
+export async function threadsOf(tx: Tx, person: string): Promise<PersonThreads> {
+	const found: Omit<PersonThreads, "threads"> = { private: [], shared: [], running: [] };
+	const threads = { private: new Set<ConversationId>(), shared: new Set<ConversationId>() };
+	await forEachThread(tx, async (thread, id) => {
+		if (thread.owner !== person || thread.visibility !== "visible") {
+			return;
+		}
+		const kind = thread.shared === true ? "shared" : "private";
+		found[kind].push(id);
+		if (thread.quiet !== true) {
+			threads[kind].add(versionRoot(await tx.doc(Fork, id), id));
+		}
+		if ((await tx.doc(LiveDoc, id)).run !== undefined) {
+			found.running.push(id);
+		}
+	});
+	return { ...found, threads: { private: threads.private.size, shared: threads.shared.size } };
 }
 
 /**
