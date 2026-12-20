@@ -28,8 +28,16 @@
 // as that person, and in the start-up's and each night's round (`retell`). So Cliquet does not go on refusing someone
 // the owner let build again while it was down. A mint, which sends the account again, sends its rights in the same
 // queue, as kept when its turn comes.
+//
+// A person the administrator removed loses their account: the commit that removes them (`removeCliquetPerson`) forgets
+// what is kept of them and their tokens, and marks the login kept for them to delete in Cliquet (`deleting`), which
+// deletes everything the account owns. Until Cliquet confirmed it, nothing makes an account for their address or
+// mints a token of that login, so nothing under way for them brings the account back; it is tried after the commit,
+// then at each start and each night (`deleteLeft`). Cliquet keeps a deleted login for ever, so the same address, back
+// later, gets an account under another one. The family's account is never deleted.
 
 import { randomInt } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { FAMILY_LOGIN } from "./apps-model.ts";
@@ -102,7 +110,14 @@ type KeptPerson = {
 	untold?: true;
 	sharesMade?: true;
 };
-type CliquetPeopleData = { people: Record<string, KeptPerson> };
+/**
+ * A login to delete in Cliquet, kept for a person the administrator removed: the address they signed in with, the
+ * address Cliquet has for the account, and `made` when Cliquet made it. One it may not have made is deleted only if
+ * Cliquet has it with that address (`deleteLeft`).
+ */
+type Leaving = { address: string; email: string; made?: true };
+/** `deleting`, by login: the accounts of the people removed, from that commit until Cliquet confirmed each is gone. */
+type CliquetPeopleData = { people: Record<string, KeptPerson>; deleting?: Record<string, Leaving> };
 
 /** A few lines, changed when a person first needs Cliquet or a setting changes: every change is stored whole. */
 export const CliquetPeople = defineDoc<CliquetPeopleData>({
@@ -121,6 +136,63 @@ export async function moveCliquetPerson(tx: Tx, from: string, to: string): Promi
 		doc.people[to] = plain(kept);
 		delete doc.people[from];
 	}
+}
+
+/** Whether person `email` was removed and a login kept for them waits to be deleted in Cliquet, as `doc` says. */
+function isLeaving(doc: CliquetPeopleData, email: string): boolean {
+	return Object.values(doc.deleting ?? {}).some((left) => left.address === email);
+}
+
+/**
+ * Whether `login` waits to be deleted in Cliquet, as `doc` says, the family's never: no token of it is minted, and its
+ * apps are out of the family's list (`apps.ts`).
+ */
+export function isLeavingLogin(doc: Pick<CliquetPeopleData, "deleting"> | undefined, login: string): boolean {
+	return login !== FAMILY_ACCOUNT.login && doc?.deleting?.[login] !== undefined;
+}
+
+/** Why the family's account is neither removed nor deleted in Cliquet. */
+const FAMILY_STAYS = "the family's account in Cliquet is never deleted";
+
+/** Why nothing is made or minted for a person removed whose account Cliquet may still have. It names nobody. */
+function removed(): Error {
+	return new Error(
+		"a person was removed, and their account in Cliquet is still to be deleted: nothing is made for them or acts as them until it is",
+	);
+}
+
+/**
+ * Inside commit `tx`, forget the Cliquet account of person `email`, whom the administrator removed: what is kept of
+ * them goes, with who may build and what they share; the login kept for them is marked to delete in Cliquet
+ * (`deleting`), made there or not, since a login is kept before it is sent; and the tokens kept for it go. The logins
+ * that wait to be deleted for them: none when no login was ever kept, so nothing is sent. Needs no Cliquet, and is
+ * safe to run again. Throws for the family's account, which is never deleted. `removeAppsPerson` (`apps.ts`) calls
+ * it; `deleteLeft` deletes the account after the commit.
+ */
+export async function removeCliquetPerson(tx: Tx, email: string): Promise<string[]> {
+	const doc = await tx.doc(CliquetPeople);
+	const account = doc.people[email]?.account;
+	if (email === FAMILY_ACCOUNT.email || account?.login === FAMILY_ACCOUNT.login) {
+		throw new Error(FAMILY_STAYS);
+	}
+	if (doc.people[email] !== undefined) {
+		delete doc.people[email];
+	}
+	// A login that waits already keeps its own mark: it names the account Cliquet has.
+	if (account !== undefined && doc.deleting?.[account.login] === undefined) {
+		const { login, ...rest } = account;
+		doc.deleting = { ...doc.deleting, [login]: { address: email, ...rest } };
+	}
+	const logins = Object.keys(doc.deleting ?? {}).filter((login) => doc.deleting?.[login]?.address === email);
+	if (logins.length > 0) {
+		const signIns = await tx.doc(SignInsDoc);
+		for (const login of logins) {
+			if (signIns.cliquet?.[login] !== undefined) {
+				delete signIns.cliquet[login];
+			}
+		}
+	}
+	return logins;
 }
 
 /** Cliquet's own names, which no login may be (`RESERVED` in `identity.py`), and the family's, which only it has. */
@@ -213,6 +285,12 @@ export function cliquetAddress(email: string): string {
 	return EMAIL.test(lower) ? lower : `${lower}.invalid`;
 }
 
+/**
+ * How long the deletion of a removed person's account waits for what was under way for them, an account being made or
+ * a token minted: each of their calls of Cliquet ends within its own timeout.
+ */
+const LEFT_WAIT_MS = 20_000;
+
 /** What the accounts work with: the open Harness, the deployment's Cliquet, and the sealer when CONNECTOR_KEY is set. */
 type AccountsDeps = {
 	harness: Harness;
@@ -243,13 +321,33 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		return (await harness.snapshot(CliquetPeople, context))?.people[email];
 	}
 
-	/** Change what is kept of person `email`, inside one commit. */
-	async function keep(email: string, change: (kept: KeptPerson) => void): Promise<void> {
+	/** Inside `tx`, change what is kept of person `email`. */
+	async function keepIn(tx: Tx, email: string, change: (kept: KeptPerson) => void): Promise<void> {
+		const doc = await tx.doc(CliquetPeople);
+		const kept = doc.people[email] ?? {};
+		change(kept);
+		doc.people[email] = kept;
+	}
+
+	/**
+	 * Change a setting of person `email`, inside one commit. One removed and back may have settings while their old
+	 * account waits to be deleted: they make them no account, and hold for the one made later.
+	 */
+	async function keepSetting(email: string, change: (kept: Omit<KeptPerson, "account">) => void): Promise<void> {
+		await harness.commit((tx) => keepIn(tx, email, change), context);
+	}
+
+	/**
+	 * Change the account kept of person `email`, inside one commit. Rejects rather than keep one again for a person
+	 * removed whose account waits to be deleted, as an account being made for them when they were would.
+	 */
+	async function keepAccount(email: string, change: (kept: KeptPerson) => void): Promise<void> {
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(CliquetPeople);
-			const kept = doc.people[email] ?? {};
-			change(kept);
-			doc.people[email] = kept;
+			if (doc.people[email]?.account === undefined && isLeaving(doc, email)) {
+				throw removed();
+			}
+			await keepIn(tx, email, change);
 		}, context);
 	}
 
@@ -258,10 +356,17 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	/** Whether Cliquet having taken `rights` for a person is what is kept of them now (`kept`): then they are told. */
 	const told = (kept: KeptPerson, rights: readonly string[]) => String(rightsOf(kept)) === String(rights);
 
-	/** The address other than `email` whose kept account has login `login`, made or not; `undefined` when none. */
-	async function keeperOf(login: string, email: string): Promise<string | undefined> {
-		const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
-		return Object.keys(people).find((other) => other !== email && people[other]?.account?.login === login);
+	/**
+	 * Whether `login` cannot be person `email`'s: another address keeps it, made or not, or it waits to be deleted,
+	 * whoever's it was, since no token of it is minted and the account it names is about to go.
+	 */
+	async function taken(login: string, email: string): Promise<boolean> {
+		const doc = await harness.snapshot(CliquetPeople, context);
+		const people = doc?.people ?? {};
+		return (
+			isLeavingLogin(doc, login) ||
+			Object.keys(people).some((other) => other !== email && people[other]?.account?.login === login)
+		);
 	}
 
 	/**
@@ -283,8 +388,8 @@ export function cliquetAccounts(deps: AccountsDeps) {
 	 * When Cliquet has their address under another login already, as after Mamilou's data was restored from before
 	 * their account, that login is theirs again, if Cliquet names it or the family's group has it, and no other person
 	 * keeps it; else, as for an address Cliquet refuses, no other login is tried, since each would be refused the same.
-	 * A login another person keeps is never tried, as the owner's old address's after it changed. Its errors never name
-	 * the person.
+	 * A login another person keeps is never tried, as the owner's old address's after it changed, nor one that waits to
+	 * be deleted (`taken`). Its errors never name the person.
 	 */
 	async function make(email: string): Promise<CliquetAccount> {
 		const kept = await keptOf(email);
@@ -295,11 +400,11 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		for (let tries = 0; tries < LOGIN_TRIES; tries += 1) {
 			if (login === undefined) {
 				const next = candidates.next().value as string;
-				// Another person's already, as the owner's old address's after their address changed: never shared.
-				if ((await keeperOf(next, email)) !== undefined) {
+				// Another person's already, as the owner's old address's after their address changed: never shared. Or going.
+				if (await taken(next, email)) {
 					continue;
 				}
-				await keep(email, (person) => {
+				await keepAccount(email, (person) => {
 					person.account = { login: next, email: address };
 				});
 				login = next;
@@ -315,12 +420,12 @@ export function cliquetAccounts(deps: AccountsDeps) {
 				}
 				if (ADDRESS_HELD.test(error.message)) {
 					const holder = WAITING_LOGIN.exec(error.message)?.[1] ?? (await memberWith(address));
-					if (holder === undefined || holder === login || (await keeperOf(holder, email)) !== undefined) {
+					if (holder === undefined || holder === login || (await taken(holder, email))) {
 						throw new Error(
 							"another account in Cliquet has a person's address, and none Mamilou may give them: no account can be made for them",
 						);
 					}
-					await keep(email, (person) => {
+					await keepAccount(email, (person) => {
 						person.account = { login: holder, email: address };
 					});
 					login = holder;
@@ -331,7 +436,7 @@ export function cliquetAccounts(deps: AccountsDeps) {
 				continue;
 			}
 			const made = login;
-			await keep(email, (person) => {
+			await keepAccount(email, (person) => {
 				person.account = { login: made, email: address, made: true };
 				// The owner's choice changed while the account was made: it is told at the next reach.
 				if (told(person, rights)) {
@@ -379,7 +484,8 @@ export function cliquetAccounts(deps: AccountsDeps) {
 
 	/**
 	 * Person `email`'s account: as kept once Cliquet made it, its rights told first when Cliquet may not have them, else
-	 * made now, once for everyone who asks.
+	 * made now, once for everyone who asks. Rejects for a person removed whose account waits to be deleted, of whom
+	 * no account is kept again (`keepAccount`).
 	 */
 	async function accountOf(email: string): Promise<CliquetAccount> {
 		const kept = await keptOf(email);
@@ -460,10 +566,14 @@ export function cliquetAccounts(deps: AccountsDeps) {
 
 	/**
 	 * Make `account` in Cliquet, or find it, with its rights as kept (`putAccount`), put it in the family's group, mint a
-	 * token of `scope` for it, and keep its secret.
+	 * token of `scope` for it, and keep its secret. Rejects for a login that waits to be deleted, before anything is
+	 * sent, and again rather than keep the token of one removed meanwhile.
 	 */
 	async function mint(account: CliquetAccount, scope: TokenScope): Promise<string> {
 		const { login } = account;
+		if (isLeavingLogin(await harness.snapshot(CliquetPeople, context), login)) {
+			throw removed();
+		}
 		await putAccount(account);
 		await joinFamily(login);
 		const { secret } = await embed.mintToken(login, {
@@ -473,6 +583,9 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		if (sealer !== undefined) {
 			const sealed = sealer.seal(secret, tokenPurpose(login, scope));
 			await harness.commit(async (tx) => {
+				if (isLeavingLogin(await tx.doc(CliquetPeople), login)) {
+					throw removed();
+				}
 				const doc = await tx.doc(SignInsDoc);
 				doc.cliquet = { ...doc.cliquet, [login]: { ...doc.cliquet?.[login], [scope]: sealed } };
 			}, context);
@@ -519,6 +632,80 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		});
 	}
 
+	/**
+	 * Delete in Cliquet the account of login `login`, marked `one` when its person was removed, and drop its mark once
+	 * Cliquet confirmed: it deleted the account, or has none of that login, as after a deletion whose answer was lost.
+	 * What was under way for them ends first, refused by the mark, so nothing lands in Cliquet after the deletion. A
+	 * login Cliquet may not have made is deleted only if Cliquet has it with the person's address: a login is kept
+	 * before it is sent, and one Cliquet refused may be someone else's. Rejects, the mark kept, when Cliquet cannot be
+	 * asked.
+	 */
+	async function deleteOne(login: string, one: Leaving): Promise<void> {
+		if (login === FAMILY_ACCOUNT.login) {
+			throw new Error(FAMILY_STAYS);
+		}
+		known.delete(keyOf(login, "own"));
+		known.delete(keyOf(login, "family"));
+		const under = [
+			making.get(one.address),
+			telling.get(one.address),
+			minting.get(keyOf(login, "own")),
+			minting.get(keyOf(login, "family")),
+		].filter((promise) => promise !== undefined);
+		const ended = Promise.allSettled(under).then(() => true);
+		if (under.length > 0 && !(await Promise.race([ended, delay(LEFT_WAIT_MS, false, { ref: false })]))) {
+			throw new Error("what was under way in Cliquet for a person removed did not end in time");
+		}
+		const theirs = one.made === true || (await embed.getPerson(login))?.email === one.email;
+		if (theirs) {
+			await embed.deletePerson(login);
+		}
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(CliquetPeople);
+			if (doc.deleting?.[login]?.address === one.address) {
+				delete doc.deleting[login];
+				if (Object.keys(doc.deleting).length === 0) {
+					delete doc.deleting;
+				}
+			}
+			if (!theirs) {
+				return;
+			}
+			// Kept again since, as by a build from before this, rolled back to: the login is gone in Cliquet for good.
+			for (const [email, kept] of Object.entries(doc.people)) {
+				if (kept.account?.made === true && kept.account.login === login) {
+					delete doc.people[email];
+				}
+			}
+			const signIns = await tx.doc(SignInsDoc);
+			if (signIns.cliquet?.[login] !== undefined) {
+				delete signIns.cliquet[login];
+			}
+		}, context);
+	}
+
+	/**
+	 * Delete in Cliquet the account of each person removed that it may still have (`deleteOne`), `person`'s alone when
+	 * one is named, at once: after the commit that removed them (`left` in `apps.ts`), and for everyone at start-up and
+	 * each night (`retell`). Never throws: an account it cannot delete stays marked, for the next round.
+	 */
+	async function deleteLeft(person?: string): Promise<void> {
+		try {
+			const deleting = (await harness.snapshot(CliquetPeople, context))?.deleting ?? {};
+			await Promise.all(
+				Object.entries(deleting)
+					.filter(([, one]) => person === undefined || one.address === person)
+					.map(([login, one]) =>
+						deleteOne(login, one).catch((error) => {
+							console.error("deleting a removed person's account in Cliquet failed; it is tried again later", error);
+						}),
+					),
+			);
+		} catch (error) {
+			console.error("reading whose account is to be deleted in Cliquet failed; it is tried again later", error);
+		}
+	}
+
 	/** The account `caller` acts as, and the scope of its token. */
 	async function accountAs(caller: AppsCaller): Promise<[CliquetAccount, TokenScope]> {
 		return "family" in caller ? [FAMILY_ACCOUNT, "own"] : [await accountOf(caller.person), caller.scope];
@@ -561,7 +748,7 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		 * cannot be told, the choice kept and told at the next reach.
 		 */
 		async setMayBuild(email: string, allowed: boolean): Promise<void> {
-			await keep(email, (person) => {
+			await keepSetting(email, (person) => {
 				if (allowed) {
 					delete person.build;
 				} else {
@@ -571,11 +758,14 @@ export function cliquetAccounts(deps: AccountsDeps) {
 			});
 			await tell(email);
 		},
+		deleteLeft,
 		/**
-		 * Tell Cliquet the rights of each person whose account it may not have them for, one after the other, as at
-		 * start-up and each night. Never throws: a person it cannot tell stays marked, for the next reach.
+		 * What Cliquet may not have taken yet, sent again, as at start-up and each night: the account of each person
+		 * removed is deleted (`deleteLeft`), then the rights of each person whose account it may not have them for are
+		 * told, one after the other. Never throws: what it cannot send stays marked, for the next reach.
 		 */
 		async retell(): Promise<void> {
+			await deleteLeft();
 			let untold: string[];
 			try {
 				const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
@@ -596,7 +786,7 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		sharesMade: async (email: string): Promise<boolean> => (await keptOf(email))?.sharesMade === true,
 		/** Share the apps the assistant makes for person `email` with the family from the start, or not. */
 		async setSharesMade(email: string, on: boolean): Promise<void> {
-			await keep(email, (person) => {
+			await keepSetting(email, (person) => {
 				if (on) {
 					person.sharesMade = true;
 				} else {

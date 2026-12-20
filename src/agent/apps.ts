@@ -64,6 +64,8 @@ import {
 	callerKey,
 	FAMILY_CALLER,
 	FAMILY_GROUP,
+	isLeavingLogin,
+	removeCliquetPerson,
 } from "./cliquet-accounts.ts";
 import type { FileStore } from "./files.ts";
 import { type McpDirect, type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
@@ -362,6 +364,44 @@ export async function moveAppsPerson(tx: Tx, from: string, to: string): Promise<
 	}
 }
 
+/**
+ * Inside commit `tx`, forget the apps of person `person`, whom the administrator removed, and their account in the
+ * service (`removeCliquetPerson`), whose deletion takes their own apps with it, those the family had included: their
+ * list and the apps they hid go, and their apps leave the family's list and everyone's hidden apps at once, so nobody
+ * is offered an app that is going. The family's account's apps stay. It reads and writes documents only, so it goes
+ * anywhere in the commit, needs no service, and is safe to run again. Throws for the family's account. The removal
+ * (`agent.ts`) calls it, then `left` of the family's apps once the commit is stored.
+ */
+export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
+	const logins = await removeCliquetPerson(tx, person);
+	const doc = await tx.doc(AppsDoc);
+	if (doc.people[person] !== undefined) {
+		delete doc.people[person];
+	}
+	if (doc.hidden[person] !== undefined) {
+		delete doc.hidden[person];
+	}
+	const theirs = (app: string) => logins.includes(ownerPart(app) ?? "");
+	if (doc.family.some((row) => theirs(row.app))) {
+		doc.family = doc.family.filter((row) => !theirs(row.app));
+	}
+	for (const [other, hidden] of Object.entries(doc.hidden)) {
+		if (hidden.some(theirs)) {
+			doc.hidden[other] = hidden.filter((app) => !theirs(app));
+		}
+	}
+	if (doc.hiddenBefore?.some(theirs) === true) {
+		doc.hiddenBefore = doc.hiddenBefore.filter((app) => !theirs(app));
+	}
+}
+
+/**
+ * What goes with person `person` if the administrator removes them, as kept: their login in the service once it made
+ * their account, their own apps, and those of them the family has, which it loses; each app as the service names it,
+ * `owner/name`.
+ */
+export type LeavingApps = { login?: string; own: string[]; shared: string[] };
+
 /** The family's app, `family/<name>`, whose draft builder call `tool` with `args` works on, if it names one. */
 function familyDraftNamed(tool: string, args: unknown): string | undefined {
 	const app = worksOnADraft(tool) ? stringArgument(args, "app") : undefined;
@@ -555,7 +595,14 @@ type AppsDeps = {
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
 	accounts?: Pick<
 		CliquetAccounts,
-		"loginOf" | "mayBuild" | "sharesMade" | "shareWithFamily" | "unshareFromFamily" | "familyShares"
+		| "loginOf"
+		| "logins"
+		| "mayBuild"
+		| "sharesMade"
+		| "shareWithFamily"
+		| "unshareFromFamily"
+		| "familyShares"
+		| "deleteLeft"
 	>;
 	/** The Harness clock. */
 	now(): number;
@@ -669,7 +716,9 @@ export function familyApps(deps: AppsDeps) {
 					return undefined;
 				}
 				await keepShared(listed.apps);
-				const family = familyOf(listed.apps);
+				// But the apps of a person removed, which go with their account once the service deleted it.
+				const people = await harness.snapshot(CliquetPeople, context);
+				const family = familyOf(listed.apps).filter((row) => !isLeavingLogin(people, ownerPart(row.app) ?? ""));
 				if (!same((await kept()).family, family)) {
 					await changeKept((doc) => {
 						doc.family = family;
@@ -726,9 +775,13 @@ export function familyApps(deps: AppsDeps) {
 				const reached = apart(login, listed);
 				const theirs = personOf(reached);
 				if (!same((await kept()).people[person], theirs)) {
-					await changeKept((doc) => {
-						doc.people = { ...doc.people, [person]: theirs };
-					});
+					await harness.commit(async (tx) => {
+						// Only while they keep the account it was read as: removed meanwhile, nothing of theirs is kept again.
+						if ((await tx.doc(CliquetPeople)).people[person]?.account?.login === login) {
+							const doc = await tx.doc(AppsDoc);
+							doc.people = { ...doc.people, [person]: theirs };
+						}
+					}, context);
 				}
 				return reached;
 			} catch (error) {
@@ -740,16 +793,19 @@ export function familyApps(deps: AppsDeps) {
 	}
 
 	/**
-	 * Read every person's list kept again, one after the other, as the nightly job does. It never throws: a list that
-	 * cannot be read stays as it was.
+	 * Read every person's list kept again, one after the other, as the nightly job does: of those whose account the
+	 * service made, so a list left for someone who has none makes them no account. It never throws: a list that cannot
+	 * be read stays as it was.
 	 */
 	async function refreshPeople(): Promise<void> {
-		if (deps.service()?.endpoint === undefined || deps.accounts === undefined) {
+		const { accounts } = deps;
+		if (deps.service()?.endpoint === undefined || accounts === undefined) {
 			return;
 		}
 		let people: string[];
 		try {
-			people = Object.keys((await kept()).people);
+			const made = new Set(Object.values(await accounts.logins()));
+			people = Object.keys((await kept()).people).filter((person) => made.has(person));
 		} catch (error) {
 			console.error("reading whose apps are kept failed; no one's list is read again", error);
 			return;
@@ -1249,6 +1305,39 @@ export function familyApps(deps: AppsDeps) {
 		refreshPeople,
 		/** What person `person` sees of the apps, as kept (`AppsView`). */
 		view: viewOf,
+		/**
+		 * What goes with person `person` if the administrator removes them (`LeavingApps`), as kept, with no call of the
+		 * service: for the removal's dialog (`agent.ts`), which names each app the family loses. Their list may be out of
+		 * date; reading it again (`refreshPerson`) would make them an account.
+		 */
+		async leaving(person: string): Promise<LeavingApps> {
+			const [people, apps] = await Promise.all([harness.snapshot(CliquetPeople, context), kept()]);
+			const account = people?.people[person]?.account;
+			const theirs = apps.people[person]?.own ?? [];
+			// What the family has of theirs, as its own list says too: theirs may never have been read since they shared.
+			const had = account === undefined ? [] : apps.family.filter((row) => ownerPart(row.app) === account.login);
+			const ids = (rows: AppRow[]) => [...new Set(rows.map((row) => row.app))];
+			return {
+				...(account?.made === true ? { login: account.login } : {}),
+				own: ids([...theirs, ...had]),
+				shared: ids([...theirs.filter((row) => row.shared === true), ...had]),
+			};
+		},
+		/**
+		 * Person `person` was removed, in a commit now stored (`removeAppsPerson`): what was read for them goes from
+		 * memory, and their account is deleted in the service, with their apps (`deleteLeft`), tried again at each start
+		 * and each night until the service confirmed it. Their apps left the lists kept in the commit, and stay out while
+		 * the account waits; the family's list is read again last, after any read under way, which may have read their
+		 * apps before the service deleted them. Never throws, and ends within the service's timeouts. With no service
+		 * configured it sends nothing. The removal (`agent.ts`) calls it after its commit.
+		 */
+		async left(person: string): Promise<void> {
+			reachableFor.delete(person);
+			await deps.accounts?.deleteLeft(person);
+			// What they reached, and what others reached of the apps that went.
+			reachedBy.clear();
+			await refresh();
+		},
 		/** Whether `viewer` holds role `role` in the app of screen `call`, as they reach it there. */
 		async holds(call: Pick<ScreenCall, "app" | "shared">, role: string, viewer: string): Promise<boolean> {
 			const caller = await screenCaller(call, viewer);
