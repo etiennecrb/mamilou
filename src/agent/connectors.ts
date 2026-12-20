@@ -39,6 +39,7 @@ import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
 import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog.ts";
 import type { Sealed } from "./seal.ts";
+import { plain } from "./text.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
 type ConnectorKeys = { readonly exaApiKey?: string; readonly googleMapsApiKey?: string };
@@ -254,7 +255,7 @@ type SignInsData = {
  * A person's connection to a connector that is each person's: a sign-in's state, sealed for its sign-in
  * (`signInPurpose`), or with `key`, the key they typed, sealed for them (`personalKeyPurpose`).
  */
-type Connection = { sealed: Sealed; connected: boolean; key?: true };
+export type Connection = { sealed: Sealed; connected: boolean; key?: true };
 
 export const SignInsDoc = defineDoc<SignInsData>({
 	kind: "app.sign-ins",
@@ -282,6 +283,36 @@ export function connectedIn(doc: SignInsData | undefined, person: string, connec
 export async function keepPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<void> {
 	const doc = await tx.doc(SignInsDoc);
 	doc.people[person] = { ...doc.people[person], [connector]: { sealed, connected: true, key: true } };
+}
+
+/**
+ * Inside the commit that removes `person`, who left the family (`removePerson` in `agent.ts`): forget their switches,
+ * the modes they set for themselves, their sign-ins and their keys, and their sign-ins under way, which can then no
+ * longer be finished. Returns the connections it forgot, by connector, sealed as they were: once the commit is stored,
+ * their sign-ins are revoked (`revokeForgotten` in `signin.ts`) and their connections closed (`McpServer.drop`). Both
+ * documents are stored whole at every change, so no older revision keeps a token. Run again, it changes nothing and
+ * returns none. The Cliquet tokens, kept by login, are `cliquet-accounts.ts`'s to forget. It reads and writes
+ * documents only, so it goes anywhere in its commit.
+ */
+export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Record<string, Connection>> {
+	const signIns = await tx.doc(SignInsDoc);
+	const forgotten = plain(signIns.people[person] ?? {});
+	if (Object.hasOwn(signIns.people, person)) {
+		delete signIns.people[person];
+	}
+	for (const [state, pending] of Object.entries(signIns.pending)) {
+		if (pending.person === person) {
+			delete signIns.pending[state];
+		}
+	}
+	const choices = await tx.doc(Connections);
+	if (Object.hasOwn(choices.people, person)) {
+		delete choices.people[person];
+	}
+	if (choices.modes !== undefined && Object.hasOwn(choices.modes, person)) {
+		delete choices.modes[person];
+	}
+	return forgotten;
 }
 
 /** Who allowed something in a conversation, by their address, and when. */

@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-mcp/oauth";
 import { assistantName } from "../i18n.ts";
 import { Catalog, CatalogError, type CatalogProblem, type SignInClient, signInPurpose } from "./catalog.ts";
-import { SignInsDoc } from "./connectors.ts";
+import { type Connection, SignInsDoc } from "./connectors.ts";
 import { SignInHeldError } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { plain } from "./text.ts";
@@ -247,8 +247,8 @@ export function signIns(deps: SignInDeps) {
 	/**
 	 * Revoke at its server the token of `kept`, the sign-in `person` had to `connector`, which a commit just forgot: the
 	 * refresh token, else the access token, where the server names a revocation endpoint. A key they typed has nothing
-	 * to revoke. It never throws: a request that fails, or gets no answer in FLOW_TIMEOUT_MS, is only logged, and the
-	 * token goes nowhere but in that one request.
+	 * to revoke. It never throws: a server that fails, refuses or does not answer in FLOW_TIMEOUT_MS is only logged,
+	 * and the token goes nowhere but in that one request.
 	 */
 	async function revoke(
 		person: string,
@@ -276,12 +276,16 @@ export function signIns(deps: SignInDeps) {
 				...(clientId === undefined ? {} : { client_id: clientId }),
 				...(secret === undefined ? {} : { client_secret: secret }),
 			});
-			await deps.fetchFor(state.serverUrl)(revocation, {
+			const response = await deps.fetchFor(state.serverUrl)(revocation, {
 				method: "POST",
 				headers: { "content-type": "application/x-www-form-urlencoded" },
 				body: body.toString(),
 				signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
 			});
+			await response.body?.cancel().catch(() => undefined);
+			if (!response.ok) {
+				console.error(`revoking a sign-in to the ${connector} connector failed: HTTP ${response.status}`);
+			}
 		} catch (error) {
 			console.error(`revoking a sign-in to the ${connector} connector failed`, error);
 		}
@@ -454,6 +458,15 @@ export function signIns(deps: SignInDeps) {
 				return plain(had);
 			}, context);
 			await revoke(person, connector, kept);
+		},
+
+		/**
+		 * Once the commit that forgot everything `person` connected is stored (`forgetConnectionsOf` in `connectors.ts`,
+		 * which gives `forgotten`): revoke each sign-in's token at its server, all at once, as a disconnect does. It never
+		 * throws, and takes FLOW_TIMEOUT_MS at most. `removePerson` in `agent.ts` calls it.
+		 */
+		async revokeForgotten(person: string, forgotten: Readonly<Record<string, Connection>>): Promise<void> {
+			await Promise.all(Object.entries(forgotten).map(([connector, kept]) => revoke(person, connector, kept)));
 		},
 	};
 }
