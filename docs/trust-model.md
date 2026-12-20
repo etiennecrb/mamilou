@@ -31,7 +31,7 @@ Model output, web pages, files and the family's apps' own words are all untruste
 - A file's type comes from its bytes. Pictures open in the page under a sandbox, text is rendered by the server like an answer, and HTML, SVG and anything unknown only download.
 - Writes need a header another site cannot send.
 
-**Limits.** A hostile page or file can still try to steer the model. What it can reach is set by the sections below.
+**Limits.** A hostile page or file can still try to steer the model. What it can reach is set by the sections below. The live streams are compressed, so a snapshot's size depends on its text: someone who could both put text in a conversation, through a page the assistant reads for instance, and watch the size of a person's encrypted traffic could in principle guess some of what sits beside it. No key or token travels in a stream.
 
 ## The sandbox
 
