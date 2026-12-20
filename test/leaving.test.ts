@@ -41,7 +41,7 @@ const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await
 const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
 const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/agent/threads.ts");
-const { ledger } = await import("../src/agent/usage.ts");
+const { ConversationSpend, foldSpend, ledger, UsageDay, UsageMonth } = await import("../src/agent/usage.ts");
 const { naming, storedRevisions } = await import("./revisions.ts");
 type Me = ReturnType<Awaited<ReturnType<typeof openAgent>>["as"]>;
 
@@ -458,4 +458,129 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 	}
 	await (await openAgent()).close();
 	assert.deepEqual(namingHer(), []);
+});
+
+test("what a leaver spent stays in the family's months under no name, their cap goes, and the heir pays what they paid", async () => {
+	const { storage, harness } = await bare("usage");
+	let clock = Date.parse("2029-02-10T09:00:00Z");
+	const costs = ledger({
+		harness,
+		storage,
+		context,
+		now: () => clock,
+		timeZone: "Europe/Paris",
+		ownerOf: async () => LEA,
+	});
+	/** A request of `kind` that cost `cost` dollars, as a model answers one. */
+	const answer = (cost: number) =>
+		({
+			provider: "faux",
+			model: "faux-quick",
+			usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: cost } },
+		}) as never;
+	const month = async (key: string) => {
+		const totals = await harness.snapshot(UsageMonth, key, context);
+		assert.ok(totals);
+		return totals;
+	};
+	const names = { names: { [OWNER]: "Étienne" } };
+	try {
+		// Last month and this one, with Marie's cap; and a conversation of Léa's, shared, whose latest run Marie's message
+		// started and paid, as the ledger saw it start and end.
+		costs.chargeService("speech", "voice", 5, MARIE);
+		costs.chargeService("speech", "voice", 3, OWNER);
+		await costs.flush();
+		clock = Date.parse("2029-03-06T09:00:00Z");
+		costs.chargeService("speech", "voice", 4, MARIE);
+		costs.chargeService("speech", "voice", 2, OWNER);
+		await costs.setLimits({ personCaps: { [MARIE]: 20, [OWNER]: 50 } });
+		const garden = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const hers = await harness.commit(
+			async (tx) =>
+				(await tx.appendEntry(garden, { kind: MESSAGE, data: { text: "After the frost", files: [], by: MARIE } })).id,
+			context,
+		);
+		const run = (first?: EntryId) =>
+			harness.commit(async (tx) => {
+				const live = await tx.doc(LiveDoc, garden);
+				if (first === undefined) {
+					delete live.run;
+				} else {
+					live.run = { taskId: 9, inputs: [], turns: 0, first } as never;
+				}
+			}, context);
+		await run(hers);
+		await run();
+		await harness.commit(async (tx) => {
+			(await tx.doc(ConversationSpend, garden)).payer = { person: MARIE };
+		}, context);
+		await costs.flush();
+		assert.deepEqual(
+			(await costs.report(names)).people.map(({ email, spent, cap }) => ({ email, spent, cap })),
+			[
+				{ email: MARIE, spent: 4, cap: 20 },
+				{ email: OWNER, spent: 2, cap: 50 },
+			],
+		);
+
+		const months = await costs.months();
+		assert.deepEqual(months, ["2029-03", "2029-02"]);
+		await harness.commit((tx) => foldSpend(tx, MARIE, OWNER, months, [garden]), context);
+		const march = await costs.report(names);
+		assert.equal(march.total, 6, "the month's total stands");
+		assert.equal(march.left, 4, "with what she had spent, under no name");
+		assert.deepEqual(
+			march.people.map(({ email, spent, cap }) => ({ email, spent, cap })),
+			[{ email: OWNER, spent: 2, cap: 50 }],
+			"she is not one of its people, and has no cap",
+		);
+		assert.equal(march.family + march.people.reduce((sum, person) => sum + person.spent, 0) + (march.left ?? 0), 6);
+		const february = await costs.report(names, "2029-02");
+		assert.deepEqual([february.total, february.left], [8, 5], "an earlier month too");
+		assert.deepEqual(
+			february.people.map((person) => person.email),
+			[OWNER],
+		);
+		assert.deepEqual((await costs.limits()).personCaps, { [OWNER]: 50 });
+		const listed = async () => (await costs.people(names, [OWNER])).map((person) => person.email);
+		assert.deepEqual(await listed(), [OWNER], "nor does the limits form list her");
+		assert.equal((await harness.snapshot(ConversationSpend, garden, context))?.payer?.person, OWNER);
+		assert.ok(
+			(await harness.snapshot(UsageDay, "2029-03-06", context))?.requests.some((request) => request.person === MARIE),
+			"the day's records still say who asked",
+		);
+
+		// A form rendered before she was removed is posted after: her cap is ignored, whatever it says, the rest is
+		// saved, and someone the form lists who never spent is capped all the same.
+		const set = await costs.setLimits({ budget: 30, personCaps: { [MARIE]: 7, [OWNER]: 40, [LEA]: 3 } }, [OWNER, LEA]);
+		assert.deepEqual(set.personCaps, { [OWNER]: 40, [LEA]: 3 });
+		assert.equal(set.budget, 30);
+		await costs.setLimits({ personCaps: { [MARIE]: -1 } }, [OWNER, LEA]);
+		assert.deepEqual(await listed(), [OWNER, LEA]);
+
+		// A request of the run she started is answered after the commit, and charged to her: the second pass folds it.
+		costs.charge("title", { conversation: garden })(answer(0.5));
+		await costs.flush();
+		assert.equal((await month("2029-03")).people[MARIE], 0.5);
+		await costs.foldLate(MARIE, OWNER, [garden]);
+		assert.deepEqual(await month("2029-03"), {
+			...(await month("2029-03")),
+			total: 6.5,
+			left: 4.5,
+			people: { [OWNER]: 2 },
+		});
+
+		// From then on, what that conversation costs with nobody's run under way is the heir's, never hers.
+		costs.charge("title", { conversation: garden })(answer(0.25));
+		await costs.flush();
+		assert.deepEqual((await month("2029-03")).people, { [OWNER]: 2.25 });
+		await costs.foldLate(MARIE, OWNER, [garden]);
+		assert.equal((await month("2029-03")).left, 4.5, "again, nothing changes");
+	} finally {
+		await costs.close();
+		await harness.close(context);
+	}
 });
