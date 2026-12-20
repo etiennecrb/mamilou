@@ -1242,6 +1242,15 @@ export function projectNote(data: NotesData, id: number | undefined): Note | und
 	return note?.project === true && note.state !== "trashed" ? note : undefined;
 }
 
+/** Inside a commit, erase note `id`'s versions for good: its history is stored whole, so no older revision keeps one. */
+async function eraseVersions(tx: Tx, id: number): Promise<void> {
+	const history = await tx.doc(NoteHistory, String(id), null);
+	if (history.versions.length > 0) {
+		history.versions.splice(0, history.versions.length);
+		markErased(history);
+	}
+}
+
 /** Erase notes in the trash for good, with their versions. A note outside the trash is left as it is. */
 export async function purgeNotes(tx: Tx, ids: readonly number[]): Promise<number[]> {
 	const doc = await tx.doc(Notes);
@@ -1253,16 +1262,62 @@ export async function purgeNotes(tx: Tx, ids: readonly number[]): Promise<number
 		}
 		doc.notes.splice(index, 1);
 		purged.push(id);
-		const history = await tx.doc(NoteHistory, String(id), null);
-		if (history.versions.length > 0) {
-			history.versions.splice(0, history.versions.length);
-			markErased(history);
-		}
+		await eraseVersions(tx, id);
 	}
 	if (purged.length > 0) {
 		markErased(doc);
 	}
 	return purged;
+}
+
+/**
+ * What removing `person` from the family erases of the notes (`removeNotesOf` in `notebook.ts`): how many notes are
+ * theirs, projects aside, and how many projects, in any state, the archive and the trash included. For the dialog
+ * that removes them (`agent.ts`), from the notes as a commit or a snapshot reads them.
+ */
+export function notesOf(data: NotesData, person: string): { notes: number; projects: number } {
+	const theirs = data.notes.filter((note) => note.owner === person);
+	const projects = theirs.filter((note) => note.project === true).length;
+	return { notes: theirs.length - projects, projects };
+}
+
+/**
+ * Inside the commit that removes `leaver` from the family (`removeNotesOf` in `notebook.ts`): erase every note and
+ * project that is theirs for good, in any state, with its versions, and not through the trash, which only they could
+ * restore from. In the history of each note that stays, the versions saved while it was theirs go too: only they
+ * could read those (`reaches`), with whatever they deleted before giving the note to the family. A note that stays no
+ * longer says it was merged into one of theirs. Who wrote what in a note that stays is left as it is. Each document
+ * this changes is stored whole, the notes too, so no older revision keeps what they wrote. It reads and writes
+ * documents only, and run again it changes nothing. Returns the ids of the notes it erased.
+ */
+export async function eraseNotesOf(tx: Tx, leaver: string): Promise<number[]> {
+	const doc = await tx.doc(Notes);
+	const before = plain<NotesData>(doc);
+	const gone = new Set(before.notes.filter((note) => note.owner === leaver).map((note) => note.id));
+	const staying = before.notes.filter((note) => !gone.has(note.id));
+	let erased = gone.size > 0;
+	if (erased) {
+		doc.notes = staying.map((note) =>
+			note.mergedInto !== undefined && gone.has(note.mergedInto) ? withoutKey(note, "mergedInto") : note,
+		);
+	}
+	for (const id of gone) {
+		await eraseVersions(tx, id);
+	}
+	for (const note of staying) {
+		const history = await tx.doc(NoteHistory, String(note.id), null);
+		const kept = plain(history.versions).filter((version) => version.note.owner !== leaver);
+		if (kept.length !== history.versions.length) {
+			history.versions = kept;
+			markErased(history);
+			erased = true;
+		}
+	}
+	// The notes too when only versions went: their older revisions hold the note as it was while theirs.
+	if (erased) {
+		markErased(doc);
+	}
+	return [...gone];
 }
 
 /** The notes whose TRASH_DAYS in the trash are over at `now`. */

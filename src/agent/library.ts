@@ -517,6 +517,19 @@ export async function forgetInLibraries(tx: Tx, notes: NotesData, ids: ReadonlyS
 	}
 }
 
+/**
+ * Inside a commit, erase library `note`'s files for good, as when its note goes with a person who left
+ * (`removeNotesOf` in `notebook.ts`): it lists none, and it is stored whole, so no older revision lists one either, a
+ * file removed earlier included. Their bytes go at the next start's sweep, unless something else lists them.
+ */
+export async function eraseLibrary(tx: Tx, note: number): Promise<void> {
+	const doc = await tx.doc(Library, String(note), null);
+	if (doc.files.length > 0) {
+		doc.files = [];
+	}
+	markErased(doc);
+}
+
 /** Store `data` as library `note` inside a commit. */
 export async function writeLibrary(tx: Tx, note: number, change: (data: LibraryData) => LibraryData): Promise<void> {
 	const doc = await tx.doc(Library, String(note), null);
