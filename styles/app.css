@@ -2816,6 +2816,11 @@
 			transition-duration: 200ms;
 			transition-timing-function: ease-out;
 		}
+		/* An opening sheet shows at once: Basecoat gives the menu the focus and counts the items it can see as it opens
+		   it, and neither finds a sheet that a transition still keeps hidden. A closing one stays until it has sunk. */
+		.dropdown-menu > [data-popover][aria-hidden="false"] {
+			transition-property: opacity, translate;
+		}
 		.dropdown-menu > [data-popover]:popover-open {
 			animation: sheet-rise 200ms ease-out;
 		}
