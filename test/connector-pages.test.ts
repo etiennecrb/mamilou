@@ -1,7 +1,8 @@
 // The pages of a connector the family's or each person's: the owner's add form says whose it is and posts only the
-// fields of that choice, the owner signs in first only when the review waits for it, and the connectors page and a
-// review say whose each connector is. No key typed is ever drawn back. The faux servers (`dev-mcp.ts`) answer: the one
-// at DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
+// fields of that choice, the owner signs in first only when the review waits for it, the connectors page, a review and
+// Settings say whose each connector is, and a person types their own key in Settings, kept when the server takes it
+// and refused in place otherwise. No key typed is ever drawn back. The faux servers (`dev-mcp.ts`) answer: the one at
+// DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,11 +25,14 @@ const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS }
 	"../src/agent/dev-mcp.ts"
 );
 const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
+const { SettingsDialog } = await import("../src/ui/settings.tsx");
+type ConnectorSetting = import("../src/agent/connectors.ts").ConnectorSetting;
 type AddedRow = import("../src/agent/catalog.ts").AddedRow;
 type Review = import("../src/agent/catalog.ts").Review;
 type Language = import("../src/i18n.ts").Language;
 
 const OWNER = "me@localhost";
+const ANN = "ann@family";
 
 const html = async (node: { toString(): string | Promise<string> }) => String(await node.toString());
 
@@ -229,4 +233,130 @@ test("the add form asks whose it is, the family's by default, once keys can be t
 
 	const unsealed = await html(ConnectorsView({ page: { ...page, sealing: false }, language: "en" }));
 	assert.doesNotMatch(unsealed, /name="whose"/, "without CONNECTOR_KEY, only the family's, with no key");
+});
+
+/** A catalog connector's setting in Settings, each person's as `personal` says. */
+const setting = (id: string, personal?: ConnectorSetting["personal"]): ConnectorSetting => ({
+	connector: { id, builtIn: false, label: id, about: "Words." },
+	available: true,
+	on: true,
+	...(personal === undefined ? {} : { personal }),
+});
+
+/** The row of connector `id` in Settings `out`. */
+const row = (out: string, id: string) =>
+	new RegExp(
+		`<div class="settings-row" id="settings-connector-${id}-row">[\\s\\S]*?(?=<div class="settings-row" |</div><p class="settings-note")`,
+	).exec(out)?.[0] ?? "";
+
+test("Settings says whose each connector is, and offers what each person's takes until they connected it", async () => {
+	const viewer = {
+		email: ANN,
+		name: "Ann",
+		connectors: [
+			setting("family"),
+			setting("signs", { signIn: true }),
+			setting("types", { signIn: false, key: { header: "x-api-key" } }),
+			setting("either", { signIn: true, key: { header: "x-api-key" } }),
+			setting("keyed", { signIn: true, key: { header: "x-api-key" }, connected: "key" }),
+			setting("signed", { signIn: true, connected: "signIn" }),
+		],
+	};
+	const en = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const connect = /hx-post="\/settings\/connectors\/[^/]+\/connect"/;
+	const keyForm = /hx-post="\/settings\/connectors\/[^/]+\/key"/;
+
+	assert.match(row(en, "family"), /<p>The family’s\.<\/p>/);
+	assert.match(row(en, "family"), /role="switch"/);
+	assert.doesNotMatch(row(en, "family"), keyForm);
+
+	assert.match(row(en, "signs"), /<p>Each person’s\.<\/p><p>Sign in with your own account to use it/);
+	assert.match(row(en, "signs"), connect);
+	assert.doesNotMatch(row(en, "signs"), keyForm);
+
+	assert.match(row(en, "types"), /<p>Type your own key to use it in your private conversations/);
+	assert.doesNotMatch(row(en, "types"), connect, "no Connect for one that takes a key alone");
+	assert.doesNotMatch(row(en, "types"), /role="switch"/, "no switch until connected");
+	assert.match(row(en, "types"), /<label class="sr-only" for="settings-connector-types-key">Your key<\/label>/);
+	assert.match(row(en, "types"), /type="password" name="key" required="" maxlength="8000" autocomplete="off"/);
+
+	assert.match(row(en, "either"), /Sign in with your own account, or type your own key, to use it/);
+	assert.match(row(en, "either"), connect);
+	assert.match(row(en, "either"), keyForm);
+
+	assert.match(row(en, "keyed"), /<p>Connected with your own key\.<\/p>/);
+	assert.match(row(en, "keyed"), /hx-post="\/settings\/connectors\/keyed\/disconnect"/);
+	assert.match(row(en, "keyed"), /role="switch"/);
+	assert.doesNotMatch(row(en, "keyed"), keyForm);
+	assert.match(row(en, "signed"), /<p>Connected with your own account\.<\/p>/);
+
+	const fr = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	assert.match(row(fr, "family"), /<p>À la famille\.<\/p>/);
+	assert.match(row(fr, "types"), /<p>À chacun\.<\/p><p>Saisis ta propre clé pour t’en servir/);
+	assert.match(row(fr, "types"), />Ta clé<\/label>/);
+	assert.match(row(fr, "keyed"), /<p>Connecté avec ta propre clé\.<\/p>/);
+});
+
+test("a person saves their own key in Settings: a refused one is said in place in their language, a kept one connects, and Disconnect forgets it", async () => {
+	const me = agent.as(OWNER);
+	const ann = agent.as(ANN);
+	assert.ok(me.catalog);
+	const review = await reviewOf(
+		await post(OWNER, "/connectors", {
+			...words("Ann's words", DEV_KEY_ADDRESS),
+			whose: "person",
+			personalKey: "on",
+			keyHeader: "Authorization",
+			prefix: "Bearer",
+			ownKey: "owner-key",
+		}),
+	);
+	const id = await me.catalog.confirm(OWNER, review.id, { modes: {}, sentence: "yours" });
+	const connected = async () =>
+		(await ann.connectors.settings()).find(({ connector }) => connector.id === id)?.personal?.connected;
+	assert.equal(await connected(), undefined, "the owner's key is theirs alone");
+	const own = await html(
+		SettingsDialog({
+			next: "/",
+			language: "en",
+			theme: "system",
+			viewer: { email: ANN, name: "Ann", connectors: await ann.connectors.settings() },
+		}),
+	);
+	assert.doesNotMatch(row(own, id), /\/connect"/, "no Connect: it takes no sign-in");
+	assert.match(
+		row(own, id),
+		new RegExp(
+			`hx-post="/settings/connectors/${id}/key" hx-target="#settings-connector-${id}-row" hx-swap="outerHTML"`,
+		),
+	);
+
+	for (const [language, said] of [
+		["en", /The server refused that key: check it, and type it again\./],
+		["fr", /Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau\./],
+	] as const) {
+		const answer = await post(ANN, `/settings/connectors/${id}/key`, { key: DEV_KEY_REFUSED }, language);
+		assert.equal(answer.status, 200, "said in place, not a failure");
+		const out = await answer.text();
+		assert.match(out, new RegExp(`^<div class="settings-row" id="settings-connector-${id}-row">`));
+		assert.match(out, /<p class="w-full text-xs text-destructive" id="[^"]+-refused" role="alert">/);
+		assert.match(out, said);
+		assert.match(out, /aria-invalid="true"/);
+		assert.doesNotMatch(out, new RegExp(DEV_KEY_REFUSED), "the key typed is not drawn back");
+		assert.equal(await connected(), undefined, "nothing kept");
+	}
+
+	const saved = await post(ANN, `/settings/connectors/${id}/key`, { key: "ann-key" });
+	assert.equal(saved.status, 200);
+	const out = await saved.text();
+	assert.match(out, /<p>Connected with your own key\.<\/p>/);
+	assert.match(out, new RegExp(`hx-post="/settings/connectors/${id}/disconnect"`));
+	assert.match(out, /role="switch"/);
+	assert.doesNotMatch(out, /ann-key|role="alert"/);
+	assert.equal(await connected(), "key");
+
+	const disconnected = await post(ANN, `/settings/connectors/${id}/disconnect`, {});
+	assert.equal(disconnected.status, 204);
+	assert.equal(disconnected.headers.get("hx-refresh"), "true");
+	assert.equal(await connected(), undefined, "Disconnect forgot the key");
 });

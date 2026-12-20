@@ -4,7 +4,7 @@ import { CatalogError } from "../../agent/catalog.ts";
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";
 import { problemText } from "../../ui/connectors.tsx";
-import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
+import { AppsSettings, ConnectorRow, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { type Context, type Env, field, languageOf, type Me } from "../http.ts";
 import type { Views } from "../views.tsx";
@@ -128,7 +128,30 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 		}
 	});
 
-	// Their sign-in forgotten: Settings shows Connect again.
+	// Their own key to a connector each person's that takes one: kept once its server listed its tools with it. The
+	// answer is the connector's row again, connected, or saying in place why the key was refused, its field empty: the
+	// key never comes back. One no longer there answers nothing, which takes its row away.
+	app.post("/settings/connectors/:id/key", async (c) => {
+		const id = c.req.param("id");
+		const language = languageOf(c);
+		const connectors = me(c).connectors;
+		let refused: string | undefined;
+		try {
+			await connectors.saveKey(id, field(await c.req.parseBody(), "key"));
+		} catch (error) {
+			if (!(error instanceof CatalogError)) {
+				throw error;
+			}
+			refused = problemText(language, error.problem);
+		}
+		const setting = (await connectors.settings()).find(({ connector }) => connector.id === id);
+		if (setting === undefined) {
+			return c.html("");
+		}
+		return c.html(await (<ConnectorRow setting={setting} refused={refused} language={language} />).toString());
+	});
+
+	// Their sign-in or key forgotten: Settings offers to connect it again.
 	app.post("/settings/connectors/:id/disconnect", async (c) => {
 		await me(c).connectors.disconnect(c.req.param("id"));
 		c.header("HX-Refresh", "true");
