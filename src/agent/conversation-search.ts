@@ -40,7 +40,7 @@ import type { RE2JS } from "re2js";
 import { t } from "../i18n.ts";
 import { withheldAt } from "./caps.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./files.ts";
-import { textOfUserEntry } from "./messaging.ts";
+import { openingTitle } from "./messaging.ts";
 import { CONVERSATION_SEARCH_TOOL } from "./note-model.ts";
 import {
 	capped,
@@ -68,7 +68,6 @@ import {
 	threadOwner,
 	versionRoot,
 } from "./threads.ts";
-import { titleFrom } from "./title.ts";
 import { timeText } from "./tools.ts";
 
 /**
@@ -178,7 +177,7 @@ function messageReader(harness: Harness) {
 				if (!isMessageEntry(entry) || withheldAt(entry) !== undefined) {
 					continue;
 				}
-				known.opening ??= titleFrom(textOfUserEntry(entry)) || undefined;
+				known.opening ??= openingTitle(entry);
 				const said = saidIn(entry);
 				if (said !== undefined) {
 					known.said.push(said);

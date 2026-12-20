@@ -11,7 +11,8 @@
 // where one has a switch of its own. A conversation that has a connector off has its extensions removed from its
 // `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's (`takesLibraryAway`): its
 // tools leave the next request, and the prompt's sections that speak of them with them (`tools.ts`), while the
-// transcript keeps the calls already made.
+// transcript keeps the calls already made. A tool of a connector each person's that its person turned off for
+// themselves (`modes.ts`) leaves only the tools offered to the model (`modelTools: { remove }`).
 //
 // The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
 
@@ -25,11 +26,12 @@ import {
 	defineDoc,
 	type Extension,
 	type Harness,
+	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
-import type { CatalogState } from "./catalog.ts";
+import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog.ts";
 import type { Sealed } from "./seal.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
@@ -179,10 +181,17 @@ export function toolLabelKey(name: string): MessageKey | undefined {
 }
 
 /**
- * Each person's choices in Settings, by address, then by connector: on or off. A connector they never set has the
- * catalog's default.
+ * Each person's choices in Settings, by address:
+ * - `people`, by connector: on or off. A connector they never set has the catalog's default.
+ * - `modes`, for a connector each person's, by connector then by the name the model calls its tool by: the mode they
+ *   set for themselves, which only makes the owner's stricter (`modes.ts`). Kept when they disconnect, forgotten with
+ *   the connector (`forgetOwnModes`). Added beside the switches, with no new version: a deployment from before it
+ *   ignores it.
  */
-type ConnectionsData = { people: Record<string, Record<string, boolean>> };
+type ConnectionsData = {
+	people: Record<string, Record<string, boolean>>;
+	modes?: Record<string, Record<string, Record<string, Mode>>>;
+};
 
 /** A few switches, changed now and then: every change is stored whole. */
 export const Connections = defineDoc<ConnectionsData>({
@@ -193,10 +202,30 @@ export const Connections = defineDoc<ConnectionsData>({
 	checkpointWhen: () => true,
 });
 
+/** The mode `person` set for themselves on tool `tool` of connector `connector`, each person's, when they set one. */
+export function ownModeIn(
+	doc: ConnectionsData | undefined,
+	person: string,
+	connector: string,
+	tool: string,
+): Mode | undefined {
+	const set = doc?.modes?.[person]?.[connector];
+	return set !== undefined && Object.hasOwn(set, tool) ? set[tool] : undefined;
+}
+
+/** Inside `tx`, forget the modes everyone set for themselves on connector `connector`'s tools: it was removed. */
+export async function forgetOwnModes(tx: Tx, connector: string): Promise<void> {
+	const doc = await tx.doc(Connections);
+	for (const theirs of Object.values(doc.modes ?? {})) {
+		delete theirs[connector];
+	}
+}
+
 /**
- * The sign-ins to the connectors each person signs in to, which `signin.ts` alone writes:
- * - `people`, by address then connector, what a sign-in keeps (its tokens) sealed with CONNECTOR_KEY, and whether it
- *   holds a token now;
+ * How each person connected the connectors that are each person's, and the other tokens Mamilou keeps:
+ * - `people`, by address then connector, one way each (`Connection`): what a sign-in keeps (its tokens), which
+ *   `signin.ts` writes, or the key they typed (`key`), which `keepPersonalKey` writes; sealed with CONNECTOR_KEY, and
+ *   whether it holds a token now, which a key always does. A key typed replaces a sign-in, and a sign-in begun a key;
  * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
  *   from when, and the review it is for when the owner signs in to read a server;
  * - `cliquet`, the tokens of the accounts Mamilou keeps in the deployment's Cliquet, by login then scope, sealed with
@@ -204,10 +233,16 @@ export const Connections = defineDoc<ConnectionsData>({
  * Apart from the switches, so a token's refresh rewrites no one's choices.
  */
 type SignInsData = {
-	people: Record<string, Record<string, { sealed: Sealed; connected: boolean }>>;
+	people: Record<string, Record<string, Connection>>;
 	pending: Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
 	cliquet?: Record<string, Record<string, Sealed>>;
 };
+
+/**
+ * A person's connection to a connector that is each person's: a sign-in's state, sealed for its sign-in
+ * (`signInPurpose`), or with `key`, the key they typed, sealed for them (`personalKeyPurpose`).
+ */
+type Connection = { sealed: Sealed; connected: boolean; key?: true };
 
 export const SignInsDoc = defineDoc<SignInsData>({
 	kind: "app.sign-ins",
@@ -216,6 +251,18 @@ export const SignInsDoc = defineDoc<SignInsData>({
 	initial: () => ({ people: {}, pending: {} }),
 	checkpointWhen: () => true,
 });
+
+/** The key `person` typed for `connector`, sealed, when their connection to it is one: `undefined` for a sign-in or none. */
+export function personalKeyIn(doc: SignInsData | undefined, person: string, connector: string): Sealed | undefined {
+	const kept = doc?.people[person]?.[connector];
+	return kept?.key === true ? kept.sealed : undefined;
+}
+
+/** Inside `tx`, keep `sealed`, the key `person` typed for `connector`, as their connection to it, in place of any. */
+export async function keepPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<void> {
+	const doc = await tx.doc(SignInsDoc);
+	doc.people[person] = { ...doc.people[person], [connector]: { sealed, connected: true, key: true } };
+}
 
 /** Who allowed something in a conversation, by their address, and when. */
 export type Allowance = { by: string; at: number };
@@ -282,13 +329,36 @@ export type ConnectorView =
 	| { id: string; builtIn: true; label: MessageKey; about: MessageKey }
 	| { id: string; builtIn: false; label: string; about: string };
 
+/**
+ * How each person connects a connector that is each person's: with their own sign-in, with a key of their own in the
+ * header the owner named, after the word the owner named, or either way.
+ */
+export type PersonalWays = { signIn: boolean; key?: PersonalKey };
+
+/** Whether catalog connector `entry`, or a review of one, is each person's: they sign in, or type a key of their own. */
+export function isPersonal(entry: Pick<CatalogEntry, "signIn" | "personalKey">): boolean {
+	return entry.signIn !== undefined || entry.personalKey !== undefined;
+}
+
+/** How each person connects catalog connector `entry`, as `{ personal }`; nothing for one that is the family's. */
+export function personalOf(entry: Pick<CatalogEntry, "signIn" | "personalKey">): { personal?: PersonalWays } {
+	if (!isPersonal(entry)) {
+		return {};
+	}
+	const key = entry.personalKey;
+	return { personal: { signIn: entry.signIn !== undefined, ...(key === undefined ? {} : { key }) } };
+}
+
 /** A connector as Settings shows it: whether it is set up, and the person's choice. */
 export type ConnectorSetting = {
 	connector: ConnectorView;
 	available: boolean;
 	on: boolean;
-	/** For a connector each person signs in to: whether they did. Until then, Settings offers Connect, not a switch. */
-	signIn?: { connected: boolean };
+	/**
+	 * For a connector each person's: the ways it offers, and how this person connected it, by their sign-in or their
+	 * key, when they did. Until then, Settings offers to connect it, not a switch. Absent for the family's.
+	 */
+	personal?: PersonalWays & { connected?: "signIn" | "key" };
 };
 
 /** A connector's switch as the composer's + shows it: what the conversation, or the draft, has. */
@@ -312,7 +382,6 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 			extensions: connectorExtensions(connector.id),
 			brought: [...(connector.brings ?? [])],
 			fallback: state?.builtIn[connector.id]?.on ?? true,
-			signIn: false,
 			// One that takes no key is set up by the deployment alone: until it is, there is nothing to show of it.
 			shownUnset: takesKey(connector),
 		})),
@@ -321,7 +390,7 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 			extensions: [mcpExtensionName(entry.id)],
 			brought: [],
 			fallback: entry.on,
-			signIn: entry.signIn !== undefined,
+			...personalOf(entry),
 			shownUnset: true,
 		})),
 	];
@@ -329,20 +398,28 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 
 /**
  * A connector as the list gives it: how it is named, its extensions, those a skill brings into a conversation, its
- * default, whether each person signs in, and whether Settings shows it while it is not set up.
+ * default, how each person connects it when it is each person's, and whether Settings shows it while it is not set up.
  */
 type Listed = {
 	view: ConnectorView;
 	extensions: string[];
 	brought: string[];
 	fallback: boolean;
-	signIn: boolean;
+	personal?: PersonalWays;
 	shownUnset: boolean;
 };
 
-/** Whether `person` signed in to connector `id`, and their sign-in holds a token now. */
+/** Whether `person` connected connector `id`: with their key, or a sign-in that holds a token now. */
 function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
 	return signIns?.people[person]?.[id]?.connected === true;
+}
+
+/** How `person` connected connector `id`, when they did. */
+function connectedBy(signIns: SignInsData | undefined, person: string, id: string): { connected?: "signIn" | "key" } {
+	if (!connected(signIns, person, id)) {
+		return {};
+	}
+	return { connected: personalKeyIn(signIns, person, id) === undefined ? "signIn" : "key" };
 }
 
 /**
@@ -382,6 +459,26 @@ export function reselect(
 		: { add: installedOf(add, byName), remove: installedOf(remove, byName) };
 }
 
+/**
+ * The change of the tools a conversation offers the model that leaves out `hidden`, and only them: the app loads no
+ * deferred tool, so its filter holds nothing else. `undefined` when the stored filter already says so, since a change
+ * costs the prompt's cache.
+ */
+function hiding(
+	stored: AgentState["modelTools"] | null | undefined,
+	hidden: readonly ToolRegistration[],
+): AgentChange["modelTools"] | undefined {
+	// The app never stores a list of its own.
+	if (Array.isArray(stored)) {
+		return undefined;
+	}
+	const before = new Set(stored?.remove ?? []);
+	if (before.size === hidden.length && hidden.every((tool) => before.has(tool.name))) {
+		return undefined;
+	}
+	return hidden.length === 0 ? null : { remove: hidden };
+}
+
 /** The extensions of `names` that are installed, in order. */
 function installedOf(names: readonly string[], byName: (name: string) => Extension | undefined): Extension[] {
 	return names.map(byName).filter((extension): extension is Extension => extension !== undefined);
@@ -401,7 +498,7 @@ type ConnectorDeps = {
 	isShared(tx: Tx, id: ConversationId): Promise<boolean>;
 	/**
 	 * Whose conversation `id` is, the person its connectors follow, and whether it is shared with the family, where no
-	 * one's sign-in goes. Given a `reader`, throws NotYours unless they read it.
+	 * one's sign-in or key goes. Given a `reader`, throws NotYours unless they read it.
 	 */
 	audienceOf(id: ConversationId, reader?: string): Promise<{ owner: string; shared: boolean }>;
 };
@@ -412,23 +509,26 @@ export function connectors(deps: ConnectorDeps) {
 
 	/** Each set-up connector, with its installed extensions and its default, in the list's order. */
 	const installed = () =>
-		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, signIn }) => {
+		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, personal }) => {
 			const present = installedOf(extensions, byName);
 			return present.length === 0
 				? []
-				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, signIn }];
+				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, personal }];
 		});
 
 	/**
-	 * The connectors `person`'s conversations can have: every one set up, but one each person signs in to only once they
-	 * did, and never in a shared conversation, where nobody's sign-in may go.
+	 * The connectors `person`'s conversations can have: every one set up, but one each person's only once they connected
+	 * it, and never in a shared conversation, where nobody's own sign-in or key may go.
 	 */
 	const offered = (
 		listed: ReturnType<typeof installed>,
 		signIns: SignInsData | undefined,
 		person: string,
 		shared: boolean,
-	) => listed.filter(({ connector, signIn }) => !signIn || (!shared && connected(signIns, person, connector.id)));
+	) =>
+		listed.filter(
+			({ connector, personal }) => personal === undefined || (!shared && connected(signIns, person, connector.id)),
+		);
 	const isAvailable = (id: string) => installed().some(({ connector }) => connector.id === id);
 
 	/**
@@ -444,16 +544,19 @@ export function connectors(deps: ConnectorDeps) {
 		person?: string,
 	): Promise<void> {
 		const wanted = new Map(change);
+		// The tools of a connector each person's that its person turned off for themselves: not offered to the model,
+		// besides being refused at the call (`modes.ts`).
+		const hidden: ToolRegistration[] = [];
 		if (person !== undefined) {
 			const own = await tx.doc(Allowed, id);
 			const choices = await tx.doc(Connections);
 			const listed = installed();
-			// Whether it is shared matters only for a connector each person signs in to.
-			const signing = listed.some(({ signIn }) => signIn);
+			// Whether it is shared matters only for a connector each person's.
+			const signing = listed.some(({ personal }) => personal !== undefined);
 			const shared = signing && (await deps.isShared(tx, id));
 			const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
 			const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
-			for (const { connector, extensions, brought, fallback } of listed) {
+			for (const { connector, extensions, brought, fallback, personal } of listed) {
 				const on = allowed.has(connector.id) && connectorOn(connector.id, own, choices, person, fallback);
 				for (const extension of extensions) {
 					wanted.set(extension, on);
@@ -461,11 +564,20 @@ export function connectors(deps: ConnectorDeps) {
 				for (const extension of brought) {
 					wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
 				}
+				if (on && personal !== undefined) {
+					const tools = extensions.flatMap((extension) => extension.tools ?? []);
+					hidden.push(...tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never"));
+				}
 			}
 		}
-		const selection = reselect((await tx.doc(AgentDoc, id)).extensions, wanted, defaults(), byName);
-		if (selection !== undefined) {
-			await configure(tx, id, { extensions: selection });
+		const stored = await tx.doc(AgentDoc, id);
+		const selection = reselect(stored.extensions, wanted, defaults(), byName);
+		const modelTools = person === undefined ? undefined : hiding(stored.modelTools, hidden);
+		if (selection !== undefined || modelTools !== undefined) {
+			await configure(tx, id, {
+				...(selection === undefined ? {} : { extensions: selection }),
+				...(modelTools === undefined ? {} : { modelTools }),
+			});
 		}
 	}
 
@@ -515,11 +627,13 @@ export function connectors(deps: ConnectorDeps) {
 					const set = new Set(installed().map(({ connector }) => connector.id));
 					return listedOf(deps.catalog())
 						.filter(({ view, shownUnset }) => shownUnset || set.has(view.id))
-						.map(({ view, fallback, signIn }) => ({
+						.map(({ view, fallback, personal }) => ({
 							connector: view,
 							available: set.has(view.id),
 							on: connectorOn(view.id, undefined, choices, person, fallback),
-							...(signIn ? { signIn: { connected: connected(signIns, person, view.id) } } : {}),
+							...(personal === undefined
+								? {}
+								: { personal: { ...personal, ...connectedBy(signIns, person, view.id) } }),
 						}));
 				},
 				/** Their choice for connector `id`, which their conversations follow from their next message. */

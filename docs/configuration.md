@@ -14,8 +14,8 @@ Mamilou reads its configuration from the environment. The [README](../README.md#
 |---|---|---|
 | `ASSISTANT_NAME` | `Mamilou` | What the family calls the assistant, in the interface, the installed app's name, notifications and her prompt: up to 40 letters, digits, spaces and the marks a name has. French copy writes it after « de » and « à », so a name that starts with a vowel reads « de Amélie » |
 | `MODELS` | `faux/faux-1` | The models, as JSON: named entries and the entry of each role ([how to write it](#models)). Without it, the local fake model answers |
-| `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
-| `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in |
+| `CONNECTOR_KEY` | — | 32 bytes, base64 (`openssl rand -base64 32`): the keys the owner types in the catalog, each person's own keys to [their connectors](#connectors), and each person's sign-ins, are sealed with it. Without it none can be typed or made; losing it loses them all |
+| `APP_URL` | — | The app's own https address, such as `https://mamilou.example.com` (`http://127.0.0.1:<port>` locally): where a connector's sign-in comes back. Without it no connector takes each person's sign-in; each person's own key needs only `CONNECTOR_KEY` |
 | The provider's own key | — | Required for each provider an entry of `MODELS` uses, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `FIREWORKS_API_KEY`. Without it the start stops and names the variable |
 | `TRANSCRIPTION` | — | Dictation: an OpenAI-compatible transcription endpoint, as JSON ([how to write it](#dictation-and-read-aloud)). Without it there is no mic button |
 | `SPEECH` | — | Read aloud's cloud voice: an OpenAI-compatible speech endpoint, as JSON ([how to write it](#dictation-and-read-aloud)). Without it read aloud uses only the device's own voices |
@@ -208,6 +208,29 @@ In the Docker image, mount the socket and set `DOCKER_SOCKET` to where it is mou
 
 The app needs the socket, and whoever can use it is root on the machine unless Docker is rootless: the [trust model](trust-model.md#the-sandbox) says what that costs.
 
+## Connectors
+
+The owner adds a connector on the connectors page (Settings, Connectors, Manage the connectors): a remote MCP server at a public https address. Under **Whose it is**, they choose:
+
+- **The family’s**: with a key of the family's, in the header they name, or none. Every conversation reaches it, shared ones included.
+- **Each person’s**: each person connects it on their own, in Settings. It reaches only their private conversations and their own scheduled tasks. Tick how they connect, one or both:
+  - **Their own sign-in**: each person signs in to the server with their own account. It needs `APP_URL` and `CONNECTOR_KEY`. For a server that does not let Mamilou register itself, type the **Client ID**, and the **Client secret** if it has one, that the server's owner gave you.
+  - **Their own key**: each person types their own key in Settings, under **Your key**. Name its **Header of the key**, such as `Authorization` or `x-api-key`, and the **Word before the key**, such as `Bearer`, or leave the word empty to send the key alone. It needs `CONNECTOR_KEY`. To change the header or the word, remove the connector and add it again.
+
+To add one each person's, the owner reads the server as themselves: with **Your own key**, or with **Sign in to read it** on its review. That becomes their own connection. A person's key is kept only once the server lists its tools with it; a key it refuses is said in Settings and not kept. Disconnect forgets a person's key or sign-in.
+
+The owner sets each tool's mode at the review, and on the connectors page after. On a connector each person's, each person may make a tool stricter for themselves in Settings, and the stricter of the two applies ([trust model](trust-model.md#what-leaves-the-app)).
+
+### An outside Cliquet
+
+A Cliquet that is not the deployment's own is added as any connector, at its MCP endpoint's address:
+
+- **The family’s**: with one Cliquet API token, header `Authorization`, the key `Bearer <token>`.
+- **Each person’s**, by **Their own sign-in**: its endpoint names its sign-in provider, and each person signs in there with their own account. Type a client ID where the provider does not let Mamilou register one.
+- **Each person’s**, by **Their own key**: each person types a Cliquet API token of their own. Header `Authorization`, word before the key `Bearer`.
+
+Its tools that hand out access, such as `create_token` or `share_app`, are proposed on Never. Its apps never show on the Apps page or in the assistant's list of apps, and its screens are not drawn: only the deployment's own Cliquet is [the family's apps](#the-familys-apps).
+
 ## The family's apps
 
 The family's apps live in [Cliquet](https://github.com/etiennecrb/cliquet): the deployment's own, set with `CLIQUET_URL` (below). There is nothing to type. Family apps is a built-in connector on the connectors page, where the owner sets its tools' modes. The app's pages and the assistant call it "the apps", never Cliquet, though its tools' descriptions on the connectors page may name it.
@@ -220,7 +243,7 @@ Everyone may build apps by default. On the usage page, the owner turns it off fo
 
 Its tools follow Cliquet's. They are listed at each start, each night, when the Apps page opens, and when a call names a tool Cliquet no longer has. A tool keeps its mode, and one the app does not know starts on Never. Until a first listing works, as while Cliquet is still starting, the app lists them again on its own, after 2 seconds, then twice as long each time, up to a minute; once it works, it reads the family's apps, and tells Cliquet again who may build. Meanwhile no conversation has the apps' tools, and the assistant says the apps can't be reached, makes none, and keeps what it was asked in a note. The same endpoint has the builder's tools, which a conversation has only once it makes an app. Which account each call acts as is in the [trust model](trust-model.md#the-familys-apps).
 
-Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other, whose tools that hand out access, such as `create_token`, its review proposes on Never. A deployment that switched one on as The family's apps service before keeps it on, as an added connector: its tools keep their modes, but the builder's, deleting an app, the uploads and those that hand out access go to Never, since an added connector's tools go to every conversation. The owner may set them again. The modes the owner gave its tools also go to the same tools of Family apps, unless set there already. It loses its Apps page until the deployment runs its own Cliquet.
+Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other ([an outside Cliquet](#an-outside-cliquet)), whose tools that hand out access, such as `create_token`, its review proposes on Never. A deployment that switched one on as The family's apps service before keeps it on, as an added connector of the family's: its tools keep their modes, but the builder's, deleting an app, the uploads and those that hand out access go to Never, since a family connector's tools go to every conversation. The owner may set them again. The modes the owner gave its tools also go to the same tools of Family apps, unless set there already. It loses its Apps page until the deployment runs its own Cliquet.
 
 ### The deployment's own Cliquet
 

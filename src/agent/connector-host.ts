@@ -5,8 +5,10 @@
 // - the family calendar is built with the key and calendar the owner typed, else the deployment's;
 // - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), its requests through
 //   `publicFetch` (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being
-//   offered its tools at their next request;
-// - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`).
+//   offered its tools at their next request. One each person's has a connection per person (`personalMcpServer`), with
+//   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in;
+// - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
+//   every tool of a connector each person's wrapped, to read at each call the mode its person set for themselves.
 //
 // The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
 // (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
@@ -23,6 +25,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Extension, Harness, Registry } from "@earendil-works/pi-durable";
+import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { publicFetch } from "./address.ts";
 import type { AppsServerInstalled } from "./apps.ts";
@@ -30,20 +33,26 @@ import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGu
 import {
 	Catalog,
 	type CatalogEntry,
+	CatalogError,
 	type CatalogKey,
 	type CatalogState,
+	catalogToolOf,
 	keyPurpose,
+	type PersonalKey,
+	personalKeyPurpose,
+	personalKeyValue,
 	type ReadAs,
 	reviewed,
 	toolOf,
 } from "./catalog.ts";
 import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
-import { BUILT_IN_CONNECTORS, type BuiltInConnector, takesKey } from "./connectors.ts";
+import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
 import {
 	bearerAuth,
 	bearerConnection,
+	keyedFetch,
 	type McpConnection,
 	type McpHooks,
 	type McpListing,
@@ -75,11 +84,18 @@ type HostDeps = {
 	sealer?: Sealer;
 	/** The connection to use for a catalog address instead of the network, as the faux server's (`dev-mcp.ts`). */
 	connectionFor?(address: string): (() => Promise<McpConnection>) | undefined;
+	/**
+	 * How requests to a catalog address leave instead of `publicFetch`, as to the faux server that takes each person's
+	 * key (`dev-mcp.ts`): the headers go with them, which a connection (`connectionFor`) never sees.
+	 */
+	fetchFor?(address: string): McpFetch | undefined;
 	/** The sign-ins of the connectors each person signs in to (`signin.ts`), made once the Harness is open. */
 	signIns(): SignIns;
+	/** The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request. */
+	personalKeyOf(person: string, connector: string): Promise<Sealed | undefined>;
 	/**
-	 * Whose sign-in a call of conversation `id` carries: its owner's while it is private; none once it is shared, since
-	 * nobody signs in for another person.
+	 * Whose sign-in or key a call of conversation `id` carries: its owner's while it is private; none once it is
+	 * shared, since nobody connects for another person.
 	 */
 	personOf(id: ConversationId): Promise<string | undefined>;
 	/** The family calendar's client for `key`, and its extension. */
@@ -120,9 +136,9 @@ const FAMILY_RETRY_MS = 60_000;
  */
 const FAMILY_FIRST_RETRY_MS = 2_000;
 
-/** What the model reads when a connector each person signs in to is called in a shared conversation. */
+/** What the model reads when a connector each person's is called in a shared conversation. */
 const SHARED_REFUSED =
-	"This connector acts as one person, with their own sign-in, so it is not used in a shared conversation.";
+	"This connector acts as one person, with their own sign-in or key, so it is not used in a shared conversation.";
 
 /** A server and the key it was connected with, to tell when it must connect again. */
 type Connected = { server: McpServer; fingerprint: string };
@@ -212,6 +228,13 @@ export function connectorHost(deps: HostDeps) {
 			deps.guard,
 			(name) => modeIn(state, name),
 			(name) => deps.asksWhen?.(name),
+			{
+				connectorOf: (name) => {
+					const entry = catalogToolOf(state, name)?.entry;
+					return entry !== undefined && isPersonal(entry) ? entry.id : undefined;
+				},
+				personOf: deps.personOf,
+			},
 		);
 		registry.install(approvals);
 		listed = [...extensions, approvals];
@@ -299,9 +322,73 @@ export function connectorHost(deps: HostDeps) {
 			name: id,
 			url: address,
 			headers: headersOf(key, id),
-			fetch: publicFetch,
+			fetch: deps.fetchFor?.(address) ?? publicFetch,
 			...(connect === undefined ? {} : { connect }),
 		};
+	}
+
+	/**
+	 * Server options for connector `id` at `address` with a person's own key: `personalKey`'s header carries what `key`
+	 * gives, read again at each request. Never through a connection that skips the headers (`connectionFor`).
+	 */
+	function keyedOptions(
+		id: string,
+		address: string,
+		personalKey: PersonalKey,
+		key: () => Promise<string | undefined>,
+	): McpServerOptions {
+		const { connect: _connect, fetch: send = publicFetch, ...options } = optionsOf(id, address, undefined);
+		return {
+			...options,
+			fetch: keyedFetch(send, personalKey.header, async () => {
+				const value = await key();
+				return value === undefined ? undefined : personalKeyValue(personalKey, value);
+			}),
+		};
+	}
+
+	/** The key `person` typed for connector `id`, opened; `undefined` for none, or one that does not open, which the log says. */
+	async function personalKey(person: string, id: string): Promise<string | undefined> {
+		const sealed = await deps.personalKeyOf(person, id);
+		if (sealed === undefined) {
+			return undefined;
+		}
+		const value = deps.sealer?.open(sealed, personalKeyPurpose(id, person));
+		if (value === undefined) {
+			console.error(`a key typed for the ${id} connector does not open with CONNECTOR_KEY; its calls are refused`);
+		}
+		return value;
+	}
+
+	/**
+	 * Server options for connector `entry`, each person's, as `person`, by what their connection to it holds: their key,
+	 * when it is one or the connector takes no sign-in, else their sign-in. One or the other, never both.
+	 */
+	async function personalOptions(
+		entry: Pick<CatalogEntry, "id" | "address" | "signIn" | "personalKey">,
+		person: string,
+	): Promise<McpServerOptions> {
+		const { id, address, personalKey: keyed } = entry;
+		if (keyed !== undefined && (entry.signIn === undefined || (await deps.personalKeyOf(person, id)) !== undefined)) {
+			return keyedOptions(id, address, keyed, () => personalKey(person, id));
+		}
+		return signedInOptions(id, address, { person });
+	}
+
+	/** Server options to read the server at `address` once for connector `id`, as `as` says. */
+	async function readOptions(address: string, as: ReadAs, id: string): Promise<McpServerOptions> {
+		if ("typed" in as) {
+			const { value, ...keyed } = as.typed;
+			return keyedOptions(id, address, keyed, async () => value);
+		}
+		if ("own" in as) {
+			const entry = state?.entries[id];
+			if (entry === undefined) {
+				throw new CatalogError("gone");
+			}
+			return personalOptions(entry, as.own);
+		}
+		return "signIn" in as ? signedInOptions(id, address, as.signIn) : optionsOf(id, address, as.key);
 	}
 
 	/** Server options for connector `id` at `address` as a person who signed in to it, with their sign-in. */
@@ -345,6 +432,7 @@ export function connectorHost(deps: HostDeps) {
 			address: entry.address,
 			key: entry.key,
 			signIn: entry.signIn,
+			personalKey: entry.personalKey,
 			label: entry.label,
 			sentence: entry.sentence,
 			guidance: entry.guidance,
@@ -360,13 +448,13 @@ export function connectorHost(deps: HostDeps) {
 		};
 		const opening = `${entry.label}: ${entry.sentence}`;
 		const options = optionsOf(entry.id, entry.address, entry.key);
-		const server =
-			entry.signIn === undefined
-				? storedMcpServer(options, listing, opening)
-				: personalMcpServer(entry.id, listing, opening, {
-						personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
-						optionsFor: (person) => signedInOptions(entry.id, entry.address, { person }),
-					});
+		// One each person's never goes with the family's options: its calls carry their person's own sign-in or key.
+		const server = isPersonal(entry)
+			? personalMcpServer(entry.id, listing, opening, {
+					personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
+					optionsFor: (person) => personalOptions(entry, person),
+				})
+			: storedMcpServer(options, listing, opening);
 		swapServer(before?.server, server);
 		added.set(entry.id, { server, fingerprint });
 		for (const tool of entry.tools) {
@@ -601,11 +689,16 @@ export function connectorHost(deps: HostDeps) {
 				});
 			return queue;
 		},
-		/** Read the server at `address` once, for the owner's review. */
+		/** Read the server at `address` once, for the owner's review, or to check a person's key before it is kept. */
 		async read(address: string, as: ReadAs, id: string): Promise<McpListing> {
-			return readMcpServer(
-				as.signIn === undefined ? optionsOf(id, address, as.key) : await signedInOptions(id, address, as.signIn),
-			);
+			return readMcpServer(await readOptions(address, as, id));
+		},
+		/**
+		 * Close `person`'s connection to catalog connector `id`, once theirs changed (a key saved, a sign-in made, a
+		 * disconnect): their next call opens a new one, with what theirs holds then.
+		 */
+		async drop(id: string, person: string): Promise<void> {
+			await added.get(id)?.server.drop?.(person);
 		},
 		async close(): Promise<void> {
 			closed = true;

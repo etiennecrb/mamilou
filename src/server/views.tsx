@@ -4,9 +4,11 @@ import { Readable } from "node:stream";
 import type { Conversation, ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import { raw } from "hono/html";
 import type { Agent, ChatSummary } from "../agent/agent.ts";
+import type { ConnectorSetting } from "../agent/connectors.ts";
 import { isInlineImage } from "../agent/files.ts";
 import type { PageView } from "../agent/fork-model.ts";
 import { LibraryError } from "../agent/library.ts";
+import { OwnModeError, type OwnToolMode } from "../agent/modes.ts";
 import type { Note, NotesData } from "../agent/note-model.ts";
 import { editsIn, type NoteEdit, NoteError, projectNote } from "../agent/notes.ts";
 import { nameOf, pictureOf } from "../agent/people.ts";
@@ -122,16 +124,40 @@ export function createViews(agent: Agent) {
 		};
 	}
 
+	/**
+	 * The tools of each connector each person's among `settings` that `my` person connected, with their own modes, by
+	 * connector: what Settings offers them to make stricter. One the catalog no longer has as each person's is left out.
+	 */
+	async function ownModesOf(my: Me, settings: readonly ConnectorSetting[]) {
+		const modes: Record<string, readonly OwnToolMode[]> = {};
+		await Promise.all(
+			settings
+				.filter(({ personal }) => personal?.connected !== undefined)
+				.map(async ({ connector }) => {
+					try {
+						modes[connector.id] = await my.connectors.modes(connector.id);
+					} catch (error) {
+						if (!(error instanceof OwnModeError)) {
+							throw error;
+						}
+					}
+				}),
+		);
+		return modes;
+	}
+
 	/** Who is signed in, for the sidebar's foot and Settings, with Access's sign-out behind Access. */
 	async function viewerOf(my: Me): Promise<Viewer> {
 		const people = await my.people();
+		const connectors = await my.connectors.settings();
 		return {
 			email: my.person,
 			name: nameOf(people, my.person),
 			picture: pictureOf(people, my.person),
 			signOut: config.signIn.mode === "access" ? SIGN_OUT_PATH : undefined,
 			pushKey: my.push.key,
-			connectors: await my.connectors.settings(),
+			connectors,
+			modes: await ownModesOf(my, connectors),
 			owner: my.catalog !== undefined,
 			spend: await my.spend(),
 		};
@@ -543,6 +569,7 @@ export function createViews(agent: Agent) {
 		renderThreads,
 		threadsResponse,
 		onConversation,
+		ownModesOf,
 		viewerOf,
 		frameOf,
 		authorsOf,

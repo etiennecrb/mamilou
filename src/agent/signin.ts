@@ -10,9 +10,11 @@
 //
 // What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `app.sign-ins`
 // (`SignInsDoc`), per person and connector, sealed with CONNECTOR_KEY (`seal.ts`): a backup alone cannot act for
-// anyone. This module alone writes it, but for the Cliquet tokens (`cliquet-accounts.ts`). It goes only to the
-// connector's host and to the authorization server that host names, both public https, with redirects refused
-// (`publicFetch`), never to the model, a page or the log. pi-mcp refreshes a token on a 401, once for every call
+// anyone. This module writes the sign-ins there, and `cliquet-accounts.ts` the Cliquet tokens; the same slot holds
+// instead a key a person typed for a connector that takes one (`keepPersonalKey`), which a sign-in begun replaces, and
+// which this module never reads as a sign-in. A sign-in's token goes only to the connector's host and to the
+// authorization server that host names, both public https, with redirects refused (`publicFetch`), never to the model,
+// a page or the log. pi-mcp refreshes a token on a 401, once for every call
 // waiting on it, and the new one is stored here; when the sign-in ends, the call fails with a sentence the model reads
 // (`SIGN_IN_ENDED`), and Settings shows Connect again.
 //
@@ -60,14 +62,18 @@ type SignInDeps = {
 	fetchFor(address: string): McpFetch;
 };
 
-/** The signed-in states of `people`'s sign-in to `connector`, opened; `undefined` when there is none or it does not open. */
+/**
+ * The signed-in states of `people`'s sign-in to `connector`, opened; `undefined` when there is none, it does not open,
+ * or their connection is a key they typed.
+ */
 function keptState(
-	kept: { sealed: Sealed } | undefined,
+	kept: { sealed: Sealed; key?: true } | undefined,
 	seal: Sealer,
 	person: string,
 	connector: string,
 ): McpOAuthState | undefined {
-	const opened = kept === undefined ? undefined : seal.open(kept.sealed, signInPurpose(connector, person));
+	const opened =
+		kept === undefined || kept.key === true ? undefined : seal.open(kept.sealed, signInPurpose(connector, person));
 	return opened === undefined ? undefined : (JSON.parse(opened) as McpOAuthState);
 }
 
@@ -112,7 +118,8 @@ export function signIns(deps: SignInDeps) {
 	/**
 	 * The store pi-mcp's provider keeps `target`'s sign-in in: their sealed state, with the connector's registered client
 	 * when theirs has none. A state is opened once while it stays the same: pi-mcp reads it for every request. Only a
-	 * sign-in under way (`signing`) starts a person's record: a call's refresh after they disconnected writes nothing.
+	 * sign-in under way (`signing`) starts a person's record, or replaces a key they typed: a call's refresh after they
+	 * disconnected, or typed a key, writes nothing.
 	 */
 	function storeOf(
 		target: SignInTarget,
@@ -142,7 +149,8 @@ export function signIns(deps: SignInDeps) {
 			async save(state) {
 				await harness.commit(async (tx) => {
 					const doc = await tx.doc(SignInsDoc);
-					if (!signing && doc.people[target.person]?.[target.connector] === undefined) {
+					const kept = doc.people[target.person]?.[target.connector];
+					if (!signing && (kept === undefined || kept.key === true)) {
 						return;
 					}
 					doc.people[target.person] = {
@@ -333,7 +341,10 @@ export function signIns(deps: SignInDeps) {
 			}
 		},
 
-		/** Forget `person`'s sign-in to `connector`, and revoke its token at the server when the server offers that. */
+		/**
+		 * Forget `person`'s connection to `connector`, and revoke a sign-in's token at the server when the server offers
+		 * that; a key they typed has nothing to revoke.
+		 */
 		async disconnect(person: string, connector: string): Promise<void> {
 			const kept = (await harness.snapshot(SignInsDoc, context))?.people[person]?.[connector];
 			const state = sealer === undefined ? undefined : keptState(kept, sealer, person, connector);

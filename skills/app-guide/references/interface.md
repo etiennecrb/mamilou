@@ -142,10 +142,15 @@ The first use: a conversation about a private document with the web off, so noth
 **The owner's page.** Only the owner has «Gérer les connecteurs» (“Manage the connectors”) in «Préférences»
 (“Settings”), «Connecteurs» (“Connectors”), which opens the connectors page, /connectors:
 
-- «Ajouter un connecteur» (“Add a connector”) takes a name, a sentence, the https address of a remote MCP server and,
-  for one that takes a key, the key and the header it goes in. «Lire le serveur» (“Read the server”) opens a review of
-  what the server lists and says, with a mode proposed for each tool, «Jamais» (“Never”) for one that hands out access
-  to an account, such as a token; nothing is kept until «Confirmer» (“Confirm”).
+- «Ajouter un connecteur» (“Add a connector”) takes a name, a sentence and the https address of a remote MCP server.
+  Once the deployment has the key that seals typed keys, it asks «À qui il est» (“Whose it is”): «À la famille» (“The
+  family’s”), the default, for everyone, shared conversations included, with the key and the header it goes in for one
+  that takes a key; or «À chacun» (“Each person’s”), connected by each person with «Sa propre connexion» (“Their own
+  sign-in”), «Sa propre clé» (“Their own key”), in the header and after the word the owner names, or both. With their
+  own key, the owner types theirs, which reads the server and connects them; otherwise they sign in first. Each
+  connector there says whose it is. «Lire le serveur» (“Read the server”) opens a review of what the server lists and
+  says, with a mode proposed for each tool, «Jamais» (“Never”) for one that hands out access to an account, such as a
+  token; nothing is kept until «Confirmer» (“Confirm”).
 - Each built-in connector says «Prêt» (“Ready”) or «Il faut une clé» (“Needs a key”): without its key, no
   conversation has it.
 - Each connector has «Activé pour qui n’a pas choisi» (“On for anyone who never chose”): what a person has until they
@@ -161,10 +166,15 @@ The first use: a conversation about a private document with the web off, so noth
   apps': listed at each start, each night, when the Apps page opens and when a call names a tool the apps no longer
   have, a tool keeps its mode and a new one {assistant} does not know starts on «Jamais» (“Never”). While the apps
   have not answered since the start, their tools are listed again on their own until they do.
-- A server that is each person's, such as an app they use, takes their own sign-in: in «Préférences» (“Settings”),
-  «Connecteurs» (“Connectors”), they press «Se connecter» (“Connect”) and sign in with their own account, and
-  «Se déconnecter» (“Disconnect”) forgets it. It is in their private conversations only, never a shared one. When
-  their sign-in has ended, a call fails and says so: send them to connect again.
+- A connector that is each person's, such as an app they use, is in their private conversations and their own
+  scheduled tasks only, never a shared one, once they connected it in «Préférences» (“Settings”), «Connecteurs»
+  (“Connectors”), where each connector says whose it is: «Se connecter» (“Connect”) signs in with their own account,
+  and for one that takes their own key, they type it under «Ta clé» (“Your key”) and press «Enregistrer» (“Save”),
+  kept only if the server takes it. «Se déconnecter» (“Disconnect”) forgets either. When their sign-in has ended or
+  their key is gone or refused, a call fails and says so: send them to connect again. Once connected, «Tes modes» (“Your
+  modes”) under it lists its tools: each is «Celui de l’administrateur (…)» (“The administrator’s (…)”), the owner's
+  mode, or one they chose that is stricter, never looser. The stricter of theirs and the owner's applies, from their
+  next call, and their own modes outlast a Disconnect. A family connector's modes are the owner's alone.
 
 Asked to connect a new service, say the administrator adds it there, if the service offers a remote MCP server: you cannot add
 one yourself.

@@ -1,13 +1,15 @@
 // The SSE streams: a transcript snapshot per new entry, the costly conversation listing only when it can change, and a
 // page's parts only when they differ.
 import assert from "node:assert/strict";
+import { Duplex } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { type Context, Hono } from "hono";
 import { NotYours } from "../src/agent/agent.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
-import { type ChromeSource, streamConversation, streamSnapshots } from "../src/server/stream.ts";
+import { type ChromeSource, streamConversation, streamEncoding, streamSnapshots } from "../src/server/stream.ts";
 
 let nextId = 1;
 const user = (text: string) => ({
@@ -112,17 +114,30 @@ const plan = (steps: string[], done: number) => ({
 });
 
 /** Opens the conversation's stream and reads its events as they arrive. */
-function open(fixtures: ReturnType<typeof fixture>) {
-	return openStream((c) => streamConversation(c, fixtures.conversation, "en", {}, fixtures.chrome));
+function open(fixtures: ReturnType<typeof fixture>, encoding?: "br" | "gzip") {
+	return openStream((c) => streamConversation(c, fixtures.conversation, "en", {}, fixtures.chrome), encoding);
 }
 
-/** Opens the stream `handler` answers with and reads its events as they arrive. */
-async function openStream(handler: (c: Context) => Response | Promise<Response>) {
+/**
+ * Opens the stream `handler` answers with and reads its events as they arrive: compressed with `encoding` when given,
+ * and then decompressed chunk by chunk, so an event is read only once the server has flushed it.
+ */
+async function openStream(handler: (c: Context) => Response | Promise<Response>, encoding?: "br" | "gzip") {
 	const app = new Hono();
 	app.get("/stream", handler);
-	const response = await app.request("/stream");
+	const response = await app.request("/stream", encoding && { headers: { "Accept-Encoding": encoding } });
 	assert.ok(response.body);
-	const reader = response.body.getReader();
+	assert.equal(response.headers.get("content-encoding"), encoding ?? null);
+	const body =
+		encoding === undefined
+			? response.body
+			: response.body.pipeThrough(
+					Duplex.toWeb(encoding === "br" ? createBrotliDecompress() : createGunzip()) as ReadableWritablePair<
+						Uint8Array,
+						Uint8Array
+					>,
+				);
+	const reader = body.getReader();
 	const decoder = new TextDecoder();
 	let text = "";
 	const count = (event: string) => text.match(new RegExp(`^event: ${event}$`, "gm"))?.length ?? 0;
@@ -131,8 +146,11 @@ async function openStream(handler: (c: Context) => Response | Promise<Response>)
 		async until(event: string, n: number) {
 			const deadline = Date.now() + 3_000;
 			while (count(event) < n) {
-				assert.ok(Date.now() < deadline, `expected ${n} ${event} events, got ${count(event)}`);
-				const { value, done } = await reader.read();
+				// Raced against the deadline: an event the server never flushes would otherwise wait forever.
+				const late = sleep(deadline - Date.now(), undefined, { ref: false }).then(() =>
+					assert.fail(`expected ${n} ${event} events, got ${count(event)}`),
+				);
+				const { value, done } = await Promise.race([reader.read(), late]);
 				assert.equal(done, false, "the stream ended early");
 				text += decoder.decode(value, { stream: true });
 			}
@@ -147,6 +165,7 @@ async function openStream(handler: (c: Context) => Response | Promise<Response>)
 		/** Everything received so far. */
 		text: () => text,
 		close: () => reader.cancel(),
+		headers: response.headers,
 	};
 }
 
@@ -400,4 +419,83 @@ test("the queued messages' request IDs are read once each, not at every frame, a
 	} finally {
 		await stream.close();
 	}
+});
+
+test("a stream is compressed with brotli when the browser accepts it, else gzip, else not at all", () => {
+	assert.equal(streamEncoding("gzip, deflate, br, zstd"), "br", "brotli whatever the browser's order");
+	assert.equal(streamEncoding("GZIP;q=1, BR;q=0.1"), "br", "and whatever its weight");
+	assert.equal(streamEncoding("gzip, deflate"), "gzip");
+	assert.equal(streamEncoding("br;q=0, gzip"), "gzip", "brotli refused");
+	assert.equal(streamEncoding("br;q=0, *"), "gzip", "the wildcard stands only for what the header does not name");
+	assert.equal(streamEncoding("*"), "br");
+	assert.equal(streamEncoding("gzip;q=0"), "identity");
+	assert.equal(streamEncoding("br;q=0, gzip;q=0, *"), "identity");
+	assert.equal(streamEncoding("*;q=0"), "identity");
+	assert.equal(streamEncoding("deflate, identity"), "identity");
+	assert.equal(streamEncoding(""), "identity");
+	assert.equal(streamEncoding(undefined), "identity");
+});
+
+test("a stream says it depends on the browser's encodings, and asks proxies to leave it as it is, compressed or not", async () => {
+	for (const encoding of ["br", "gzip", undefined] as const) {
+		const stream = await openStream(
+			(c) => streamSnapshots(c, "the test page", { render: async () => ({}), subscribe: () => () => {} }),
+			encoding,
+		);
+		try {
+			assert.equal(stream.headers.get("content-type"), "text/event-stream");
+			assert.equal(stream.headers.get("cache-control"), "no-cache, no-transform");
+			assert.equal(stream.headers.get("vary"), "Accept-Encoding");
+		} finally {
+			await stream.close();
+		}
+	}
+});
+
+for (const encoding of ["br", "gzip"] as const) {
+	test(`a page's stream compressed with ${encoding} stops listening when the browser goes, with events still unread`, async () => {
+		let version = 1;
+		const listeners = new Set<() => void>();
+		let unsubscribed = false;
+		const stream = await openStream(
+			(c) =>
+				streamSnapshots(c, "the test page", {
+					render: async () => ({ part: `<p>${version}</p>`.repeat(200) }),
+					subscribe(listener) {
+						listeners.add(listener);
+						return () => {
+							listeners.delete(listener);
+							unsubscribed = true;
+						};
+					},
+				}),
+			encoding,
+		);
+		try {
+			await stream.until("part", 1);
+			assert.match(stream.text(), /^event: part\ndata: <p>1<\/p>/);
+			for (; version <= 5; version++) {
+				for (const listener of listeners) {
+					listener();
+				}
+				await sleep(120);
+			}
+		} finally {
+			await stream.close();
+		}
+		const deadline = Date.now() + 3_000;
+		while (!unsubscribed) {
+			assert.ok(Date.now() < deadline, "the stream stopped listening when the browser went");
+			await sleep(10);
+		}
+	});
+}
+
+test("a compressed stream the server ends ends whole, every event before it decoded", async () => {
+	const fixtures = fixture([user("hello")]);
+	fixtures.chrome.allowed = async () => false;
+	const stream = await open(fixtures, "br");
+	await stream.until("entries", 1);
+	while (!(await stream.ended())) {}
+	assert.match(stream.text(), /\n\n$/, "the last event whole");
 });
