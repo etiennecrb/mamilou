@@ -17,7 +17,8 @@
 // The `approvals` extension wraps every tool whose mode is not Always, and every tool of a connector each person's, and
 // is installed again whenever the owner changes a mode or the catalog changes. A person's own mode is read at each
 // call, with the person the conversation acts as (its owner while private, as in their own scheduled run): their Ask
-// shows the card as the owner's does, their Auto asks the guard, and their Never refuses the call.
+// shows the card as the owner's does, their Auto asks the guard, and their Never refuses the call, the tool besides left
+// out of what their conversations offer the model from their next message (`select` in `connectors.ts`).
 //
 // A call held for an answer is recorded in the conversation's `app.allowed` (`connectors.ts`), with its arguments as
 // the tool received them, then shows the card and ends the turn, as a question does. The person's answer goes there

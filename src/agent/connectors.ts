@@ -11,7 +11,8 @@
 // where one has a switch of its own. A conversation that has a connector off has its extensions removed from its
 // `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's (`takesLibraryAway`): its
 // tools leave the next request, and the prompt's sections that speak of them with them (`tools.ts`), while the
-// transcript keeps the calls already made.
+// transcript keeps the calls already made. A tool of a connector each person's that its person turned off for
+// themselves (`modes.ts`) leaves only the tools offered to the model (`modelTools: { remove }`).
 //
 // The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
 
@@ -25,6 +26,7 @@ import {
 	defineDoc,
 	type Extension,
 	type Harness,
+	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
@@ -457,6 +459,26 @@ export function reselect(
 		: { add: installedOf(add, byName), remove: installedOf(remove, byName) };
 }
 
+/**
+ * The change of the tools a conversation offers the model that leaves out `hidden`, and only them: the app loads no
+ * deferred tool, so its filter holds nothing else. `undefined` when the stored filter already says so, since a change
+ * costs the prompt's cache.
+ */
+function hiding(
+	stored: AgentState["modelTools"] | null | undefined,
+	hidden: readonly ToolRegistration[],
+): AgentChange["modelTools"] | undefined {
+	// The app never stores a list of its own.
+	if (Array.isArray(stored)) {
+		return undefined;
+	}
+	const before = new Set(stored?.remove ?? []);
+	if (before.size === hidden.length && hidden.every((tool) => before.has(tool.name))) {
+		return undefined;
+	}
+	return hidden.length === 0 ? null : { remove: hidden };
+}
+
 /** The extensions of `names` that are installed, in order. */
 function installedOf(names: readonly string[], byName: (name: string) => Extension | undefined): Extension[] {
 	return names.map(byName).filter((extension): extension is Extension => extension !== undefined);
@@ -522,6 +544,9 @@ export function connectors(deps: ConnectorDeps) {
 		person?: string,
 	): Promise<void> {
 		const wanted = new Map(change);
+		// The tools of a connector each person's that its person turned off for themselves: not offered to the model,
+		// besides being refused at the call (`modes.ts`).
+		const hidden: ToolRegistration[] = [];
 		if (person !== undefined) {
 			const own = await tx.doc(Allowed, id);
 			const choices = await tx.doc(Connections);
@@ -531,7 +556,7 @@ export function connectors(deps: ConnectorDeps) {
 			const shared = signing && (await deps.isShared(tx, id));
 			const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
 			const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
-			for (const { connector, extensions, brought, fallback } of listed) {
+			for (const { connector, extensions, brought, fallback, personal } of listed) {
 				const on = allowed.has(connector.id) && connectorOn(connector.id, own, choices, person, fallback);
 				for (const extension of extensions) {
 					wanted.set(extension, on);
@@ -539,11 +564,20 @@ export function connectors(deps: ConnectorDeps) {
 				for (const extension of brought) {
 					wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
 				}
+				if (on && personal !== undefined) {
+					const tools = extensions.flatMap((extension) => extension.tools ?? []);
+					hidden.push(...tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never"));
+				}
 			}
 		}
-		const selection = reselect((await tx.doc(AgentDoc, id)).extensions, wanted, defaults(), byName);
-		if (selection !== undefined) {
-			await configure(tx, id, { extensions: selection });
+		const stored = await tx.doc(AgentDoc, id);
+		const selection = reselect(stored.extensions, wanted, defaults(), byName);
+		const modelTools = person === undefined ? undefined : hiding(stored.modelTools, hidden);
+		if (selection !== undefined || modelTools !== undefined) {
+			await configure(tx, id, {
+				...(selection === undefined ? {} : { extensions: selection }),
+				...(modelTools === undefined ? {} : { modelTools }),
+			});
 		}
 	}
 
