@@ -148,6 +148,12 @@ test("an account is made once, found again with its rights set anew, and refused
 		409,
 		"a deleted account's login stays reserved",
 	);
+	const back = await api(cliquet, "PUT", "/embed/people/alice-2", { email: "alice@example.com", rights: [] });
+	assert.deepEqual(
+		[back.status, back.json],
+		[201, { login: "alice-2", email: "alice@example.com", rights: [] }],
+		"its address is free: the same person gets a new account, under another login",
+	);
 });
 
 test("a token is minted as `embed: <name>`, replaces the person's token of that name, and is refused once revoked", async () => {
