@@ -322,10 +322,11 @@ export type McpServer = {
 	 */
 	retire?(): Promise<void>;
 	/**
-	 * Close person `person`'s connection, for a server whose calls carry each person's own sign-in or key, once theirs
-	 * changed: their next call opens a new one, never going on with the old.
+	 * Close one connection of a server that keeps several: person `of`'s, for a server whose calls carry each person's
+	 * own sign-in or key, once theirs changed; or caller `of`'s, by its key (`Callers`), once that account is gone. A
+	 * call under way on it fails, and their next call opens a new one, never going on with the old one's session.
 	 */
-	drop?(person: string): Promise<void>;
+	drop?(of: string): Promise<void>;
 };
 
 /** `mcp__<server>__<tool>`, sanitized like pi's own MCP bridge, with a hash suffix when the name is too long. */
@@ -797,7 +798,8 @@ export type Callers = {
  * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the app
  * gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension of
  * their own, `part`, over the same connections. With `callers`, each call goes through its caller's connection, opened
- * at their first call and closed when idle (IDLE_MS); the app's own calls too when they name one, else `options`'.
+ * at their first call and closed when idle (IDLE_MS), or when that caller is gone (`drop`); the app's own calls too
+ * when they name one, else `options`'.
  */
 export function storedMcpServer(
 	options: McpServerOptions,
@@ -867,6 +869,12 @@ export function storedMcpServer(
 			call: (name, args, as) => keeperAs(as).call(name, args, safeOf(name)),
 			read: (uri, as) => keeperAs(as).read(uri),
 			list: (as) => keeperAs(as).list(),
+		},
+		async drop(as) {
+			const held = kept.get(as);
+			kept.delete(as);
+			clearTimeout(held?.idle);
+			await held?.keep.close();
 		},
 		close: () => all((keeping) => keeping.close()),
 		retire: () => all((keeping) => keeping.retire()),

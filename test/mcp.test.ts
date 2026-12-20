@@ -15,6 +15,7 @@ import {
 	type McpServer,
 	mcpToolName,
 	openMcpServer,
+	personalMcpServer,
 	readMcpServer,
 	storedMcpServer,
 } from "../src/agent/mcp.ts";
@@ -517,4 +518,113 @@ test("a bearer's token goes in the Authorization header, and a 401 is handed to 
 		sent.slice(1).every((header) => header === "Bearer second"),
 		"every request after carries it",
 	);
+});
+
+/** Connections opened one after the other, each a stand-in that counts its calls and whether it was closed. */
+function connections() {
+	const opened: { as: string; calls: number; closed: boolean }[] = [];
+	const open = (as: string) => async (): Promise<McpConnection> => {
+		const state = { as, calls: 0, closed: false };
+		opened.push(state);
+		return {
+			listTools: async () => [search],
+			callTool: async () => {
+				state.calls += 1;
+				return text(`as ${as}`);
+			},
+			close: async () => {
+				state.closed = true;
+			},
+		};
+	};
+	return { opened, open };
+}
+
+test("closing one caller's connection to a server leaves the others open, and their next call opens a new one", async () => {
+	const { opened, open } = connections();
+	const asked: string[] = [];
+	const server = storedMcpServer(
+		{ name: "apps", url: "https://apps.invalid/mcp", connect: open("the app") },
+		{ tools: [search] },
+		"Apps.",
+		undefined,
+		undefined,
+		{
+			of: async (id) => (id === 1 ? "own ann@family" : "own bob@family"),
+			optionsFor: (key) => {
+				asked.push(key);
+				return { name: "apps", url: "https://apps.invalid/mcp", connect: open(key) };
+			},
+		},
+	);
+	try {
+		const call = (conversationId: number) =>
+			server.extension.tools?.[0]?.execute({ query: "x" }, { conversationId } as never, {} as never);
+		await call(1);
+		await call(2);
+		await call(1);
+		assert.deepEqual(asked, ["own ann@family", "own bob@family"], "one connection for each caller, kept between calls");
+
+		await server.drop?.("own ann@family");
+		assert.deepEqual(
+			opened.map((connection) => [connection.as, connection.closed]),
+			[
+				["own ann@family", true],
+				["own bob@family", false],
+			],
+		);
+		// A caller with no connection open is dropped just the same.
+		await server.drop?.("family ann@family");
+
+		assert.match(JSON.stringify((await call(1))?.output), /as own ann@family/);
+		await call(2);
+		assert.deepEqual(
+			asked,
+			["own ann@family", "own bob@family", "own ann@family"],
+			"the dropped caller's options are asked again, and the other's connection goes on",
+		);
+		assert.deepEqual(
+			opened.map((connection) => [connection.as, connection.calls, connection.closed]),
+			[
+				["own ann@family", 2, true],
+				["own bob@family", 2, false],
+				["own ann@family", 1, false],
+			],
+		);
+	} finally {
+		await server.close();
+	}
+	assert.ok(opened.every((connection) => connection.closed));
+});
+
+test("closing one person's connection to a server each signs in to makes their next call ask for theirs again", async () => {
+	const { opened, open } = connections();
+	const asked: string[] = [];
+	const server = personalMcpServer("app", { tools: [search] }, "App.", {
+		personOf: async (id) => (id === 1 ? "ann@family" : "bob@family"),
+		optionsFor: async (person) => {
+			asked.push(person);
+			return { name: "app", url: "https://app.invalid/mcp", connect: open(person) };
+		},
+	});
+	try {
+		const call = (conversationId: number) =>
+			server.extension.tools?.[0]?.execute({ query: "x" }, { conversationId } as never, {} as never);
+		await call(1);
+		await call(2);
+		await server.drop?.("ann@family");
+		await call(1);
+		await call(2);
+		assert.deepEqual(asked, ["ann@family", "bob@family", "ann@family"]);
+		assert.deepEqual(
+			opened.map((connection) => [connection.as, connection.calls, connection.closed]),
+			[
+				["ann@family", 1, true],
+				["bob@family", 2, false],
+				["ann@family", 1, false],
+			],
+		);
+	} finally {
+		await server.close();
+	}
 });
