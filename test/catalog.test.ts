@@ -131,6 +131,9 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		}),
 		tool("fetch.it"),
 		tool("create_token", { annotations: { readOnlyHint: true } }),
+		tool("screen_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ["app"] } } }),
+		tool("both_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ["model", "app"] } } }),
+		tool("odd_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: "app" } } }),
 		...Array.from({ length: 30 }, (_, i) => tool(`more_${i}`, { annotations: { readOnlyHint: true } })),
 	];
 	const review = reviewed({ tools, instructions: "Use it‮ well." }, "x");
@@ -145,9 +148,13 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		"never",
 		"a tool that hands out access, as an added Cliquet's, is never the model's, whatever it says of itself",
 	);
+	const modeOf = (name: string) => review.tools.find((listed) => listed.name === name)?.mode;
+	assert.equal(modeOf("screen_call"), "never", "a tool only a screen may call is never the model's");
+	assert.equal(modeOf("both_call"), "always", "one the model may call too is proposed as any other");
+	assert.equal(modeOf("odd_call"), "always", "a visibility that is not a list says nothing");
 	assert.equal(
 		review.tools.length,
-		35,
+		38,
 		"a name listed twice, or two the model would call the same, is kept once, and a name no tool may have is left out",
 	);
 	assert.equal(review.tools.at(-1)?.mode, "never", "past the first 30, Never");
