@@ -38,7 +38,7 @@ import {
 	toolOf,
 } from "./catalog.ts";
 import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
-import { BUILT_IN_CONNECTORS, type BuiltInConnector, takesKey } from "./connectors.ts";
+import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
 import {
@@ -345,6 +345,7 @@ export function connectorHost(deps: HostDeps) {
 			address: entry.address,
 			key: entry.key,
 			signIn: entry.signIn,
+			personalKey: entry.personalKey,
 			label: entry.label,
 			sentence: entry.sentence,
 			guidance: entry.guidance,
@@ -360,13 +361,13 @@ export function connectorHost(deps: HostDeps) {
 		};
 		const opening = `${entry.label}: ${entry.sentence}`;
 		const options = optionsOf(entry.id, entry.address, entry.key);
-		const server =
-			entry.signIn === undefined
-				? storedMcpServer(options, listing, opening)
-				: personalMcpServer(entry.id, listing, opening, {
-						personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
-						optionsFor: (person) => signedInOptions(entry.id, entry.address, { person }),
-					});
+		// One each person's never goes with the family's options: its calls carry their person's own sign-in.
+		const server = isPersonal(entry)
+			? personalMcpServer(entry.id, listing, opening, {
+					personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
+					optionsFor: (person) => signedInOptions(entry.id, entry.address, { person }),
+				})
+			: storedMcpServer(options, listing, opening);
 		swapServer(before?.server, server);
 		added.set(entry.id, { server, fingerprint });
 		for (const tool of entry.tools) {

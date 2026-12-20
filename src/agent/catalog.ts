@@ -19,7 +19,14 @@ import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { type AddressProblem, publicAddress } from "./address.ts";
 import { ACCESS_TOOLS, FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
-import { BUILT_IN_CONNECTORS, builtInServer, type ConnectorView, takesKey } from "./connectors.ts";
+import {
+	BUILT_IN_CONNECTORS,
+	builtInServer,
+	type ConnectorView,
+	isPersonal,
+	type PersonalWays,
+	takesKey,
+} from "./connectors.ts";
 import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { cut, plain, visible, visibleLine } from "./text.ts";
@@ -113,6 +120,12 @@ export type CatalogKey = { header: string; sealed: Sealed };
  */
 export type SignInClient = { clientId?: string; clientSecret?: Sealed; registered?: Sealed };
 
+/**
+ * The header each person's own key goes in, for a connector each person connects with a key of their own, and the word
+ * before the key in it, such as `Bearer`: the owner's, fixed once the connector is added.
+ */
+export type PersonalKey = { header: string; prefix?: string };
+
 /** A connector the owner added. */
 export type CatalogEntry = {
 	/** The namespace of its tools (`mcp__<id>__…`) and its extension (`mcp-<id>`): fixed, transcripts name it. */
@@ -124,8 +137,13 @@ export type CatalogEntry = {
 	sentenceYours?: string;
 	address: string;
 	key?: CatalogKey;
-	/** Present when each person signs in: then it has no key, and is in their private conversations only. */
+	/**
+	 * Present when each person signs in. With it or `personalKey`, the connector is each person's (`isPersonal`): it
+	 * has no key of the family's, and is in their private conversations only.
+	 */
 	signIn?: SignInClient;
+	/** Present when each person types a key of their own, beside a sign-in or alone. */
+	personalKey?: PersonalKey;
 	/** What a person who never chose has. */
 	on: boolean;
 	tools: CatalogTool[];
@@ -155,6 +173,8 @@ export type Review = {
 	 * (`readSignedIn`): until then it has no tools (`waitsForSignIn`), and its page sends the owner to sign in.
 	 */
 	signIn?: SignInClient;
+	/** For a server each person types a key of their own for: the header it goes in, and the word before it. */
+	personalKey?: PersonalKey;
 	tools: CatalogTool[];
 	guidance?: string;
 	changes?: ReviewChanges;
@@ -262,10 +282,11 @@ export type BuiltInRow = {
 };
 
 /** A connector the owner added, as their page shows it: never its key, only the header it goes in. */
-export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn"> & {
+export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "personalKey"> & {
+	/** The header the family's key goes in, when it has one. */
 	header?: string;
-	/** Whether each person signs in to it. */
-	signsIn?: boolean;
+	/** For a connector each person's: how each connects it. Absent for the family's. */
+	personal?: PersonalWays;
 	tools: ToolRow[];
 };
 
@@ -555,7 +576,7 @@ export function catalog(deps: CatalogDeps) {
 				if (listed.at <= now() - REVIEW_TTL_MS) {
 					delete doc.reviews[id];
 					if (
-						listed.signIn !== undefined &&
+						isPersonal(listed) &&
 						!Object.hasOwn(doc.entries, listed.connector) &&
 						listed.connector !== review.connector
 					) {
@@ -679,10 +700,9 @@ export function catalog(deps: CatalogDeps) {
 			if (entry === undefined) {
 				throw new CatalogError("gone");
 			}
-			const as: ReadAs =
-				entry.signIn === undefined
-					? { ...(entry.key === undefined ? {} : { key: entry.key }) }
-					: { signIn: { person: by } };
+			const as: ReadAs = isPersonal(entry)
+				? { signIn: { person: by } }
+				: { ...(entry.key === undefined ? {} : { key: entry.key }) };
 			const next = reviewed(await readServer(entry.address, as, id), id, entry.tools);
 			const review: Review = {
 				id: crypto.randomUUID(),
@@ -693,6 +713,7 @@ export function catalog(deps: CatalogDeps) {
 				address: entry.address,
 				...(entry.key === undefined ? {} : { key: plain(entry.key) }),
 				...(entry.signIn === undefined ? {} : { signIn: plain(entry.signIn) }),
+				...(entry.personalKey === undefined ? {} : { personalKey: plain(entry.personalKey) }),
 				...next,
 				changes: changesOf(entry, next),
 				by,
@@ -789,6 +810,7 @@ export function catalog(deps: CatalogDeps) {
 					address: review.address,
 					...(key === undefined ? {} : { key }),
 					...(review.signIn === undefined ? {} : { signIn: plain(review.signIn) }),
+					...(review.personalKey === undefined ? {} : { personalKey: plain(review.personalKey) }),
 					on: before?.on ?? true,
 					tools,
 					...(review.guidance === undefined ? {} : { guidance: review.guidance }),
@@ -802,13 +824,16 @@ export function catalog(deps: CatalogDeps) {
 			return made ?? "";
 		},
 
-		/** Let review `id` go unconfirmed: the owner's sign-in made for it goes too, when no connector keeps it. */
+		/**
+		 * Let review `id` go unconfirmed: the owner's own connection made for it, a sign-in or a key, goes too, when no
+		 * connector keeps it.
+		 */
 		async cancel(id: string): Promise<void> {
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(Catalog);
 				const review = doc.reviews[id];
 				delete doc.reviews[id];
-				if (review?.signIn !== undefined && !Object.hasOwn(doc.entries, review.connector)) {
+				if (review !== undefined && isPersonal(review) && !Object.hasOwn(doc.entries, review.connector)) {
 					await deps.forgetSignIns(tx, review.connector);
 				}
 			}, context);
@@ -844,8 +869,8 @@ export function catalog(deps: CatalogDeps) {
 				if (entry === undefined) {
 					throw new CatalogError("gone");
 				}
-				// One each person signs in to takes no key of the family's.
-				if (entry.signIn !== undefined && key !== undefined && key !== null) {
+				// One each person's takes no key of the family's.
+				if (isPersonal(entry) && key !== undefined && key !== null) {
 					throw new CatalogError("badKey");
 				}
 				if (label !== undefined) {

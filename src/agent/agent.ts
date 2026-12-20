@@ -71,7 +71,7 @@ import {
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
-import { Allowed, BUILT_IN_CONNECTORS, builtInView, connectors, takesKey } from "./connectors.ts";
+import { Allowed, BUILT_IN_CONNECTORS, builtInView, connectors, personalOf, takesKey } from "./connectors.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
@@ -774,11 +774,11 @@ export async function openAgent(
 					};
 				},
 			),
-			// Never a key or a client's secret: a key's header, and whether each person signs in.
-			added: Object.values(state.entries).map(({ key, tools: listed, signIn, ...entry }) => ({
+			// Never a key or a client's secret: a key's header, and how each person connects one each person's.
+			added: Object.values(state.entries).map(({ key, tools: listed, signIn, personalKey, ...entry }) => ({
 				...plain(entry),
 				...(key === undefined ? {} : { header: key.header }),
-				...(signIn === undefined ? {} : { signsIn: true }),
+				...personalOf(plain({ signIn, personalKey })),
 				tools: listed.map((tool) => ({ name: mcpToolName(entry.id, tool.name), mode: tool.mode, closed: false })),
 			})),
 			own: tools.own.map(row),

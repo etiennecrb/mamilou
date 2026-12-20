@@ -422,10 +422,10 @@ function ConnectorSettings({
 		<>
 			{connectors.length > 0 && (
 				<div class="settings-card">
-					{connectors.map(({ connector, available, on, signIn }) => {
+					{connectors.map(({ connector, available, on, personal }) => {
 						const id = `settings-connector-${connector.id}`;
 						const copy = connectorCopy(language, connector);
-						const toConnect = signIn !== undefined && !signIn.connected;
+						const toConnect = personal !== undefined && personal.connected === undefined;
 						return (
 							<SettingsRow
 								label={copy.label}
@@ -437,7 +437,7 @@ function ConnectorSettings({
 										<p>{copy.about}</p>
 										{!available && <p>{t(language, "connectorUnavailable")}</p>}
 										{toConnect && <p>{t(language, "connectorConnectHint")}</p>}
-										{signIn?.connected === true && <p>{t(language, "connectorSignedIn")}</p>}
+										{personal?.connected !== undefined && <p>{t(language, "connectorSignedIn")}</p>}
 									</>
 								}
 							>
@@ -456,7 +456,7 @@ function ConnectorSettings({
 									</button>
 								) : (
 									<>
-										{signIn?.connected === true && (
+										{personal?.connected !== undefined && (
 											<button
 												class="btn"
 												data-variant="ghost"
