@@ -7,7 +7,8 @@
 //   `publicFetch` (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being
 //   offered its tools at their next request. One each person's has a connection per person (`personalMcpServer`), with
 //   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in;
-// - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`).
+// - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
+//   every tool of a connector each person's wrapped, to read at each call the mode its person set for themselves.
 //
 // The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
 // (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
@@ -35,6 +36,7 @@ import {
 	CatalogError,
 	type CatalogKey,
 	type CatalogState,
+	catalogToolOf,
 	keyPurpose,
 	type PersonalKey,
 	personalKeyPurpose,
@@ -226,6 +228,13 @@ export function connectorHost(deps: HostDeps) {
 			deps.guard,
 			(name) => modeIn(state, name),
 			(name) => deps.asksWhen?.(name),
+			{
+				connectorOf: (name) => {
+					const entry = catalogToolOf(state, name)?.entry;
+					return entry !== undefined && isPersonal(entry) ? entry.id : undefined;
+				},
+				personOf: deps.personOf,
+			},
 		);
 		registry.install(approvals);
 		listed = [...extensions, approvals];

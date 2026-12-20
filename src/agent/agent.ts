@@ -76,6 +76,7 @@ import {
 	BUILT_IN_CONNECTORS,
 	builtInView,
 	connectors,
+	forgetOwnModes,
 	personalKeyIn,
 	personalOf,
 	SignInsDoc,
@@ -120,7 +121,7 @@ import { keptScreenOf, mcpToolName } from "./mcp.ts";
 import { messenger, type OutgoingMessage, openingTitle } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
-import { approvals, CLOSED_TOOLS, modeIn } from "./modes.ts";
+import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import {
@@ -758,7 +759,11 @@ export async function openAgent(
 		validKey: (id, value) => id !== "calendar" || serviceAccountKeyOf(value) !== undefined,
 		signIn: () => signing.problem(),
 		changed: () => host.refresh(harness, context),
-		forgetSignIns: (tx, id) => signing.forget(tx, id),
+		// Everyone's sign-in or key to a connector removed goes with it, and the modes each person set on its tools.
+		forgetSignIns: async (tx, id) => {
+			await signing.forget(tx, id);
+			await forgetOwnModes(tx, id);
+		},
 	});
 	// What the owner's page reaches of it: everything but a person's own key, which only that person saves
 	// (`connectors.saveKey`), closing their open connection as it does.
@@ -868,6 +873,8 @@ export async function openAgent(
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
 	const approving = approvals({ harness, context, now, sendDecision, withheld });
+	// The modes each person sets for themselves on the tools of the connectors each person's (`modes.ts`).
+	const ownModesOf = ownModes({ harness, context });
 	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
 	const libraries = librarian({
 		harness,
@@ -1957,6 +1964,12 @@ export async function openAgent(
 			 */
 			connectors: {
 				...keeper.of(person),
+				/**
+				 * The tools of connector `id`, each person's, with the modes they set for themselves, stricter than the
+				 * owner's (`modes`), and setting one (`setMode`): an OwnModeError for a connector that is the family's, a tool
+				 * not of it or a mode looser than the owner's. Their next call goes by it.
+				 */
+				...ownModesOf(person),
 				/** Start their sign-in to connector `id`: the address of the server's sign-in page their browser goes to. */
 				connect: (id: string) => signing.begin({ person, connector: id }),
 				/**
