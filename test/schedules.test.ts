@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ConversationId, SetTimer } from "@earendil-works/pi-durable";
+import { AgentDoc, type ConversationId, type SetTimer } from "@earendil-works/pi-durable";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
 
@@ -23,12 +23,16 @@ delete process.env.EXA_API_KEY;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
+// A connector each person signs in to, which the owner connects to through the faux authorization server.
+process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
+process.env.APP_URL = "http://127.0.0.1:8765";
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { instantAt, nextDue, ruleOf, ScheduleError, scheduleText, schedulesPrompt } = await import(
 	"../src/agent/schedules.ts"
 );
+const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { isScheduleProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { ruleWords, ScheduleCard, ScheduledBubble, ScheduledView, schedulingLine } = await import(
@@ -686,6 +690,54 @@ test("a family schedule tells everyone who did not mute it, and anyone in the fa
 		assert.equal((await itemOf(agent, id))?.next, undefined);
 		await you.schedules.remove(id);
 		assert.equal(await itemOf(agent, id), undefined);
+	} finally {
+		await agent.close();
+	}
+});
+
+/** The extensions run conversation `id` adds to the host's, as its first turn had them. */
+async function addedIn(agent: Agent, id: ConversationId): Promise<string[]> {
+	const conversation = await agent.as(OWNER).get(id);
+	assert.ok(conversation);
+	return conversation.commit(async (tx) => {
+		const stored = (await tx.doc(AgentDoc, id)).extensions;
+		return stored === null || stored === undefined || Array.isArray(stored) ? [] : [...(stored.add ?? [])];
+	}, BACKGROUND_CONTEXT);
+}
+
+test("a family schedule's run is never offered its owner's own sign-in connectors, while their own run is", async () => {
+	const clock = fakeClock(Date.parse("2027-01-15T05:00:00Z"));
+	const agent = await openAgent(clock);
+	try {
+		const me = agent.as(OWNER);
+		const catalog = me.catalog;
+		assert.ok(catalog);
+		// The owner adds a connector each person signs in to, and signs in to read it: they are connected.
+		const review = await catalog.propose(OWNER, {
+			label: "App",
+			sentence: "An app.",
+			address: DEV_SIGN_IN_ADDRESS,
+			signIn: true,
+		});
+		const state = (await catalog.signInFor(review)).searchParams.get("state") ?? "";
+		await me.connectors.signedIn({ state, code: "faux-code" });
+		const connector = await catalog.confirm(OWNER, review, { modes: {}, sentence: "yours" });
+		const extension = `mcp-${connector}`;
+
+		const own = await scheduled(agent, "What time is it, for me?");
+		await me.schedules.runNow(own);
+		await until(async () => (await runsOf(agent, own))[0]?.state === "answered", "the owner's run");
+		const [ownRun] = await runsOf(agent, own);
+		assert.ok((await addedIn(agent, ownRun?.conversation as ConversationId)).includes(extension));
+
+		const family = await scheduled(agent, "family, What time is it, for us?", true);
+		await me.schedules.runNow(family);
+		await until(async () => (await runsOf(agent, family))[0]?.state === "answered", "the family's run");
+		const [familyRun] = await runsOf(agent, family);
+		assert.ok(
+			!(await addedIn(agent, familyRun?.conversation as ConversationId)).includes(extension),
+			"nobody's sign-in goes in a shared conversation, from its first turn",
+		);
 	} finally {
 		await agent.close();
 	}
