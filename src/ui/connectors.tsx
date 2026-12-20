@@ -330,7 +330,7 @@ function AddedCard({
 					</button>
 				</ActionsMenu>
 			</div>
-			{row.signsIn === true && <p class="text-xs text-muted-foreground">{t(language, "catalogSignsIn")}</p>}
+			{row.personal !== undefined && <p class="text-xs text-muted-foreground">{t(language, "catalogSignsIn")}</p>}
 			{row.header !== undefined && <p class="text-xs text-muted-foreground">{t(language, "catalogKeyTyped")}</p>}
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
 			<Fold id={`${id}-words`} label={t(language, "catalogChange")}>
@@ -343,7 +343,8 @@ function AddedCard({
 					</div>
 				</form>
 			</Fold>
-			{sealing && row.signsIn !== true && (
+			{/* A key of the family's, which only a connector that is the family's takes. */}
+			{sealing && row.personal === undefined && (
 				<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
 					<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
 						<KeyFields id={id} header={row.header} language={language} required />

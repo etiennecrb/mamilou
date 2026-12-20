@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
-import type { CatalogState } from "./catalog.ts";
+import type { CatalogEntry, CatalogState, PersonalKey } from "./catalog.ts";
 import type { Sealed } from "./seal.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
@@ -282,13 +282,36 @@ export type ConnectorView =
 	| { id: string; builtIn: true; label: MessageKey; about: MessageKey }
 	| { id: string; builtIn: false; label: string; about: string };
 
+/**
+ * How each person connects a connector that is each person's: with their own sign-in, with a key of their own in the
+ * header the owner named, after the word the owner named, or either way.
+ */
+export type PersonalWays = { signIn: boolean; key?: PersonalKey };
+
+/** Whether catalog connector `entry`, or a review of one, is each person's: they sign in, or type a key of their own. */
+export function isPersonal(entry: Pick<CatalogEntry, "signIn" | "personalKey">): boolean {
+	return entry.signIn !== undefined || entry.personalKey !== undefined;
+}
+
+/** How each person connects catalog connector `entry`, as `{ personal }`; nothing for one that is the family's. */
+export function personalOf(entry: Pick<CatalogEntry, "signIn" | "personalKey">): { personal?: PersonalWays } {
+	if (!isPersonal(entry)) {
+		return {};
+	}
+	const key = entry.personalKey;
+	return { personal: { signIn: entry.signIn !== undefined, ...(key === undefined ? {} : { key }) } };
+}
+
 /** A connector as Settings shows it: whether it is set up, and the person's choice. */
 export type ConnectorSetting = {
 	connector: ConnectorView;
 	available: boolean;
 	on: boolean;
-	/** For a connector each person signs in to: whether they did. Until then, Settings offers Connect, not a switch. */
-	signIn?: { connected: boolean };
+	/**
+	 * For a connector each person's: the ways it offers, and how this person connected it, by their sign-in or their
+	 * key, when they did. Until then, Settings offers to connect it, not a switch. Absent for the family's.
+	 */
+	personal?: PersonalWays & { connected?: "signIn" | "key" };
 };
 
 /** A connector's switch as the composer's + shows it: what the conversation, or the draft, has. */
@@ -312,7 +335,6 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 			extensions: connectorExtensions(connector.id),
 			brought: [...(connector.brings ?? [])],
 			fallback: state?.builtIn[connector.id]?.on ?? true,
-			signIn: false,
 			// One that takes no key is set up by the deployment alone: until it is, there is nothing to show of it.
 			shownUnset: takesKey(connector),
 		})),
@@ -321,7 +343,7 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 			extensions: [mcpExtensionName(entry.id)],
 			brought: [],
 			fallback: entry.on,
-			signIn: entry.signIn !== undefined,
+			...personalOf(entry),
 			shownUnset: true,
 		})),
 	];
@@ -329,20 +351,25 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 
 /**
  * A connector as the list gives it: how it is named, its extensions, those a skill brings into a conversation, its
- * default, whether each person signs in, and whether Settings shows it while it is not set up.
+ * default, how each person connects it when it is each person's, and whether Settings shows it while it is not set up.
  */
 type Listed = {
 	view: ConnectorView;
 	extensions: string[];
 	brought: string[];
 	fallback: boolean;
-	signIn: boolean;
+	personal?: PersonalWays;
 	shownUnset: boolean;
 };
 
-/** Whether `person` signed in to connector `id`, and their sign-in holds a token now. */
+/** Whether `person` connected connector `id`, and their sign-in holds a token now. */
 function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
 	return signIns?.people[person]?.[id]?.connected === true;
+}
+
+/** How `person` connected connector `id`, when they did. */
+function connectedBy(signIns: SignInsData | undefined, person: string, id: string): { connected?: "signIn" } {
+	return connected(signIns, person, id) ? { connected: "signIn" } : {};
 }
 
 /**
@@ -412,23 +439,26 @@ export function connectors(deps: ConnectorDeps) {
 
 	/** Each set-up connector, with its installed extensions and its default, in the list's order. */
 	const installed = () =>
-		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, signIn }) => {
+		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, personal }) => {
 			const present = installedOf(extensions, byName);
 			return present.length === 0
 				? []
-				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, signIn }];
+				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, personal }];
 		});
 
 	/**
-	 * The connectors `person`'s conversations can have: every one set up, but one each person signs in to only once they
-	 * did, and never in a shared conversation, where nobody's sign-in may go.
+	 * The connectors `person`'s conversations can have: every one set up, but one each person's only once they connected
+	 * it, and never in a shared conversation, where nobody's own sign-in or key may go.
 	 */
 	const offered = (
 		listed: ReturnType<typeof installed>,
 		signIns: SignInsData | undefined,
 		person: string,
 		shared: boolean,
-	) => listed.filter(({ connector, signIn }) => !signIn || (!shared && connected(signIns, person, connector.id)));
+	) =>
+		listed.filter(
+			({ connector, personal }) => personal === undefined || (!shared && connected(signIns, person, connector.id)),
+		);
 	const isAvailable = (id: string) => installed().some(({ connector }) => connector.id === id);
 
 	/**
@@ -448,8 +478,8 @@ export function connectors(deps: ConnectorDeps) {
 			const own = await tx.doc(Allowed, id);
 			const choices = await tx.doc(Connections);
 			const listed = installed();
-			// Whether it is shared matters only for a connector each person signs in to.
-			const signing = listed.some(({ signIn }) => signIn);
+			// Whether it is shared matters only for a connector each person's.
+			const signing = listed.some(({ personal }) => personal !== undefined);
 			const shared = signing && (await deps.isShared(tx, id));
 			const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
 			const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
@@ -515,11 +545,13 @@ export function connectors(deps: ConnectorDeps) {
 					const set = new Set(installed().map(({ connector }) => connector.id));
 					return listedOf(deps.catalog())
 						.filter(({ view, shownUnset }) => shownUnset || set.has(view.id))
-						.map(({ view, fallback, signIn }) => ({
+						.map(({ view, fallback, personal }) => ({
 							connector: view,
 							available: set.has(view.id),
 							on: connectorOn(view.id, undefined, choices, person, fallback),
-							...(signIn ? { signIn: { connected: connected(signIns, person, view.id) } } : {}),
+							...(personal === undefined
+								? {}
+								: { personal: { ...personal, ...connectedBy(signIns, person, view.id) } }),
 						}));
 				},
 				/** Their choice for connector `id`, which their conversations follow from their next message. */
