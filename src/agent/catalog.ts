@@ -361,13 +361,24 @@ function cleanSchema(value: unknown): JsonObject[string] {
 }
 
 /**
+ * Whether tool `tool` is for a screen alone (MCP Apps' `_meta.ui.visibility` lists no `"model"`), as an outside
+ * Cliquet's `screen_call` is: a visibility missing or not a list says nothing.
+ */
+function screenOnly(tool: Pick<Tool, "_meta">): boolean {
+	const ui = tool._meta?.ui;
+	const visibility = typeof ui === "object" && ui !== null ? (ui as { visibility?: unknown }).visibility : undefined;
+	return Array.isArray(visibility) && !visibility.includes("model");
+}
+
+/**
  * The mode a tool starts in, from what the server says of it: read-only goes, unless it takes an address, which the
  * guard judges as Exa's page fetch; destructive asks; anything else is judged. Past the first CONNECTOR_TOOLS_MAX,
  * Never. That is the server's word, so the owner confirms it.
  */
 function proposedMode(tool: Tool, index: number): Mode {
-	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call.
-	if (index >= CONNECTOR_TOOLS_MAX || ACCESS_TOOLS.has(tool.name)) {
+	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call; nor is one
+	// only a screen may call, and an added connector's screens are never drawn.
+	if (index >= CONNECTOR_TOOLS_MAX || ACCESS_TOOLS.has(tool.name) || screenOnly(tool)) {
 		return "never";
 	}
 	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {

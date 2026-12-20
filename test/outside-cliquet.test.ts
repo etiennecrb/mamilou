@@ -408,15 +408,16 @@ test("an outside Cliquet added as the family's carries its one token from every 
 		outside.faux.add("smiths/shopping", { description: "The Smiths' shopping list.", roles: ["member"], items: [] });
 		const review = await outside.add({ header: "Authorization", key: `Bearer ${token}` });
 		assert.deepEqual(outside.fresh().bearers, new Set([`Bearer ${token}`]), "read with the family's token");
-		// What hands out access to the account is Never, as for the family's apps; the rest is as Cliquet marks it.
+		// What hands out access to the account is Never, as for the family's apps, and what only a screen may call; the
+		// rest is as Cliquet marks it.
 		assert.deepEqual(Object.fromEntries(review.tools.map((tool) => [tool.name, tool.mode])), {
 			list_apps: "always",
 			describe_app: "always",
 			execute: "ask",
 			show_app: "always",
-			screen_call: "auto",
+			screen_call: "never",
 			ask_for_app_file: "always",
-			upload_app_file: "auto",
+			upload_app_file: "never",
 			accept_share: "auto",
 			decline_share: "ask",
 			docs: "always",
