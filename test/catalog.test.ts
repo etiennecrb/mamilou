@@ -23,6 +23,7 @@ import { sealer } from "../src/agent/seal.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { ConnectorsView, ReviewView } from "../src/ui/connectors.tsx";
+import { problemOf } from "./connector-fixture.ts";
 import { overLoopback, type Sent } from "./loopback.ts";
 
 test("a connector's address is a public https host, without a name and password, its fragment dropped", () => {
@@ -298,29 +299,24 @@ test("a review that waits for the owner's sign-in sends them to sign in on it, a
 	let refused = false;
 	await withCatalog(
 		async (owned) => {
-			const problem = async (promise: Promise<unknown>) =>
-				promise.then(
-					() => "done",
-					(error) => (error instanceof CatalogError ? error.problem : String(error)),
-				);
 			const form = { label: "Signed", sentence: "y", address: "https://signed.example/mcp", signIn: true };
 			const id = await owned.propose("me@localhost", form);
 			assert.equal(
-				await problem(owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" })),
+				await problemOf(owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" })),
 				"notSignedIn",
 				"confirmed before the owner signed in to read it",
 			);
 
 			// The sign-in made for it, which the server refuses all the same: the review still waits for one.
 			refused = true;
-			assert.equal(await problem(owned.readSignedIn(id)), "signInRefused");
+			assert.equal(await problemOf(owned.readSignedIn(id)), "signInRefused");
 			refused = false;
 			await owned.readSignedIn(id);
 			const made = await owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" });
 
 			// Read again as the owner's own connection, which they no longer have: they connect it in Settings.
 			refused = true;
-			assert.equal(await problem(owned.reread("me@localhost", made)), "notConnected");
+			assert.equal(await problemOf(owned.reread("me@localhost", made)), "notConnected");
 		},
 		() => {
 			if (refused) {
