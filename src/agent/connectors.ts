@@ -258,6 +258,14 @@ export function personalKeyIn(doc: SignInsData | undefined, person: string, conn
 	return kept?.key === true ? kept.sealed : undefined;
 }
 
+/**
+ * Whether `person` is connected to `connector` now: with their key, or a sign-in that holds a token, though it may have
+ * expired. Not one who never connected it or disconnected, nor a sign-in begun and never finished, or one that ended.
+ */
+export function connectedIn(doc: SignInsData | undefined, person: string, connector: string): boolean {
+	return doc?.people[person]?.[connector]?.connected === true;
+}
+
 /** Inside `tx`, keep `sealed`, the key `person` typed for `connector`, as their connection to it, in place of any. */
 export async function keepPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<void> {
 	const doc = await tx.doc(SignInsDoc);
@@ -409,14 +417,9 @@ type Listed = {
 	shownUnset: boolean;
 };
 
-/** Whether `person` connected connector `id`: with their key, or a sign-in that holds a token now. */
-function connected(signIns: SignInsData | undefined, person: string, id: string): boolean {
-	return signIns?.people[person]?.[id]?.connected === true;
-}
-
 /** How `person` connected connector `id`, when they did. */
 function connectedBy(signIns: SignInsData | undefined, person: string, id: string): { connected?: "signIn" | "key" } {
-	if (!connected(signIns, person, id)) {
+	if (!connectedIn(signIns, person, id)) {
 		return {};
 	}
 	return { connected: personalKeyIn(signIns, person, id) === undefined ? "signIn" : "key" };
@@ -527,7 +530,7 @@ export function connectors(deps: ConnectorDeps) {
 		shared: boolean,
 	) =>
 		listed.filter(
-			({ connector, personal }) => personal === undefined || (!shared && connected(signIns, person, connector.id)),
+			({ connector, personal }) => personal === undefined || (!shared && connectedIn(signIns, person, connector.id)),
 		);
 	const isAvailable = (id: string) => installed().some(({ connector }) => connector.id === id);
 
