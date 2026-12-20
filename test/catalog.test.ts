@@ -11,7 +11,7 @@ import { createRegistry, defineDoc, Harness, type JsonObject } from "@earendil-w
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Tool } from "@earendil-works/pi-mcp";
-import { isPublicIp, publicAddress } from "../src/agent/address.ts";
+import { isPublicIp, publicAddress, publicFetch } from "../src/agent/address.ts";
 import type { Agent } from "../src/agent/agent.ts";
 import { Catalog, CatalogError, type CatalogState, catalog, reviewed } from "../src/agent/catalog.ts";
 import { DEV_MCP_ADDRESS, devMcpConnection } from "../src/agent/dev-mcp.ts";
@@ -22,6 +22,7 @@ import { sealer } from "../src/agent/seal.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { ConnectorsView, ReviewView } from "../src/ui/connectors.tsx";
+import { overLoopback, type Sent } from "./loopback.ts";
 
 test("a connector's address is a public https host, without a name and password, its fragment dropped", () => {
 	assert.equal((publicAddress("https://mcp.example.com/mcp#x") as URL).href, "https://mcp.example.com/mcp");
@@ -62,6 +63,38 @@ test("only addresses of the public internet count as public, an IPv4 one written
 	}
 });
 
+test("a form goes to a connector's host as its text under the type its caller set, and a body of another kind is refused", async () => {
+	const heard: (Sent & { url: string })[] = [];
+	await overLoopback(
+		(url, sent) => {
+			heard.push({ url: url.href, ...sent });
+			return Response.json({ access_token: "a-token", token_type: "Bearer" });
+		},
+		async () => {
+			// A sign-in's token request, as pi-mcp sends it.
+			const answered = await publicFetch(new URL("https://auth.example.com/token"), {
+				method: "POST",
+				headers: { Accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+				body: new URLSearchParams({ grant_type: "authorization_code", code: "a b&c=d" }),
+			});
+			assert.equal(answered.status, 200);
+			assert.deepEqual(await answered.json(), { access_token: "a-token", token_type: "Bearer" });
+			assert.equal(heard.length, 1);
+			const [form] = heard;
+			assert.equal(form?.url, "https://auth.example.com/token");
+			assert.equal(form?.method, "POST");
+			assert.equal(form?.headers.get("content-type"), "application/x-www-form-urlencoded");
+			assert.equal(form?.body, "grant_type=authorization_code&code=a+b%26c%3Dd");
+
+			await assert.rejects(
+				async () => publicFetch("https://auth.example.com/token", { method: "POST", body: new Blob(["code"]) }),
+				TypeError,
+			);
+			assert.equal(heard.length, 1, "nothing was sent");
+		},
+	);
+});
+
 test("a sealed key opens only with its key and for what it was sealed for", () => {
 	const key = randomBytes(32);
 	const sealed = sealer(key).seal("secret-value", "connector-key:a");
@@ -98,6 +131,9 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		}),
 		tool("fetch.it"),
 		tool("create_token", { annotations: { readOnlyHint: true } }),
+		tool("screen_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ["app"] } } }),
+		tool("both_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: ["model", "app"] } } }),
+		tool("odd_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: "app" } } }),
 		...Array.from({ length: 30 }, (_, i) => tool(`more_${i}`, { annotations: { readOnlyHint: true } })),
 	];
 	const review = reviewed({ tools, instructions: "Use it‮ well." }, "x");
@@ -112,9 +148,13 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		"never",
 		"a tool that hands out access, as an added Cliquet's, is never the model's, whatever it says of itself",
 	);
+	const modeOf = (name: string) => review.tools.find((listed) => listed.name === name)?.mode;
+	assert.equal(modeOf("screen_call"), "never", "a tool only a screen may call is never the model's");
+	assert.equal(modeOf("both_call"), "always", "one the model may call too is proposed as any other");
+	assert.equal(modeOf("odd_call"), "always", "a visibility that is not a list says nothing");
 	assert.equal(
 		review.tools.length,
-		35,
+		38,
 		"a name listed twice, or two the model would call the same, is kept once, and a name no tool may have is left out",
 	);
 	assert.equal(review.tools.at(-1)?.mode, "never", "past the first 30, Never");

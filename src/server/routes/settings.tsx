@@ -1,10 +1,18 @@
 import type { Hono } from "hono";
 import type { Agent } from "../../agent/agent.ts";
-import { CatalogError } from "../../agent/catalog.ts";
+import { CatalogError, MODES_LISTED } from "../../agent/catalog.ts";
+import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent/modes.ts";
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";
 import { problemText } from "../../ui/connectors.tsx";
-import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
+import {
+	ADMINISTRATORS,
+	AppsSettings,
+	ConnectorRow,
+	OwnModeLine,
+	ownModeText,
+	SettingsPicture,
+} from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { type Context, type Env, field, languageOf, type Me } from "../http.ts";
 import type { Views } from "../views.tsx";
@@ -14,7 +22,7 @@ import type { Views } from "../views.tsx";
  * their notifications go to, and everyone's pictures.
  */
 export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const { fileResponse, me, viewerOf } = views;
+	const { fileResponse, me, ownModesOf, viewerOf } = views;
 
 	/** What a change in Settings answers: its picture, with the initial of the name, and the sidebar's foot. */
 	async function profileResponse(c: Context, my: Me) {
@@ -128,7 +136,81 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 		}
 	});
 
-	// Their sign-in forgotten: Settings shows Connect again.
+	// Their own key to a connector each person's that takes one: kept once its server listed its tools with it. The
+	// answer is the connector's row again, connected, or saying in place why the key was refused, its field empty: the
+	// key never comes back. One no longer there answers nothing, which takes its row away.
+	app.post("/settings/connectors/:id/key", async (c) => {
+		const id = c.req.param("id");
+		const language = languageOf(c);
+		const connectors = me(c).connectors;
+		let refused: string | undefined;
+		try {
+			await connectors.saveKey(id, field(await c.req.parseBody(), "key"));
+		} catch (error) {
+			if (!(error instanceof CatalogError)) {
+				throw error;
+			}
+			refused = problemText(language, error.problem);
+		}
+		const setting = (await connectors.settings()).find(({ connector }) => connector.id === id);
+		if (setting === undefined) {
+			return c.html("");
+		}
+		const modes = (await ownModesOf(me(c), [setting]))[id];
+		return c.html(
+			await (<ConnectorRow setting={setting} modes={modes} refused={refused} language={language} />).toString(),
+		);
+	});
+
+	// Their own mode on a tool of a connector each person's (`tool`, the name the model calls it by): one stricter than
+	// the administrator's, or theirs again (ADMINISTRATORS). The agent checks it against the catalog now, whatever the
+	// select offered. The answer is the tool's line again, with what applies, saying in place why a mode was refused, or
+	// only that when the connector no longer has the tool as each person's.
+	app.post("/settings/connectors/:id/modes", async (c) => {
+		const id = c.req.param("id");
+		const language = languageOf(c);
+		const connectors = me(c).connectors;
+		const form = await c.req.parseBody();
+		const tool = field(form, "tool");
+		const value = field(form, "mode");
+		const mode = MODES_LISTED.find((listed) => listed === value);
+		// A word that is neither a mode nor the administrator's, a missing one included, is no mode: looser than any.
+		let problem: OwnModeProblem | undefined = mode === undefined && value !== ADMINISTRATORS ? "looser" : undefined;
+		if (problem === undefined) {
+			try {
+				await connectors.setMode(id, tool, mode);
+			} catch (error) {
+				if (!(error instanceof OwnModeError)) {
+					throw error;
+				}
+				problem = error.problem;
+			}
+		}
+		let line: OwnToolMode | undefined;
+		try {
+			line = (await connectors.modes(id)).find(({ name }) => name === tool);
+		} catch (error) {
+			if (!(error instanceof OwnModeError)) {
+				throw error;
+			}
+			problem ??= error.problem;
+		}
+		if (line === undefined) {
+			problem ??= "noTool";
+		}
+		return c.html(
+			await (
+				<OwnModeLine
+					connector={id}
+					tool={line}
+					refused={problem === undefined ? undefined : ownModeText(language, problem)}
+					language={language}
+				/>
+			).toString(),
+		);
+	});
+
+	// Their sign-in or key forgotten: Settings offers to connect it again.
 	app.post("/settings/connectors/:id/disconnect", async (c) => {
 		await me(c).connectors.disconnect(c.req.param("id"));
 		c.header("HX-Refresh", "true");

@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Duplex } from "node:stream";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { createBrotliDecompress } from "node:zlib";
 import { type Agent, NotYours } from "../src/agent/agent.ts";
 import { FILE_MAX, type StoredFile } from "../src/agent/files.ts";
 import { UnknownEntry } from "../src/agent/model-choice.ts";
@@ -372,6 +375,70 @@ test("the draft page renders, and a conversation route 404s for a malformed or u
 	const abort = new Request("http://localhost/c/7/abort", { method: "POST", headers: { "hx-request": "true" } });
 	assert.equal((await app.fetch(abort)).status, 404);
 	assert.deepEqual(asked, [7, 7, 7], "a malformed id never reaches the agent");
+});
+
+test("a page's stream comes compressed with brotli, each event decoded as it arrives, and stops listening when the page goes", async () => {
+	const conversations: unknown[] = [];
+	const listeners = new Set<() => void>();
+	// The threads and the notes each subscribe the same listener.
+	let subscriptions = 0;
+	const subscribe = (listener: () => void) => {
+		listeners.add(listener);
+		subscriptions += 1;
+		return () => {
+			listeners.delete(listener);
+			subscriptions -= 1;
+		};
+	};
+	const app = createApp(
+		fake({
+			list: async () => [...conversations],
+			notes: { read: async () => initialNotes() },
+			subscribeThreads: subscribe,
+			subscribeNotes: subscribe,
+		}),
+	);
+	const response = await app.fetch(
+		new Request("http://localhost/notes/stream", {
+			headers: { Accept: "text/event-stream", "Accept-Encoding": "gzip, deflate, br, zstd" },
+		}),
+	);
+	assert.equal(response.headers.get("content-encoding"), "br");
+	assert.ok(response.body);
+	// Decompressed as it comes, chunk by chunk: an event is read only once the server has flushed it, and the stream
+	// stays open throughout.
+	const reader = response.body
+		.pipeThrough(Duplex.toWeb(createBrotliDecompress()) as ReadableWritablePair<Uint8Array, Uint8Array>)
+		.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	const until = async (pattern: RegExp) => {
+		// Raced against a deadline: an event the server never flushes would otherwise wait forever.
+		const late = sleep(3_000, undefined, { ref: false }).then(() => assert.fail(`expected ${pattern}`));
+		while (!pattern.test(text)) {
+			const { value, done } = await Promise.race([reader.read(), late]);
+			assert.equal(done, false, "the stream ended early");
+			text += decoder.decode(value, { stream: true });
+		}
+	};
+	try {
+		await until(/^event: notes$/m);
+		assert.match(text, /^event: sidebar$/m, "every part first");
+
+		conversations.push({ id: 4, title: "Films for the weekend", pinned: false, archived: false, ...MINE });
+		for (const listener of listeners) {
+			listener();
+		}
+		await until(/Films for the weekend/);
+		assert.equal(text.match(/^event: sidebar$/gm)?.length, 2, "the changed part, decoded with the window before it");
+	} finally {
+		await reader.cancel();
+	}
+	const deadline = Date.now() + 3_000;
+	while (subscriptions > 0) {
+		assert.ok(Date.now() < deadline, "the stream stopped listening when the page went");
+		await sleep(10);
+	}
 });
 
 /** An agent with three threads that records what the thread routes ask of it. */

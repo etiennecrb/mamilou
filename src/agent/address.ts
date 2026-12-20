@@ -117,7 +117,10 @@ function publicLookup(hostname: string, options: LookupOptions, callback: Lookup
 	});
 }
 
-/** A request's body as bytes, from the forms the MCP transport sends: none, text or bytes. */
+/**
+ * A request's body as bytes, from the forms the MCP transport and its sign-ins send: none, text, bytes, or a form, as
+ * a sign-in's token request is, which goes as its text under the content type its caller set.
+ */
 function bodyOf(body: RequestInit["body"]): string | Uint8Array | undefined {
 	if (body === undefined || body === null) {
 		return undefined;
@@ -125,13 +128,16 @@ function bodyOf(body: RequestInit["body"]): string | Uint8Array | undefined {
 	if (typeof body === "string" || body instanceof Uint8Array) {
 		return body;
 	}
-	throw new TypeError("publicFetch sends only text or bytes");
+	if (body instanceof URLSearchParams) {
+		return body.toString();
+	}
+	throw new TypeError("publicFetch sends only text, bytes or a form");
 }
 
 /**
  * `fetch` for the connectors' servers: https to a public address only, checked on every address the host resolves to
- * when the connection opens, and a redirect is a failure, never followed. It speaks only what the MCP transport needs:
- * a method, headers, a text body, an abort signal, and a streamed answer.
+ * when the connection opens, and a redirect is a failure, never followed. It speaks only what the MCP transport and its
+ * sign-ins need: a method, headers, a body of text, bytes or a form, an abort signal, and a streamed answer.
  */
 export function publicFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
 	const url = typeof input === "string" ? publicAddress(input) : publicAddress(input.href);

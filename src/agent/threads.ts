@@ -1,9 +1,11 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	type ConversationRecord,
 	type Cursor,
 	defineDoc,
+	type Harness,
+	type ScanOrder,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
@@ -82,6 +84,15 @@ export const Title = defineDoc<{ title: string }>({
 	// A few bytes: store every change whole rather than as a delta, as Pi Durable's own `pi.agent` document does.
 	checkpointWhen: () => true,
 });
+
+/** The title the model stored for conversation `id`: `undefined` while it has stored none. */
+export async function storedTitle(
+	harness: Pick<Harness, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<string | undefined> {
+	return (await harness.snapshot(Title, id, context))?.title || undefined;
+}
 
 /**
  * How a conversation shows in the sidebar, whose it is, and its project. Read beside the title, so the list still
@@ -191,12 +202,12 @@ export function changeThread(state: ThreadState, change: ThreadChange, person: s
 	}
 }
 
-/** Every conversation record, inside a commit, oldest first. */
-export async function allRecords(tx: Tx): Promise<ConversationRecord[]> {
+/** Every conversation record, inside a commit, oldest first unless `order` says newest first. */
+export async function allRecords(tx: Tx, order: ScanOrder = "ascending"): Promise<ConversationRecord[]> {
 	const records: ConversationRecord[] = [];
 	let cursor: Cursor | undefined;
 	do {
-		const page = await tx.scanConversations({}, 100, cursor);
+		const page = await tx.scanConversations({ order }, 100, cursor);
 		records.push(...page.items);
 		cursor = page.next;
 	} while (cursor !== undefined);

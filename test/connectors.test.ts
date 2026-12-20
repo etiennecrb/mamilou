@@ -262,8 +262,8 @@ test("a connector each person signs in to is in their private conversations once
 			await keeper.sync(mine);
 			assert.deepEqual(await added(mine), [], "not before they connected");
 			assert.deepEqual(
-				(await keeper.of("ann@family").settings()).find(({ connector }) => connector.id === "app")?.signIn,
-				{ connected: false },
+				(await keeper.of("ann@family").settings()).find(({ connector }) => connector.id === "app")?.personal,
+				{ signIn: true },
 			);
 			await harness.commit(async (tx) => {
 				(await tx.doc(SignInsDoc)).people = {
@@ -274,6 +274,10 @@ test("a connector each person signs in to is in their private conversations once
 			await keeper.sync(family);
 			assert.deepEqual(await added(mine), ["mcp-app"]);
 			assert.deepEqual(await added(family), [], "nobody's sign-in goes in a shared conversation");
+			assert.deepEqual(
+				(await keeper.of("ann@family").settings()).find(({ connector }) => connector.id === "app")?.personal,
+				{ signIn: true, connected: "signIn" },
+			);
 			assert.deepEqual(
 				(await keeper.of("ann@family").conversation(family)).map(({ connector }) => connector.id),
 				["web", "maps"],
