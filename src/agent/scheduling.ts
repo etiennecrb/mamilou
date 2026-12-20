@@ -115,9 +115,6 @@ export function scheduler(deps: SchedulerDeps) {
 		const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
 		const owner = schedule.owner ?? by ?? schedule.changedBy;
 		await models.runIn(tx, record.id, schedule.entry);
-		// `nothing_to_report`, and the connectors its owner has today. Its later messages follow the owner's choices as
-		// any conversation's do.
-		await connectors.select(tx, record.id, new Map([[extensions.run, true]]), owner);
 		const thread = await tx.doc(Thread, record.id);
 		thread.owner = owner;
 		thread.schedule = schedule.id;
@@ -129,6 +126,10 @@ export function scheduler(deps: SchedulerDeps) {
 			thread.shared = true;
 		}
 		(await tx.doc(Title, record.id)).title = schedule.title;
+		// `nothing_to_report`, and the connectors its owner has today, once it is marked shared: a family's run is offered
+		// nobody's own connectors from its first turn. Its later messages follow the owner's choices as any conversation's
+		// do.
+		await connectors.select(tx, record.id, new Map([[extensions.run, true]]), owner);
 		return record.id;
 	}
 
