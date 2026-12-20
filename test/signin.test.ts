@@ -1,56 +1,71 @@
 // Signing in as a person to a connector the owner added: a state bound to its person, used once and only while recent,
 // what the sign-in keeps sealed, a disconnect and the token it revokes, the connectors a person's conversations then
-// have, and a call that carries nobody's sign-in in a shared conversation. The authorization server is the faux one,
-// with a revocation endpoint added where a test says so.
+// have, a call that carries nobody's sign-in in a shared conversation, and what is left of a person who left: nothing,
+// their sign-ins revoked. The authorization server is the faux one, with a revocation endpoint added where a test
+// says so.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
-import { Catalog, CatalogError } from "../src/agent/catalog.ts";
-import { SignInsDoc } from "../src/agent/connectors.ts";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { Catalog, CatalogError, personalKeyPurpose } from "../src/agent/catalog.ts";
+import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
 import { personalMcpServer } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { sealer } from "../src/agent/seal.ts";
 import { signIns } from "../src/agent/signin.ts";
+import { openDatabase } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { notWhole, storedRevisions } from "./revisions.ts";
 
 const APP = "http://127.0.0.1:8765";
 
+/** The key the sign-ins of these tests are sealed with. */
+const seal = sealer(randomBytes(32));
+
 /**
- * A Harness with a catalog entry `app` that each person signs in to, and the sign-ins on a clock `at` moves; their
- * requests leave through `fetch`, the faux authorization server's unless a test gives another.
+ * A Harness with two catalog entries, `app` and `mail`, that each person signs in to, and the sign-ins on a clock `at`
+ * moves; their requests leave through `fetch`, the faux authorization server's unless a test gives another. It is
+ * kept in memory, unless a test gives a storage to read afterwards.
  */
 async function withSignIns(
 	use: (sign: ReturnType<typeof signIns>, harness: Harness, at: { now: number }) => Promise<void>,
 	fetch: McpFetch = devSignInFetch(APP),
+	storage: Storage = new MemoryStorage(),
 ) {
 	const harness = await Harness.open(
-		new MemoryStorage(),
+		storage,
 		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
 		context,
 	);
 	await harness.commit(async (tx) => {
-		(await tx.doc(Catalog)).entries.app = {
-			id: "app",
-			label: "App",
-			sentence: "An app.",
-			address: DEV_SIGN_IN_ADDRESS,
-			signIn: {},
-			on: true,
-			tools: [],
-			by: "me@localhost",
-			at: 1,
-		};
+		const entries = (await tx.doc(Catalog)).entries;
+		for (const id of ["app", "mail"]) {
+			entries[id] = {
+				id,
+				label: "App",
+				sentence: "An app.",
+				address: DEV_SIGN_IN_ADDRESS,
+				signIn: {},
+				on: true,
+				tools: [],
+				by: "me@localhost",
+				at: 1,
+			};
+		}
 	}, context);
 	const at = { now: Date.now() };
 	const sign = signIns({
 		harness,
 		context,
-		sealer: sealer(randomBytes(32)),
+		sealer: seal,
 		appUrl: APP,
 		now: () => at.now,
 		fetchFor: () => fetch,
@@ -208,4 +223,150 @@ test("a disconnect revokes the sign-in's refresh token at a server that offers i
 		},
 		revoking(unasked, { offered: false }),
 	);
+});
+
+test("nothing is kept of a person who left, their sign-ins are revoked, and one they had under way cannot be finished", async () => {
+	const heard: Revocation[] = [];
+	await withSignIns(async (sign, harness) => {
+		await signedIn(sign, "ann@family", "app");
+		await signedIn(sign, "ann@family", "mail");
+		await signedIn(sign, "bob@family", "app");
+		const under = (await sign.begin({ person: "ann@family", connector: "app" })).searchParams.get("state") ?? "";
+		const bobs = (await sign.begin({ person: "bob@family", connector: "mail" })).searchParams.get("state") ?? "";
+		await harness.commit(async (tx) => {
+			// A key Ann typed for another connector, and what each of them chose in Settings.
+			const typed = seal.seal("ann-key", personalKeyPurpose("notes", "ann@family"));
+			await keepPersonalKey(tx, "ann@family", "notes", typed);
+			const choices = await tx.doc(Connections);
+			choices.people = { "ann@family": { app: false }, "bob@family": { app: true } };
+			choices.modes = { "ann@family": { app: { lookup: "never" } }, "bob@family": { app: { lookup: "ask" } } };
+		}, context);
+
+		const forgotten = await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context);
+		assert.deepEqual(Object.keys(forgotten).sort(), ["app", "mail", "notes"]);
+		const kept = await harness.snapshot(SignInsDoc, context);
+		assert.deepEqual(Object.keys(kept?.people ?? {}), ["bob@family"]);
+		assert.deepEqual(Object.keys(kept?.pending ?? {}), [bobs]);
+		assert.deepEqual(await harness.snapshot(Connections, context), {
+			people: { "bob@family": { app: true } },
+			modes: { "bob@family": { app: { lookup: "ask" } } },
+		});
+		assert.equal(heard.length, 0, "nothing is revoked before the commit is stored");
+
+		await sign.revokeForgotten("ann@family", forgotten);
+		assert.deepEqual(
+			heard.map((revocation) => revocation.fields),
+			[
+				{ token: "faux-refresh", client_id: "faux-client" },
+				{ token: "faux-refresh", client_id: "faux-client" },
+			],
+			"each sign-in, and not the key they typed",
+		);
+
+		await assert.rejects(sign.finish("ann@family", { state: under, code: "faux-code" }), CatalogError);
+		assert.equal((await harness.snapshot(SignInsDoc, context))?.people["ann@family"], undefined);
+
+		// Run again, it finds nothing and changes nothing.
+		assert.deepEqual(await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context), {});
+		assert.deepEqual(await harness.snapshot(SignInsDoc, context), kept);
+		await sign.finish("bob@family", { state: bobs, code: "faux-code" });
+		assert.equal((await harness.snapshot(SignInsDoc, context))?.people["bob@family"]?.mail?.connected, true);
+	}, revoking(heard));
+});
+
+test("a sign-in that ended holds no token: it is forgotten with the rest, nothing is revoked, and a late call brings nothing back", async () => {
+	const heard: Revocation[] = [];
+	const faux = revoking(heard);
+	let renewing = true;
+	const fetch: McpFetch = async (input, init) =>
+		!renewing && new URL(String(input)).pathname === "/token"
+			? Response.json({ error: "invalid_grant" }, { status: 400 })
+			: faux(input, init);
+	await withSignIns(async (sign, harness) => {
+		const ann = { person: "ann@family", connector: "app" };
+		await signedIn(sign, ann.person, ann.connector);
+		// A call the server refuses, as the transport tells its auth: the token it carried, and the 401.
+		const refuse = async () =>
+			(await sign.authProvider(ann)).onUnauthorized?.({
+				response: new Response(null, { status: 401 }),
+				serverUrl: new URL(DEV_SIGN_IN_ADDRESS),
+				fetch,
+				token: "faux-token",
+			});
+		// The server refuses its renewal for good: her sign-in ends, and holds no token.
+		renewing = false;
+		await assert.rejects(refuse(), McpOAuthAuthorizationRequiredError);
+		assert.equal((await harness.snapshot(SignInsDoc, context))?.people[ann.person]?.app?.connected, false);
+
+		const forgotten = await harness.commit((tx) => forgetConnectionsOf(tx, ann.person), context);
+		assert.deepEqual(Object.keys(forgotten), ["app"]);
+		const kept = await harness.snapshot(SignInsDoc, context);
+		assert.equal(kept?.people[ann.person], undefined);
+		await sign.revokeForgotten(ann.person, forgotten);
+		assert.equal(heard.length, 0, "its server names where to revoke, and there is no token to send");
+
+		// A call of hers still under way is refused once she is gone: ending its sign-in writes nothing.
+		await assert.rejects(refuse(), McpOAuthAuthorizationRequiredError);
+		assert.deepEqual(await harness.snapshot(SignInsDoc, context), kept);
+	}, fetch);
+});
+
+test("a revocation the server refuses, fails or never answers throws nothing, and its token is never logged", async (t) => {
+	const logged = t.mock.method(console, "error", () => undefined);
+	const failures: (() => Response)[] = [
+		() => new Response("no", { status: 500 }),
+		() => {
+			throw new TypeError("fetch failed");
+		},
+		// What the request's own timeout does to it.
+		() => {
+			throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+		},
+	];
+	for (const answer of failures) {
+		const heard: Revocation[] = [];
+		await withSignIns(
+			async (sign, harness) => {
+				await signedIn(sign, "ann@family", "app");
+				const forgotten = await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context);
+				await sign.revokeForgotten("ann@family", forgotten);
+				assert.deepEqual(heard, [{ fields: { token: "faux-refresh", client_id: "faux-client" }, timed: true }]);
+			},
+			revoking(heard, { answer }),
+		);
+	}
+	assert.equal(logged.mock.callCount(), failures.length, "each failure is logged");
+	const lines = logged.mock.calls.map((call) => call.arguments.map(String).join(" "));
+	assert.ok(lines.every((line) => /revoking a sign-in to the app connector failed/.test(line)));
+	assert.ok(!lines.some((line) => /faux-(refresh|token)/.test(line)));
+});
+
+test("no stored revision of the sign-ins or the switches keeps anything of a person who left", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "mamilou-signin-"));
+	const path = join(directory, "app.sqlite");
+	try {
+		const { storage } = await openDatabase(path);
+		await withSignIns(
+			async (sign, harness) => {
+				await signedIn(sign, "ann@family", "app");
+				await signedIn(sign, "bob@family", "app");
+				await sign.begin({ person: "ann@family", connector: "mail" });
+				await harness.commit(async (tx) => {
+					const choices = await tx.doc(Connections);
+					choices.people = { "ann@family": { app: false }, "bob@family": { app: true } };
+					choices.modes = { "ann@family": { app: { lookup: "never" } } };
+				}, context);
+				await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context);
+			},
+			undefined,
+			storage,
+		);
+		const revisions = storedRevisions(path, ["app.sign-ins", "app.connections"]);
+		assert.deepEqual(revisions.map((revision) => revision.kind).sort(), ["app.connections", "app.sign-ins"]);
+		assert.deepEqual(notWhole(revisions), [], "each is one whole value");
+		assert.ok(revisions.every((revision) => revision.content.includes("bob@family")));
+		assert.ok(!revisions.some((revision) => revision.content.includes("ann@family")));
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });
