@@ -6,7 +6,8 @@
 // - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), its requests through
 //   `publicFetch` (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being
 //   offered its tools at their next request. One each person's has a connection per person (`personalMcpServer`), with
-//   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in;
+//   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in; a call
+//   as a person not connected now is refused before any request;
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
 //   every tool of a connector each person's wrapped, to read at each call the mode its person set for themselves.
 //
@@ -93,6 +94,8 @@ type HostDeps = {
 	signIns(): SignIns;
 	/** The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request. */
 	personalKeyOf(person: string, connector: string): Promise<Sealed | undefined>;
+	/** Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call. */
+	isConnected(person: string, connector: string): Promise<boolean>;
 	/**
 	 * Whose sign-in or key a call of conversation `id` carries: its owner's while it is private; none once it is
 	 * shared, since nobody connects for another person.
@@ -139,6 +142,13 @@ const FAMILY_FIRST_RETRY_MS = 2_000;
 /** What the model reads when a connector each person's is called in a shared conversation. */
 const SHARED_REFUSED =
 	"This connector acts as one person, with their own sign-in or key, so it is not used in a shared conversation.";
+
+/**
+ * What the model reads when a connector each person's is called as a person not connected to it now: they never
+ * connected it or disconnected, or their sign-in was never finished or has ended.
+ */
+const NOT_CONNECTED =
+	"The person is not connected to this connector right now, so the call was not made. Tell them they can connect it in Settings, Connectors, then try again.";
 
 /** A server and the key it was connected with, to tell when it must connect again. */
 type Connected = { server: McpServer; fingerprint: string };
@@ -391,6 +401,19 @@ export function connectorHost(deps: HostDeps) {
 		return "signIn" in as ? signedInOptions(id, address, as.signIn) : optionsOf(id, address, as.key);
 	}
 
+	/**
+	 * The person whose connection a call of conversation `id` to connector `connector`, each person's, carries; else the
+	 * sentence the model reads, before any request: nobody's in a shared conversation, and nothing for a person not
+	 * connected to it now, whose call would reach the server with no key or token.
+	 */
+	async function connectedPersonOf(connector: string, id: ConversationId): Promise<string | { refused: string }> {
+		const person = await deps.personOf(id);
+		if (person === undefined) {
+			return { refused: SHARED_REFUSED };
+		}
+		return (await deps.isConnected(person, connector)) ? person : { refused: NOT_CONNECTED };
+	}
+
 	/** Server options for connector `id` at `address` as a person who signed in to it, with their sign-in. */
 	async function signedInOptions(
 		id: string,
@@ -451,7 +474,7 @@ export function connectorHost(deps: HostDeps) {
 		// One each person's never goes with the family's options: its calls carry their person's own sign-in or key.
 		const server = isPersonal(entry)
 			? personalMcpServer(entry.id, listing, opening, {
-					personOf: async (id) => (await deps.personOf(id)) ?? { refused: SHARED_REFUSED },
+					personOf: (id) => connectedPersonOf(entry.id, id),
 					optionsFor: (person) => personalOptions(entry, person),
 				})
 			: storedMcpServer(options, listing, opening);

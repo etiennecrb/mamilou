@@ -245,6 +245,7 @@ const en = {
 	catalogNoTools: "The server lists no tool.",
 	catalogNoAppUrl: "A connector each person signs in to needs the deployment to set APP_URL and CONNECTOR_KEY.",
 	catalogNotConnected: "Connect it first, with your own sign-in or key: Settings, Connectors.",
+	catalogNotSignedIn: "{assistant} has not read its tools yet: sign in first, with “Sign in to read it” below.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
 	catalogKeyRefused: "The server refused that key: check it, and type it again.",
 	catalogSignIn: "Their own sign-in",
@@ -1056,7 +1057,7 @@ const fr: Record<MessageKey, string> = {
 	catalogIntro:
 		"Ce que les conversations atteignent hors de {assistant}, chaque connecteur à la famille ou à chacun, et qui autorise les appels de chaque outil.",
 	catalogDefaults:
-		"Chacun active ou coupe un connecteur dans les Réglages : ici, tu fixes ce qu’ils ont tant qu’ils n’ont pas choisi.",
+		"Chacun active ou coupe un connecteur dans les Préférences : ici, tu fixes ce qu’ils ont tant qu’ils n’ont pas choisi.",
 	catalogNoSealing:
 		"Les clés se saisissent ici une fois que le déploiement définit CONNECTOR_KEY. D’ici là, tu n’ajoutes que des connecteurs sans clé, et ceux intégrés utilisent les clés du déploiement.",
 	catalogBuiltIn: "Intégrés",
@@ -1090,7 +1091,7 @@ const fr: Record<MessageKey, string> = {
 	catalogName: "Nom",
 	catalogSentence: "À quoi il sert",
 	catalogSentenceHint:
-		"Une phrase. La famille la lit dans les Réglages, et {assistant} la lit pour savoir quand s’en servir.",
+		"Une phrase. La famille la lit dans les Préférences, et {assistant} la lit pour savoir quand s’en servir.",
 	catalogAddress: "Adresse",
 	catalogAddressHint: "L’adresse https d’un serveur MCP distant.",
 	catalogWhose: "À qui il est",
@@ -1129,6 +1130,8 @@ const fr: Record<MessageKey, string> = {
 	catalogNoAppUrl:
 		"Un connecteur auquel chacun se connecte demande au déploiement de définir APP_URL et CONNECTOR_KEY.",
 	catalogNotConnected: "Connecte-le d’abord, avec ta propre connexion ou ta propre clé : Préférences, Connecteurs.",
+	catalogNotSignedIn:
+		"{assistant} n’a pas encore lu ses outils : connecte-toi d’abord, avec « Se connecter pour le lire » plus bas.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
 	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
 	catalogSignIn: "Sa propre connexion",

@@ -1,24 +1,15 @@
 // Each person's own key to a connector the owner made each person's: the owner names its header and the word before
 // the key, and reads the server with their own key; a person's key is checked against the server, sealed for them, and
 // sent only on their own calls, read again at each request; it is never offered or sent in a shared conversation; a
-// connector may take a sign-in or a key, one person each way; and the family's key still reaches everyone. The faux
-// server that takes a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request's key.
+// connector may take a sign-in or a key, one person each way; a person with no connection to it is refused before any
+// request, apart from one whose sign-in ended; and the family's key still reaches everyone. The faux server that takes
+// a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request's key.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import {
-	AgentDoc,
-	type ConversationId,
-	createRegistry,
-	Harness,
-	type Registry,
-	type ToolRegistration,
-} from "@earendil-works/pi-durable";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: a key needs no sign-in's address.
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-personal-keys-"));
@@ -33,24 +24,17 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
-const { Catalog, CatalogError, catalog, keyPurpose, personalKeyPurpose, waitsForSignIn } = await import(
+const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
+type Connectors = import("./connector-fixture.ts").Connectors;
+type Whose = import("./connector-fixture.ts").Whose;
+const { Catalog, CatalogError, keyPurpose, personalKeyPurpose, signInPurpose, waitsForSignIn } = await import(
 	"../src/agent/catalog.ts"
 );
 type CatalogEntry = import("../src/agent/catalog.ts").CatalogEntry;
-const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { connectors, keepPersonalKey, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
+const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, devKeyFetch, devSignInFetch } =
 	await import("../src/agent/dev-mcp.ts");
 type DevKeyRequest = import("../src/agent/dev-mcp.ts").DevKeyRequest;
-const { buildModels } = await import("../src/agent/models.ts");
-const { sealer } = await import("../src/agent/seal.ts");
-const { signIns } = await import("../src/agent/signin.ts");
-const { FAUX_MODELS } = await import("../src/config.ts");
-
-const APP = "http://127.0.0.1:8765";
-const OWNER = "me@localhost";
-const ANN = "ann@family";
-const BOB = "bob@family";
 
 /** The faux dictionary's tools, as a review keeps them. */
 const TOOLS: CatalogEntry["tools"] = [
@@ -64,25 +48,13 @@ function entry(id: string, address: string, rest: Partial<CatalogEntry>): Catalo
 
 const PERSONAL_KEY = { header: DEV_KEY_HEADER.header, prefix: DEV_KEY_HEADER.prefix };
 
-/** Whose a conversation is: Ann's, Bob's, or shared with the family. */
-type Whose = "ann" | "bob" | "shared";
-
-type Keys = {
-	harness: Harness;
-	registry: Registry<ToolRegistration>;
-	host: ReturnType<typeof connectorHost>;
-	owned: ReturnType<typeof catalog>;
-	signing: ReturnType<typeof signIns>;
-	keeper: ReturnType<typeof connectors>;
-	seal: ReturnType<typeof sealer>;
+type Keys = Omit<Connectors, "call"> & {
 	/** Every request the faux key server heard, oldest first. */
 	heard: DevKeyRequest[];
 	/** The catalog's clock. */
 	at: { now: number };
 	/** Call the faux dictionary's lookup of connector `id` in `whose` conversation: its text, and whether it failed. */
 	call(id: string, whose: Whose): Promise<{ text: string; isError: boolean }>;
-	/** The extensions `whose` conversation adds to the host's, once its connectors were synced. */
-	added(whose: Whose): Promise<string[]>;
 	/** The keys the faux server heard since the last call of `fresh`, by method. */
 	fresh(): (string | undefined)[];
 };
@@ -93,133 +65,39 @@ type Keys = {
  * server the faux one. Without `appUrl`, nobody can sign in.
  */
 async function withKeys(entries: CatalogEntry[], use: (keys: Keys) => Promise<void>, appUrl?: string) {
-	const registry = createRegistry();
-	const harness = await Harness.open(
-		new MemoryStorage(),
-		{ models: buildModels(FAUX_MODELS).models, registry },
-		context,
-	);
-	const open = () =>
-		harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
-	const conversations: Record<Whose, ConversationId> = { ann: await open(), bob: await open(), shared: await open() };
-	// Whose sign-in or key a call carries: nobody's in a shared conversation.
-	const people = new Map([
-		[conversations.ann, ANN],
-		[conversations.bob, BOB],
-	]);
-	const personOf = async (id: ConversationId) => people.get(id);
-	const seal = sealer(randomBytes(32));
 	const heard: DevKeyRequest[] = [];
 	const server = devKeyFetch((request) => heard.push(request));
 	const at = { now: 1_000 };
-	const signing = signIns({
-		harness,
-		context,
-		sealer: seal,
+	const reach = {
+		entries,
+		// The connector that takes a sign-in or a key is at the faux sign-in address, whose metadata names it. What a
+		// call's sign-in asks elsewhere, once refused, goes to the faux authorization server.
+		fetchFor: (address: string) =>
+			[DEV_KEY_ADDRESS, DEV_SIGN_IN_ADDRESS].includes(address)
+				? (input: string | URL, init?: RequestInit) =>
+						String(input) === address ? server(DEV_KEY_ADDRESS, init) : devSignInFetch(APP)(input, init)
+				: undefined,
+		signInFetch: devSignInFetch(APP),
 		...(appUrl === undefined ? {} : { appUrl }),
 		now: () => at.now,
-		fetchFor: () => devSignInFetch(APP),
-	});
-	const host = connectorHost({
-		registry,
-		head: [],
-		tail: [],
-		extras: {},
-		guard: async () => undefined,
-		sealer: seal,
-		// The connector that takes a sign-in or a key is at the faux sign-in address, whose metadata names it.
-		fetchFor: (address) =>
-			[DEV_KEY_ADDRESS, DEV_SIGN_IN_ADDRESS].includes(address)
-				? (_input, init) => server(DEV_KEY_ADDRESS, init)
-				: undefined,
-		signIns: () => signing,
-		personalKeyOf: async (person, connector) =>
-			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		personOf,
-		calendar: () => {
-			throw new Error("no calendar here");
-		},
-		labels: {},
-		name: () => undefined,
-	});
-	await harness.commit(async (tx) => {
-		const doc = await tx.doc(Catalog);
-		for (const listed of entries) {
-			doc.entries[listed.id] = listed;
-		}
-	}, context);
-	await host.refresh(harness, context);
-	const owned = catalog({
-		harness,
-		context,
-		sealer: seal,
-		now: () => at.now,
-		read: (address, as, id) => host.read(address, as, id),
-		tidy: async () => undefined,
-		validKey: () => true,
-		signIn: () => signing.problem(),
-		changed: () => host.refresh(harness, context),
-		forgetSignIns: (tx, id) => signing.forget(tx, id),
-	});
-	const keeper = connectors({
-		harness,
-		context,
-		byName: (name) => registry.snapshot().extension(name),
-		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
-		catalog: () => host.state(),
-		isShared: async (_tx, id) => id === conversations.shared,
-		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
-	});
-	let seen = 0;
-	const keys: Keys = {
-		harness,
-		registry,
-		host,
-		owned,
-		signing,
-		keeper,
-		seal,
-		heard,
-		at,
-		async call(id, whose) {
-			const registered = registry
-				.snapshot()
-				.extension(`mcp-${id}`)
-				?.tools?.find((listed) => listed.name === `mcp__${id}__lookup_word`);
-			assert.ok(registered, `the ${id} connector is installed`);
-			const conversationId = conversations[whose];
-			const result = await registered.execute({ word: "cat" }, { conversationId } as never, context);
-			const text = (result.output as { type: string; text?: string }[]).map((part) => part.text ?? "").join("");
-			return { text, isError: result.isError === true };
-		},
-		async added(whose) {
-			const id = conversations[whose];
-			await keeper.sync(id);
-			const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-			return stored === null || stored === undefined || Array.isArray(stored) ? [] : [...(stored.add ?? [])];
-		},
-		fresh() {
-			const keysHeard = heard.slice(seen).map((request) => request.key);
-			seen = heard.length;
-			return keysHeard;
-		},
 	};
-	try {
-		await use(keys);
-	} finally {
-		await host.close();
-		await harness.close(context);
-	}
-}
-
-/** The problem a CatalogError rejection names. */
-async function problemOf(promise: Promise<unknown>): Promise<string> {
-	try {
-		await promise;
-	} catch (error) {
-		return error instanceof CatalogError ? error.problem : String(error);
-	}
-	return "kept";
+	await withConnectors(reach, async (fixture) => {
+		let seen = 0;
+		await use({
+			...fixture,
+			heard,
+			at,
+			async call(id, whose) {
+				const { text, isError } = await fixture.call(id, "lookup_word", whose, { word: "cat" });
+				return { text, isError };
+			},
+			fresh() {
+				const keysHeard = heard.slice(seen).map((request) => request.key);
+				seen = heard.length;
+				return keysHeard;
+			},
+		});
+	});
 }
 
 test("a person's own key goes on their calls only, in the header the owner named after its word", async () => {
@@ -242,7 +120,7 @@ test("a person's own key goes on their calls only, in the header the owner named
 
 		const bob = await keys.call("dict", "bob");
 		assert.equal(bob.isError, true);
-		assert.match(bob.text, /not connected for the person/);
+		assert.match(bob.text, /^The person is not connected to this connector right now, so the call was not made\./);
 		assert.deepEqual(keys.fresh(), [], "Bob, not connected, makes no request");
 
 		// The connectors a person's conversations have: Ann's has it, Bob's has none of its tools.
@@ -255,6 +133,55 @@ test("a person's own key goes on their calls only, in the header the owner named
 		assert.deepEqual(await setting(ANN), { signIn: false, key: PERSONAL_KEY, connected: "key" });
 		assert.deepEqual(await setting(BOB), { signIn: false, key: PERSONAL_KEY });
 	});
+});
+
+test("a call as a person not connected now sends nothing, and a token refused during a call reads that the sign-in ended", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			const refused = {
+				text: "The person is not connected to this connector right now, so the call was not made. Tell them they can connect it in Settings, Connectors, then try again.",
+				isError: true,
+			};
+			assert.deepEqual(await keys.call("signed", "bob"), refused, "Bob never connected it");
+			assert.deepEqual(keys.fresh(), [], "nothing reaches the server, not even without a token");
+
+			// A sign-in begun and never finished holds no token: still nothing is sent.
+			await keys.signing.begin({ person: BOB, connector: "signed" });
+			assert.equal((await keys.harness.snapshot(SignInsDoc, context))?.people[BOB]?.signed?.connected, false);
+			assert.deepEqual(await keys.call("signed", "bob"), refused, "Bob's sign-in is not finished");
+			assert.deepEqual(keys.fresh(), []);
+
+			// Ann's sign-in holds a token the server takes no more, and nothing to renew it with: it ends during her call.
+			const ending = {
+				serverUrl: DEV_SIGN_IN_ADDRESS,
+				tokens: { access_token: DEV_KEY_REFUSED, token_type: "Bearer" },
+			};
+			await keys.harness.commit(async (tx) => {
+				(await tx.doc(SignInsDoc)).people[ANN] = {
+					signed: { sealed: keys.seal.seal(JSON.stringify(ending), signInPurpose("signed", ANN)), connected: true },
+				};
+			}, context);
+			const ann = await keys.call("signed", "ann");
+			assert.equal(ann.isError, true);
+			assert.match(ann.text, /^This connector's sign-in has ended, so the call was not made\./);
+			const sent = keys.fresh();
+			assert.ok(sent.length > 0 && sent.every((key) => key === DEV_KEY_REFUSED), "her token went, and was refused");
+
+			// One that ended already, its token let go after a refused renewal, holds none: nothing is sent.
+			await keys.harness.commit(async (tx) => {
+				(await tx.doc(SignInsDoc)).people[ANN] = {
+					signed: {
+						sealed: keys.seal.seal(JSON.stringify({ serverUrl: DEV_SIGN_IN_ADDRESS }), signInPurpose("signed", ANN)),
+						connected: false,
+					},
+				};
+			}, context);
+			assert.deepEqual(await keys.call("signed", "ann"), refused, "Ann's sign-in ended");
+			assert.deepEqual(keys.fresh(), []);
+		},
+		APP,
+	);
 });
 
 test("a connector each person types a key for is neither offered in a shared conversation nor called there", async () => {
@@ -276,13 +203,24 @@ test("a connection still open sends no key once its person disconnected, and the
 		assert.equal((await keys.call("dict", "ann")).isError, false, "the connection is open");
 		keys.fresh();
 
-		// Forgotten, but the connection not closed yet: the key is read again at each request.
+		// Forgotten, but the connection not closed yet: she has no connection now, so her call is refused before it.
 		await keys.signing.disconnect(ANN, "dict");
 		assert.equal((await keys.harness.snapshot(SignInsDoc, context))?.people[ANN]?.dict, undefined, "it is forgotten");
 		const gone = await keys.call("dict", "ann");
 		assert.equal(gone.isError, true);
-		assert.match(gone.text, /connect it again in Settings/);
+		assert.match(gone.text, /is not connected to this connector right now[\s\S]*connect it in Settings/);
 		assert.deepEqual(keys.fresh(), [], "nothing is sent with the old key");
+
+		// A key kept that no longer opens, as one sealed for someone else: the key is read again at each request, and
+		// none goes.
+		await keys.harness.commit(
+			(tx) => keepPersonalKey(tx, ANN, "dict", keys.seal.seal("bob-key", personalKeyPurpose("dict", BOB))),
+			context,
+		);
+		const unopened = await keys.call("dict", "ann");
+		assert.equal(unopened.isError, true);
+		assert.match(unopened.text, /not connected for the person any more[\s\S]*connect it again in Settings/);
+		assert.deepEqual(keys.fresh(), [], "nothing is sent without a key");
 
 		await keys.owned.saveKey(ANN, "dict", "ann-new-key");
 		keys.fresh();

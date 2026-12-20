@@ -27,6 +27,7 @@ const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS }
 );
 const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
+const { t } = await import("../src/i18n.ts");
 type ConnectorSetting = import("../src/agent/connectors.ts").ConnectorSetting;
 type OwnToolMode = import("../src/agent/modes.ts").OwnToolMode;
 type AddedRow = import("../src/agent/catalog.ts").AddedRow;
@@ -143,6 +144,25 @@ test("the owner signs in first only when the review waits for it: not when they 
 		assert.ok(!next.pathname.startsWith("/connectors/reviews/"), `${form.label}: the owner signs in first`);
 		assert.equal(next.searchParams.get("redirect_uri"), "http://127.0.0.1:8765/settings/connectors/callback");
 	}
+});
+
+test("a review confirmed while it waits for the owner's sign-in says to sign in on it, in their language, not in Settings", async () => {
+	const catalog = agent.as(OWNER).catalog;
+	assert.ok(catalog);
+	const id = await catalog.propose(OWNER, { ...words("Unread words", DEV_SIGN_IN_ADDRESS), signIn: true });
+	for (const language of ["en", "fr"] as const) {
+		const answer = await post(OWNER, `/connectors/reviews/${id}`, { sentence: "yours" }, language);
+		assert.equal(answer.status, 200);
+		const page = await answer.text();
+		const said = t(language, "catalogNotSignedIn");
+		const button = t(language, "reviewSignIn");
+		assert.ok(said.includes(button), "it names the review's own button");
+		assert.ok(page.includes(`role="alert"><section>${said}</section>`), "said on the review itself");
+		assert.ok(page.includes(`hx-post="/connectors/reviews/${id}/sign-in">${button}</button>`), "above its button");
+		assert.ok(!page.includes(t(language, "catalogNotConnected")), "not sent to Settings");
+	}
+	assert.ok((await catalog.state()).reviews[id] !== undefined, "the review still waits");
+	await catalog.cancel(id);
 });
 
 test("each person's with no way to connect, or a key the server refused, comes back said, with what was typed but no key", async () => {

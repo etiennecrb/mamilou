@@ -50,6 +50,7 @@ const PROBLEMS: Record<CatalogProblem, MessageKey> = {
 	gone: "catalogGone",
 	noAppUrl: "catalogNoAppUrl",
 	notConnected: "catalogNotConnected",
+	notSignedIn: "catalogNotSignedIn",
 	signInRefused: "catalogSignInRefused",
 	keyRefused: "catalogKeyRefused",
 };

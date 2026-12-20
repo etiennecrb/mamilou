@@ -7,14 +7,13 @@
 // leaves through `publicFetch`, as in production, to hosts answered on this machine (`loopback.ts`): nothing reaches
 // the network.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { AgentDoc, type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import type { CallToolResult, McpFetch } from "@earendil-works/pi-mcp";
 import { overLoopback, type Serve } from "./loopback.ts";
 
@@ -42,25 +41,18 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { publicFetch } = await import("../src/agent/address.ts");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
-const { CatalogError, catalog, waitsForSignIn } = await import("../src/agent/catalog.ts");
+const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
+type Whose = import("./connector-fixture.ts").Whose;
+type Owned = import("./connector-fixture.ts").Connectors["owned"];
+const { waitsForSignIn } = await import("../src/agent/catalog.ts");
 type Review = import("../src/agent/catalog.ts").Review;
-const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { connectors, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps, fauxCliquet } = await import("../src/agent/dev-apps.ts");
 type FauxCliquet = import("../src/agent/dev-apps.ts").FauxCliquet;
 const { mcpToolName } = await import("../src/agent/mcp.ts");
 type McpConnection = import("../src/agent/mcp.ts").McpConnection;
-const { buildModels } = await import("../src/agent/models.ts");
-const { sealer } = await import("../src/agent/seal.ts");
-const { signIns } = await import("../src/agent/signin.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { FAUX_MODELS } = await import("../src/config.ts");
 
-const APP = "http://127.0.0.1:8765";
 const CALLBACK = `${APP}/settings/connectors/callback`;
-const OWNER = "me@localhost";
-const ANN = "ann@family";
-const BOB = "bob@family";
 
 /** The outside Cliquet's person's endpoint, and the sign-in provider it names: each on a host of its own. */
 const CLIQUET = "https://cliquet.faux.invalid/me/mcp";
@@ -236,11 +228,8 @@ function fauxProvider(faux: FauxCliquet, typed?: Client): Provider {
 	return provider;
 }
 
-/** Whose a conversation is: Ann's, Bob's, or shared with the family. */
-type Whose = "ann" | "bob" | "shared";
-
 type Outside = {
-	owned: ReturnType<typeof catalog>;
+	owned: Owned;
 	faux: FauxCliquet;
 	provider: Provider;
 	/** Every request the outside Cliquet's endpoint heard, oldest first. */
@@ -261,9 +250,7 @@ type Outside = {
 	 */
 	signIn(person: string, login: string, review?: string): Promise<URL>;
 	/** The owner adds the outside Cliquet with `form`, signing in as `owner` when its review waits for it: its review. */
-	add(
-		form: Omit<Parameters<ReturnType<typeof catalog>["propose"]>[1], "label" | "sentence" | "address">,
-	): Promise<Review>;
+	add(form: Omit<Parameters<Owned["propose"]>[1], "label" | "sentence" | "address">): Promise<Review>;
 };
 
 /**
@@ -272,134 +259,57 @@ type Outside = {
  * sign-in both hosts through `publicFetch`, answered here.
  */
 async function withOutside(typed: Client | undefined, use: (outside: Outside) => Promise<void>) {
-	const registry = createRegistry();
-	const harness = await Harness.open(
-		new MemoryStorage(),
-		{ models: buildModels(FAUX_MODELS).models, registry },
-		context,
-	);
-	const open = () =>
-		harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
-	const conversations: Record<Whose, ConversationId> = { ann: await open(), bob: await open(), shared: await open() };
-	const people = new Map([
-		[conversations.ann, ANN],
-		[conversations.bob, BOB],
-	]);
-	const personOf = async (id: ConversationId) => people.get(id);
-	const seal = sealer(randomBytes(32));
 	const faux = fauxCliquet();
 	const provider = fauxProvider(faux, typed);
 	const heard: Heard[] = [];
 	const cliquet = cliquetFetch(faux, heard);
-	const signing = signIns({ harness, context, sealer: seal, appUrl: APP, now: Date.now, fetchFor: () => publicFetch });
-	const host = connectorHost({
-		registry,
-		head: [],
-		tail: [],
-		extras: {},
-		guard: async () => undefined,
-		sealer: seal,
-		fetchFor: (address) => (address === CLIQUET ? cliquet : undefined),
-		signIns: () => signing,
-		personalKeyOf: async (person, connector) =>
-			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		personOf,
-		calendar: () => {
-			throw new Error("no calendar here");
-		},
-		labels: {},
-		name: () => undefined,
-	});
-	await host.refresh(harness, context);
-	const owned = catalog({
-		harness,
-		context,
-		sealer: seal,
+	const reach = {
+		fetchFor: (address: string) => (address === CLIQUET ? cliquet : undefined),
+		signInFetch: publicFetch,
+		appUrl: APP,
 		now: Date.now,
-		read: (address, as, id) => host.read(address, as, id),
-		tidy: async () => undefined,
-		validKey: () => true,
-		signIn: () => signing.problem(),
-		changed: () => host.refresh(harness, context),
-		forgetSignIns: (tx, id) => signing.forget(tx, id),
-	});
-	const keeper = connectors({
-		harness,
-		context,
-		byName: (name) => registry.snapshot().extension(name),
-		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
-		catalog: () => host.state(),
-		isShared: async (_tx, id) => id === conversations.shared,
-		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
-	});
-	let seen = 0;
-	let called = 0;
-	const outside: Outside = {
-		owned,
-		faux,
-		provider,
-		heard,
-		fresh() {
-			const bearers = new Set(heard.slice(seen).map((request) => request.authorization));
-			const logins = new Set(faux.callers.slice(called).map((caller) => caller.login));
-			seen = heard.length;
-			called = faux.callers.length;
-			return { bearers, logins };
-		},
-		async call(tool, whose, args = {}) {
-			const registered = registry
-				.snapshot()
-				.extension(`mcp-${ID}`)
-				?.tools?.find((listed) => listed.name === mcpToolName(ID, tool));
-			assert.ok(registered, `the outside Cliquet's ${tool} is installed`);
-			const result = await registered.execute(args, { conversationId: conversations[whose] } as never, context);
-			const text = (result.output as { text?: string }[]).map((part) => part.text ?? "").join("");
-			return { text, isError: result.isError === true, details: result.details };
-		},
-		async added(whose) {
-			const id = conversations[whose];
-			await keeper.sync(id);
-			const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-			return stored === null || stored === undefined || Array.isArray(stored) ? [] : [...(stored.add ?? [])];
-		},
-		async signIn(person, login, review) {
-			const address = await signing.begin({ person, connector: ID, ...(review === undefined ? {} : { review }) });
-			const target = await signing.finish(person, provider.consent(address, login));
-			await host.drop(ID, person);
-			if (review !== undefined) {
-				await owned.readSignedIn(review, await signing.registeredOf(target));
-			}
-			return address;
-		},
-		async add(form) {
-			const id = await owned.propose(OWNER, { ...FORM, ...form });
-			const waiting = await owned.review(id);
-			if (waiting !== undefined && waitsForSignIn(waiting)) {
-				await outside.signIn(OWNER, "owner", id);
-			}
-			const review = await owned.review(id);
-			assert.ok(review);
-			assert.equal(await owned.confirm(OWNER, id, { modes: {}, sentence: "yours" }), ID);
-			return review;
-		},
 	};
-	const answer: Serve = (url, sent) => (url.origin === PROVIDER ? provider.serve(url, sent) : cliquet(url, sent));
-	try {
+	await withConnectors(reach, async ({ owned, signing, host, call, added }) => {
+		let seen = 0;
+		let called = 0;
+		const outside: Outside = {
+			owned,
+			faux,
+			provider,
+			heard,
+			fresh() {
+				const bearers = new Set(heard.slice(seen).map((request) => request.authorization));
+				const logins = new Set(faux.callers.slice(called).map((caller) => caller.login));
+				seen = heard.length;
+				called = faux.callers.length;
+				return { bearers, logins };
+			},
+			call: (tool, whose, args) => call(ID, tool, whose, args),
+			added,
+			async signIn(person, login, review) {
+				const address = await signing.begin({ person, connector: ID, ...(review === undefined ? {} : { review }) });
+				const target = await signing.finish(person, provider.consent(address, login));
+				await host.drop(ID, person);
+				if (review !== undefined) {
+					await owned.readSignedIn(review, await signing.registeredOf(target));
+				}
+				return address;
+			},
+			async add(form) {
+				const id = await owned.propose(OWNER, { ...FORM, ...form });
+				const waiting = await owned.review(id);
+				if (waiting !== undefined && waitsForSignIn(waiting)) {
+					await outside.signIn(OWNER, "owner", id);
+				}
+				const review = await owned.review(id);
+				assert.ok(review);
+				assert.equal(await owned.confirm(OWNER, id, { modes: {}, sentence: "yours" }), ID);
+				return review;
+			},
+		};
+		const answer: Serve = (url, sent) => (url.origin === PROVIDER ? provider.serve(url, sent) : cliquet(url, sent));
 		await overLoopback(answer, () => use(outside));
-	} finally {
-		await host.close();
-		await harness.close(context);
-	}
-}
-
-/** The problem a CatalogError rejection names. */
-async function problemOf(promise: Promise<unknown>): Promise<string> {
-	try {
-		await promise;
-	} catch (error) {
-		return error instanceof CatalogError ? error.problem : String(error);
-	}
-	return "kept";
+	});
 }
 
 test("an outside Cliquet added as the family's carries its one token from every conversation, never offers its access tools and draws no screen", async () => {
@@ -482,17 +392,12 @@ test("each person signs in to an outside Cliquet through the provider its endpoi
 		assert.equal((await outside.call("list_apps", "ann")).isError, false);
 		assert.deepEqual(outside.fresh(), { bearers: new Set([`Bearer ${provider.given.ann}`]), logins: new Set(["ann"]) });
 
-		// Bob never signed in: his conversations have none of its tools, and a call carries no one's token.
+		// Bob never signed in: his conversations have none of its tools, and a call reaches nothing.
 		assert.ok(!(await outside.added("bob")).includes(`mcp-${ID}`));
 		const bob = await outside.call("list_apps", "bob");
 		assert.equal(bob.isError, true);
-		assert.match(bob.text, /connect it again in Settings/);
-		const heard = outside.fresh();
-		assert.deepEqual(heard.logins, new Set(), "Cliquet ran nothing for him");
-		assert.ok(
-			[...heard.bearers].every((bearer) => bearer === null),
-			"and heard no token",
-		);
+		assert.match(bob.text, /is not connected to this connector right now[\s\S]*connect it in Settings/);
+		assert.deepEqual(outside.fresh(), { bearers: new Set(), logins: new Set() }, "Cliquet heard nothing from him");
 
 		assert.ok(!(await outside.added("shared")).includes(`mcp-${ID}`));
 		const shared = await outside.call("list_apps", "shared");
