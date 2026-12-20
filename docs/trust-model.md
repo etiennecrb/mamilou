@@ -46,6 +46,8 @@ Commands run in a sandbox with no key, no database and no network: a Fly Sprite,
 
 Each tool has a mode. **Ask** waits on a card that shows what would be sent, and the app records the answer from the card, never from the model. **Auto** is judged by a guard model that reads only the people's own messages and the call, never the pages or files the conversation brought in. When the judge does not answer, a person is asked; a call never goes by default.
 
+The owner sets each tool's mode. On a connector each person's, each person may make a tool stricter for themselves in Settings, from Always to Auto, Ask and Never, and the stricter of the owner's mode and theirs applies: the owner's is the most anyone has. It is read at each call, as the person the conversation acts as. Their Never refuses the call, and leaves the tool out of their conversations from their next message. Their modes stay when they disconnect, and go when the owner removes the connector. The modes of a family connector and of the built-in tools are the owner's alone.
+
 A connector turned off leaves the conversation's tools and prompt entirely, so a conversation about a private document with the web off has no web tool to send it with. Calls made before stay in the transcript.
 
 **Limits.** Web search and maps go without asking by default, so a document could lead the model to put its contents in a search. Auto lowers the odds without closing the door: a call that looks like what you asked can still carry data out, in a subdomain for instance.
@@ -64,11 +66,22 @@ What the app deletes for good, such as a note emptied from the trash or an erase
 
 ## Connectors and keys
 
-The owner adds each connector after reading what its server lists and says. Its address must be a public https host, checked against every address its name resolves to at each connection, and a redirect is never followed. A tool that hands out access to an account, such as an added Cliquet's `create_token` or `share_app`, is proposed on Never. A Cliquet switched on before as the family's apps service stays as an added connector, with those tools, its builder's, deleting an app and the uploads set to Never, since an added connector's tools go to every conversation. The prompt holds what the owner confirmed, never what the server says later, except for the family's apps, whose tools are listed again, cleaned and capped, with unknown tools on Never. They are listed at each start, each night, when the Apps page opens, and, at most once a minute, when a call names a tool the service no longer has; until a first listing works, again on their own, from every 2 seconds to every minute.
+The owner adds each connector after reading what its server lists and says, and chooses whose it is:
 
-Typed keys and each person's sign-ins are stored sealed with `CONNECTOR_KEY`. A key goes only to its server, in the header the owner named; a sign-in's tokens only to its server and the authorization server it names. Neither reaches the model, a page or the log. A sign-in returns to `APP_URL`, never to an address read from a request, and its state is bound to its person, used once and only within ten minutes. Disconnect forgets it, and revokes it where the server allows. A person's own sign-in is used only in their private conversations and their own scheduled runs.
+- **The family's**, with one key of the family's or none. Every conversation reaches it, shared ones included.
+- **Each person's**, which each person connects on their own: with their own sign-in, with their own key, or either way. It reaches only their private conversations and their own scheduled runs, and only once they connected it. A shared conversation, a family task's run included, is never offered it, and its calls there are refused.
 
-**Limits.** An added connector sees what the model sends it: each one is a new way out. Someone with the Fly account can read both the sealed keys and `CONNECTOR_KEY`.
+Its address must be a public https host, checked against every address its name resolves to at each connection, and a redirect is never followed. A tool that hands out access to an account, such as an added Cliquet's `create_token` or `share_app`, is proposed on Never. A Cliquet switched on before as the family's apps service stays as an added connector of the family's, with those tools, its builder's, deleting an app and the uploads set to Never, since a family connector's tools go to every conversation. The prompt holds what the owner confirmed, never what the server says later, except for the family's apps, whose tools are listed again, cleaned and capped, with unknown tools on Never. They are listed at each start, each night, when the Apps page opens, and, at most once a minute, when a call names a tool the service no longer has; until a first listing works, again on their own, from every 2 seconds to every minute.
+
+The keys the owner types, each person's own keys and each person's sign-ins are stored sealed with `CONNECTOR_KEY`. None reaches the model, a page or the log.
+
+- **A key of the family's** goes only to its server, in the header the owner named.
+- **A person's own key** goes only to its server, in the header the owner named, after the word the owner named, such as `Bearer`. The person types only the key, in Settings. It is sealed for them, and kept only once the server listed its tools with it: a key it refuses is not kept. It is read again at each call, so a new key, or a Disconnect, takes effect at the next call. When the server refuses it later, the assistant reads that the person can type it again in Settings.
+- **A sign-in's tokens** go only to its server and the authorization server it names. A sign-in returns to `APP_URL`, never to an address read from a request, and its state is bound to its person, used once and only within ten minutes.
+
+A person has one connection to each connector each person's: a key they type replaces their sign-in, and a sign-in replaces their key. When the owner adds one, they read the server with their own key or sign-in, which becomes their own connection. A person's key or sign-in is used only in their private conversations and their own scheduled runs. Disconnect forgets it, and revokes a sign-in where the server allows.
+
+**Limits.** An added connector sees what the model sends it: each one is a new way out. One each person's is a way out too, for what the model sends it in that person's conversations, with what their own account there may do. A person's stricter mode only narrows what the owner allows. Someone with the Fly account can read both the sealed keys, each person's included, and `CONNECTOR_KEY`.
 
 ## The family's apps
 
