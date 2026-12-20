@@ -2,7 +2,9 @@
 // a server lists as a Pi Durable tool named `mcp__<server>__<tool>`, the way pi itself does. A built-in connector's
 // server is listed at every start (`openMcpServer`), so a provider adding, renaming or re-scheming a tool is picked up
 // then, and the app never drifts from a hand-written client. A catalog connector's is built from the tools the owner
-// reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is offered.
+// reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is offered. Its tools
+// are deferred (`McpListing.deferred`): a conversation's requests hold them only once a search found them
+// (`tool-search.ts`), so a large server does not fill every request.
 
 import { createHash } from "node:crypto";
 import {
@@ -587,8 +589,11 @@ function keeper(options: McpServerOptions): Keeper {
 	return { current, call, read, list, close, retire: closeWhenIdle };
 }
 
-/** A server's tools and guidance, as a keeper's connection lists them. */
-export type McpListing = { tools: Tool[]; instructions?: string };
+/**
+ * A server's tools and guidance, as a keeper's connection lists them. With `deferred`, its tools are not offered to the
+ * model until a search finds them (`tool-search.ts`): a catalog connector's, never a built-in one's.
+ */
+export type McpListing = { tools: Tool[]; instructions?: string; deferred?: true };
 
 /**
  * The connection a call of tool `tool` (the server's name) with `args` in conversation `id` goes through, or the
@@ -658,6 +663,7 @@ function mcpExtension(
 			// Rerun a crashed call only when the server says it only reads and is idempotent: Exa's research agent
 			// is read-only but starts a new billed run, so it stays unsafe.
 			...(safe ? { replay: "safe" as const } : {}),
+			...(listing.deferred === true ? { deferred: true as const } : {}),
 			execute: async (args, api) => {
 				const keep = await keeperOf(api.conversationId, tool.name, args);
 				if (typeof keep === "string") {

@@ -16,6 +16,7 @@ import {
 	mcpToolName,
 	openMcpServer,
 	readMcpServer,
+	storedMcpServer,
 } from "../src/agent/mcp.ts";
 
 const search: Tool = {
@@ -353,6 +354,19 @@ test("the server's instructions ride along with its tools", async () => {
 	const instructions = mcp.extension.sections?.[0];
 
 	assert.equal(await instructions?.render({} as never, {} as never), "Search first, then read the page.");
+});
+
+test("a stored server's tools are deferred only when its listing says so, and a server listed at start never is", async () => {
+	const { connection } = fake();
+	const options = { name: "exa", url: "https://example.com/mcp", connect: async () => connection };
+	const listed = await open(connection);
+	const stored = storedMcpServer(options, { tools: [search] }, "Exa: the web.");
+	const found = storedMcpServer(options, { tools: [search], deferred: true }, "Exa: the web.");
+
+	assert.equal(firstTool(listed).deferred, undefined, "a built-in connector's tools are in every request");
+	assert.equal(firstTool(stored).deferred, undefined, "as are the family apps', stored without the mark");
+	assert.equal(firstTool(found).deferred, true, "a catalog connector's are found by search");
+	await listed.close();
 });
 
 test("a long or punctuated tool name stays a valid, distinct model-facing name", () => {

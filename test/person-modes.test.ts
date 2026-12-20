@@ -45,7 +45,7 @@ const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/ag
 type Verdict = import("../src/agent/guard.ts").Verdict;
 type GuardCall = import("../src/agent/guard.ts").GuardCall;
 const { buildModels } = await import("../src/agent/models.ts");
-const { allow, OwnModeError, ownModes } = await import("../src/agent/modes.ts");
+const { allow, modeIn, OwnModeError, ownModes } = await import("../src/agent/modes.ts");
 const { sealer } = await import("../src/agent/seal.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 
@@ -188,6 +188,7 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		mode: (name) => modeIn(host.state(), name),
 		isShared: async (_tx, id) => id === conversations.shared,
 		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 	});
@@ -427,15 +428,23 @@ test("through the app, a person's own Ask shows the card in their conversation, 
 
 		await ann.connectors.setMode(id, lookup, "never");
 		const off = await ann.start({ text: "look up dog", files: [] }, "look-up-dog", "en");
-		// The faux model calls it all the same, from its section: the Harness refuses what it does not offer.
-		assert.match(await lastAnswer(agent, ANN, off), /That didn't work: [\s\S]*is not available/);
+		// The faux model searches, then calls it all the same: the search finds the connector's other tools, never this
+		// one, and the Harness refuses what it does not offer, with nothing that sends the model back to the search.
+		const refused = await lastAnswer(agent, ANN, off);
+		assert.match(refused, /That didn't work: [\s\S]*is not available/);
+		assert.doesNotMatch(refused, /tool_search/);
 		const conversation = await ann.get(off);
 		assert.ok(conversation);
 		const offered = await conversation.commit(
 			async (tx) => JSON.parse(JSON.stringify((await tx.doc(AgentDoc, off)).modelTools)),
 			context,
 		);
-		assert.deepEqual(offered, { remove: [lookup] }, "not offered to the model");
+		assert.deepEqual(offered.remove, [lookup], "not offered to the model");
+		assert.deepEqual(
+			offered.add,
+			[`mcp__${id}__save_word`, `mcp__${id}__send_postcard`],
+			"the search loaded the tools she left on, not the one she turned off",
+		);
 
 		await ann.connectors.disconnect(id);
 		const kept = (await ann.connectors.modes(id)).find((row) => row.name === lookup);

@@ -21,6 +21,7 @@ import { connectorHost } from "../src/agent/connector-host.ts";
 import { connectedIn, connectors, personalKeyIn, SignInsDoc } from "../src/agent/connectors.ts";
 import { mcpToolName } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
+import { modeIn } from "../src/agent/modes.ts";
 import { sealer } from "../src/agent/seal.ts";
 import { signIns } from "../src/agent/signin.ts";
 import { FAUX_MODELS } from "../src/config.ts";
@@ -55,6 +56,8 @@ export type Connectors = {
 	signing: ReturnType<typeof signIns>;
 	keeper: ReturnType<typeof connectors>;
 	seal: ReturnType<typeof sealer>;
+	/** The three conversations: Ann's, Bob's and the shared one. */
+	conversations: Record<Whose, ConversationId>;
 	/** Call tool `tool` of connector `id` with `args` in `whose` conversation: its text, whether it failed, its details. */
 	call(
 		id: string,
@@ -137,6 +140,7 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		mode: (name) => modeIn(host.state(), name),
 		isShared: async (_tx, id) => id === conversations.shared,
 		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 	});
@@ -149,6 +153,7 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 			signing,
 			keeper,
 			seal,
+			conversations,
 			async call(id, tool, whose, args = {}) {
 				const registered = registry
 					.snapshot()
