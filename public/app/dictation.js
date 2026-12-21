@@ -97,15 +97,6 @@ function show(state) {
 	}
 }
 
-/** How long `recording` has listened, as m:ss. */
-function tick(recording) {
-	const seconds = Math.floor((performance.now() - recording.startedAt) / 1000);
-	const time = mic()?.querySelector("[data-dictate-time]");
-	if (time) {
-		time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-	}
-}
-
 /** The status line's message for a microphone the browser could not give. */
 function microphoneError(error) {
 	switch (error?.name) {
@@ -120,9 +111,8 @@ function microphoneError(error) {
 	}
 }
 
-/** Lets go of the microphone, so the browser's indicator goes away, and of the timers. */
+/** Lets go of the microphone, so the browser's indicator goes away, and of the timer. */
 function release(recording) {
-	clearInterval(recording.ticker);
 	clearTimeout(recording.limit);
 	for (const track of recording.stream?.getTracks() ?? []) {
 		track.stop();
@@ -172,9 +162,7 @@ async function start() {
 		return;
 	}
 	recording.startedAt = performance.now();
-	tick(recording);
 	show("recording");
-	recording.ticker = setInterval(() => tick(recording), 250);
 	recording.limit = setTimeout(() => {
 		stop(recording);
 		say(copy("atLimit"), "note");

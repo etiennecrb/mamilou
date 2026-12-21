@@ -109,7 +109,8 @@ On an app's page, the swipe goes back to the Apps page instead.
   empty, it is one rounded row, which opens into the card once tapped.
 - When the owner set up dictation, a mic left of Send, «Dicter» (“Dictate”), records what the person says: the
   browser asks for the microphone the first time. While it listens, the empty text says «J’écoute…» (“Listening…”),
-  the mic shows a red dot and the time, a bin before it discards the recording, and a check takes Send's place:
+  the mic shows four sound bars, animated when the device allows motion, and no elapsed-time readout. A bin before the
+  mic discards the recording, and a check takes Send's place:
   «Terminer et transcrire» (“Finish and transcribe”). The check, or a second press on the mic, stops it, and the text
   lands in the composer at the cursor, for the person to check and edit before sending: it is never sent on its own.
   A recording stops by itself at 5 minutes.

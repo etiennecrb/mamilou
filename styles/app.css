@@ -229,11 +229,10 @@
 		display: none;
 	}
 
-	/* One rounded card, like the Claude apps' composer: the text across the whole width, then a row of its own for the
-	   buttons, the + at the start and Send (and Stop) at the end. On a phone at rest, empty and unfocused, it is one pill
-	   instead: the +, the placeholder and Send on one row (below). The buttons sit in the same corners either way, so the
-	   change moves neither them nor the card's bottom edge, but for an answer's Stop, which holds Send's corner in the
-	   pill. Its radius is the buttons' plus their padding.
+	/* One rounded card, like the Claude apps' composer: the text across the whole width, then a controls row with the +
+	   at the start and Send (and Stop) at the end. The groups and their buttons wrap onto separate rows when space runs
+	   out. On a phone at rest, empty and unfocused, it is one pill instead: the controls wrapper is transparent and the
+	   grid places the +, the placeholder and Send on one row (below). Its radius is the buttons' plus their padding.
 	   The outline button's surface: lighter than the page, so the composer reads as a card rather than a cut-out.
 	   On the home page it sits in Basecoat's `.empty`, which centres and balances its lines for the heading: both are
 	   inherited, so the card says its own: a message starts at the left as in a conversation, and does not move its
@@ -243,8 +242,8 @@
 		box-shadow:
 			0 8px 24px -12px color-mix(in oklab, var(--foreground) 16%, transparent),
 			0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
-		/* Rows by number rather than by grid areas, whose rows of unequal length Biome takes for unequal cell counts:
-		   the project's line, the files, the text, the buttons. A row with nothing in it takes no room. */
+		/* Rows by number: the project, files, text and controls. The resting pill places the controls' children beside
+		   the text instead (below). */
 		grid-template-columns: auto minmax(0, 1fr) auto;
 		transition: border-color 150ms ease;
 	}
@@ -287,11 +286,20 @@
 		@apply min-h-16;
 	}
 
+	/* The card's controls share one bounded, wrapping row. The resting pill makes the wrapper transparent, so its
+	   children become grid items beside the text (below). */
+	.composer-controls {
+		@apply col-span-full row-4 flex min-w-0 flex-wrap items-end;
+	}
+	.composer-lead,
+	.composer-actions {
+		@apply flex max-w-full flex-wrap items-center gap-1 p-2;
+	}
 	.composer-lead {
-		@apply col-start-1 row-4 flex items-center gap-1 p-2;
+		@apply min-w-0;
 	}
 	.composer-actions {
-		@apply col-start-3 row-4 flex items-center gap-1 p-2;
+		@apply shrink-0 justify-end ms-auto;
 	}
 
 	.composer-bar {
@@ -411,6 +419,9 @@
 			[data-dictating],
 			:has(> .composer-input:not(:placeholder-shown), > .composer-files:not(:empty))
 		) {
+			& > .composer-controls {
+				@apply contents;
+			}
 			/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
 			   taller. One longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
 			   ellipsis on a textarea's: from the end of its text, inside the padding. The pill holds no text of the
@@ -422,14 +433,16 @@
 			& > .composer-input::placeholder {
 				@apply truncate;
 			}
-			& > .composer-lead,
-			& > .composer-actions {
-				@apply row-3;
+			& > .composer-controls > .composer-lead {
+				@apply col-start-1 row-3;
 			}
-			& > .composer-lead > .composer-model {
+			& > .composer-controls > .composer-actions {
+				@apply col-start-3 row-3 ms-0;
+			}
+			& > .composer-controls > .composer-lead > .composer-model {
 				@apply hidden;
 			}
-			body[data-busy="true"] & > .composer-actions {
+			body[data-busy="true"] & > .composer-controls > .composer-actions {
 				& > .composer-send {
 					@apply hidden;
 				}
@@ -441,15 +454,15 @@
 	}
 
 	/* Dictation (app/dictation.js), only where the browser can record (data-dictation): the mic left of Send. While it
-	   records, the mic shows a red dot and how long it has listened, a bin before it discards the recording, and a check
-	   takes Send's corner, in its colours: the one way on, where the thumb goes to finish, and far from the bin. Send
-	   has nothing to do with what is said, and comes back once the text lands. While the server transcribes, the check
-	   spins. On a phone at rest, a recording opens the composer into its card (above), so the row has room. */
+	   records, the mic keeps its size and animated sound bars replace its icon, so no timer widens the row. A bin before
+	   it discards the recording, and a check takes Send's corner, in its colours: the one way on, where the thumb goes
+	   to finish, and far from the bin. Send has nothing to do with what is said, and comes back once the text lands.
+	   While the server transcribes, the check spins. On a phone at rest, a recording opens the composer into its card
+	   (above), whose control groups wrap rather than overflow. */
 	.composer-dictate,
 	.composer-dictate-cancel,
 	.composer-dictate-done,
-	.dictate-dot,
-	.dictate-time {
+	.dictate-wave {
 		display: none;
 	}
 	html[data-dictation] .composer-dictate,
@@ -464,21 +477,50 @@
 	.btn.composer-dictate-cancel {
 		@apply text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent;
 	}
-	/* Apart from the timer, which finishes too: a finger meant for it never lands on the bin, nor on Stop beside it. */
+	/* A finger meant for the mic or its check never lands on the bin beside them. */
 	.btn.composer-dictate-cancel {
 		@apply mx-1.5;
 	}
 	.composer[data-dictating="recording"] .btn.composer-dictate {
-		@apply w-auto gap-1.5 bg-destructive/10 px-3 text-destructive hover:bg-destructive/15 dark:bg-destructive/20 dark:hover:bg-destructive/25;
+		@apply bg-destructive/10 text-destructive hover:bg-destructive/15 dark:bg-destructive/20 dark:hover:bg-destructive/25;
 	}
 	.composer:where([data-dictating="recording"]) .composer-dictate > svg {
 		display: none;
 	}
-	.composer[data-dictating="recording"] .dictate-dot {
-		@apply block size-2 rounded-full bg-destructive motion-safe:animate-pulse;
+	.composer[data-dictating="recording"] .dictate-wave {
+		@apply flex h-4 w-4 items-center justify-center gap-0.5;
 	}
-	.composer[data-dictating="recording"] .dictate-time {
-		@apply block text-sm font-medium tabular-nums;
+	.dictate-wave > span {
+		--bar-scale: 0.35;
+		--bar-delay: -500ms;
+		@apply block h-full w-0.5 rounded-full bg-current;
+		transform: scaleY(var(--bar-scale));
+		transform-origin: center;
+	}
+	.dictate-wave > span:nth-child(2) {
+		--bar-scale: 0.7;
+		--bar-delay: -350ms;
+	}
+	.dictate-wave > span:nth-child(3) {
+		--bar-scale: 0.5;
+		--bar-delay: -200ms;
+	}
+	.dictate-wave > span:nth-child(4) {
+		--bar-scale: 0.9;
+		--bar-delay: 0ms;
+	}
+	/* Forced colors replaces a custom background with the canvas colour. The system's button text keeps the bars
+	   visible against the button's face, in both light and dark contrast themes. */
+	@media (forced-colors: active) {
+		.dictate-wave > span {
+			background-color: ButtonText;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.composer[data-dictating="recording"] .dictate-wave > span {
+			animation: dictate-wave 700ms ease-in-out infinite alternate;
+			animation-delay: var(--bar-delay);
+		}
 	}
 	.dictate-status {
 		@apply text-destructive;
@@ -2126,6 +2168,15 @@
 	}
 }
 
+@keyframes dictate-wave {
+	from {
+		transform: scaleY(0.25);
+	}
+	to {
+		transform: scaleY(1);
+	}
+}
+
 /* Libraries and projects: a library's files on its note's page, the card that allows a conversation to read some, the
    panel's controls for them, and a conversation's project in the sidebar and the composer. */
 @layer components {
@@ -2859,8 +2910,12 @@
 	}
 	/* The composer's model picker, right of the +: the entry's name and a chevron, quiet beside the +, a long name ending
 	   in an ellipsis. Its menu lists every entry, its model's name in the catalog under it, the current one ticked. */
+	.composer-model {
+		@apply min-w-0 max-w-full;
+	}
 	.btn.composer-model-trigger {
-		@apply h-8 max-w-44 gap-1 rounded-full px-2.5 font-normal text-muted-foreground hover:text-foreground;
+		@apply h-8 min-w-0 gap-1 rounded-full px-2.5 font-normal text-muted-foreground hover:text-foreground;
+		max-width: min(11rem, 100%);
 	}
 	/* A long name ends in an ellipsis in the menu too; a phone's sheet takes the screen's width (above). */
 	.composer-model > [data-popover] {
