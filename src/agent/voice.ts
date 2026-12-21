@@ -11,7 +11,7 @@ import type { SpeechSetting, TranscriptionSetting } from "../config.ts";
 import type { Limit, ServiceKind } from "./usage.ts";
 
 /** The longest recording priced, in seconds: the page stops one at 5 minutes. */
-export const RECORDING_MAX_SECONDS = 300;
+const RECORDING_MAX_SECONDS = 300;
 
 /** How long a transcription and a piece of speech may take. */
 export const TRANSCRIPTION_TIMEOUT_MS = 60_000;

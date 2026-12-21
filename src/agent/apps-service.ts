@@ -42,7 +42,7 @@ export function endpointAddress(base: string): string {
  */
 export const APPS_LIST_TOOL = "list_apps";
 export const APP_DESCRIBE_TOOL = "describe_app";
-export const APP_RUN_TOOL = "execute";
+const APP_RUN_TOOL = "execute";
 export const APP_SHOW_TOOL = "show_app";
 /** The name `show_app` had in Cliquet's first version, which conversations from then still name in their transcript. */
 export const LEGACY_SHOW_TOOL = "show";
@@ -161,9 +161,6 @@ export function namedByArguments(name: string): boolean {
 	const tool = familyAppsTool(name);
 	return tool !== undefined && !isBuilderTool(tool);
 }
-
-/** The longest remark the service keeps with a change (`MAX_REMARK` in Cliquet), counted in code points. */
-export const REMARK_MAX = 200;
 
 /** Where the service's guidance turns to the builder: the builder's instructions follow the endpoint's own. */
 const BUILDER_GUIDANCE = /\n\s*\n(?=The person may also build apps here)/;

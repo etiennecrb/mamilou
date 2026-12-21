@@ -280,7 +280,7 @@ function* loginCandidates(email: string): Generator<string> {
 }
 
 /** The address Cliquet has for `email`: as it is, in lower case, or on a reserved domain when Cliquet would refuse it. */
-export function cliquetAddress(email: string): string {
+function cliquetAddress(email: string): string {
 	const lower = email.trim().toLowerCase();
 	return EMAIL.test(lower) ? lower : `${lower}.invalid`;
 }

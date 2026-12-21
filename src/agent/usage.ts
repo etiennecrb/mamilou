@@ -260,23 +260,13 @@ export function limitsOf(data: Readonly<LimitsData> | undefined): Limits {
 	return limits;
 }
 
-/** Month `month`'s totals, inside a commit, for a cap check. */
-export async function monthTotalsIn(tx: Tx, month: string): Promise<Readonly<MonthTotals>> {
-	return tx.doc(UsageMonth, month, null);
-}
-
 /** The limits with their defaults, inside a commit. */
-export async function limitsIn(tx: Tx): Promise<Limits> {
+async function limitsIn(tx: Tx): Promise<Limits> {
 	return limitsOf(await tx.doc(UsageLimits));
 }
 
-/** What conversation `id` cost so far, inside a commit, for its ceiling. */
-export async function spentIn(tx: Tx, id: ConversationId): Promise<number> {
-	return (await tx.doc(ConversationSpend, id)).spent;
-}
-
 /** What `person` spent in the month `totals` are of. */
-export function spentBy(totals: Readonly<MonthTotals>, person: string): number {
+function spentBy(totals: Readonly<MonthTotals>, person: string): number {
 	return totals.people[person] ?? 0;
 }
 

@@ -17,11 +17,11 @@ import { firstMessage } from "./steps.ts";
 import { unaccented } from "./text.ts";
 
 /** The groups of results, in the order the dialog shows them. */
-export const SEARCH_GROUPS = ["conversations", "notes", "documents", "scheduled", "apps", "actions"] as const;
+const SEARCH_GROUPS = ["conversations", "notes", "documents", "scheduled", "apps", "actions"] as const;
 export type SearchGroup = (typeof SEARCH_GROUPS)[number];
 
 /** What the page does for an action that opens no page. */
-export type SearchAction = "settings" | "theme-light" | "theme-dark";
+type SearchAction = "settings" | "theme-light" | "theme-dark";
 
 /** What a result's icon shows. */
 export type SearchIconName =
@@ -70,7 +70,7 @@ export type SearchSources = {
 /** Results each group shows at most. */
 export const GROUP_MAX = 8;
 /** A query shorter than this searches titles and names only. */
-export const TEXT_FROM = 3;
+const TEXT_FROM = 3;
 /** How many of the person's latest conversations a search of messages reads. */
 export const TEXT_CONVERSATIONS = 200;
 /** What a query keeps of what is typed: a search box is not a place for whole pages. */
@@ -82,7 +82,7 @@ const SNIPPET_BEFORE = 30;
 const SNIPPET_LENGTH = 110;
 
 /** `text` as the search compares it: lowercase and without accents, so "meteo" finds "Météo". */
-export function fold(text: string): string {
+function fold(text: string): string {
 	return unaccented(text).toLowerCase();
 }
 
