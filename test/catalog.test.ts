@@ -159,13 +159,35 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		38,
 		"a name listed twice, or two the model would call the same, is kept once, and a name no tool may have is left out",
 	);
-	assert.equal(review.tools.at(-1)?.mode, "never", "past the first 30, Never");
+	assert.equal(review.tools.at(-1)?.mode, "always", "none is on Never for its place in the list");
 	assert.ok(!review.tools[2]?.description.includes("​") && (review.tools[2]?.description.length ?? 0) <= 1_001);
 	assert.equal(review.guidance, "Use it well.");
 	assert.throws(
 		() => reviewed({ tools: [] }, "x"),
 		(error) => error instanceof CatalogError && error.problem === "noTools",
 	);
+});
+
+test("a review of a server that lists 40 tools proposes each one's mode from its kind, none on Never for its place", () => {
+	const kinds: Partial<Tool>[] = [
+		{ annotations: { readOnlyHint: true } },
+		{ annotations: { destructiveHint: true } },
+		{},
+	];
+	const listed = Array.from({ length: 40 }, (_, i) => tool(`tool_${i}`, kinds[i % 3]));
+	const review = reviewed({ tools: listed }, "x");
+	assert.equal(review.tools.length, 40);
+	assert.deepEqual(
+		review.tools.map((one) => one.mode),
+		Array.from({ length: 40 }, (_, i) => (["always", "ask", "auto"] as const)[i % 3]),
+	);
+	// A listing too large to review is refused all the same.
+	const many = Array.from({ length: 201 }, (_, i) => tool(`tool_${i}`));
+	assert.throws(
+		() => reviewed({ tools: many }, "x"),
+		(error) => error instanceof CatalogError && error.problem === "tooLarge",
+	);
+	assert.equal(reviewed({ tools: many.slice(0, 200) }, "x").tools.length, 200);
 });
 
 /** The catalog on a fresh Harness, reading `listing` for the server at any address, with every change counted. */

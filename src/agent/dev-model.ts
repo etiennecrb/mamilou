@@ -13,11 +13,14 @@
 // Told to "schedule: …", it proposes a daily task at 07:30 whose prompt is what follows; told to "change the schedule"
 // or "delete the schedule", it proposes moving the first one its index lists to 08:00, until a day, or deleting it. A
 // scheduled run told to "say nothing" ends with nothing_to_report, and one told it is "done" pauses its schedule.
-// Told to "look up …", it calls the faux MCP server's tool when a connector offers it, and reads the answer back. With
+// Told to "look up …", it uses the faux MCP server's tool when a conversation has its connector: it searches for the
+// tool first with tool_search, unless it found it before, then calls it, found or not, and reads the answer back. Told
+// to "look up … without searching", it calls the tool at once, and searches only when the answer says where. With
 // the faux apps service as the family's (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a
 // program that calls the app's add_item, told to "show the <name> app", it shows the app's list screen, and told to
 // "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, then publishes the app with
-// build_app. Told to "fail", it ends its answer with an error before writing anything.
+// build_app. With that service as a connector the owner added, it searches for the tool to add or show with first.
+// Told to "fail", it ends its answer with an error before writing anything.
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import {
 	type FauxResponseFactory,
@@ -47,6 +50,7 @@ import {
 import { SKILL_TOOL } from "./skills.ts";
 import { TITLE_PROMPT } from "./title.ts";
 import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";
+import { TOOL_SEARCH_TOOL } from "./tool-search.ts";
 import { CURRENT_TIME_TOOL } from "./tools.ts";
 
 /** The leading system message's text: its content, then its sections (a conversation's prompt is all sections). */
@@ -99,6 +103,19 @@ function resultsSinceLastUser(messages: readonly Message[]): string[] {
 		}
 	}
 	return results;
+}
+
+/** Whether tool `name` was called since the person's last message. */
+function calledSinceLastUser(messages: readonly Message[], name: string): boolean {
+	for (const message of messages.toReversed()) {
+		if (message.role === "user") {
+			break;
+		}
+		if (message.role === "toolResult" && message.toolName === name) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /** The person's last message, without the <context> block the app puts before it (`messaging.ts`). */
@@ -388,12 +405,30 @@ export function devModelProvider(ids?: readonly string[]) {
 				last.isError ? `That didn't work: ${contentText(last.content)}` : "Tick what is done.",
 			);
 		}
-		// Told to look a word up, it calls the faux MCP server's tool (`dev-mcp.ts`) when a connector offers it.
-		// Its section names the connector, which is the namespace of the tool's name.
+		// Told to look a word up, it calls the faux MCP server's tool (`dev-mcp.ts`) when a conversation has its connector.
+		// Its section names the connector, which is the namespace of the tool's name and the word to search with.
 		const dictionary = /<mcp-([a-z0-9]+)>[^<]*The faux dictionary/.exec(systemText(messages))?.[1];
 		const lookup = dictionary === undefined ? undefined : mcpToolName(dictionary, "lookup_word");
-		const word = /^look\s+up\s+(.+?)\.?$/i.exec(question.trim())?.[1];
+		const looking = /^look\s+up\s+(.+?)(\s+without\s+searching)?\.?$/i.exec(question.trim());
+		const word = looking?.[1];
+		// An added connector's tools are in no request until a search found them (`tool-search.ts`).
+		const searches = offeredTools(messages).has(TOOL_SEARCH_TOOL);
+		const search = (query: string) => {
+			calls += 1;
+			return fauxAssistantMessage([fauxToolCall(TOOL_SEARCH_TOOL, { query }, { id: `dev-call-${calls}` })], {
+				stopReason: "toolUse",
+			});
+		};
+		// A tool no request offers yet is searched for first, once: the call comes after the search, found or not, and
+		// one that may not be found is refused as it was before.
+		const unfound = (name: string) => last?.role === "user" && searches && !offeredTools(messages).has(name);
+		const asking = last?.role === "user" || (last?.role === "toolResult" && last.toolName === TOOL_SEARCH_TOOL);
 		if (last?.role === "toolResult" && last.toolName.endsWith("__lookup_word")) {
+			// Told where to search for a tool it called too early, it searches, once.
+			const told = last.isError ? /query "([^"]+)"/.exec(contentText(last.content))?.[1] : undefined;
+			if (told !== undefined && searches && !calledSinceLastUser(messages, TOOL_SEARCH_TOOL)) {
+				return search(told);
+			}
 			return fauxAssistantMessage(
 				last.isError
 					? `That didn't work: ${contentText(last.content)}`
@@ -445,32 +480,38 @@ export function devModelProvider(ids?: readonly string[]) {
 		const adding = /^add\s+(.+?)\s+to\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		const showing = /^show\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
 		const filing = /^send\s+a\s+file\s+to\s+([a-z_]+)\s+in\s+the\s+([a-z0-9-]+)\s+app\.?$/i.exec(asked);
-		if (service !== undefined && last?.role === "user" && filing !== null) {
+		// An apps service the owner added is a connector like any other: its tool is searched for by name, which a search
+		// ranks first.
+		if (service !== undefined && asking && filing !== null) {
+			const name = mcpToolName(service, "ask_for_app_file");
+			if (unfound(name)) {
+				return search(name);
+			}
 			calls += 1;
-			const call = fauxToolCall(
-				mcpToolName(service, "ask_for_app_file"),
-				{ app: filing[2] ?? "", action: filing[1] ?? "" },
-				{ id: `dev-call-${calls}` },
-			);
+			const call = fauxToolCall(name, { app: filing[2] ?? "", action: filing[1] ?? "" }, { id: `dev-call-${calls}` });
 			return fauxAssistantMessage([call], { stopReason: "toolUse" });
 		}
-		if (service !== undefined && last?.role === "user" && (adding !== null || showing !== null)) {
+		if (service !== undefined && asking && (adding !== null || showing !== null)) {
+			const name = mcpToolName(service, adding === null ? "show_app" : "execute");
+			if (unfound(name)) {
+				return search(name);
+			}
 			calls += 1;
 			const call =
 				adding === null
-					? fauxToolCall(
-							mcpToolName(service, "show_app"),
-							{ app: showing?.[1] ?? "", view: "list" },
-							{ id: `dev-call-${calls}` },
-						)
+					? fauxToolCall(name, { app: showing?.[1] ?? "", view: "list" }, { id: `dev-call-${calls}` })
 					: fauxToolCall(
-							mcpToolName(service, "execute"),
+							name,
 							{ app: adding[2] ?? "", code: `app.add_item(item=${JSON.stringify(adding[1] ?? "")})` },
 							{ id: `dev-call-${calls}` },
 						);
 			return fauxAssistantMessage([call], { stopReason: "toolUse" });
 		}
-		if (word !== undefined && lookup !== undefined && last?.role === "user") {
+		// The dictionary's is searched for with the connector's word and words for the task.
+		if (word !== undefined && lookup !== undefined && looking?.[2] === undefined && unfound(lookup)) {
+			return search(`${dictionary} look up a word`);
+		}
+		if (word !== undefined && lookup !== undefined && asking) {
 			calls += 1;
 			return fauxAssistantMessage([fauxToolCall(lookup, { word }, { id: `dev-call-${calls}` })], {
 				stopReason: "toolUse",

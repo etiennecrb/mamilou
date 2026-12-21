@@ -4,8 +4,9 @@
 //   key reconnects it, and none leaves it out;
 // - the family calendar is built with the key and calendar the owner typed, else the deployment's;
 // - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), its requests through
-//   `publicFetch` (`address.ts`), and installed; one removed is uninstalled, and conversations naming it stop being
-//   offered its tools at their next request. One each person's has a connection per person (`personalMcpServer`), with
+//   `publicFetch` (`address.ts`), and installed, its tools deferred: a conversation that has it on finds them by search
+//   (`tool-search.ts`); one removed is uninstalled, and conversations naming it stop being offered its tools at their
+//   next request. One each person's has a connection per person (`personalMcpServer`), with
 //   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in; a call
 //   as a person not connected now is refused before any request;
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
@@ -465,9 +466,11 @@ export function connectorHost(deps: HostDeps) {
 		if (before?.fingerprint === fingerprint) {
 			return;
 		}
+		// Found by search, whichever way it is reached: an added server's tools are in no request until then.
 		const listing: McpListing = {
 			tools: entry.tools.map(toolOf),
 			...(entry.guidance === undefined ? {} : { instructions: entry.guidance }),
+			deferred: true,
 		};
 		const opening = `${entry.label}: ${entry.sentence}`;
 		const options = optionsOf(entry.id, entry.address, entry.key);

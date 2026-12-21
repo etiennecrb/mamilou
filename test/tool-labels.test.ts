@@ -24,6 +24,8 @@ test("a tool the app ships with uses its own copy in both languages", () => {
 	assert.equal(toolLabel("fr", "read"), "Lecture d’un fichier");
 	assert.equal(toolLabel("en", "skill"), "Loading a skill");
 	assert.equal(toolLabel("fr", "skill"), "Chargement d’une compétence");
+	assert.equal(toolLabel("en", "tool_search"), "Looking for a connector’s tools");
+	assert.equal(toolLabel("fr", "tool_search"), "Recherche des outils d’un connecteur");
 	// Copy wins over a label the model wrote.
 	assert.equal(
 		toolLabel("en", "mcp__exa__web_search_exa", { mcp__exa__web_search_exa: { en: "Model label" } }),

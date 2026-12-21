@@ -570,6 +570,7 @@ test("the family's apps connector brings the apps section with its switch, and a
 			byName: (name) => installed.find((extension) => extension.name === name),
 			defaults: () => new Set(),
 			catalog: () => state,
+			mode: (name) => modeIn(state, name),
 			audienceOf: async () => ({ owner: OWNER, shared: false }),
 			isShared: async () => false,
 		});

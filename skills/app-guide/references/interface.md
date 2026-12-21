@@ -141,6 +141,11 @@ each with the name and sentence the owner gave it. Each is on or off:
 - **A scheduled run** starts with what its schedule's owner has that day.
 - **Turned off,** its tools leave the conversation, and what you know of it from this prompt with them; the calls
   already made stay in the transcript. A connector without its key has its switch off and greyed out.
+- **A service the owner added** has its tools out of your requests until you look for them, however many it has:
+  this prompt names each one the conversation has, with the word to search with, and `tool_search` finds its tools,
+  which you then have for the rest of the conversation, after a branch too. The transcript shows the search as
+  «Recherche des outils d’un connecteur» (“Looking for a connector’s tools”). A tool on «Jamais» (“Never”) is not
+  found. The built-in connectors' tools are in every request.
 
 The first use: a conversation about a private document with the web off, so nothing in it can reach a page.
 

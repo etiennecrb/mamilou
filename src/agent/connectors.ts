@@ -14,6 +14,12 @@
 // transcript keeps the calls already made. A tool of a connector each person's that its person turned off for
 // themselves (`modes.ts`) leaves only the tools offered to the model (`modelTools: { remove }`).
 //
+// The tools of a connector the owner added are deferred (`mcp.ts`): no request holds them until the conversation's
+// search found them (`tool-search.ts`), which Pi Durable records in the same filter (`modelTools: { add }`). The search's
+// extension is in a conversation while it has such a connector on with a tool the search may find: one neither on the
+// owner's Never nor turned off by its person. A found tool stays found while its connector is off, so switching it back
+// on offers it again.
+//
 // The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -134,6 +140,12 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 		tools: {},
 	},
 ];
+
+/**
+ * The name of the extension that searches the added connectors' tools (`tool-search.ts`), Pi Durable's own: fixed,
+ * conversations name it.
+ */
+export const TOOL_SEARCH_EXTENSION = "tool-search";
 
 /** The name of MCP server `server`'s extension, which a conversation removes when its connector is off. */
 export function mcpExtensionName(server: string): string {
@@ -463,14 +475,15 @@ export function reselect(
 }
 
 /**
- * The change of the tools a conversation offers the model that leaves out `hidden`, and only them: the app loads no
- * deferred tool, so its filter holds nothing else. `undefined` when the stored filter already says so, since a change
- * costs the prompt's cache.
+ * The filter of the tools a conversation offers the model that leaves out `hidden`, and only them, keeping the tools a
+ * search loaded (its `add`, which Pi Durable writes), by name: one whose connector is off now is offered again once it
+ * is back on. `null` for no filter, and `undefined` when the stored one already says so, since a change costs the
+ * prompt's cache.
  */
 function hiding(
 	stored: AgentState["modelTools"] | null | undefined,
 	hidden: readonly ToolRegistration[],
-): AgentChange["modelTools"] | undefined {
+): { remove?: string[]; add?: string[] } | null | undefined {
 	// The app never stores a list of its own.
 	if (Array.isArray(stored)) {
 		return undefined;
@@ -479,7 +492,14 @@ function hiding(
 	if (before.size === hidden.length && hidden.every((tool) => before.has(tool.name))) {
 		return undefined;
 	}
-	return hidden.length === 0 ? null : { remove: hidden };
+	const add = [...(stored?.add ?? [])];
+	if (hidden.length === 0 && add.length === 0) {
+		return null;
+	}
+	return {
+		...(hidden.length === 0 ? {} : { remove: hidden.map((tool) => tool.name) }),
+		...(add.length === 0 ? {} : { add }),
+	};
 }
 
 /** The extensions of `names` that are installed, in order. */
@@ -497,6 +517,8 @@ type ConnectorDeps = {
 	defaults: () => ReadonlySet<string>;
 	/** The catalog as it is now: the connectors the owner added, and the defaults they set. */
 	catalog: () => CatalogState | undefined;
+	/** Tool `name`'s mode as the owner set it (`modeIn` in `modes.ts`): no search finds one on Never. */
+	mode(name: string): Mode;
 	/** Inside `tx`, whether conversation `id` is shared with the family. */
 	isShared(tx: Tx, id: ConversationId): Promise<boolean>;
 	/**
@@ -536,9 +558,10 @@ export function connectors(deps: ConnectorDeps) {
 
 	/**
 	 * Inside commit `tx`, select or drop each extension of `change` for conversation `id` and, given its `person`, each
-	 * connector's as its own switches and that person's choices say; nothing when the stored selection already says so.
-	 * Every change to a conversation's extensions goes through here, so the library's switch, a scheduled run's
-	 * extension and the connectors keep each other.
+	 * connector's as its own switches and that person's choices say, and the search of the added connectors' tools
+	 * while one of them is on with a tool to find; nothing when the stored selection already says so. Every change to a
+	 * conversation's extensions goes through here, so the library's switch, a scheduled run's extension and the
+	 * connectors keep each other.
 	 */
 	async function select(
 		tx: Tx,
@@ -551,6 +574,7 @@ export function connectors(deps: ConnectorDeps) {
 		// besides being refused at the call (`modes.ts`).
 		const hidden: ToolRegistration[] = [];
 		if (person !== undefined) {
+			let searched = false;
 			const own = await tx.doc(Allowed, id);
 			const choices = await tx.doc(Connections);
 			const listed = installed();
@@ -567,20 +591,36 @@ export function connectors(deps: ConnectorDeps) {
 				for (const extension of brought) {
 					wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
 				}
-				if (on && personal !== undefined) {
-					const tools = extensions.flatMap((extension) => extension.tools ?? []);
-					hidden.push(...tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never"));
+				// Only a connector the owner added is each person's, and has its tools found by search.
+				if (!on || connector.builtIn) {
+					continue;
 				}
+				const tools = extensions.flatMap((extension) => extension.tools ?? []);
+				const off =
+					personal === undefined
+						? []
+						: tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never");
+				hidden.push(...off);
+				// The search is there while it may find a tool: one neither on the owner's Never nor turned off by its person.
+				searched ||= tools.some((tool) => !off.includes(tool) && deps.mode(tool.name) !== "never");
+			}
+			const search = byName(TOOL_SEARCH_EXTENSION);
+			if (search !== undefined) {
+				wanted.set(search, searched);
 			}
 		}
 		const stored = await tx.doc(AgentDoc, id);
 		const selection = reselect(stored.extensions, wanted, defaults(), byName);
+		if (selection !== undefined) {
+			await configure(tx, id, { extensions: selection });
+		}
+		// Written by name, as Pi Durable writes the tools a search loads: a found tool whose connector is off now, so
+		// not installed for this conversation, keeps its place.
 		const modelTools = person === undefined ? undefined : hiding(stored.modelTools, hidden);
-		if (selection !== undefined || modelTools !== undefined) {
-			await configure(tx, id, {
-				...(selection === undefined ? {} : { extensions: selection }),
-				...(modelTools === undefined ? {} : { modelTools }),
-			});
+		if (modelTools === null) {
+			delete stored.modelTools;
+		} else if (modelTools !== undefined) {
+			stored.modelTools = modelTools;
 		}
 	}
 
@@ -611,7 +651,11 @@ export function connectors(deps: ConnectorDeps) {
 		/** Set conversation `id`'s agent to what its switches and its person's choices give, before a message of theirs. */
 		async sync(id: ConversationId): Promise<void> {
 			if (installed().length === 0) {
-				return;
+				// Nothing to select, but the search a connector since removed left in this conversation.
+				const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
+				if (Array.isArray(stored) || stored?.add?.includes(TOOL_SEARCH_EXTENSION) !== true) {
+					return;
+				}
 			}
 			const person = (await audienceOf(id)).owner;
 			await harness.commit((tx) => select(tx, id, new Map(), person), context);

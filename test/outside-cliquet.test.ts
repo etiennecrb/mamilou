@@ -50,6 +50,7 @@ const { DEV_APPS_ENDPOINT, devCliquet, fauxApps, fauxCliquet } = await import(".
 type FauxCliquet = import("../src/agent/dev-apps.ts").FauxCliquet;
 const { mcpToolName } = await import("../src/agent/mcp.ts");
 type McpConnection = import("../src/agent/mcp.ts").McpConnection;
+const { TOOL_SEARCH_TOOL } = await import("../src/agent/tool-search.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 
 const CALLBACK = `${APP}/settings/connectors/callback`;
@@ -508,11 +509,16 @@ test("an outside Cliquet's apps never show on the Apps page or in the prompt's a
 
 		const chat = await me.start({ text: "show the beehives app", files: [] }, "outside-show", "en");
 		assert.match(await lastAnswer(agent, OWNER, chat), /Done in the app: The person now sees the screen/);
-		const result = (await (await me.get(chat))?.entries({}, 20, undefined, context))?.items
+		const results = ((await (await me.get(chat))?.entries({}, 20, undefined, context))?.items ?? [])
 			.flatMap((entry) => entry.model ?? [])
-			.find((message) => message.role === "toolResult");
-		assert.ok(result?.role === "toolResult");
-		assert.equal(result.toolName, mcpToolName(ID, "show_app"));
+			.filter((message) => message.role === "toolResult");
+		assert.deepEqual(
+			results.map((message) => message.toolName).toSorted(),
+			[mcpToolName(ID, "show_app"), TOOL_SEARCH_TOOL],
+			"its tools are found by search, as any added connector's",
+		);
+		const result = results.find((message) => message.toolName === mcpToolName(ID, "show_app"));
+		assert.ok(result);
 		assert.deepEqual(result.details, { server: ID, tool: "show_app" }, "no screen to open again");
 		assert.doesNotMatch(await promptOf(agent, OWNER, chat), /beehives/);
 	} finally {
