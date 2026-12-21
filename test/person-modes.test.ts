@@ -40,7 +40,9 @@ const { Catalog, catalog, keyPurpose } = await import("../src/agent/catalog.ts")
 type CatalogEntry = import("../src/agent/catalog.ts").CatalogEntry;
 type Mode = import("../src/agent/catalog.ts").Mode;
 const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { Connections, connectedIn, connectors, personalKeyIn, SignInsDoc } = await import("../src/agent/connectors.ts");
+const { Connections, connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } = await import(
+	"../src/agent/connectors.ts"
+);
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 type Verdict = import("../src/agent/guard.ts").Verdict;
 type GuardCall = import("../src/agent/guard.ts").GuardCall;
@@ -152,6 +154,8 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		},
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		forgetPersonalKey: (person, connector, sealed) =>
+			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
 		personOf,

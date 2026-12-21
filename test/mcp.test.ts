@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import {
 	type CallToolResult,
 	McpConnectionClosedError,
@@ -15,6 +15,7 @@ import {
 	type McpServer,
 	mcpToolName,
 	openMcpServer,
+	PersonalKeyError,
 	personalMcpServer,
 	readMcpServer,
 	storedMcpServer,
@@ -626,5 +627,236 @@ test("closing one person's connection to a server each signs in to makes their n
 		);
 	} finally {
 		await server.close();
+	}
+});
+
+/** A promise and how to settle it. */
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (error: unknown) => void;
+	const promise = new Promise<T>((settle, fail) => {
+		resolve = settle;
+		reject = fail;
+	});
+	return { promise, resolve, reject };
+}
+
+/** Waits, a turn at a time, until `done` holds. */
+async function until(done: () => boolean): Promise<void> {
+	for (let turn = 0; turn < 1_000 && !done(); turn++) {
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+	assert.ok(done(), "in time");
+}
+
+/**
+ * Stand-in connections, opened in turn, each call answered as `answer` says for the connection, by its rank, and the
+ * call, counted from 1; a connection fails the calls still waiting on it once it has closed, a turn after it is asked.
+ */
+function scripted(answer: (connection: number, call: number) => Promise<CallToolResult>) {
+	const opened: { as: string; calls: number; closed: boolean }[] = [];
+	const open = (as: string) => async (): Promise<McpConnection> => {
+		const rank = opened.length;
+		const state = { as, calls: 0, closed: false };
+		opened.push(state);
+		const waiting = new Set<(error: Error) => void>();
+		return {
+			listTools: async () => [search],
+			callTool: (_name) => {
+				state.calls += 1;
+				return new Promise((resolve, reject) => {
+					waiting.add(reject);
+					answer(rank, state.calls)
+						.then(resolve, reject)
+						.finally(() => waiting.delete(reject));
+				});
+			},
+			close: async () => {
+				await new Promise((resolve) => setImmediate(resolve));
+				state.closed = true;
+				for (const fail of waiting) {
+					fail(new McpConnectionClosedError());
+				}
+			},
+		};
+	};
+	return { opened, open };
+}
+
+/** A server each person signs in to, over `open`'s connections: conversation 1 is Ann's, any other Bob's. */
+function signedInServer(open: (as: string) => () => Promise<McpConnection>) {
+	const server = personalMcpServer("app", { tools: [search] }, "App.", {
+		personOf: async (id) => (id === 1 ? "ann@family" : "bob@family"),
+		optionsFor: async (person) => ({ name: "app", url: "https://app.invalid/mcp", connect: open(person) }),
+	});
+	const call = async (conversationId: number) => {
+		const tool = server.extension.tools?.[0];
+		assert.ok(tool);
+		const result = await tool.execute({ query: "x" }, { conversationId } as never, {} as never);
+		return { text: (result.output as { text?: string }[]).map((part) => part.text).join(""), isError: result.isError };
+	};
+	return { server, call };
+}
+
+/** The first call on each connection waits for `underWay` to settle it, the second is refused with a 401 though the key holds. */
+function refusedOnceUnderWay(underWay: Map<number, Promise<CallToolResult>>) {
+	return async (connection: number, call: number): Promise<CallToolResult> => {
+		if (call === 1) {
+			return underWay.get(connection) ?? text(`connection ${connection}`);
+		}
+		if (call === 2) {
+			throw new PersonalKeyError("held", 401);
+		}
+		return text(`connection ${connection}`);
+	};
+}
+
+test("a call under way on a connection set aside fails once its person's connections are dropped, and another person's goes on", async () => {
+	const ann = deferred<CallToolResult>();
+	const bob = deferred<CallToolResult>();
+	const { opened, open } = scripted(
+		refusedOnceUnderWay(
+			new Map([
+				[0, ann.promise],
+				[1, bob.promise],
+			]),
+		),
+	);
+	const { server, call } = signedInServer(open);
+	try {
+		const annsUnderWay = call(1);
+		await until(() => opened[0]?.calls === 1);
+		const bobsUnderWay = call(2);
+		await until(() => opened[1]?.calls === 1);
+		assert.equal((await call(1)).isError, true, "Ann's next call refused: her connection set aside");
+		assert.equal((await call(2)).isError, true, "and Bob's");
+
+		await server.drop?.("ann@family");
+		assert.equal(opened[0]?.closed, true, "Ann's connection set aside is closed");
+		await assert.rejects(annsUnderWay, "and her call under way on it fails");
+		assert.equal(opened[1]?.closed, false, "Bob's is not");
+		bob.resolve(text("as bob"));
+		assert.deepEqual(await bobsUnderWay, { text: "as bob", isError: undefined }, "his call under way ends");
+	} finally {
+		await server.close();
+	}
+});
+
+test("closing a server each person signs in to ends a call under way on a connection set aside, and returns once it is closed", async () => {
+	const ann = deferred<CallToolResult>();
+	const { opened, open } = scripted(refusedOnceUnderWay(new Map([[0, ann.promise]])));
+	const { server, call } = signedInServer(open);
+	const underWay = call(1);
+	await until(() => opened[0]?.calls === 1);
+	assert.equal((await call(1)).isError, true, "her connection set aside");
+	await server.close();
+	assert.equal(opened[0]?.closed, true, "closed before close returns");
+	await assert.rejects(underWay, "her call under way on it fails");
+});
+
+test("a call that starts as another's 401 sets the connection aside goes out once, on a new connection once it is aside", async () => {
+	// The second call starts 0 to 30 turns of the microtask queue after the first is refused: before the connection is
+	// set aside, it goes out on it, as a call under way; after, on a new one; never on one being closed.
+	const went = new Set<string>();
+	for (let wait = 0; wait <= 30; wait += 1) {
+		const refused = deferred<CallToolResult>();
+		const { opened, open } = scripted(async (connection, call) =>
+			connection === 0 && call === 1 ? refused.promise : text(`connection ${connection}`),
+		);
+		const { server, call } = signedInServer(open);
+		try {
+			const first = call(1);
+			await until(() => opened[0]?.calls === 1);
+			refused.reject(new PersonalKeyError("held", 401));
+			for (let turn = 0; turn < wait; turn += 1) {
+				await Promise.resolve();
+			}
+			const second = await call(1);
+			assert.equal((await first).isError, true);
+			assert.equal(second.isError, undefined, `${wait} turns after: ${second.text}`);
+			went.add(second.text);
+			assert.equal(
+				opened.reduce((calls, connection) => calls + connection.calls, 0),
+				2,
+				"each call goes once",
+			);
+			if (second.text === "connection 1") {
+				await until(() => opened[0]?.closed === true);
+			}
+		} finally {
+			await server.close();
+		}
+	}
+	assert.deepEqual([...went].sort(), ["connection 0", "connection 1"], "the turns span the moment it is set aside");
+});
+
+test("a call whose person disconnects while their connection opens is refused, and opens no other", async () => {
+	const { opened, open } = scripted(async (connection) => text(`connection ${connection}`));
+	const ready = deferred<void>();
+	let asked = 0;
+	let connected = true;
+	const server = personalMcpServer("app", { tools: [search] }, "App.", {
+		personOf: async () => (connected ? "ann@family" : { refused: "Not connected." }),
+		optionsFor: async (person) => {
+			asked += 1;
+			await ready.promise;
+			return { name: "app", url: "https://app.invalid/mcp", connect: open(person) };
+		},
+	});
+	const tool = server.extension.tools?.[0];
+	assert.ok(tool);
+	try {
+		const calling = tool.execute({ query: "x" }, { conversationId: 1 } as never, {} as never);
+		await until(() => asked === 1);
+		connected = false;
+		const dropped = server.drop?.("ann@family");
+		ready.resolve();
+		const result = await calling;
+		await dropped;
+		assert.deepEqual(result.output, [{ type: "text", text: "Not connected." }]);
+		assert.equal(result.isError, true);
+		assert.equal(asked, 1, "no other connection is made");
+		assert.equal(opened.length, 0, "and nothing is sent");
+	} finally {
+		await server.close();
+	}
+});
+
+test("a person's connection to a server each signs in to closes once idle, its idle time begun again at each call", async () => {
+	const { opened, open } = scripted(async (connection) => text(`connection ${connection}`));
+	const { server, call } = signedInServer(open);
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		await call(1);
+		mock.timers.tick(9 * 60_000);
+		await call(1);
+		mock.timers.tick(9 * 60_000);
+		for (let turn = 0; turn < 20; turn += 1) {
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+		assert.equal(opened[0]?.closed, false, "open nine minutes after her last call");
+		mock.timers.tick(60_000);
+		await until(() => opened[0]?.closed === true);
+		assert.equal(opened.length, 1);
+	} finally {
+		mock.timers.reset();
+		await server.close();
+	}
+});
+
+test("a call that starts as a server each person signs in to closes opens no connection", async () => {
+	for (let wait = 0; wait <= 30; wait += 1) {
+		const { opened, open } = scripted(async (connection) => text(`connection ${connection}`));
+		const { server, call } = signedInServer(open);
+		const calling = call(1).catch(() => undefined);
+		for (let turn = 0; turn < wait; turn += 1) {
+			await Promise.resolve();
+		}
+		await server.close();
+		await calling;
+		assert.ok(
+			opened.every((connection) => connection.closed),
+			`none left open, ${wait} turns after the call began`,
+		);
 	}
 });

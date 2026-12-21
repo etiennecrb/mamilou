@@ -53,6 +53,7 @@ const PROBLEMS: Record<CatalogProblem, MessageKey> = {
 	notSignedIn: "catalogNotSignedIn",
 	signInRefused: "catalogSignInRefused",
 	keyRefused: "catalogKeyRefused",
+	keyHeld: "catalogKeyHeld",
 };
 
 /** Refusal `problem` as the page says it. */

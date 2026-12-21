@@ -248,6 +248,8 @@ const en = {
 	catalogNotSignedIn: "{assistant} has not read its tools yet: sign in first, with “Sign in to read it” below.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
 	catalogKeyRefused: "The server refused that key: check it, and type it again.",
+	catalogKeyHeld:
+		"The server refused your key, but it is still saved. Try again later. If it keeps failing, disconnect the connector in Settings, Connectors, and connect it again with a key that allows it.",
 	catalogSignIn: "Their own sign-in",
 	catalogSignInHint: "Each person signs in to the server with their own account.",
 	catalogPersonalKey: "Their own key",
@@ -1180,6 +1182,8 @@ const fr: Record<MessageKey, string> = {
 		"{assistant} n’a pas encore lu ses outils : connecte-toi d’abord, avec « Se connecter pour le lire » plus bas.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
 	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
+	catalogKeyHeld:
+		"Le serveur a refusé ta clé, mais elle reste enregistrée. Réessaie plus tard. Si ça continue, déconnecte le connecteur dans Préférences, Connecteurs, puis reconnecte-le avec une clé qui convient.",
 	catalogSignIn: "Sa propre connexion",
 	catalogSignInHint: "Chacun se connecte au serveur avec son propre compte.",
 	catalogPersonalKey: "Sa propre clé",
