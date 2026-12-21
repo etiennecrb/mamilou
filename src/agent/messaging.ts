@@ -47,17 +47,13 @@ import {
 	type FileStore,
 	Files,
 	formatSize,
-	isMessageEntry,
 	isText,
-	MESSAGE,
-	type MessageData,
-	type ModelSwitch,
-	type NoteChangeShown,
 	type StoredFile,
 	type Upload,
 } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
+import { isMessageEntry, MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "./note-model.ts";
 import {
 	changeSince,

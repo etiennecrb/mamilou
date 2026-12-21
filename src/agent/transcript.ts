@@ -18,7 +18,7 @@ import {
 	type Storage,
 	type SubmissionId,
 } from "@earendil-works/pi-durable";
-import { isMessageEntry } from "./files.ts";
+import { isMessageEntry } from "./message-model.ts";
 import { firstLineOf } from "./push.ts";
 import { failedCalls, firstMessage } from "./steps.ts";
 import { oneLine, visible } from "./text.ts";

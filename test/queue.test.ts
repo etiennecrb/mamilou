@@ -16,7 +16,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { isMessageEntry } = await import("../src/agent/files.ts");
+const { isMessageEntry } = await import("../src/agent/message-model.ts");
 const { Entries, Live } = await import("../src/ui/chat.tsx");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */

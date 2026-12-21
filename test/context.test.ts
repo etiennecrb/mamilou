@@ -22,7 +22,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { MESSAGE } = await import("../src/agent/files.ts");
+const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { applyEdit, changeSince, changeText } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { sentLine } = await import("../src/agent/tools.ts");

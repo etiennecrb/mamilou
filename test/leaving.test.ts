@@ -34,8 +34,9 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, NotYours, openAgent } = await import("../src/agent/agent.ts");
 const { payerOf } = await import("../src/agent/caps.ts");
-const { MESSAGE, openFileStore } = await import("../src/agent/files.ts");
+const { openFileStore } = await import("../src/agent/files.ts");
 const { removeThreadsOf } = await import("../src/agent/forget.ts");
+const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import("../src/agent/people.ts");
 const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");

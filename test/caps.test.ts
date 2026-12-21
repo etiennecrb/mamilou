@@ -37,7 +37,7 @@ after(restore);
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
 const { ANSWER, ASK_TOOL } = await import("../src/agent/ask.ts");
-const { MESSAGE } = await import("../src/agent/files.ts");
+const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { NOTICE } = await import("../src/agent/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { ScheduleList } = await import("../src/ui/scheduled.tsx");

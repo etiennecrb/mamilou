@@ -23,6 +23,7 @@ delete process.env.DOCKER_SOCKET;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const files = await import("../src/agent/files.ts");
+const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, openFileStore } = files;
 const { artifactPath, handOvers, inWorkspace, workspaceExtension } = await import("../src/agent/workspace.ts");
 const { ARTIFACT_TOOL } = await import("../src/agent/files.ts");
@@ -914,10 +915,10 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 		const conversation = await agent.as(OWNER).get(id);
 		assert.ok(conversation !== undefined);
 		const entries = (await conversation.entries({ order: "ascending" }, 10, undefined, agentContext)).items;
-		const message = entries.find((entry) => entry.kind === files.MESSAGE);
+		const message = entries.find((entry) => entry.kind === MESSAGE);
 		assert.ok(message !== undefined);
 		assert.deepEqual(
-			(message.data as import("../src/agent/files.ts").MessageData).files.map((file) => file.name),
+			(message.data as import("../src/agent/message-model.ts").MessageData).files.map((file) => file.name),
 			["courses.txt"],
 		);
 		const sent = message.model?.find((candidate) => candidate.role === "user");

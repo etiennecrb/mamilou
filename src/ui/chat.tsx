@@ -21,20 +21,17 @@ import {
 import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/calendar.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../agent/commons.ts";
 import { excerptDetailsOf, SHOW_NOTE_TOOL } from "../agent/excerpt.ts";
+import { artifactOf, assetOf, assetsOf, type StoredFile } from "../agent/files.ts";
+import type { PageView, VersionSlot } from "../agent/fork-model.ts";
+import type { LibraryData, LibraryRequestDetails } from "../agent/library.ts";
+import { MAP_TOOL, mapOf } from "../agent/map.ts";
 import {
-	artifactOf,
-	assetOf,
-	assetsOf,
 	isMessageEntry,
 	MESSAGE,
 	type MessageData,
 	type ModelSwitch,
 	type NoteChangeShown,
-	type StoredFile,
-} from "../agent/files.ts";
-import type { PageView, VersionSlot } from "../agent/fork-model.ts";
-import type { LibraryData, LibraryRequestDetails } from "../agent/library.ts";
-import { MAP_TOOL, mapOf } from "../agent/map.ts";
+} from "../agent/message-model.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
 import {
 	type EditRevisions,

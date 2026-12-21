@@ -48,6 +48,14 @@ const modulesOf = (dir: string) =>
 		.map((name) => join(SRC, dir, name));
 const shown = (chain: string[]) => chain.map((path) => relative(SRC, path)).join(" -> ");
 
+test("no module imports itself through the ones it imports", () => {
+	const names = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((name) => /\.tsx?$/.test(name));
+	for (const file of names.map((name) => join(SRC, name))) {
+		const chain = chainTo(file, (path) => path === file);
+		assert.equal(chain, undefined, chain && shown(chain));
+	}
+});
+
 test("no interface module reaches config.ts, not even through the agent modules it imports", () => {
 	for (const file of modulesOf("ui")) {
 		const chain = chainTo(file, (path) => path === join(SRC, "config.ts") || path.startsWith(join(SRC, "server")));
