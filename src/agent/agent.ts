@@ -9,19 +9,23 @@ import {
 	type ConversationRecord,
 	type Cursor,
 	createRegistry,
+	defineDoc,
 	type EntryId,
 	type Extension,
 	Harness,
+	InboxDoc,
 	LiveDoc,
 	type LiveState,
 	type SetTimer,
 	type SubmissionId,
+	type Tx,
 } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
-import { appsExtension, type FamilyApps, familyApps, moveAppsPerson } from "./apps.ts";
+import { appsExtension, type FamilyApps, familyApps, moveAppsPerson, removeAppsPerson } from "./apps.ts";
 import {
 	AppsDoc,
 	type AppsView,
@@ -64,8 +68,12 @@ import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
 import {
 	type AppsCaller,
 	type CliquetAccounts,
+	CliquetPeople,
+	callerKey,
 	cliquetAccounts,
+	FAMILY_ACCOUNT,
 	FAMILY_CALLER,
+	isLeaving,
 	moveCliquetPerson,
 } from "./cliquet-accounts.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
@@ -75,8 +83,11 @@ import {
 	Allowed,
 	BUILT_IN_CONNECTORS,
 	builtInView,
+	type Connection,
+	Connections,
 	connectedIn,
 	connectors,
+	forgetConnectionsOf,
 	forgetOwnModes,
 	personalKeyIn,
 	personalOf,
@@ -109,7 +120,7 @@ import {
 	type Upload,
 	workspacePath,
 } from "./files.ts";
-import { forgetAtStart, forgetConversations } from "./forget.ts";
+import { forgetAtStart, forgetConversations, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
 import { googleCalendar } from "./google-calendar.ts";
@@ -118,13 +129,13 @@ import { librarian } from "./librarian.ts";
 import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
-import { keptScreenOf, mcpToolName } from "./mcp.ts";
-import { messenger, type OutgoingMessage, openingTitle } from "./messaging.ts";
+import { CONNECT_TIMEOUT_MS, keptScreenOf, mcpToolName } from "./mcp.ts";
+import { messenger, type OutgoingMessage, openingTitle, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
-import { emptyTrash, notebook } from "./notebook.ts";
+import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
 import {
 	editsIn,
 	NoteHistory,
@@ -132,20 +143,28 @@ import {
 	notesChangedBy,
 	notesExtension,
 	notesFor,
+	notesOf,
 	projectNote,
 	readNotes,
 } from "./notes.ts";
-import { isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
-import { notifier, Push } from "./push.ts";
+import { forgetProfile, isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
+import { forgetDevices, notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
 import { openDockerSandbox } from "./sandbox-docker.ts";
 import { openSpriteSandbox } from "./sandbox-sprite.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
-import { type Rule, ScheduleRuns, Schedules } from "./schedules.ts";
+import {
+	type DroppedSchedules,
+	leaverSchedules,
+	type Rule,
+	removeFromSchedules,
+	ScheduleRuns,
+	Schedules,
+} from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
-import { type SignIns, signIns } from "./signin.ts";
+import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
 import type { SkillBrings } from "./skills.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } from "./skills.ts";
 import { firstMessage } from "./steps.ts";
@@ -168,6 +187,7 @@ import {
 	type ThreadState,
 	Title,
 	threadOwner,
+	threadsOf,
 	versionRoot,
 	versionsOf,
 } from "./threads.ts";
@@ -188,6 +208,7 @@ import {
 import {
 	type BudgetAlert,
 	type ConversationCost,
+	foldSpend,
 	handOverSpend,
 	type Limits,
 	type LimitsChange,
@@ -195,9 +216,11 @@ import {
 	monthOf,
 	type PersonSpend,
 	startSpend,
+	UsageLimits,
+	UsageMonth,
 	type UsageReport,
 } from "./usage.ts";
-import { type Voices, voices } from "./voice.ts";
+import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS, type Voices, voices } from "./voice.ts";
 import { artifactPath, workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
@@ -266,6 +289,46 @@ export type UploadRefusal = "too_large" | "needs_computer" | "too_long";
  */
 export class NotYours extends Error {}
 
+/**
+ * Why a person is not removed from the family: `owner`, they are the administrator; `appsAccount`, it is the address of
+ * the family's own account in Cliquet; `family`, FAMILY still lets them in; `unknown`, the app keeps nothing of theirs
+ * (`removal.people`), as once they were removed.
+ */
+export type RemovalRefusal = "owner" | "appsAccount" | "family" | "unknown";
+
+/** A person who is not removed, for `reason`: nothing changed. */
+export class RemovalRefused extends Error {
+	constructor(readonly reason: RemovalRefusal) {
+		super(`this person is not removed (${reason})`);
+	}
+}
+
+/** What removing a person would do, for the administrator to read before they confirm; or why they are not removed. */
+export type Removal =
+	| { refused: RemovalRefusal }
+	| {
+			refused?: undefined;
+			/** Their name, as the app shows it. */
+			name: string;
+			/** Their private conversations, which go, and those they shared, which become the administrator's. */
+			conversations: { private: number; shared: number };
+			/** Their notes and their projects, which go. */
+			notes: number;
+			projects: number;
+			/** Their own scheduled tasks, which go, and the family's that run as them, which run as the administrator. */
+			schedules: { own: number; family: number };
+			/** How many apps of theirs go, as last read, and which of those the family loses, each `owner/name`. */
+			apps: { own: number; shared: string[] };
+	  };
+
+/** What is left to do once a person was removed, which goes on by itself. */
+export type Removed = {
+	/** Something under way for them had not stopped yet: it acts as them until it does. */
+	stopping: boolean;
+	/** Cliquet has not confirmed that it deleted their account, with its apps: asked now, then at each start and night. */
+	appsPending: boolean;
+};
+
 export type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /** The clock a test runs the app on: the Harness's `now` and `setTimer` (`clocks.ts`). */
@@ -274,6 +337,155 @@ type AgentClock = { now: () => number; setTimer: SetTimer };
 /** A change made on a page, by `person`, at `at`. */
 function fromPage(person: string, at: number): Source {
 	return { by: "page", at, person };
+}
+
+/**
+ * The people removed whose removal is not over, by address, each with when they were removed: what was under way for
+ * them may still go on, and a conversation it goes on in may still be theirs. From the commit that removes them to the
+ * one that finds nothing more of theirs; a start, or the night, finishes one that was interrupted.
+ */
+type RemovalsData = { people: Record<string, { at: number }> };
+
+/** A line or two, for a minute after a removal: every change is stored whole. */
+export const Removals = defineDoc<RemovalsData>({
+	kind: "app.removals",
+	version: 1,
+	scope: "session",
+	initial: () => ({ people: {} }),
+	checkpointWhen: () => true,
+});
+
+/**
+ * How long the request that removes a person waits for what was under way for them to stop. A run that stops does so
+ * within milliseconds, and closing their connections ends the calls that would hold one; a call of a built-in server's
+ * tool ignores an abort until its own timeout, a minute or so, which nobody should wait for in front of a page.
+ */
+const STOPPING_WAIT_MS = 5_000;
+
+/**
+ * How long after everything stopped a person's removal looks for the last time for what was made or charged as them. It
+ * outlasts each request no run holds that then stores something under their address: a dictation, a piece of speech, a
+ * title, a recap, a sign-in's exchange with its server, and the check of a key they typed, which connects then lists.
+ * What it made is stored within the margin. The other requests of the app's own, labels, descriptions and tidied
+ * sentences, are the family's.
+ */
+const LATE_MS =
+	Math.max(
+		TRANSCRIPTION_TIMEOUT_MS,
+		SPEECH_TIMEOUT_MS,
+		TITLE_TIMEOUT_MS,
+		RECAP_TIMEOUT_MS,
+		FLOW_TIMEOUT_MS,
+		2 * CONNECT_TIMEOUT_MS,
+	) + 15_000;
+
+/** How long a removal whose background work failed waits before each new try, before it is left to the next night. */
+const REMOVAL_RETRIES_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
+/**
+ * How many times at most a removal takes a person out again before it lets them be. Two do when they are gone; each
+ * more is for something new that began as them meanwhile, so past these they are still let in, and at work.
+ */
+const REMOVAL_PASSES = 10;
+
+/** What the commit that removes a person leaves to do (`removePerson`). */
+type LeftToDo = {
+	/** Whether something of theirs went on until now: `deleted` or `staying` names a conversation. */
+	going: boolean;
+	/** The clocks of the schedules that went, to stop. */
+	clocks: DroppedSchedules["clocks"];
+	/** Their conversations this deleted, and those deleted before in which something still goes on. */
+	deleted: ConversationId[];
+	/** The conversations that stay in which something under way is theirs. */
+	staying: ConversationId[];
+	/** Every conversation that stays, whoever's: those whose spend may name them. */
+	kept: ConversationId[];
+	/** What they had connected, by connector, still sealed: to close and to revoke. */
+	forgotten: Record<string, Connection>;
+};
+
+/**
+ * Inside a commit, before its first table write, take `leaver` out of the family: their schedules, private
+ * conversations, notes, name, picture, devices, connections, cap and account in Cliquet go, and what they shared is
+ * `heir`'s. `months` are those with records of spend. Schedules go first: forgetting the conversations takes them out
+ * of the runs this reads. Run again, it takes out only what was made as them since, and hands on the conversations it
+ * left theirs because something of theirs went on there (`removeThreadsOf`).
+ */
+async function removePerson(tx: Tx, leaver: string, heir: string, months: readonly string[]): Promise<LeftToDo> {
+	const { clocks, running } = await removeFromSchedules(tx, leaver, heir);
+	const threads = await removeThreadsOf(tx, leaver, heir);
+	await removeNotesOf(tx, leaver);
+	await foldSpend(tx, leaver, heir, months, threads.kept);
+	await forgetProfile(tx, leaver);
+	await forgetDevices(tx, leaver);
+	const forgotten = await forgetConnectionsOf(tx, leaver);
+	await removeAppsPerson(tx, leaver);
+	// Those deleted before, too: a restart resumes the run of one that a branch keeps from being erased.
+	const deleted = new Set(threads.stopped);
+	const kept = new Set(threads.kept);
+	await forEachThread(tx, async (thread, id) => {
+		if (thread.owner === leaver && !kept.has(id)) {
+			const waiting = (await tx.doc(InboxDoc, id)).items.some((item) => item.mode !== "write");
+			if (waiting || (await tx.doc(LiveDoc, id)).run !== undefined) {
+				deleted.add(id);
+			}
+		}
+	});
+	const staying = [...new Set([...threads.running, ...running])].filter((id) => kept.has(id));
+	const going = deleted.size + staying.length > 0;
+	return { going, clocks, deleted: [...deleted], staying, kept: threads.kept, forgotten };
+}
+
+/**
+ * Inside a commit, before its first table write: the address of everyone something is kept for that `removePerson`
+ * takes out, the administrator included, `months` being those with records of spend. Each source here is one a writer
+ * there clears, so nobody removed is found again. Not who only wrote in what is someone else's, as a message, a note's
+ * history or a schedule they set up says: that stays.
+ */
+async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<string>> {
+	const found = new Set<string>();
+	/** The addresses a record has something under: an empty one is what a change taken back leaves. */
+	const add = (record: Readonly<Record<string, object>> | undefined) => {
+		for (const [email, kept] of Object.entries(record ?? {})) {
+			if (Object.keys(kept).length > 0) {
+				found.add(email);
+			}
+		}
+	};
+	const addAll = (emails: Iterable<string | undefined>) => {
+		for (const email of emails) {
+			if (email !== undefined) {
+				found.add(email);
+			}
+		}
+	};
+	const { names, pictures } = await tx.doc(People);
+	addAll([...Object.keys(names), ...Object.keys(pictures ?? {})]);
+	addAll(Object.keys((await tx.doc(UsageLimits)).personCaps));
+	for (const month of months) {
+		addAll(Object.keys((await tx.doc(UsageMonth, month, null)).people));
+	}
+	await forEachThread(tx, ({ owner, visibility, pinnedBy, archivedBy }) => {
+		if (visibility !== "deleted" && visibility !== "tombstone") {
+			addAll([owner, ...pinnedBy, ...archivedBy]);
+		}
+	});
+	addAll((await tx.doc(Notes)).notes.map((note) => note.owner));
+	for (const { owner, changedBy, muted } of (await tx.doc(Schedules)).schedules) {
+		addAll([owner ?? changedBy, ...(muted ?? [])]);
+	}
+	const signIns = await tx.doc(SignInsDoc);
+	add(signIns.people);
+	addAll(Object.values(signIns.pending).map((pending) => pending.person));
+	const choices = await tx.doc(Connections);
+	add(choices.people);
+	add(choices.modes);
+	addAll((await tx.doc(Push)).devices.map((device) => device.person));
+	add((await tx.doc(CliquetPeople)).people);
+	const apps = await tx.doc(AppsDoc);
+	add(apps.people);
+	add(apps.hidden);
+	return found;
 }
 
 /**
@@ -366,13 +578,16 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
  * test gives its own; a provider a role uses without a key stops the start before anything opens. `voiced` is the
  * dictation and cloud voice endpoints, TRANSCRIPTION's and SPEECH's unless a test gives its own. `cliquet` is the
  * deployment's own Cliquet, which the family's apps come from: CLIQUET_URL's unless the process or a test gives the
- * faux one (`devCliquet` in `dev-apps.ts`); without one there are no family apps.
+ * faux one (`devCliquet` in `dev-apps.ts`); without one there are no family apps. `signInServer` is how requests to
+ * the faux authorization server leave, with the faux model: the one of `dev-mcp.ts` unless a test gives one that
+ * revokes.
  */
 export async function openAgent(
 	clock?: AgentClock,
 	built: BuiltModels = buildModels(),
 	voiced: Voices = { transcription: config.transcription, speech: config.speech },
 	cliquet: CliquetSetup | undefined = config.cliquet,
+	signInServer?: McpFetch,
 ) {
 	const { models, roles } = built;
 	await checkKeys(built);
@@ -585,7 +800,8 @@ export async function openAgent(
 			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
 			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
 			// the commit that arms the next sleep: a read reaches the apps service. Who may build is told again where
-			// Cliquet may not have it.
+			// Cliquet may not have it. And the removals interrupted are finished, for the same reason and with the accounts
+			// left to delete.
 			{
 				name: "apps",
 				rule: NIGHTLY,
@@ -594,6 +810,11 @@ export async function openAgent(
 						void appsAgain();
 						void host.relist();
 						void apps.refreshPeople();
+						finishInterrupted().catch((error) => {
+							if (!closing.signal.aborted) {
+								console.error("finishing the removals interrupted failed", error);
+							}
+						});
 					});
 				},
 			},
@@ -745,15 +966,14 @@ export async function openAgent(
 	});
 	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
 	// sign-in goes to the faux authorization server (`dev-mcp.ts`), never the network.
-	const devSignIn = faux ? config.appUrl : undefined;
+	const devSignIn = faux && config.appUrl !== undefined ? (signInServer ?? devSignInFetch(config.appUrl)) : undefined;
 	signing = signIns({
 		harness,
 		context,
 		...(seal === undefined ? {} : { sealer: seal }),
 		...(config.appUrl === undefined ? {} : { appUrl: config.appUrl }),
 		now,
-		fetchFor: (address) =>
-			devSignIn !== undefined && address === DEV_SIGN_IN_ADDRESS ? devSignInFetch(devSignIn) : publicFetch,
+		fetchFor: (address) => (devSignIn !== undefined && address === DEV_SIGN_IN_ADDRESS ? devSignIn : publicFetch),
 	});
 	// The owner's catalog of connectors (`catalog.ts`), applied by the host now, before a resumed run can call a tool,
 	// and again at each change.
@@ -1620,6 +1840,305 @@ export async function openAgent(
 		return (await harness.snapshot(People, context)) ?? People.definition.initial();
 	}
 
+	/** Whether `work` settled before the app closes, and within `ms` when given; it goes on either way. */
+	async function settles(work: Promise<unknown>, ms?: number): Promise<boolean> {
+		const over = new AbortController();
+		try {
+			return await Promise.race([work.then(() => true), pause(ms, over.signal).then(() => false)]);
+		} finally {
+			over.abort();
+		}
+	}
+
+	/** Settles once the app closes or `over` is aborted, or after `ms` on the app's clock when given. */
+	function pause(ms: number | undefined, over?: AbortSignal): Promise<void> {
+		const signal = over === undefined ? closing.signal : AbortSignal.any([closing.signal, over]);
+		return new Promise((resolve) => {
+			let cancel = () => {};
+			const done = () => {
+				cancel();
+				resolve();
+			};
+			if (signal.aborted) {
+				done();
+				return;
+			}
+			signal.addEventListener("abort", done, { once: true });
+			if (ms !== undefined) {
+				const timer = clock === undefined ? setTimeout(done, ms) : undefined;
+				cancel = clock?.setTimer(done, ms, { background: false }) ?? (() => clearTimeout(timer));
+			}
+		});
+	}
+
+	/** Why the person at `email` is not removed; `undefined` when they can be. */
+	async function removalRefusal(email: string): Promise<RemovalRefusal | undefined> {
+		if (email === config.ownerEmail) {
+			return "owner";
+		}
+		const login = (await harness.snapshot(CliquetPeople, context))?.people[email]?.account?.login;
+		if (email === FAMILY_ACCOUNT.email || login === FAMILY_ACCOUNT.login) {
+			return "appsAccount";
+		}
+		if (knownPeople().includes(email)) {
+			return "family";
+		}
+		return (await removablePeople()).some((person) => person.email === email) ? undefined : "unknown";
+	}
+
+	/**
+	 * Everyone the administrator could remove, by name: whoever something is kept for that a removal takes out
+	 * (`keptFor`), and those FAMILY lists, whom the page says are to be taken out of it first. Not the administrator, the
+	 * family's account in Cliquet, nor who is being removed. It reads every conversation's thread.
+	 */
+	async function removablePeople(): Promise<{ email: string; name: string }[]> {
+		const months = await costs.months();
+		const [found, people] = await harness.commit(async (tx) => {
+			const found = await keptFor(tx, months);
+			const accounts = (await tx.doc(CliquetPeople)).people;
+			for (const email of knownPeople()) {
+				found.add(email);
+			}
+			for (const email of [config.ownerEmail, FAMILY_ACCOUNT.email, ...Object.keys((await tx.doc(Removals)).people)]) {
+				found.delete(email);
+			}
+			return [
+				[...found].filter((email) => accounts[email]?.account?.login !== FAMILY_ACCOUNT.login),
+				plain<PeopleData>(await tx.doc(People)),
+			];
+		}, context);
+		return found
+			.map((email) => ({ email, name: nameOf(people, email) }))
+			.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
+	}
+
+	/** What removing the person at `email` would do, as kept: it asks no service and makes them no account. */
+	async function removalOf(email: string): Promise<Removal> {
+		const refused = await removalRefusal(email);
+		if (refused !== undefined) {
+			return { refused };
+		}
+		const [people, { own, shared }] = await Promise.all([peopleNow(), apps.leaving(email)]);
+		return harness.commit(async (tx) => {
+			const { threads } = await threadsOf(tx, email);
+			const schedules = await leaverSchedules(tx, email);
+			return {
+				name: nameOf(people, email),
+				conversations: threads,
+				...notesOf(await tx.doc(Notes), email),
+				schedules: { own: schedules.own.length, family: schedules.family.length },
+				apps: { own: own.length, shared },
+			};
+		}, context);
+	}
+
+	/**
+	 * Once the commit that took `leaver` out is stored, do what it `left`: stop what was under way for them, close their
+	 * connections and revoke their sign-ins, all at once. `stopped` settles once the first two are over, `revoked` once
+	 * the last is, and neither rejects.
+	 */
+	function stopLeft(leaver: string, left: LeftToDo) {
+		const stopped = Promise.allSettled([
+			scheduling.stopClocks(left.clocks),
+			...left.deleted.map(async (id) => (await harness.conversation(id, context))?.abort(context)),
+			...left.staying.map((id) => stopTurnsOf(id, leaver)),
+			...Object.keys(left.forgotten).map((connector) => host.drop(connector, leaver)),
+			...(["own", "family"] as const).map((scope) => host.dropCaller(callerKey({ person: leaver, scope }))),
+		]).then((ends) => {
+			for (const end of ends) {
+				if (end.status === "rejected" && !closing.signal.aborted) {
+					console.error("stopping what was under way for a person removed failed", end.reason);
+				}
+			}
+		});
+		return { kept: left.kept, going: left.going, stopped, revoked: signing.revokeForgotten(leaver, left.forgotten) };
+	}
+
+	/**
+	 * Stop what is `person`'s in conversation `id`, which stays: their waiting messages go, then the run under way is
+	 * aborted if its turn is theirs, which takes back the messages waiting behind it, whoever wrote them. Someone else's
+	 * run goes on.
+	 */
+	async function stopTurnsOf(id: ConversationId, person: string): Promise<void> {
+		const [thread, inbox] = await Promise.all([threadOf(id), harness.snapshot(InboxDoc, id, context)]);
+		for (const item of inbox?.items ?? []) {
+			if (item.mode !== "write" && payerOf(item.entry, thread) === person) {
+				await harness.abortSubmission(item.id, context, id);
+			}
+		}
+		if ((await harness.snapshot(LiveDoc, id, context))?.run !== undefined && (await turnPersonOf(id)) === person) {
+			await (await harness.conversation(id, context))?.abort(context);
+		}
+	}
+
+	/**
+	 * Remove the person at `email` from the family, for good: refused with a RemovalRefused, which changes nothing. Once
+	 * this settles nothing of theirs shows, is listed or starts again; what was under way for them is stopped, or still
+	 * stopping after STOPPING_WAIT_MS (`Removed`). The rest goes on by itself (`finishRemoval`).
+	 */
+	async function removeFromFamily(email: string): Promise<Removed> {
+		const refused = await removalRefusal(email);
+		if (refused !== undefined) {
+			throw new RemovalRefused(refused);
+		}
+		const begun = now();
+		const months = await costs.months();
+		const left = await harness.commit(async (tx) => {
+			(await tx.doc(Removals)).people[email] = { at: begun };
+			return removePerson(tx, email, config.ownerEmail, months);
+		}, context);
+		const first = stopLeft(email, left);
+		finishLater(email, begun, first);
+		return {
+			stopping: !(await settles(first.stopped, STOPPING_WAIT_MS)),
+			appsPending: accounts !== undefined && (await accountWaits(email)),
+		};
+	}
+
+	/** Whether the account in Cliquet of `email`, removed, is still to be deleted. */
+	async function accountWaits(email: string): Promise<boolean> {
+		return isLeaving((await harness.snapshot(CliquetPeople, context)) ?? CliquetPeople.definition.initial(), email);
+	}
+
+	/** The removals going on in the background, by address: a person's next one waits for the one before. */
+	const removals = new Map<string, Promise<void>>();
+
+	/**
+	 * Finish the removal of `leaver` begun at `begun` in the background, `first` being what its commit left to do; for
+	 * one that was interrupted there is none. It is waited for as the app closes.
+	 */
+	function finishLater(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): void {
+		const finishing = (removals.get(leaver) ?? Promise.resolve())
+			.then(() => tryToFinish(leaver, begun, first))
+			.finally(() => {
+				if (removals.get(leaver) === finishing) {
+					removals.delete(leaver);
+				}
+			});
+		removals.set(leaver, finishing);
+	}
+
+	/**
+	 * Finish a removal (`finishRemoval`), again after each of REMOVAL_RETRIES_MS when it fails: until it is over, what a
+	 * person back under that address makes would go too, so it does not wait for the night at the first failure. It
+	 * never rejects, and a close stops it.
+	 */
+	async function tryToFinish(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): Promise<void> {
+		for (const wait of [...REMOVAL_RETRIES_MS, undefined]) {
+			try {
+				await finishRemoval(leaver, begun, first);
+				return;
+			} catch (error) {
+				if (closing.signal.aborted) {
+					return;
+				}
+				const next =
+					wait === undefined ? "the next night or start finishes it" : `it is tried again in ${wait / 60_000} min`;
+				console.error(`finishing a person's removal failed; ${next}`, error);
+			}
+			if (wait === undefined) {
+				return;
+			}
+			await pause(wait);
+			if (closing.signal.aborted) {
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Finish the removals that were interrupted, at a start those a stopped process left, once the runs it left too are
+	 * resumed, so they are stopped; and each night those that kept failing, so that none waits for weeks and then takes what a
+	 * person back since has made. One going on in this process goes on alone. An address that is the administrator's now,
+	 * or that FAMILY lets in again, loses nothing more.
+	 */
+	async function finishInterrupted(): Promise<void> {
+		for (const [leaver, { at }] of Object.entries((await harness.snapshot(Removals, context))?.people ?? {})) {
+			if (closing.signal.aborted) {
+				return;
+			}
+			if (knownPeople().includes(leaver)) {
+				await harness.commit(async (tx) => {
+					delete (await tx.doc(Removals)).people[leaver];
+				}, context);
+			} else if (!removals.has(leaver)) {
+				finishLater(leaver, at);
+			}
+		}
+	}
+
+	/** Whether the removal of `leaver` begun at `begun` is not over, as `doc` says. */
+	const goesOn = (doc: Readonly<RemovalsData> | undefined, leaver: string, begun: number) =>
+		doc?.people[leaver]?.at === begun;
+
+	/**
+	 * What a removal does after its commit. Once what was under way for `leaver` stopped, what it was charged is folded,
+	 * before a conversation it held is handed on, which the charge would follow (`foldLate`); then they are taken out
+	 * again, with what it made as them meanwhile, until nothing of theirs goes on, and once more LATE_MS later. Until
+	 * that last time whatever is made under their address goes, were it by them, still signed in; from then on the
+	 * address is a new person's, whose things nothing here touches. Their account in Cliquet is deleted meanwhile.
+	 * So each time it first reads that this removal is not over (`goesOn`), and stops if it is. When the app closes it
+	 * stops where it is, and the next start finishes it.
+	 */
+	async function finishRemoval(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): Promise<void> {
+		const revoking: Promise<void>[] = [];
+		// Raced with the close at once, so a failure is never left unhandled when a pass throws first.
+		const deleting = settles(apps.left(leaver)).catch((error) => {
+			console.error("deleting a removed person's account in Cliquet failed", error);
+			return true;
+		});
+		try {
+			let waited = false;
+			let out = first;
+			for (let pass = 1; pass <= REMOVAL_PASSES; pass += 1) {
+				if (out !== undefined) {
+					revoking.push(out.revoked);
+					await settles(out.stopped);
+					if (closing.signal.aborted || !goesOn(await harness.snapshot(Removals, context), leaver, begun)) {
+						return;
+					}
+					await costs.foldLate(leaver, config.ownerEmail, out.kept);
+				}
+				const months = await costs.months();
+				const left = await harness.commit(async (tx) => {
+					const doc = await tx.doc(Removals);
+					if (!goesOn(doc, leaver, begun)) {
+						return undefined;
+					}
+					const left = await removePerson(tx, leaver, config.ownerEmail, months);
+					if (pass === REMOVAL_PASSES || (waited && !left.going)) {
+						delete doc.people[leaver];
+					}
+					return left;
+				}, context);
+				if (left === undefined) {
+					return;
+				}
+				out = stopLeft(leaver, left);
+				if (!out.going) {
+					if (waited) {
+						break;
+					}
+					await pause(LATE_MS);
+					waited = true;
+				}
+			}
+			if (out !== undefined) {
+				revoking.push(out.revoked);
+				await settles(out.stopped);
+				if (out.going && !closing.signal.aborted) {
+					console.error("a person removed still writes in the app: the sign-in still lets them in");
+				}
+			}
+			// An account made for them meanwhile, or one Cliquet could not delete the first time.
+			if ((await deleting) && (await accountWaits(leaver))) {
+				await settles(apps.left(leaver));
+			}
+		} finally {
+			await Promise.all(revoking);
+		}
+	}
+
 	/** Conversation `id`'s thread, for an action only its owner takes; NotYours for anyone else. */
 	async function ownThread(id: ConversationId, person: string): Promise<ThreadState> {
 		const thread = await readThread(id, person);
@@ -2188,6 +2707,12 @@ export async function openAgent(
 						}
 					: undefined,
 			/**
+			 * Removing a person who left the family, for the administrator alone: `undefined` for anyone else. `people` lists
+			 * whom they could remove, `of` says what removing one would do, and `remove` does it.
+			 */
+			removal:
+				person === config.ownerEmail ? { people: removablePeople, of: removalOf, remove: removeFromFamily } : undefined,
+			/**
 			 * Their new chat's first message: opens its conversation, theirs, and submits it, and resolves with the
 			 * conversation id. Refused with UnknownEntry when the entry of MODELS it names (`options.model`) is none.
 			 */
@@ -2298,6 +2823,8 @@ export async function openAgent(
 		};
 	}
 
+	await finishInterrupted();
+
 	// Last, once everything the watches reach is set up.
 	void watchResumed().catch((error) => console.error("watching the answers a restart left failed", error));
 
@@ -2348,6 +2875,10 @@ export async function openAgent(
 		onBudgetAlert: costs.onBudgetAlert,
 		/** Settles once every model request answered so far is in the family's usage. */
 		usageRecorded: costs.flush,
+		/** Settles once no person's removal goes on in the background. */
+		removalsOver: async (): Promise<void> => {
+			await Promise.all(removals.values());
+		},
 		/** Call `listener` when the connectors' catalog is stored. It runs inside the commit: it must return at once. */
 		subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
 		/** Call `listener` when a schedule or its runs are stored. It runs inside the commit: it must return at once. */
@@ -2363,6 +2894,7 @@ export async function openAgent(
 			// The MCP servers first: a call in flight then ends as a failed tool result, where closing the Harness first
 			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
 			await host.close();
+			await Promise.all(removals.values());
 			await costs.close();
 			await alerting;
 			await harness.close(context);

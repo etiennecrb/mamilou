@@ -38,7 +38,7 @@ import { unsafe } from "@earendil-works/pi-schema";
 import { mcpExtensionName } from "./connectors.ts";
 
 const CLIENT = { name: "mamilou", version: "1.0.0" };
-const CONNECT_TIMEOUT_MS = 10_000;
+export const CONNECT_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 60_000;
 /** Provider tool names stay within this many characters of `[A-Za-z0-9_]`. */
 const MAX_TOOL_NAME = 64;

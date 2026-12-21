@@ -120,9 +120,9 @@ const UNANSWERED: Partial<Record<string, MessageKey>> = {
 };
 
 /** How long a title request may take before the conversation keeps its first-message title. */
-const TITLE_TIMEOUT_MS = 20_000;
+export const TITLE_TIMEOUT_MS = 20_000;
 /** How long a recap request may take before its group keeps naming its latest step. */
-const RECAP_TIMEOUT_MS = 20_000;
+export const RECAP_TIMEOUT_MS = 20_000;
 /** How many entries a page reads at once, through a conversation from before its notes seen were kept. */
 const SEEN_ENTRIES = 500;
 /** The tools whose result is a note the conversation saw. */

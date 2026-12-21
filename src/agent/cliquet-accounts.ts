@@ -2,7 +2,7 @@
 // each person, made at their first need, since behind Cloudflare Access there is no list of people, and the family's,
 // `family`, which owns the apps made in shared conversations. The family's apps are those shared with the group
 // `family-group`, whose first member is the family's account, so it is never empty; each person's account joins it as
-// it is made, and nobody is taken out of it by Mamilou.
+// it is made, and leaves it only with the account, once the administrator removed them.
 //
 // A person's login follows Cliquet's own rule from the address they signed in with (`identity.py`): its local part,
 // such as `ana-k` for ana.k+tea@example.com, or that with a short key, `ana-k-4k2`, when it is taken or is not one. It
@@ -139,7 +139,7 @@ export async function moveCliquetPerson(tx: Tx, from: string, to: string): Promi
 }
 
 /** Whether person `email` was removed and a login kept for them waits to be deleted in Cliquet, as `doc` says. */
-function isLeaving(doc: CliquetPeopleData, email: string): boolean {
+export function isLeaving(doc: CliquetPeopleData, email: string): boolean {
 	return Object.values(doc.deleting ?? {}).some((left) => left.address === email);
 }
 
