@@ -384,12 +384,12 @@ function BuildSwitch({ person, on, language }: { person: PersonSpend; on: boolea
 }
 
 /**
- * Who spent what in the month, most first, and the family's own requests when there are any: only who spent, since the
- * caps are set in the limits form. This month, a capped row says its share of the cap under the amount; an earlier
- * month's do not, since the caps are today's.
+ * Who spent what in the month, most first, then the people who left, on one line, and the family's own requests, when
+ * there are any: only who spent, since the caps are set in the limits form. This month, a capped row says its share of
+ * the cap under the amount; an earlier month's do not, since the caps are today's.
  */
 function PeopleTable({ report, now, language }: { report: UsageReport; now: boolean; language: Language }) {
-	const rows: { name: string; hint?: string; spent: number; cap?: number; share: MessageKey }[] = report.people.map(
+	const rows: { name: string; hint?: string; spent: number; cap?: number; share?: MessageKey }[] = report.people.map(
 		(person) => ({
 			name: person.name,
 			hint: addressHint(person),
@@ -398,6 +398,9 @@ function PeopleTable({ report, now, language }: { report: UsageReport; now: bool
 			share: "usageCapShare",
 		}),
 	);
+	if (report.left !== undefined && report.left > 0) {
+		rows.push({ name: t(language, "usageLeftRow"), spent: report.left });
+	}
 	if (report.family > 0) {
 		rows.push({
 			name: t(language, "usageFamilyRow"),
@@ -431,7 +434,7 @@ function PeopleTable({ report, now, language }: { report: UsageReport; now: bool
 							<td class="text-end align-top tabular-nums">
 								<span class="flex flex-col items-end">
 									{amountOf(row.spent, language)}
-									{row.cap !== undefined && (
+									{row.cap !== undefined && row.share !== undefined && (
 										<span class="text-xs whitespace-normal text-muted-foreground sm:whitespace-nowrap">
 											{t(language, row.share, { percent: percentOf(row.spent, row.cap) })}
 										</span>

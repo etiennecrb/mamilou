@@ -480,6 +480,40 @@ test("the budget's bar turns amber from 80% of it and red from 100%, and the tab
 	assert.doesNotMatch(await render({ familyCap: 2.5 }), /of their cap|of the family cap/);
 });
 
+test("what the people who left spent is one line after the people, this month and an earlier one, with no cap, and none at zero", async () => {
+	const { UsageView } = await import("../src/ui/usage.tsx");
+	const limits = { warnAt: 2, ceiling: 10, familyCap: 40, personCaps: { "ann@family": 10 } };
+	const people = [{ email: "ann@family", name: "Ann", spent: 5, cap: 10 }];
+	const report = { month: "2027-09", today: "2027-09-30", total: 11, family: 2, people, days: [], alerts: [], limits };
+	const table = async (left: number | undefined, current = "2027-09", language: "en" | "fr" = "en") =>
+		peopleOf(
+			String(
+				await UsageView({
+					report: { ...report, left },
+					people: current === "2027-09" ? people : undefined,
+					current,
+					months: ["2027-09"],
+					year: [],
+					defaults: { warnAt: 2, ceiling: 10 },
+					language,
+					timeZone: "Europe/Paris",
+				})?.toString(),
+			),
+		);
+	const names = (html: string) =>
+		[...html.matchAll(/<span class="truncate">([^<]*)<\/span>/g)].map((match) => match[1]);
+	const row = /<span class="truncate">People who left<\/span><\/span><\/td><td[^>]*><span[^>]*>\$4\.00<\/span><\/td>/;
+	for (const current of ["2027-09", "2027-10"]) {
+		const shownIn = await table(4, current);
+		assert.deepEqual(names(shownIn), ["Ann", "People who left", "The family’s own"], `seen in ${current}`);
+		assert.match(shownIn, row, "its amount alone, with no share of a cap");
+	}
+	assert.deepEqual(names(await table(4, "2027-09", "fr")), ["Ann", "Personnes parties", "La famille elle-même"]);
+	for (const none of [undefined, 0]) {
+		assert.deepEqual(names(await table(none)), ["Ann", "The family’s own"], `${none} left`);
+	}
+});
+
 test("the year's days are a grid from Monday to today, shaded in quarters of its dearest day, its months linked", async () => {
 	const { activityLevel, UsageView, yearOf } = await import("../src/ui/usage.tsx");
 	// Nothing spent is level 0; then each quarter of the dearest day a level, the dearest itself 4.
