@@ -576,6 +576,21 @@ test("the owner's limits take their defaults until set, refuse a bad number whol
 		const usage = agent.as(OWNER).usage;
 		assert.ok(usage);
 		assert.deepEqual(await usage.limits(), { warnAt: 2, ceiling: 10, personCaps: {} });
+		// A cap for someone the form does not list, as one rendered before they were removed, is ignored, bad or not, and
+		// the rest is saved.
+		assert.deepEqual(await usage.setLimits({ budget: 40, personCaps: { [OTHER]: 5 } }), {
+			warnAt: 2,
+			ceiling: 10,
+			budget: 40,
+			personCaps: {},
+		});
+		assert.deepEqual((await usage.setLimits({ budget: 45, personCaps: { [OTHER]: -2, " ": 1 } })).budget, 45);
+		assert.deepEqual(
+			(await usage.people()).map((person) => person.email),
+			[OWNER],
+		);
+		// Listed once they gave a name, who never spent.
+		await agent.as(OTHER).setName("You");
 		const set = await usage.setLimits({ budget: 50, familyCap: 80, warnAt: 3, personCaps: { [OTHER]: 5 } });
 		assert.deepEqual(set, { warnAt: 3, ceiling: 10, budget: 50, familyCap: 80, personCaps: { [OTHER]: 5 } });
 		// Each with the limit the page names, and whose cap.
@@ -586,7 +601,6 @@ test("the owner's limits take their defaults until set, refuse a bad number whol
 			[{ warnAt: 0 }, "warnAt"],
 			[{ ceiling: 0 }, "ceiling"],
 			[{ personCaps: { [OTHER]: -2 } }, "personCap", OTHER],
-			[{ personCaps: { " ": 1 } }, "personCap"],
 			[{ budget: 10, ceiling: 0 }, "ceiling"],
 		];
 		for (const [bad, limit, person] of refused) {
@@ -603,7 +617,10 @@ test("the owner's limits take their defaults until set, refuse a bad number whol
 		const people = await usage.people();
 		assert.deepEqual(
 			people.map(({ email, cap }) => ({ email, cap })),
-			[{ email: OWNER, cap: 0 }],
+			[
+				{ email: OWNER, cap: 0 },
+				{ email: OTHER, cap: undefined },
+			],
 		);
 		await usage.setLimits({ personCaps: { [OTHER]: 1 } });
 		assert.ok(

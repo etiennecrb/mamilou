@@ -100,6 +100,8 @@ async function open(month: string, voices: Partial<Voices> = {}) {
 		fetch: fake.fetch,
 		...voices,
 	});
+	// Named, the other is listed, so they can be capped before they spend.
+	await agent.as(OTHER).setName("You");
 	await agent
 		.as(OWNER)
 		.usage?.setLimits({ warnAt: null, ceiling: null, budget: null, familyCap: null, personCaps: { [OTHER]: null } });

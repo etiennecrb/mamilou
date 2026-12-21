@@ -327,20 +327,17 @@ test("each limit is set from its form in dollars, an empty field clears it, and 
 			/^Le plafond de .* doit être un montant en dollars/,
 			"a cap too, in French",
 		);
-		// A refused cap no field on the page claims, someone no longer listed, is said at the form's top instead.
+		// A cap no field on the page claims, someone no longer listed, is ignored, whatever it says.
 		page = shown(await (await post(owner, { [`cap:${OTHER}`]: "lots" })).text());
 		assert.doesNotMatch(limitsOf(page), new RegExp(`name="cap:${OTHER}"`), "not listed");
-		assert.doesNotMatch(page, /aria-invalid/);
-		assert.match(
-			limitsOf(page),
-			new RegExp(`<div class="alert" data-variant="destructive" role="alert"><section>${OTHER}’s cap must be`),
-		);
+		assert.doesNotMatch(page, /aria-invalid|role="alert"/);
 		await post(owner, { familyCap: "80,25" });
 
 		page = shown(await (await post(owner, { warnAt: "abc" }, "fr")).text());
 		assert.match(page, /L’avertissement doit être un montant en dollars, supérieur à zéro\./);
 
-		// Each person's cap, from the limits form: set, refused with their name, then cleared.
+		// Each person's cap, from the limits form, which lists who gave a name: set, refused with their name, then cleared.
+		await agent.as(OTHER).setName("You");
 		await post(owner, { [`cap:${OTHER}`]: "3", [`cap:${OWNER}`]: "" });
 		assert.deepEqual((await limits()).personCaps, { [OTHER]: 3 });
 		page = shown(await (await get(owner, "/usage/main")).text());
@@ -377,9 +374,13 @@ test("a person's cap field is named by their address, so its id stays theirs whe
 				...limitsOf(shown(await (await get(owner, "/usage/main")).text())).matchAll(/id="([^"]+)" name="cap:([^"]+)"/g),
 			].map(([, id, email]) => [email, id]);
 		const before = await capIds();
-		assert.deepEqual(before, [[OWNER, `usage-cap-${Buffer.from(OWNER).toString("hex")}`]]);
-		// A cap for someone sorted ahead lists them first: the owner's field keeps its id, and theirs has its own.
+		assert.deepEqual(
+			before.find(([email]) => email === OWNER),
+			[OWNER, `usage-cap-${Buffer.from(OWNER).toString("hex")}`],
+		);
+		// Someone sorted ahead is listed first, with a cap of theirs: the owner's field keeps its id, and theirs has its own.
 		const ahead = "aaron@example.org";
+		await agent.as(ahead).setName("Aaron");
 		await post(owner, { [`cap:${ahead}`]: "1" });
 		const after = await capIds();
 		assert.deepEqual(after, [[ahead, `usage-cap-${Buffer.from(ahead).toString("hex")}`], ...before]);
