@@ -10,7 +10,6 @@ import {
 	type Harness,
 	LiveDoc,
 } from "@earendil-works/pi-durable";
-import { type Language, t } from "../i18n.ts";
 import { payerOf, withheldAt } from "./caps.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { openingTitle } from "./messaging.ts";
@@ -78,9 +77,12 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 		return opening;
 	}
 
-	/** Conversation `id`'s title: the one stored, else its first message's. */
-	async function titleOf(id: ConversationId, opening: Opening, language: Language): Promise<string> {
-		return (await storedTitle(harness, id, context)) ?? opening.title ?? t(language, "newConversation");
+	/**
+	 * What conversation `id` is called in the lists, in no language: the title stored, else its first message's, and
+	 * `undefined` while it has neither.
+	 */
+	async function titleOf(id: ConversationId): Promise<string | undefined> {
+		return (await storedTitle(harness, id, context)) ?? (await openingOf(id))?.title;
 	}
 
 	/**

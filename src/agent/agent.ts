@@ -667,7 +667,7 @@ export async function openAgent(
 	// Whose each conversation is, who reads it, what it is called and when it was last written in (`conversations.ts`).
 	const reads = conversations({ harness, now, onCommit: watched.onCommit });
 	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
-	const { openingOf, lastMessageOf, turnPersonOf } = reads;
+	const { titleOf, lastMessageOf, turnPersonOf } = reads;
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
 		harness,
@@ -876,7 +876,7 @@ export async function openAgent(
 		notifications,
 		conversations: {
 			threadOf,
-			openingOf,
+			titleOf,
 			describeUpload,
 			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
 			beforeMessage: keeper.sync,

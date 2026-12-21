@@ -48,8 +48,54 @@ type ChatListDeps = {
 	waitsOnAnswer: Messenger["waitsOnAnswer"];
 };
 
+/** A version of a thread, and when someone last wrote in it. */
+type Version = { record: ConversationRecord; thread: ThreadState; last: number };
+
+/**
+ * The threads a person reads, by the conversation each started as: its versions someone wrote in, and for a branch the
+ * conversation it was made from.
+ */
+type Threads = { versions: Map<ConversationId, Version[]>; parents: Map<ConversationId, ConversationId> };
+
 export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps) {
 	const { allConversations, threadOf, openingOf, titleOf, lastMessageOf } = conversations;
+
+	async function threadsOf(person: string): Promise<Threads> {
+		const records = await allConversations();
+		const versions: Threads["versions"] = new Map();
+		for (const record of records) {
+			const thread = await threadOf(record.id);
+			// A run with nothing to report, or kept from the model by a monthly cap, is reached from the Scheduled page,
+			// until someone writes in it.
+			if (!readable(thread, person) || thread.quiet === true) {
+				continue;
+			}
+			const last = await lastMessageOf(record.id);
+			if (last === undefined || (await openingOf(record.id)) === undefined) {
+				continue;
+			}
+			const root = versionRoot(await harness.snapshot(Fork, record.id, context), record.id);
+			versions.set(root, [...(versions.get(root) ?? []), { record, thread, last }]);
+		}
+		const parents: Threads["parents"] = new Map();
+		for (const { id, parent } of records) {
+			if (parent !== undefined && versions.has(id) && (await harness.snapshot(Fork, id, context))?.kind === "branch") {
+				parents.set(id, parent.conversationId);
+			}
+		}
+		return { versions, parents };
+	}
+
+	/** How many branches each thread has, by its first version: a branch's parent may be any version of it. */
+	async function countBranches(parents: Threads["parents"]): Promise<Map<ConversationId, number>> {
+		const counts = new Map<ConversationId, number>();
+		for (const parent of parents.values()) {
+			const root = versionRoot(await harness.snapshot(Fork, parent, context), parent);
+			counts.set(root, (counts.get(root) ?? 0) + 1);
+		}
+		return counts;
+	}
+
 	return {
 		/**
 		 * Every conversation someone has written in that `person` reads, but the deleted ones: the ones they starred first,
@@ -61,86 +107,53 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 		 * one someone last wrote in, sorted by the latest message of any. `notes` are the notes they see.
 		 */
 		async list(person: string, notes: NotesData, language: Language, showing?: ConversationId): Promise<ChatSummary[]> {
-			const pinned: ChatSummary[] = [];
-			const rest: ChatSummary[] = [];
+			const { versions, parents } = await threadsOf(person);
+			const branches = await countBranches(parents);
 			const changedBy = notesChangedBy(notes);
 			const people = await harness.snapshot(People, context);
-			const records = await allConversations();
-			const byId = new Map(records.map((record) => [record.id, record]));
-			// Each thread's versions someone wrote in, by the conversation it started as.
-			const threads = new Map<ConversationId, { record: ConversationRecord; thread: ThreadState; last: number }[]>();
-			for (const record of records) {
-				const thread = await threadOf(record.id);
-				// A run with nothing to report, or kept from the model by a monthly cap, is reached from the Scheduled
-				// page, until someone writes in it.
-				if (!readable(thread, person) || thread.quiet === true) {
-					continue;
-				}
-				const last = await lastMessageOf(record.id);
-				if (last === undefined || (await openingOf(record.id)) === undefined) {
-					continue;
-				}
-				const root = versionRoot(await harness.snapshot(Fork, record.id, context), record.id);
-				threads.set(root, [...(threads.get(root) ?? []), { record, thread, last }]);
-			}
-			// How many branches each thread has, by its first version: a branch's parent may be any version of it.
-			const branches = new Map<ConversationId, number>();
-			for (const root of threads.keys()) {
-				const parent = byId.get(root)?.parent?.conversationId;
-				if (parent !== undefined && (await harness.snapshot(Fork, root, context))?.kind === "branch") {
-					const from = versionRoot(await harness.snapshot(Fork, parent, context), parent);
-					branches.set(from, (branches.get(from) ?? 0) + 1);
-				}
-			}
-			for (const [root, versions] of threads) {
-				const latest = latestVersion(versions);
-				const { record, thread } = versions.find((version) => version.record.id === showing) ?? latest;
-				const opening = await openingOf(record.id);
-				if (opening === undefined) {
-					continue;
-				}
-				const lastMessageAt = latest.last;
-				const title = await titleOf(record.id, opening, language);
-				const archived = thread.archivedBy.includes(person);
-				const running = (await harness.snapshot(LiveDoc, record.id, context))?.run !== undefined;
+			const named = async (id: ConversationId) => (await titleOf(id)) ?? t(language, "newConversation");
+			const rows: ChatSummary[] = [];
+			for (const [root, all] of versions) {
+				const latest = latestVersion(all);
+				const { record, thread } = all.find((version) => version.record.id === showing) ?? latest;
+				const { id } = record;
 				const owner = threadOwner(thread);
-				const summary: ChatSummary = {
-					id: record.id,
-					title,
+				const archived = thread.archivedBy.includes(person);
+				const running = (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
+				const row: ChatSummary = {
+					id,
+					title: await named(id),
 					pinned: thread.pinnedBy.includes(person) && !archived,
 					archived,
 					mine: owner === person,
 					owner: { email: owner, name: nameOf(people, owner), picture: pictureOf(people, owner) },
 					shared: thread.shared === true,
-					lastMessageAt,
+					lastMessageAt: latest.last,
 					running,
-					waiting: !running && (await waitsOnAnswer(record.id)),
-					notes: (changedBy.get(record.id) ?? []).map((note) =>
+					waiting: !running && (await waitsOnAnswer(id)),
+					notes: (changedBy.get(id) ?? []).map((note) =>
 						note.special === undefined ? note.title : t(language, "noteFamily"),
 					),
 				};
 				const project = projectNote(notes, thread.project);
 				if (project !== undefined) {
-					summary.project = { id: project.id, title: project.title, family: project.owner === undefined };
+					row.project = { id: project.id, title: project.title, family: project.owner === undefined };
 				}
 				if (thread.schedule !== undefined) {
-					summary.scheduled = true;
+					row.scheduled = true;
 				}
-				const branched = branches.get(root);
-				if (branched !== undefined) {
-					summary.branches = branched;
+				const parent = parents.get(root);
+				if (parent !== undefined) {
+					const reads = readable(await threadOf(parent), person) && (await openingOf(parent)) !== undefined;
+					row.branch = reads ? { from: { id: parent, title: await named(parent) } } : {};
 				}
-				// A branch is the thread its first version is a branch of.
-				const parent = byId.get(root)?.parent?.conversationId;
-				if ((await harness.snapshot(Fork, root, context))?.kind === "branch" && parent !== undefined) {
-					const from = readable(await threadOf(parent), person) ? await openingOf(parent) : undefined;
-					summary.branch =
-						from === undefined ? {} : { from: { id: parent, title: await titleOf(parent, from, language) } };
+				const count = branches.get(root);
+				if (count !== undefined) {
+					row.branches = count;
 				}
-				(summary.pinned ? pinned : rest).push(summary);
+				rows.push(row);
 			}
-			const latestFirst = (a: ChatSummary, b: ChatSummary) => b.lastMessageAt - a.lastMessageAt;
-			return [...pinned.sort(latestFirst), ...rest.sort(latestFirst)];
+			return rows.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastMessageAt - a.lastMessageAt);
 		},
 	};
 }
