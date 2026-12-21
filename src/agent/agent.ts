@@ -158,6 +158,7 @@ import {
 	Fork,
 	forEachThread,
 	latestVersion,
+	markDeleted,
 	openDatabase,
 	purgeDeleted,
 	readable,
@@ -1883,23 +1884,7 @@ export async function openAgent(
 				await ownThread(conversation.id, person);
 				const stopped = await harness.commit(async (tx) => {
 					const marked = await deletionOf(tx, conversation.id);
-					const visible: ConversationId[] = [];
-					for (const [ids, visibility] of [
-						[marked.deleted, "deleted"],
-						[marked.tombstones, "tombstone"],
-					] as const) {
-						for (const id of ids) {
-							const doc = await tx.doc(Thread, id);
-							if (doc.visibility === visibility) {
-								continue;
-							}
-							if (doc.visibility === "visible") {
-								visible.push(id);
-							}
-							doc.pinnedBy = [];
-							doc.visibility = visibility;
-						}
-					}
+					const visible = await markDeleted(tx, marked);
 					await forgetConversations(tx, marked.forgotten);
 					return visible;
 				}, context);
