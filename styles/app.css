@@ -1987,6 +1987,22 @@
 	.toaster {
 		@apply top-[calc(var(--header-height)+env(safe-area-inset-top))] bottom-auto flex-col;
 	}
+	/* Basecoat stacks them up from the bottom of the screen, which would put them over the top edge here: they hang from
+	   the header instead, come and go over it, and those behind the last show below it. */
+	.toaster .toast {
+		@apply top-0 bottom-auto origin-top;
+		transform: translateX(var(--toast-swipe-x)) translateY(calc(var(--toast-swipe-y) - var(--toast-lift)))
+			scale(var(--toast-scale));
+		@starting-style {
+			transform: translateY(-150%);
+		}
+	}
+	.toaster:where(:hover, :focus-within, :has([data-toast-swiping])) .toast:not([aria-hidden="true"]) {
+		transform: translateX(var(--toast-swipe-x)) translateY(calc(var(--toast-offset, 0px) + var(--toast-swipe-y)));
+	}
+	.toaster .toast[aria-hidden="true"]:not([data-toast-stack-overflow], [data-toast-swipe]) {
+		transform: translateY(-150%);
+	}
 	/* Sentences, which wrap between words: Basecoat breaks anywhere, for an address. */
 	.toaster .toast .toast-content section p {
 		@apply break-normal wrap-break-word;
