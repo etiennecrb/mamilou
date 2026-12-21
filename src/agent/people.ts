@@ -26,7 +26,7 @@ const PICTURE_MAX = 200_000;
 /**
  * The names people gave themselves in Settings, by address, their profile pictures, by address too, each the hash of a
  * stored file (`files.ts`), and the owner's address of record: the one the owner's things are under. When
- * `OWNER_EMAIL` changes, they move to the new one at the next start (`agent.ts`).
+ * `OWNER_EMAIL` changes, they move to the new one at the next start (`hand-over.ts`).
  */
 export type PeopleData = {
 	names: Record<string, string>;
