@@ -308,6 +308,7 @@ const en = {
 	usageFamilyCapShare: "{percent}% of the family cap",
 	usageFamilyRow: "The family’s own",
 	usageFamilyRowHint: "Family tasks, and requests nobody’s message started",
+	usageLeftRow: "People who left",
 	usageCapsHint:
 		"Once a person reaches their cap, their next message is not sent until next month or a higher cap. Empty for none.",
 	usageBuilds: "Making apps",
@@ -1198,6 +1199,7 @@ const fr: Record<MessageKey, string> = {
 	usageFamilyCapShare: "{percent}\u00a0% du plafond de la famille",
 	usageFamilyRow: "La famille elle-même",
 	usageFamilyRowHint: "Les tâches de la famille, et les requêtes qu’aucun message n’a lancées",
+	usageLeftRow: "Personnes parties",
 	usageCapsHint:
 		"Une fois son plafond atteint, le prochain message d’une personne n’est pas envoyé avant le mois suivant ou un plafond plus haut. Vide pour aucun.",
 	usageBuilds: "Création d’apps",
