@@ -495,6 +495,246 @@ async function pagesOf(base) {
 	];
 }
 
+/** Installs fake media and transcription in `page`, without a request leaving the tab. */
+async function stubRecording(page) {
+	await page.evaluate(() => {
+		window.__tracksStopped = 0;
+		Object.defineProperty(navigator, "mediaDevices", {
+			configurable: true,
+			value: {
+				getUserMedia: async () => ({
+					getTracks: () => [
+						{
+							stop: () => {
+								window.__tracksStopped++;
+							},
+						},
+					],
+				}),
+			},
+		});
+		Object.defineProperty(window, "MediaRecorder", {
+			configurable: true,
+			value: class extends EventTarget {
+				static isTypeSupported() {
+					return true;
+				}
+				state = "inactive";
+				mimeType = "audio/webm";
+				start() {
+					this.state = "recording";
+				}
+				stop() {
+					this.state = "inactive";
+					queueMicrotask(() => {
+						const data = new Event("dataavailable");
+						Object.defineProperty(data, "data", {
+							value: new Blob(["audio"], { type: this.mimeType }),
+						});
+						this.dispatchEvent(data);
+						this.dispatchEvent(new Event("stop"));
+					});
+				}
+			},
+		});
+		const originalFetch = window.fetch.bind(window);
+		window.__transcriptions = [];
+		Object.defineProperty(window, "fetch", {
+			configurable: true,
+			value: async (input, init) => {
+				const url = new URL(input instanceof Request ? input.url : input, location.href);
+				if (url.pathname === "/transcribe") {
+					window.__transcriptions.push({
+						seconds: new Headers(init?.headers).get("X-Recording-Seconds"),
+						size: init?.body?.size ?? 0,
+					});
+					return new Response(" transcribed words ", {
+						status: 200,
+						headers: { "Content-Type": "text/plain" },
+					});
+				}
+				return originalFetch(input, init);
+			},
+		});
+	});
+}
+
+async function startRecording(page) {
+	await page.locator("[data-dictate]").click();
+	await page.waitForFunction(() => document.getElementById("composer")?.dataset.dictating === "recording", null, {
+		polling: 100,
+	});
+}
+
+/** Reads the recording controls after finite transitions settle, with one visibility read per element. */
+async function recordingLayout(page) {
+	return page.evaluate(async () => {
+		document.body.dataset.busy = "true";
+		for (const animation of document.getAnimations()) {
+			if (animation.playState === "running" && animation.effect?.getTiming().iterations !== Infinity) {
+				animation.finish();
+			}
+		}
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		document.body.dataset.busy = "true";
+		const form = document.getElementById("composer");
+		const box = form.getBoundingClientRect();
+		const visibility = new Map();
+		const visible = (element) => {
+			if (!visibility.has(element)) {
+				visibility.set(
+					element,
+					element?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+						element.offsetWidth > 0 &&
+						element.offsetHeight > 0,
+				);
+			}
+			return visibility.get(element);
+		};
+		const controls = [...form.querySelectorAll(".composer-lead > .dropdown-menu > .btn, .composer-actions > .btn")]
+			.filter(visible)
+			.map((button) => ({ button, control: button.getBoundingClientRect() }));
+		const wave = form.querySelector(".dictate-wave");
+		return {
+			stopVisible: visible(form.querySelector(".stop-button")),
+			cancelVisible: visible(form.querySelector("[data-dictate-cancel]")),
+			doneVisible: visible(form.querySelector("[data-dictate-done]")),
+			micVisible: visible(form.querySelector("[data-dictate]")),
+			inside: controls.every(
+				({ control }) =>
+					control.left >= box.left - 1 &&
+					control.right <= box.right + 1 &&
+					control.top >= box.top - 1 &&
+					control.bottom <= box.bottom + 1,
+			),
+			overlap: controls.some(({ control: a }, index) =>
+				controls
+					.slice(index + 1)
+					.some(
+						({ control: b }) =>
+							Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+							Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5,
+					),
+			),
+			controls: controls.map(({ button }) => button.className),
+			wave: visible(wave) && getComputedStyle(wave).display === "flex",
+			animated: [...wave.children].every((bar) => getComputedStyle(bar).animationName !== "none"),
+			timer: form.querySelector("[data-dictate-time]") !== null,
+		};
+	});
+}
+
+function recordingContained(state) {
+	return (
+		state.stopVisible &&
+		state.cancelVisible &&
+		state.doneVisible &&
+		state.micVisible &&
+		state.inside &&
+		!state.overlap &&
+		state.wave &&
+		state.animated &&
+		!state.timer
+	);
+}
+
+async function cancelRecording(page) {
+	await page.locator("[data-dictate-cancel]").click();
+	await page.waitForFunction(() => document.getElementById("composer")?.dataset.dictating === undefined, null, {
+		polling: 100,
+	});
+	await page.waitForTimeout(100);
+	return page.evaluate(() => ({
+		stopped: window.__tracksStopped,
+		transcriptions: window.__transcriptions.length,
+	}));
+}
+
+async function finishRecording(page) {
+	await page.waitForTimeout(1100);
+	await page.locator("[data-dictate-done]").click();
+	await page.waitForFunction(
+		() => {
+			const form = document.getElementById("composer");
+			return form?.dataset.dictating === undefined && form.elements.text.value.includes("transcribed words");
+		},
+		null,
+		{ polling: 100 },
+	);
+	return page.evaluate(() => ({
+		stopped: window.__tracksStopped,
+		text: document.getElementById("composer").elements.text.value,
+		transcriptions: window.__transcriptions,
+	}));
+}
+
+/** Checks layout at this viewport, and behavior once per engine, in a page the caller closes. */
+async function checkRecording({ page, engine, narrow, name, at, check }) {
+	await stubRecording(page);
+	const checkLayout = async (label, prepare) => {
+		if (prepare) {
+			await prepare();
+		}
+		const state = await recordingLayout(page);
+		check(`${name}: ${label}`, recordingContained(state), JSON.stringify(state));
+	};
+	await startRecording(page);
+	await checkLayout(
+		`a busy recording's controls stay inside the composer without visual overlap${narrow ? " at 320 px" : ""}`,
+	);
+	if (narrow) {
+		await checkLayout("recording controls wrap at 320 px with 26 px text and a long model name", async () => {
+			await page.evaluate(() => {
+				document.documentElement.style.fontSize = "26px";
+				document.querySelector("[data-model-name]").textContent = "A very long model name";
+			});
+		});
+	}
+	// Forced colors is viewport-independent and Playwright's WebKit does not emulate it: check it once in Chromium.
+	if (engine === "chromium" && !narrow) {
+		const forced = [];
+		for (const colorScheme of ["light", "dark"]) {
+			await page.emulateMedia({ colorScheme, forcedColors: "active" });
+			forced.push(
+				await page.evaluate(() => ({
+					bar: getComputedStyle(document.querySelector(".dictate-wave > span")).backgroundColor,
+					canvas: getComputedStyle(document.body).backgroundColor,
+					ink: getComputedStyle(document.querySelector("[data-dictate]")).color,
+				})),
+			);
+		}
+		await page.emulateMedia({ colorScheme: null, forcedColors: null });
+		check(
+			`${name}: sound bars contrast with the page in light and dark forced-colors themes`,
+			forced.every((state) => state.bar !== state.canvas && state.bar === state.ink),
+			JSON.stringify(forced),
+		);
+	}
+	if (narrow) {
+		await cancelRecording(page);
+	} else {
+		at("cancelling a recording");
+		const cancelled = await cancelRecording(page);
+		check(
+			`${name}: cancelling releases the microphone without transcribing`,
+			cancelled.stopped === 1 && cancelled.transcriptions === 0,
+			JSON.stringify(cancelled),
+		);
+		at("finishing a recording");
+		await startRecording(page);
+		const completed = await finishRecording(page);
+		check(
+			`${name}: finishing sends the measured duration and inserts the transcription`,
+			completed.stopped === 2 &&
+				completed.text.includes("transcribed words") &&
+				completed.transcriptions.length === 1 &&
+				Number(completed.transcriptions[0]?.seconds) > 0 &&
+				completed.transcriptions[0]?.size > 0,
+			JSON.stringify(completed),
+		);
+	}
+}
+
 async function sweep(
 	engine,
 	label,
@@ -830,6 +1070,21 @@ async function sweep(
 			(restingRows.phone ? restingRows.beside : restingRows.below),
 		JSON.stringify({ focusedRows, restingRows }),
 	);
+	// In a seeded conversation, Stop is visible beside the recording controls. Even at 320 px and with large text, the
+	// groups and their buttons may wrap but no control may leave the composer or visually overlap another. Audio and
+	// transcription are stubbed in the tab, so no request leaves it.
+	if (restingRows.recordable) {
+		at("recording in a narrow busy composer");
+		const dictating = await look(withFile);
+		try {
+			if (narrow) {
+				await dictating.setViewportSize({ width: 320, height: dictating.viewportSize()?.height ?? 700 });
+			}
+			await checkRecording({ page: dictating, engine, narrow, name, at, check });
+		} finally {
+			await dictating.close();
+		}
+	}
 	// A phone's pill while an answer runs: Stop holds Send's corner, and the placeholder keeps to one line however narrow
 	// the screen (an iPhone's Display Zoom gives 320 px) and however long her name.
 	if (restingRows.phone) {

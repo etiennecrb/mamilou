@@ -113,79 +113,81 @@ export function Composer({
 					placeholder={t(language, "messagePlaceholder")}
 					autofocus={autofocus ? true : undefined}
 				/>
-				{/* Attach sits at the start, away from Send, so a thumb aiming for one never hits the other. */}
-				<div class="composer-lead">
-					{/* No name: the picked files are uploaded one by one, never sent with the form. */}
-					<input id="composer-file-input" type="file" multiple hidden />
-					{/* One menu for what a message can bring and the chat's switches, so another switch has its place. */}
-					<div class="dropdown-menu composer-menu">
-						<button
-							class="btn composer-attach"
-							data-variant="ghost"
-							type="button"
-							id="composer-menu-trigger"
-							aria-haspopup="menu"
-							aria-controls="composer-menu"
-							aria-expanded="false"
-							aria-label={t(language, "composerMenu")}
-							data-tooltip={t(language, "composerMenu")}
-							data-side="top"
-							data-align="start"
-						>
-							<PlusIcon />
-						</button>
-						<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
-							<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
-								<button type="button" role="menuitem" data-attach>
-									<PaperclipIcon />
-									{t(language, "attachFiles")}
-								</button>
-								{switches.length > 0 && (
-									// biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role.
-									<hr role="separator" />
-								)}
-								{switches.map((item) => (
-									<button
-										type="button"
-										role="menuitemcheckbox"
-										aria-checked={item.on ? "true" : "false"}
-										data-composer-switch={item.name}
-										data-post={item.post}
-									>
-										{item.icon}
-										<span class="flex-1">{item.label}</span>
-										<span class="composer-switch-mark">
-											<CheckIcon />
-										</span>
+				<div class="composer-controls">
+					{/* Attach sits at the start, away from Send, so a thumb aiming for one never hits the other. */}
+					<div class="composer-lead">
+						{/* No name: the picked files are uploaded one by one, never sent with the form. */}
+						<input id="composer-file-input" type="file" multiple hidden />
+						{/* One menu for what a message can bring and the chat's switches, so another switch has its place. */}
+						<div class="dropdown-menu composer-menu">
+							<button
+								class="btn composer-attach"
+								data-variant="ghost"
+								type="button"
+								id="composer-menu-trigger"
+								aria-haspopup="menu"
+								aria-controls="composer-menu"
+								aria-expanded="false"
+								aria-label={t(language, "composerMenu")}
+								data-tooltip={t(language, "composerMenu")}
+								data-side="top"
+								data-align="start"
+							>
+								<PlusIcon />
+							</button>
+							<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
+								<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
+									<button type="button" role="menuitem" data-attach>
+										<PaperclipIcon />
+										{t(language, "attachFiles")}
 									</button>
-								))}
+									{switches.length > 0 && (
+										// biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role.
+										<hr role="separator" />
+									)}
+									{switches.map((item) => (
+										<button
+											type="button"
+											role="menuitemcheckbox"
+											aria-checked={item.on ? "true" : "false"}
+											data-composer-switch={item.name}
+											data-post={item.post}
+										>
+											{item.icon}
+											<span class="flex-1">{item.label}</span>
+											<span class="composer-switch-mark">
+												<CheckIcon />
+											</span>
+										</button>
+									))}
+								</div>
 							</div>
 						</div>
+						{picking !== undefined && <ModelMenu {...picking} language={language} />}
 					</div>
-					{picking !== undefined && <ModelMenu {...picking} language={language} />}
-				</div>
-				<div class="composer-actions">
-					{/* Outside the live part on purpose: a button replaced 10 times a second is hard to tap on a phone. */}
-					{abort !== undefined && (
-						<button
-							class="btn stop-button"
-							data-variant="outline"
-							type="button"
-							aria-label={t(language, "stop")}
-							hx-post={abort}
-							hx-swap="none"
-						>
-							<StopIcon />
+					<div class="composer-actions">
+						{/* Outside the live part on purpose: a button replaced 10 times a second is hard to tap on a phone. */}
+						{abort !== undefined && (
+							<button
+								class="btn stop-button"
+								data-variant="outline"
+								type="button"
+								aria-label={t(language, "stop")}
+								hx-post={abort}
+								hx-swap="none"
+							>
+								<StopIcon />
+							</button>
+						)}
+						{dictation && <Dictation language={language} />}
+						{/* A spinner in place of the arrow while the message is on its way (app.css). */}
+						<button class="btn composer-send" type="submit" aria-label={t(language, "send")} data-send disabled>
+							<ArrowUpIcon />
+							<span class="send-spinner">
+								<LoaderIcon />
+							</span>
 						</button>
-					)}
-					{dictation && <Dictation language={language} />}
-					{/* A spinner in place of the arrow while the message is on its way (app.css). */}
-					<button class="btn composer-send" type="submit" aria-label={t(language, "send")} data-send disabled>
-						<ArrowUpIcon />
-						<span class="send-spinner">
-							<LoaderIcon />
-						</span>
-					</button>
+					</div>
 				</div>
 			</form>
 			<UploadTemplate language={language} />
@@ -214,8 +216,8 @@ export function Composer({
 }
 
 /**
- * The composer's dictation (app/dictation.js): the mic, which records on a press. While it records, the mic shows a red
- * dot and how long it has listened, a bin before it discards the recording, and a check takes Send's corner: the
+ * The composer's dictation (app/dictation.js): the mic, which records on a press. While it records, the mic keeps its
+ * size and shows animated sound bars, a bin before it discards the recording, and a check takes Send's corner: the
  * check stops the recording and has it transcribed, as a second press on the mic does, and spins while the server
  * transcribes. All are buttons of their own, never the form's submit. Each state's label is the copy it takes, and the
  * text says it is listening, then transcribing, in the copy the mic carries.
@@ -247,8 +249,12 @@ function Dictation({ language }: { language: Language }) {
 				data-transcribing-label={t(language, "dictateTranscribing")}
 			>
 				<MicIcon />
-				<span class="dictate-dot" />
-				<span class="dictate-time" data-dictate-time />
+				<span class="dictate-wave" aria-hidden="true">
+					<span />
+					<span />
+					<span />
+					<span />
+				</span>
 			</button>
 			<button
 				class="btn composer-dictate-done"

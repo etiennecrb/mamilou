@@ -2468,7 +2468,10 @@ test("the composer picks files through its own button and template, shows their 
 	const text = composer.indexOf("<textarea");
 	const send = composer.indexOf("data-send");
 	assert.ok(text !== -1 && text < attach && attach < send, "the text, then attach, then send");
-	assert.match(composer, /<textarea[^>]*><\/textarea><div class="composer-lead">.*?data-attach/s);
+	assert.match(
+		composer,
+		/<textarea[^>]*><\/textarea><div class="composer-controls"><div class="composer-lead">.*?data-attach/s,
+	);
 
 	// While a file uploads, its chip spins and app/composer.js fills in how much has gone up; Send spins while the message posts.
 	assert.match(
@@ -2491,7 +2494,7 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(!refused.includes('name="file"'), "a refused file is not sent");
 });
 
-test("the composer has a mic left of Send only with dictation, with a bin and a check of its own, in a new chat's composer and a conversation's, none of which sends the form", async () => {
+test("the composer has a mic with animated sound bars left of Send only with dictation, with a bin and a check of its own, in a new chat's composer and a conversation's, none of which sends the form", async () => {
 	const frame = { language: "fr", theme: "system", labels: {}, timeZone: "UTC", assetVersion: "test-build" } as const;
 	const draft = (dictation?: boolean) => html(Page({ ...frame, conversations: [], dictation }));
 	const conversation = (dictation?: boolean) =>
@@ -2505,14 +2508,20 @@ test("the composer has a mic left of Send only with dictation, with a bin and a 
 			}),
 		);
 	for (const page of [await draft(true), await conversation(true)]) {
-		const actions = /<div class="composer-actions">(.*?)<\/div><\/form>/s.exec(page)?.[1] ?? "";
-		const mic = /<button class="btn composer-dictate"[^>]*>/.exec(actions)?.[0] ?? "";
+		const actions = /<div class="composer-actions">(.*?)<\/div>/s.exec(page)?.[1] ?? "";
+		const mic = /<button class="btn composer-dictate"[^>]*>.*?<\/button>/s.exec(actions)?.[0] ?? "";
 		const cancel = /<button class="btn composer-dictate-cancel"[^>]*>/.exec(actions)?.[0] ?? "";
 		const done = /<button class="btn composer-dictate-done"[^>]*>/.exec(actions)?.[0] ?? "";
 		assert.match(mic, /type="button"/, "a mic in the composer's row");
 		assert.match(mic, /aria-label="Dicter"/);
 		assert.match(mic, /data-stop-label="Terminer et transcrire"/);
 		assert.match(mic, /data-listening-label="J’écoute…"/, "what the empty text says while it records");
+		assert.match(
+			mic,
+			/<span class="dictate-wave" aria-hidden="true">(?:<span><\/span>){4}<\/span>/,
+			"four sound bars in the wave, and no elapsed-time readout",
+		);
+		assert.doesNotMatch(mic, /dictate-dot|dictate-time/);
 		assert.match(cancel, /type="button" aria-label="Supprimer l’enregistrement"/);
 		assert.match(done, /type="button" aria-label="Terminer et transcrire"/, "the check never sends the form");
 		assert.ok(
