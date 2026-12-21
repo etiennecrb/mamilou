@@ -397,7 +397,7 @@ export async function carrySpend(tx: Tx, from: ConversationId, to: ConversationI
 }
 
 /**
- * Inside `handOver`'s commit (`agent.ts`), when the owner's address `from` becomes `to`: their cap, their part of month
+ * Inside `handOver`'s commit (`hand-over.ts`), when the owner's address `from` becomes `to`: their cap, their part of month
  * `month`'s totals, and the conversations they pay the latest run of follow. Earlier months keep the address they had.
  */
 export async function handOverSpend(

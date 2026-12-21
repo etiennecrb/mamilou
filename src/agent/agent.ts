@@ -25,7 +25,7 @@ import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
-import { appsExtension, type FamilyApps, familyApps, moveAppsPerson, removeAppsPerson } from "./apps.ts";
+import { appsExtension, type FamilyApps, familyApps, removeAppsPerson } from "./apps.ts";
 import {
 	AppsDoc,
 	type AppsView,
@@ -48,8 +48,7 @@ import {
 	LEGACY_SHOW_TOOL,
 	PANELS,
 } from "./apps-service.ts";
-import type { ApprovalAnswer } from "./ask.ts";
-import { Asking, type Reply } from "./ask.ts";
+import { type ApprovalAnswer, Asking, type Reply } from "./ask.ts";
 import {
 	beginWrite,
 	CALENDAR_ANSWER,
@@ -74,7 +73,6 @@ import {
 	FAMILY_ACCOUNT,
 	FAMILY_CALLER,
 	isLeaving,
-	moveCliquetPerson,
 } from "./cliquet-accounts.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
@@ -125,6 +123,7 @@ import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
 import { googleCalendar } from "./google-calendar.ts";
 import { screen } from "./guard.ts";
+import { handOver } from "./hand-over.ts";
 import { librarian } from "./librarian.ts";
 import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
 import { libraryExtension } from "./library-tools.ts";
@@ -166,8 +165,7 @@ import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
-import type { SkillBrings } from "./skills.ts";
-import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } from "./skills.ts";
+import { loadSkills, offeredSkills, SKILLS_DIR, type SkillBrings, sandboxFiles, skillsExtension } from "./skills.ts";
 import { firstMessage } from "./steps.ts";
 import { plain } from "./text.ts";
 import {
@@ -210,11 +208,9 @@ import {
 	type BudgetAlert,
 	type ConversationCost,
 	foldSpend,
-	handOverSpend,
 	type Limits,
 	type LimitsChange,
 	ledger,
-	monthOf,
 	type PersonSpend,
 	startSpend,
 	UsageLimits,
@@ -487,91 +483,6 @@ async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<string>> 
 	add(apps.people);
 	add(apps.hidden);
 	return found;
-}
-
-/**
- * Give the owner's things to `to`, when the owner's address of record is another: `OWNER_EMAIL` changed, as when a
- * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their schedules, their
- * conversations, the stars and archives in their list, their name, their account in Cliquet, their list of apps and
- * those they hid follow, and so do their cap and their part of this month's spend, as of `at` (`handOverSpend`). What
- * has no owner written down is the owner's whoever that is, so a first start only records the address. Runs at
- * startup, before any request.
- */
-export async function handOver(harness: Harness, to: string, at = Date.now()): Promise<void> {
-	const from = (await harness.snapshot(People, context))?.owner;
-	if (from === to) {
-		return;
-	}
-	const moved = await harness.commit(async (tx) => {
-		const people = await tx.doc(People);
-		people.owner = to;
-		if (from === undefined) {
-			return 0;
-		}
-		let count = 0;
-		const notes = await tx.doc(Notes);
-		for (const [index, note] of notes.notes.entries()) {
-			if (note.owner === from) {
-				notes.notes[index] = { ...plain(note), owner: to };
-				count += 1;
-			}
-		}
-		const swap = (list: readonly string[]) => [...new Set(list.map((email) => (email === from ? to : email)))];
-		const schedules = await tx.doc(Schedules);
-		for (const schedule of schedules.schedules) {
-			if (schedule.owner === from) {
-				schedule.owner = to;
-				count += 1;
-			}
-			if (schedule.setBy === from) {
-				schedule.setBy = to;
-			}
-			if (schedule.changedBy === from) {
-				schedule.changedBy = to;
-			}
-			if (schedule.muted?.includes(from) === true) {
-				schedule.muted = swap(schedule.muted);
-			}
-		}
-		const conversations: ConversationId[] = [];
-		await forEachThread(tx, (thread, id) => {
-			conversations.push(id);
-			if (thread.owner === from) {
-				thread.owner = to;
-				count += 1;
-			}
-			if (thread.pinnedBy.includes(from)) {
-				thread.pinnedBy = swap(thread.pinnedBy);
-			}
-			if (thread.archivedBy.includes(from)) {
-				thread.archivedBy = swap(thread.archivedBy);
-			}
-		});
-		const name = people.names[from];
-		if (name !== undefined) {
-			people.names[to] ??= name;
-			delete people.names[from];
-		}
-		const picture = people.pictures?.[from];
-		if (people.pictures !== undefined && picture !== undefined) {
-			people.pictures[to] ??= picture;
-			delete people.pictures[from];
-		}
-		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), conversations);
-		// And their account in Cliquet, whose login and address never change there, with their list of apps and those
-		// they hid.
-		await moveCliquetPerson(tx, from, to);
-		await moveAppsPerson(tx, from, to);
-		// And their devices, so their notifications go on without subscribing again.
-		const push = await tx.doc(Push);
-		if (push.devices.some((device) => device.person === from)) {
-			push.devices = push.devices.map((device) => (device.person === from ? { ...device, person: to } : { ...device }));
-		}
-		return count;
-	}, context);
-	if (from !== undefined) {
-		console.log(`the owner is ${to} now: ${moved} conversation(s) and note(s) of ${from} are theirs`);
-	}
 }
 
 /**
