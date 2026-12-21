@@ -14,7 +14,7 @@ import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durabl
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
-import { Catalog, CatalogError, personalKeyPurpose } from "../src/agent/catalog.ts";
+import { Catalog, CatalogError, personalKeyPurpose, signInPurpose } from "../src/agent/catalog.ts";
 import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
 import { personalMcpServer } from "../src/agent/mcp.ts";
@@ -223,6 +223,36 @@ test("a disconnect revokes the sign-in's refresh token at a server that offers i
 		},
 		revoking(unasked, { offered: false }),
 	);
+});
+
+test("a sign-in made with the client the owner typed is revoked as that client, with its secret when it has one", async () => {
+	for (const secret of [undefined, "typed-secret"]) {
+		const heard: Revocation[] = [];
+		await withSignIns(async (sign, harness) => {
+			await harness.commit(async (tx) => {
+				const entry = (await tx.doc(Catalog)).entries.app;
+				assert.ok(entry);
+				entry.signIn = {
+					clientId: "typed-client",
+					...(secret === undefined ? {} : { clientSecret: seal.seal(secret, signInPurpose("app")) }),
+				};
+			}, context);
+			const fields = {
+				token: "faux-refresh",
+				client_id: "typed-client",
+				...(secret === undefined ? {} : { client_secret: secret }),
+			};
+			await signedIn(sign, "ann@family", "app");
+			await sign.disconnect("ann@family", "app");
+			assert.deepEqual(heard, [{ fields, timed: true }], "at a disconnect");
+			await signedIn(sign, "ann@family", "app");
+			await sign.revokeForgotten(
+				"ann@family",
+				await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context),
+			);
+			assert.deepEqual(heard[1], { fields, timed: true }, "and once they left");
+		}, revoking(heard));
+	}
 });
 
 test("nothing is kept of a person who left, their sign-ins are revoked, and one they had under way cannot be finished", async () => {
