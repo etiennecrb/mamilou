@@ -12,14 +12,18 @@ updates:
     groups:
       npm:
         patterns: ["*"]
-        # Pinned on purpose (AGENTS.md): each comes alone, so its changelog is read before the merge. A Pi Durable
-        # upgrade may migrate the database forward only.
+        # Pinned on purpose (AGENTS.md): the Pi packages come in a group of their own, below, and the Sprites ones each
+        # alone, so their changelogs are read before the merge.
         # playwright comes alone too, because its version is also the browsers job's container image in ci.yml.
         # Dependabot doesn't update a workflow's container image: it updates only the actions a workflow uses, and
         # images in Dockerfiles, Compose files and Kubernetes manifests. So Playwright's pull request bumps the image's
         # tag and digest by hand, and the lint job fails until it does.
         exclude-patterns: ["@earendil-works/*", "@fly/sprites", "@flydotio/*", "playwright"]
         update-types: [minor, patch]
+      # Together, majors too: each release depends on the others at its own exact version, so one bumped alone brings a
+      # second copy of them beside the app's. A Pi Durable upgrade may migrate the database forward only.
+      pi:
+        patterns: ["@earendil-works/*"]
     commit-message:
       prefix: chore
     labels: []
