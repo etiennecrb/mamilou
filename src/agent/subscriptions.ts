@@ -1,0 +1,121 @@
+// What the open pages watch. Each subscription calls its listener inside the commit that stored something the page
+// shows, until the function it returns is called: the listener must return at once and call no Session API.
+
+import {
+	AgentDoc,
+	type CommitPublication,
+	type ConversationId,
+	type Harness,
+	LiveDoc,
+	type LiveState,
+} from "@earendil-works/pi-durable";
+import { AppsDoc } from "./apps-model.ts";
+import { Asking } from "./ask.ts";
+import { Catalog } from "./catalog.ts";
+import { Allowed } from "./connectors.ts";
+import { Files } from "./files.ts";
+import { Library } from "./library.ts";
+import { isMessageEntry } from "./message-model.ts";
+import { NoteHistory, Notes } from "./notes.ts";
+import { People } from "./people.ts";
+import { ScheduleRuns, Schedules } from "./schedules.ts";
+import { Thread, Title } from "./threads.ts";
+
+/**
+ * The documents the sidebar and a page's chrome draw. The notes are among them: the notes deleting a thread leaves as
+ * they are show in its menu. The libraries and a conversation's agent are too: the panel shows what is in the library,
+ * and whether the chat reads it.
+ */
+const CHROME_KINDS: ReadonlySet<string> = new Set([
+	Title.definition.kind,
+	Thread.definition.kind,
+	Asking.definition.kind,
+	Notes.definition.kind,
+	Library.definition.kind,
+	AgentDoc.definition.kind,
+	People.definition.kind,
+]);
+
+export function subscriptions(harness: Harness) {
+	/** Call `listener` with each commit once it is stored, inside its publication. */
+	function onCommit(listener: (publication: CommitPublication) => void): () => void {
+		const observation = harness.observeCommits({ advance: listener, end: () => {} });
+		return () => observation.detach();
+	}
+
+	/** Call `listener` when a document of `kinds` is stored, of conversation `id` when one is given. */
+	function subscribeDocuments(kinds: readonly string[], listener: () => void, id?: ConversationId): () => void {
+		const wanted = new Set(kinds);
+		return onCommit((publication) => {
+			const changed = publication.changes.some(
+				(change) =>
+					(change.type === "document" || change.type === "document.copy") &&
+					wanted.has(change.record.kind) &&
+					(id === undefined || change.conversationId === id),
+			);
+			if (changed) {
+				listener();
+			}
+		});
+	}
+
+	return {
+		onCommit,
+		/** What an open page watches, by what it shows. */
+		pages: {
+			/**
+			 * Call `listener` when a conversation title, a thread's state (pinned, archived, deleted), the question it waits
+			 * on or the notes are stored, when the person writes, which moves the thread up the list, or when a
+			 * conversation's run starts or ends, so an open page can be sent the sidebar again.
+			 */
+			subscribeThreads(listener: () => void): () => void {
+				// Whether each conversation was running at its last live change. `pi.live` changes with every partial of an
+				// answer; only a run starting or ending changes the list.
+				const running = new Map<ConversationId, boolean>();
+				return onCommit((publication) => {
+					let changed = false;
+					for (const change of publication.changes) {
+						if (change.type === "entry" && isMessageEntry(change.value)) {
+							changed = true;
+						}
+						if (change.type !== "document" && change.type !== "document.copy") {
+							continue;
+						}
+						if (CHROME_KINDS.has(change.record.kind)) {
+							changed = true;
+						} else if (
+							change.type === "document" &&
+							change.record.kind === LiveDoc.definition.kind &&
+							change.conversationId !== undefined
+						) {
+							const busy = change.kind === "change" && (change.value as LiveState).run !== undefined;
+							if (running.get(change.conversationId) !== busy) {
+								running.set(change.conversationId, busy);
+								changed = true;
+							}
+						}
+					}
+					if (changed) {
+						listener();
+					}
+				});
+			},
+			/**
+			 * Call `listener` when conversation `id`'s list of files changes, a file the person deleted, which its
+			 * transcript shows as gone, or what it was allowed, which its panel lists.
+			 */
+			subscribeFiles: (id: ConversationId, listener: () => void) =>
+				subscribeDocuments([Files.definition.kind, Allowed.definition.kind], listener, id),
+			/** Call `listener` when the family's apps' list is stored. */
+			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
+			/** Call `listener` when the connectors' catalog is stored. */
+			subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
+			/** Call `listener` when a schedule or its runs are stored. */
+			subscribeSchedules: (listener: () => void) =>
+				subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),
+			/** Call `listener` when a note, its history or a library is stored. */
+			subscribeNotes: (listener: () => void) =>
+				subscribeDocuments([Notes.definition.kind, NoteHistory.definition.kind, Library.definition.kind], listener),
+		},
+	};
+}

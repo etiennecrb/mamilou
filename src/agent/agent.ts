@@ -2,8 +2,6 @@ import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
-	AgentDoc,
-	type CommitPublication,
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
@@ -15,7 +13,6 @@ import {
 	Harness,
 	InboxDoc,
 	LiveDoc,
-	type LiveState,
 	type SetTimer,
 	type SubmissionId,
 	type Tx,
@@ -48,7 +45,7 @@ import {
 	LEGACY_SHOW_TOOL,
 	PANELS,
 } from "./apps-service.ts";
-import { type ApprovalAnswer, Asking, type Reply } from "./ask.ts";
+import type { ApprovalAnswer, Reply } from "./ask.ts";
 import {
 	beginWrite,
 	CALENDAR_ANSWER,
@@ -62,7 +59,7 @@ import {
 	writeProposal,
 } from "./calendar.ts";
 import { LimitReached, limitsExtension, payerOf, withheldAt } from "./caps.ts";
-import { Catalog, CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
+import { CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
 import {
 	type AppsCaller,
@@ -136,37 +133,21 @@ import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./mod
 import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
-import {
-	editsIn,
-	NoteHistory,
-	Notes,
-	notesChangedBy,
-	notesExtension,
-	notesFor,
-	notesOf,
-	projectNote,
-	readNotes,
-} from "./notes.ts";
+import { editsIn, Notes, notesChangedBy, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
 import { forgetProfile, isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
 import { openDockerSandbox } from "./sandbox-docker.ts";
 import { openSpriteSandbox } from "./sandbox-sprite.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
-import {
-	type DroppedSchedules,
-	leaverSchedules,
-	type Rule,
-	removeFromSchedules,
-	ScheduleRuns,
-	Schedules,
-} from "./schedules.ts";
+import { type DroppedSchedules, leaverSchedules, type Rule, removeFromSchedules, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR, type SkillBrings, sandboxFiles, skillsExtension } from "./skills.ts";
 import { firstMessage } from "./steps.ts";
+import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
 import {
 	allRecords,
@@ -769,6 +750,8 @@ export async function openAgent(
 		},
 		context,
 	);
+	// What commits store, for the pages and the times each conversation was last written in (`subscriptions.ts`).
+	const watched = subscriptions(harness);
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
 		harness,
@@ -1193,20 +1176,11 @@ export async function openAgent(
 	}
 
 	/**
-	 * Call `listener` with each commit once it is stored, until the returned function is called. It runs inside the
-	 * commit's publication: it must return at once and call no Session API.
-	 */
-	function onCommit(listener: (publication: CommitPublication) => void): () => void {
-		const observation = harness.observeCommits({ advance: listener, end: () => {} });
-		return () => observation.detach();
-	}
-
-	/**
 	 * When the person last wrote in each conversation, by id. A conversation's is read from the end of its transcript
 	 * the first time it is asked for, then kept by the commits that add a message, which are always the latest.
 	 */
 	const lastMessages = new Map<ConversationId, number>();
-	onCommit((publication) => {
+	watched.onCommit((publication) => {
 		for (const change of publication.changes) {
 			if (change.type === "entry" && isMessageEntry(change.value)) {
 				const at = firstMessage(change.value, "user")?.timestamp ?? withheldAt(change.value) ?? now();
@@ -1354,85 +1328,6 @@ export async function openAgent(
 			await keeper.select(tx, id, new Map(), owner);
 		}, context);
 		return `The builder's tools, such as ${build}, are in this conversation from your next step.`;
-	}
-
-	// The notes are among them: the notes deleting a thread leaves as they are show in its menu. The libraries and a
-	// conversation's agent are too: the panel shows what is in the library, and whether the chat reads it.
-	const chromeKinds = new Set([
-		Title.definition.kind,
-		Thread.definition.kind,
-		Asking.definition.kind,
-		Notes.definition.kind,
-		Library.definition.kind,
-		AgentDoc.definition.kind,
-		People.definition.kind,
-	]);
-
-	/**
-	 * Calls `listener` when conversation `id`'s list of files changes, a file the person deleted, which its transcript
-	 * shows as gone, or what it was allowed, which its panel lists. It runs inside the commit: it must return at once and
-	 * call no Session API.
-	 */
-	function subscribeFiles(id: ConversationId, listener: () => void): () => void {
-		return subscribeDocuments([Files.definition.kind, Allowed.definition.kind], listener, id);
-	}
-
-	/**
-	 * Call `listener` when a document of `kinds` is stored, of conversation `id` when one is given. It runs inside the
-	 * commit: it must return at once and call no Session API.
-	 */
-	function subscribeDocuments(kinds: readonly string[], listener: () => void, id?: ConversationId): () => void {
-		const wanted = new Set(kinds);
-		return onCommit((publication) => {
-			const changed = publication.changes.some(
-				(change) =>
-					(change.type === "document" || change.type === "document.copy") &&
-					wanted.has(change.record.kind) &&
-					(id === undefined || change.conversationId === id),
-			);
-			if (changed) {
-				listener();
-			}
-		});
-	}
-
-	/**
-	 * Call `listener` when a conversation title, a thread's state (pinned, archived, deleted), the question it waits on
-	 * or the notes are stored, when the person writes, which moves the thread up the list, or when a conversation's run
-	 * starts or ends, so an open page can be sent the sidebar again. The listener runs inside the commit that stored
-	 * it: it must return at once and call no Session API.
-	 */
-	function subscribeThreads(listener: () => void): () => void {
-		// Whether each conversation was running at its last live change. `pi.live` changes with every partial of an
-		// answer; only a run starting or ending changes the list.
-		const running = new Map<ConversationId, boolean>();
-		return onCommit((publication) => {
-			let changed = false;
-			for (const change of publication.changes) {
-				if (change.type === "entry" && isMessageEntry(change.value)) {
-					changed = true;
-				}
-				if (change.type !== "document" && change.type !== "document.copy") {
-					continue;
-				}
-				if (chromeKinds.has(change.record.kind)) {
-					changed = true;
-				} else if (
-					change.type === "document" &&
-					change.record.kind === LiveDoc.definition.kind &&
-					change.conversationId !== undefined
-				) {
-					const busy = change.kind === "change" && (change.value as LiveState).run !== undefined;
-					if (running.get(change.conversationId) !== busy) {
-						running.set(change.conversationId, busy);
-						changed = true;
-					}
-				}
-			}
-			if (changed) {
-				listener();
-			}
-		});
 	}
 
 	/** Make conversation `id` `person`'s, before anything is said in it. */
@@ -2758,8 +2653,6 @@ export async function openAgent(
 		appsOn: () => host.appsOn(),
 		/** Whether `sha` is a screens' page kept from the family's apps service, which the screens' route serves. */
 		isRenderer: (sha: string) => apps.isRenderer(sha),
-		/** Call `listener` when the family's apps' list is stored. It runs inside the commit: it must return at once. */
-		subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
 		/** Whether the family calendar is connected. */
 		calendar: host.calendar() !== undefined,
 		/** The interface's names for the tools `i18n.ts` does not name; filled in by the startup request, if any. */
@@ -2780,8 +2673,8 @@ export async function openAgent(
 			const size = await store.size(sha);
 			return size === undefined ? undefined : { sha, size, type: fileType(await store.head(sha), ""), name: "picture" };
 		},
-		subscribeThreads,
-		subscribeFiles,
+		/** What an open page watches (`subscriptions.ts`). */
+		...watched.pages,
 		/**
 		 * Call `listener` when a recorded request takes the month's total to 80% or 100% of the owner's budget, once each
 		 * per month, after the commit that marks it. It must return at once. Returns how to stop.
@@ -2793,14 +2686,6 @@ export async function openAgent(
 		removalsOver: async (): Promise<void> => {
 			await Promise.all(removals.values());
 		},
-		/** Call `listener` when the connectors' catalog is stored. It runs inside the commit: it must return at once. */
-		subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
-		/** Call `listener` when a schedule or its runs are stored. It runs inside the commit: it must return at once. */
-		subscribeSchedules: (listener: () => void) =>
-			subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),
-		/** Call `listener` when a note, its history or a library is stored. It runs inside the commit: it must return at once. */
-		subscribeNotes: (listener: () => void) =>
-			subscribeDocuments([Notes.definition.kind, NoteHistory.definition.kind, Library.definition.kind], listener),
 		async close() {
 			closing.abort();
 			namingTools.abort();
