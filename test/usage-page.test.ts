@@ -1,12 +1,13 @@
 // What people see of the family's usage: the owner's usage page, which nobody else reaches, its figures by person, by
 // day and by month, its budget alerts and the forms that set the limits; the owner's way to it in Settings; and the
-// line above a costly conversation's composer. On the agent at set prices (`costly-model.ts`), through the routes.
+// line above a costly conversation's composer; and removing a person who left, from the page's end. On the agent at set prices (`costly-model.ts`), through the routes.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Removal, RemovalRefusal, Removed } from "../src/agent/agent.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-page-"));
 delete process.env.MODELS;
@@ -18,7 +19,7 @@ delete process.env.DOCKER_SOCKET;
 delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
-const { context, openAgent } = await import("../src/agent/agent.ts");
+const { context, openAgent, RemovalRefused } = await import("../src/agent/agent.ts");
 const { costlyModels } = await import("./costly-model.ts");
 const { WARN_AT, CEILING } = await import("../src/agent/usage.ts");
 const { createApp } = await import("../src/server/app.tsx");
@@ -72,10 +73,15 @@ function appAs(agent: Agent, person: string) {
 const get = (app: ReturnType<typeof createApp>, path: string, language = "en") =>
 	app.fetch(new Request(`http://localhost${path}`, { headers: { cookie: `lang=${language}` } }));
 
-/** POST `fields` to the limits' form, as htmx does, in `language`. */
-const post = (app: ReturnType<typeof createApp>, fields: Record<string, string>, language = "en") =>
+/** POST `fields` to the limits' form, or to `path`, as htmx does, in `language`. */
+const post = (
+	app: ReturnType<typeof createApp>,
+	fields: Record<string, string>,
+	language = "en",
+	path = "/usage/limits",
+) =>
 	app.fetch(
-		new Request("http://localhost/usage/limits", {
+		new Request(`http://localhost${path}`, {
 			method: "POST",
 			headers: { "hx-request": "true", cookie: `lang=${language}` },
 			body: new URLSearchParams(fields),
@@ -610,4 +616,230 @@ test("the year's days are a grid from Monday to today, shaded in quarters of its
 	assert.ok(cell(french, "mar\\. 14 septembre 2027, aujourd’hui : 0,00 \\$"), "today in French");
 	assert.match(french, />Moins<span.*Plus<\/p>/);
 	assert.match(french, /Les 12 derniers mois/);
+});
+
+const LEA = "lea@example.org";
+
+/** What removing Léa would do, in the tests that stand for the agent's own removal. */
+const REMOVAL: Removal = {
+	name: "Léa",
+	conversations: { private: 12, shared: 1 },
+	notes: 1,
+	projects: 0,
+	schedules: { own: 2, family: 3 },
+	apps: { own: 2, shared: ["lea/shopping-list"] },
+};
+
+/**
+ * The app as the owner sees it, `agent`'s removals replaced: Léa is listed until removed, `removal` is what removing
+ * her would do, and `removed` answers it or refuses. `asked` is who was removed.
+ */
+function removing(agent: Agent, { removal = REMOVAL, removed }: { removal?: Removal; removed?: () => Removed } = {}) {
+	const asked: string[] = [];
+	const owner = {
+		...agent.as(OWNER),
+		removal: {
+			people: async () => (asked.length > 0 ? [] : [{ email: LEA, name: "Léa" }]),
+			of: async () => removal,
+			remove: async (email: string) => {
+				const done = removed?.() ?? { stopping: false, appsPending: false };
+				asked.push(email);
+				return done;
+			},
+		},
+	};
+	return { app: createApp({ ...agent, as: () => owner } as Agent), asked };
+}
+
+/** POST a removal of Léa confirmed with `confirm`. */
+const remove = (app: ReturnType<typeof createApp>, confirm: string, language = "en") =>
+	post(app, { email: LEA, confirm }, language, "/usage/removal");
+
+/** Each line of a list in `html`. */
+const linesOf = (html: string) => [...html.matchAll(/<li class="break-words">([^<]*)<\/li>/g)].map((match) => match[1]);
+
+test("the usage page ends with who can be removed, this month only, and only the owner reaches a removal", async () => {
+	const { agent, clock } = await open("2027-10-05T09:00:00Z");
+	try {
+		const owner = appAs(agent, OWNER);
+		await chat(agent, "hello", OTHER);
+		clock.advance(Date.parse("2027-11-05T09:00:00Z"));
+		const page = shown(await (await get(owner, "/usage/main")).text());
+		const section = page.slice(page.indexOf('id="usage-remove"'));
+		assert.ok(page.indexOf("</form>") < page.indexOf('id="usage-remove"'), "after the limits, outside their form");
+		assert.match(section, new RegExp(`<span class="truncate text-xs text-muted-foreground">${OTHER}</span>`));
+		assert.match(section, /hx-get="\/usage\/removal\?email=you%40localhost" hx-target="#usage-removal"[^>]*>Remove…</);
+		assert.doesNotMatch(section, /destructive|hx-post/, "a button that only opens the dialog");
+		assert.doesNotMatch(section, new RegExp(`>${OWNER}<`), "never the owner");
+		assert.match(
+			await (await get(owner, "/usage")).text(),
+			/<dialog id="usage-removal" class="dialog" role="alertdialog"/,
+		);
+		const earlier = await (await get(owner, "/usage/2027-10/main")).text();
+		assert.doesNotMatch(earlier, /usage-remove/, "not on an earlier month's page");
+
+		const other = appAs(agent, OTHER);
+		assert.equal((await get(other, `/usage/removal?email=${OTHER}`)).status, 404);
+		const fields = { email: OTHER, confirm: OTHER };
+		assert.equal((await post(other, fields, "en", "/usage/removal")).status, 404);
+		assert.ok(
+			(await agent.as(OWNER).removal?.people())?.some(({ email }) => email === OTHER),
+			"and it removed nobody",
+		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("the dialog says what removing a person does with that person's figures, without a line for none, in both languages", async () => {
+	const { agent } = await open("2027-10-05T09:00:00Z");
+	try {
+		const { app, asked } = removing(agent);
+		const dialog = shown(await (await get(app, `/usage/removal?email=${LEA}`)).text());
+		assert.match(dialog, /<h2 id="usage-removal-title"[^>]*>Remove Léa\?<\/h2>/);
+		assert.match(dialog, /What belongs to lea@example\.org alone goes for good\. This can’t be undone\./);
+		assert.deepEqual(linesOf(dialog), [
+			"12 private conversations",
+			"1 private note",
+			"2 scheduled tasks of their own",
+			"2 apps of their own, with their data",
+			"Their sign-ins to connectors, their devices for notifications, their picture and their monthly cap",
+			"Shopping list",
+			"1 conversation they shared with the family",
+			"3 family tasks, which run as you from now on",
+			"Their name on what they shared with the family",
+			"What they spent, in the family’s totals",
+		]);
+		assert.match(dialog, /This doesn’t stop Léa from signing in/);
+		assert.match(dialog, /<label [^>]*for="usage-removal-typed">Type lea@example\.org to confirm<\/label>/);
+		assert.match(dialog, /<input [^>]*id="usage-removal-typed"[^>]*required=""[^>]*autofocus=""/);
+
+		const french = shown(await (await get(app, `/usage/removal?email=${LEA}`, "fr")).text());
+		assert.match(french, /Retirer Léa\u00a0\?/);
+		assert.equal(linesOf(french)[0], "12 conversations privées");
+		assert.ok(linesOf(french).includes("3 tâches de la famille, qui s’exécutent désormais en ton nom"));
+
+		// Someone with nothing but their name: only what goes whatever they had, and what stays.
+		const nothing = {
+			...REMOVAL,
+			conversations: { private: 0, shared: 0 },
+			notes: 0,
+			schedules: { own: 0, family: 0 },
+			apps: { own: 0, shared: [] },
+		};
+		const bare = await (await get(removing(agent, { removal: nothing }).app, `/usage/removal?email=${LEA}`)).text();
+		assert.equal(linesOf(bare).length, 3);
+		assert.doesNotMatch(bare, /Apps the family loses|Becomes yours/);
+		assert.deepEqual(asked, [], "opening it removes nobody");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a removal takes the person's address typed again, in any case, and another one changes nothing and says so in the dialog", async () => {
+	const { agent } = await open("2027-10-05T09:00:00Z");
+	try {
+		const { app, asked } = removing(agent);
+		for (const wrong of ["", "lea", "leo@example.org", "Léa"]) {
+			const answer = await remove(app, wrong);
+			assert.equal(answer.headers.get("hx-retarget"), null, "it stays in the dialog");
+			const dialog = shown(await answer.text());
+			assert.match(dialog, /<p id="usage-removal-error"[^>]*>That isn’t lea@example\.org: nothing was changed\.<\/p>/);
+			assert.match(dialog, new RegExp(`id="usage-removal-typed"[^>]*value="${wrong}" aria-invalid="true"`));
+		}
+		assert.deepEqual(asked, []);
+
+		const answer = await remove(app, " Lea@Example.org ");
+		assert.deepEqual(asked, [LEA]);
+		assert.deepEqual(
+			["hx-retarget", "hx-reswap", "hx-trigger"].map((name) => answer.headers.get(name)),
+			["#notes-main", "morph:innerHTML", "usage-removed"],
+			"the page's content, on which the dialog closes",
+		);
+		const page = shown(await answer.text());
+		assert.match(page, /id="usage-limits"/);
+		assert.doesNotMatch(page, /id="usage-remove"|lea@example\.org/, "without the person");
+		assert.match(
+			page,
+			/<div hx-swap-oob="beforeend:#toaster">.*<h2>Léa was removed<\/h2><p>What was theirs alone is deleted\.<\/p>/s,
+		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a removal says what still stops by itself, and that the apps have not deleted the person's account yet", async () => {
+	const { agent } = await open("2027-10-05T09:00:00Z");
+	try {
+		const pending = removing(agent, { removed: () => ({ stopping: true, appsPending: true }) });
+		assert.match(
+			shown(await (await remove(pending.app, LEA)).text()),
+			/<p>What was theirs alone is deleted\. Something still running for them stops by itself\. Their account for the apps will be deleted as soon as the apps answer\.<\/p>/,
+		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a person who cannot be removed: the dialog says why, in the owner's terms, with nothing to confirm", async () => {
+	const { agent } = await open("2027-10-05T09:00:00Z");
+	try {
+		const reasons: Record<RemovalRefusal, RegExp> = {
+			owner: /This is your own address\. .*OWNER_EMAIL/,
+			appsAccount: /the family’s own account for the apps/,
+			family: /Take their address out of FAMILY and restart the app, then remove them here\./,
+			unknown: /The app keeps nothing at this address/,
+		};
+		for (const [refused, said] of Object.entries(reasons) as [RemovalRefusal, RegExp][]) {
+			const known = removing(agent, { removal: { refused } });
+			// Refused between the dialog and its answer: `of` still said yes.
+			const late = removing(agent, {
+				removed: () => {
+					throw new RemovalRefused(refused);
+				},
+			});
+			for (const answer of [
+				await get(known.app, `/usage/removal?email=${LEA}`),
+				await remove(known.app, LEA),
+				await remove(late.app, LEA),
+			]) {
+				assert.equal(answer.status, 200);
+				assert.equal(answer.headers.get("hx-retarget"), null);
+				const dialog = shown(await answer.text());
+				assert.match(dialog, /<h2 [^>]*>lea@example\.org can’t be removed<\/h2>/, refused);
+				assert.match(dialog, said);
+				assert.doesNotMatch(dialog, /<form|<input|destructive|Cliquet/, "nothing to confirm");
+			}
+			assert.deepEqual([...known.asked, ...late.asked], []);
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
+test("once removed from the page, a person leaves it for the line of the people who left, and a second removal finds nobody", async () => {
+	const ZOE = "zoe@localhost";
+	const { agent } = await open("2027-12-05T09:00:00Z");
+	try {
+		await chat(agent, "hello");
+		await chat(agent, "hello", ZOE);
+		const owner = appAs(agent, OWNER);
+		const spent = (await agent.as(OWNER).usage?.report())?.people.find(({ email }) => email === ZOE)?.spent ?? 0;
+		assert.ok(spent > 0);
+		const dialog = await (await get(owner, `/usage/removal?email=${ZOE}`)).text();
+		assert.equal(linesOf(dialog)[0], "1 private conversation");
+		const fields = { email: ZOE, confirm: ZOE };
+		const page = shown(await (await post(owner, fields, "en", "/usage/removal")).text());
+		assert.doesNotMatch(page, new RegExp(ZOE));
+		assert.match(
+			peopleOf(page),
+			new RegExp(`<span class="truncate">People who left</span>.*?\\${moneyOf(spent, "en")}</span>`, "s"),
+		);
+		assert.match(
+			shown(await (await post(owner, fields, "en", "/usage/removal")).text()),
+			/zoe@localhost can’t be removed/,
+		);
+	} finally {
+		await agent.close();
+	}
 });

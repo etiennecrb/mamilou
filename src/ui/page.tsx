@@ -31,6 +31,7 @@ import { SearchDialog } from "./search.tsx";
 import { SettingsDialog, type Viewer } from "./settings.tsx";
 import { type PageOpen, projectsOf, Sidebar, ThreadDialogs, ThreadMenu } from "./sidebar.tsx";
 import type { Theme } from "./theme.ts";
+import { RemovalDialog } from "./usage.tsx";
 
 /** Where the page's modules are served (`public/app/`), under the asset version: `/app/<version>/main.js`. */
 export const APP_MODULES = "/app/";
@@ -866,10 +867,18 @@ export function ConnectorsPage({ path, ...props }: ListPageProps & { path: strin
 
 /**
  * The owner's usage page, this month's at `/usage` or an earlier month's at `/usage/YYYY-MM` (`ui/usage.tsx`): no list
- * of the sidebar's.
+ * of the sidebar's. Removing a person asks first in a dialog of its own.
  */
 export function UsagePage({ path, ...props }: ListPageProps & { path: string }) {
-	return <ListPage {...props} path={path} open={{ pageOpen: "usage" }} lead={t(props.language, "usageLead")} />;
+	return (
+		<ListPage
+			{...props}
+			path={path}
+			open={{ pageOpen: "usage" }}
+			lead={t(props.language, "usageLead")}
+			dialogs={<RemovalDialog />}
+		/>
+	);
 }
 
 /**
