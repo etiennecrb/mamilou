@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Api, Model } from "@earendil-works/pi-ai";
 import {
 	type Conversation,
 	type ConversationId,
@@ -101,20 +100,7 @@ import {
 	devMcpConnection,
 	devSignInFetch,
 } from "./dev-mcp.ts";
-import {
-	BadFile,
-	cleanName,
-	Files,
-	FileTooLarge,
-	fileType,
-	isSha,
-	isText,
-	openFileStore,
-	type RemovedFile,
-	type StoredFile,
-	type Upload,
-	workspacePath,
-} from "./files.ts";
+import { Files, fileType, isSha, openFileStore, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { forgetAtStart, forgetConversations, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
@@ -185,6 +171,7 @@ import {
 	toolResultIn,
 	wholeView,
 } from "./transcript.ts";
+import { uploads } from "./uploads.ts";
 import {
 	type BudgetAlert,
 	type ConversationCost,
@@ -254,12 +241,6 @@ export type NewChat = {
 	connectors?: Readonly<Record<string, boolean>>;
 	model?: string;
 };
-
-/**
- * Why an upload is refused: it is past FILE_MAX, or, without a computer, the model could only read it with one, or it
- * is text too long to go in the message.
- */
-export type UploadRefusal = "too_large" | "needs_computer" | "too_long";
 
 /**
  * What only a conversation's owner does, asked by someone else: sharing it or making it private, moving it, deleting
@@ -956,6 +937,12 @@ export async function openAgent(
 		await owned.modes({ [name]: mode });
 	}
 
+	// The files sent ahead of their message (`uploads.ts`).
+	const { describeUpload, refusalOf, upload } = uploads({
+		store,
+		computer,
+		modelOf: (entry) => entryOf(built, entry).model,
+	});
 	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
 	const {
 		sendMessage,
@@ -1399,65 +1386,6 @@ export async function openAgent(
 			() => undefined,
 		);
 		return next;
-	}
-
-	/** A file the composer names, as stored: its size and type from its bytes, its name cleaned again. */
-	async function describeUpload(named: { sha: string; name: string }): Promise<Upload> {
-		const size = isSha(named.sha) ? await store.size(named.sha) : undefined;
-		if (size === undefined) {
-			throw new BadFile(`no stored file ${named.sha}`);
-		}
-		const name = cleanName(named.name);
-		return { sha: named.sha, name, size, type: fileType(await store.head(named.sha), name) };
-	}
-
-	/**
-	 * Without a computer, `model` reads a file only in the message itself: UTF-8 text short enough. With one, any file
-	 * goes in the workspace, images included, which the model sees by reading them there.
-	 */
-	async function refusalOf(file: Upload, model: Model<Api>): Promise<UploadRefusal | undefined> {
-		if (computer) {
-			return undefined;
-		}
-		if (!isText(file.type)) {
-			return "needs_computer";
-		}
-		// The text is sent again with every later turn: at most about a quarter of the context window, at four bytes or
-		// so a token.
-		if (file.size > model.contextWindow) {
-			return "too_long";
-		}
-		try {
-			new TextDecoder("utf-8", { fatal: true }).decode(await store.read(file.sha));
-			return undefined;
-		} catch {
-			return "needs_computer";
-		}
-	}
-
-	/**
-	 * Store a file for a message not sent yet. Refused past FILE_MAX, and when the model of entry `entry` of MODELS, the
-	 * one the composer has picked (`default` without one), could not read it (`refusalOf`); its message checks it again
-	 * on the entry it goes out on. A refused file stays stored until the next start's sweep, since another conversation
-	 * may list the same bytes.
-	 */
-	async function upload(
-		source: AsyncIterable<Uint8Array>,
-		name: string,
-		entry?: string,
-	): Promise<{ ok: true; file: Upload } | { ok: false; reason: UploadRefusal }> {
-		let stored: { sha: string };
-		try {
-			stored = await store.put(source);
-		} catch (error) {
-			if (error instanceof FileTooLarge) {
-				return { ok: false, reason: "too_large" };
-			}
-			throw error;
-		}
-		const file = await describeUpload({ sha: stored.sha, name });
-		const reason = await refusalOf(file, entryOf(built, entry).model);
-		return reason === undefined ? { ok: true, file } : { ok: false, reason };
 	}
 
 	/**

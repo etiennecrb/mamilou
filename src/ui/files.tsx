@@ -1,5 +1,4 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { UploadRefusal } from "../agent/agent.ts";
 import {
 	type AssetDetails,
 	FILE_MAX,
@@ -9,6 +8,7 @@ import {
 	type StoredFile,
 	type Upload,
 } from "../agent/files.ts";
+import type { UploadRefusal } from "../agent/uploads.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import {
 	ChevronLeftIcon,
