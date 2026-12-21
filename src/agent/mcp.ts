@@ -114,15 +114,34 @@ export function bearerConnection(
 }
 
 /**
- * A person's own key that is gone, since they disconnected, or that the server refused with a 401 or a 403: the call
- * was not made, or not run, and the model reads why (`KEY_MISSING`, `KEY_REFUSED`).
+ * A person's own key a call did not go with, or that the server refused, so the call was not made, or not run; the
+ * model reads why:
+ * - `gone`, since they disconnected or it no longer opens, and nothing was sent (`KEY_MISSING`);
+ * - `refused`, and not kept: one typed, with a 401 or a 403; or the one they kept, with a 401, then with a 401 again on
+ *   a connection of its own, and which is forgotten (`KEY_REFUSED`);
+ * - `held`, refused though their connection stays: with a 403, which may concern this call only; at a session's close,
+ *   or a stream taken up again, which nothing checks; with a 401 the server does not repeat on a connection of its own,
+ *   or not in time; once a key or a sign-in was made meanwhile; or when it could not be forgotten (`KEY_HELD`).
+ *
+ * `status` is the refusal's, 401 or 403: after a 401, the person's next call begins a new session (`personalMcpServer`),
+ * since the server may have lost theirs.
  */
 export class PersonalKeyError extends Error {
 	override name = "PersonalKeyError";
-	constructor(readonly refused: boolean) {
-		super(refused ? "the server refused the person's key" : "the person's key is gone");
+	constructor(
+		readonly outcome: "gone" | "refused" | "held",
+		readonly status?: number,
+	) {
+		super(outcome === "gone" ? "the person's key is gone" : `the server refused the person's key (${outcome})`);
 	}
 }
+
+/**
+ * A person's own key at a request, as `keyedFetch` sends it, and for the one they keep, `forget`: once the server
+ * refused it, it checks it on a connection of its own, forgets it if the server refuses it there too while it is still
+ * their connection, and returns whether they are still connected.
+ */
+export type RequestKey = { value: string; forget?(): Promise<boolean> };
 
 /**
  * The server refused a call's token though the person's sign-in still holds: a renewal that failed for now, a sign-in
@@ -134,24 +153,33 @@ export class SignInHeldError extends McpOAuthAuthorizationRequiredError {
 }
 
 /**
- * `send` with a person's own key added to each request, in header `header`: `value` gives it, read again for each
- * request, so a key changed or forgotten takes effect at the next one, the session's close included. Throws a
- * PersonalKeyError, before anything is sent when there is no key, and when the server refuses it.
+ * `send` with a person's own key added to each request, in header `header`: `key` gives it, read again for each
+ * request, so a key changed or forgotten takes effect at the next one, the requests of a session already open included.
+ * Throws a PersonalKeyError, before anything is sent when there is no key, and when the server refuses it: the key they
+ * keep ends only on a 401 that a check of the key itself, on a connection of its own, finds refused too (`forget`).
  */
-export function keyedFetch(send: McpFetch, header: string, value: () => Promise<string | undefined>): McpFetch {
+export function keyedFetch(send: McpFetch, header: string, key: () => Promise<RequestKey | undefined>): McpFetch {
 	return async (input, init) => {
-		const key = await value();
-		if (key === undefined) {
-			throw new PersonalKeyError(false);
+		const sent = await key();
+		if (sent === undefined) {
+			throw new PersonalKeyError("gone");
 		}
 		const headers = new Headers(init?.headers);
-		headers.set(header, key);
+		headers.set(header, sent.value);
 		const response = await send(input, { ...init, headers });
-		if (response.status === 401 || response.status === 403) {
-			await response.body?.cancel().catch(() => undefined);
-			throw new PersonalKeyError(true);
+		const { status } = response;
+		if (status !== 401 && status !== 403) {
+			return response;
 		}
-		return response;
+		await response.body?.cancel().catch(() => undefined);
+		if (sent.forget === undefined) {
+			throw new PersonalKeyError("refused", status);
+		}
+		// A 403 may concern this call only. A 401 may too, or the session, which the server may have lost, or a request no
+		// call made: `forget` checks the key itself first. Not after a session's close (DELETE) or a stream taken up again
+		// (GET), only to spare checks: no call of theirs waits on either, and their next call checks it if refused too.
+		const held = status === 403 || init?.method === "DELETE" || init?.method === "GET" || (await sent.forget());
+		throw new PersonalKeyError(held ? "held" : "refused", status);
 	};
 }
 
@@ -323,8 +351,9 @@ export type McpServer = {
 	retire?(): Promise<void>;
 	/**
 	 * Close one connection of a server that keeps several: person `of`'s, for a server whose calls carry each person's
-	 * own sign-in or key, once theirs changed; or caller `of`'s, by its key (`Callers`), once that account is gone. A
-	 * call under way on it fails, and their next call opens a new one, never going on with the old one's session.
+	 * own sign-in or key, once theirs changed, with those set aside after a refusal; or caller `of`'s, by its key
+	 * (`Callers`), once that account is gone. A call under way on it fails, and their next call opens a new one, never
+	 * going on with the old one's session.
 	 */
 	drop?(of: string): Promise<void>;
 };
@@ -407,8 +436,8 @@ function textOf(result: CallToolResult): string {
 	return result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
 }
 
-/** Resolves like `promise`, or rejects once `ms` pass, so a silent server cannot hold up startup. */
-async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+/** Resolves like `promise`, or rejects once `ms` pass, so a silent server cannot hold up startup, or a call. */
+export async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
 	let timer: NodeJS.Timeout | undefined;
 	const deadline = new Promise<never>((_resolve, reject) => {
 		timer = setTimeout(() => reject(new TimedOutError(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms);
@@ -597,10 +626,10 @@ function keeper(options: McpServerOptions): Keeper {
 export type McpListing = { tools: Tool[]; instructions?: string; deferred?: true };
 
 /**
- * The connection a call of tool `tool` (the server's name) with `args` in conversation `id` goes through, or the
+ * How a call of tool `tool` (the server's name) with `args` in conversation `id` goes, through its connection, or the
  * sentence the model reads when there is none.
  */
-type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Keeper | string>;
+type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Pick<Keeper, "call"> | string>;
 
 /**
  * What the model reads when a person's sign-in ends during a call, its token refused: it cannot be renewed without them,
@@ -623,9 +652,16 @@ const SIGN_IN_HELD =
 const KEY_MISSING =
 	"This connector is not connected for the person any more, so the call was not made. Tell them to connect it again in Settings, Connectors, then try again.";
 
-/** What the model reads when the server refused the person's own key. */
+/** What the model reads when the server refused the person's own key, which is forgotten: Settings offers it again. */
 const KEY_REFUSED =
 	"The server refused the person's key, so the call was not made. Tell them to type their key again in Settings, Connectors, then try again.";
+
+/**
+ * What the model reads when the server refused a call with the person's own key, which is kept (`held`): Settings shows
+ * them connected, so typing it again is not the way; a later call may well go.
+ */
+const KEY_HELD =
+	"The server refused this call with the person's key, which is still kept, so the call was not made. Try again in a moment; if it keeps failing, tell them to disconnect the connector in Settings, Connectors, and connect it again with a key that allows it.";
 
 /**
  * Some of a server's tools set apart in an extension of their own, `name`, over the same connection, so that a
@@ -680,7 +716,7 @@ function mcpExtension(
 						return { output: [{ type: "text" as const, text }], isError: true };
 					}
 					if (error instanceof PersonalKeyError) {
-						const text = error.refused ? KEY_REFUSED : KEY_MISSING;
+						const text = { gone: KEY_MISSING, refused: KEY_REFUSED, held: KEY_HELD }[error.outcome];
 						return { output: [{ type: "text" as const, text }], isError: true };
 					}
 					const failure = failureOf(error);
@@ -894,25 +930,50 @@ export type Personal = {
 
 /**
  * An MCP server built from the reviewed tools, whose calls carry each person's own sign-in or key: one connection per
- * person, opened at their first call and closed when idle (IDLE_MS), or when theirs changes (`drop`).
+ * person, opened at their first call and closed when idle (IDLE_MS), when theirs changes (`drop`), or set aside once a
+ * call of theirs is refused with a 401 (`setAside`).
  */
 export function personalMcpServer(name: string, listing: McpListing, opening: string, personal: Personal): McpServer {
 	// A person's keeper is in the map before its options are awaited: two calls at once share one connection.
-	const open = new Map<string, { keep: Promise<Keeper>; idle: NodeJS.Timeout | undefined }>();
+	type Held = { keep: Promise<Keeper>; idle: NodeJS.Timeout | undefined };
+	const open = new Map<string, Held>();
+	/** The connections set aside (`setAside`), each with its person, until it has closed: `drop` and `close` close it. */
+	const aside = new Map<Keeper, string>();
 	let closed = false;
+	/** Closes `person`'s connection, and those set aside: a call under way on any of them fails. */
 	const drop = async (person: string) => {
 		const held = open.get(person);
 		open.delete(person);
 		clearTimeout(held?.idle);
-		await (await held?.keep.catch(() => undefined))?.close();
+		const theirs = [...aside].flatMap(([keep, of]) => (of === person ? [keep] : []));
+		await Promise.all([
+			held?.keep.then(
+				(keep) => keep.close(),
+				() => undefined,
+			),
+			...theirs.map((keep) => keep.close()),
+		]);
 	};
-	const keeperOf: KeeperOf = async (id) => {
-		const person = await personal.personOf(id);
-		if (typeof person !== "string") {
-			return person.refused;
+	/**
+	 * Sets `keep`, `person`'s connection, aside after a 401 to one of their calls: when it leaves their key kept, the
+	 * server may have lost its session, which each of their calls would otherwise find refused again. Their next call
+	 * opens a new one, and the calls under way on this one end there, unless `drop` or `close` closes it first. The
+	 * refused call is not made again: it may not be safe to run twice.
+	 */
+	const setAside = async (person: string, held: Held, keep: Keeper) => {
+		if (open.get(person) !== held) {
+			return;
 		}
+		open.delete(person);
+		clearTimeout(held.idle);
+		aside.set(keep, person);
+		await keep.retire().catch(() => undefined);
+		aside.delete(keep);
+	};
+	/** `person`'s connection, opened when they have none, its idle time begun again; none once the server closed. */
+	const connectionOf = (person: string): Held | undefined => {
 		if (closed) {
-			return `The ${name} MCP server is closed.`;
+			return undefined;
 		}
 		let held = open.get(person);
 		if (held === undefined) {
@@ -929,14 +990,47 @@ export function personalMcpServer(name: string, listing: McpListing, opening: st
 		clearTimeout(held.idle);
 		held.idle = setTimeout(() => void drop(person), IDLE_MS);
 		held.idle.unref();
-		return held.keep;
+		return held;
 	};
+	/** What the model reads when a call is not made: `text`. */
+	const refused = (text: string): CallToolResult => ({ content: [{ type: "text", text }], isError: true });
+	/**
+	 * Calls tool `tool` as the person conversation `id` acts as, through their connection as the call starts: one set
+	 * aside or dropped while it opened gives way to the one they have then, so the call never goes out on a connection
+	 * being closed, and goes once. Whose it is, and that they are connected, is read before each connection is taken: a
+	 * Disconnect meanwhile leaves the call refused, never sent with nothing.
+	 */
+	const callFor = async (id: ConversationId, tool: string, args: Record<string, unknown>, safe: boolean) => {
+		for (;;) {
+			const person = await personal.personOf(id);
+			if (typeof person !== "string") {
+				return refused(person.refused);
+			}
+			const held = connectionOf(person);
+			if (held === undefined) {
+				return refused(`The ${name} MCP server is closed.`);
+			}
+			const keep = await held.keep;
+			// Nothing is awaited from here to the call, which counts itself under way at once: `setAside` cannot close the
+			// connection under it.
+			if (open.get(person) === held) {
+				return keep.call(tool, args, safe).catch((error: unknown) => {
+					if (error instanceof PersonalKeyError && error.status === 401) {
+						void setAside(person, held, keep);
+					}
+					throw error;
+				});
+			}
+		}
+	};
+	const keeperOf: KeeperOf = async (id) => ({ call: (tool, args, safe) => callFor(id, tool, args, safe) });
 	return {
 		...mcpExtension(name, listing, keeperOf, { opening }),
 		drop,
+		/** Closes every person's connection, and those set aside, once each has closed. */
 		async close() {
 			closed = true;
-			await Promise.all([...open.keys()].map(drop));
+			await Promise.all([...new Set([...open.keys(), ...aside.values()])].map(drop));
 		},
 	};
 }

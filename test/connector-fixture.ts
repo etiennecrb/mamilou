@@ -18,7 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { Catalog, type CatalogEntry, CatalogError, catalog } from "../src/agent/catalog.ts";
 import { connectorHost } from "../src/agent/connector-host.ts";
-import { connectedIn, connectors, personalKeyIn, SignInsDoc } from "../src/agent/connectors.ts";
+import { connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } from "../src/agent/connectors.ts";
 import { mcpToolName } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
@@ -46,6 +46,8 @@ type Reach = {
 	/** APP_URL: without it, nobody can sign in. */
 	appUrl?: string;
 	now(): number;
+	/** How long checking a person's key that its server refused may take, when not the host's own default. */
+	keyCheckMs?: number;
 };
 
 export type Connectors = {
@@ -106,6 +108,9 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		forgetPersonalKey: (person, connector, sealed) =>
+			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
+		...(reach.keyCheckMs === undefined ? {} : { keyCheckMs: reach.keyCheckMs }),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
 		personOf,

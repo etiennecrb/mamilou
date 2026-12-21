@@ -6,9 +6,10 @@
 // - each catalog connector is built from the tools the owner reviewed (`storedMcpServer`), its requests through
 //   `publicFetch` (`address.ts`), and installed, its tools deferred: a conversation that has it on finds them by search
 //   (`tool-search.ts`); one removed is uninstalled, and conversations naming it stop being offered its tools at their
-//   next request. One each person's has a connection per person (`personalMcpServer`), with
-//   what their connection to it holds: their key, read again at each request (`keyedFetch`), or their sign-in; a call
-//   as a person not connected now is refused before any request;
+//   next request. One each person's has a connection per person (`personalMcpServer`), with what their connection to it
+//   holds: their key, read again at each request (`keyedFetch`) and forgotten once its server refuses it with a 401,
+//   then with a 401 again on a connection of its own, or their sign-in; a call as a person not connected now is refused
+//   before any request;
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
 //   every tool of a connector each person's wrapped, to read at each call the mode its person set for themselves.
 //
@@ -62,14 +63,23 @@ import {
 	type McpServerOptions,
 	mcpToolName,
 	openMcpServer,
+	PersonalKeyError,
 	personalMcpServer,
+	type RequestKey,
 	readMcpServer,
 	storedMcpServer,
+	within,
 } from "./mcp.ts";
 import { type AskWhen, approvalExtension, modeIn } from "./modes.ts";
-import type { Sealed, Sealer } from "./seal.ts";
+import { type Sealed, type Sealer, sameSealed } from "./seal.ts";
 import type { SignIns } from "./signin.ts";
 import type { ToolLabels } from "./tool-labels.ts";
+
+/**
+ * How long checking a person's key that its server refused may take (`refuses`): past it, the key is kept. Well within
+ * a connection's own time to connect, since the refused request may be its handshake's.
+ */
+const KEY_CHECK_MS = 5_000;
 
 /** The family calendar's key and calendar, as the client is built from them. */
 type CalendarKey = { calendarId: string; clientEmail: string; privateKey: string };
@@ -95,6 +105,14 @@ type HostDeps = {
 	signIns(): SignIns;
 	/** The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request. */
 	personalKeyOf(person: string, connector: string): Promise<Sealed | undefined>;
+	/**
+	 * Forget `sealed`, the key `person` typed for connector `connector`, which its server refused, on a connection of its
+	 * own too, while it is still their connection to it; returns whether they are still connected to it
+	 * (`forgetPersonalKey` in `connectors.ts`).
+	 */
+	forgetPersonalKey(person: string, connector: string, sealed: Sealed): Promise<boolean>;
+	/** How long checking a person's key that its server refused may take; KEY_CHECK_MS without it. */
+	keyCheckMs?: number;
 	/** Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call. */
 	isConnected(person: string, connector: string): Promise<boolean>;
 	/**
@@ -182,6 +200,8 @@ export function connectorHost(deps: HostDeps) {
 	/** The host's default list, made again whenever what is installed changes. */
 	let listed: Extension[] = [...deps.head, ...deps.tail];
 	let queue: Promise<void> = Promise.resolve();
+	/** The checks of a person's key under way, by connector and person (`forgetRefused`). */
+	const checking = new Map<string, Promise<boolean>>();
 
 	/** `sealed`, a key for connector `id`, opened; `undefined` when it does not open, which the log says. */
 	function opened(sealed: Sealed, id: string): string | undefined {
@@ -346,20 +366,28 @@ export function connectorHost(deps: HostDeps) {
 		id: string,
 		address: string,
 		personalKey: PersonalKey,
-		key: () => Promise<string | undefined>,
+		key: () => Promise<RequestKey | undefined>,
 	): McpServerOptions {
 		const { connect: _connect, fetch: send = publicFetch, ...options } = optionsOf(id, address, undefined);
 		return {
 			...options,
 			fetch: keyedFetch(send, personalKey.header, async () => {
-				const value = await key();
-				return value === undefined ? undefined : personalKeyValue(personalKey, value);
+				const sent = await key();
+				return sent === undefined ? undefined : { ...sent, value: personalKeyValue(personalKey, sent.value) };
 			}),
 		};
 	}
 
-	/** The key `person` typed for connector `id`, opened; `undefined` for none, or one that does not open, which the log says. */
-	async function personalKey(person: string, id: string): Promise<string | undefined> {
+	/**
+	 * The key `person` keeps for connector `id` at `address`, opened, with how to forget it once its server refuses it;
+	 * `undefined` for none, or one that does not open, which the log says.
+	 */
+	async function personalKey(
+		person: string,
+		id: string,
+		address: string,
+		keyed: PersonalKey,
+	): Promise<RequestKey | undefined> {
 		const sealed = await deps.personalKeyOf(person, id);
 		if (sealed === undefined) {
 			return undefined;
@@ -367,8 +395,72 @@ export function connectorHost(deps: HostDeps) {
 		const value = deps.sealer?.open(sealed, personalKeyPurpose(id, person));
 		if (value === undefined) {
 			console.error(`a key typed for the ${id} connector does not open with CONNECTOR_KEY; its calls are refused`);
+			return undefined;
 		}
-		return value;
+		const refused = () => refuses(person, id, address, keyed, sealed, value);
+		return { value, forget: () => forgetRefused(person, id, sealed, refused) };
+	}
+
+	/**
+	 * Forget `sealed`, the key `person` keeps for connector `id`, which its server refused, if `refused` finds it refused
+	 * on a connection of its own too, while it is still their connection; returns whether they are still connected. Their
+	 * refusals at the same time share one check: one of a key typed meanwhile reads it kept, and its next call checks it.
+	 */
+	function forgetRefused(
+		person: string,
+		id: string,
+		sealed: Sealed,
+		refused: () => Promise<boolean>,
+	): Promise<boolean> {
+		const at = JSON.stringify([id, person]);
+		const under = checking.get(at);
+		if (under !== undefined) {
+			return under;
+		}
+		const held = (async () => {
+			if (!(await refused())) {
+				return true;
+			}
+			return deps.forgetPersonalKey(person, id, sealed).catch((error: unknown) => {
+				// Not forgotten: it is still their connection, which Settings shows.
+				console.error(`forgetting a key the ${id} connector refused failed`, error);
+				return true;
+			});
+		})();
+		checking.set(at, held);
+		void held.finally(() => checking.delete(at));
+		return held;
+	}
+
+	/**
+	 * Whether the server at `address` refuses `value`, the key `person` keeps for connector `id`, sealed as `sealed`, with
+	 * a 401, read once on a connection of its own, as when they typed it (`readOptions`). Not when it lists its tools, nor
+	 * when it answers with a 403, which a firewall or a rate limit may, fails any other way, or takes longer than
+	 * KEY_CHECK_MS: it may well take the key later. Once this is over, or the key is not their connection any more, it
+	 * sends nothing more; in the second case `forgetPersonalKey` says whether they are still connected.
+	 */
+	async function refuses(
+		person: string,
+		id: string,
+		address: string,
+		keyed: PersonalKey,
+		sealed: Sealed,
+		value: string,
+	): Promise<boolean> {
+		const ms = deps.keyCheckMs ?? KEY_CHECK_MS;
+		let over = false;
+		const options = keyedOptions(id, address, keyed, async () => {
+			const kept = await deps.personalKeyOf(person, id);
+			return !over && kept !== undefined && sameSealed(kept, sealed) ? { value } : undefined;
+		});
+		try {
+			await within(readMcpServer(options), ms, `checking a key of the ${id} connector`);
+			return false;
+		} catch (error) {
+			return error instanceof PersonalKeyError && (error.status === 401 || error.outcome === "gone");
+		} finally {
+			over = true;
+		}
 	}
 
 	/**
@@ -381,16 +473,17 @@ export function connectorHost(deps: HostDeps) {
 	): Promise<McpServerOptions> {
 		const { id, address, personalKey: keyed } = entry;
 		if (keyed !== undefined && (entry.signIn === undefined || (await deps.personalKeyOf(person, id)) !== undefined)) {
-			return keyedOptions(id, address, keyed, () => personalKey(person, id));
+			return keyedOptions(id, address, keyed, () => personalKey(person, id, address, keyed));
 		}
 		return signedInOptions(id, address, { person });
 	}
 
 	/** Server options to read the server at `address` once for connector `id`, as `as` says. */
 	async function readOptions(address: string, as: ReadAs, id: string): Promise<McpServerOptions> {
+		// A key typed is no one's connection yet: one the server refuses ends nothing, so it is never checked again.
 		if ("typed" in as) {
 			const { value, ...keyed } = as.typed;
-			return keyedOptions(id, address, keyed, async () => value);
+			return keyedOptions(id, address, keyed, async () => ({ value }));
 		}
 		if ("own" in as) {
 			const entry = state?.entries[id];

@@ -38,7 +38,7 @@ import {
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
 import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog.ts";
-import type { Sealed } from "./seal.ts";
+import { type Sealed, sameSealed } from "./seal.ts";
 import { plain } from "./text.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
@@ -237,8 +237,9 @@ export async function forgetOwnModes(tx: Tx, connector: string): Promise<void> {
 /**
  * How each person connected the connectors that are each person's, and the other tokens Mamilou keeps:
  * - `people`, by address then connector, one way each (`Connection`): what a sign-in keeps (its tokens), which
- *   `signin.ts` writes, or the key they typed (`key`), which `keepPersonalKey` writes; sealed with CONNECTOR_KEY, and
- *   whether it holds a token now, which a key always does. A key typed replaces a sign-in, and a sign-in begun a key;
+ *   `signin.ts` writes, or the key they typed (`key`), which `keepPersonalKey` writes and `forgetPersonalKey` forgets
+ *   once its server refuses it at a call and on a connection of its own too; sealed with CONNECTOR_KEY, and whether it
+ *   holds a token now, which a key always does. A key typed replaces a sign-in, and a sign-in begun a key;
  * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
  *   from when, and the review it is for when the owner signs in to read a server;
  * - `cliquet`, the tokens of the accounts Mamilou keeps in the deployment's Cliquet, by login then scope, sealed with
@@ -283,6 +284,22 @@ export function connectedIn(doc: SignInsData | undefined, person: string, connec
 export async function keepPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<void> {
 	const doc = await tx.doc(SignInsDoc);
 	doc.people[person] = { ...doc.people[person], [connector]: { sealed, connected: true, key: true } };
+}
+
+/**
+ * Inside `tx`, forget `sealed`, the key `person` typed for `connector`, which its server refused, on a connection of its
+ * own too, while it is still their connection to it: a key typed or a sign-in made since stays. Returns whether they
+ * are still connected to it.
+ */
+export async function forgetPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<boolean> {
+	const theirs = (await tx.doc(SignInsDoc)).people[person];
+	const kept = theirs?.[connector];
+	// Each seal is its own: a key typed or a sign-in made since never matches this one.
+	if (kept !== undefined && sameSealed(kept.sealed, sealed)) {
+		delete theirs?.[connector];
+		return false;
+	}
+	return kept?.connected === true;
 }
 
 /**

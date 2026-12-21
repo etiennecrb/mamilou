@@ -89,6 +89,7 @@ import {
 	connectors,
 	forgetConnectionsOf,
 	forgetOwnModes,
+	forgetPersonalKey,
 	personalKeyIn,
 	personalOf,
 	SignInsDoc,
@@ -778,6 +779,8 @@ export async function openAgent(
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		forgetPersonalKey: (person, connector, sealed) =>
+			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
 		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in or key.

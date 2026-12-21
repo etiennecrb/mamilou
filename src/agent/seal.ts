@@ -13,6 +13,11 @@ export type Sealer = {
 	open(sealed: Sealed, purpose: string): string | undefined;
 };
 
+/** Whether `a` and `b` are one sealed value: one seal, since each has its own random nonce. */
+export function sameSealed(a: Sealed, b: Sealed): boolean {
+	return a.iv === b.iv && a.tag === b.tag && a.data === b.data;
+}
+
 /** Length of CONNECTOR_KEY, in bytes. */
 export const SEAL_KEY_BYTES = 32;
 

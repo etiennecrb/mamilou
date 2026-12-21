@@ -310,6 +310,7 @@ export type CatalogProblem =
 	| "notSignedIn"
 	| "signInRefused"
 	| "keyRefused"
+	| "keyHeld"
 	| "unreachable"
 	| "tooLarge"
 	| "noTools"
@@ -559,7 +560,8 @@ type CatalogDeps = {
 	now: () => number;
 	/**
 	 * Connects to the server at `address` for connector `id`, as `as` says, once: what it lists and says. A person's
-	 * own key that is gone or refused throws a PersonalKeyError.
+	 * own key that is gone or refused throws a PersonalKeyError; the one they keep is forgotten once the server refuses
+	 * it with a 401 and on a connection of its own too.
 	 */
 	read(address: string, as: ReadAs, id: string): Promise<McpListing>;
 	/** Whether a connector can take each person's sign-in: CONNECTOR_KEY and APP_URL are set, or what is missing. */
@@ -629,8 +631,12 @@ export function catalog(deps: CatalogDeps) {
 			if (error instanceof McpOAuthAuthorizationRequiredError) {
 				throw new CatalogError("signIn" in as ? "signInRefused" : "notConnected");
 			}
+			// A key typed, or the owner's own that the server refused on a connection of its own too, forgotten now: they type
+			// it again. Their own that is kept, refused for this read only maybe: they try again later. None: they connect it
+			// in Settings first.
 			if (error instanceof PersonalKeyError) {
-				throw new CatalogError(error.refused ? "keyRefused" : "notConnected");
+				const problems = { gone: "notConnected", refused: "keyRefused", held: "keyHeld" } as const;
+				throw new CatalogError(problems[error.outcome]);
 			}
 			console.error(`reading the MCP server at ${new URL(address).host} for the catalog failed`, error);
 			throw new CatalogError("unreachable");
