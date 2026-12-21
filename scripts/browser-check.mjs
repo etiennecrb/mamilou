@@ -1919,13 +1919,16 @@ async function sweep(
 	const coarse = await editing.evaluate(() => matchMedia("(pointer: coarse)").matches);
 	const touch = await editing.evaluate(() => matchMedia("(hover: none)").matches);
 	const tap = (locator) => (coarse ? locator.tap() : locator.click());
-	/** Presses and holds `mine`'s bubble, as a finger does, for longer than a long press takes. */
+	/**
+	 * Presses and holds `mine`'s bubble, as a finger does, for longer than a long press takes by the page's own clock: on
+	 * a busy page, a release timed from here could come before the page's timer ran, and cancel the press.
+	 */
 	const hold = async (mine) => {
 		const bubble = mine.locator(".bubble-own");
 		const box = await bubble.boundingBox();
 		const point = { pointerType: "touch", isPrimary: true, clientX: box.x + 8, clientY: box.y + 8 };
 		await bubble.dispatchEvent("pointerdown", point);
-		await mine.page().waitForTimeout(700);
+		await mine.page().evaluate(() => new Promise((held) => setTimeout(held, 700)));
 		await bubble.dispatchEvent("pointerup", point);
 		await mine.page().waitForTimeout(400);
 	};
