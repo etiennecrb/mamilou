@@ -37,11 +37,15 @@ function kindOf(system: string): Priced["kind"] {
 
 /**
  * The models of MODELS for `openAgent`, its `chat` entry the default, `judge` the guard and `quick` the light one,
- * each answer costing `prices` of its name; and `priced`, every answer that cost something, in the order it ended. An
- * answer that ends in an error costs nothing, as most providers bill none.
+ * each answer costing `prices` of its name; `priced`, every answer that cost something, in the order it ended; and
+ * `asking`, how many requests are under way. An answer that ends in an error costs nothing, as most providers bill none.
  */
-export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICES): BuiltModels & { priced: Priced[] } {
+export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICES): BuiltModels & {
+	priced: Priced[];
+	asking: () => number;
+} {
 	const priced: Priced[] = [];
+	let asking = 0;
 	const dev = devModelProvider(Object.keys(prices));
 	const costly: Provider = {
 		...dev,
@@ -51,6 +55,7 @@ export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICE
 			const cost = prices[model.id as keyof typeof PRICES] ?? 0;
 			const inner = dev.streamSimple(model, transcript, options);
 			const outer = createAssistantMessageEventStream();
+			asking += 1;
 			void (async () => {
 				for await (const event of inner) {
 					if (event.type !== "done") {
@@ -70,7 +75,9 @@ export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICE
 					return;
 				}
 				outer.end();
-			})();
+			})().finally(() => {
+				asking -= 1;
+			});
 			return outer;
 		},
 	};
@@ -86,5 +93,5 @@ export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICE
 		guard: "judge",
 		light: "quick",
 	});
-	return { models, ...resolved, priced };
+	return { models, ...resolved, priced, asking: () => asking };
 }

@@ -14,8 +14,8 @@ import type { Limit, ServiceKind } from "./usage.ts";
 export const RECORDING_MAX_SECONDS = 300;
 
 /** How long a transcription and a piece of speech may take. */
-const TRANSCRIPTION_TIMEOUT_MS = 60_000;
-const SPEECH_TIMEOUT_MS = 30_000;
+export const TRANSCRIPTION_TIMEOUT_MS = 60_000;
+export const SPEECH_TIMEOUT_MS = 30_000;
 
 /** The recordings dictation takes, by type, with the file name a provider infers their format from. */
 const AUDIO_FILES = {

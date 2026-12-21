@@ -45,7 +45,7 @@ import { plain } from "./text.ts";
 /** How long a sign-in under way may take before its state is refused. */
 const PENDING_MS = 10 * 60_000;
 /** How long the requests of a sign-in may take: the metadata, the registration and the token exchange. */
-const FLOW_TIMEOUT_MS = 20_000;
+export const FLOW_TIMEOUT_MS = 20_000;
 /** What the server is told the client is. */
 
 /** Whose sign-in, for which connector, and the review it reads a server for, when it does. */

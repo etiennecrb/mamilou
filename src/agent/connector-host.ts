@@ -726,6 +726,10 @@ export function connectorHost(deps: HostDeps) {
 		async drop(id: string, person: string): Promise<void> {
 			await added.get(id)?.server.drop?.(person);
 		},
+		/** Close the connection to the family's apps service of the caller `key` names (`callerKey`), who was removed. */
+		async dropCaller(key: string): Promise<void> {
+			await builtIn.get(FAMILY_APPS)?.server.drop?.(key);
+		},
 		async close(): Promise<void> {
 			closed = true;
 			clearTimeout(retrying);
