@@ -1457,8 +1457,8 @@ async function sweep(
 	await asking.addInitScript(() => {
 		window.entrances = [];
 		// The pending messages marked to enter (`marked`); of those that went before their entrance started, the ones
-		// gone before their first frame (`unframed`), and the others (`missed`).
-		window.pending = { marked: 0, unframed: 0, missed: 0 };
+		// it was still to start for (`unstarted`), and the ones drawn without one (`missed`).
+		window.pending = { marked: 0, unstarted: 0, missed: 0 };
 		// The page's own streams as they open, by path.
 		window.openStreams = new Set();
 		document.addEventListener("htmx:sseOpen", (event) => {
@@ -1467,7 +1467,7 @@ async function sweep(
 			}
 		});
 		const started = new WeakSet();
-		const framed = new WeakSet();
+		const still = new WeakSet();
 		document.addEventListener(
 			"animationstart",
 			(event) => {
@@ -1487,21 +1487,28 @@ async function sweep(
 				for (const node of record.addedNodes) {
 					if (node.nodeType === Node.ELEMENT_NODE && node.dataset.enter !== undefined) {
 						window.pending.marked += 1;
-						// Drawn once two frames went by: the first lays it out with its animation, the second starts it.
-						requestAnimationFrame(() => requestAnimationFrame(() => framed.add(node)));
+						// The first frame lays it out with its animation, which a busy browser holds for some frames more before it
+						// starts it. So by the second, the message has its entrance, started or not, or it is drawn without one.
+						requestAnimationFrame(() =>
+							requestAnimationFrame(() => {
+								if (!node.getAnimations().some((animation) => animation.animationName === "enter")) {
+									still.add(node);
+								}
+							}),
+						);
 					}
 				}
 				for (const node of record.removedNodes) {
 					if (node.nodeType !== Node.ELEMENT_NODE || started.has(node) || node.dataset.enter === undefined) {
 						continue;
 					}
-					if (framed.has(node)) {
+					if (still.has(node)) {
 						window.pending.missed += 1;
 					} else {
-						// The transcript brought the message before the pending copy was ever drawn, so its entrance could not
-						// start, and the transcript's copy, which took its place, rightly does not rise again: the message left
-						// the composer marked to rise, which is all the reader could have seen of it.
-						window.pending.unframed += 1;
+						// The transcript brought the message before the pending copy's entrance started, and the transcript's copy,
+						// which took its place, rightly does not rise again: the message left the composer marked to rise, which is
+						// all the reader could have seen of it.
+						window.pending.unstarted += 1;
 						window.entrances.push("pending-messages message");
 					}
 				}
