@@ -238,8 +238,8 @@ type MessengerDeps = {
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
-		/** What conversation `id`'s first message titles it, until the model names it; `undefined` with no message. */
-		openingOf(id: ConversationId): Promise<{ title: string | undefined } | undefined>;
+		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
+		titleOf(id: ConversationId): Promise<string | undefined>;
 		/** A stored file named for a message; BadFile when it is not stored. */
 		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
 		/** Why the model conversation `id`'s next message goes out on could not read `file`, when it could not. */
@@ -264,7 +264,7 @@ export type Messenger = ReturnType<typeof messenger>;
 export function messenger(deps: MessengerDeps) {
 	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner } = deps;
 	const { readers, notify } = deps.notifications;
-	const { threadOf, openingOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
+	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
 	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
 	const watched = new Set<SubmissionId>();
 
@@ -1047,11 +1047,6 @@ export function messenger(deps: MessengerDeps) {
 		} catch (error) {
 			console.error(`notifying about conversation ${conversation.id} failed`, error);
 		}
-	}
-
-	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
-	async function titleOf(id: ConversationId): Promise<string | undefined> {
-		return (await storedTitle(harness, id, context)) ?? (await openingOf(id))?.title;
 	}
 
 	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */
