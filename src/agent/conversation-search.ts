@@ -63,9 +63,9 @@ import {
 	latestVersion,
 	readable,
 	storedTitle,
-	Thread,
 	type ThreadState,
 	threadOwner,
+	threadState,
 	versionRoot,
 } from "./threads.ts";
 import { timeText } from "./tools.ts";
@@ -259,8 +259,7 @@ function threadsOf(harness: Harness) {
 		return value;
 	};
 	return {
-		thread: (id: ConversationId) =>
-			once(threads, id, async () => (await harness.snapshot(Thread, id, context)) ?? Thread.definition.initial()),
+		thread: (id: ConversationId) => once(threads, id, () => threadState(harness, id, context)),
 		root: (id: ConversationId) =>
 			once(roots, id, async () => versionRoot(await harness.snapshot(Fork, id, context), id)),
 	};

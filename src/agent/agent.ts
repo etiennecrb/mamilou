@@ -154,6 +154,7 @@ import {
 	type ThreadState,
 	Title,
 	threadOwner,
+	threadState,
 	threadsOf,
 	versionRoot,
 	versionsOf,
@@ -1146,7 +1147,7 @@ export async function openAgent(
 	const conversationText = conversationTexts(harness);
 
 	async function threadOf(id: ConversationId) {
-		return (await harness.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+		return threadState(harness, id, context);
 	}
 
 	/**

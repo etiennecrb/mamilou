@@ -72,7 +72,7 @@ import { type McpDirect, type McpFailure, type McpHooks, mcpToolName } from "./m
 import type { AskWhen } from "./modes.ts";
 import { loadsFromElsewhere } from "./screens.ts";
 import { cut, oneLine, plain, visible } from "./text.ts";
-import { audienceOf, Thread } from "./threads.ts";
+import { audienceOf, threadState } from "./threads.ts";
 
 /** The most apps a list keeps, and how much of each word of theirs. */
 const APPS_MAX = 100;
@@ -330,10 +330,10 @@ export function appsExtension(installed: () => boolean = () => true): Extension 
 					return APPS_UNREACHABLE_PROMPT;
 				}
 				const [thread, kept] = await Promise.all([
-					input.read.snapshot(Thread, input.conversationId, context),
+					threadState(input.read, input.conversationId, context),
 					input.read.snapshot(AppsDoc, context),
 				]);
-				const audience = audienceOf(thread ?? Thread.definition.initial());
+				const audience = audienceOf(thread);
 				if (!("person" in audience)) {
 					return appsPrompt(kept, FAMILY_APPS_AUDIENCE);
 				}
