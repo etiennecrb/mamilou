@@ -32,6 +32,8 @@ export const TOOL_LABEL_PROMPT = [
 	'Answer with JSON only: {"<tool>": {"en": "...", "fr": "..."}}, one entry per tool, nothing else.',
 ].join("\n");
 
+/** How long the request that names unknown tools may take before their ids stand as names. */
+const TIMEOUT_MS = 15_000;
 /** Longest label shown on a tool card; the model is asked for shorter, and a longer one is cut. */
 const LABEL_MAX = 40;
 /** How much of a tool description the naming request carries. */
@@ -141,4 +143,39 @@ export async function generateToolLabels(
 		answer,
 		tools.map((tool) => tool.name),
 	);
+}
+
+/**
+ * The interface's names for the tools it has no copy for (see `ui/tool-name.ts`). One request for a built-in server's
+ * tools each time it connects, only for the tools `i18n.ts` does not name, and not awaited: the fallback name shows
+ * until the labels land, so a slow or failing model never holds up the app. `labels` is filled in place and read on
+ * every render.
+ */
+export function toolNamer({ models, model, charge }: { models: Models; model: Model<Api>; charge(): Charge }) {
+	const closing = new AbortController();
+	const labels: ToolLabels = {};
+	return {
+		labels,
+		name(tools: readonly ToolLabelSource[]): void {
+			const unnamed = tools.filter((tool) => needsToolLabel(tool.name) && labels[tool.name] === undefined);
+			if (unnamed.length === 0) {
+				return;
+			}
+			void generateToolLabels(
+				models,
+				model,
+				unnamed,
+				AbortSignal.any([closing.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+				charge(),
+			)
+				.then((written) => Object.assign(labels, written))
+				.catch((error) => {
+					if (!closing.signal.aborted) {
+						console.error("naming tools failed", error);
+					}
+				});
+		},
+		/** Ends the requests under way: the app closes. */
+		close: () => closing.abort(),
+	};
 }

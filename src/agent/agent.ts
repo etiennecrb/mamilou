@@ -19,7 +19,7 @@ import {
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
-import { APPS_SERVICE, type Language, monthName, t } from "../i18n.ts";
+import { APPS_SERVICE, type Language, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
 import { appsExtension, type FamilyApps, familyApps, removeAppsPerson } from "./apps.ts";
 import {
@@ -45,6 +45,7 @@ import {
 	PANELS,
 } from "./apps-service.ts";
 import type { ApprovalAnswer, Reply } from "./ask.ts";
+import { budgetAlerts } from "./budget-alerts.ts";
 import {
 	beginWrite,
 	CALENDAR_ANSWER,
@@ -158,7 +159,7 @@ import {
 	versionsOf,
 } from "./threads.ts";
 import { titleFrom } from "./title.ts";
-import { generateToolLabels, needsToolLabel, type ToolLabels } from "./tool-labels.ts";
+import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { assistantExtension } from "./tools.ts";
 import {
@@ -173,7 +174,6 @@ import {
 } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
 import {
-	type BudgetAlert,
 	type ConversationCost,
 	foldSpend,
 	type Limits,
@@ -223,8 +223,6 @@ export type ChatSummary = {
 /** What a conversation's first message gives the sidebar. Entries are immutable, so it is read once per process. */
 type Opening = { title: string | undefined };
 
-/** How long the startup request that names unknown tools may take before their ids stand as names. */
-const TOOL_LABEL_TIMEOUT_MS = 15_000;
 /** How long tidying a connector's sentence may take before the review shows the owner's alone. */
 const TIDY_TIMEOUT_MS = 20_000;
 /** When the app's own jobs run, in the family's time: at night, when nobody is about. */
@@ -551,31 +549,8 @@ export async function openAgent(
 		extensions.push(Skills);
 	}
 
-	// The interface's names for the tools it has no copy for (see `ui/tool-name.ts`). One request for a built-in server's
-	// tools each time it connects, only for the tools `i18n.ts` does not name, and not awaited: the fallback name shows
-	// until the labels land, so a slow or failing model never holds up the app. The map is filled in place and read on
-	// every render.
-	const namingTools = new AbortController();
-	const toolLabels: ToolLabels = {};
-	function nameTools(tools: readonly { name: string; description: string }[]): void {
-		const unnamed = tools.filter((tool) => needsToolLabel(tool.name) && toolLabels[tool.name] === undefined);
-		if (unnamed.length === 0) {
-			return;
-		}
-		void generateToolLabels(
-			models,
-			light,
-			unnamed,
-			AbortSignal.any([namingTools.signal, AbortSignal.timeout(TOOL_LABEL_TIMEOUT_MS)]),
-			costs.charge("labels"),
-		)
-			.then((written) => Object.assign(toolLabels, written))
-			.catch((error) => {
-				if (!namingTools.signal.aborted) {
-					console.error("naming tools failed", error);
-				}
-			});
-	}
+	// The interface's names for the tools it has no copy for, asked for each time a server connects (`tool-labels.ts`).
+	const naming = toolNamer({ models, model: light, charge: () => costs.charge("labels") });
 
 	// The connectors as the catalog says: the built-in MCP servers, connected with the typed key or the deployment's,
 	// the family calendar, the servers the owner added, and each tool as its mode says (`modes.ts`), a call on Ask
@@ -625,8 +600,8 @@ export async function openAgent(
 			const client = googleCalendar({ key, calendarId: key.calendarId, timeZone: config.timeZone });
 			return { client, extension: calendarExtension(client, { timeZone: config.timeZone }) };
 		},
-		labels: toolLabels,
-		name: nameTools,
+		labels: naming.labels,
+		name: naming.name,
 		// The deployment's own Cliquet, as the account the family's apps act as (`cliquet-accounts.ts`), made once the
 		// Harness is open.
 		...(cliquet === undefined
@@ -755,39 +730,8 @@ export async function openAgent(
 	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
 	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
 	const { readers } = notifications;
-	// The owner hears when the month's spending passes 80% and 100% of the budget, once each: one push at a time, each
-	// marked once delivered, or with no device to deliver to, so a start pushes those a stopped process reached and did
-	// not push, or whose push service failed (`usage.ts`). Each names its month, since a start on the 1st may push the
-	// month before's, and opens that month's page: `/usage/YYYY-MM` is the live page while it is this month, and that
-	// month's figures once it is not, whenever the push is opened.
-	let alerting: Promise<void> = Promise.resolve();
-	function pushBudgetAlert(alert: BudgetAlert): void {
-		alerting = alerting
-			.then(async () => {
-				if (await costs.pushed(alert)) {
-					return;
-				}
-				const devices = (await harness.snapshot(Push, context))?.devices ?? [];
-				const sent = await notifications.deliver(
-					devices.filter((device) => device.person === config.ownerEmail),
-					(language) => ({
-						title: t(language, "pushBudgetTitle"),
-						body: t(language, alert.level === 100 ? "pushBudget100" : "pushBudget80", {
-							month: monthName(alert.month, language),
-						}),
-						urgency: "normal",
-						path: `/usage/${alert.month}`,
-						tag: `usage-${alert.month}-${alert.level}`,
-					}),
-				);
-				if (sent.includes("failed") && !sent.includes("sent")) {
-					return;
-				}
-				await costs.markPushed(alert);
-			})
-			.catch((error) => console.error(`pushing the budget alert at ${alert.level}% of ${alert.month} failed`, error));
-	}
-	costs.onBudgetAlert((level, month) => pushBudgetAlert({ level, month }));
+	// The owner's alerts at 80% and 100% of the month's budget (`budget-alerts.ts`).
+	const alerts = budgetAlerts({ harness, owner: config.ownerEmail, costs, notifications });
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -1092,9 +1036,7 @@ export async function openAgent(
 		await costs.catchUp(record.id);
 	}
 	// And the budget alerts a stopped process reached without pushing them.
-	for (const alert of await costs.unpushedAlerts()) {
-		pushBudgetAlert(alert);
-	}
+	await alerts.catchUp();
 	// And the libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that
 	// goes without one for a while keeps them.
 	for (const note of (await readNotes(harness, context)).notes) {
@@ -2584,7 +2526,7 @@ export async function openAgent(
 		/** Whether the family calendar is connected. */
 		calendar: host.calendar() !== undefined,
 		/** The interface's names for the tools `i18n.ts` does not name; filled in by the startup request, if any. */
-		toolLabels,
+		toolLabels: naming.labels,
 		/** What a person sees and does, by their address: every request's own agent. */
 		as,
 		upload,
@@ -2616,14 +2558,14 @@ export async function openAgent(
 		},
 		async close() {
 			closing.abort();
-			namingTools.abort();
+			naming.close();
 			descriptions.close();
 			// The MCP servers first: a call in flight then ends as a failed tool result, where closing the Harness first
 			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
 			await host.close();
 			await Promise.all(removals.values());
 			await costs.close();
-			await alerting;
+			await alerts.settled();
 			await harness.close(context);
 			sandbox?.close();
 		},
