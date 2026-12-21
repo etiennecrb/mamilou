@@ -8,8 +8,8 @@ import type { ConversationId, Cursor, EntryRecord, Harness } from "@earendil-wor
 import { type Language, t } from "../i18n.ts";
 import type { ChatSummary } from "./agent.ts";
 import { type AppsData, appName, appPath, shownApps } from "./apps-model.ts";
-import { isMessageEntry } from "./files.ts";
 import type { LibraryData } from "./library.ts";
+import { isMessageEntry } from "./message-model.ts";
 import { textOfUserEntry } from "./messaging.ts";
 import type { NotesData } from "./note-model.ts";
 import type { ScheduleItem } from "./scheduling.ts";

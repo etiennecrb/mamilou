@@ -7,17 +7,9 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import {
-	ARTIFACT_TOOL,
-	artifactOf,
-	assetsOf,
-	isInlineImage,
-	MESSAGE,
-	type MessageData,
-	removedKey,
-	type StoredFile,
-} from "../agent/files.ts";
+import { ARTIFACT_TOOL, artifactOf, assetsOf, isInlineImage, removedKey, type StoredFile } from "../agent/files.ts";
 import type { LibraryContext, PanelContext } from "../agent/librarian.ts";
+import { MESSAGE, type MessageData } from "../agent/message-model.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type NoteDetails, type NotesData, notePath } from "../agent/note-model.ts";
 import { type PlanStep, planOf } from "../agent/plan.ts";
 import { failedCalls, firstMessage } from "../agent/steps.ts";

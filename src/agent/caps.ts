@@ -38,8 +38,8 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { t } from "../i18n.ts";
-import { isMessageEntry } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
+import { isMessageEntry } from "./message-model.ts";
 import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { Thread, type ThreadState, threadOwner } from "./threads.ts";

@@ -26,7 +26,7 @@ import {
 	LiveDoc,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import type { ModelSwitch } from "./files.ts";
+import type { ModelSwitch } from "./message-model.ts";
 import { agentOf, type BuiltModels, entryOf, type ModelEntry } from "./models.ts";
 
 /**

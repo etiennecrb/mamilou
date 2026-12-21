@@ -112,7 +112,6 @@ import {
 	Files,
 	FileTooLarge,
 	fileType,
-	isMessageEntry,
 	isSha,
 	isText,
 	openFileStore,
@@ -131,6 +130,7 @@ import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, librarySha
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { CONNECT_TIMEOUT_MS, keptScreenOf, mcpToolName } from "./mcp.ts";
+import { isMessageEntry } from "./message-model.ts";
 import { messenger, type OutgoingMessage, openingTitle, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";

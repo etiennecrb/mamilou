@@ -32,7 +32,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { BACKGROUND_CONTEXT: context } = await import("@earendil-works/chord/context");
 const { conversationSearchExtension } = await import("../src/agent/conversation-search.ts");
-const { isMessageEntry, MESSAGE } = await import("../src/agent/files.ts");
+const { isMessageEntry, MESSAGE } = await import("../src/agent/message-model.ts");
 const { ANSWER } = await import("../src/agent/ask.ts");
 const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");

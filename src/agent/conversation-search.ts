@@ -39,7 +39,7 @@ import { bool, int, obj, opt, type Static, str } from "@earendil-works/pi-schema
 import type { RE2JS } from "re2js";
 import { t } from "../i18n.ts";
 import { withheldAt } from "./caps.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "./files.ts";
+import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { openingTitle } from "./messaging.ts";
 import { CONVERSATION_SEARCH_TOOL } from "./note-model.ts";
 import {

@@ -5,9 +5,10 @@ import { ASK_TOOL, isApprovalRequest } from "./ask.ts";
 import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "./commons.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
-import { ARTIFACT_TOOL, isMessageEntry } from "./files.ts";
+import { ARTIFACT_TOOL } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { MAP_TOOL } from "./map.ts";
+import { isMessageEntry } from "./message-model.ts";
 import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
 import type { Limit } from "./usage.ts";
 

@@ -24,7 +24,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { context, NotYours, openAgent } = await import("../src/agent/agent.ts");
 const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { entriesOf } = await import("../src/agent/models.ts");
-const { MESSAGE } = await import("../src/agent/files.ts");
+const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { ModelChoice, UnknownEntry } = await import("../src/agent/model-choice.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
