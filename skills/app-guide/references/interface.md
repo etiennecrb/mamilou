@@ -207,7 +207,8 @@ and they leave out the same key used elsewhere.
 - **The owner's usage page.** Only the owner has «Consommation et limites de la famille» (“Family usage and limits”)
   there, which opens /usage. At the top, the budget alerts this month sent; then the month's name, which opens a menu
   of every month with records, an earlier month's page showing its figures alone; the month's total, with the budget
-  and the family cap when they are set; «Par personne» (“By person”), what each person spent, only those who did, the
+  and the family cap when they are set; «Par personne» (“By person”), what each person spent, only those who did, then
+  «Personnes parties» (“People who left”), one line for everyone removed since, when they spent something, and the
   family's own requests apart (family tasks, and requests nobody's message started), without bars or colours, and this
   month, under a capped amount, its share of the cap; «Les 12 derniers mois» (“Last 12 months”), a grid of the year's
   days to today, darker the more a day cost, each day's date and amount in a tooltip while a mouse or a pen is over it
@@ -228,6 +229,16 @@ and they leave out the same key used elsewhere.
   choice is saved all the same and you follow it at once, and the form says «Enregistré : {assistant} s’y tient dès
   maintenant, et les apps seront prévenues dès qu’elles répondront.» (“Saved: {assistant} follows it from now on, and
   the apps are told as soon as they answer.”).
+- **Removing someone who left the family,** at the end of this month's page, under «Retirer une personne» (“Remove a
+  person”): «Retirer…» (“Remove…”) beside a name opens a dialog and changes nothing yet. The dialog says, with that
+  person's own figures, what is «Supprimé définitivement» (“Deleted for good”), the «Apps que la famille perd, avec leurs
+  données» (“Apps the family loses, with their data”) by name, what «Passe à ton nom» (“Becomes yours”) and what
+  «Reste» (“Stays”). It can't be undone: the owner types the person's address to confirm, then «Retirer
+  définitivement» (“Remove for good”); any other address changes nothing. A message at the top then says it is done, and
+  whether the person's account for the apps is still to be deleted, which happens by itself once the apps answer. It
+  doesn't stop them signing in: the owner takes them out of the sign-in too, or they can come back and start afresh.
+  Someone the sign-in's own list, FAMILY, still names is not removed: the dialog says to take the address out of it and
+  restart the app first. Only the owner can do this, and you can't do it for them.
 
 Asked what the family spends, say the administrator sees it on that page, and suggest a spend limit in the provider's console too.
 
