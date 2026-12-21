@@ -229,10 +229,17 @@ export function signIns(deps: SignInDeps) {
 		}, context);
 	}
 
-	/** The client secret the owner typed for `target`'s connector, opened. */
-	async function typedSecret(target: SignInTarget): Promise<string | undefined> {
-		const secret = (await connectorOf(target))?.client.clientSecret;
-		return secret === undefined ? undefined : sealer?.open(secret, signInPurpose(target.connector));
+	/** The client the owner typed for `target`'s connector, its secret opened: no sign-in keeps it (`providerOf`). */
+	async function typedClient(target: SignInTarget): Promise<{ id?: string; secret?: string }> {
+		const client = (await connectorOf(target))?.client;
+		const secret =
+			client?.clientSecret === undefined
+				? undefined
+				: sealer?.open(client.clientSecret, signInPurpose(target.connector));
+		return {
+			...(client?.clientId === undefined ? {} : { id: client.clientId }),
+			...(secret === undefined ? {} : { secret }),
+		};
 	}
 
 	/** `target`'s server and client, or a CatalogError when the connector or review is gone. */
@@ -268,9 +275,11 @@ export function signIns(deps: SignInDeps) {
 			return;
 		}
 		try {
-			const clientId = state.clientInformation?.client_id;
-			const secret = state.clientInformation?.client_secret ?? (await typedSecret({ person, connector }));
-			// A confidential client authenticates, or the server refuses to revoke.
+			const typed = await typedClient({ person, connector });
+			const clientId = state.clientInformation?.client_id ?? typed.id;
+			const secret = state.clientInformation?.client_secret ?? typed.secret;
+			// The server revokes a token for the client it gave it to, which names itself, and authenticates when it is
+			// confidential, or the server refuses to revoke.
 			const body = new URLSearchParams({
 				token,
 				...(clientId === undefined ? {} : { client_id: clientId }),
