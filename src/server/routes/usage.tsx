@@ -1,11 +1,19 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import type { Agent } from "../../agent/agent.ts";
+import { type Agent, type Removal, RemovalRefused } from "../../agent/agent.ts";
 import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from "../../agent/usage.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { UsagePage } from "../../ui/page.tsx";
-import { BUILD_FIELD, CAP_FIELD, LIMIT_FIELDS, UsageView, yearOf } from "../../ui/usage.tsx";
+import {
+	BUILD_FIELD,
+	CAP_FIELD,
+	LIMIT_FIELDS,
+	RemovalView,
+	RemovedNotice,
+	UsageView,
+	yearOf,
+} from "../../ui/usage.tsx";
 import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
 import type { Views } from "../views.tsx";
@@ -83,7 +91,8 @@ type Said = {
  * month's at `/usage/YYYY-MM`. Only the owner reaches them: for anyone else they are not found. A change answers with
  * the page's content, which htmx morphs into `#notes-main`; a refusal answers with the content, what was typed and why.
  * The stream sends the content again as conversations run, once their requests are recorded. With the deployment's own
- * Cliquet, the form also says who may have the assistant make apps.
+ * Cliquet, the form also says who may have the assistant make apps. This month's page also removes a person from the
+ * family: a dialog says what that would do, and asks for their address again.
  */
 export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	const { frameOf, me, renderThreads } = views;
@@ -105,6 +114,15 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			throw new Error("the usage page's gate let someone other than the owner in");
 		}
 		return usage;
+	}
+
+	/** What removes a person from the family, past the gate: the owner's, as the usage is. */
+	function removalOf(c: Context): NonNullable<Me["removal"]> {
+		const { removal } = me(c);
+		if (removal === undefined) {
+			throw new Error("the usage page's gate let someone other than the owner in");
+		}
+		return removal;
 	}
 
 	/**
@@ -163,13 +181,14 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			span.months.map((each) => (each === current.month || !months.includes(each) ? undefined : usage.report(each))),
 		);
 		const year = [current, ...reports].flatMap((each) => each?.days ?? []).filter((day) => day.day >= span.start);
-		const people = now ? await usage.people() : undefined;
+		const [people, removable] = now ? await Promise.all([usage.people(), removalOf(c).people()]) : [];
 		const html = await (
 			<UsageView
 				report={now ? current : await usage.report(month)}
 				people={people}
 				builds={people === undefined ? undefined : await buildsOf(usage, people)}
 				buildsUntold={said.untold}
+				removable={removable}
 				current={current.month}
 				months={months}
 				defaults={{ warnAt: WARN_AT, ceiling: CEILING }}
@@ -266,5 +285,44 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		}
 		const untold = agent.appsOn() && (await setBuilds(usage, builds));
 		return c.html((await usageMain(c, undefined, { untold })) ?? "");
+	});
+
+	// Removing a person: what it would do, which the dialog says as it opens, then the removal, once their address was
+	// typed again. What was typed that is not it, or a removal refused, answers with the dialog's content, which says
+	// so; a removal with the page's content, without the person, beside what it did, and `usage-removed`, on which
+	// app/usage.js closes the dialog.
+	app.get("/usage/removal", async (c) => {
+		const email = c.req.query("email") ?? "";
+		return c.html(<RemovalView email={email} removal={await removalOf(c).of(email)} language={languageOf(c)} />);
+	});
+	app.post("/usage/removal", async (c) => {
+		const form = await c.req.parseBody();
+		const email = field(form, "email");
+		const typed = field(form, "confirm");
+		const language = languageOf(c);
+		const removals = removalOf(c);
+		const dialog = (removal: Removal, mistyped?: string) =>
+			c.html(<RemovalView email={email} removal={removal} mistyped={mistyped} language={language} />);
+		const removal = await removals.of(email);
+		if (removal.refused !== undefined) {
+			return dialog(removal);
+		}
+		// In any case, as the sign-in takes an address.
+		if (typed.trim().toLowerCase() !== email.toLowerCase()) {
+			return dialog(removal, typed);
+		}
+		try {
+			const removed = await removals.remove(email);
+			const notice = await (<RemovedNotice name={removal.name} removed={removed} language={language} />).toString();
+			c.header("HX-Retarget", "#notes-main");
+			c.header("HX-Reswap", "morph:innerHTML");
+			c.header("HX-Trigger", "usage-removed");
+			return c.html(`${await usageMain(c)}${notice}`);
+		} catch (error) {
+			if (error instanceof RemovalRefused) {
+				return dialog({ refused: error.reason });
+			}
+			throw error;
+		}
 	});
 }

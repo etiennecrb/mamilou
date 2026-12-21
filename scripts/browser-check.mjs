@@ -10,14 +10,16 @@
 // picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
 // editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a
 // phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
-// sideways, and no toast as a page comes back to the foreground while its stream reconnects. What a context changes is
-// its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from
+// the family once their address was typed. What a context changes is its own, but for the faux apps service's one app,
+// which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -504,6 +506,86 @@ async function pagesOf(base) {
 		...ids(/href="\/notes\/(\d+)"/g).map((id) => `/notes/${id}`),
 		...ids(/href="\/projects\/(\d+)"/g).map((id) => `/projects/${id}`),
 	];
+}
+
+/** Someone else of the instance at `base`, `<who>@localhost`, who gave their name: a local host names who asks. */
+function named(base, who, name) {
+	return new Promise((resolve, reject) => {
+		const { hostname, port } = new URL(base);
+		const headers = {
+			host: `${who}.localhost:${port}`,
+			"hx-request": "true",
+			"content-type": "application/x-www-form-urlencoded",
+		};
+		request({ hostname, port, path: "/settings/name", method: "POST", headers }, (answer) => {
+			answer.resume();
+			answer.on("end", resolve);
+		})
+			.on("error", reject)
+			.end(new URLSearchParams({ name }).toString());
+	});
+}
+
+/**
+ * Removes `who`, who left, from the end of the usage page `page`: the dialog opens on what it does to them, whole on
+ * the screen, with the focus in its field; another address changes nothing; theirs removes them, closes it and says so
+ * in a toast seen whole; and what was typed in the limits form and not saved stays.
+ */
+async function removesPerson(page, who) {
+	const leaver = `Leaver ${who}`;
+	const theirs = page.getByRole("button", { name: `Remove ${leaver}…`, exact: true });
+	await page.fill("#usage-budget", "123");
+	await theirs.click();
+	const field = page.locator("#usage-removal-typed");
+	await field.waitFor({ timeout: 10_000 });
+	await page.waitForTimeout(300);
+	const opened = await page.evaluate(() => {
+		const dialog = document.getElementById("usage-removal");
+		const box = dialog.firstElementChild.getBoundingClientRect();
+		const confirm = document.getElementById("usage-removal-confirm").getBoundingClientRect();
+		return {
+			modal: dialog.matches(":modal"),
+			focus: document.activeElement?.id,
+			inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
+			confirm: confirm.height > 0 && confirm.bottom <= box.bottom,
+		};
+	});
+	await field.fill("someone@else");
+	await field.press("Enter");
+	const mistyped = await page
+		.locator("#usage-removal-error")
+		.textContent({ timeout: 10_000 })
+		.catch(() => "");
+	const stillThere = await theirs.count();
+	await field.fill(`${who}@localhost`);
+	await page.locator("#usage-removal-confirm").click();
+	await page
+		.locator("#usage-removal")
+		.waitFor({ state: "hidden", timeout: 10_000 })
+		.catch(() => {});
+	const told = await page
+		.locator("#toaster .toast")
+		.textContent({ timeout: 10_000 })
+		.catch(() => "");
+	await page.waitForTimeout(1000);
+	const whole = await page.evaluate(() => {
+		const box = document.querySelector("#toaster .toast")?.getBoundingClientRect();
+		return box !== undefined && box.top >= 0 && box.bottom <= innerHeight;
+	});
+	const kept = await page.inputValue("#usage-budget");
+	const left = await theirs.count();
+	const ok =
+		opened.modal &&
+		opened.focus === "usage-removal-typed" &&
+		opened.inside &&
+		opened.confirm &&
+		mistyped.includes("nothing was changed") &&
+		stillThere === 1 &&
+		told.includes(`${leaver} was removed`) &&
+		whole &&
+		left === 0 &&
+		kept === "123";
+	return { ok, opened, mistyped, stillThere, told, whole, left, kept };
 }
 
 /** Installs fake media and transcription in `page`, without a request leaving the tab. */
@@ -2394,6 +2476,19 @@ async function sweep(
 		}
 		await swiping.close();
 	}
+	// Last, since every usage page open is drawn again with it, as another context may be measuring its grid.
+	at("removing a person");
+	const leaver = `${engine}-${label}`.toLowerCase();
+	await named(base, leaver, `Leaver ${leaver}`);
+	const usagePage = await look("/usage");
+	const removed = await removesPerson(usagePage, leaver);
+	await usagePage.close();
+	check(
+		`${name}: a person is removed once their address is typed in the dialog, and the page says so`,
+		removed.ok,
+		JSON.stringify(removed),
+	);
+
 	check(`${name}: no error after the interactions`, errors.length === 0, errors.slice(0, 3).join(" || "));
 }
 

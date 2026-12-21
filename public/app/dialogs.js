@@ -26,16 +26,13 @@ export function closeDialog(dialog) {
 
 // One listener for every trigger, those a snapshot or a swap brings in later too.
 document.addEventListener("click", (event) => {
+	closeDialog(event.target.closest?.("[data-dialog-close]")?.closest("dialog"));
 	const id = event.target.closest?.("[data-dialog-open]")?.dataset.dialogOpen;
 	const dialog = id ? document.getElementById(id) : null;
 	if (dialog) {
 		openDialog(dialog);
 	}
 });
-
-for (const closer of document.querySelectorAll("[data-dialog-close]")) {
-	closer.addEventListener("click", () => closeDialog(closer.closest("dialog")));
-}
 
 for (const dialog of document.querySelectorAll("dialog.dialog")) {
 	dialog.addEventListener("click", (event) => {
