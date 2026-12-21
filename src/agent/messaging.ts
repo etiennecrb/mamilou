@@ -148,7 +148,7 @@ export type OutgoingMessage = { text: string; files: readonly { sha: string; nam
  * What the model reads beside a version of a message it already answered: the earlier answers are gone from what it
  * reads, but what their steps changed stays changed. `steps` are the app's labels, never a call's arguments.
  */
-export function replacesLine(steps: readonly string[]): string {
+function replacesLine(steps: readonly string[]): string {
 	return [
 		"This message replaces an earlier version of it, which was answered. Those answers are no longer in this",
 		`conversation, but their steps already ran: ${steps.join("; ")}. What they changed stays changed: check before doing`,

@@ -43,9 +43,9 @@ const LOGIN = "family";
 /** The stand-in renderer's address: Cliquet names its renderer by a hash of its content. */
 const DEV_RENDERER_URI = "ui://faux/screen-0000faux.html";
 /** Where the stand-in screen's link goes. */
-export const DEV_SCREEN_LINK = "https://faux.invalid/help";
+const DEV_SCREEN_LINK = "https://faux.invalid/help";
 /** The stand-in file panel's address, named by its content as Cliquet's is, and where its link goes. */
-export const DEV_PANEL_URI = "ui://faux/file-0000faux.html";
+const DEV_PANEL_URI = "ui://faux/file-0000faux.html";
 const DEV_UPLOAD_LINK = "https://faux.invalid/upload";
 
 /** One faux app: its description, its roles, its lines, and what each role may call. */

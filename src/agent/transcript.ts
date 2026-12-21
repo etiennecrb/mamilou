@@ -278,11 +278,6 @@ async function lookBack<T>(
 	return undefined;
 }
 
-/** The latest message of `conversation`, a person's or a card's answer, at most `limit` entries back. */
-export function latestMessage(conversation: Conversation, limit: number): Promise<TranscriptEntry | undefined> {
-	return lookBack(conversation, limit, (entry) => (isMessageEntry(entry) ? entry : undefined));
-}
-
 /** The model's call `call` in `conversation`, as the transcript keeps it, at most `limit` entries back. */
 export function toolCallIn(conversation: Conversation, call: string, limit: number): Promise<ToolCall | undefined> {
 	return lookBack(conversation, limit, (entry) =>

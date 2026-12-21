@@ -23,13 +23,13 @@ export type CliquetSetup = {
 };
 
 /** An account, as the embed API answers it. */
-export type CliquetPerson = { login: string; email: string; rights: string[] };
+type CliquetPerson = { login: string; email: string; rights: string[] };
 
 /**
  * A token, never its secret. `apps` is `null` for a token for everywhere and for one limited to a group, which `group`
  * names; a role is `null` in an app without roles. Times are ISO 8601, in UTC.
  */
-export type CliquetToken = {
+type CliquetToken = {
 	id: string;
 	name: string;
 	apps: { app: string; role: string | null }[] | null;

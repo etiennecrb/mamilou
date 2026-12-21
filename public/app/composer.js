@@ -116,7 +116,7 @@ export function pruneDrafts() {
 // was refused. A file still uploading holds the send back, and its chip says how much has gone up: XMLHttpRequest
 // rather than fetch, which cannot tell.
 const UPLOAD_PATH = "/files";
-export const fileList = () => document.getElementById("composer-files");
+const fileList = () => document.getElementById("composer-files");
 const uploadPercent = new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "percent" });
 
 /** The files the message being written carries, and whether one is still uploading. */

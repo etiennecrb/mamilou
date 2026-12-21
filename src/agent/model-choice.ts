@@ -52,7 +52,7 @@ export const ModelChoice = defineDoc<ModelChoiceData>({
 export class UnknownEntry extends Error {}
 
 /** An entry as the composer's menu lists it: its name, its model's name in the catalog, and its thinking level. */
-export type ModelOption = { name: string; model: string; thinking: ModelThinkingLevel; default?: true };
+type ModelOption = { name: string; model: string; thinking: ModelThinkingLevel; default?: true };
 
 /**
  * The composer's menu of entries, in MODELS's order: `current`, the entry the next message goes out on, and `missing`,

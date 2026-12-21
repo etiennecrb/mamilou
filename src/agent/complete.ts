@@ -22,7 +22,7 @@ export type RequestImage = { data: string; mimeType: string };
  * guard's timeout. `undefined`, which sends none, turns thinking off; a model that cannot turn it off, as recent
  * Claude, GPT-5 and Gemini 3 models, would otherwise think at its provider's default, so it gets its lowest level.
  */
-export function leastThinking(model: Model<Api>): ThinkingLevel | undefined {
+function leastThinking(model: Model<Api>): ThinkingLevel | undefined {
 	const level = clampThinkingLevel(model, "off");
 	return level === "off" ? undefined : level;
 }

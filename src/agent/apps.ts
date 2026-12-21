@@ -244,7 +244,7 @@ const NOTES_OR_APPS = [
 export type AppsAudience = { person: string; sharesMade: boolean } | { family: true };
 
 /** The family's audience (`AppsAudience`). */
-export const FAMILY_APPS_AUDIENCE: AppsAudience = { family: true };
+const FAMILY_APPS_AUDIENCE: AppsAudience = { family: true };
 
 /** Each app of `rows` on a line, as the service names it, then its description, with `mark` after its name. */
 function appLines(rows: readonly AppRow[], mark: (row: AppRow) => string = () => ""): string[] {
@@ -425,7 +425,7 @@ export class AppsError extends Error {
  * How a screen lays itself out again, or opens another view: by calling `tool` with `match` among its arguments, the
  * view's name as `view` and its arguments as `arguments`, which the frame's module keeps (`public/app/screens.js`).
  */
-export type ScreenLayout = { tool: string; match: Record<string, string>; view: string; role?: string };
+type ScreenLayout = { tool: string; match: Record<string, string>; view: string; role?: string };
 
 /**
  * A screen to draw: the page that draws it, kept by its hash, the arguments it was shown with, the call's result, whose
