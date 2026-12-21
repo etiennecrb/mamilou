@@ -4,7 +4,6 @@ import {
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
-	type Cursor,
 	createRegistry,
 	defineDoc,
 	type EntryId,
@@ -58,8 +57,9 @@ import {
 	proposedEvents,
 	writeProposal,
 } from "./calendar.ts";
-import { LimitReached, limitsExtension, payerOf, withheldAt } from "./caps.ts";
+import { LimitReached, limitsExtension, payerOf } from "./caps.ts";
 import { CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
+import { type ChatSummary, chatList } from "./chat-list.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
 import {
 	type AppsCaller,
@@ -91,6 +91,7 @@ import {
 	takesKey,
 } from "./connectors.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
+import { conversations, NotYours } from "./conversations.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
 import {
@@ -113,15 +114,14 @@ import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, librarySha
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { CONNECT_TIMEOUT_MS, keptScreenOf, mcpToolName } from "./mcp.ts";
-import { isMessageEntry } from "./message-model.ts";
-import { messenger, type OutgoingMessage, openingTitle, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
+import { messenger, type OutgoingMessage, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
-import { editsIn, Notes, notesChangedBy, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
-import { forgetProfile, isPicture, nameOf, People, type PeopleData, pictureOf, profileOf } from "./people.ts";
+import { editsIn, Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
+import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } from "./people.ts";
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
 import { openDockerSandbox } from "./sandbox-docker.ts";
@@ -133,30 +133,24 @@ import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR, type SkillBrings, sandboxFiles, skillsExtension } from "./skills.ts";
-import { firstMessage } from "./steps.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
 import {
-	allRecords,
 	audienceOf,
 	changeThread,
 	deletionOf,
 	Fork,
 	forEachThread,
-	latestVersion,
 	markDeleted,
 	openDatabase,
 	purgeDeleted,
 	readable,
-	storedTitle,
 	Thread,
 	type ThreadChange,
 	type ThreadState,
 	Title,
 	threadOwner,
-	threadState,
 	threadsOf,
-	versionRoot,
 	versionsOf,
 } from "./threads.ts";
 import { titleFrom } from "./title.ts";
@@ -191,39 +185,6 @@ import { artifactPath, workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
 
-/** One row of the conversation sidebar, as one person's list shows it. */
-export type ChatSummary = {
-	id: ConversationId;
-	title: string;
-	/** Starred, or archived, in this person's list. */
-	pinned: boolean;
-	archived: boolean;
-	/** Whose it is: the person's own, or someone else's they share with the family, named, with their picture. */
-	mine: boolean;
-	owner: { email: string; name: string; picture?: string };
-	/** Whether the family reads and writes it. */
-	shared: boolean;
-	/** When the person last wrote in it. The sidebar orders threads by it, and groups them by its day. */
-	lastMessageAt: number;
-	/** Whether a run is under way: the model answering, or a tool it called. */
-	running: boolean;
-	/** Whether, no run under way, a question the assistant asked waits for the person's answer. */
-	waiting: boolean;
-	/** The names of the notes it changed, which stay as they are when it is deleted. */
-	notes: string[];
-	/** The project it belongs to, while its note is one, and whether that project is the family's. */
-	project?: { id: number; title: string; family?: boolean };
-	/** Whether it is a run of a schedule. */
-	scheduled?: boolean;
-	/** A branch made from another conversation's answer, and that conversation while the person reads it. */
-	branch?: { from?: { id: ConversationId; title: string } };
-	/** How many of the threads the person reads are branches made from this one, which stay when it is deleted. */
-	branches?: number;
-};
-
-/** What a conversation's first message gives the sidebar. Entries are immutable, so it is read once per process. */
-type Opening = { title: string | undefined };
-
 /** How long tidying a connector's sentence may take before the review shows the owner's alone. */
 const TIDY_TIMEOUT_MS = 20_000;
 /** When the app's own jobs run, in the family's time: at night, when nobody is about. */
@@ -240,12 +201,6 @@ export type NewChat = {
 	connectors?: Readonly<Record<string, boolean>>;
 	model?: string;
 };
-
-/**
- * What only a conversation's owner does, asked by someone else: sharing it or making it private, moving it, deleting
- * it. The page offers those only to its owner, so this is a forged or stale request.
- */
-export class NotYours extends Error {}
 
 /**
  * Why a person is not removed from the family: `owner`, they are the administrator; `appsAccount`, it is the address of
@@ -709,6 +664,10 @@ export async function openAgent(
 	);
 	// What commits store, for the pages and the times each conversation was last written in (`subscriptions.ts`).
 	const watched = subscriptions(harness);
+	// Whose each conversation is, who reads it, what it is called and when it was last written in (`conversations.ts`).
+	const reads = conversations({ harness, now, onCommit: watched.onCommit });
+	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
+	const { openingOf, lastMessageOf, turnPersonOf } = reads;
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
 		harness,
@@ -998,11 +957,6 @@ export async function openAgent(
 		}
 	}
 
-	/** Every conversation record in the database, newest first. */
-	async function allConversations(): Promise<ConversationRecord[]> {
-		return harness.commit((tx) => allRecords(tx, "descending"), context);
-	}
-
 	// The root conversation is created on the first run and is the first chat in the sidebar. It is not recreated once
 	// other conversations exist: a deleted root stays deleted.
 	const any = await harness.commit((tx) => tx.scanConversations({}, 1), context);
@@ -1067,109 +1021,8 @@ export async function openAgent(
 	// Continue any run a previous process (a restart, a crash) left unfinished.
 	harness.resume();
 
-	const openings = new Map<ConversationId, Opening>();
-
-	/**
-	 * The conversation's first message: its first line, which titles the conversation until the model has named it.
-	 * `undefined` while the conversation has no message.
-	 */
-	async function openingOf(id: ConversationId): Promise<Opening | undefined> {
-		const known = openings.get(id);
-		if (known !== undefined) {
-			return known;
-		}
-		const conversation = await harness.conversation(id, context);
-		if (conversation === undefined) {
-			return undefined;
-		}
-		const page = await conversation.entries({ order: "ascending" }, 20, undefined, context);
-		let opening: Opening | undefined;
-		for (const entry of page.items) {
-			if (!isMessageEntry(entry)) {
-				continue;
-			}
-			opening = { title: openingTitle(entry) };
-			if (opening.title !== undefined) {
-				break;
-			}
-		}
-		// A conversation whose first messages have no text keeps asking, so a later message can still title it.
-		if (opening?.title !== undefined) {
-			openings.set(id, opening);
-		}
-		return opening;
-	}
-
-	/** Conversation `id`'s title: the one stored, else its first message's. */
-	async function titleOf(id: ConversationId, opening: Opening, language: Language): Promise<string> {
-		return (await storedTitle(harness, id, context)) ?? opening.title ?? t(language, "newConversation");
-	}
-
-	/**
-	 * When the person last wrote in each conversation, by id. A conversation's is read from the end of its transcript
-	 * the first time it is asked for, then kept by the commits that add a message, which are always the latest.
-	 */
-	const lastMessages = new Map<ConversationId, number>();
-	watched.onCommit((publication) => {
-		for (const change of publication.changes) {
-			if (change.type === "entry" && isMessageEntry(change.value)) {
-				const at = firstMessage(change.value, "user")?.timestamp ?? withheldAt(change.value) ?? now();
-				const known = lastMessages.get(change.value.conversationId);
-				lastMessages.set(change.value.conversationId, known === undefined ? at : Math.max(known, at));
-			}
-		}
-	});
-
-	/** When the person last wrote in conversation `id`; `undefined` while it has no message. */
-	async function lastMessageOf(id: ConversationId): Promise<number | undefined> {
-		const known = lastMessages.get(id);
-		if (known !== undefined) {
-			return known;
-		}
-		const conversation = await harness.conversation(id, context);
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation?.entries({ order: "descending" }, 100, cursor, context);
-			const message = page?.items.find(isMessageEntry);
-			if (message !== undefined) {
-				const at = firstMessage(message, "user")?.timestamp ?? withheldAt(message) ?? now();
-				// A message committed during the read is later than this one.
-				const latest = Math.max(lastMessages.get(id) ?? at, at);
-				lastMessages.set(id, latest);
-				return latest;
-			}
-			cursor = page?.next;
-		} while (cursor !== undefined);
-		return undefined;
-	}
-
 	/** What each conversation says, read once for the search (`search.ts`). */
 	const conversationText = conversationTexts(harness);
-
-	async function threadOf(id: ConversationId) {
-		return threadState(harness, id, context);
-	}
-
-	/**
-	 * The person whose turn conversation `id` answers now: a private one's owner; in a shared one, whoever wrote the
-	 * input that started the run under way (`LiveDoc`), as the ledger counts it (`payerOf` in `caps.ts`), and for a
-	 * scheduled run, its owner. The conversation's owner when no run is under way.
-	 */
-	async function turnPersonOf(id: ConversationId): Promise<string> {
-		const thread = await threadOf(id);
-		if (thread.shared !== true) {
-			return threadOwner(thread);
-		}
-		const [first, conversation] = await Promise.all([
-			harness.snapshot(LiveDoc, id, context).then((live) => live?.run?.first),
-			harness.conversation(id, context),
-		]);
-		const entry =
-			first === undefined || conversation === undefined
-				? undefined
-				: (await conversation.entries({ minEntryId: first, maxEntryId: first }, 1, undefined, context)).items[0];
-		return payerOf(entry, thread) ?? threadOwner(thread);
-	}
 
 	/** What every refusal to make an app reminds the model of: the family knows the service as "the apps". */
 	const SAY_THE_APPS = `Speak of "the apps" to the person, never of ${APPS_SERVICE}.`;
@@ -1491,6 +1344,8 @@ export async function openAgent(
 		});
 	}
 
+	// The sidebar's list, as each person sees it (`chat-list.ts`).
+	const chats = chatList({ harness, conversations: reads, waitsOnAnswer });
 	// Library files described in the background, and project summaries tidied (`describe.ts`).
 	const descriptions = describer({
 		harness,
@@ -1819,30 +1674,6 @@ export async function openAgent(
 		}
 	}
 
-	/** Conversation `id`'s thread, for an action only its owner takes; NotYours for anyone else. */
-	async function ownThread(id: ConversationId, person: string): Promise<ThreadState> {
-		const thread = await readThread(id, person);
-		if (threadOwner(thread) !== person) {
-			throw new NotYours(`conversation ${id} is not ${person}'s`);
-		}
-		return thread;
-	}
-
-	/** Thread `id`, which `person` reads; NotYours when they do not, as for one that is not there. */
-	async function readThread(id: ConversationId, person: string): Promise<ThreadState> {
-		const thread = await threadOf(id);
-		if (!readable(thread, person)) {
-			throw new NotYours(`conversation ${id} is not one ${person} reads`);
-		}
-		return thread;
-	}
-
-	/** Conversation `id`, unless it is unknown, deleted, or someone else's `person` does not share. */
-	async function readableConversation(id: ConversationId, person: string): Promise<Conversation | undefined> {
-		const conversation = await harness.conversation(id, context);
-		return conversation !== undefined && readable(await threadOf(id), person) ? conversation : undefined;
-	}
-
 	/**
 	 * What `person`, by their address, sees and does: their conversations and those shared with the family, their notes
 	 * and the family's, the libraries of those. Every route of a request goes through the agent of its person, so another
@@ -1852,6 +1683,8 @@ export async function openAgent(
 		const audience = { person } as const;
 		const visibleNotes = async () => notesFor(await readNotes(harness, context), audience);
 		const by = () => fromPage(person, now());
+		const list = async (language: Language, showing?: ConversationId): Promise<ChatSummary[]> =>
+			chats.list(person, await visibleNotes(), language, showing);
 		const theirNotes = notebooks.of(person, visibleNotes, by);
 		/**
 		 * The revisions of each call of conversation `id`'s transcript that changed note `note`, which its chip acts on:
@@ -1883,97 +1716,10 @@ export async function openAgent(
 				readers.see(person, page, id, shown);
 			},
 			/**
-			 * Every conversation someone has written in that they read, but the deleted ones: the ones they starred first,
-			 * then the rest, each by when someone last wrote in it, latest first. A conversation with no message yet (the
-			 * first run's root, or one an older version opened for a new chat that was never used) is not a thread: it is
-			 * left out, as the draft page leaves out a new chat until its first message.
-			 *
-			 * A thread with several versions (`forks.ts`) is one row: the version `showing` names, when it is one, else the
-			 * one someone last wrote in, sorted by the latest message of any.
+			 * Every conversation someone has written in that they read, a row for each thread (`chat-list.ts`): the version
+			 * `showing` names, when it is one of the thread's, else the latest.
 			 */
-			async list(language: Language, showing?: ConversationId): Promise<ChatSummary[]> {
-				const pinned: ChatSummary[] = [];
-				const rest: ChatSummary[] = [];
-				const notes = await visibleNotes();
-				const changedBy = notesChangedBy(notes);
-				const people = await peopleNow();
-				const records = await allConversations();
-				const byId = new Map(records.map((record) => [record.id, record]));
-				// Each thread's versions someone wrote in, by the conversation it started as.
-				const threads = new Map<ConversationId, { record: ConversationRecord; thread: ThreadState; last: number }[]>();
-				for (const record of records) {
-					const thread = await threadOf(record.id);
-					// A run with nothing to report, or kept from the model by a monthly cap, is reached from the Scheduled
-					// page, until someone writes in it.
-					if (!readable(thread, person) || thread.quiet === true) {
-						continue;
-					}
-					const last = await lastMessageOf(record.id);
-					if (last === undefined || (await openingOf(record.id)) === undefined) {
-						continue;
-					}
-					const root = versionRoot(await harness.snapshot(Fork, record.id, context), record.id);
-					threads.set(root, [...(threads.get(root) ?? []), { record, thread, last }]);
-				}
-				// How many branches each thread has, by its first version: a branch's parent may be any version of it.
-				const branches = new Map<ConversationId, number>();
-				for (const root of threads.keys()) {
-					const parent = byId.get(root)?.parent?.conversationId;
-					if (parent !== undefined && (await harness.snapshot(Fork, root, context))?.kind === "branch") {
-						const from = versionRoot(await harness.snapshot(Fork, parent, context), parent);
-						branches.set(from, (branches.get(from) ?? 0) + 1);
-					}
-				}
-				for (const [root, versions] of threads) {
-					const latest = latestVersion(versions);
-					const { record, thread } = versions.find((version) => version.record.id === showing) ?? latest;
-					const opening = await openingOf(record.id);
-					if (opening === undefined) {
-						continue;
-					}
-					const lastMessageAt = latest.last;
-					const title = await titleOf(record.id, opening, language);
-					const archived = thread.archivedBy.includes(person);
-					const running = (await harness.snapshot(LiveDoc, record.id, context))?.run !== undefined;
-					const owner = threadOwner(thread);
-					const summary: ChatSummary = {
-						id: record.id,
-						title,
-						pinned: thread.pinnedBy.includes(person) && !archived,
-						archived,
-						mine: owner === person,
-						owner: { email: owner, name: nameOf(people, owner), picture: pictureOf(people, owner) },
-						shared: thread.shared === true,
-						lastMessageAt,
-						running,
-						waiting: !running && (await waitsOnAnswer(record.id)),
-						notes: (changedBy.get(record.id) ?? []).map((note) =>
-							note.special === undefined ? note.title : t(language, "noteFamily"),
-						),
-					};
-					const project = projectNote(notes, thread.project);
-					if (project !== undefined) {
-						summary.project = { id: project.id, title: project.title, family: project.owner === undefined };
-					}
-					if (thread.schedule !== undefined) {
-						summary.scheduled = true;
-					}
-					const branched = branches.get(root);
-					if (branched !== undefined) {
-						summary.branches = branched;
-					}
-					// A branch is the thread its first version is a branch of.
-					const parent = byId.get(root)?.parent?.conversationId;
-					if ((await harness.snapshot(Fork, root, context))?.kind === "branch" && parent !== undefined) {
-						const from = readable(await threadOf(parent), person) ? await openingOf(parent) : undefined;
-						summary.branch =
-							from === undefined ? {} : { from: { id: parent, title: await titleOf(parent, from, language) } };
-					}
-					(summary.pinned ? pinned : rest).push(summary);
-				}
-				const latestFirst = (a: ChatSummary, b: ChatSummary) => b.lastMessageAt - a.lastMessageAt;
-				return [...pinned.sort(latestFirst), ...rest.sort(latestFirst)];
-			},
+			list,
 			/** Whose conversation `id` is, by their address, without listing them all; NotYours for one they do not read. */
 			async owner(id: ConversationId): Promise<string> {
 				return threadOwner(await readThread(id, person));
@@ -2146,7 +1892,7 @@ export async function openAgent(
 					(note) => note.special === "family" || projectNote(notes, note.id) !== undefined,
 				);
 				const sources: SearchSources = {
-					conversations: await this.list(language),
+					conversations: await list(language),
 					notes,
 					schedules: await scheduling.of(person, visibleNotes).list(),
 					libraries: computer

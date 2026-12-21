@@ -21,7 +21,8 @@ delete process.env.DOCKER_SOCKET;
 delete process.env.ACCESS_TEAM;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
-const { context, NotYours, openAgent } = await import("../src/agent/agent.ts");
+const { context, openAgent } = await import("../src/agent/agent.ts");
+const { NotYours } = await import("../src/agent/conversations.ts");
 const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { entriesOf } = await import("../src/agent/models.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");

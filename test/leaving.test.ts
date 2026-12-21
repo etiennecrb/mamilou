@@ -32,8 +32,9 @@ for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "
 delete process.env.OWNER_EMAIL;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
-const { context, NotYours, openAgent } = await import("../src/agent/agent.ts");
+const { context, openAgent } = await import("../src/agent/agent.ts");
 const { payerOf } = await import("../src/agent/caps.ts");
+const { NotYours } = await import("../src/agent/conversations.ts");
 const { openFileStore } = await import("../src/agent/files.ts");
 const { removeThreadsOf } = await import("../src/agent/forget.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");

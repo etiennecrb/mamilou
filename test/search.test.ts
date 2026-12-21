@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { ChatSummary } from "../src/agent/agent.ts";
+import type { ChatSummary } from "../src/agent/chat-list.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-search-"));

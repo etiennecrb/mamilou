@@ -13,7 +13,7 @@ import {
 	Harness,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { type Agent, NotYours } from "../src/agent/agent.ts";
+import type { Agent } from "../src/agent/agent.ts";
 import type { CatalogState } from "../src/agent/catalog.ts";
 import {
 	Allowed,
@@ -26,6 +26,7 @@ import {
 	SignInsDoc,
 	toolLabelKey,
 } from "../src/agent/connectors.ts";
+import { NotYours } from "../src/agent/conversations.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
 import { FAUX_MODELS } from "../src/config.ts";
