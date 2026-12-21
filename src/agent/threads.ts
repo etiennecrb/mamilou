@@ -115,6 +115,15 @@ export const Thread = defineDoc<ThreadState>({
 	checkpointWhen: () => true,
 });
 
+/** Conversation `id`'s thread, as `read` stores it: as every thread starts while it stores none. */
+export async function threadState(
+	read: Pick<Harness, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<ThreadState> {
+	return (await read.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+}
+
 /**
  * What a fork of the app's is, written once, on the fork, in the commit that makes it: a `version` of a thread, which
  * takes the thread's place in the lists while it holds its latest message, or a `branch`, a thread of its own. `of` is

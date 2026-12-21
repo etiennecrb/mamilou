@@ -71,7 +71,7 @@ import {
 } from "./note-model.ts";
 import { type Audience, addressName, FAMILY, nameOf, ownerFor, People, type PeopleData, reaches } from "./people.ts";
 import { changed, cut, markErased, plain, unaccented, visible, visibleLine, wholeOnErasure } from "./text.ts";
-import { audienceOf, chatSource, isForgotten, Thread, threadOwner } from "./threads.ts";
+import { audienceOf, chatSource, isForgotten, Thread, threadOwner, threadState } from "./threads.ts";
 import { DAY_MS } from "./zone.ts";
 
 const ALIAS_MAX = 60;
@@ -1556,7 +1556,7 @@ async function conversationAudience(
 	id: ConversationId,
 	context: Context,
 ): Promise<Audience> {
-	return audienceOf((await read.snapshot(Thread, id, context)) ?? Thread.definition.initial());
+	return audienceOf(await threadState(read, id, context));
 }
 
 const openNote = defineTool({
@@ -1627,7 +1627,7 @@ const showNote = defineTool({
 	// It only reads: running it again shows the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
-		const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
+		const thread = await threadState(api, api.conversationId, context);
 		const data = notesFor(await readNotes(api, context), audienceOf(thread));
 		const seen = (await api.snapshot(NotesSeen, api.conversationId, context))?.notes ?? {};
 		refuseUnseenNumber(data, args.note, seen, thread.project);
@@ -2130,8 +2130,7 @@ export function notesExtension(): Extension {
 		name: "notes",
 		sections: [
 			section("people", async (input, context) => {
-				const thread =
-					(await input.read.snapshot(Thread, input.conversationId, context)) ?? Thread.definition.initial();
+				const thread = await threadState(input.read, input.conversationId, context);
 				return peoplePrompt(audienceOf(thread), threadOwner(thread), await input.read.snapshot(People, context));
 			}),
 			section("notes", async (input, context) => {

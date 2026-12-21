@@ -42,7 +42,7 @@ import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
-import { Thread, type ThreadState, threadOwner } from "./threads.ts";
+import { Thread, type ThreadState, threadOwner, threadState } from "./threads.ts";
 import { byOf, TURN_ENTRIES_MAX } from "./transcript.ts";
 import {
 	ConversationSpend,
@@ -260,7 +260,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 	/** Who pays the run under way in conversation `api.conversationId` (`usage.ts`): the family for a family task's. */
 	async function payerNow(api: HookApi, context: Context): Promise<string | undefined> {
 		const id = api.conversationId;
-		const thread = (await api.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+		const thread = await threadState(api, id, context);
 		const first = (await api.snapshot(LiveDoc, id, context))?.run?.first;
 		return payerOf(first === undefined ? undefined : await api.entry(first, context), thread);
 	}
@@ -276,7 +276,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 			return [];
 		}
 		const { totals, limits, spent } = await standing(api, extra, context);
-		const thread = (await api.snapshot(Thread, api.conversationId, context)) ?? Thread.definition.initial();
+		const thread = await threadState(api, api.conversationId, context);
 		return queued.flatMap((item) => {
 			const by = payerOf(item.entry, thread);
 			const limit = limitReached(totals, limits, by, spent);

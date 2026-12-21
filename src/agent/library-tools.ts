@@ -44,14 +44,14 @@ import {
 } from "./library.ts";
 import type { Source } from "./note-model.ts";
 import { Notes, notesFor, projectNote, readNotes } from "./notes.ts";
-import { audienceOf, Thread } from "./threads.ts";
+import { audienceOf, Thread, threadState } from "./threads.ts";
 
 /**
  * The libraries conversation `id` reads, as they are now: the family's, and its project's when the conversation's
  * audience reads that project, which a private project's shared conversation does not.
  */
 export async function librariesOf(read: Reader, id: ConversationId, context: Context): Promise<Libraries> {
-	const thread = (await read.snapshot(Thread, id, context)) ?? Thread.definition.initial();
+	const thread = await threadState(read, id, context);
 	const notes = notesFor(await readNotes(read, context), audienceOf(thread));
 	const libraries: Libraries = {};
 	const family = familyNote(notes);

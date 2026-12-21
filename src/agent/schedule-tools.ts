@@ -43,7 +43,7 @@ import {
 	WEEKDAYS,
 } from "./schedules.ts";
 import { plain } from "./text.ts";
-import { audienceOf, Thread } from "./threads.ts";
+import { audienceOf, Thread, threadState } from "./threads.ts";
 
 const PROPOSED =
 	"The person sees your proposal in a card. Nothing changes unless they approve; their decision comes as their next message.";
@@ -311,8 +311,7 @@ export function schedulesExtension(options: { timeZone: string; now?: () => numb
 		sections: [
 			section("schedules", () => guide(timeZone)),
 			section("schedules-index", async (input, context) => {
-				const thread =
-					(await input.read.snapshot(Thread, input.conversationId, context)) ?? Thread.definition.initial();
+				const thread = await threadState(input.read, input.conversationId, context);
 				return schedulesPrompt(
 					(await input.read.snapshot(Schedules, context)) ?? Schedules.definition.initial(),
 					audienceOf(thread),
