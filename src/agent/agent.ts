@@ -500,6 +500,14 @@ export async function openAgent(
 	let apps: FamilyApps;
 	// Made once the Harness is open, before the family's apps exist.
 	let accounts: CliquetAccounts | undefined;
+	/**
+	 * What Cliquet may not have taken yet is sent again, then the family's list is read: in that order, since the list
+	 * read before a removed person's account is deleted would still have their apps. Neither throws.
+	 */
+	async function appsAgain(): Promise<void> {
+		await accounts?.retell();
+		await apps.refresh();
+	}
 	const host = connectorHost({
 		registry,
 		head,
@@ -545,10 +553,7 @@ export async function openAgent(
 						callerOf: appsCallerOf,
 						...(cliquet.connect === undefined ? {} : { connect: cliquet.connect }),
 						// Listed at last after the start could not: the family's apps, and who may build, which failed then.
-						listed: () => {
-							void apps.refresh();
-							void accounts?.retell();
-						},
+						listed: () => void appsAgain(),
 						...(cliquet.retryMs === undefined ? {} : { retryMs: cliquet.retryMs }),
 					},
 				}),
@@ -586,10 +591,9 @@ export async function openAgent(
 				rule: NIGHTLY,
 				run: async () => {
 					setImmediate(() => {
-						void apps.refresh();
+						void appsAgain();
 						void host.relist();
 						void apps.refreshPeople();
-						void accounts?.retell();
 					});
 				},
 			},
@@ -784,8 +788,7 @@ export async function openAgent(
 	// the family's apps as it lists them now, and who may build where Cliquet may not have it, not awaited.
 	if (cliquet !== undefined) {
 		await host.relist();
-		void apps.refresh();
-		void accounts?.retell();
+		void appsAgain();
 	}
 
 	/** The owner's page: every connector, with its tools' modes, and the app's own tools. */
