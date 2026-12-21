@@ -8,7 +8,8 @@ import { Duplex } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress } from "node:zlib";
-import { type Agent, NotYours } from "../src/agent/agent.ts";
+import type { Agent } from "../src/agent/agent.ts";
+import { NotYours } from "../src/agent/conversations.ts";
 import { FILE_MAX, type StoredFile } from "../src/agent/files.ts";
 import { UnknownEntry } from "../src/agent/model-choice.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
@@ -307,7 +308,7 @@ test("Ask again goes to the version it makes, and is refused for a message that 
 });
 
 test("Branch goes to the branch an answer makes, and is refused to a reader who is not the owner or while a run goes on", async () => {
-	const { NotYours } = await import("../src/agent/agent.ts");
+	const { NotYours } = await import("../src/agent/conversations.ts");
 	const { ForkError } = await import("../src/agent/forks.ts");
 	const asked: number[] = [];
 	const agent = fake({

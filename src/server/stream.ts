@@ -4,7 +4,8 @@ import type { Conversation, ConversationView } from "@earendil-works/pi-durable"
 import type { Context } from "hono";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { parseAccept } from "hono/utils/accept";
-import { context, NotYours } from "../agent/agent.ts";
+import { context } from "../agent/agent.ts";
+import { NotYours } from "../agent/conversations.ts";
 import { shownNotes } from "../agent/excerpt.ts";
 import type { ForkMarks } from "../agent/fork-model.ts";
 import type { PanelContext } from "../agent/librarian.ts";

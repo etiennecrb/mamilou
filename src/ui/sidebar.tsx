@@ -1,5 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { ChatSummary } from "../agent/agent.ts";
+import type { ChatSummary } from "../agent/chat-list.ts";
 import { initialNotes, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData } from "../agent/note-model.ts";
 import { dayNumber } from "../agent/zone.ts";
 import { assistantName, type Language, t } from "../i18n.ts";

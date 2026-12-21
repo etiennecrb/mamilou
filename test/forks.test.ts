@@ -316,7 +316,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 	const { Files } = await import("../src/agent/files.ts");
 	const { NotesSeen } = await import("../src/agent/notes.ts");
 	const { Thread } = await import("../src/agent/threads.ts");
-	const { NotYours } = await import("../src/agent/agent.ts");
+	const { NotYours } = await import("../src/agent/conversations.ts");
 	const { ForkError } = await import("../src/agent/forks.ts");
 	const agent = await openAgent();
 	try {

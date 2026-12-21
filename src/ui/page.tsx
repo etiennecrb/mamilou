@@ -1,6 +1,6 @@
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { ChatSummary } from "../agent/agent.ts";
+import type { ChatSummary } from "../agent/chat-list.ts";
 import type { ConnectorSwitch } from "../agent/connectors.ts";
 import type { PanelContext } from "../agent/librarian.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";

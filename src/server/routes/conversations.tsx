@@ -1,9 +1,11 @@
 import type { EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
-import { type Agent, type ChatSummary, context, type NewChat, NotYours } from "../../agent/agent.ts";
+import { type Agent, context, type NewChat } from "../../agent/agent.ts";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
 import { CREATE_MAX } from "../../agent/calendar.ts";
 import { isConnectorId } from "../../agent/catalog.ts";
+import type { ChatSummary } from "../../agent/chat-list.ts";
+import { NotYours } from "../../agent/conversations.ts";
 import { FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
 import type { OutgoingMessage } from "../../agent/messaging.ts";

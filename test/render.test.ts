@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/agent.ts";
+import type { ChatSummary } from "../src/agent/chat-list.ts";
 import type { Note } from "../src/agent/note-model.ts";
 import { preferredLanguage, t } from "../src/i18n.ts";
 

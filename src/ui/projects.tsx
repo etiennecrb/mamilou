@@ -8,7 +8,7 @@
 // `ProjectDeleteDialog` in `ui/sidebar.tsx`, which the sidebar's project menus open too).
 
 import type { Child } from "hono/jsx";
-import type { ChatSummary } from "../agent/agent.ts";
+import type { ChatSummary } from "../agent/chat-list.ts";
 import { excerptOf, excerptText, withoutTitle } from "../agent/excerpt.ts";
 import type { LibraryData } from "../agent/library.ts";
 import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath } from "../agent/note-model.ts";

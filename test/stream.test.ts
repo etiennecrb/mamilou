@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { type Context, Hono } from "hono";
-import { NotYours } from "../src/agent/agent.ts";
+import { NotYours } from "../src/agent/conversations.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
 import { type ChromeSource, streamConversation, streamEncoding, streamSnapshots } from "../src/server/stream.ts";
 
