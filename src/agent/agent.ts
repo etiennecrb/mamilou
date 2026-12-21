@@ -1606,6 +1606,12 @@ export async function openAgent(
 		tidyProject: (id) => descriptions.tidyProject(id),
 	});
 
+	/** Those the owner's page lists whatever they did: the owner and, with FAMILY, those it names. */
+	const knownPeople = (): string[] => [
+		config.ownerEmail,
+		...(config.signIn.mode === "header" ? config.signIn.family : []),
+	];
+
 	/** The people's names, by address. */
 	async function peopleNow(): Promise<PeopleData> {
 		return (await harness.snapshot(People, context)) ?? People.definition.initial();
@@ -2158,17 +2164,16 @@ export async function openAgent(
 							months: (): Promise<string[]> => costs.months(),
 							/** The limits, with their defaults applied. */
 							limits: (): Promise<Limits> => costs.limits(),
-							/** Change the limits; a LimitsError, which says why, changes nothing. */
-							setLimits: (change: LimitsChange): Promise<Limits> => costs.setLimits(change),
+							/**
+							 * Change the limits; a LimitsError, which says why, changes nothing. A cap for someone `people` does not
+							 * list, as from a form rendered before they were removed, is ignored.
+							 */
+							setLimits: (change: LimitsChange): Promise<Limits> => costs.setLimits(change, knownPeople()),
 							/**
 							 * Everyone the owner may cap, with this month's spend and their cap: whoever spent, the named people,
 							 * the owner and FAMILY, even before they spend.
 							 */
-							people: async (): Promise<PersonSpend[]> =>
-								costs.people(await peopleNow(), [
-									config.ownerEmail,
-									...(config.signIn.mode === "header" ? config.signIn.family : []),
-								]),
+							people: async (): Promise<PersonSpend[]> => costs.people(await peopleNow(), knownPeople()),
 							/** Whether person `email` may build apps: everyone by default. */
 							mayBuild: async (email: string): Promise<boolean> => (await accounts?.mayBuild(email)) ?? false,
 							/**

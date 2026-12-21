@@ -75,6 +75,8 @@ async function until(check: () => Promise<boolean> | boolean, what: string): Pro
 async function open(start: string) {
 	const built = costlyModels();
 	const agent = await openAgent(clockAt(Date.parse(start)), built);
+	// Named, the other is listed, so they can be capped before they spend.
+	await agent.as(OTHER).setName("You");
 	await agent
 		.as(OWNER)
 		.usage?.setLimits({ familyCap: null, ceiling: null, budget: null, personCaps: { [OWNER]: null, [OTHER]: null } });
