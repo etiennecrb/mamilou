@@ -839,6 +839,26 @@ test("an answer that edits a note many times leaves one version, from before its
 	});
 });
 
+test("an edit has the revisions its chip undoes unless it moved the note, whatever state it names", async () => {
+	await withHarness(async (harness) => {
+		const conversation = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		let at = 1_000;
+		const revisionOf = async (args: object) => {
+			at += 1_000;
+			const { details } = await noteTool(NOTE_EDIT_TOOL).execute(args, toolApi(harness, conversation, at), context);
+			return (details as NoteDetails).revision;
+		};
+		assert.deepEqual(await revisionOf({ ...films, append: "- [ ] Dune", state: "active" }), { after: 1 });
+		const alien = { note: films.note, append: "- [ ] Alien", state: "active" };
+		assert.deepEqual(await revisionOf(alien), { before: 1, after: 2 }, "an active note stays one");
+		assert.equal(await revisionOf({ note: films.note, state: "archived" }), undefined);
+		assert.equal(await revisionOf({ note: films.note, state: "active" }), undefined, "taken out of the archive");
+	});
+});
+
 test("an answer's edit of a note's names alone is undone and done again from its chip, as one of its text is", async () => {
 	await withHarness(async (harness) => {
 		const edit = (change: NoteEdit, by: Source) => harness.commit((tx) => editNotes(tx, change, by, ME), context);
