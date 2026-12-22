@@ -3,17 +3,17 @@
 // the person's own shared with the family from the Apps page once its dialog asked, and a list and a long conversation
 // for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
-// error, console error or failed request, and tries what the modules do: the shortcut hint, a draft kept, the settings
-// dialog, the search, a file in the viewer, a question answered, by a tap and by number keys, a card's answers kept as
-// the transcript is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown
-// as it leaves on a slow network and put back when it fails, a page back online that loads again unless the reader is
-// writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions
-// with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by
-// a long press on a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one
-// line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page
-// comes back to the foreground while its stream reconnects; and a person removed from the family once their address was
-// typed. What a context changes is its own, but for the faux apps service's one app, which the contexts take turns with
-// (`withApp`).
+// error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
+// where the focus goes, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a
+// tap and by number keys, a card's answers kept as the transcript is drawn again, a note's change undone from its chip,
+// what rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page
+// back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet,
+// the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a
+// phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at the
+// left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that
+// slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
+// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
+// service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -938,6 +938,98 @@ async function checkCard({ page, name, at, check }) {
 	);
 }
 
+/**
+ * The keyboard stays with what shows, on a conversation with a file: Escape in a message's editor closes the editor
+ * alone, beside the open panel; a file opened over a phone's page has the focus on a button that shows, and gives it
+ * back to its chip, in the app pinned to the home screen too, whose first button waits for the file; back from the
+ * viewer, the overview has it; and a closed sidebar is out of reach.
+ */
+async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
+	at("closing what is in front with Escape");
+	const state = (tab = page) =>
+		tab.evaluate(() => {
+			const sidebar = document.getElementById("sidebar");
+			const focused = document.activeElement;
+			return {
+				panel: document.documentElement.dataset.panel,
+				editing: document.querySelector("#entries [data-editing]") !== null,
+				sidebar: sidebar.inert === (sidebar.getAttribute("aria-hidden") === "true"),
+				open: sidebar.getAttribute("aria-hidden") === "false",
+				pane: focused
+					.closest(".panel-pane")
+					?.getAttributeNames()
+					.find((attribute) => attribute.startsWith("data-panel-")),
+				chip: focused.matches("#entries a[data-view-file]"),
+			};
+		});
+	const pressEscape = async (tab = page) => {
+		await tab.keyboard.press("Escape");
+		await tab.waitForTimeout(300);
+		return state(tab);
+	};
+	const openFile = async (tab) => {
+		await tab.locator("#entries a[data-view-file]").first().press("Enter");
+		await tab.waitForTimeout(300);
+		return state(tab);
+	};
+	const loaded = await state();
+	const toggle = page.locator("[data-panel-toggle]").first();
+	if (narrow) {
+		const pinned = await unworked.newPage();
+		await pinned.addInitScript(() => {
+			Object.defineProperty(Navigator.prototype, "standalone", { get: () => true });
+			Navigator.prototype.canShare = () => true;
+		});
+		await pinned.route("**/files/**", async (route) => {
+			await sleep(1000);
+			await route.continue().catch(() => undefined);
+		});
+		await pinned.goto(page.url());
+		const seen = [];
+		for (const tab of [page, pinned]) {
+			seen.push({ opened: await openFile(tab), closed: await pressEscape(tab) });
+		}
+		await pinned.close();
+		check(
+			`${name}: a file over a phone's page takes the focus, and closed gives it back`,
+			seen.every(
+				({ opened, closed }) => opened.pane === "data-panel-viewer" && closed.panel === undefined && closed.chip,
+			),
+			JSON.stringify(seen),
+		);
+	} else {
+		await toggle.click();
+		await page
+			.locator("#entries [data-edit-open]")
+			.first()
+			.evaluate((button) => button.click());
+		const edited = await pressEscape();
+		check(
+			`${name}: Escape in a message's editor closes the editor alone`,
+			!edited.editing && edited.panel === "overview" && edited.open === loaded.open,
+			JSON.stringify({ loaded, edited }),
+		);
+		await toggle.click();
+	}
+	await toggle.click();
+	await page.locator("[data-panel-overview] a[data-view-file]").first().press("Enter");
+	await page.waitForTimeout(300);
+	const viewing = await state();
+	const back = await pressEscape();
+	await toggle.evaluate((button) => button.click());
+	const left = await state();
+	check(
+		`${name}: Escape in the viewer goes back to the overview, which has the focus`,
+		viewing.pane === "data-panel-viewer" && back.pane === "data-panel-overview",
+		JSON.stringify({ viewing, back }),
+	);
+	check(
+		`${name}: the sidebar is out of reach while it is closed, and only then`,
+		loaded.sidebar && left.sidebar,
+		JSON.stringify({ loaded, left }),
+	);
+}
+
 async function sweep(
 	engine,
 	label,
@@ -1086,6 +1178,11 @@ async function sweep(
 	resume?.catch(() => {});
 
 	const at = (what) => steps.set(context, what);
+
+	// Playwright's routes miss what a page under a service worker sends in WebKit (the emulated iPhone: a message held
+	// back left at once), so the steps that hold back or make up an answer have their tabs in a context like this one
+	// without the worker.
+	const unworked = workers ? await context.browser().newContext({ ...options, serviceWorkers: "block" }) : context;
 
 	// The usage page's year grid cuts its oldest weeks on a narrow screen, and the names of their months hide rather
 	// than show their end at the edge (app/usage.js). Which name the edge cuts depends on the day and the width, so the
@@ -1464,6 +1561,7 @@ async function sweep(
 	await page.close();
 
 	const viewing = await look(withFile);
+	await checkKeyboard({ page: viewing, unworked, narrow, name, at, check });
 	await viewing.locator("#entries a[data-view-file]").first().click();
 	await viewing.waitForTimeout(1000);
 	const viewer = await viewing.evaluate(() => ({
@@ -1789,11 +1887,8 @@ async function sweep(
 
 	// On a slow network, a message shows faded as it leaves and the composer clears at once; it stays put through the
 	// snapshots of the answer streaming meanwhile, then gives way to the transcript's, once. One that fails goes back to
-	// the composer. In a tab of its own, unwatched: the failure is a 500 on purpose. Playwright's routes miss what a page
-	// under a service worker sends in WebKit (the emulated iPhone: the message left at once, and the 500 never came), so
-	// a context with the worker lends the tab to one like it without.
+	// the composer. In a tab of its own, unwatched: the failure is a 500 on purpose.
 	at("sending on a slow network");
-	const unworked = workers ? await context.browser().newContext({ ...options, serviceWorkers: "block" }) : context;
 	const slow = await open(unworked, asking.url());
 	const sending = async (text) => {
 		await slow.fill("#composer textarea[name=text]", text);

@@ -394,7 +394,8 @@ export function syncPanel() {
 	const sheet = panelCovers();
 	for (const region of [document.getElementById("sidebar"), panel()?.previousElementSibling]) {
 		if (region) {
-			region.inert = sheet;
+			// A closed sidebar stays out of reach whatever the panel does.
+			region.inert = sheet || region.getAttribute("aria-hidden") === "true";
 		}
 	}
 }
@@ -437,17 +438,30 @@ function setPanel(state) {
 	syncPanel();
 }
 
-/** Moves the focus into the panel when it covers the page, onto its first button. */
+/** The pane of the panel each of its states shows. */
+const PANES = {
+	overview: "[data-panel-overview]",
+	viewer: "[data-panel-viewer]",
+	note: "[data-panel-note]",
+	screen: "[data-panel-screen]",
+};
+
+/**
+ * Moves the focus onto the first button that takes it in the panel's pane: Back is hidden with nothing to go back to,
+ * and Share is off until its file is read (app/viewer.js).
+ */
+function focusPane(options) {
+	const pane = panel()?.querySelector(PANES[root.dataset.panel]);
+	pane?.querySelector("button:not([hidden], :disabled)")?.focus(options);
+}
+
+/** Moves the focus into the panel when it covers the page. */
 function focusPanel() {
 	if (panelBeside()) {
 		return;
 	}
 	panelOpener = document.activeElement;
-	const pane = panel()?.querySelector(
-		{ viewer: "[data-panel-viewer]", note: "[data-panel-note]", screen: "[data-panel-screen]" }[root.dataset.panel] ??
-			"[data-panel-overview]",
-	);
-	pane?.querySelector("button")?.focus();
+	focusPane();
 }
 
 export function closePanel() {
@@ -477,10 +491,18 @@ function openedAlone(opener) {
 	return box?.contains(opener) || !opener?.isConnected ? viewerOnly : true;
 }
 
+/** Goes back to the overview, the focus on its first button: the button that had it hides with the pane left. */
+function backToOverview() {
+	setPanel("overview");
+	focusPane({ preventScroll: true });
+}
+
 /** Leaves the viewer or the note pane: back to the overview, or closed when it opened on a closed panel. */
 export function leaveViewer() {
 	if (viewerOnly || !hasOverview()) {
 		closePanel();
+	} else if (panel().contains(document.activeElement)) {
+		backToOverview();
 	} else {
 		setPanel("overview");
 	}
@@ -541,7 +563,7 @@ function openPanelViewer(link) {
 		showPdf(box, text, link.href, file);
 	}
 	if (fromPanel) {
-		viewer.querySelector("button")?.focus({ preventScroll: true });
+		focusPane({ preventScroll: true });
 	} else {
 		focusPanel();
 	}
@@ -651,7 +673,7 @@ function openNote(id, opener) {
 	noteAddress(id);
 	markOpenNote();
 	if (fromPanel) {
-		pane.querySelector("button")?.focus({ preventScroll: true });
+		focusPane({ preventScroll: true });
 	} else {
 		focusPanel();
 	}
@@ -682,9 +704,7 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	if (button.hasAttribute("data-panel-back")) {
-		viewerOnly = false;
-		setPanel("overview");
-		panel()?.querySelector("[data-panel-overview] button")?.focus({ preventScroll: true });
+		backToOverview();
 	} else if (button.hasAttribute("data-panel-close") || root.dataset.panel !== undefined) {
 		closePanel();
 	} else {
