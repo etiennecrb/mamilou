@@ -1,5 +1,5 @@
-// Forms: whether the person has changed one since the server sent it, so a live update or a reload knows to wait, and
-// whether what it posted succeeded.
+// Forms: whether the person has changed one since the server sent it, so a live update or a reload knows to wait,
+// whether it answers a card, and whether what it posted succeeded.
 
 /** Whether the person changed `field` from what the server sent. */
 export function changed(field) {
@@ -19,6 +19,9 @@ export function unsaved(form) {
 		[...form.querySelectorAll("option")].some((option) => option.selected !== option.defaultSelected)
 	);
 }
+
+/** Whether `element` is a form that answers a card waiting for the person: a question's, or an approval's. */
+export const isAnswerForm = (element) => element?.matches?.("form[data-ask]") === true;
 
 /**
  * Whether the request an `htmx:afterRequest` event ends succeeded. One answered with HX-Redirect, as the draft page's

@@ -142,7 +142,7 @@ md.core.ruler.after("inline", "checklist", (state) => {
 	}
 });
 
-/** The button app/transcript.js gives a fenced code block: the markup is the app's own, around markdown-it's escaped code. */
+/** A fenced code block's button, which app/messages.js has copy its code: the app's own markup around markdown-it's. */
 function copyCodeButton(language: Language): string {
 	const label = md.utils.escapeHtml(t(language, "copyCode"));
 	const copied = md.utils.escapeHtml(t(language, "copied"));

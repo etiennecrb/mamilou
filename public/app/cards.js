@@ -1,6 +1,34 @@
-// Question cards from the keyboard: 1 to 9 pick an option of the question that has focus, and Enter sends a card whose
-// every question has an answer. Only while focus is in the card, or nowhere on the page, then on the latest open card:
-// never while typing, in the composer or in a card's own words, and never under a dialog.
+// Question cards: when one can be sent, and answering from the keyboard.
+import { isAnswerForm } from "./forms.js";
+
+/** Whether `field` answers something: an option picked, or words typed. */
+const filled = (field) =>
+	field.type === "radio" || field.type === "checkbox"
+		? field.checked
+		: field.type === "text" && field.value.trim() !== "";
+
+// --- Send ------------------------------------------------------------------------------------------------------
+// A card's Send waits for an answer: an option picked or words typed. The server draws it disabled, and every
+// transcript update draws it again, so it is set after each one too.
+export function syncAsk() {
+	for (const form of document.querySelectorAll("form[data-ask]")) {
+		const send = form.querySelector("[data-ask-send]");
+		if (send) {
+			send.disabled = ![...form.elements].some(filled);
+		}
+	}
+}
+
+document.addEventListener("input", (event) => {
+	if (isAnswerForm(event.target.form)) {
+		syncAsk();
+	}
+});
+
+// --- Keys ------------------------------------------------------------------------------------------------------
+// 1 to 9 pick an option of the question that has focus, and Enter sends a card whose every question has an answer. Only
+// while focus is in the card, or nowhere on the page, then on the latest open card: never while typing, in the composer
+// or in a card's own words, and never under a dialog.
 
 /** Whether keys typed in `element` are words: a field to type in. */
 const typing = (element) =>
@@ -17,11 +45,7 @@ const digitOf = (event) =>
 
 const OPEN_CARD = '.ask[id^="question-"]:not([data-state="closed"])';
 
-/** Whether a question has an answer: an option picked, or words typed. */
-const answered = (question) =>
-	[...question.querySelectorAll("input")].some((field) =>
-		field.type === "radio" || field.type === "checkbox" ? field.checked : field.value.trim() !== "",
-	);
+const answered = (question) => [...question.querySelectorAll("input")].some(filled);
 
 /** The card keys go to, and the question that has focus there, if any; none while focus is elsewhere. */
 function target() {

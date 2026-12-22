@@ -2656,7 +2656,7 @@ test("the composer's model picker names the entry right of the +, ticks it among
 		"right after the +, a button that names the entry",
 	);
 	assert.match(draft, /<input type="hidden" name="model" value="Quick" disabled=""\/>/, "sent once picked");
-	assert.match(draft, /data-label="Model: \{entry\}"/, "app/composer.js names the entry picked");
+	assert.match(draft, /data-label="Model: \{entry\}"/, "app/composer-menus.js names the entry picked");
 	assert.match(draft, /role="menu" id="composer-model-menu" aria-label="Choose the model">/);
 	const items = [
 		...draft.matchAll(/role="menuitemradio" aria-checked="(\w+)" data-model-option="([^"]*)">(.*?)<\/button>/gs),

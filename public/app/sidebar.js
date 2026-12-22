@@ -372,9 +372,9 @@ function closeSidebar() {
 }
 
 /**
- * Whether Escape is another's: an open dialog or menu, which closes itself; the page's search with words in it, which the
- * browser empties; a note being edited, whose words it leaves alone; a message's editor, which closes itself
- * (app/transcript.js).
+ * Whether Escape is another's: an open dialog or menu, which closes itself; the page's search with words in it, which
+ * the browser empties; a note being edited, whose words it leaves alone; a message's editor, which closes itself
+ * (app/messages.js).
  */
 const escapeTaken = (target) =>
 	document.querySelector("dialog[open], .dropdown-menu > [aria-expanded='true']") !== null ||

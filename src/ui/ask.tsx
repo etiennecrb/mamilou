@@ -92,8 +92,8 @@ function QuickQuestion({ id, call, question, post, language }: Open & { question
 }
 
 /**
- * Several questions, or one with several answers: options to tick, words of one's own for each, and one Send. app/composer.js
- * enables Send once something is picked or typed.
+ * Several questions, or one with several answers: options to tick, words of one's own for each, and one Send.
+ * app/cards.js enables Send once something is picked or typed.
  */
 function FormQuestions({ id, call, questions, post, language }: Open & { questions: readonly Question[] }) {
 	return (

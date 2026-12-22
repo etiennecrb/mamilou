@@ -24,12 +24,13 @@ import { moneyOf } from "./money.ts";
 
 /**
  * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
- * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is picked, dropped or pasted, and puts the server's chip for
- * it in the list; the chip's hidden input sends it with the message. Its "+" opens a menu: attach files, then the chat's
- * switches, each ticked while it is on, the library first and then the connectors, which a new chat's draft sends with its first message and a
- * conversation's posts at once (app/composer.js). Right of the "+", with more than one entry of MODELS, the model picker
- * names the entry the next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in.
- * With dictation, a mic left of Send records what the person says and puts its text in the composer (`Dictation`).
+ * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is
+ * picked, dropped or pasted, and puts the server's chip for it in the list; the chip's hidden input sends it with the
+ * message. Its "+" opens a menu: attach files, then the chat's switches, each ticked while it is on, the library first
+ * and then the connectors, which a new chat's draft sends with its first message and a conversation's posts at once
+ * (app/composer-menus.js). Right of the "+", with more than one entry of MODELS, the model picker names the entry the
+ * next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in. With dictation, a
+ * mic left of Send records what the person says and puts its text in the composer (`Dictation`).
  */
 export function Composer({
 	post,
@@ -97,11 +98,11 @@ export function Composer({
 				{switches
 					.filter((item) => item.post === undefined)
 					.map((item) => (
-						// Sent only once the person flips it (app/composer.js): until then, the new chat follows Settings.
+						// Sent only once the person flips it (app/composer-menus.js): until then, the new chat follows Settings.
 						<input type="hidden" name={item.name} value={item.on ? "on" : "off"} disabled />
 					))}
 				{picking !== undefined && picking.post === undefined && (
-					// Sent only once the person picks (app/composer.js): until then, the new chat follows `default`.
+					// Sent only once the person picks (app/composer-menus.js): until then, the new chat follows `default`.
 					<input type="hidden" name="model" value={picking.picker.current} disabled />
 				)}
 				<ul id="composer-files" class="composer-files" />
@@ -277,7 +278,8 @@ function Dictation({ language }: { language: Language }) {
  * The composer's model picker, right of its "+": a button that names the entry the next message goes out on, and a menu
  * of every entry, its model's name in the catalog under it, that one ticked. While the entry picked is no longer in
  * MODELS, `default` stands in for it, ticked, and the menu says so. A draft's pick goes in the hidden field its first
- * message carries, a conversation's posts at once (app/composer.js). The names are the owner's words: text, never markup.
+ * message carries, a conversation's posts at once (app/composer-menus.js). The names are the owner's words: text, never
+ * markup.
  */
 function ModelMenu({ picker, post, language }: { picker: ModelPicker; post?: string; language: Language }) {
 	const { options, current, missing } = picker;

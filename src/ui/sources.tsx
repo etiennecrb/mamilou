@@ -91,7 +91,7 @@ export function SourceRow({ source }: { source: WebSource }) {
  * numbers, each opening its page in a new tab. Past the first few and those it marks, the rest fold under "+N more",
  * which only hides them: they stay in the row, so opening it puts them after the others. `id`, its turn's first web
  * call, keeps the fold as the reader left it when the transcript is morphed. A mark in the text lights its chip, the
- * one with its number in its turn, while it is hovered or focused (`public/app/transcript.js`).
+ * one with its number in its turn, while it is hovered or focused (`public/app/messages.js`).
  */
 export function AnswerSources({ id, pages, language }: { id: string; pages: TurnPages; language: Language }) {
 	const { sources, marks } = pages;
