@@ -1,6 +1,6 @@
 // Dictation and read aloud's cloud voice (#55): the requests to the OpenAI-compatible endpoints the admin set
 // (TRANSCRIPTION and SPEECH in `config.ts`), each judged against the family's limits before it goes out and charged to
-// whoever asked once it answers (`usage.ts`).
+// whoever asked once it answers (`charging.ts`).
 //
 // The audio and the text only pass through: nothing here stores them, and a failure logs only the provider's host and
 // what went wrong, never an answer's body, which may echo the text. The error thrown carries neither, since anything
@@ -8,7 +8,8 @@
 
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { SpeechSetting, TranscriptionSetting } from "../config.ts";
-import type { Limit, ServiceKind } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
+import type { ServiceKind } from "./usage-model.ts";
 
 /** The longest recording priced, in seconds: the page stops one at 5 minutes. */
 const RECORDING_MAX_SECONDS = 300;

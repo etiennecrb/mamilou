@@ -21,7 +21,7 @@ import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { entriesOf } from "./scan.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
-import { carrySpend } from "./usage.ts";
+import { carrySpend } from "./usage-model.ts";
 
 /** What making a fork works with: the open Harness, and how the fork gets its model and its extensions. */
 export type ForkMakingDeps = {
@@ -75,7 +75,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
 	 * - its extensions as they are now, without a scheduled run's;
 	 * - its entry of MODELS, and the model it gives;
-	 * - what it cost (`usage.ts`), whose ceiling it is held to.
+	 * - what it cost (`usage-model.ts`), whose ceiling it is held to.
 	 */
 	async function forkIn(
 		source: ConversationId,

@@ -28,7 +28,7 @@ import { firstMessage, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { oneLine, PREVIEW_MAX } from "./text.ts";
 import { readable, type ThreadState, threadOwner } from "./threads.ts";
 import { byOf, openCall, openProposals, turnEnd } from "./transcript.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 
 const context = BACKGROUND_CONTEXT;
 

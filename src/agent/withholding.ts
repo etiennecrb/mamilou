@@ -1,6 +1,6 @@
-// What a limit of the family's (`usage.ts`) keeps from the model before an input goes to a conversation: a card's
-// decision, a scheduled run, a message moved up, and what a failed run left queued. A message's own is judged in the
-// commit that admits it (`messaging.ts`), and one queued behind a run when that run ends (`caps.ts`).
+// What a limit of the family's (`usage-limits.ts`) keeps from the model before an input goes to a conversation: a
+// card's decision, a scheduled run, a message moved up, and what a failed run left queued. A message's own is judged in
+// the commit that admits it (`messaging.ts`), and one queued behind a run when that run ends (`caps.ts`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -14,7 +14,7 @@ import {
 import { limitAfter, limitNotice, withdrawLeftovers, withholdIn } from "./caps.ts";
 import { NOTICE } from "./steps.ts";
 import { Thread, type ThreadState } from "./threads.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -24,7 +24,7 @@ export type WithholdingDeps = {
 	/** The Harness clock. */
 	now(): number;
 	/**
-	 * The family's limits (`usage.ts`): inside a commit, what keeps a person's next input to a conversation (the
+	 * The family's limits (`usage-limits.ts`): inside a commit, what keeps a person's next input to a conversation (the
 	 * family's without one) from the model, and what settles once every response stored so far is counted, to await
 	 * before.
 	 */

@@ -22,7 +22,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent, RemovalRefused } = await import("../src/agent/agent.ts");
 const { costlyModels } = await import("./costly-model.ts");
-const { WARN_AT, CEILING } = await import("../src/agent/usage.ts");
+const { WARN_AT, CEILING } = await import("../src/agent/usage-limits.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { moneyOf } = await import("../src/ui/money.ts");
 

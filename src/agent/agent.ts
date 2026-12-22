@@ -95,18 +95,9 @@ import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { type RequestIds, requestIdsOf } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
-import {
-	type ConversationCost,
-	foldSpend,
-	type Limits,
-	type LimitsChange,
-	ledger,
-	type PersonSpend,
-	startSpend,
-	UsageLimits,
-	UsageMonth,
-	type UsageReport,
-} from "./usage.ts";
+import { type ConversationCost, foldSpend, ledger, type PersonSpend, type UsageReport } from "./usage.ts";
+import { type Limits, type LimitsChange, UsageLimits } from "./usage-limits.ts";
+import { startSpend, UsageMonth } from "./usage-model.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS, type Voices, voices } from "./voice.ts";
 
 export const context = BACKGROUND_CONTEXT;
@@ -522,7 +513,7 @@ export async function openAgent(
 			onReport: (report) => console.error(`[pi-durable] ${report.kind}`, report.error),
 			// A test's clock; the clocks' sleeps are stored on it.
 			...(clock === undefined ? {} : { now: clock.now, setTimer: clock.setTimer }),
-			// Every conversation counts its spend from the commit that makes it (`usage.ts`).
+			// Every conversation counts its spend from the commit that makes it (`usage-model.ts`).
 			conversationCreated: (tx, conversation) => startSpend(tx, conversation.id),
 		},
 		context,

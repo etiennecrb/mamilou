@@ -43,7 +43,7 @@ import {
 	withRun,
 } from "./schedules.ts";
 import { Thread } from "./threads.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 import { DAY_MS } from "./zone.ts";
 
 /** The app's own conversation, which owns the clocks, by its id, once made. */

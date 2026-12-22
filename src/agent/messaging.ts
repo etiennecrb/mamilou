@@ -19,6 +19,7 @@ import type { Language } from "../i18n.ts";
 import { answerWatch, steerRequest } from "./answer-watch.ts";
 import { ANSWER, type AnswerData, ASK_TOOL, Asking, answersOf, answerText, questionsOf, type Reply } from "./ask.ts";
 import { LimitReached, payerOf, withholdIn } from "./caps.ts";
+import type { Charger } from "./charging.ts";
 import { addUploads, BadFile, type FileStore, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { collectIntoProject } from "./library-tools.ts";
@@ -30,7 +31,6 @@ import { inputOf, quoteOf, summaryOf } from "./said.ts";
 import { chatSource, storedTitle, Thread, type ThreadState, Title, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, openCall, sentBefore } from "./transcript.ts";
-import type { Charger } from "./usage.ts";
 import { type WithholdingDeps, withholding } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;

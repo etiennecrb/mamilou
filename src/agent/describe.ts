@@ -14,13 +14,13 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
+import type { Charger } from "./charging.ts";
 import { type Charge, completeText, type RequestImage } from "./complete.ts";
 import type { FileStore } from "./files.ts";
 import { applyDescription, cleanDescription, emptyLibrary, Library } from "./library.ts";
 import { improveSummary, projectNote, readNotes } from "./notes.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { unwrapped } from "./text.ts";
-import type { Charger } from "./usage.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
 type Excerpt = { text?: string; image?: RequestImage };

@@ -45,19 +45,8 @@ import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedul
 import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { Thread, type ThreadState, threadOwner, threadState } from "./threads.ts";
 import { byOf } from "./transcript.ts";
-import {
-	ConversationSpend,
-	type Limit,
-	type Limits,
-	limitReached,
-	limitsOf,
-	type MonthTotals,
-	monthOf,
-	pendingCost,
-	plus,
-	UsageLimits,
-	UsageMonth,
-} from "./usage.ts";
+import { type Limit, type Limits, limitReached, limitsOf, UsageLimits } from "./usage-limits.ts";
+import { ConversationSpend, type MonthTotals, monthOf, pendingCost, plus, UsageMonth } from "./usage-model.ts";
 
 const LIMITS: ReadonlySet<string> = new Set<Limit>(["family", "person", "ceiling"]);
 
@@ -207,7 +196,7 @@ export async function limitAfter(
 }
 
 /**
- * Who pays the run input `entry` starts in a conversation of thread `thread`, as the ledger says (`usage.ts`): a
+ * Who pays the run input `entry` starts in a conversation of thread `thread`, as the ledger says (`charging.ts`): a
  * scheduled run's task owner, or the family (`undefined`) for a family task's, whoever pressed "Run now"; any other
  * input's writer, or the thread's owner.
  */
@@ -254,7 +243,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 		return { totals: plus(totals, pending, await payerNow(api, context)), limits, spent };
 	}
 
-	/** Who pays the run under way in conversation `api.conversationId` (`usage.ts`): the family for a family task's. */
+	/** Who pays the run under way in the call's conversation (`charging.ts`): the family for a family task's. */
 	async function payerNow(api: HookApi, context: Context): Promise<string | undefined> {
 		const id = api.conversationId;
 		const thread = await threadState(api, id, context);

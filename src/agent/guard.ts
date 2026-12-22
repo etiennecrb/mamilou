@@ -9,6 +9,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
+import type { Charger } from "./charging.ts";
 import { type Charge, completeText } from "./complete.ts";
 import { MESSAGE } from "./message-model.ts";
 import { textOfUserEntry } from "./said.ts";
@@ -16,7 +17,6 @@ import { entriesOf } from "./scan.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { cleanAnswer, cut } from "./text.ts";
-import type { Charger } from "./usage.ts";
 import { addressKey, WEB_FETCH_TOOL, WEB_TOOLS, webSourcesOf } from "./web.ts";
 
 /** How long the judge may take before the call waits on a card instead. */

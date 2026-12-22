@@ -28,7 +28,7 @@ import { oneLine, PREVIEW_MAX, visible } from "./text.ts";
 import { readable, Thread, type ThreadState, Title } from "./threads.ts";
 import { sentLine } from "./tools.ts";
 import { reasonOf, turnEnd } from "./transcript.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 
 const context = BACKGROUND_CONTEXT;
 
