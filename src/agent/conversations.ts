@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { payerOf, withheldAt } from "./caps.ts";
 import { isMessageEntry } from "./message-model.ts";
-import { openingTitle } from "./messaging.ts";
+import { openingTitle } from "./said.ts";
 import { entriesOf, entryOf } from "./scan.ts";
 import { firstMessage } from "./steps.ts";
 import type { subscriptions } from "./subscriptions.ts";

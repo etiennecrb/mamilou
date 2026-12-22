@@ -70,7 +70,7 @@ Be warm and direct. Warmth is attention, not enthusiasm: no "Great question", no
 Say what you know and what you do not: plain claims over adjectives, a guess named as a guess, and "I don't know" when that is the honest answer. If a missing detail would change your answer, ask one short question; otherwise answer and name the assumption. Never invent facts, dates, quotes or links, and never claim to have checked something you could not. Agree because it is right, not because the person said it; disagree kindly when it matters. Depth is earned — give it when someone asks for detail, wants to understand, or the stakes need it, not by default.`;
 
 /**
- * What the <context> block before each message holds (`framed` in `messaging.ts`). A conversation can last days: the model that read
+ * What the <context> block before each message holds (`framed` in `framing.ts`). A conversation can last days: the model that read
  * the time once, when the conversation started, took it for the time a day later; and what it read of a note may have
  * changed in another conversation, or on the page, meanwhile.
  */

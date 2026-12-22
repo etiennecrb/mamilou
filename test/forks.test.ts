@@ -725,7 +725,7 @@ function said(entries: readonly { kind: string; data?: unknown }[]): string[] {
 
 test("editing a message makes a version of the thread from it, one row with arrows to the others, and one thread to delete", async () => {
 	const { ForkError } = await import("../src/agent/forks.ts");
-	const { textOfUserEntry } = await import("../src/agent/messaging.ts");
+	const { textOfUserEntry } = await import("../src/agent/said.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
