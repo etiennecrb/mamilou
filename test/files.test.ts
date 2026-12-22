@@ -1205,3 +1205,41 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 		await agent.close();
 	}
 });
+
+test("the same bytes attached under two names download under each its own, and are previewed as it says", async () => {
+	const { openAgent } = await import("../src/agent/agent.ts");
+	const { createApp } = await import("../src/server/app.tsx");
+	const agent = await openAgent();
+	try {
+		const app = createApp(agent, { identify: async () => OWNER });
+		const files: { sha: string; name: string }[] = [];
+		for (const name of ["prices.csv", "prices.txt"]) {
+			const stored = await agent.upload(
+				(async function* () {
+					yield bytes("a;b\n1;2\n");
+				})(),
+				name,
+			);
+			assert.ok(stored.ok);
+			files.push({ sha: stored.file.sha, name });
+		}
+		assert.equal(files[0]?.sha, files[1]?.sha);
+		const id = await agent.as(OWNER).start({ text: "Two files", files }, "files-two-names", "en");
+		const page = await (await app.request(`/c/${id}`)).text();
+		for (const { sha, name } of files) {
+			const response = await app.request(`/c/${id}/files/${sha}/${name}`);
+			await response.body?.cancel();
+			assert.match(response.headers.get("content-disposition") ?? "", new RegExp(`"${name}"`));
+			const [, address] = new RegExp(`data-view-file="${name}" data-preview="([^"]+)"`).exec(page) ?? [];
+			assert.ok(address, `${name} opens in the viewer`);
+			const preview = await (await app.request(address)).text();
+			assert.equal(preview.includes("<table"), name.endsWith(".csv"), `${name} is drawn as what it is`);
+		}
+		// Any other name is still only what the browser saves it as.
+		const renamed = await app.request(`/c/${id}/files/${files[0]?.sha}/else.csv`);
+		await renamed.body?.cancel();
+		assert.equal(renamed.status, 200);
+	} finally {
+		await agent.close();
+	}
+});

@@ -81,22 +81,22 @@ export function fileRoutes(app: Hono<Env>): void {
 		return c.html(await (<UploadChip file={result.file} language={language} />).toString());
 	});
 
-	// A file a conversation lists, uploaded or made by the assistant. The name in the URL is only what the browser saves
-	// it as.
+	// A file a conversation lists, uploaded or made by the assistant. The name in the URL only tells apart those with the
+	// same bytes.
 	app.get(
 		"/c/:id/files/:sha/:name",
 		onConversation(async (c, conversation) => {
-			const file = await me(c).file(conversation.id, c.req.param("sha") ?? "");
+			const file = await me(c).file(conversation.id, c.req.param("sha") ?? "", c.req.param("name"));
 			return file === undefined ? c.notFound() : fileResponse(c, file);
 		}),
 	);
 
 	// A text file as the viewer shows it (Markdown, a table, JSON or plain text), rendered here as an answer is, from
-	// at most PREVIEW_BYTES of it. Any other file has no preview.
+	// at most PREVIEW_BYTES of it. Any other file has no preview. A page drawn before the name was in the URL has none.
 	app.get(
-		"/c/:id/previews/:sha",
+		"/c/:id/previews/:sha/:name?",
 		onConversation(async (c, conversation) => {
-			const file = await me(c).file(conversation.id, c.req.param("sha") ?? "");
+			const file = await me(c).file(conversation.id, c.req.param("sha") ?? "", c.req.param("name"));
 			return file === undefined ? c.notFound() : previewResponse(c, file);
 		}),
 	);

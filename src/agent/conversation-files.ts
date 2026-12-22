@@ -19,14 +19,15 @@ type ConversationFilesDeps = {
 export function conversationFiles({ harness, store, threadOf }: ConversationFilesDeps) {
 	return (person: string) => ({
 		/**
-		 * A file a conversation they read lists, by its hash; `undefined` when it lists none with that hash, or its
-		 * bytes are gone (a database restored without its files).
+		 * A file a conversation they read lists, by its hash, the one of that `name` when several have the same bytes;
+		 * `undefined` when it lists none with that hash, or its bytes are gone (a database restored without its files).
 		 */
-		async file(id: ConversationId, sha: string): Promise<StoredFile | undefined> {
+		async file(id: ConversationId, sha: string, name?: string): Promise<StoredFile | undefined> {
 			if (!isSha(sha) || !readable(await threadOf(id), person)) {
 				return undefined;
 			}
-			const file = (await harness.snapshot(Files, id, context))?.files.find((listed) => listed.sha === sha);
+			const files = (await harness.snapshot(Files, id, context))?.files.filter((listed) => listed.sha === sha);
+			const file = files?.find((listed) => listed.name === name) ?? files?.[0];
 			return file !== undefined && (await store.size(sha)) !== undefined ? file : undefined;
 		},
 		/**
