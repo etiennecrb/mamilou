@@ -325,8 +325,11 @@ function failureOf(error: unknown): McpFailure | undefined {
  */
 const KEPT_SCREEN_MAX = 128 * 1024;
 
-/** A screen kept with its call: the `ui://` page that draws it, and the structured result it was handed. */
-export type KeptScreen = { page: string; result: JsonObject };
+/**
+ * A screen kept with its call: the `ui://` page that draws it, the structured result it was handed, and whom the call
+ * acted as (`as`), for a server each of whose callers has a connection of their own (`Callers`).
+ */
+export type KeptScreen = { page: string; result: JsonObject; as?: string };
 
 /** The screen a call's `details` kept (`keptScreen`), when they kept one whole; `undefined` otherwise. */
 export function keptScreenOf(details: unknown): KeptScreen | undefined {
@@ -337,12 +340,16 @@ export function keptScreenOf(details: unknown): KeptScreen | undefined {
 		typeof result === "object" &&
 		result !== null &&
 		!Array.isArray(result)
-		? { page: panel.page, result: result as JsonObject }
+		? {
+				page: panel.page,
+				result: result as JsonObject,
+				...(typeof panel.as === "string" ? { as: panel.as } : {}),
+			}
 		: undefined;
 }
 
-/** The screen `tool`'s call showed, to keep with it, when it is short enough; `undefined` otherwise. */
-function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult): KeptScreen | undefined {
+/** The screen `tool`'s call as `as` showed, to keep with it, when it is short enough; `undefined` otherwise. */
+function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult, as: string | undefined): KeptScreen | undefined {
 	const page = screenPageOf(tool);
 	const structured = result.structuredContent;
 	if (page === undefined || typeof structured !== "object" || structured === null || Array.isArray(structured)) {
@@ -350,7 +357,9 @@ function keptScreen(tool: Pick<Tool, "_meta">, result: CallToolResult): KeptScre
 	}
 	// Parsed again from its JSON: the transcript keeps JSON only.
 	const json = JSON.stringify(structured);
-	return json.length > KEPT_SCREEN_MAX ? undefined : { page, result: JSON.parse(json) as JsonObject };
+	return json.length > KEPT_SCREEN_MAX
+		? undefined
+		: { page, result: JSON.parse(json) as JsonObject, ...(as === undefined ? {} : { as }) };
 }
 
 /**
@@ -670,10 +679,14 @@ function keeper(options: McpServerOptions): Keeper {
 export type McpListing = { tools: Tool[]; instructions?: string; deferred?: true };
 
 /**
- * How a call of tool `tool` (the server's name) with `args` in conversation `id` goes, through its connection, or the
- * sentence the model reads when there is none.
+ * How a call of tool `tool` (the server's name) with `args` in conversation `id` goes: through its connection, with
+ * whom it acts as when each caller has their own (`Callers`), or the sentence the model reads when there is none.
  */
-type KeeperOf = (id: ConversationId, tool: string, args: unknown) => Promise<Pick<Keeper, "call"> | string>;
+type KeeperOf = (
+	id: ConversationId,
+	tool: string,
+	args: unknown,
+) => Promise<{ keep: Pick<Keeper, "call">; as?: string } | { refused: string }>;
 
 /**
  * What the model reads when a person's sign-in ends during a call, its token refused: it cannot be renewed without them,
@@ -748,13 +761,13 @@ function mcpExtension(
 			execute: async (args, api) => {
 				// Its connection is chosen last: the server may be built again while `prepare` waits, its old ones closed.
 				const sent = hooks?.prepare === undefined ? args : await hooks.prepare(tool.name, args, api.conversationId);
-				const keep = await keeperOf(api.conversationId, tool.name, args);
-				if (typeof keep === "string") {
-					return { output: [{ type: "text" as const, text: keep }], isError: true };
+				const through = await keeperOf(api.conversationId, tool.name, args);
+				if ("refused" in through) {
+					return { output: [{ type: "text" as const, text: through.refused }], isError: true };
 				}
 				let result: CallToolResult;
 				try {
-					result = await keep.call(tool.name, sent, safe);
+					result = await through.keep.call(tool.name, sent, safe);
 				} catch (error) {
 					if (error instanceof McpOAuthAuthorizationRequiredError) {
 						const text = error instanceof SignInHeldError ? SIGN_IN_HELD : SIGN_IN_ENDED;
@@ -781,7 +794,8 @@ function mcpExtension(
 					screenPageOf(tool) !== undefined &&
 					result.isError !== true &&
 					result.structuredContent !== undefined;
-				const panel = screen && hooks?.keepsScreen?.(tool.name) === true ? keptScreen(tool, result) : undefined;
+				const panel =
+					screen && hooks?.keepsScreen?.(tool.name) === true ? keptScreen(tool, result, through.as) : undefined;
 				const content = instead === undefined ? toLlmContent(result) : [{ type: "text" as const, text: instead }];
 				return {
 					output:
@@ -844,7 +858,7 @@ export async function openMcpServer(options: McpServerOptions): Promise<McpServe
 	// than keep a session nothing can call.
 	try {
 		const listing = await listingOf(keep, options);
-		return { ...mcpExtension(options.name, listing, async () => keep), close: () => keep.close() };
+		return { ...mcpExtension(options.name, listing, async () => ({ keep })), close: () => keep.close() };
 	} catch (error) {
 		await keep.close();
 		throw error;
@@ -910,10 +924,10 @@ export function storedMcpServer(
 	};
 	const keeperOf: KeeperOf = async (id, tool, args) => {
 		if (callers === undefined) {
-			return keep;
+			return { keep };
 		}
 		const as = await callers.of(id, tool, args);
-		return typeof as === "string" ? keeperAs(as) : as.refused;
+		return typeof as === "string" ? { keep: keeperAs(as), as } : as;
 	};
 	/** Every connection, the server's own first, each given up as `end` says. */
 	const all = async (end: (keeping: Keeper) => Promise<void>) => {
@@ -1068,7 +1082,9 @@ export function personalMcpServer(name: string, listing: McpListing, opening: st
 			}
 		}
 	};
-	const keeperOf: KeeperOf = async (id) => ({ call: (tool, args, safe) => callFor(id, tool, args, safe) });
+	const keeperOf: KeeperOf = async (id) => ({
+		keep: { call: (tool, args, safe) => callFor(id, tool, args, safe) },
+	});
 	return {
 		...mcpExtension(name, listing, keeperOf, { opening }),
 		drop,
