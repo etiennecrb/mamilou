@@ -1020,37 +1020,25 @@ export function messenger(deps: MessengerDeps) {
 			if (readers.reads(person, conversation.id) || !readable(await threadOf(conversation.id), person)) {
 				return;
 			}
-			// iOS already says it is from Mamilou, on a line of its own under the title.
 			const named = await titleOf(conversation.id);
-			const title = (language: Language) => named ?? t(language, "newConversation");
-			const end =
-				settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : { failed: true };
-			if (stopped !== undefined) {
-				await notify(person, conversation.id, (language) => ({
-					title: title(language),
-					body: t(language, noticeKey(stopped, person === owner, true)),
-					urgency: "normal",
-				}));
-			} else if (end.failed) {
-				await notify(person, conversation.id, (language) => ({
-					title: title(language),
-					body: t(language, "pushNoAnswer"),
-					urgency: "normal",
-				}));
-			} else if (await waitsOnAnswer(conversation.id)) {
-				const question = await questionWaiting(conversation);
-				await notify(person, conversation.id, (language) => ({
-					title: title(language),
-					body: question ?? t(language, "threadWaiting"),
-					urgency: "high",
-				}));
-			} else {
-				await notify(person, conversation.id, (language) => ({
-					title: title(language),
-					body: end.line ?? t(language, "pushAnswered"),
-					urgency: "normal",
-				}));
-			}
+			const end = settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : undefined;
+			const asked = stopped === undefined && end?.failed === false && (await waitsOnAnswer(conversation.id));
+			const question = asked ? await questionWaiting(conversation) : undefined;
+			const line = (language: Language) => {
+				if (stopped !== undefined) {
+					return t(language, noticeKey(stopped, person === owner, true));
+				}
+				if (end === undefined || end.failed) {
+					return t(language, "pushNoAnswer");
+				}
+				return asked ? (question ?? t(language, "threadWaiting")) : (end.line ?? t(language, "pushAnswered"));
+			};
+			await notify(person, conversation.id, (language) => ({
+				// iOS already says it is from Mamilou, on a line of its own under the title.
+				title: named ?? t(language, "newConversation"),
+				body: line(language),
+				urgency: asked ? "high" : "normal",
+			}));
 		} catch (error) {
 			logFailure(`notifying about conversation ${conversation.id} failed`, error);
 		}
