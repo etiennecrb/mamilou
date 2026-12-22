@@ -4,7 +4,7 @@ import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";
 import { ADMINISTRATORS, ConnectorRow, OwnModeLine, ownModeText } from "../../ui/connector-settings.tsx";
-import { problemText } from "../../ui/connectors.tsx";
+import { problemText } from "../../ui/connector-words.ts";
 import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { fileResponse } from "../files.tsx";

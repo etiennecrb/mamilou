@@ -26,7 +26,8 @@ const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, 
 );
 const { sealer } = await import("../src/agent/seal.ts");
 const { APP, withConnectors } = await import("./connector-fixture.ts");
-const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
+const { ReviewView } = await import("../src/ui/connector-review.tsx");
+const { ConnectorsView } = await import("../src/ui/connectors.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 const { t } = await import("../src/i18n.ts");
 

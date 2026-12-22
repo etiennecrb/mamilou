@@ -25,7 +25,8 @@ import { modeIn } from "../src/agent/modes.ts";
 import { sealer } from "../src/agent/seal.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
-import { ConnectorsView, ReviewView } from "../src/ui/connectors.tsx";
+import { ReviewView } from "../src/ui/connector-review.tsx";
+import { ConnectorsView } from "../src/ui/connectors.tsx";
 import { problemOf } from "./connector-fixture.ts";
 import { overLoopback, type Sent } from "./loopback.ts";
 
