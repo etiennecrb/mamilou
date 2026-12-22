@@ -1,27 +1,19 @@
 // One turn of the assistant: its responses as items (what it wrote, its steps, its cards, what it showed), and the
 // items as the page draws them. The transcript and the live part both draw their turns here.
 
-import type { AssistantMessage, ImageContent, TextContent, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
-import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
+import type { AssistantMessage, ImageContent, TextContent, ToolCall } from "@earendil-works/pi-ai";
+import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { AnswerData, ApprovalDetails, GrantData } from "../agent/ask.ts";
-import { type CalendarAnswerData, proposalOf } from "../agent/calendar.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../agent/commons.ts";
 import { excerptDetailsOf, SHOW_NOTE_TOOL } from "../agent/excerpt.ts";
 import { artifactOf, assetOf, assetsOf } from "../agent/files.ts";
-import type { LibraryRequestDetails } from "../agent/library.ts";
 import { MAP_TOOL, mapOf } from "../agent/map.ts";
-import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData, NoteVersions } from "../agent/note-model.ts";
-import { type SchedulingData, scheduleProposalOf } from "../agent/schedules.ts";
 import {
 	type CallStates,
+	type Card,
+	cardOf,
 	firstMessage,
-	isCalendarProposal,
-	isGrantRequest,
-	isHeld,
-	isQuestion,
-	isScheduleProposal,
 	isScreen,
 	isShown,
 	isStep,
@@ -31,22 +23,45 @@ import {
 	runsOf,
 	stepId,
 } from "../agent/steps.ts";
-import type { ToolLabels } from "../agent/tool-labels.ts";
 import { WEB_TOOLS } from "../agent/web.ts";
-import { isMessageKey, type Language, t } from "../i18n.ts";
-import { Activity, type ToolResult } from "./activity.tsx";
-import { ApprovalCard } from "./approval.tsx";
+import { type Language, t } from "../i18n.ts";
+import { Activity, type StepDraw, type StepItem, type ToolResult } from "./activity.tsx";
 import { ScreenChip } from "./apps.tsx";
-import { QuestionCard } from "./ask.tsx";
-import { CalendarCard } from "./calendar.tsx";
+import { type Cards, drawCard } from "./cards.tsx";
 import { ArtifactCard, Gallery, type GalleryPicture } from "./files.tsx";
 import { CircleDollarSignIcon } from "./icons.tsx";
-import { GrantCard, type GrantDraw } from "./library.tsx";
 import { MapEmbed } from "./map.tsx";
 import { type Marks, markdown } from "./markdown.ts";
 import { NoteExcerpt } from "./notes.tsx";
-import { ScheduleCard } from "./scheduled.tsx";
 import { type TurnPages, turnPages } from "./sources.tsx";
+
+/**
+ * One thing a turn shows, in order: what the assistant wrote, a step of its work, a card the person answers, a map,
+ * pictures, a note or a file it shows (`shown`), a screen it opened, or an alert.
+ */
+export type Item =
+	| StepItem
+	| Card
+	| { kind: "text"; text: string }
+	| { kind: "shown"; call: ToolCall }
+	| { kind: "screen"; call: ToolCall }
+	| { kind: "alert"; node: Child; failed: boolean };
+
+export const isStepItem = (item: Item): item is StepItem => item.kind === "step";
+
+/** What a turn is drawn with, beside what its steps are. */
+export type Draw = StepDraw & {
+	/** The pages the turn's web tools returned that its answer's marks cite, numbered (`sources.tsx`). */
+	marks?: Marks;
+	/** What its cards are drawn with: only the transcript has it. */
+	cards?: Cards;
+	/** The browser key the maps are drawn with; without it there is no map to draw. */
+	mapsKey?: string;
+	/** The notes the reader sees, which the excerpts the assistant showed are drawn from, as they are now. */
+	notes?: NotesData;
+	/** The versions of the notes the answers changed, as the reader sees them, which say whether a change was undone. */
+	versions?: NoteVersions;
+};
 
 function Markdown({ text, language, marks }: { text: string; language: Language; marks?: Marks }) {
 	return <div class="md" dangerouslySetInnerHTML={{ __html: markdown(text, language, undefined, marks) }} />;
@@ -58,88 +73,6 @@ export function textOf(content: string | readonly (TextContent | ImageContent)[]
 	}
 	return content.map((part) => (part.type === "text" ? part.text : t(language, "image"))).join("\n");
 }
-
-/**
- * One thing a turn shows, in order: what the assistant wrote, a step of its work, a question it asks, a map it shows or
- * a file it hands over (`shown`), or an alert.
- */
-export type Item =
-	| { kind: "text"; text: string }
-	| { kind: "step"; id: string; part: ThinkingContent | ToolCall; streaming: boolean }
-	| { kind: "question"; call: ToolCall }
-	| { kind: "grant"; call: ToolCall }
-	| { kind: "approval"; call: ToolCall }
-	| { kind: "calendar"; call: ToolCall }
-	| { kind: "schedule"; call: ToolCall }
-	| { kind: "shown"; call: ToolCall }
-	| { kind: "screen"; call: ToolCall }
-	| { kind: "alert"; node: Child; failed: boolean };
-
-export type StepItem = Extract<Item, { kind: "step" }>;
-
-export const isStepItem = (item: Item): item is StepItem => item.kind === "step";
-
-/** What the steps and groups of a turn are drawn with. */
-export type Draw = {
-	language: Language;
-	/** The pages the turn's web tools returned that its answer's marks cite, numbered (`sources.tsx`). */
-	marks?: Marks;
-	/** The files the person deleted, by `removedKey`: the transcript shows them as gone. */
-	removed?: ReadonlySet<string>;
-	labels?: ToolLabels;
-	results: ReadonlyMap<string, ToolResult>;
-	/** What running calls have printed so far, by call id: only the live part has any. */
-	output?: ReadonlyMap<string, string>;
-	/** The recaps written for finished groups, by group id. */
-	recaps?: ReadonlyMap<string, string>;
-	/** The error a retry follows, while the run retries: only the live part has one. */
-	retry?: string;
-	/**
-	 * The question cards that take an answer, by call id, and where it is sent; the person's answers, by call id. Only
-	 * the transcript has them: a card the live part draws is still being written.
-	 */
-	questions?: { post: string; open: ReadonlySet<string>; answers: ReadonlyMap<string, AnswerData> };
-	/**
-	 * The requests to read the library, like the questions: those still open, the person's answers, by call id, the
-	 * library's files they name, and the calls made after a web tool. Only the transcript has them.
-	 */
-	grants?: {
-		post: string;
-		open: ReadonlySet<string>;
-		answers: ReadonlyMap<string, GrantData>;
-		files: GrantDraw["files"];
-		web: ReadonlySet<string>;
-	};
-	/** The calls held for the person's approval: those still open, by call id, and where an answer goes. */
-	approvals?: { post: string; open: ReadonlySet<string> };
-	/** The proposed changes to the calendar, like the requests: those still open, the decisions and the calls after web. */
-	calendar?: {
-		post: string;
-		open: ReadonlySet<string>;
-		answers: ReadonlyMap<string, CalendarAnswerData>;
-		web: ReadonlySet<string>;
-	};
-	/** The proposed schedules, like the calendar's, with the zone their times are in. */
-	schedules?: {
-		post: string;
-		open: ReadonlySet<string>;
-		answers: ReadonlyMap<string, SchedulingData>;
-		web: ReadonlySet<string>;
-		timeZone: string;
-		/** The time now, from which an open card counts the next runs. */
-		now: number;
-		/** The entries of MODELS, and the conversation's, which a new schedule's card offers. */
-		models?: ModelPicker;
-	};
-	/** The conversation, whose files the cards download from. */
-	conversation?: ConversationId;
-	/** The browser key the maps are drawn with; without it there is no map to draw. */
-	mapsKey?: string;
-	/** The notes the reader sees, which the excerpts the assistant showed are drawn from, as they are now. */
-	notes?: NotesData;
-	/** The versions of the notes the answers changed, as the reader sees them, which say whether a change was undone. */
-	versions?: NoteVersions;
-};
 
 function StopAlert({ message, language }: { message: AssistantMessage; language: Language }) {
 	return (
@@ -154,25 +87,45 @@ function StopAlert({ message, language }: { message: AssistantMessage; language:
 }
 
 /**
- * A response as the items of its turn, then the alert that says it stopped or failed. `calls` holds the ids of the
- * calls that failed, a question among them showing as a step, and of those held for approval, each a card. `streaming` marks the partial being written, whose last
- * part is the step still under way.
+ * A notice in its turn. A limit's is no error: calm, in the amber and with the $ of the line that warns of a
+ * conversation's cost (`SpendWarning`), in the reader's language, and the owner's links to where they raise it.
+ */
+function NoticeAlert({ notice, language }: { notice: NoticeData; language: Language }) {
+	if (notice.limit === undefined) {
+		return (
+			<div class="alert" data-variant="destructive">
+				<section>{notice.text}</section>
+			</div>
+		);
+	}
+	const owner = notice.owner === true;
+	return (
+		<div class="alert" data-limit={notice.limit}>
+			<CircleDollarSignIcon />
+			<section>
+				<p>{t(language, noticeKey(notice.limit, owner, notice.stopped === true))}</p>
+				{owner && (
+					<p>
+						<a href="/usage">{t(language, "noticeUsageLink")}</a>
+					</p>
+				)}
+			</section>
+		</div>
+	);
+}
+
+/**
+ * A response as the items of its turn, then the alert that says it stopped or failed. `calls` says which of its calls
+ * failed, are held for approval or showed a screen. `streaming` marks the partial being written, whose last part is the
+ * step still under way.
  */
 export function itemsOf(message: AssistantMessage, language: Language, calls: CallStates, streaming = false): Item[] {
-	const { failed } = calls;
 	const items: Item[] = [];
 	for (const [index, part] of message.content.entries()) {
-		if (isHeld(part, calls)) {
-			items.push({ kind: "approval", call: part });
-		} else if (isQuestion(part, failed)) {
-			items.push({ kind: "question", call: part });
-		} else if (isGrantRequest(part, failed)) {
-			items.push({ kind: "grant", call: part });
-		} else if (isCalendarProposal(part, failed)) {
-			items.push({ kind: "calendar", call: part });
-		} else if (isScheduleProposal(part, failed)) {
-			items.push({ kind: "schedule", call: part });
-		} else if (isShown(part, failed)) {
+		const card = cardOf(part, calls);
+		if (card !== undefined) {
+			items.push(card);
+		} else if (isShown(part, calls.failed)) {
 			items.push({ kind: "shown", call: part });
 		} else if (isScreen(part, calls)) {
 			items.push({ kind: "screen", call: part });
@@ -235,6 +188,24 @@ function shownResult(call: ToolCall, draw: Draw): Child {
 	);
 }
 
+/** One item other than a step, or `null` while it has nothing to show. */
+function drawItem(item: Exclude<Item, StepItem>, draw: Draw): Child {
+	switch (item.kind) {
+		case "text":
+			return <Markdown text={item.text} language={draw.language} marks={draw.marks} />;
+		case "alert":
+			return item.node;
+		case "shown":
+			return shownResult(item.call, draw);
+		case "screen":
+			return draw.conversation === undefined ? null : (
+				<ScreenChip conversation={draw.conversation} call={item.call} labels={draw.labels} language={draw.language} />
+			);
+		default:
+			return drawCard(item, draw);
+	}
+}
+
 /**
  * A turn's items as the page draws them: text, alerts, maps and files as they are, the pictures of calls made one after
  * another in one gallery, each run of steps as a block, and `null` for what has nothing to show yet. `working` says
@@ -264,127 +235,18 @@ export function drawItems(items: readonly Item[], draw: Draw, working = false): 
 			continue;
 		}
 		endPictures();
-		drawn.push(drawRun(run, draw, working && index === runs.length - 1));
+		if (first?.kind === "step") {
+			const last = index === runs.length - 1;
+			drawn.push(<Activity steps={run.filter(isStepItem)} draw={draw} working={working && last} />);
+		} else if (first !== undefined) {
+			drawn.push(drawItem(first, draw));
+		}
 	}
 	endPictures();
 	return drawn;
 }
 
-/** One run of a turn's items as `drawItems` draws it: an item, or a run of steps as a block. */
-function drawRun(run: readonly Item[], draw: Draw, working: boolean): Child {
-	const [first] = run;
-	if (first === undefined) {
-		return null;
-	}
-	if (first.kind === "text") {
-		return <Markdown text={first.text} language={draw.language} marks={draw.marks} />;
-	}
-	if (first.kind === "alert") {
-		return first.node;
-	}
-	if (first.kind === "shown") {
-		return shownResult(first.call, draw);
-	}
-	if (first.kind === "screen") {
-		return draw.conversation === undefined ? null : (
-			<ScreenChip conversation={draw.conversation} call={first.call} labels={draw.labels} language={draw.language} />
-		);
-	}
-	if (first.kind === "grant") {
-		const { grants } = draw;
-		const open = grants?.open.has(first.call.id) ?? false;
-		const details = draw.results.get(first.call.id)?.details as Partial<LibraryRequestDetails> | undefined;
-		const paths = Array.isArray(details?.paths) ? details.paths : undefined;
-		return (
-			<GrantCard
-				call={first.call}
-				paths={paths}
-				draw={{
-					post: open ? grants?.post : undefined,
-					answer: grants?.answers.get(first.call.id),
-					files: grants?.files ?? new Map(),
-					web: grants?.web.has(first.call.id) ?? false,
-				}}
-				language={draw.language}
-			/>
-		);
-	}
-	if (first.kind === "approval") {
-		const { approvals } = draw;
-		const id = first.call.id;
-		const details = draw.results.get(id)?.details as Partial<ApprovalDetails> | undefined;
-		return (
-			<ApprovalCard
-				call={first.call}
-				post={approvals?.open.has(id) === true ? approvals.post : undefined}
-				auto={details?.auto}
-				because={typeof details?.because === "string" && isMessageKey(details.because) ? details.because : undefined}
-				labels={draw.labels}
-				language={draw.language}
-			/>
-		);
-	}
-	if (first.kind === "calendar") {
-		// Nothing until its result is in: the card shows the change as the tool checked it, not the call's arguments.
-		const proposal = proposalOf(draw.results.get(first.call.id)?.details);
-		if (proposal === undefined) {
-			return null;
-		}
-		const { calendar } = draw;
-		const id = first.call.id;
-		return (
-			<CalendarCard
-				call={first.call}
-				proposal={proposal}
-				draw={{
-					post: calendar?.open.has(id) === true ? calendar.post : undefined,
-					answer: calendar?.answers.get(id),
-					web: calendar?.web.has(id) ?? false,
-				}}
-				language={draw.language}
-			/>
-		);
-	}
-	if (first.kind === "schedule") {
-		// Nothing until its result is in: the card shows the schedule as the tool checked it.
-		const proposal = scheduleProposalOf(draw.results.get(first.call.id)?.details);
-		const { schedules } = draw;
-		if (proposal === undefined || schedules === undefined) {
-			return null;
-		}
-		const id = first.call.id;
-		return (
-			<ScheduleCard
-				call={first.call}
-				proposal={proposal}
-				draw={{
-					post: schedules.open.has(id) ? schedules.post : undefined,
-					answer: schedules.answers.get(id),
-					web: schedules.web.has(id),
-					now: schedules.now,
-					models: schedules.models,
-				}}
-				language={draw.language}
-				timeZone={schedules.timeZone}
-			/>
-		);
-	}
-	if (first.kind === "question") {
-		const { questions } = draw;
-		const open = questions?.open.has(first.call.id) ?? false;
-		return (
-			<QuestionCard
-				call={first.call}
-				post={open ? questions?.post : undefined}
-				answer={questions?.answers.get(first.call.id)}
-				language={draw.language}
-			/>
-		);
-	}
-	return <Activity steps={run.filter(isStepItem)} draw={draw} working={working} />;
-}
-
-/** The steps at the end of a turn's items, after its last text or alert: what a running turn is working on. */
+/** The steps at the end of a turn's items, after its last item of another kind: what a running turn is working on. */
 export function trailingSteps(items: readonly Item[]): StepItem[] {
 	const trailing: StepItem[] = [];
 	for (const item of items.toReversed()) {
@@ -423,6 +285,7 @@ export function toolCalls(entries: readonly EntryRecord[]): Map<string, ToolCall
 	return calls;
 }
 
+/** What the calls answered, by call id. */
 export function toolResults(entries: readonly EntryRecord[], language: Language): Map<string, ToolResult> {
 	const results = new Map<string, ToolResult>();
 	for (const entry of entries) {
@@ -462,28 +325,9 @@ export const newTurn = (since?: number): Turn => ({ since, items: [], text: [], 
 export function addToTurn(turn: Turn, entry: EntryRecord, language: Language, calls: CallStates) {
 	if (entry.kind === NOTICE) {
 		const notice = entry.data as NoticeData;
-		// A limit's notice is no error: calm, in the amber and with the $ of the line that warns of a conversation's cost
-		// (`SpendWarning`), in the reader's language, and the owner's links to where they raise it.
 		turn.items.push({
 			kind: "alert",
-			node:
-				notice.limit === undefined ? (
-					<div class="alert" data-variant="destructive">
-						<section>{notice.text}</section>
-					</div>
-				) : (
-					<div class="alert" data-limit={notice.limit}>
-						<CircleDollarSignIcon />
-						<section>
-							<p>{t(language, noticeKey(notice.limit, notice.owner === true, notice.stopped === true))}</p>
-							{notice.owner === true && (
-								<p>
-									<a href="/usage">{t(language, "noticeUsageLink")}</a>
-								</p>
-							)}
-						</section>
-					</div>
-				),
+			node: <NoticeAlert notice={notice} language={language} />,
 			// A message a limit kept is offered again once it is raised; a stopped run is not: its conversation is spent.
 			failed: notice.stopped !== true,
 		});

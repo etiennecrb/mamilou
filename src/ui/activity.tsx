@@ -1,21 +1,42 @@
 // The work between two things the assistant writes, as one quiet line that opens on its steps: what is under way, what
 // was done, and what each step holds.
 
-import type { ToolCall } from "@earendil-works/pi-ai";
+import type { ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { assetOf } from "../agent/files.ts";
 import { GROUP_MIN, groupId } from "../agent/steps.ts";
+import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { AssetChip } from "./files.tsx";
 import { ChevronRightIcon, Spinner } from "./icons.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";
-import type { Draw, StepItem } from "./turn.tsx";
 
 /** A call's result: its text, whether it failed, and its details, which say what a map or a file shows. */
 export type ToolResult = { text: string; isError: boolean; details?: unknown };
 
 type StepStatus = "running" | "error" | "done";
+
+/** A step of a turn's work, a thought or a call, by the id its row keeps; `streaming` while it is being written. */
+export type StepItem = { kind: "step"; id: string; part: ThinkingContent | ToolCall; streaming: boolean };
+
+/** What the steps of a turn are drawn with. */
+export type StepDraw = {
+	language: Language;
+	labels?: ToolLabels;
+	/** The calls' results, by call id. */
+	results: ReadonlyMap<string, ToolResult>;
+	/** What running calls have printed so far, by call id: only the live part has any. */
+	output?: ReadonlyMap<string, string>;
+	/** The recaps written for finished groups, by group id. */
+	recaps?: ReadonlyMap<string, string>;
+	/** The error a retry follows, while the run retries: only the live part has one. */
+	retry?: string;
+	/** The conversation, whose files the cards download from. */
+	conversation?: ConversationId;
+	/** The files the person deleted, by `removedKey`: the transcript shows them as gone. */
+	removed?: ReadonlySet<string>;
+};
 
 /** A tool's arguments or output, cut for its card; the card says how much was left out. */
 function short(value: string, language: Language, max = 2000): string {
@@ -68,7 +89,7 @@ function ToolBody({
 }
 
 /** A thought is under way while it is written; a tool call, until its result comes back. */
-function stepStatus(step: StepItem, draw: Draw): StepStatus {
+function stepStatus(step: StepItem, draw: StepDraw): StepStatus {
 	if (step.part.type === "thinking") {
 		return step.streaming ? "running" : "done";
 	}
@@ -79,7 +100,7 @@ function stepStatus(step: StepItem, draw: Draw): StepStatus {
 	return result.isError ? "error" : "done";
 }
 
-function stepLabel(step: StepItem, draw: Draw): string {
+function stepLabel(step: StepItem, draw: StepDraw): string {
 	return step.part.type === "thinking"
 		? t(draw.language, "thinking")
 		: toolLabel(draw.language, step.part.name, draw.labels, step.part.arguments);
@@ -94,7 +115,7 @@ function ErrorBadge({ language }: { language: Language }) {
 }
 
 /** What a step holds, in full: the thought, or what the tool was given and returned. */
-function StepBody({ step, draw }: { step: StepItem; draw: Draw }) {
+function StepBody({ step, draw }: { step: StepItem; draw: StepDraw }) {
 	const part = step.part;
 	if (part.type === "thinking") {
 		return <div class="activity-thought-text">{part.thinking}</div>;
@@ -116,7 +137,7 @@ function StepBody({ step, draw }: { step: StepItem; draw: Draw }) {
  * whether it failed; done is how steps end, so it goes unsaid. What a step holds stays inside,
  * never on its line. The step under way shimmers. app/transcript.js keeps the rows the reader opened open for the tab's session.
  */
-function StepRow({ step, draw, working }: { step: StepItem; draw: Draw; working: boolean }) {
+function StepRow({ step, draw, working }: { step: StepItem; draw: StepDraw; working: boolean }) {
 	const status = stepStatus(step, draw);
 	return (
 		<details class="activity-step" id={step.id}>
@@ -167,7 +188,7 @@ function ToolIcons({ steps }: { steps: readonly StepItem[] }) {
  * wraps across the line's width, the counts following its last words. The id comes from the first step, so the block
  * stays the same, open or closed, while the run adds steps and when it moves from the live part to the transcript.
  */
-export function Activity({ steps, draw, working }: { steps: StepItem[]; draw: Draw; working: boolean }) {
+export function Activity({ steps, draw, working }: { steps: StepItem[]; draw: StepDraw; working: boolean }) {
 	const [first] = steps;
 	const latest = steps.at(-1);
 	if (first === undefined || latest === undefined) {
