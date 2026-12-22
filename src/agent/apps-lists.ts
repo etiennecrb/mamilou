@@ -197,14 +197,16 @@ export function appsLists(deps: AppsListsDeps) {
 	/**
 	 * Read the family's list again, as the family's account, and keep it when it changed: the family's apps, as read
 	 * now. `undefined` when there is no family's apps service or it could not be read, which leaves the list kept as it
-	 * was.
+	 * was, and says so (`reachable`).
 	 */
 	async function refresh(): Promise<AppRow[] | undefined> {
-		const endpoint = reach.endpoint();
-		if (endpoint === undefined) {
-			return undefined;
-		}
 		return reads("family", async () => {
+			// As installed when the read's turn comes: the one from before may be closed since.
+			const endpoint = reach.endpoint();
+			if (endpoint === undefined) {
+				reachable = false;
+				return undefined;
+			}
 			try {
 				const listed = reachedOf(await endpoint.direct.call(APPS_LIST_TOOL, {}));
 				reachable = listed !== undefined;
@@ -255,11 +257,15 @@ export function appsLists(deps: AppsListsDeps) {
 	 */
 	async function refreshPerson(person: string): Promise<ReachedApps | undefined> {
 		const { accounts } = deps;
-		const endpoint = reach.endpoint();
-		if (endpoint === undefined || accounts === undefined) {
+		if (accounts === undefined) {
 			return undefined;
 		}
 		return reads(`person ${person}`, async () => {
+			const endpoint = reach.endpoint();
+			if (endpoint === undefined) {
+				reachableFor.set(person, false);
+				return undefined;
+			}
 			try {
 				const login = await accounts.loginOf(person);
 				const caller: AppsCaller = { person, scope: "own" };

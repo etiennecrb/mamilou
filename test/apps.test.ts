@@ -1516,6 +1516,61 @@ test("the list kept says it may be out of date for as long as the last read of i
 	assert.equal(apps.reachable(), true);
 });
 
+test("while the service is not installed, as one that could not be listed since the start, the lists kept say they may be out of date", async () => {
+	const apps = familyApps({
+		harness: { snapshot: async () => undefined } as never,
+		context,
+		service: () => undefined,
+		accounts: { loginOf: async () => "zoe" } as never,
+		now: () => 0,
+	});
+	assert.equal(await apps.refresh(), undefined);
+	assert.equal(apps.reachable(), false, "the family's list was not read");
+	assert.equal(await apps.refreshPerson(ZOE), undefined);
+	assert.equal(apps.reachable(ZOE), false, "nor was theirs");
+});
+
+test("a read of the list that waited for another goes to the service as installed when its turn comes", async () => {
+	/** The service as one listing installed it: `closed` once the next replaced it. */
+	const installed = () => {
+		const one = { closed: false, reads: 0 };
+		const endpoint = {
+			entry: { id: "apps" },
+			direct: {
+				call: async () => {
+					if (one.closed) {
+						throw new Error("The family-apps MCP server is closed.");
+					}
+					one.reads += 1;
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					return { content: [], structuredContent: { apps: [], waiting: [] } };
+				},
+				read: async () => ({ contents: [] }),
+				list: async () => [],
+			},
+		};
+		return { one, endpoint };
+	};
+	const before = installed();
+	const after = installed();
+	let endpoint = before.endpoint;
+	const apps = familyApps({
+		harness: { snapshot: async () => undefined } as never,
+		context,
+		service: () => ({ endpoint }),
+		now: () => 0,
+	});
+	const first = apps.refresh();
+	const second = apps.refresh();
+	// Its tools are listed anew meanwhile: the one before is closed once its calls are done.
+	endpoint = after.endpoint;
+	assert.ok(await first);
+	before.one.closed = true;
+	assert.ok(await second, "the second read is not made on the one just closed");
+	assert.deepEqual([before.one.reads, after.one.reads], [1, 1]);
+	assert.equal(apps.reachable(), true);
+});
+
 test("each person's list is kept apart, and when a read of it fails they still see it as kept, told it may be out of date", async () => {
 	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
