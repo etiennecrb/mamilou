@@ -40,60 +40,76 @@ function missed(anchor: keyof Anchors, wanted: string, candidates: readonly stri
 	return near === undefined ? { anchor } : { anchor, near: near.trim() };
 }
 
+/** The first of `lines` in `range` that `is` holds for, or `undefined` when none is there. */
+function lineIn(lines: readonly string[], range: Range, is: (line: string) => boolean): number | undefined {
+	const found = lines.findIndex((line, index) => index >= range.start && index < range.end && is(line));
+	return found === -1 ? undefined : found;
+}
+
+const isBlank = (line: string) => line.trim() === "";
+
+/** The part under the heading `section` names, up to the next heading of its level or above. */
+function partUnder(lines: readonly string[], section: string): Range | Miss {
+	const whole = { start: 0, end: lines.length };
+	const wanted = words(section.replace(/^#+\s*/, ""));
+	const heading = lineIn(lines, whole, (line) => headingText(line) === wanted);
+	if (heading === undefined) {
+		return missed(
+			"section",
+			wanted,
+			lines.flatMap((line) => HEADING.exec(line)?.[2] ?? []),
+		);
+	}
+	const levelOf = (line: string) => HEADING.exec(line)?.[1]?.length ?? Number.POSITIVE_INFINITY;
+	const level = levelOf(lines[heading] ?? "");
+	const under = { start: heading + 1, end: lines.length };
+	return { start: under.start, end: lineIn(lines, under, (line) => levelOf(line) <= level) ?? under.end };
+}
+
 /**
- * Where `anchors` are in `body` now: the part under the heading `section` names, up to the next heading of its level
- * or above; within it, from the line `from` names to the one `to` names, or to the end of the list or paragraph `from`
- * starts; or the whole note. Blank lines around it are left out. When an anchor is no longer in the note, which one,
+ * Within `part`, from the line `from` names to the one `to` names, or without one to the end of the list or paragraph
+ * it starts.
+ */
+function linesBetween(lines: readonly string[], part: Range, from: string, to: string | undefined): Range | Miss {
+	const named = (anchor: string) => (line: string) => words(line) === words(anchor);
+	const start = lineIn(lines, part, named(from));
+	if (start === undefined) {
+		return missed("from", words(from), lines.slice(part.start, part.end));
+	}
+	if (to === undefined) {
+		return { start, end: lineIn(lines, { start: start + 1, end: part.end }, isBlank) ?? part.end };
+	}
+	const last = lineIn(lines, { start, end: part.end }, named(to));
+	return last === undefined ? missed("to", words(to), lines.slice(start, part.end)) : { start, end: last + 1 };
+}
+
+/** `range` without the blank lines around it. */
+function trimmed(lines: readonly string[], range: Range): Range {
+	let { start, end } = range;
+	while (start < end && isBlank(lines[start] ?? "")) {
+		start += 1;
+	}
+	while (end > start && isBlank(lines[end - 1] ?? "")) {
+		end -= 1;
+	}
+	return { start, end };
+}
+
+/**
+ * Where `anchors` are in `body` now: the part under the heading `section` names, or the whole note; within it, the
+ * lines `from` and `to` name. Blank lines around it are left out. When an anchor is no longer in the note, which one,
  * with the first line where it was looked for whose words hold its own.
  */
 export function locateExcerpt(body: string, anchors: Anchors): Range | Miss {
 	const lines = body.split("\n");
-	let start = 0;
-	let end = lines.length;
+	let found: Range | Miss = { start: 0, end: lines.length };
 	if (anchors.section !== undefined) {
-		const wanted = words(anchors.section.replace(/^#+\s*/, ""));
-		const heading = lines.findIndex((line) => headingText(line) === wanted);
-		if (heading === -1) {
-			return missed(
-				"section",
-				wanted,
-				lines.flatMap((line) => HEADING.exec(line)?.[2] ?? []),
-			);
-		}
-		const level = HEADING.exec(lines[heading] ?? "")?.[1]?.length ?? 1;
-		const next = lines.findIndex((line, index) => {
-			const other = HEADING.exec(line);
-			return index > heading && other?.[1] !== undefined && other[1].length <= level;
-		});
-		start = heading + 1;
-		end = next === -1 ? lines.length : next;
+		found = partUnder(lines, anchors.section);
 	}
-	if (anchors.from !== undefined) {
-		const from = words(anchors.from);
-		const first = lines.findIndex((line, index) => index >= start && index < end && words(line) === from);
-		if (first === -1) {
-			return missed("from", from, lines.slice(start, end));
-		}
-		if (anchors.to === undefined) {
-			const blank = lines.findIndex((line, index) => index > first && index < end && line.trim() === "");
-			end = blank === -1 ? end : blank;
-		} else {
-			const to = words(anchors.to);
-			const last = lines.findIndex((line, index) => index >= first && index < end && words(line) === to);
-			if (last === -1) {
-				return missed("to", to, lines.slice(first, end));
-			}
-			end = last + 1;
-		}
-		start = first;
+	if (anchors.from !== undefined && !("anchor" in found)) {
+		found = linesBetween(lines, found, anchors.from, anchors.to);
 	}
-	while (start < end && (lines[start] ?? "").trim() === "") {
-		start += 1;
-	}
-	while (end > start && (lines[end - 1] ?? "").trim() === "") {
-		end -= 1;
-	}
-	return { start, end };
+	return "anchor" in found ? found : trimmed(lines, found);
 }
 
 /** Where `anchors` are in `body` now (`locateExcerpt`), or `undefined` when one of them is no longer in the note. */
@@ -111,11 +127,8 @@ export function withoutTitle(body: string, range: Range, title: string): Range {
 	if (range.start >= range.end || headingText(lines[range.start] ?? "") !== words(title)) {
 		return range;
 	}
-	let start = range.start + 1;
-	while (start < range.end && (lines[start] ?? "").trim() === "") {
-		start += 1;
-	}
-	return { start, end: range.end };
+	const rest = { start: range.start + 1, end: range.end };
+	return { start: lineIn(lines, rest, (line) => !isBlank(line)) ?? rest.end, end: rest.end };
 }
 
 /** The lines of `body` an excerpt covers. */
