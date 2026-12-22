@@ -92,8 +92,8 @@ import { conversationTexts, find, type SearchResults, type SearchSources } from 
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR } from "./skills.ts";
 import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
+import { plain } from "./stored.ts";
 import { subscriptions } from "./subscriptions.ts";
-import { plain } from "./text.ts";
 import { threadActions } from "./thread-actions.ts";
 import { audienceOf, forEachThread, openDatabase, purgeDeleted, Thread, threadOwner, threadsOf } from "./threads.ts";
 import { toolNamer } from "./tool-labels.ts";

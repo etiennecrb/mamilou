@@ -46,7 +46,7 @@ import {
 	Schedules,
 	TITLE_MAX,
 } from "./schedules.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 import { audienceOf, Thread, threadState } from "./threads.ts";
 
 const PROPOSED =

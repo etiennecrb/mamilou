@@ -24,7 +24,7 @@ import {
 import { type CatalogReviewsDeps, catalogReviews } from "./catalog-reviews.ts";
 import { BUILT_IN_CONNECTORS, isPersonal, keepPersonalKey, takesKey } from "./connector-model.ts";
 import type { Sealed } from "./seal.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /** What the catalog works with: what its reviews do, and how a built-in connector's key is checked. */
 type CatalogDeps = CatalogReviewsDeps & {

@@ -10,7 +10,7 @@ import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-serv
 import type { CatalogEntry, Mode, PersonalKey } from "./catalog-model.ts";
 import { mcpExtensionName } from "./mcp-names.ts";
 import { type Sealed, sameSealed } from "./seal.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /** The deployment's keys the built-in MCP connectors take, by the name `config.ts` gives them. */
 type ConnectorKeys = { readonly exaApiKey?: string; readonly googleMapsApiKey?: string };

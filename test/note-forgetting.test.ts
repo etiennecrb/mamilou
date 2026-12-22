@@ -18,7 +18,7 @@ import { NoteError } from "../src/agent/note-names.ts";
 import { emptyTrash } from "../src/agent/notebook.ts";
 import { editNotes, notesChangedBy, purgeNotes, readNotes, readVersions, restoreVersion } from "../src/agent/notes.ts";
 import { type Schedule, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
-import { plain } from "../src/agent/text.ts";
+import { plain } from "../src/agent/stored.ts";
 import { openDatabase, Thread } from "../src/agent/threads.ts";
 import {
 	chat,

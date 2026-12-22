@@ -21,7 +21,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { type CliquetEmbed, CliquetError } from "./cliquet.ts";
 import { type CliquetAccount, cliquetAddress, FAMILY_ACCOUNT, FAMILY_GROUP, loginCandidates } from "./cliquet-login.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /**
  * What Mamilou keeps of each person's account, by the address they signed in with: the login and address it has in

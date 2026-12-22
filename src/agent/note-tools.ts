@@ -33,7 +33,7 @@ import { notesPrompt, noteText, peoplePrompt, projectPrompt } from "./note-promp
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
 import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";
 import { type Audience, People } from "./people.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 import { audienceOf, chatSource, Thread, threadOwner, threadState } from "./threads.ts";
 
 const NOTE_REF =

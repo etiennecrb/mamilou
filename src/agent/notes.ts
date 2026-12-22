@@ -60,7 +60,8 @@ import {
 } from "./note-model.ts";
 import { NoteError, nameTaken } from "./note-names.ts";
 import { type Audience, reaches } from "./people.ts";
-import { changed, markErased, plain, upTo, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, markErased, plain, wholeOnErasure } from "./stored.ts";
+import { upTo, visibleLine } from "./text.ts";
 import { isForgotten, Thread } from "./threads.ts";
 import { DAY_MS } from "./zone.ts";
 

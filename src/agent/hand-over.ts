@@ -9,7 +9,7 @@ import { Notes } from "./notes.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
 import { Schedules } from "./schedules.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 import { forEachThread } from "./threads.ts";
 import { handOverSpend } from "./usage.ts";
 import { monthOf } from "./usage-model.ts";
