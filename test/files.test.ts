@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
 
@@ -171,14 +171,21 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 		async absolutePath(path: string) {
 			return ok(path);
 		},
-		async createTempFile(options: { prefix: string; suffix: string }) {
+		async createTempDir(prefix: string) {
 			this.temps += 1;
-			const path = `/tmp/${options.prefix}${this.temps}${options.suffix}`;
+			const path = `/tmp/${prefix}${this.temps}`;
 			workspace.set(path, new Uint8Array());
 			return ok(path);
 		},
-		async remove(path: string) {
-			workspace.delete(path);
+		async remove(path: string, options: { recursive?: boolean } = {}, context?: Context) {
+			if (context?.abortSignal?.aborted === true) {
+				return { ok: false as const, error: new FileError("aborted", "aborted", path) };
+			}
+			for (const there of workspace.keys()) {
+				if (there === path || (options.recursive === true && there.startsWith(`${path}/`))) {
+					workspace.delete(there);
+				}
+			}
 			return ok(undefined);
 		},
 		async renameFile(from: string, to: string) {
@@ -981,12 +988,12 @@ test("read gets an image as the copy Pillow makes in the workspace, and any othe
 			};
 		},
 	} as unknown as ToolRegistration;
-	const readWith = (env: ReturnType<typeof memoryEnv>, path: string) => {
+	const readWith = (env: ReturnType<typeof memoryEnv>, path: string, call = context) => {
 		const wrap = workspaceExtension(tempStore()).wraps?.find(
 			(candidate) => "tool" in candidate && candidate.tool === "read",
 		);
 		assert.ok(wrap !== undefined && "tool" in wrap);
-		return wrap.wrap(read).execute({ path }, toolApi(env, doc), context);
+		return wrap.wrap(read).execute({ path }, toolApi(env, doc), call);
 	};
 
 	// A phone photo held upright comes back upright and within the size models take, with a note for coordinates.
@@ -1014,7 +1021,7 @@ test("read gets an image as the copy Pillow makes in the workspace, and any othe
 	assert.equal(small.commands.length, 1);
 	assert.deepEqual(
 		reads.slice(1).map((call) => call.path),
-		["/tmp/image-1.jpg", "notes.txt"],
+		["/tmp/image-1/image.jpg", "notes.txt"],
 	);
 
 	// A file Pillow cannot read says why, and leaves no copy behind.
@@ -1024,6 +1031,41 @@ test("read gets an image as the copy Pillow makes in the workspace, and any othe
 		/Cannot read attachments\/IMG_4821.jpg as an image: PIL.UnidentifiedImageError: cannot identify image file/,
 	);
 	assert.ok(![...workspace.keys()].some((path) => path.startsWith("/tmp/")));
+
+	// Nor does a Stop, pressed while Pillow works.
+	const stop = new AbortController();
+	const stopped = memoryEnv(workspace, { printed: "800x600 800x600" });
+	const exec = stopped.exec.bind(stopped);
+	stopped.exec = async (command, options) => {
+		stop.abort();
+		return exec(command, options);
+	};
+	await readWith(stopped, "chart.png", withAbortSignal(stop.signal, context));
+	assert.ok(![...workspace.keys()].some((path) => path.startsWith("/tmp/")));
+});
+
+test("read finds an image by its very name, and under the spellings Pi Durable's read finds one by", async () => {
+	const store = tempStore();
+	const read = {
+		name: "read",
+		execute: async (args: { path: string }) => ({ output: [{ type: "text", text: args.path }] }),
+	} as unknown as ToolRegistration;
+	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	assert.ok(wrap !== undefined && "tool" in wrap);
+	const wrapped = wrap.wrap(read);
+	// A screenshot from a Mac, whose apostrophe is a curly one, or which has a narrow space before PM.
+	for (const [there, asked] of [
+		["photos/Photo 15\u00a0h\u00a004.png", "photos/Photo 15\u00a0h\u00a004.png"],
+		["@home.png", "@home.png"],
+		["attachments/Capture d’écran 15.04.05.png", "attachments/Capture d'écran 15.04.05.png"],
+		["shots/Screenshot at 3.04.05\u202fPM.png", "shots/Screenshot at 3.04.05 PM.png"],
+		["chart.png", "@chart.png"],
+	] as const) {
+		const env = memoryEnv(new Map([[there, PNG]]), { printed: "2880x1800 2000x1250" });
+		const result = await wrapped.execute({ path: asked }, toolApi(env, { files: [] }), context);
+		assert.equal(env.commands[0]?.[4], there);
+		assert.deepEqual(result.output, [{ type: "text", text: "/tmp/image-1/image.jpg" }]);
+	}
 });
 
 test("create_artifact keeps a snapshot of a workspace file and lists it once, as an artifact", async () => {
