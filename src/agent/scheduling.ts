@@ -22,7 +22,6 @@ import {
 	type DroppedSchedules,
 	NOTHING_TO_REPORT_TOOL,
 	nextDue,
-	notifies,
 	type Run,
 	reachable,
 	running,
@@ -309,7 +308,7 @@ export function scheduler(deps: SchedulerDeps) {
 				if (state === "failed") {
 					return person === (schedule?.changedBy ?? input.changedBy);
 				}
-				return state === "waiting" || notifies({ muted: schedule?.muted }, person);
+				return state === "waiting" || schedule?.muted?.includes(person) !== true;
 			};
 			const devices = (await harness.snapshot(Push, context))?.devices.filter((device) => told(device.person)) ?? [];
 			await deliver(devices, (language) => ({
