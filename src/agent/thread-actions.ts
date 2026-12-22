@@ -5,13 +5,12 @@ import type { Conversation, ConversationId, EntryId, Harness } from "@earendil-w
 import type { Language } from "../i18n.ts";
 import { LimitReached } from "./caps.ts";
 import type { Conversations } from "./conversations.ts";
-import { forgetConversations } from "./forget.ts";
+import { deleteThreads } from "./forget.ts";
 import type { Forks, MadeVersion } from "./forks.ts";
 import { dropOtherProjects } from "./library.ts";
 import type { Messenger } from "./messaging.ts";
 import { projectNote, readNotes } from "./notes.ts";
-import { forgetInSandbox } from "./sandbox.ts";
-import { changeThread, deletionOf, markDeleted, Thread, type ThreadChange, Title, versionsOf } from "./threads.ts";
+import { changeThread, Thread, type ThreadChange, Title, versionsOf } from "./threads.ts";
 import { titleFrom } from "./title.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -118,23 +117,13 @@ export function threadActions({ harness, conversations, forks, owner, limitOn, s
 			}, context);
 		},
 		/**
-		 * Delete their thread, every version of it, for everyone: it leaves the lists and its URLs at once, its runs
-		 * stop (this resolves once they have), and its data is erased at the next start (`purgeDeleted`), when nothing in
-		 * this process holds it any more. A branch made from it stays, and so does what the branch reads through, hidden,
-		 * until the branch goes too (`deletionOf`). In the same commit, the notes, the libraries and the runs stop naming
-		 * it, the notes' links to it become plain text (`forgetConversations`), and its files are to leave the sandbox
-		 * (`forgetInSandbox`). Only its owner deletes it.
+		 * Delete their thread, every version of it, for everyone (`deleteThreads`): it leaves the lists and its URLs at
+		 * once, its runs stop (this resolves once they have), and its data is erased at the next start (`purgeDeleted`),
+		 * when nothing in this process holds it any more. Only its owner deletes it.
 		 */
 		async remove(conversation: Conversation): Promise<void> {
 			await ownThread(conversation.id, person);
-			const stopped = await harness.commit(async (tx) => {
-				const marked = await deletionOf(tx, conversation.id);
-				const visible = await markDeleted(tx, marked);
-				await forgetConversations(tx, marked.forgotten);
-				const hidden = new Set(marked.tombstones);
-				await forgetInSandbox(tx, [...marked.deleted, ...marked.forgotten.filter((id) => !hidden.has(id))]);
-				return visible;
-			}, context);
+			const stopped = await harness.commit((tx) => deleteThreads(tx, [conversation.id]), context);
 			for (const id of stopped) {
 				await (await harness.conversation(id, context))?.abort(context);
 			}

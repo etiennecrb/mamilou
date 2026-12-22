@@ -29,6 +29,7 @@ const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import("../src/agent/people.ts");
 const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
+const { sandboxState } = await import("../src/agent/sandbox.ts");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
 const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/agent/threads.ts");
 const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
@@ -334,6 +335,11 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		assert.equal((await threads([garden]))[0]?.owner, LEA);
 		assert.deepEqual(await threads([diary]), diaryBefore, "what is someone else's alone is untouched");
 		assert.deepEqual(naming(database, gone), [], "no note, library or run names a deleted one, in any revision");
+		assert.deepEqual(
+			(await sandboxState(harness, [], context)).forget,
+			sorted([aside, boxes, run]),
+			"and their files are to leave the sandbox, but for the hidden one's",
+		);
 
 		// Again, as the removal's second pass: nothing more changes, and what still goes on as her is found again.
 		const all = [...removed.kept, ...gone];

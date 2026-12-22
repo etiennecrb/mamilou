@@ -288,7 +288,7 @@ type Deletion = { deleted: ConversationId[]; tombstones: ConversationId[]; forgo
  * file or run names any more (`forget.ts`): the threads' versions and the conversations their tasks own, never a branch
  * that stays.
  */
-export async function deletionOfAll(tx: Tx, ids: readonly ConversationId[]): Promise<Deletion> {
+export async function deletionOf(tx: Tx, ids: readonly ConversationId[]): Promise<Deletion> {
 	const all: Known[] = [];
 	for (const record of await allRecords(tx)) {
 		all.push({
@@ -321,13 +321,8 @@ export async function deletionOfAll(tx: Tx, ids: readonly ConversationId[]): Pro
 	return { deleted: marked(false), tombstones: marked(true), forgotten: [...forgotten] };
 }
 
-/** Inside a commit, what deleting thread `id` does (`deletionOfAll`). */
-export function deletionOf(tx: Tx, id: ConversationId): Promise<Deletion> {
-	return deletionOfAll(tx, [id]);
-}
-
 /**
- * Inside a commit, mark what a deletion says (`deletionOfAll`): each conversation deleted or a tombstone, for everyone,
+ * Inside a commit, mark what a deletion says (`deletionOf`): each conversation deleted or a tombstone, for everyone,
  * and starred by nobody. Returns those that were there until now, whose runs the caller stops once the commit is
  * stored.
  */
