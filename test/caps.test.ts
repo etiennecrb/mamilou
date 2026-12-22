@@ -652,7 +652,8 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 
 /**
  * Asks the dev model to schedule `prompt` and approves the card, for the family or not; the schedule's id. The
- * schedules are the database's: each test schedules a prompt of its own.
+ * schedules are the database's: each test schedules a prompt of its own, and takes its schedule away once over, which
+ * would run in the tests after it, on later mornings.
  */
 async function scheduled(agent: Agent, prompt: string, family?: boolean): Promise<number> {
 	const me = agent.as(OWNER);
@@ -727,6 +728,7 @@ test("a scheduled run past its payer's cap never reaches the model, says why on 
 		);
 		await agent.usageRecorded();
 		assert.equal(priced.length, before, "nothing reached the model, not even a title");
+		await me.schedules.remove(id);
 	} finally {
 		await agent.close();
 	}
@@ -744,6 +746,7 @@ test("a family task's run counts against the family's cap, not its owner's own",
 		const { run } = await runNow(agent, id);
 		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "family" });
 		assert.ok(!(await me.list("en")).some((listed) => listed.id === run.conversation), "out of the sidebar");
+		await me.schedules.remove(id);
 	} finally {
 		await agent.close();
 	}
@@ -776,6 +779,7 @@ test("a scheduled run stopped at its conversation's ceiling says so on its line 
 		assert.equal(pushed[0]?.body, "The scheduled task stopped: its conversation reached its spending limit.");
 		await agent.usageRecorded();
 		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 3);
+		await me.schedules.remove(id);
 	} finally {
 		await agent.close();
 	}

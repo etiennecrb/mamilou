@@ -46,7 +46,7 @@ export const SCHEDULED_RUN_EXTENSION = "scheduled-run";
 export const TITLE_MAX = 80;
 export const PROMPT_MAX = 4000;
 /** How many runs a schedule keeps, latest first: the page shows the first few. */
-export const RUNS_KEPT = 20;
+const RUNS_KEPT = 20;
 /** A run due longer ago than this when its clock wakes, the app down meanwhile, is skipped and says so. */
 export const LATE_MS = 6 * 60 * 60 * 1000;
 

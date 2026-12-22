@@ -160,6 +160,12 @@ async function scheduled(agent: Agent, person: string, prompt: string, family: b
 /** Schedule `id` as `person` lists it. */
 const scheduleOf = async (me: Me, id: number) => (await me.schedules.list()).find((item) => item.schedule.id === id);
 
+/**
+ * Delete schedule `id`, the administrator's since its person was removed: the agent a later test opens on the same data,
+ * weeks on, would run the latest time it missed.
+ */
+const endSchedule = (agent: Agent, id: number) => agent.as(OWNER).schedules.remove(id);
+
 /** What the administrator does to remove someone. */
 function removalBy(agent: Agent) {
 	const { removal } = agent.as(OWNER);
@@ -589,6 +595,7 @@ test("a scheduled run in a conversation they own acts as them until it is over, 
 		await over(agent, clock);
 		assert.equal((await listed(agent, OWNER, run))?.owner.email, OWNER);
 		assert.deepEqual(callersOf("execute"), [login], "nothing was called as the administrator");
+		await endSchedule(agent, family);
 	} finally {
 		release();
 		await agent.close();
@@ -652,13 +659,14 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 	const clock = fakeClock(Date.parse("2030-06-11T10:00:00Z"));
 	let agent = await open(clock);
 	const release = fauxApps.hold("execute");
+	let family: number | undefined;
 	let run: ConversationId | undefined;
 	let source: ConversationId | undefined;
 	try {
 		const uma = agent.as(UMA);
 		await chat(agent, OWNER, "hello");
 		await uma.setName("Uma");
-		const family = await scheduled(agent, UMA, "add leeks to the shopping app", true);
+		family = await scheduled(agent, UMA, "add leeks to the shopping app", true);
 		await uma.schedules.runNow(family);
 		await until(() => callersOf("execute").length === 1, "the run's call");
 		run = (await scheduleOf(uma, family))?.runs[0]?.conversation;
@@ -688,7 +696,7 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 	try {
 		assert.deepEqual(await pending(agent), [UMA], "left to finish");
 		await over(agent, clock);
-		assert.ok(run);
+		assert.ok(family !== undefined && run !== undefined);
 		const row = await listed(agent, OWNER, run);
 		assert.deepEqual([row?.owner.email, row?.running], [OWNER, false]);
 		const hidden = await inCommit(agent, async (tx) => {
@@ -699,6 +707,7 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 		assert.ok(!(await agent.as(OWNER).list("en")).some((chat) => chat.owner.email === UMA));
 		const login = await loginOf(agent, OWNER);
 		assert.ok(!callersOf("execute").includes(login), "nothing was called as the administrator");
+		await endSchedule(agent, family);
 	} finally {
 		await agent.close();
 	}
