@@ -24,6 +24,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
+import type { AppsRefusal } from "./app-callers.ts";
 import { appsCalls } from "./apps-calls.ts";
 import { appsLists, type ReachedApps } from "./apps-lists.ts";
 import { FAMILY_LOGIN, namePart, ownerPart } from "./apps-model.ts";
@@ -44,7 +45,7 @@ type AppsDeps = {
 	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
 	 * why nobody may make it. Without it, every call is the family's account's.
 	 */
-	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
+	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal>;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
 	accounts?: Pick<
 		CliquetAccounts,

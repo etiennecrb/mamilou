@@ -34,6 +34,13 @@ const noFamilyApp = (app: string) =>
 const familyAppsUnread = (app: string) =>
 	`The family's apps could not be read just now to tell whether ${app} is one of them, so nothing was done: try again in a moment, with the same name.`;
 
+/**
+ * That nobody may make a call: what the model reads, and why. The person may not build (`barred`), or the call names an
+ * app the family has not (`noApp`), or one it cannot be told now whether the family has (`unread`), which a later try
+ * may find.
+ */
+export type AppsRefusal = { refused: string; why: "barred" | "noApp" | "unread" };
+
 type AppCallersDeps = {
 	conversations: Pick<Conversations, "threadOf" | "turnPersonOf">;
 	host: Pick<ConnectorHost, "appsService" | "state">;
@@ -56,11 +63,11 @@ export function appCallers(deps: AppCallersDeps) {
 	 * the person whose turn it is, limited to the family's group, but the family's account to build or change an app, so
 	 * it is the family's. The builder's tools go only for a person who may build.
 	 */
-	async function callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }> {
+	async function callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
 		const [thread, person] = await Promise.all([threadOf(id), turnPersonOf(id)]);
 		const builds = isBuilderTool(tool);
 		if (builds && !(await mayBuild(person))) {
-			return { refused: MAY_NOT_BUILD };
+			return { refused: MAY_NOT_BUILD, why: "barred" };
 		}
 		if (thread.shared === true) {
 			return builds ? FAMILY_CALLER : { person, scope: "family" };
@@ -73,7 +80,9 @@ export function appCallers(deps: AppCallersDeps) {
 			return FAMILY_CALLER;
 		}
 		const app = stringArgument(args, "app") ?? "";
-		return { refused: family === null ? familyAppsUnread(app) : noFamilyApp(app) };
+		return family === null
+			? { refused: familyAppsUnread(app), why: "unread" }
+			: { refused: noFamilyApp(app), why: "noApp" };
 	}
 
 	/**
