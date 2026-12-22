@@ -746,11 +746,12 @@ function mcpExtension(
 			...(safe ? { replay: "safe" as const } : {}),
 			...(listing.deferred === true ? { deferred: true as const } : {}),
 			execute: async (args, api) => {
+				// Its connection is chosen last: the server may be built again while `prepare` waits, its old ones closed.
+				const sent = hooks?.prepare === undefined ? args : await hooks.prepare(tool.name, args, api.conversationId);
 				const keep = await keeperOf(api.conversationId, tool.name, args);
 				if (typeof keep === "string") {
 					return { output: [{ type: "text" as const, text: keep }], isError: true };
 				}
-				const sent = hooks?.prepare === undefined ? args : await hooks.prepare(tool.name, args, api.conversationId);
 				let result: CallToolResult;
 				try {
 					result = await keep.call(tool.name, sent, safe);
