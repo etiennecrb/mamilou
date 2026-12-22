@@ -13,7 +13,9 @@ import { type AppsReach, type ReachedApp, remembered, sameApp } from "./apps-rea
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import { type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
-import { type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
+import type { McpHooks } from "./mcp.ts";
+import type { McpFailure } from "./mcp-failures.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import type { AskWhen } from "./modes.ts";
 
 /**

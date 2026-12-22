@@ -39,6 +39,7 @@ import {
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
 import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog-model.ts";
+import { mcpExtensionName } from "./mcp-names.ts";
 import { type Sealed, sameSealed } from "./seal.ts";
 import { plain } from "./text.ts";
 
@@ -148,11 +149,6 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
  * conversations name it.
  */
 export const TOOL_SEARCH_EXTENSION = "tool-search";
-
-/** The name of MCP server `server`'s extension, which a conversation removes when its connector is off. */
-export function mcpExtensionName(server: string): string {
-	return `mcp-${server}`;
-}
 
 /** Built-in connector `connector`'s MCP server's name, when it has one. */
 export function builtInServer(connector: BuiltInConnector): string | undefined {

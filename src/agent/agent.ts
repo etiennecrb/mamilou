@@ -66,7 +66,7 @@ import { googleCalendar } from "./google-calendar.ts";
 import { screen } from "./guard.ts";
 import { handOver } from "./hand-over.ts";
 import { librarian } from "./librarian.ts";
-import { CONNECT_TIMEOUT_MS } from "./mcp.ts";
+import { CONNECT_TIMEOUT_MS } from "./mcp-connection.ts";
 import { messenger, type OutgoingMessage, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";

@@ -16,7 +16,7 @@ import { CliquetPeople, moveCliquetPerson } from "../src/agent/cliquet-people.ts
 import { tokenPurpose } from "../src/agent/cliquet-tokens.ts";
 import { SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
-import { bearerConnection } from "../src/agent/mcp.ts";
+import { bearerConnection } from "../src/agent/mcp-auth.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
 

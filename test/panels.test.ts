@@ -12,7 +12,8 @@ import { familyApps } from "../src/agent/apps.ts";
 import { AppsDoc, SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
 import { isPanelTool } from "../src/agent/apps-service.ts";
 import { DEV_PANEL_HTML, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
-import { APP_PAGE_TYPE, keptScreenOf } from "../src/agent/mcp.ts";
+import { APP_PAGE_TYPE } from "../src/agent/mcp-connection.ts";
+import { keptScreenOf } from "../src/agent/mcp-screens.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { createApp } from "../src/server/app.tsx";
 

@@ -11,19 +11,17 @@ import {
 	type Tool,
 } from "@earendil-works/pi-mcp";
 import {
-	bearerAuth,
 	type Callers,
-	keptScreenOf,
-	keyedFetch,
-	type McpConnection,
 	type McpServer,
-	mcpToolName,
 	openMcpServer,
-	PersonalKeyError,
 	personalMcpServer,
 	readMcpServer,
 	storedMcpServer,
 } from "../src/agent/mcp.ts";
+import { bearerAuth, keyedFetch, PersonalKeyError } from "../src/agent/mcp-auth.ts";
+import type { McpConnection } from "../src/agent/mcp-connection.ts";
+import { mcpToolName } from "../src/agent/mcp-names.ts";
+import { keptScreenOf } from "../src/agent/mcp-screens.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 
 const search: Tool = {

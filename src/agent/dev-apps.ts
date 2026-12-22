@@ -32,7 +32,7 @@ import {
 import { APPS_SERVICE } from "../i18n.ts";
 import { namePart, objectOf, ownerPart } from "./apps-model.ts";
 import type { CliquetSetup } from "./cliquet.ts";
-import { APP_PAGE_TYPE, type McpConnection } from "./mcp.ts";
+import { APP_PAGE_TYPE, type McpConnection } from "./mcp-connection.ts";
 
 /** The address the faux Cliquet answers at: its person's endpoint. */
 export const DEV_APPS_ENDPOINT = "https://faux.invalid/apps/me/mcp";

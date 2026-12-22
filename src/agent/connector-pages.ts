@@ -4,7 +4,7 @@ import type { OwnersCatalog } from "./catalog.ts";
 import { CatalogError, type CatalogPage, catalogToolOf, type Mode, type ToolRow } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
 import { BUILT_IN_CONNECTORS, builtInView, type Connectors, personalOf, takesKey } from "./connectors.ts";
-import { mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import { CLOSED_TOOLS, modeIn, type ownModes } from "./modes.ts";
 import type { SignIns } from "./signin.ts";
 import { plain } from "./text.ts";
