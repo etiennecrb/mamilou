@@ -128,39 +128,14 @@ export type UsageViewProps = {
 	typed?: Record<string, string>;
 };
 
-export function UsageView({
-	report,
-	people,
-	builds,
-	buildsUntold,
-	removable = [],
-	current,
-	months,
-	defaults,
-	language,
-	timeZone,
-	year,
-	refused,
-	typed,
-}: UsageViewProps) {
+/**
+ * The usage page's content: the month's alerts and total, who spent it, the year by day, the limits' form, and those who
+ * can be removed from the family.
+ */
+export function UsageView(props: UsageViewProps) {
+	const { report, people, removable = [], current, months, year, language, timeZone } = props;
 	const now = report.month === current;
-	const { limits } = report;
 	const alertDay = dateFormat(language, { day: "numeric", month: "long", timeZone });
-	const pages = [...new Set([current, ...months])].sort().reverse();
-	const value = (name: string, stored: number | undefined) => typed?.[name] ?? fieldOf(stored, language);
-	// The refused field, a limit's own or a person's cap, and what it says under it, the person named.
-	const refusal = refused && {
-		field: refused.limit === "personCap" ? capField(refused.person ?? "") : refused.limit,
-		text: refusalText(
-			language,
-			refused.limit,
-			people?.find((person) => person.email === refused.person)?.name ?? refused.person,
-		),
-	};
-	const errorOf = (name: string) => (refusal?.field === name ? refusal.text : undefined);
-	// A refusal no field on the page claims, the cap of someone no longer listed, is said at the form's top instead.
-	const fields: string[] = [...LIMIT_FIELDS, ...(people ?? []).map((person) => capField(person.email))];
-	const unclaimed = refusal && !fields.includes(refusal.field) ? refusal.text : undefined;
 	return (
 		<div class="notes">
 			{report.alerts.map((alert) => (
@@ -176,33 +151,13 @@ export function UsageView({
 			))}
 
 			<section class="note-section" aria-labelledby="usage-month">
-				<MonthHeading month={report.month} pages={pages} current={current} language={language} />
-				<p class="usage-total">
-					<span class="usage-amount">{amountOf(report.total, language)}</span>
-					<span class="text-sm text-muted-foreground">{t(language, now ? "usageTotalNow" : "usageTotalThen")}</span>
-				</p>
-				{now && limits.budget !== undefined && (
-					<div class="grid gap-1.5">
-						<p class="text-sm">
-							{t(language, "usageBudgetLine", {
-								amount: moneyOf(limits.budget, language),
-								percent: percentOf(report.total, limits.budget),
-							})}
-						</p>
-						<Bar
-							value={report.total}
-							max={limits.budget}
-							level={spendLevel(report.total, limits.budget)}
-							label={t(language, "usageBudget")}
-						/>
-					</div>
-				)}
-				{now && limits.familyCap !== undefined && (
-					<p class="text-sm">{t(language, "usageCapLine", { amount: moneyOf(limits.familyCap, language) })}</p>
-				)}
-				{now && limits.budget === undefined && limits.familyCap === undefined && (
-					<p class="text-sm text-muted-foreground">{t(language, "usageNoLimits")}</p>
-				)}
+				<MonthHeading
+					month={report.month}
+					pages={[...new Set([current, ...months])].sort().reverse()}
+					current={current}
+					language={language}
+				/>
+				<MonthTotals report={report} now={now} language={language} />
 			</section>
 
 			<section class="note-section" aria-labelledby="usage-people">
@@ -231,76 +186,7 @@ export function UsageView({
 					<h2 id="usage-limits" class="library-title">
 						{t(language, "usageLimits")}
 					</h2>
-					{/* Always on the page, not sent in place of what it edits: live updates wait only while it is unsaved. */}
-					<form class="notes-form" data-live-form hx-post="/usage/limits">
-						<ErrorAlert error={unclaimed} />
-						<p class="text-xs text-muted-foreground">{t(language, "usageLimitsHint")}</p>
-						<div class="grid items-start gap-4 sm:grid-cols-2">
-							{LIMIT_FIELDS.map((name) => (
-								<Field
-									id={`usage-${name}`}
-									label={t(language, LIMIT_COPY[name].label)}
-									hint={t(language, LIMIT_COPY[name].hint, {
-										amount: moneyOf(name === "warnAt" ? defaults.warnAt : defaults.ceiling, language),
-									})}
-								>
-									<AmountInput
-										id={`usage-${name}`}
-										name={name}
-										value={value(name, limits[name])}
-										error={errorOf(name)}
-									/>
-								</Field>
-							))}
-						</div>
-						<fieldset class="grid gap-3">
-							<legend class="mb-1.5 text-sm font-medium">{t(language, "usageCaps")}</legend>
-							<p class="text-xs text-muted-foreground">{t(language, "usageCapsHint")}</p>
-							<div class="grid items-start gap-4 sm:grid-cols-2">
-								{people.map((person) => (
-									<Field id={personId("cap", person.email)} label={person.name} hint={addressHint(person)}>
-										<AmountInput
-											id={personId("cap", person.email)}
-											name={capField(person.email)}
-											value={value(capField(person.email), person.cap)}
-											label={t(language, "usageCapOf", { name: person.name })}
-											error={errorOf(capField(person.email))}
-										/>
-									</Field>
-								))}
-							</div>
-						</fieldset>
-						{builds !== undefined && (
-							<fieldset class="grid gap-3">
-								<legend class="mb-1.5 text-sm font-medium">{t(language, "usageBuilds")}</legend>
-								<p class="text-xs text-muted-foreground">{t(language, "usageBuildsHint")}</p>
-								{/* A status, not an alert: the choice is saved, so live updates need not wait for it. */}
-								{buildsUntold === true && (
-									<div class="alert" role="status">
-										<section>{t(language, "usageBuildsUntold")}</section>
-									</div>
-								)}
-								<div class="grid items-start gap-4 sm:grid-cols-2">
-									{people.map((person) => (
-										<BuildSwitch
-											person={person}
-											on={
-												typed?.[buildField(person.email)] === undefined
-													? builds[person.email] !== false
-													: typed[buildField(person.email)] === "on"
-											}
-											language={language}
-										/>
-									))}
-								</div>
-							</fieldset>
-						)}
-						<div>
-							<button class="btn" data-size="sm" type="submit">
-								{t(language, "save")}
-							</button>
-						</div>
-					</form>
+					<LimitsForm {...props} limits={report.limits} people={people} />
 				</section>
 			)}
 
@@ -308,6 +194,156 @@ export function UsageView({
 
 			<p class="text-xs text-muted-foreground">{t(language, "usageEstimate")}</p>
 		</div>
+	);
+}
+
+/** What the month cost, large, and, when it is this one, how that stands against the limits, which are today's. */
+function MonthTotals({ report, now, language }: { report: UsageReport; now: boolean; language: Language }) {
+	const { budget, familyCap } = report.limits;
+	return (
+		<>
+			<p class="usage-total">
+				<span class="usage-amount">{amountOf(report.total, language)}</span>
+				<span class="text-sm text-muted-foreground">{t(language, now ? "usageTotalNow" : "usageTotalThen")}</span>
+			</p>
+			{now && budget !== undefined && (
+				<div class="grid gap-1.5">
+					<p class="text-sm">
+						{t(language, "usageBudgetLine", {
+							amount: moneyOf(budget, language),
+							percent: percentOf(report.total, budget),
+						})}
+					</p>
+					<Bar
+						value={report.total}
+						max={budget}
+						level={spendLevel(report.total, budget)}
+						label={t(language, "usageBudget")}
+					/>
+				</div>
+			)}
+			{now && familyCap !== undefined && (
+				<p class="text-sm">{t(language, "usageCapLine", { amount: moneyOf(familyCap, language) })}</p>
+			)}
+			{now && budget === undefined && familyCap === undefined && (
+				<p class="text-sm text-muted-foreground">{t(language, "usageNoLimits")}</p>
+			)}
+		</>
+	);
+}
+
+/**
+ * The owner's form: the family's limits, each person's cap, and with `builds` who may make apps. Refused, it shows what
+ * was typed, with why under the field.
+ */
+function LimitsForm({
+	limits,
+	people,
+	builds,
+	buildsUntold,
+	defaults,
+	refused,
+	typed,
+	language,
+}: {
+	limits: UsageReport["limits"];
+	people: readonly PersonSpend[];
+} & Pick<UsageViewProps, "builds" | "buildsUntold" | "defaults" | "refused" | "typed" | "language">) {
+	const value = (name: string, stored: number | undefined) => typed?.[name] ?? fieldOf(stored, language);
+	// The refused field, a limit's own or a person's cap, and what it says under it, the person named.
+	const refusal = refused && {
+		field: refused.limit === "personCap" ? capField(refused.person ?? "") : refused.limit,
+		text: refusalText(
+			language,
+			refused.limit,
+			people.find((person) => person.email === refused.person)?.name ?? refused.person,
+		),
+	};
+	const errorOf = (name: string) => (refusal?.field === name ? refusal.text : undefined);
+	// A refusal no field on the page claims, the cap of someone no longer listed, is said at the form's top instead.
+	const fields: string[] = [...LIMIT_FIELDS, ...people.map((person) => capField(person.email))];
+	const unclaimed = refusal && !fields.includes(refusal.field) ? refusal.text : undefined;
+	return (
+		// Always on the page, not sent in place of what it edits: live updates wait only while it is unsaved.
+		<form class="notes-form" data-live-form hx-post="/usage/limits">
+			<ErrorAlert error={unclaimed} />
+			<p class="text-xs text-muted-foreground">{t(language, "usageLimitsHint")}</p>
+			<div class="grid items-start gap-4 sm:grid-cols-2">
+				{LIMIT_FIELDS.map((name) => (
+					<Field
+						id={`usage-${name}`}
+						label={t(language, LIMIT_COPY[name].label)}
+						hint={t(language, LIMIT_COPY[name].hint, {
+							amount: moneyOf(name === "warnAt" ? defaults.warnAt : defaults.ceiling, language),
+						})}
+					>
+						<AmountInput id={`usage-${name}`} name={name} value={value(name, limits[name])} error={errorOf(name)} />
+					</Field>
+				))}
+			</div>
+			<fieldset class="grid gap-3">
+				<legend class="mb-1.5 text-sm font-medium">{t(language, "usageCaps")}</legend>
+				<p class="text-xs text-muted-foreground">{t(language, "usageCapsHint")}</p>
+				<div class="grid items-start gap-4 sm:grid-cols-2">
+					{people.map((person) => (
+						<Field id={personId("cap", person.email)} label={person.name} hint={addressHint(person)}>
+							<AmountInput
+								id={personId("cap", person.email)}
+								name={capField(person.email)}
+								value={value(capField(person.email), person.cap)}
+								label={t(language, "usageCapOf", { name: person.name })}
+								error={errorOf(capField(person.email))}
+							/>
+						</Field>
+					))}
+				</div>
+			</fieldset>
+			{builds !== undefined && (
+				<BuildSwitches people={people} builds={builds} untold={buildsUntold} typed={typed} language={language} />
+			)}
+			<div>
+				<button class="btn" data-size="sm" type="submit">
+					{t(language, "save")}
+				</button>
+			</div>
+		</form>
+	);
+}
+
+/** Who may have the assistant make apps, a switch each; `untold` when Cliquet does not know of the last change yet. */
+function BuildSwitches({
+	people,
+	builds,
+	untold,
+	typed,
+	language,
+}: {
+	people: readonly PersonSpend[];
+	builds: Readonly<Record<string, boolean>>;
+	untold?: boolean;
+	typed?: Record<string, string>;
+	language: Language;
+}) {
+	const isOn = (email: string) => {
+		const kept = typed?.[buildField(email)];
+		return kept === undefined ? builds[email] !== false : kept === "on";
+	};
+	return (
+		<fieldset class="grid gap-3">
+			<legend class="mb-1.5 text-sm font-medium">{t(language, "usageBuilds")}</legend>
+			<p class="text-xs text-muted-foreground">{t(language, "usageBuildsHint")}</p>
+			{/* A status, not an alert: the choice is saved, so live updates need not wait for it. */}
+			{untold === true && (
+				<div class="alert" role="status">
+					<section>{t(language, "usageBuildsUntold")}</section>
+				</div>
+			)}
+			<div class="grid items-start gap-4 sm:grid-cols-2">
+				{people.map((person) => (
+					<BuildSwitch person={person} on={isOn(person.email)} language={language} />
+				))}
+			</div>
+		</fieldset>
 	);
 }
 
@@ -448,7 +484,7 @@ function PeopleTable({ report, now, language }: { report: UsageReport; now: bool
 	);
 }
 
-/** A day's level of the activity grid: 0 for nothing spent, then 1 to 4 by quarters of the month's dearest day, `most`. */
+/** A day's level in the activity grid: 0 for nothing spent, then 1 to 4, by quarters of the year's dearest day. */
 export function activityLevel(spent: number, most: number): number {
 	if (spent <= 0 || most <= 0) {
 		return 0;

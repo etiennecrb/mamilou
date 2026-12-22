@@ -482,14 +482,14 @@ export type ScheduleListProps = {
 	timeZone: string;
 };
 
-const RUN_LINES: Record<Run["state"], [MessageKey, MessageKey?]> = {
+/** What a run's line says by its state, and with its text when it left one. A skipped run's says when (`runText`). */
+const RUN_LINES: Record<Exclude<Run["state"], "skipped">, [MessageKey, MessageKey?]> = {
 	running: ["runRunning"],
 	answered: ["runAnswered"],
 	waiting: ["runWaiting", "runWaitingText"],
 	quiet: ["runQuiet", "runQuietText"],
 	failed: ["runFailed", "runFailedText"],
 	stopped: ["runStopped"],
-	skipped: ["runSkipped"],
 };
 
 /** What a run's line says of how it went. */
@@ -515,7 +515,7 @@ function RunLines({
 	names,
 	language,
 	timeZone,
-}: { runs: readonly Run[] } & Omit<ScheduleListProps, "person" | "projects">) {
+}: { runs: readonly Run[] } & Pick<ScheduleListProps, "names" | "language" | "timeZone">) {
 	return (
 		<ul class="schedule-runs">
 			{runs.slice(0, 5).map((run) => {
@@ -627,15 +627,18 @@ function repeatShort(rule: Rule, language: Language): string {
 	}
 }
 
-/**
- * The schedule that runs next, atop the page: its time large, its name and what it asks, whose it is, and Run now.
- * Nothing when no schedule has a run to come.
- */
-function NextUp({ item, language, timeZone }: { item: ScheduleItem; language: Language; timeZone: string }) {
-	const { schedule, next } = item;
-	if (next === undefined) {
-		return null;
-	}
+/** The schedule that runs next, atop the page: its time large, its name and prompt, whose it is, and Run now. */
+function NextUp({
+	schedule,
+	next,
+	language,
+	timeZone,
+}: {
+	schedule: Schedule;
+	next: number;
+	language: Language;
+	timeZone: string;
+}) {
 	const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long", timeZone }).format(next);
 	const time = dateFormat(language, { hour: "2-digit", minute: "2-digit", timeZone }).format(next);
 	return (
@@ -694,30 +697,98 @@ function upcomingText(item: ScheduleItem, language: Language, timeZone: string):
 		: t(language, "scheduleNext", { when: whenWords(next, language, timeZone) });
 }
 
+/** Whether a schedule has no run to come, though nobody paused or archived it: its rule is over. */
+function hasEnded({ schedule, next }: ScheduleItem): boolean {
+	return schedule.paused !== true && schedule.archived !== true && next === undefined;
+}
+
+/** A word on the state a schedule is in, among its marks. */
+function StateBadge({ children }: { children: Child }) {
+	return (
+		<span class="badge" data-variant="secondary">
+			{children}
+		</span>
+	);
+}
+
 /**
- * One schedule: its name beside its menu, which a long name never pushes to a line of its own, its marks under it (its
- * project, and with several entries of MODELS the one its runs answer with, or its own said to be no longer offered),
- * when it runs, who set it up for the family's, its prompt folded, its runs.
+ * A schedule's marks: its project, with several entries of MODELS the one its runs answer with, or its own said to be
+ * no longer offered, and whether it is paused, ended, or muted by the reader. Nothing when it has none.
  */
-function ScheduleRow({
+function ScheduleMarks({
 	item,
 	person,
-	names,
 	projects,
 	models,
 	language,
-	timeZone,
-}: { item: ScheduleItem } & ScheduleListProps) {
-	const { schedule, runs, next } = item;
+}: { item: ScheduleItem } & Pick<ScheduleListProps, "person" | "projects" | "models" | "language">) {
+	const { schedule } = item;
 	const project = projects.find((candidate) => candidate.id === schedule.project);
 	const entry = several(models) ? scheduleEntry(models, schedule.entry) : undefined;
-	const paused = schedule.paused === true;
-	const ended = !paused && schedule.archived !== true && next === undefined;
-	const muted = (schedule.muted ?? []).includes(person);
+	const states: MessageKey[] = [];
+	if (schedule.paused === true) {
+		states.push("schedulePaused");
+	}
+	if (hasEnded(item)) {
+		states.push("scheduleEnded");
+	}
+	if (schedule.muted?.includes(person)) {
+		states.push("scheduleMuted");
+	}
+	if (project === undefined && entry === undefined && states.length === 0) {
+		return null;
+	}
+	return (
+		<p class="schedule-marks">
+			{project !== undefined && (
+				<a class="badge" data-variant="outline" href={`/projects/${project.id}`}>
+					{project.title}
+				</a>
+			)}
+			{entry !== undefined && (
+				<span class="badge" data-variant="outline" title={t(language, "scheduleModel")}>
+					{entry.missing === undefined
+						? entry.current
+						: t(language, "scheduleModelGoneOption", { name: entry.missing })}
+				</span>
+			)}
+			{states.map((state) => (
+				<StateBadge>{t(language, state)}</StateBadge>
+			))}
+		</p>
+	);
+}
+
+/** How a schedule's latest run went, with a dot of its state's colour. */
+function LastRun({ run, language, timeZone }: { run: Run; language: Language; timeZone: string }) {
+	return (
+		<p class="schedule-last" data-state={run.state} data-limit={run.limit}>
+			<span class="schedule-dot" aria-hidden="true" />
+			<span class="schedule-last-text">
+				{t(language, "scheduleLastRun", {
+					when: whenWords(run.due, language, timeZone),
+					how: runText(run, language, timeZone),
+				})}
+			</span>
+		</p>
+	);
+}
+
+/**
+ * One schedule: its name beside its menu, which a long name never pushes to a line of its own, its marks under it, when
+ * it runs, who set it up for the family's, its prompt folded, its runs.
+ */
+function ScheduleRow({ item, ...props }: { item: ScheduleItem } & ScheduleListProps) {
+	const { schedule, runs } = item;
+	const { person, names, language, timeZone } = props;
 	const upcoming = upcomingText(item, language, timeZone);
 	const latest = runs[0];
 	return (
-		<article class="schedule" id={`schedule-${schedule.id}`} data-paused={paused || ended ? "true" : undefined}>
+		<article
+			class="schedule"
+			id={`schedule-${schedule.id}`}
+			data-paused={schedule.paused === true || hasEnded(item) ? "true" : undefined}
+		>
 			<p class="schedule-time">
 				<span class="schedule-clock">{timeWords(schedule.rule.time, language)}</span>
 				<span class="schedule-repeat">{repeatShort(schedule.rule, language)}</span>
@@ -730,52 +801,12 @@ function ScheduleRow({
 					</h3>
 					<ScheduleMenu schedule={schedule} person={person} language={language} />
 				</header>
-				{(project !== undefined || entry !== undefined || paused || ended || muted) && (
-					<p class="schedule-marks">
-						{project !== undefined && (
-							<a class="badge" data-variant="outline" href={`/projects/${project.id}`}>
-								{project.title}
-							</a>
-						)}
-						{entry !== undefined && (
-							<span class="badge" data-variant="outline" title={t(language, "scheduleModel")}>
-								{entry.missing === undefined
-									? entry.current
-									: t(language, "scheduleModelGoneOption", { name: entry.missing })}
-							</span>
-						)}
-						{paused && (
-							<span class="badge" data-variant="secondary">
-								{t(language, "schedulePaused")}
-							</span>
-						)}
-						{ended && (
-							<span class="badge" data-variant="secondary">
-								{t(language, "scheduleEnded")}
-							</span>
-						)}
-						{muted && (
-							<span class="badge" data-variant="secondary">
-								{t(language, "scheduleMuted")}
-							</span>
-						)}
-					</p>
-				)}
+				<ScheduleMarks item={item} {...props} />
 				<p class="schedule-when">
 					{ruleWords(schedule.rule, language)}
 					{upcoming !== undefined && ` · ${upcoming}`}
 				</p>
-				{latest !== undefined && (
-					<p class="schedule-last" data-state={latest.state} data-limit={latest.limit}>
-						<span class="schedule-dot" aria-hidden="true" />
-						<span class="schedule-last-text">
-							{t(language, "scheduleLastRun", {
-								when: whenWords(latest.due, language, timeZone),
-								how: runText(latest, language, timeZone),
-							})}
-						</span>
-					</p>
-				)}
+				{latest !== undefined && <LastRun run={latest} language={language} timeZone={timeZone} />}
 				{schedule.owner === undefined && <p class="schedule-who">{whoLine(schedule, names, language, timeZone)}</p>}
 				<Fold id={`schedule-prompt-${schedule.id}`} label={t(language, "schedulePrompt")} class="schedule-prompt">
 					<p>{schedule.prompt}</p>
@@ -836,7 +867,9 @@ export function ScheduledView({
 					action={{ href: "/", label: t(props.language, "startConversation") }}
 				/>
 			)}
-			{soonest !== undefined && <NextUp item={soonest} language={props.language} timeZone={props.timeZone} />}
+			{soonest?.next !== undefined && (
+				<NextUp schedule={soonest.schedule} next={soonest.next} language={props.language} timeZone={props.timeZone} />
+			)}
 			{yours.length > 0 && (
 				<section class="note-section" aria-labelledby="scheduled-yours">
 					<h2 id="scheduled-yours" class="library-title">
