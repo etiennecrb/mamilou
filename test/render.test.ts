@@ -3778,6 +3778,29 @@ test("an answer that saved to a note ends with a chip that opens it, one per not
 	assert.equal(out.match(/class="receipt"/g)?.length, 1);
 });
 
+test("a turn that saved to a note says so without a word of an answer, once nothing answers it any more", async () => {
+	const edit = { note: { id: 7, title: "Groceries" }, revision: { before: 4, after: 5 } };
+	const question = { questions: [{ question: "How much?", options: [{ label: "1 L" }, { label: "2 L" }] }] };
+	const asked = { type: "toolCall", id: "q1", name: "ask_user", arguments: question };
+	const saved = [user("add milk"), calls([toolCall("e1", "note_edit")]), toolResult("e1", "note_edit", edit)];
+	const ended = {
+		stopped: [...saved, assistant("", "aborted")],
+		failed: [...saved, assistant("", "error", "overloaded")],
+		asking: [
+			user("add milk"),
+			calls([toolCall("e1", "note_edit"), asked]),
+			toolResult("e1", "note_edit", edit),
+			toolResult("q1", "ask_user"),
+		],
+	};
+	for (const [how, entries] of Object.entries(ended)) {
+		const out = await html(Entries({ view: view(entries), language: "en" }));
+		assert.match(out, /<span class="receipt-text">Saved to Groceries<\/span>/, how);
+	}
+	const running = { "pi.live": { run: { taskId: 9, inputs: ["message"] } } };
+	assert.doesNotMatch(await html(Entries({ view: view(saved, running), language: "en" })), /receipt/, "still at work");
+});
+
 test("an edit that left the note as it was makes no chip, and its answer's others keep theirs", async () => {
 	const chips = async (...revisions: { before: number; after: number }[]) => {
 		const ids = revisions.map((_, index) => `e${index + 1}`);

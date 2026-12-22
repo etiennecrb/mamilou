@@ -239,8 +239,8 @@ function failedLast({ items }: Turn): boolean {
 }
 
 /**
- * A turn, with what comes under its answer once it is written: what it saved, its pages and its toolbar. `null` while
- * it has nothing to show.
+ * A turn, with what comes under it once it is over: what it saved, and under an answer, its pages and its toolbar.
+ * `null` while it has nothing to show.
  */
 function drawTurn(
 	turn: Turn,
@@ -275,12 +275,12 @@ function drawTurn(
 	return (
 		<div class="turn space-y-3">
 			{drawn}
+			{!running && <NoteReceipts items={turn.items} draw={draw} />}
 			{answer === undefined && retry !== undefined && failedLast(turn) && (
 				<FailedRetry retry={retry} language={language} />
 			)}
 			{answer !== undefined && (
 				<>
-					<NoteReceipts items={turn.items} draw={draw} />
 					{firstWeb !== undefined && pages !== undefined && (
 						<AnswerSources id={firstWeb.id} pages={pages} language={language} />
 					)}
