@@ -88,14 +88,17 @@ export function showLine(box, text) {
 	box.replaceChildren(line);
 }
 
-/** A button's call, sent to the box's route as JSON, with htmx's header every write needs; the result comes back. */
-async function callFor(box, name, args) {
+/**
+ * Sends `body` to one of the box's routes as JSON, with htmx's header every write needs, and gives its answer. A
+ * failure says why, in the route's words when it has some; the page's toast says it too when Mamilou did not answer.
+ */
+async function send(box, route, body) {
 	let response;
 	try {
-		response = await fetch(box.dataset.screenCall, {
+		response = await fetch(route, {
 			method: "POST",
 			headers: { "content-type": "application/json", "hx-request": "true" },
-			body: JSON.stringify({ name, arguments: args }),
+			body: JSON.stringify(body),
 		});
 	} catch (error) {
 		fetchFailed(error);
@@ -108,26 +111,14 @@ async function callFor(box, name, args) {
 		}
 		throw new Error(said || `HTTP ${response.status}`);
 	}
-	return response.json();
+	return response;
 }
 
+/** A button's call, sent to the box's route; the result comes back. */
+const callFor = async (box, name, args) => (await send(box, box.dataset.screenCall, { name, arguments: args })).json();
+
 /** A screen's message for the person, sent to the box's route, which adds it to the conversation as the app's. */
-async function messageFor(box, text) {
-	let response;
-	try {
-		response = await fetch(box.dataset.screenMessage, {
-			method: "POST",
-			headers: { "content-type": "application/json", "hx-request": "true" },
-			body: JSON.stringify({ text, sent: crypto.randomUUID() }),
-		});
-	} catch (error) {
-		fetchFailed(error);
-		throw new Error(box.dataset.failed ?? "No answer.");
-	}
-	if (!response.ok) {
-		throw new Error((await response.text().catch(() => "")) || `HTTP ${response.status}`);
-	}
-}
+const messageFor = (box, text) => send(box, box.dataset.screenMessage, { text, sent: crypto.randomUUID() });
 
 /**
  * The screen at the box's `data-screen-src`, as JSON: its page, its arguments and its result, or a line of text. Laid
@@ -147,13 +138,8 @@ async function screenOf(box) {
 	return response.json();
 }
 
-/** Draws the screen `screen` said in `box`: a frame of its page, or its line of text. */
-function draw(box, screen) {
-	unmountScreen(box, false);
-	if (!screen.renderer) {
-		showLine(box, screen.fallback?.text ?? box.dataset.failed ?? "");
-		return;
-	}
+/** A frame of the page at `renderer`, which draws the screen of `box`. */
+function frameOf(box, renderer) {
 	const frame = document.createElement("iframe");
 	frame.setAttribute("sandbox", SANDBOX);
 	frame.setAttribute("referrerpolicy", "no-referrer");
@@ -169,49 +155,43 @@ function draw(box, screen) {
 			showLine(box, box.dataset.failed ?? "");
 		}
 	});
-	frame.src = screen.renderer;
-	// The chip this frame draws: a layout it answers once the box shows another is that other chip's no more.
-	const src = box.dataset.screenSrc;
-	const host = screenHost({
-		post: (message) => frame.contentWindow?.postMessage(message, "*"),
-		context: () => contextOf(box),
-		input: screen.input,
-		result: screen.result,
-		call: async (name, args) => {
-			const answer = await callFor(box, name, args);
-			const drawn = mounted.get(box);
-			if (drawn?.frame !== frame) {
-				return answer;
-			}
-			// Each answer outdates what a read begun before it would say the frame shows.
-			drawn.calls += 1;
-			if (isLayout(screen.layout, name, args) && isScreenResult(answer)) {
-				// What the frame draws now: the screen laid itself out, or opened another view.
-				const view = typeof args?.[screen.layout.view] === "string" ? args[screen.layout.view] : undefined;
-				// And as the role it names, when the person changed role inside the screen.
-				const role = typeof args?.[screen.layout.role] === "string" ? args[screen.layout.role] : undefined;
-				if (view !== undefined && box.dataset.screenSrc === src) {
-					layouts.set(box, { src, view, arguments: args.arguments ?? {}, role });
-				}
-				// As the box's route answers it, the screen's route's shape, so the next read of the same screen is no news.
-				drawn.host.known(answer);
-			} else if (screen.layout) {
-				settle(box, frame, drawn.calls);
-			}
-			return answer;
-		},
-		// A box that fills the page keeps its height (app.css), whatever the screen's own.
-		resize: (height) => {
-			frame.style.height = `${height}px`;
-		},
-		// With no opener, `open` answers nothing either way: a blocked tab is the browser's to say.
-		open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
-		// A conversation's chip takes the screen's messages to its conversation; the Apps page's screens send none.
-		...(box.dataset.screenMessage ? { message: (text) => messageFor(box, text) } : {}),
-		host: HOST,
-	});
-	// A new size is news to the screen: its width, and its height when it fills the page; otherwise the box grows with
-	// the frame's own height.
+	frame.src = renderer;
+	return frame;
+}
+
+/**
+ * A call of the screen in `frame`, sent on. What its answer says the frame shows from now on is kept, so the next read of
+ * the same screen is no news to it. `src` is the chip the frame draws, and `layout` its screen's: one it lays out once
+ * the box shows another chip is that other chip's no more.
+ */
+async function relay({ box, frame, src, layout }, name, args) {
+	const answer = await callFor(box, name, args);
+	const drawn = mounted.get(box);
+	if (drawn?.frame !== frame) {
+		return answer;
+	}
+	// Each answer outdates what a read begun before it would say the frame shows.
+	drawn.calls += 1;
+	if (isLayout(layout, name, args) && isScreenResult(answer)) {
+		// The screen laid itself out, or opened another view, as the role it names when the person changed role inside it.
+		const named = (key) => (typeof args[key] === "string" ? args[key] : undefined);
+		const view = named(layout.view);
+		if (view !== undefined && box.dataset.screenSrc === src) {
+			layouts.set(box, { src, view, arguments: args.arguments ?? {}, role: named(layout.role) });
+		}
+		// In the shape the screen's route answers.
+		drawn.host.known(answer);
+	} else if (layout) {
+		settle(box, frame, drawn.calls);
+	}
+	return answer;
+}
+
+/**
+ * Tells `host` each new size of its box: its width, and its height when it fills the page; otherwise the box grows with
+ * the frame's own height, which is no news to the screen.
+ */
+function watchSize(box, host) {
 	let told = JSON.stringify(contextOf(box).containerDimensions);
 	const watch = new ResizeObserver(() => {
 		const { containerDimensions } = contextOf(box);
@@ -222,14 +202,36 @@ function draw(box, screen) {
 		}
 	});
 	watch.observe(box);
-	mounted.set(box, {
-		frame,
-		host,
-		watch,
-		renderer: screen.renderer,
-		calls: 0,
-		waiting: false,
+	return watch;
+}
+
+/** Draws the screen `screen` said in `box`: a frame of its page, or its line of text. */
+function draw(box, screen) {
+	unmountScreen(box, false);
+	if (!screen.renderer) {
+		showLine(box, screen.fallback?.text ?? box.dataset.failed ?? "");
+		return;
+	}
+	const frame = frameOf(box, screen.renderer);
+	const drawing = { box, frame, src: box.dataset.screenSrc, layout: screen.layout };
+	const host = screenHost({
+		post: (message) => frame.contentWindow?.postMessage(message, "*"),
+		context: () => contextOf(box),
+		input: screen.input,
+		result: screen.result,
+		call: (name, args) => relay(drawing, name, args),
+		// A box that fills the page keeps its height (app.css), whatever the screen's own.
+		resize: (height) => {
+			frame.style.height = `${height}px`;
+		},
+		// With no opener, `open` answers nothing either way: a blocked tab is the browser's to say.
+		open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
+		// A conversation's chip takes the screen's messages to its conversation; the Apps page's screens send none.
+		...(box.dataset.screenMessage ? { message: (text) => messageFor(box, text) } : {}),
+		host: HOST,
 	});
+	const watch = watchSize(box, host);
+	mounted.set(box, { frame, host, watch, renderer: screen.renderer, calls: 0, waiting: false });
 	box.replaceChildren(frame);
 }
 
