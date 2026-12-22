@@ -5,7 +5,7 @@ import { LibraryError } from "../agent/library.ts";
 import type { NoteEdit } from "../agent/note-edit.ts";
 import type { Note } from "../agent/note-model.ts";
 import { NoteError } from "../agent/note-names.ts";
-import { ScheduleError } from "../agent/schedules.ts";
+import { ScheduleError } from "../agent/schedule-rules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/note.tsx";

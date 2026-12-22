@@ -1,6 +1,6 @@
 // When a schedule runs, in the reader's language: its rule, the days between which it runs, and the time of one run.
 
-import type { Rule } from "../agent/schedules.ts";
+import type { Rule } from "../agent/schedule-rules.ts";
 import { localDay } from "../agent/zone.ts";
 import { type Language, locale, t } from "../i18n.ts";
 import { dateFormat, wallDay, weekdayName } from "./dates.ts";

@@ -4,14 +4,8 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import {
-	actionOf,
-	nextDue,
-	type Rule,
-	type ScheduledData,
-	type ScheduleProposal,
-	type SchedulingData,
-} from "../agent/schedules.ts";
+import { nextDue, type Rule } from "../agent/schedule-rules.ts";
+import { actionOf, type ScheduledData, type ScheduleProposal, type SchedulingData } from "../agent/schedules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { ClockIcon, FolderIcon, UsersIcon } from "./icons.tsx";

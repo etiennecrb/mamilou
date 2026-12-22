@@ -9,13 +9,14 @@ import type { Messenger } from "./messaging.ts";
 import type { modelChoices } from "./model-choice.ts";
 import type { NotesData } from "./note-model.ts";
 import { projectNote, readNotes } from "./notes.ts";
+import { schedulingText } from "./schedule-prompt.ts";
+import { nextDue, ScheduleError } from "./schedule-rules.ts";
 import {
 	actionOf,
 	addSchedule,
 	checkedFields,
 	currentRuns,
 	type DroppedSchedules,
-	nextDue,
 	type Run,
 	reachable,
 	readSchedules,
@@ -23,14 +24,12 @@ import {
 	SCHEDULE_PROPOSAL_TOOLS,
 	SCHEDULING,
 	type Schedule,
-	ScheduleError,
 	type ScheduleFields,
 	type ScheduleProposal,
 	ScheduleRuns,
 	Schedules,
 	type SchedulingData,
 	scheduleProposalOf,
-	schedulingText,
 } from "./schedules.ts";
 import { isForgotten, readable, Thread, type ThreadState } from "./threads.ts";
 import { oneDecisionAtATime, openProposals, sentBefore } from "./transcript.ts";

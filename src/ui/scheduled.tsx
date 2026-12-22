@@ -5,7 +5,8 @@
 
 import type { Child } from "hono/jsx";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import type { Rule, Run, Schedule } from "../agent/schedules.ts";
+import type { Rule } from "../agent/schedule-rules.ts";
+import type { Run, Schedule } from "../agent/schedules.ts";
 import type { ScheduleItem } from "../agent/scheduling.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dateFormat, weekdayName } from "./dates.ts";

@@ -11,7 +11,7 @@ import { ForkError } from "../agent/fork-model.ts";
 import { LibraryError } from "../agent/library.ts";
 import { UnknownEntry } from "../agent/model-choice.ts";
 import { NoteError } from "../agent/note-names.ts";
-import { ScheduleError } from "../agent/schedules.ts";
+import { ScheduleError } from "../agent/schedule-rules.ts";
 import { refusalKey } from "../agent/steps.ts";
 import { config } from "../config.ts";
 import { isLanguage, t } from "../i18n.ts";

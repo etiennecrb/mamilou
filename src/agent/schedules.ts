@@ -6,27 +6,13 @@
 // sleeps until it is due (`clocks.ts`); each run is a new conversation, whose first message is an `app.scheduled`
 // entry, and which alone offers `nothing_to_report` and `schedule_pause`, which pauses its own schedule once its job is
 // done.
-//
-// Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
-// one that exists after it; a time they repeat runs once, at its first occurrence.
 
 import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, defineDoc, defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
-import { type Audience, reaches } from "./people.ts";
-import {
-	changed,
-	type Erasable,
-	markErased,
-	plain,
-	upTo,
-	visible,
-	visibleLine,
-	wholeOnErasure,
-	withContext,
-} from "./text.ts";
+import { isRule, nextDue, type Rule, ScheduleError } from "./schedule-rules.ts";
+import { changed, type Erasable, markErased, plain, upTo, visible, visibleLine, wholeOnErasure } from "./text.ts";
 import type { Limit } from "./usage-limits.ts";
-import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
 export const SCHEDULE_PROPOSE_TOOL = "schedule_propose";
 export const SCHEDULE_DELETE_TOOL = "schedule_delete";
@@ -51,26 +37,6 @@ export const PROMPT_MAX = 4000;
 const RUNS_KEPT = 20;
 /** A run due longer ago than this when its clock wakes, the app down meanwhile, is skipped and says so. */
 export const LATE_MS = 6 * 60 * 60 * 1000;
-
-/** The days of the week, Monday first, as the model and the forms name them; a rule keeps their number, 1 to 7. */
-export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-type Weekday = (typeof WEEKDAYS)[number];
-
-/** The days a repeating rule runs between, both included: from its first, until its last; each optional. */
-type Span = { from?: string; until?: string };
-
-/**
- * When a schedule runs, at most once a day: once, on a day; every day; on some days of the week (1 for Monday to 7 for
- * Sunday); or on a day of the month, 1 to 28 or the last; the repeating ones between two days when they say so. `time`
- * and the days are the family's local `HH:MM` and `YYYY-MM-DD`.
- */
-export type Rule =
-	| { repeat: "once"; date: string; time: string }
-	| ({ repeat: "daily"; time: string } & Span)
-	| ({ repeat: "weekly"; days: number[]; time: string } & Span)
-	| ({ repeat: "monthly"; day: number | "last"; time: string } & Span);
-
-export const REPEATS = ["once", "daily", "weekly", "monthly"] as const;
 
 /**
  * A scheduled prompt: its name and what it asks, when, whose it is (the family's without `owner`), the project its
@@ -291,237 +257,10 @@ export function withRun(runs: readonly Run[], run: Run): Run[] {
 	return [run, ...others].sort((a, b) => b.due - a.due).slice(0, RUNS_KEPT);
 }
 
-/** The model's mistake in a proposal, or a form's: an error result it can correct, or the reason the page shows. */
-export class ScheduleError extends Error {}
-
 /** Whether a schedule's clock runs: neither paused nor archived. */
 export function running(schedule: Pick<Schedule, "paused" | "archived">): boolean {
 	return schedule.paused !== true && schedule.archived !== true;
 }
-
-// --- Times ------------------------------------------------------------------------------------------------------
-
-const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
-
-/** The family's local time at instant `at`, `HH:MM`. */
-function localTime(at: number, timeZone: string): string {
-	return new Date(at + offsetAt(at, timeZone)).toISOString().slice(11, 16);
-}
-
-/** 1 for Monday to 7 for Sunday. */
-function weekdayOf(day: string): number {
-	return ((new Date(dayMs(day) ?? 0).getUTCDay() + 6) % 7) + 1;
-}
-
-/** The instant the family's clocks show `time` on `day`, as `instantOfWall` finds it across a change of clocks. */
-export function instantAt(day: string, time: string, timeZone: string): number {
-	const [hours, minutes] = time.split(":").map(Number);
-	return instantOfWall((dayMs(day) ?? 0) + ((hours ?? 0) * 60 + (minutes ?? 0)) * 60_000, timeZone);
-}
-
-/** The days in a month, from one of its days. */
-function lastOfMonth(day: string): number {
-	const date = new Date(dayMs(day) ?? 0);
-	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-}
-
-/** Whether `rule` runs on `day`. */
-function runsOn(rule: Rule, day: string): boolean {
-	switch (rule.repeat) {
-		case "once":
-			return day === rule.date;
-		case "daily":
-			return true;
-		case "weekly":
-			return rule.days.includes(weekdayOf(day));
-		case "monthly": {
-			const date = Number(day.slice(8, 10));
-			return rule.day === "last" ? date === lastOfMonth(day) : date === rule.day;
-		}
-	}
-}
-
-/** When `rule` is next due strictly after `after`; `undefined` for a single run already past, or after its last day. */
-export function nextDue(rule: Rule, after: number, timeZone: string): number | undefined {
-	if (rule.repeat === "once") {
-		const at = instantAt(rule.date, rule.time, timeZone);
-		return at > after ? at : undefined;
-	}
-	const first = Math.max(dayMs(localDay(after, timeZone)) ?? 0, dayMs(rule.from ?? "") ?? 0);
-	const last = dayMs(rule.until ?? "") ?? Number.POSITIVE_INFINITY;
-	// A year and some covers a day of the month and any day of the week.
-	for (let index = 0; index <= 400 && first + index * DAY_MS <= last; index++) {
-		const day = isoDay(first + index * DAY_MS);
-		if (runsOn(rule, day)) {
-			const at = instantAt(day, rule.time, timeZone);
-			if (at > after) {
-				return at;
-			}
-		}
-	}
-	return undefined;
-}
-
-// --- Rules ------------------------------------------------------------------------------------------------------
-
-/** What a proposal or a form gives for a rule, before it is checked; an empty `from` or `until` is none. */
-export type RuleFields = {
-	repeat?: string;
-	time?: string;
-	date?: string;
-	days?: readonly string[];
-	day?: number | string;
-	from?: string;
-	until?: string;
-};
-
-/** A rule's fields, as a proposal changing it starts from. */
-export function ruleFields(rule: Rule): RuleFields {
-	switch (rule.repeat) {
-		case "once":
-			return { repeat: "once", time: rule.time, date: rule.date };
-		case "daily":
-			return { repeat: "daily", time: rule.time, from: rule.from, until: rule.until };
-		case "weekly":
-			return {
-				repeat: "weekly",
-				time: rule.time,
-				days: rule.days.map((day) => WEEKDAYS[day - 1] ?? ""),
-				from: rule.from,
-				until: rule.until,
-			};
-		case "monthly":
-			return { repeat: "monthly", time: rule.time, day: rule.day, from: rule.from, until: rule.until };
-	}
-}
-
-/** The days a repeating rule runs between, checked: each a day, the last not before the first. */
-function spanOf(fields: RuleFields): Span {
-	const day = (value: string | undefined, what: string) => {
-		const text = value?.trim() ?? "";
-		if (text !== "" && dayMs(text) === undefined) {
-			throw new ScheduleError(`The ${what} "${value}" is not a day: give it as YYYY-MM-DD.`);
-		}
-		return text === "" ? undefined : text;
-	};
-	const from = day(fields.from, "first day");
-	const until = day(fields.until, "last day");
-	if (from !== undefined && until !== undefined && until < from) {
-		throw new ScheduleError(`The last day (${until}) is before the first (${from}).`);
-	}
-	return { ...(from === undefined ? {} : { from }), ...(until === undefined ? {} : { until }) };
-}
-
-/** A rule from what the model or a form gave; throws what to give instead. */
-export function ruleOf(fields: RuleFields): Rule {
-	const time = fields.time?.trim() ?? "";
-	if (!TIME.test(time)) {
-		throw new ScheduleError(`"${fields.time ?? ""}" is not a time: give the family's local time as HH:MM.`);
-	}
-	switch (fields.repeat) {
-		case "once": {
-			const date = fields.date?.trim() ?? "";
-			if (dayMs(date) === undefined) {
-				throw new ScheduleError(`"${fields.date ?? ""}" is not a day: give it as YYYY-MM-DD.`);
-			}
-			return { repeat: "once", date, time };
-		}
-		case "daily":
-			return { repeat: "daily", time, ...spanOf(fields) };
-		case "weekly": {
-			const days = [
-				...new Set((fields.days ?? []).map((day) => WEEKDAYS.indexOf(day.trim().toLowerCase() as Weekday) + 1)),
-			];
-			if (days.length === 0 || days.includes(0)) {
-				throw new ScheduleError(`Give the days of the week among ${WEEKDAYS.join(", ")}.`);
-			}
-			return { repeat: "weekly", days: days.sort((a, b) => a - b), time, ...spanOf(fields) };
-		}
-		case "monthly": {
-			const day = fields.day === "last" ? "last" : Number(fields.day);
-			if (day !== "last" && !(Number.isInteger(day) && day >= 1 && day <= 28)) {
-				throw new ScheduleError(`A day of the month is 1 to 28, or "last".`);
-			}
-			return { repeat: "monthly", day, time, ...spanOf(fields) };
-		}
-		default:
-			throw new ScheduleError(`A schedule repeats ${REPEATS.join(", ")}.`);
-	}
-}
-
-/** A rule as stored, read with care: whatever is not one is no rule to show or run. */
-function isRule(value: unknown): value is Rule {
-	const rule = value as
-		| {
-				repeat?: unknown;
-				time?: unknown;
-				date?: unknown;
-				days?: unknown;
-				day?: unknown;
-				from?: unknown;
-				until?: unknown;
-		  }
-		| undefined;
-	if (typeof rule?.time !== "string" || !TIME.test(rule.time)) {
-		return false;
-	}
-	const aDay = (day: unknown) => day === undefined || (typeof day === "string" && dayMs(day) !== undefined);
-	if (rule.repeat !== "once" && !(aDay(rule.from) && aDay(rule.until))) {
-		return false;
-	}
-	const dayOfMonth = (day: unknown) => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 28;
-	switch (rule.repeat) {
-		case "once":
-			return typeof rule.date === "string" && dayMs(rule.date) !== undefined;
-		case "daily":
-			return true;
-		case "weekly":
-			return (
-				Array.isArray(rule.days) &&
-				rule.days.length > 0 &&
-				rule.days.every((day) => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 7)
-			);
-		case "monthly":
-			return rule.day === "last" || dayOfMonth(rule.day);
-		default:
-			return false;
-	}
-}
-
-const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
-/** A rule in words, for the model. */
-export function ruleText(rule: Rule): string {
-	if (rule.repeat === "once") {
-		return `once, on ${weekdayName(rule.date)} ${rule.date} at ${rule.time}`;
-	}
-	let text: string;
-	if (rule.repeat === "daily") {
-		text = `every day at ${rule.time}`;
-	} else if (rule.repeat === "weekly") {
-		text = `every ${rule.days.map((day) => DAY_NAMES[day - 1]).join(", ")} at ${rule.time}`;
-	} else {
-		text =
-			rule.day === "last"
-				? `on the last day of every month at ${rule.time}`
-				: `on day ${rule.day} of every month at ${rule.time}`;
-	}
-	const from = rule.from === undefined ? "" : `, from ${weekdayName(rule.from)} ${rule.from}`;
-	const until = rule.until === undefined ? "" : `, until ${weekdayName(rule.until)} ${rule.until} included`;
-	return `${text}${from}${until}`;
-}
-
-function weekdayName(day: string): string {
-	return DAY_NAMES[weekdayOf(day) - 1] ?? "";
-}
-
-/** An instant as the model reads it: the family's local day, with its weekday, and time. */
-function whenText(at: number, timeZone: string): string {
-	const day = localDay(at, timeZone);
-	return `${weekdayName(day)} ${day} ${localTime(at, timeZone)}`;
-}
-
-// --- Schedules ---------------------------------------------------------------------------------------------------
 
 /** A schedule's name, cut and on one line. */
 export function cleanScheduleTitle(title: string): string {
@@ -612,8 +351,6 @@ export function addSchedule(
 	return added;
 }
 
-// --- Proposals ---------------------------------------------------------------------------------------------------
-
 /**
  * A card's proposal: a schedule to add (no `action` in a card from before there were others), a change to one or
  * deleting one. It shows the schedule as it would be (`title`, `prompt`, `rule`): whose it is, by default the family's
@@ -680,53 +417,6 @@ export type SchedulingData = {
 	by?: string;
 };
 
-/** What the model reads of the person's decision on a proposed schedule. */
-export function schedulingText(
-	data: SchedulingData,
-	proposal: ScheduleProposal,
-	now: number,
-	timeZone: string,
-): string {
-	const named = `${data.schedule === undefined ? "" : `#${data.schedule} `}${JSON.stringify(data.title)}`;
-	const action = data.action ?? "create";
-	if (!data.approved) {
-		return {
-			create: `I did not approve the schedule ${named}: nothing is scheduled.`,
-			update: `I did not approve the change to the schedule ${named}: it stays as it was.`,
-			delete: `I did not approve deleting the schedule ${named}: it stays.`,
-		}[action];
-	}
-	if (data.missed === "stale") {
-		return `I approved, but the schedule ${named} changed since your card was shown, so it was left as it is: read it again in your index before proposing anything.`;
-	}
-	if (data.missed === "gone") {
-		return `I approved, but the schedule ${named} is no longer there: nothing was changed.`;
-	}
-	if (action === "delete") {
-		return `I approved deleting the schedule ${named}: it is deleted, and the conversations of its runs stay.`;
-	}
-	if (data.schedule === undefined) {
-		return `I approved the schedule ${named}, but its time has passed: nothing is scheduled.`;
-	}
-	const next = nextDue(proposal.rule, now, timeZone);
-	let coming =
-		next === undefined ? "but that time has passed: no run is to come" : `next on ${whenText(next, timeZone)}`;
-	if (data.paused === true) {
-		coming = "but it is paused: it runs no more until someone resumes it on its page";
-	}
-	const runs = `runs ${ruleText(proposal.rule)}, ${coming}`;
-	if (action === "update") {
-		return `I approved the change: the schedule ${named} now ${runs}.`;
-	}
-	const whose = data.family === true ? "the family's" : "mine";
-	return [
-		`I approved the schedule ${named}: it is ${whose}, and ${runs}.`,
-		"Each run is a new conversation; the Scheduled page lists it, where it can be paused, run now, changed, archived or deleted.",
-	].join(" ");
-}
-
-// --- A run's message ---------------------------------------------------------------------------------------------
-
 /**
  * A run's first message: its schedule, by id and as it was then, when it was due, whose it is, and who asked for it
  * when someone ran it now.
@@ -740,90 +430,3 @@ export type ScheduledData = {
 	family: boolean;
 	by?: string;
 };
-
-/**
- * What the model reads of a run's message, after the sending line and its conversation's page: where it comes from,
- * then the prompt. `owner` is the person's name whose schedule it is, `by` who ran it now.
- */
-export function scheduledText(
-	data: ScheduledData,
-	sent: string,
-	names: { owner?: string; by?: string; page?: string },
-): string {
-	const whose = data.family ? "the family's" : `${names.owner ?? "a person"}'s`;
-	const lines = [
-		sent,
-		...(names.page === undefined ? [] : [`This conversation: ${names.page}`]),
-		`This message is a run of the scheduled task #${data.schedule} ${JSON.stringify(data.title)}, ${whose}, which runs ${ruleText(data.rule)}.`,
-		names.by === undefined
-			? "Nobody is watching as you answer: they read it later."
-			: `${names.by} asked for this run now, to see what it gives.`,
-	];
-	return withContext(lines, data.prompt);
-}
-
-// --- The index ---------------------------------------------------------------------------------------------------
-
-/**
- * The schedules a conversation's readers reach, as its prompt lists them: each by id, with whose it is, when it runs
- * and whether it is paused, so the model changes one rather than proposing it again. Archived ones are left out. It
- * changes only when a schedule does: never a next run's time, which would break the prompt cache every day.
- */
-export function schedulesPrompt(data: SchedulesData, audience: Audience): string | undefined {
-	const listed = data.schedules.filter((schedule) => schedule.archived !== true && reaches(audience, schedule.owner));
-	if (listed.length === 0) {
-		return undefined;
-	}
-	return [
-		`The scheduled tasks this conversation's readers have, by id. Read one whole, its prompt and its latest runs, with ${SCHEDULE_OPEN_TOOL}, and before changing its prompt. To change or delete one, use ${SCHEDULE_PROPOSE_TOOL} with its id, or ${SCHEDULE_DELETE_TOOL}: never propose it again as a new one.`,
-		...listed.map((schedule) => {
-			const whose = schedule.owner === undefined ? "the family's" : "the person's own";
-			const paused = schedule.paused === true ? "; paused" : "";
-			return `- #${schedule.id} ${JSON.stringify(schedule.title)} (${whose}): ${ruleText(schedule.rule)}${paused}`;
-		}),
-	].join("\n");
-}
-
-/** How a run went, in a few words, for the model. */
-function runLine(run: Run, timeZone: string): string {
-	const when = whenText(run.due, timeZone);
-	const said = run.text === undefined ? "" : `: ${run.text}`;
-	const by = run.by === undefined ? "" : `, run now by ${run.by}`;
-	return `- ${when} ${run.state}${said}${by}`;
-}
-
-/**
- * A schedule as `schedule_open` returns it: everything about it the model may need to talk about it or change it, its
- * prompt last and whole.
- */
-export function scheduleText(
-	schedule: Schedule,
-	runs: readonly Run[],
-	project: string | undefined,
-	now: number,
-	timeZone: string,
-): string {
-	const next = running(schedule) ? nextDue(schedule.rule, now, timeZone) : undefined;
-	let state = next === undefined ? "No run to come: it has ended." : `Next run: ${whenText(next, timeZone)}.`;
-	if (schedule.archived === true) {
-		state = "Archived: it runs no more until someone brings it back on its page.";
-	} else if (schedule.paused === true) {
-		state =
-			schedule.pausedBy === undefined
-				? "Paused: it runs no more until someone resumes it on its page."
-				: `Paused by its run on ${whenText(schedule.pausedBy.at, timeZone)}: ${schedule.pausedBy.reason}`;
-	}
-	return [
-		`# ${JSON.stringify(schedule.title)} (#${schedule.id})`,
-		`Whose: ${schedule.owner === undefined ? "the family's" : "the person's own"}.`,
-		`Runs ${ruleText(schedule.rule)}.`,
-		state,
-		...(project === undefined ? [] : [`Its runs go in the project ${project}.`]),
-		...(runs.length === 0
-			? ["No run yet."]
-			: ["Latest runs:", ...runs.slice(0, 5).map((run) => runLine(run, timeZone))]),
-		"",
-		"Its prompt:",
-		schedule.prompt,
-	].join("\n");
-}
