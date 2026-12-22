@@ -4,9 +4,11 @@
 //
 // The family's records name no conversation, so a conversation erased (`purgeDeleted`) leaves no number behind: its
 // own `app.spend` goes with it, and its spend stays in the month. A person removed from the family leaves what they
-// spent in each month too, under no name, and whoever takes over what they shared pays what they paid (`foldSpend`).
+// spent in each month and their requests in each day too, under no name, and whoever takes over what they shared pays
+// what they paid (`foldSpend`, `foldLate`).
 
 import { type ConversationId, defineDoc, defineDocFamily, type Tx, type UsageState } from "@earendil-works/pi-durable";
+import { type Erasable, wholeOnErasure } from "./stored.ts";
 import { localDay } from "./zone.ts";
 
 /** The shares of the monthly budget at which the owner is alerted, once each per month. */
@@ -31,18 +33,19 @@ type Counts = { input: number; output: number; cacheRead: number; cacheWrite: nu
 /**
  * One request: when it was recorded, who pays it (the family without `person`), what for, its model as
  * `provider/model` (`tool:<name>` for a tool that reported usage, `<service>:<model>` for a service's, with no
- * tokens), its tokens and its cost. No conversation: the conversation's own `app.spend` holds what it cost.
+ * tokens), its tokens and its cost. No conversation: the conversation's own `app.spend` holds what it cost. Someone who
+ * left the family since is no longer named: `left` says the request was a person's, not the family's own (`foldLate`).
  */
-export type UsageRecord = Counts & { at: number; person?: string; kind: RequestKind; model: string };
+export type UsageRecord = Counts & { at: number; person?: string; left?: true; kind: RequestKind; model: string };
 
 /** The requests of one day of the family's time zone, by the day, `YYYY-MM-DD`, in the order they were recorded. */
-export const UsageDay = defineDocFamily<{ requests: UsageRecord[] }, null>({
+export const UsageDay = defineDocFamily<{ requests: UsageRecord[] } & Erasable, null>({
 	kind: "app.usage-day",
 	version: 1,
 	scope: "session",
 	family: true,
 	initial: () => ({ requests: [] }),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 50,
+	checkpointWhen: wholeOnErasure(50),
 });
 
 /**
@@ -62,7 +65,7 @@ export type MonthTotals = {
 	alerts: Partial<Record<`${AlertLevel}`, number>>;
 	/** When each alert's push went: one reached and not pushed is pushed at the next start. Absent before #51. */
 	pushed?: Partial<Record<`${AlertLevel}`, number>>;
-};
+} & Erasable;
 
 /**
  * The totals of one month of the family's time zone, by the month, `YYYY-MM`. Small, since a cap check reads it whole
@@ -74,7 +77,7 @@ export const UsageMonth = defineDocFamily<MonthTotals, null>({
 	scope: "session",
 	family: true,
 	initial: () => ({ total: 0, family: 0, people: {}, days: {}, alerts: {} }),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 50,
+	checkpointWhen: wholeOnErasure(50),
 });
 
 /** Who pays a run: a person, by address, or the family without one; and whether it is a scheduled run. */

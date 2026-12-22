@@ -8,6 +8,7 @@ import { type ConversationId, type Storage, type Tx, UsageDoc } from "@earendil-
 import { type ChargingDeps, charging } from "./charging.ts";
 import { nameOf, People, type PeopleData } from "./people.ts";
 import { everyItem } from "./scan.ts";
+import { markErased } from "./stored.ts";
 import {
 	capReached,
 	changeLimits,
@@ -30,6 +31,7 @@ import {
 	pendingCost,
 	plus,
 	spentBy,
+	UsageDay,
 	UsageMonth,
 } from "./usage-model.ts";
 import { localDay } from "./zone.ts";
@@ -94,10 +96,10 @@ export async function handOverSpend(
 /**
  * Inside the commit that removes `leaver` from the family (`leaving.ts`), and again once the requests of the runs it
  * stopped are recorded (`foldLate`): their cap goes; in each of `months`, those that have records (`months`), what they
- * spent joins what the people who left spent, so they are no longer one of the month's people and its total stands; and
- * each of `conversations`, those that stay, whose latest run they paid is `heir`'s to pay until someone else writes in
- * it. The days' records keep their address: they say who asked what, and nothing reads them to act. Writes documents
- * only. Run again, it changes nothing unless a request was charged to them since.
+ * spent joins what the people who left spent, so they are no longer one of the month's people and its total stands,
+ * stored whole so no older revision names them; and each of `conversations`, those that stay, whose latest run they
+ * paid is `heir`'s to pay until someone else writes in it. The days' records still name them until `foldLate`. Writes
+ * documents only. Run again, it changes nothing unless a request was charged to them since.
  */
 export async function foldSpend(
 	tx: Tx,
@@ -116,6 +118,7 @@ export async function foldSpend(
 		if (spent !== undefined) {
 			totals.left = (totals.left ?? 0) + spent;
 			delete totals.people[leaver];
+			markErased(totals);
 		}
 	}
 	for (const id of conversations) {
@@ -139,7 +142,7 @@ function listed(
 	return new Set([...Object.keys(totals.people), ...Object.keys(people.names), ...known, ...Object.keys(caps)]);
 }
 
-/** What the ledger works with: what its charging does, and Pi Durable's storage, for the months that have records. */
+/** What the ledger works with: what its charging does, and Pi Durable's storage, for the days and months it has. */
 type LedgerDeps = ChargingDeps & { storage: Storage };
 
 /**
@@ -149,18 +152,53 @@ type LedgerDeps = ChargingDeps & { storage: Storage };
 export function ledger(deps: LedgerDeps) {
 	const { harness, context, now, timeZone } = deps;
 	const charges = charging(deps);
+
+	/** The key of every document stored of the family of `kind`: its days or its months. */
+	async function keysOf(kind: string): Promise<string[]> {
+		const found: string[] = [];
+		const query = { scope: { kind: "session" }, at: "current", kind } as const;
+		const stored = everyItem((cursor, limit) => deps.storage.scanDocuments(query, limit, cursor, context));
+		for await (const { key } of stored) {
+			if (key !== undefined) {
+				found.push(key);
+			}
+		}
+		return found;
+	}
+
 	/** Every month that has records, newest first. */
 	async function months(): Promise<string[]> {
 		const found: string[] = [];
-		const query = { scope: { kind: "session" }, at: "current", kind: UsageMonth.definition.kind } as const;
-		const stored = everyItem((cursor, limit) => deps.storage.scanDocuments(query, limit, cursor, context));
-		for await (const { key } of stored) {
+		for (const key of await keysOf(UsageMonth.definition.kind)) {
 			// A cap check reads a month before its first request, which stores it empty.
-			if (key !== undefined && Object.keys((await totalsOf(key)).days).length > 0) {
+			if (Object.keys((await totalsOf(key)).days).length > 0) {
 				found.push(key);
 			}
 		}
 		return found.sort().reverse();
+	}
+
+	/**
+	 * Take `leaver` out of the days' records, which say from then on that someone who left asked: a commit for each day
+	 * that names them, stored whole so no older revision does. Stopped anywhere and run again, it does the days left.
+	 */
+	async function forgetInDays(leaver: string): Promise<void> {
+		for (const day of await keysOf(UsageDay.definition.kind)) {
+			const stored = await harness.snapshot(UsageDay, day, context);
+			if (stored?.requests.some((request) => request.person === leaver) !== true) {
+				continue;
+			}
+			await harness.commit(async (tx) => {
+				const doc = await tx.doc(UsageDay, day, null);
+				for (const request of doc.requests) {
+					if (request.person === leaver) {
+						delete request.person;
+						request.left = true;
+					}
+				}
+				markErased(doc);
+			}, context);
+		}
 	}
 
 	/** Month `month`'s totals, or empty ones. */
@@ -293,14 +331,15 @@ export function ledger(deps: LedgerDeps) {
 		},
 		/**
 		 * Once the commit that removed `leaver` is stored and the runs it stopped are over: those runs no longer say who
-		 * pays what `conversations` ask next (`forgetRunsOf`), and what they were charged to `leaver` meanwhile is folded
-		 * again (`foldSpend`), in the months that have records now.
+		 * pays what `conversations` ask next (`forgetRunsOf`), what they were charged to `leaver` meanwhile is folded again
+		 * (`foldSpend`), in the months that have records now, and the days' records no longer name them.
 		 */
 		async foldLate(leaver: string, heir: string, conversations: readonly ConversationId[]): Promise<void> {
 			await charges.forgetRunsOf(leaver, conversations);
 			await charges.flush();
 			const all = await months();
 			await harness.commit((tx) => foldSpend(tx, leaver, heir, all, conversations), context);
+			await forgetInDays(leaver);
 		},
 	};
 }

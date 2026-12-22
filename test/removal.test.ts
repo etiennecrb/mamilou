@@ -487,6 +487,9 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		);
 		const texts = storedRevisions(DATABASE, ["app.notes", "app.note-history", "app.schedules", "app.schedule-runs"]);
 		assert.ok(!texts.some((revision) => /a secret line|for Zoé/.test(revision.content)));
+		const usage = storedRevisions(DATABASE, ["app.usage-month", "app.usage-day"]);
+		assert.ok(usage.some((revision) => revision.content.includes(LEO)));
+		assert.ok(!usage.some((revision) => revision.content.includes(ZOE)), "no month or day names her");
 
 		// Back with the same address, she is new: her old name shows on what she shared until she gives another.
 		const back = agent.as(ZOE);
