@@ -16,7 +16,7 @@ from docx.oxml.ns import nsdecls as word_names
 from docx.oxml.ns import qn as word_tag
 from docx.shared import Cm
 from openpyxl import Workbook
-from PIL import Image
+from PIL import Image, ImageChops
 from PIL.ImageCms import ImageCmsProfile, createProfile
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -25,6 +25,9 @@ from pptx.oxml import parse_xml
 from pptx.oxml.ns import nsdecls as slide_names
 from pptx.oxml.ns import qn as slide_tag
 from pptx.util import Inches
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DictionaryObject, NameObject, NullObject, RectangleObject, TextStringObject
+from reportlab.pdfgen import canvas
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 sys.path += [str(SKILLS / skill / "scripts") for skill in ("docx", "pptx")]
@@ -177,6 +180,87 @@ class Sheets(unittest.TestCase):
         self.assertIn(",1/B1) -> ?\n  A2 =1+1 -> ?\n", run("xlsx/xlsx_inspect.py", "guard.xlsx").stdout)
         self.assertNotIn("formulas_without_result", json.loads(run("xlsx/recalc.py", "guard.xlsx").stdout))
         self.assertIn(",1/B1) -> ''\n  A2 =1+1 -> 2\n", run("xlsx/xlsx_inspect.py", "guard.xlsx").stdout)
+
+
+def scan(turn: int, corner: tuple[int, int]) -> PdfWriter:
+    """A page shown 842 points wide and 595 high, with two rows of words. Its content is stored turned by `turn`
+    degrees, as a scanner may, in a box whose lower left corner is `corner`."""
+    width, height = (595, 842) if turn in (90, 270) else (842, 595)
+    file = BytesIO()
+    sheet = canvas.Canvas(file)
+    sheet.translate(*corner)
+    sheet.translate(*{0: (0, 0), 90: (width, 0), 180: (width, height), 270: (0, height)}[turn])
+    sheet.rotate(turn)
+    for y, words in ((400, ("Label", "12,50")), (380, ("Other", "7,00"))):
+        for x, word in zip((100, 400), words, strict=True):
+            sheet.drawString(x, y, word)
+    sheet.save()
+    writer = PdfWriter(clone_from=PdfReader(file))
+    writer.pages[0].mediabox = RectangleObject((*corner, corner[0] + width, corner[1] + height))
+    writer.pages[0].rotate(turn)
+    return writer
+
+
+def drawn(path: str) -> Image.Image:
+    """A PDF's first page as a reader draws it, a pixel to the point."""
+    subprocess.run(["pdftoppm", "-png", "-r", "72", "-singlefile", path, "drawn"], check=True)
+    return Image.open("drawn.png").convert("L")
+
+
+class Pdfs(unittest.TestCase):
+    def test_text_written_beside_a_word_lands_there_on_any_page(self):
+        for turn in (0, 90, 180, 270):
+            for corner in ((0, 0), (50, 80), (900, 900)):
+                with self.subTest(turn=turn, corner=corner):
+                    scan(turn, corner).write("scan.pdf")
+                    found = run("pdf/pdf_form.py", "words", "scan.pdf", "--find", "Label").stdout
+                    x1, top = (float(re.search(rf"{side}=(\S+)", found)[1]) for side in ("x1", "top"))
+                    text = {"page": 1, "x": x1 + 6, "top": top, "text": "beside\nunder", "size": 12}
+                    Path("texts.json").write_text(json.dumps([text]))
+                    run("pdf/pdf_form.py", "write", "scan.pdf", "texts.json", "written.pdf")
+                    shown = subprocess.run(["pdftotext", "-layout", "written.pdf", "-"], capture_output=True, text=True)
+                    self.assertRegex(shown.stdout, r"Label beside +12,50\nOther +under")
+                    left, above, *_ = ImageChops.difference(drawn("scan.pdf"), drawn("written.pdf")).getbbox()
+                    self.assertAlmostEqual(left, x1 + 6, delta=2)
+                    self.assertAlmostEqual(above, top, delta=2)
+
+    def test_a_page_turned_by_nothing_is_read_as_it_is_stored(self):
+        writer = scan(0, (0, 0))
+        writer.pages[0][NameObject("/Rotate")] = NullObject()
+        writer.write("scan.pdf")
+        Path("texts.json").write_text(json.dumps([{"page": 1, "x": 200, "top": 185, "text": "beside"}]))
+        run("pdf/pdf_form.py", "write", "scan.pdf", "texts.json", "written.pdf")
+        self.assertRegex(run("pdf/pdf_form.py", "words", "written.pdf").stdout, r"x0=200\.0 .* top=18\d\.\d .* beside")
+
+    def test_a_table_is_cut_where_its_words_are(self):
+        scan(0, (50, 80)).write("scan.pdf")
+        found = run("pdf/pdf_form.py", "words", "scan.pdf").stdout
+        sides = [[float(value) for value in re.findall(r"=(\S+)", line)] for line in found.splitlines()[1:]]
+        left, right = min(side[0] for side in sides), max(side[1] for side in sides)
+        above, below = min(side[2] for side in sides), max(side[3] for side in sides)
+        cut = ["--columns", f"{left - 1},300,{right + 1}", "--between", f"{above - 1},{below + 1}"]
+        self.assertIn("Label | 12,50\nOther | 7,00\n", run("pdf/pdf_tables.py", "scan.pdf", *cut).stdout)
+
+    def test_a_fields_box_is_where_the_page_shows_it(self):
+        writer = scan(90, (50, 80))
+        field = {"/Subtype": NameObject("/Widget"), "/FT": NameObject("/Tx"), "/T": TextStringObject("name")}
+        field["/Rect"] = RectangleObject((230, 180, 250, 280))
+        writer.add_annotation(0, DictionaryObject({NameObject(key): value for key, value in field.items()}))
+        writer.write("form.pdf")
+        (found,) = json.loads(run("pdf/pdf_form.py", "fields", "form.pdf").stdout)
+        self.assertEqual(found["boxes"], [{"page": 1, "x0": 100, "top": 180, "x1": 200, "bottom": 200}])
+
+    def test_every_field_keeps_its_accents(self):
+        # Each field's look has a font of its own, whose encoding qpdf cannot draw with.
+        sheet = canvas.Canvas("form.pdf")
+        for y, name in ((700, "first"), (600, "second")):
+            sheet.acroForm.textfield(name=name, x=100, y=y, width=200, height=20)
+        sheet.showPage()
+        sheet.save()
+        Path("values.json").write_text(json.dumps({"first": "Élodie", "second": "Zoé"}))
+        run("pdf/pdf_form.py", "fill", "form.pdf", "values.json", "filled.pdf", "--flatten")
+        shown = subprocess.run(["pdftotext", "filled.pdf", "-"], capture_output=True, text=True).stdout
+        self.assertEqual(shown.split(), ["Élodie", "Zoé"])
 
 
 if __name__ == "__main__":

@@ -33,7 +33,11 @@ def settings_for(page) -> dict:
 
 
 def by_columns(page, edges: list, between) -> list:
-    """One row per line of text, one cell per column, each word in the column its middle falls in."""
+    """One row per line of text, one cell per column, each word in the column its middle falls in. `edges` and `between`
+    are counted from the page's top-left corner, as pdfplumber does only when the page's box starts at 0, 0."""
+    left, above = page.bbox[:2]
+    edges = [edge + left for edge in edges]
+    between = [height + above for height in between or ()]
     lines: list[list[dict]] = []
     for word in sorted(page.extract_words(), key=lambda w: (round(w["top"]), w["x0"])):
         middle = (word["x0"] + word["x1"]) / 2
