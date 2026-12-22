@@ -11,7 +11,7 @@
 //
 // A fork's workspace in the sandbox is a folder of its own, which starts empty. The fork commit lists the files its
 // history handed over, and the stored copy of each is put back there before the fork's first command
-// (`workspace.ts`): what its transcript shows as a card, and none of the other working files.
+// (`placing.ts`): what its transcript shows as a card, and none of the other working files.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -28,6 +28,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { t } from "../i18n.ts";
+import { handOvers, inWorkspace } from "./artifacts.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar.ts";
 import { Allowed, toolLabelKey } from "./connectors.ts";
@@ -40,7 +41,6 @@ import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage.ts";
-import { handOvers, inWorkspace } from "./workspace.ts";
 
 /** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
 export class ForkError extends Error {}

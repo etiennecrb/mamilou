@@ -2,11 +2,11 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
+import { artifactPath } from "./artifacts.ts";
 import type { Conversations } from "./conversations.ts";
 import { type FileStore, Files, isSha, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { readable } from "./threads.ts";
 import { wholeView } from "./transcript.ts";
-import { artifactPath } from "./workspace.ts";
 
 const context = BACKGROUND_CONTEXT;
 

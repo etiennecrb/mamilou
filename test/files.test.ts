@@ -25,7 +25,8 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const files = await import("../src/agent/files.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, openFileStore } = files;
-const { artifactPath, handOvers, inWorkspace, workspaceExtension } = await import("../src/agent/workspace.ts");
+const { artifactPath, handOvers, inWorkspace } = await import("../src/agent/artifacts.ts");
+const { workspaceExtension } = await import("../src/agent/workspace.ts");
 const { ARTIFACT_TOOL } = await import("../src/agent/files.ts");
 
 const context = BACKGROUND_CONTEXT;
