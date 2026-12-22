@@ -34,6 +34,7 @@ test("without DATA_DIR the database lives in the app's own data folder", async (
 	const config = await configWith({ DATA_DIR: undefined });
 	assert.equal(config.dataDir, join(appDir, "data"));
 	assert.equal(config.databasePath, join(appDir, "data", "app.sqlite"));
+	assert.equal((await configWith({ DATA_DIR: " " })).dataDir, join(appDir, "data"), "set to nothing is not set");
 });
 
 test("a relative DATA_DIR is read from the current directory, an absolute one as given", async () => {
@@ -261,6 +262,7 @@ test("no voice setting's error quotes a key, wherever it was pasted", async () =
 
 test("the app listens on loopback unless HOST says otherwise", async () => {
 	assert.equal((await configWith({ HOST: undefined })).host, "127.0.0.1");
+	assert.equal((await configWith({ HOST: "" })).host, "127.0.0.1", "Node listens on every interface for an empty one");
 	assert.equal((await configWith({ HOST: "0.0.0.0" })).host, "0.0.0.0");
 });
 
