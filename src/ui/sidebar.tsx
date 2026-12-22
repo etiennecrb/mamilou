@@ -4,7 +4,7 @@ import { initialNotes, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesDa
 import { dayNumber } from "../agent/zone.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { dateFormat } from "./dates.ts";
-import { Dialog } from "./dialog.tsx";
+import { Dialog, DialogCancel } from "./dialog.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -829,9 +829,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 					</form>
 				</section>
 				<footer>
-					<button class="btn" data-variant="outline" type="button" data-dialog-close>
-						{t(language, "cancel")}
-					</button>
+					<DialogCancel language={language} />
 					<button class="btn" type="submit" form="rename-form">
 						{t(language, "save")}
 					</button>
@@ -945,9 +943,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 					</form>
 				</section>
 				<footer>
-					<button class="btn" data-variant="outline" type="button" data-dialog-close>
-						{t(language, "cancel")}
-					</button>
+					<DialogCancel language={language} />
 					<button class="btn" type="submit" form="project-pick-form" data-project-mode="pick">
 						{t(language, "addToProjectDone")}
 					</button>
@@ -974,9 +970,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 					<p class="mt-2 text-sm text-muted-foreground" data-delete-keeps hidden />
 				</section>
 				<footer>
-					<button class="btn" data-variant="outline" type="button" data-dialog-close>
-						{t(language, "cancel")}
-					</button>
+					<DialogCancel language={language} />
 					<button class="btn" data-variant="destructive" type="button" data-delete-confirm>
 						{t(language, "delete")}
 					</button>
@@ -1025,9 +1019,7 @@ function ProjectDeleteDialog({ language }: { language: Language }) {
 				</form>
 			</section>
 			<footer>
-				<button class="btn" data-variant="outline" type="button" data-dialog-close>
-					{t(language, "cancel")}
-				</button>
+				<DialogCancel language={language} />
 				<button class="btn" data-variant="destructive" type="submit" form="project-delete-form">
 					{t(language, "deleteProject")}
 				</button>

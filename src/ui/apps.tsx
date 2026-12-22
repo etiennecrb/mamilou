@@ -20,7 +20,7 @@ import {
 import { isPanelTool } from "../agent/apps-service.ts";
 import { type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
-import { Dialog } from "./dialog.tsx";
+import { Dialog, DialogCancel } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
 import { ErrorAlert } from "./form.tsx";
@@ -347,9 +347,7 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 				</form>
 			</section>
 			<footer>
-				<button class="btn" data-variant="outline" type="button" data-dialog-close>
-					{t(language, "cancel")}
-				</button>
+				<DialogCancel language={language} />
 				<button class="btn" data-variant="destructive" type="submit" form="app-delete-form">
 					{t(language, "appsDeleteConfirm")}
 				</button>
