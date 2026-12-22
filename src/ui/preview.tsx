@@ -136,6 +136,19 @@ function Table({ rows }: { rows: string[][] }) {
 	);
 }
 
+/** What the engine's JSON offers that TypeScript does not know yet: a number's own text, read and written. */
+const json = JSON as unknown as {
+	parse(text: string, reviver: (key: string, value: unknown, context: { source: string }) => unknown): unknown;
+	rawJSON(text: string): unknown;
+};
+
+/** JSON indented, each number as the file writes it: read as a number, a long one would lose its last digits. */
+function indented(text: string): string {
+	const asWritten = (_key: string, value: unknown, { source }: { source: string }) =>
+		typeof value === "number" ? json.rawJSON(source) : value;
+	return JSON.stringify(json.parse(text, asWritten), null, 2);
+}
+
 /**
  * A file's contents in the viewer: Markdown rendered as the answers are (no raw HTML, links in a new tab), a CSV or
  * TSV as a table when it reads as one, JSON indented, anything else as plain text with its line breaks. `text` is at
@@ -172,7 +185,7 @@ export function FilePreview({
 		}
 	} else if (type === JSON_TYPE && !cut) {
 		try {
-			body = <pre class="file-preview-text">{JSON.stringify(JSON.parse(text), null, 2)}</pre>;
+			body = <pre class="file-preview-text">{indented(text)}</pre>;
 		} catch {
 			// Not valid JSON after all: shown as it is, below.
 		}
