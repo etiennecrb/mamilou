@@ -424,6 +424,122 @@ test("a note an answer started is given to the family from its chip by its owner
 	}
 });
 
+/** What a form of the page would post as it is: each named field's value, the text's and the hidden ones among them. */
+function fieldsOf(html: string): Record<string, string> {
+	const characters: Record<string, string> = { "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&" };
+	const unescaped = (text: string) => text.replaceAll(/&[^;]+;/g, (entity) => characters[entity] ?? entity);
+	const fields: Record<string, string> = {};
+	for (const [input] of html.matchAll(/<input[^>]*>/g)) {
+		const name = / name="([^"]*)"/.exec(input)?.[1];
+		if (name !== undefined) {
+			fields[name] = unescaped(/ value="([^"]*)"/.exec(input)?.[1] ?? "");
+		}
+	}
+	for (const [, name, text] of html.matchAll(/<textarea[^>]* name="([^"]*)"[^>]*>([^<]*)<\/textarea>/g)) {
+		fields[name ?? ""] = unescaped(text ?? "");
+	}
+	return fields;
+}
+
+test("saving a note's details changes only the fields that were changed there: a rename keeps the old title as another name, and what an answer changed meanwhile", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const me = agent.as(OWNER);
+		await me.notes.edit({ note: "Rome, Naples", create: true, summary: "A trip south." });
+		const trip = async () => (await me.notes.read()).notes.find((note) => note.summary.startsWith("A trip"));
+		const id = (await trip())?.id;
+		assert.ok(id !== undefined);
+		const open = async (path = `/notes/${id}/edit/details`) =>
+			fieldsOf(await (await app.fetch(new Request(`http://localhost${path}`))).text());
+
+		const opened = await open();
+		assert.equal(opened.title, "Rome, Naples");
+		// Mamilou changes the summary while the form is open.
+		await me.notes.edit({ note: `#${id}`, summary: "A trip south, in May." });
+		const saved = await app.fetch(htmx(`/notes/${id}/details`, "/notes", { ...opened, title: "Italy" }));
+		assert.equal(saved.status, 200);
+		assert.equal((await trip())?.title, "Italy");
+		assert.deepEqual((await trip())?.aliases, ["Rome, Naples"], "its old title stays another name, comma and all");
+		assert.equal((await trip())?.summary, "A trip south, in May.", "a summary not touched is not written back");
+
+		// The names changed with the title: those typed, and the title it had.
+		await app.fetch(
+			htmx(`/notes/${id}/details`, "/notes", { ...(await open()), title: "Italia", aliases: "South, Boot" }),
+		);
+		assert.deepEqual((await trip())?.aliases, ["South", "Boot", "Italy"]);
+		// Taken out, a name goes.
+		await app.fetch(htmx(`/notes/${id}/details`, "/notes", { ...(await open()), aliases: "" }));
+		assert.deepEqual((await trip())?.aliases, []);
+
+		// A project's form does the same.
+		const project = await me.projects.create("Garden", "What we grow.");
+		const form = await open(`/projects/${project}/edit/details`);
+		await me.notes.edit({ note: `#${project}`, summary: "What we grow, by month." });
+		await app.fetch(htmx(`/projects/${project}/details`, `/projects/${project}`, { ...form, title: "Kitchen garden" }));
+		const garden = (await me.notes.read()).notes.find((note) => note.id === project);
+		assert.equal(garden?.title, "Kitchen garden");
+		assert.equal(garden?.summary, "What we grow, by month.");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a save the notes refuse answers with the form as it was typed, saying why", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const me = agent.as(OWNER);
+		await me.notes.edit({ note: "Books", create: true, summary: "To read.", text: "- [ ] Emma" });
+		const id = (await me.notes.read()).notes.find((note) => note.title === "Books")?.id;
+		const project = await me.projects.create("Attic", "Empty it.");
+		assert.ok(id !== undefined);
+		const save = async (path: string, from: string, fields: Record<string, string>, region: string) => {
+			const answer = await app.fetch(htmx(path, from, fields));
+			assert.equal(answer.status, 200);
+			assert.equal(answer.headers.get("hx-retarget"), region, "the form alone is replaced");
+			assert.equal(answer.headers.get("hx-reswap"), "outerHTML");
+			return await answer.text();
+		};
+
+		// The text, once the note changed: what was typed, still from the revision it was opened at, so saving it again
+		// cannot undo that change either.
+		await me.notes.edit({ note: `#${id}`, append: "- [ ] Persuasion" });
+		const text = await save(
+			`/notes/${id}/body`,
+			"/notes",
+			{ body: "- [x] Emma, <twice>", revision: "1" },
+			"#note-body",
+		);
+		assert.match(text, /^<div id="note-body" class="note-body"><form class="grid gap-2" data-note-form/);
+		assert.match(text, /role="alert"><section>Couldn&#39;t save this change: Books changed since revision 1/);
+		assert.deepEqual(fieldsOf(text), { revision: "1", body: "- [x] Emma, <twice>" });
+
+		// The details, with what they were opened with too.
+		const opened = { "was-title": "Books", "was-summary": "To read.", "was-aliases": "" };
+		const typed = { title: "Attic", summary: "To read this year.", aliases: "Novels" };
+		const details = await save(`/notes/${id}/details`, "/notes", { ...opened, ...typed }, "#note-details");
+		assert.match(details, /^<section id="note-details"><form class="form notes-form" data-note-form/);
+		assert.match(details, /role="alert"><section>Couldn&#39;t save this change: Attic already names Attic/);
+		assert.deepEqual(fieldsOf(details), { ...opened, ...typed });
+
+		const named = { "was-title": "Attic", "was-summary": "Empty it.", title: "Books", summary: "Empty it by June." };
+		const page = `/projects/${project}`;
+		const about = await save(`${page}/details`, page, named, "#project-details");
+		assert.match(about, /^<section id="project-details"><form class="form notes-form" data-note-form/);
+		assert.match(about, /role="alert"><section>Couldn&#39;t save this change: Books already names Books/);
+		assert.deepEqual(fieldsOf(about), named);
+
+		// A note moved to the trash meanwhile has no form any more: its view says why the save was refused.
+		await me.notes.edit({ note: `#${id}`, state: "trashed" });
+		const trashed = await app.fetch(htmx(`/notes/${id}/details`, "/notes", { ...opened, ...typed, title: "Novels" }));
+		assert.equal(trashed.headers.get("hx-retarget"), null);
+		assert.match(await trashed.text(), /^<div class="notes"><div class="alert"[^>]*><section>Couldn&#39;t save this/);
+	} finally {
+		await agent.close();
+	}
+});
+
 test("the Notes routes refuse what is not theirs: an unknown note, and a write without htmx", async () => {
 	const agent = await openAgent();
 	const app = createApp(agent);

@@ -6,12 +6,19 @@ import type { NoteEdit } from "../agent/note-edit.ts";
 import type { Note } from "../agent/note-model.ts";
 import { NoteError } from "../agent/note-names.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/notes.tsx";
 import { documentsView, notesIndex, noteView, projectsView, projectView } from "./contents.tsx";
 import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";
 
-/** What an edit route answers with: a form in place of what it edits. */
-type EditForm = ReturnType<typeof BodyForm>;
+/**
+ * An edit form: where it stands in the page, in place of what it edits, and how it is drawn for a note, as it was typed
+ * when its save was `refused`; `undefined` for a note that has nothing of it to edit.
+ */
+export type NoteForm = {
+	region: `#${string}`;
+	draw: (note: Note, language: Language, refused?: RefusedSave) => ReturnType<typeof BodyForm> | undefined;
+};
 
 /** The refusals said on the page, each with its sentence; any other error is thrown on. */
 const REFUSALS: readonly [new (...args: never[]) => Error, MessageKey][] = [
@@ -81,13 +88,65 @@ export function editNote(c: Context, edit: Omit<NoteEdit, "note">) {
 	return changed(c, () => me(c).notes.edit({ note: `#${id}`, ...edit }));
 }
 
-/** An edit form for note `id`, or a 404 when there is no such note, or nothing of it to edit there. */
-export async function noteForm(c: Context, form: (note: Note, language: Language) => EditForm | undefined) {
+/** The edit form of the note the route names, `undefined` when it is gone or has nothing of it to edit. */
+async function drawForm(c: Context, form: NoteForm, refused?: RefusedSave): Promise<string | undefined> {
 	const id = numberParam(c, "id");
 	const note = (await me(c).notes.read()).notes.find((candidate) => candidate.id === id);
-	const fragment = note === undefined || note.state === "trashed" ? undefined : form(note, languageOf(c));
-	if (fragment === undefined) {
+	const drawn = note === undefined || note.state === "trashed" ? undefined : form.draw(note, languageOf(c), refused);
+	return drawn === undefined ? undefined : String(await drawn);
+}
+
+/** Answer with an edit form in place of what it edits, or a 404 when there is none (`drawForm`). */
+export async function noteForm(c: Context, form: NoteForm) {
+	const html = await drawForm(c, form);
+	return html === undefined ? c.notFound() : c.html(html);
+}
+
+/**
+ * Save an edit form: apply the edit its fields ask for (`editOf`) to the note the route names. Refused, the answer is
+ * the form as it was typed, saying why, in place of the one that sent it, so nothing typed is lost.
+ */
+export async function saveForm(c: Context, form: NoteForm, editOf: (typed: Typed) => Omit<NoteEdit, "note">) {
+	const id = numberParam(c, "id");
+	if (id === undefined) {
 		return c.notFound();
 	}
-	return c.html(String(await fragment));
+	const typed: Typed = {};
+	for (const [name, value] of Object.entries(await c.req.parseBody())) {
+		if (typeof value === "string") {
+			typed[name] = value;
+		}
+	}
+	try {
+		await me(c).notes.edit({ note: `#${id}`, ...editOf(typed) });
+	} catch (refusal) {
+		const error = refusalOf(c, refusal);
+		const again = await drawForm(c, form, { typed, error });
+		if (again === undefined) {
+			return changeResponse(c, error);
+		}
+		c.header("HX-Retarget", form.region);
+		c.header("HX-Reswap", "outerHTML");
+		return c.html(again);
+	}
+	return changeResponse(c);
+}
+
+/** What each text field of a form read, by name. */
+type Typed = Record<string, string>;
+
+/**
+ * What a details form's save changes: each field that no longer reads as it did when the form was opened (`LineField`),
+ * so a save never writes back over what changed meanwhile, nor takes a name with a comma in it for two.
+ */
+export function detailsEdit(typed: Typed): Pick<NoteEdit, "title" | "summary" | "aliases"> {
+	const changed = (name: string) => (typed[name] === typed[`${WAS}${name}`] ? undefined : typed[name]);
+	return {
+		title: changed("title"),
+		summary: changed("summary"),
+		aliases: changed("aliases")
+			?.split(",")
+			.map((alias) => alias.trim())
+			.filter((alias) => alias !== ""),
+	};
 }

@@ -16,7 +16,7 @@ import { type Language, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { EditFooter, ErrorAlert, InlineEdit, LineField } from "./form.tsx";
+import { EditFooter, ErrorAlert, InlineEdit, LineField, type RefusedSave } from "./form.tsx";
 import { ArchiveIcon, FolderIcon, MessageSquareIcon, NotebookIcon, PlusIcon, UsersIcon } from "./icons.tsx";
 import { LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
 import { blockCut, markdown } from "./markdown.ts";
@@ -161,24 +161,31 @@ function ProjectDetails({ note, language }: { note: Note; language: Language }) 
 	);
 }
 
-/** The name and summary being edited in place, the field its pencil was beside (`focus`) ready to type in. */
+/**
+ * The name and summary being edited in place, the field its pencil was beside (`focus`) ready to type in; after a save
+ * `refused`, as they were typed.
+ */
 export function ProjectDetailsForm({
 	note,
 	focus = "title",
+	refused,
 	language,
 }: {
 	note: Note;
 	focus?: "title" | "summary";
+	refused?: RefusedSave;
 	language: Language;
 }) {
 	return (
 		<section id="project-details">
 			<form class="form notes-form" data-note-form hx-post={`/projects/${note.id}/details`}>
+				<ErrorAlert error={refused?.error} />
 				<LineField
 					id="project-name-field"
 					name="title"
 					label={t(language, "projectName")}
 					value={note.title}
+					refused={refused}
 					max={NOTE_TITLE_MAX}
 					autofocus={focus === "title"}
 				/>
@@ -187,6 +194,7 @@ export function ProjectDetailsForm({
 					name="summary"
 					label={t(language, "projectSummary")}
 					value={note.summary}
+					refused={refused}
 					max={NOTE_SUMMARY_MAX}
 					hint={t(language, "projectSummaryHint")}
 					autofocus={focus === "summary"}

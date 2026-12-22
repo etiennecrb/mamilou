@@ -17,6 +17,12 @@ export function ErrorAlert({ error }: { error?: string }) {
 	);
 }
 
+/** A save that was refused: what each field of its form read, by name, and why it was. */
+export type RefusedSave = { typed: Readonly<Record<string, string>>; error: string };
+
+/** What starts the name of the hidden field that keeps what a details form's field read when the form was opened. */
+export const WAS = "was-";
+
 /** One control of a form, with its label and an optional hint under it. */
 export function Field({
 	id,
@@ -44,12 +50,17 @@ export function Field({
 	);
 }
 
-/** A line of text of a note's or a project's details: one with a `max` cannot be left empty. */
+/**
+ * A line of text of a note's or a project's details: one with a `max` cannot be left empty. It goes with what it read
+ * when the form was opened (`WAS`), so a save changes only the lines changed there. After a save `refused`, it reads
+ * what was typed.
+ */
 export function LineField({
 	id,
 	name,
 	label,
 	value,
+	refused,
 	max,
 	hint,
 	autofocus,
@@ -58,20 +69,23 @@ export function LineField({
 	name: string;
 	label: string;
 	value: string;
+	refused?: RefusedSave;
 	max?: number;
 	hint?: string;
 	autofocus?: boolean;
 }) {
+	const was = `${WAS}${name}`;
 	return (
 		<div class="grid gap-2">
 			<label class="label" for={id}>
 				{label}
 			</label>
+			<input type="hidden" name={was} value={refused?.typed[was] ?? value} />
 			<input
 				class="input"
 				id={id}
 				name={name}
-				value={value}
+				value={refused?.typed[name] ?? value}
 				required={max !== undefined}
 				maxlength={max}
 				autocomplete="off"
