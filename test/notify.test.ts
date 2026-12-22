@@ -185,6 +185,35 @@ test("an answer a restart cut off still notifies its writer once it ends, and on
 	}
 });
 
+test("one end to two messages of the same person, the second moved up into the run, notifies them once", async () => {
+	answer = 201;
+	const agent = await openAgent();
+	try {
+		const me = agent.as(OWNER);
+		assert.ok(await me.push.add(DEVICE, "en", "https://mamilou.example"));
+		for (const [moved, body] of [
+			["and say hi", /hi/i],
+			["now fail please", /^Something went wrong/],
+		] as const) {
+			const before = pushed.length;
+			// The dev model reads the clock twice before it answers: two rounds to move the second message into.
+			const id = await me.start({ text: "check the time twice", files: [] }, `notify-run-${moved}`, "en");
+			const conversation = await me.get(id);
+			assert.ok(conversation);
+			const request = `notify-moved-${moved}`;
+			await me.send(conversation, { text: moved, files: [] }, request, "en");
+			const second = await conversation.commit((tx) => tx.submissionByRequest(id, request), context);
+			assert.ok(second);
+			assert.equal(await me.steer(conversation, second.id, "en"), "steered");
+			await settled(agent, id);
+			assert.equal(pushed.length, before + 1, moved);
+			assert.match(pushed.at(-1)?.message.notification.body ?? "", body);
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
 test("an answer cut off by a restart, once a compaction hid its message, still notifies who wrote it", async () => {
 	answer = 201;
 	let agent = await openAgent();

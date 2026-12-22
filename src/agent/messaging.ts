@@ -1020,8 +1020,12 @@ export function messenger(deps: MessengerDeps) {
 			if (readers.reads(person, conversation.id) || !readable(await threadOf(conversation.id), person)) {
 				return;
 			}
-			const named = await titleOf(conversation.id);
 			const end = settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : undefined;
+			// A later message of theirs, moved up into the turn, ends as this one does and tells them of it.
+			if (end?.joined.includes(person) ?? (await joinedFailed(conversation, settled.id, person))) {
+				return;
+			}
+			const named = await titleOf(conversation.id);
 			const asked = stopped === undefined && end?.failed === false && (await waitsOnAnswer(conversation.id));
 			const question = asked ? await questionWaiting(conversation) : undefined;
 			const line = (language: Language) => {
@@ -1042,6 +1046,22 @@ export function messenger(deps: MessengerDeps) {
 		} catch (error) {
 			logFailure(`notifying about conversation ${conversation.id} failed`, error);
 		}
+	}
+
+	/**
+	 * Whether a message of `person` was moved up after message `id` into the run that failed with both. Not known once
+	 * another run started: that clears what the conversation keeps of the failed one.
+	 */
+	async function joinedFailed(conversation: Conversation, id: SubmissionId, person: string): Promise<boolean> {
+		const inputs = (await harness.snapshot(LiveDoc, conversation.id, context))?.runFailure?.inputs ?? [];
+		for (const later of inputs.includes(id) ? inputs.slice(inputs.indexOf(id) + 1) : []) {
+			const record = await (await harness.submission(later, context))?.status(context);
+			const entry = record?.entry === undefined ? undefined : await entryOf(conversation, record.entry, context);
+			if (byOf(entry) === person) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */
