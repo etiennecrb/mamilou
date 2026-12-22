@@ -3583,12 +3583,12 @@ test("Settings groups its sections under tabs, one shown at a time when wide, ea
 	assert.match(anonymous, /<section class="settings-panel" id="settings-appearance-panel"[^>]*data-active="true">/);
 });
 
-test("Settings holds the notifications of this device, every line hidden until app/settings.js knows which applies", async () => {
+test("Settings holds the notifications of this device, every line hidden until app/notifications.js knows which applies", async () => {
 	const viewer = { email: "marie@example.org", name: "Marie", pushKey: "BPublicKey" };
 	const settings = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
 	assert.match(settings, /<h3 id="settings-notifications" class="settings-heading">Notifications<\/h3>/);
 	assert.match(settings, /<div class="settings-panel-body" data-push="BPublicKey">/);
-	// A row for this device, named before app/settings.js says which state it is in, so its card is never empty.
+	// A row for this device, named before app/notifications.js says which state it is in, so its card is never empty.
 	assert.match(
 		settings,
 		/data-push="BPublicKey"><div class="settings-card"><div class="settings-row"><span class="settings-row-lead"><svg[^>]*>.*?<\/svg><\/span><div class="settings-row-text"><span class="settings-row-label">Cet appareil<\/span>/,

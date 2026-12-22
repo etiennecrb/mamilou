@@ -18,6 +18,7 @@ import "./library.js";
 import "./sidebar.js";
 import "./connection.js";
 import "./settings.js";
+import "./notifications.js";
 import "./search.js";
 import "./usage.js";
 import "./speech.js";

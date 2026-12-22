@@ -181,7 +181,7 @@ export function conversationRoutes(app: Hono<Env>): void {
 	);
 
 	// A conversation's page says it shows, or no longer shows, the conversation: while it does, its answers notify
-	// nobody (app/settings.js says so when the page is shown or hidden, and every minute between).
+	// nobody (app/notifications.js says so when the page is shown or hidden, and every minute between).
 	app.post(
 		"/c/:id/reading",
 		onConversation(async (c, conversation) => {

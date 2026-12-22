@@ -341,7 +341,7 @@ function AppearanceSettings({ next, language, theme }: { next: string; language:
 	);
 }
 
-/** A line under This device, shown in the states it names (`data-push-when`, set by app/settings.js). */
+/** A line under This device, shown in the states it names (`data-push-when`, set by app/notifications.js). */
 function PushLine({ when, children }: { when: string; children: Child }) {
 	return (
 		<p data-push-when={when} hidden>
@@ -352,7 +352,7 @@ function PushLine({ when, children }: { when: string; children: Child }) {
 
 /**
  * Notifications on this device, which a device turns on for itself: a row that says their state here, with the
- * button that turns them on or off, and, while on, one that sends a test. What shows is app/settings.js's to say,
+ * button that turns them on or off, and, while on, one that sends a test. What shows is app/notifications.js's to say,
  * from what the browser can do and whether this device is subscribed (`data-push-when`): until it knows, only the
  * row's name. Turning them on subscribes with the app's key (`data-push`).
  */

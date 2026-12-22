@@ -1,9 +1,9 @@
-// Push notifications: how the assistant tells a person, on their phone, that she answered or waits for them while they look
-// elsewhere. Standard Web Push, so one path reaches an iPhone's Home Screen app through Apple's push service and an
-// Android phone through Google's, with no account at either. Each device subscribes in its browser (Settings, app/settings.js),
-// which hands the app an address at its push service and the keys to encrypt for it. The app signs each request with
-// its own key (VAPID, RFC 8292) and encrypts the message for the device (RFC 8291): the push service carries it without
-// reading it, and sees only when it goes and how big it is.
+// Push notifications: how the assistant tells a person, on their phone, that she answered or waits for them while they
+// look elsewhere. Standard Web Push, so one path reaches an iPhone's Home Screen app through Apple's push service and
+// an Android phone through Google's, with no account at either. Each device subscribes in its browser (Settings,
+// app/notifications.js), which hands the app an address at its push service and the keys to encrypt for it. The app
+// signs each request with its own key (VAPID, RFC 8292) and encrypts the message for the device (RFC 8291): the push
+// service carries it without reading it, and sees only when it goes and how big it is.
 //
 // The message is in the declarative format Safari reads by itself (iOS 18.4 and later): a title, a body and the page a
 // tap opens, which iOS shows without running the service worker and never counts as a silent push, the kind it revokes
