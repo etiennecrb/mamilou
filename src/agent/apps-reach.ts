@@ -10,8 +10,7 @@ import { type AppsCaller, callerKey, FAMILY_CALLER, FAMILY_GROUP } from "./cliqu
 import type { McpDirect } from "./mcp.ts";
 import { cut, oneLine, visible } from "./text.ts";
 
-/** The most apps a list keeps, and how much of each word of theirs. */
-const APPS_MAX = 100;
+/** How much is read of each word of an app's. */
 const DESCRIPTION_MAX = 300;
 const NAME_MAX = 120;
 /** An app as the service names it: its owner's login, then its name. */
@@ -60,7 +59,7 @@ export function reachedOf(result: CallToolResult): ReachedApp[] | undefined {
 	if (result.isError === true || !Array.isArray(apps)) {
 		return undefined;
 	}
-	return apps.flatMap((item) => reachedApp(item) ?? []).slice(0, APPS_MAX);
+	return apps.flatMap((item) => reachedApp(item) ?? []);
 }
 
 /** Whether the family's group has app `row`. */
