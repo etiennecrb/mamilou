@@ -2241,6 +2241,25 @@ async function sweep(
 				JSON.stringify({ filtered, ticked, stayed, still }),
 			);
 
+			// And once its service, away as the screen was laid out again, is back.
+			at("answering a turn that writes to the app while its service is away");
+			const screens = (url) => /^\/c\/\d+\/screens\/[^/]+$/.test(url.pathname);
+			await screening.route(screens, (route) => route.fulfill({ json: { fallback: { text: "Away." } } }));
+			await reply(`add ${engine}-limes to the shopping app`);
+			const away = await screening.locator("[data-screen-pane] .screen-line").textContent({ timeout: 5000 });
+			await screening.unroute(screens);
+			at("answering a turn that writes to the app once its service is back");
+			await reply(`add ${engine}-pears to the shopping app`);
+			const back = await frame
+				.locator("button.filter")
+				.textContent({ timeout: 15_000 })
+				.catch(() => "");
+			check(
+				`${name}: a screen its service could not draw for a moment comes back where the person went`,
+				away === "Away." && back === "Show all",
+				JSON.stringify({ away, back }),
+			);
+
 			// Its link opens in a new tab, from the page around the frame.
 			at("following the screen's link");
 			await screening.context().route("https://faux.invalid/**", (route) => route.fulfill({ body: "Help" }));
