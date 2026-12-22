@@ -3,9 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	type Conversation,
 	type ConversationId,
-	createRegistry,
 	defineDoc,
-	type Extension,
 	Harness,
 	InboxDoc,
 	LiveDoc,
@@ -13,21 +11,19 @@ import {
 	type SubmissionId,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { type Language, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
 import { appCallers } from "./app-callers.ts";
 import { appPages } from "./app-pages.ts";
-import { appsExtension, type FamilyApps, familyApps, removeAppsPerson } from "./apps.ts";
+import { type FamilyApps, familyApps, removeAppsPerson } from "./apps.ts";
 import { AppsDoc, flatView } from "./apps-model.ts";
-import { FAMILY_APPS } from "./apps-service.ts";
 import type { ApprovalAnswer, Reply } from "./ask.ts";
 import { budgetAlerts } from "./budget-alerts.ts";
 import { calendarExtension } from "./calendar.ts";
 import { calendarDecisions } from "./calendar-decisions.ts";
-import { limitsExtension, payerOf } from "./caps.ts";
+import { payerOf } from "./caps.ts";
 import { catalog } from "./catalog.ts";
 import { type ChatSummary, chatList } from "./chat-list.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
@@ -40,7 +36,6 @@ import {
 	isLeaving,
 } from "./cliquet-accounts.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
-import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
 import { connectorPages } from "./connector-pages.ts";
 import {
@@ -55,7 +50,6 @@ import {
 	SignInsDoc,
 } from "./connectors.ts";
 import { conversationFiles } from "./conversation-files.ts";
-import { conversationSearchExtension } from "./conversation-search.ts";
 import { conversations } from "./conversations.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
@@ -67,6 +61,7 @@ import {
 	devMcpConnection,
 	devSignInFetch,
 } from "./dev-mcp.ts";
+import { appExtensions } from "./extensions.ts";
 import { fileType, isSha, openFileStore } from "./files.ts";
 import { forgetAtStart, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
@@ -75,8 +70,6 @@ import { googleCalendar } from "./google-calendar.ts";
 import { screen } from "./guard.ts";
 import { handOver } from "./hand-over.ts";
 import { librarian } from "./librarian.ts";
-import { libraryExtension } from "./library-tools.ts";
-import { mapExtension } from "./map.ts";
 import { CONNECT_TIMEOUT_MS } from "./mcp.ts";
 import { messenger, type OutgoingMessage, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
@@ -85,17 +78,16 @@ import { approvals, modeIn, ownModes } from "./modes.ts";
 import { type NewChat, newChats } from "./new-chats.ts";
 import type { Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
-import { Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
+import { Notes, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
 import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } from "./people.ts";
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxState } from "./sandbox.ts";
-import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
 import { type DroppedSchedules, leaverSchedules, type Rule, removeFromSchedules, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
-import { loadSkills, offeredSkills, SKILLS_DIR, skillsExtension } from "./skills.ts";
+import { loadSkills, offeredSkills, SKILLS_DIR } from "./skills.ts";
 import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
@@ -103,7 +95,6 @@ import { threadActions } from "./thread-actions.ts";
 import { audienceOf, forEachThread, openDatabase, purgeDeleted, Thread, threadOwner, threadsOf } from "./threads.ts";
 import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
-import { assistantExtension } from "./tools.ts";
 import { type RequestIds, requestIdsOf } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
 import {
@@ -119,7 +110,6 @@ import {
 	type UsageReport,
 } from "./usage.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS, type Voices, voices } from "./voice.ts";
-import { workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -362,74 +352,25 @@ export async function openAgent(
 	}
 
 	const computer = config.sandbox !== undefined;
-	// What it says of the web, maps and the calendar follows each conversation's extensions (`tools.ts`).
-	const Assistant = assistantExtension({ timeZone: config.timeZone, computer, connectors: () => host.any() });
-	// Notes need nothing but their documents, so every conversation has them, with or without a sandbox (`notes.ts`), and
-	// so do schedules. `nothing_to_report` is installed but no conversation selects it: a run adds it, and drops it once
-	// done (`settleRun` in `scheduling.ts`).
-	const NotesExtension = notesExtension();
-	// So does the search of past conversations, which reads the Harness and when each was last written in, there by the
-	// time a tool runs (`conversation-search.ts`).
-	const ConversationSearch = conversationSearchExtension(() => ({ harness, lastMessageOf, timeZone: config.timeZone }));
-	const SchedulesExtension = schedulesExtension({ timeZone: config.timeZone, now });
-	const ScheduledRun = scheduledRunExtension();
-	const registry = createRegistry();
-	registry.install(Assistant);
-	registry.install(NotesExtension);
-	registry.install(ConversationSearch);
-	registry.install(SchedulesExtension);
-	registry.install(ScheduledRun);
-	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`): every conversation's.
-	const Limits = limitsExtension({ owner: config.ownerEmail, timeZone: config.timeZone });
-	registry.install(Limits);
-	const head = [Assistant, NotesExtension, ConversationSearch, SchedulesExtension, Limits];
-	// `show_map` only exists with a key for the page to draw the map with. It goes with the Maps connector.
-	const extras: Record<string, Extension[]> = {};
-	if (config.googleMapsEmbedKey !== undefined) {
-		const ShowMap = mapExtension();
-		registry.install(ShowMap);
-		extras.maps = [ShowMap];
-	}
-	// The prompt's section on the family's apps goes with their connector, there only with a Cliquet of the deployment's;
-	// while its tools are not installed, it says only that the apps can't be reached.
-	if (cliquet !== undefined) {
-		const AppsExtension = appsExtension(() => host.appsService() !== undefined);
-		registry.install(AppsExtension);
-		extras[FAMILY_APPS] = [AppsExtension];
-	}
-	const extensions: Extension[] = [];
-	// Pictures from Wikimedia Commons need no key: they are always there, and come into the workspace as assets. Saving
-	// one only for a document needs the workspace.
-	const Commons = commonsExtension(store, { computer, contact: config.wikimediaContact });
-	registry.install(Commons);
-	extensions.push(Commons);
-	// `read`, `write`, `edit` and `bash` exist only with a sandbox to run them in (`sandbox.ts`); without one there is no
-	// environment, and they would only fail with "No execution environment is configured". `create_artifact` and the
-	// copying of attachments into the workspace go with them (`workspace.ts`).
-	if (computer) {
-		// Without an image processor: the app decodes no image, `read` gets them shrunk in the sandbox (`workspace.ts`).
-		const coding = createCodingTools();
-		const workspace = workspaceExtension(store);
-		registry.install(coding);
-		registry.install(workspace);
-		extensions.push(coding, workspace);
-	}
-	// The libraries are read in the sandbox, so they exist only with one (`library.ts`); a chat started without the
-	// library removes this extension from its agent.
-	const LibraryExtension = computer ? libraryExtension() : undefined;
-	if (LibraryExtension !== undefined) {
-		registry.install(LibraryExtension);
-		extensions.push(LibraryExtension);
-	}
 	// Read once: a skill added or changed takes effect at the next start. One that needs the computer is offered only
 	// with a sandbox, which gets every skill's files (`skills.ts`).
 	const skills = await loadSkills(SKILLS_DIR);
 	const offered = offeredSkills(skills, computer);
-	if (offered.length > 0) {
-		const Skills = skillsExtension(offered, { computer, brings: (skill, api) => callers.brings(skill.name, api) });
-		registry.install(Skills);
-		extensions.push(Skills);
-	}
+	// What a conversation can do besides its connectors (`extensions.ts`).
+	const { registry, head, tail, extras, scheduledRun, library } = appExtensions({
+		settings: config,
+		store,
+		now,
+		computer,
+		familyApps: cliquet !== undefined,
+		skills: offered,
+		later: {
+			connectors: () => host.any(),
+			appsInstalled: () => host.appsService() !== undefined,
+			brings: (skill, api) => callers.brings(skill.name, api),
+			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
+		},
+	});
 
 	// The interface's names for the tools it has no copy for, asked for each time a server connects (`tool-labels.ts`).
 	const naming = toolNamer({ models, model: light, charge: () => costs.charge("labels") });
@@ -457,7 +398,7 @@ export async function openAgent(
 	const host = connectorHost({
 		registry,
 		head,
-		tail: extensions,
+		tail,
 		extras,
 		guard: (call, callContext) =>
 			screen(
@@ -644,7 +585,7 @@ export async function openAgent(
 		records: allConversations,
 		lastMessageOf,
 		inherit: keeper.inherit,
-		run: ScheduledRun,
+		run: scheduledRun,
 	});
 	// The accounts in the deployment's own Cliquet (`cliquet-accounts.ts`), each made at its first need.
 	if (cliquet !== undefined) {
@@ -791,7 +732,7 @@ export async function openAgent(
 	const libraries = librarian({
 		harness,
 		store,
-		extensions: { library: LibraryExtension },
+		extensions: { library },
 		select: keeper.select,
 		conversations: { threadOf, readThread, describeUpload, sendDecision, withheld },
 	});
@@ -820,7 +761,7 @@ export async function openAgent(
 		now,
 		timeZone: config.timeZone,
 		models: choices,
-		extensions: { run: ScheduledRun },
+		extensions: { run: scheduledRun },
 		connectors: keeper,
 		notifications,
 		conversations: {
