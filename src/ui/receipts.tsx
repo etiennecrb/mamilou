@@ -1,4 +1,4 @@
-// What an answer saved, at its end: a chip for each note its steps changed, with Undo, and Give to the family.
+// What a turn saved, at its end: a chip for each note its steps changed, with Undo, and Give to the family.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import {
@@ -52,8 +52,8 @@ function receiptsOf(items: readonly Item[], results: Draw["results"]): Map<numbe
 }
 
 /**
- * What an answer saved, at its end: a chip for each note its steps changed, which opens the note in the panel
- * (app/panel.js opens every `/notes/<id>` link there).
+ * What a turn saved, at its end, answered or not: a chip for each note its steps changed, which opens the note in the
+ * panel (app/panel.js opens every `/notes/<id>` link there).
  */
 export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Draw }) {
 	const notes = receiptsOf(items, draw.results);
