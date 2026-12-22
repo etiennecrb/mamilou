@@ -285,24 +285,27 @@ export function toolResultIn(
 	);
 }
 
+/** A card's call while it is open: what the model asked of its tool, and what the result that shows the card carries. */
+type OpenCall = Pick<ToolCall, "arguments"> & { details: unknown };
+
 /**
  * Call `call` of `tool`, a card's (a question, a request to read the library), while it is open: its card was shown,
  * and the person has sent nothing since. The transcript is read from its end, so this stops at the person's last
  * message.
  */
-export async function openCall(conversation: Conversation, call: string, tool: string): Promise<ToolCall | undefined> {
-	let shown = false;
+export async function openCall(conversation: Conversation, call: string, tool: string): Promise<OpenCall | undefined> {
+	let shown: { details: unknown } | undefined;
 	for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
 		if (isMessageEntry(entry)) {
 			return undefined;
 		}
 		const result = firstMessage(entry, "toolResult");
-		if (result?.toolCallId === call) {
-			shown = !result.isError;
+		if (result?.toolCallId === call && !result.isError) {
+			shown = { details: result.details };
 		}
 		const asked = callIn(entry, call);
 		if (asked !== undefined) {
-			return shown && asked.name === tool ? asked : undefined;
+			return shown !== undefined && asked.name === tool ? { arguments: asked.arguments, ...shown } : undefined;
 		}
 	}
 	return undefined;

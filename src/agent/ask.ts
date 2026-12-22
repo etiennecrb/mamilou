@@ -20,8 +20,11 @@ export const ANSWER = "app.answer";
  */
 export const GRANT = "app.grant";
 
-/** An answer to a request to read the library: what was allowed and refused, and by whom (`by`, an address). */
-export type GrantData = { call: string; allowed: string[]; refused: string[]; by?: string };
+/**
+ * An answer to a request to read the library: what was allowed and refused, what left the library while the card was
+ * open (`gone`), and by whom (`by`, an address).
+ */
+export type GrantData = { call: string; allowed: string[]; refused: string[]; gone?: string[]; by?: string };
 
 /** The result's details of a call held for the person's approval, which the transcript draws as a card. */
 /** Auto mode asked about a call, with the guard's reason when it gave one. */

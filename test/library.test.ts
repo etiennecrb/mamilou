@@ -5,12 +5,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import {
+	AssistantEntry,
+	createRegistry,
+	Harness,
+	type ToolExecutionApi,
+	ToolResultEntry,
+} from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { ASK_TOOL, Asking } from "../src/agent/ask.ts";
+import { ASK_TOOL, Asking, type GrantData } from "../src/agent/ask.ts";
 import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT, tidySummary } from "../src/agent/describe.ts";
 import { Files, type StoredFile, workspacePath } from "../src/agent/files.ts";
+import { librarian } from "../src/agent/librarian.ts";
 import {
 	addToLibrary,
 	applyDescription,
@@ -31,6 +38,7 @@ import {
 	writeLibrary,
 } from "../src/agent/library.ts";
 import { collectIntoProject, librariesOf, libraryExtension } from "../src/agent/library-tools.ts";
+import type { Messenger } from "../src/agent/messaging.ts";
 import { buildModels } from "../src/agent/models.ts";
 import type { Source } from "../src/agent/note-model.ts";
 import { notesExtension } from "../src/agent/note-tools.ts";
@@ -291,6 +299,72 @@ test("a family file opens only once granted, its project's without asking, and a
 		assert.match(elsewhere, /ask with library_request/);
 		assert.doesNotMatch(elsewhere, /quote\.pdf/);
 		assert.notEqual(ASK_TOOL, LIBRARY_REQUEST_TOOL);
+	});
+});
+
+test("an answer to a request names the files that left the library while its card was open", async () => {
+	await withHarness(async (harness) => {
+		const { id } = await harness.commit(
+			async (tx) => await tx.createConversation({ ownership: { kind: "ownerless" } }),
+			context,
+		);
+		const quote = { ...lease, sha: sha("b"), name: "quote.pdf" };
+		await harness.commit(
+			(tx) =>
+				writeLibrary(
+					tx,
+					2,
+					(data) => addToLibrary(addToLibrary(data, lease, page(), "separate").data, quote, page(), "separate").data,
+				),
+			context,
+		);
+		const paths = ["library/lease.pdf", "library/quote.pdf"];
+		const sent: Parameters<Messenger["sendDecision"]>[3][] = [];
+		const libraries = librarian({
+			harness,
+			extensions: { library: undefined },
+			conversations: {
+				withheld: async () => false,
+				sendDecision: async (...[, , , decision]: Parameters<Messenger["sendDecision"]>) => {
+					sent.push(decision);
+					return "sent";
+				},
+			},
+		} as unknown as Parameters<typeof librarian>[0]);
+		/** The model asks for `paths` in `call`, and the person answers once the documents `gone` were deleted. */
+		const answered = async (call: string, gone: readonly number[]) => {
+			const request = tool(LIBRARY_REQUEST_TOOL);
+			const { details } = await request.execute({ paths }, toolApi(harness, id, call), context);
+			const named = { name: LIBRARY_REQUEST_TOOL, arguments: { paths } };
+			const model = [{ role: "assistant", content: [{ type: "toolCall", id: call, ...named }], timestamp: 1 }];
+			const result = { role: "toolResult", toolCallId: call, toolName: LIBRARY_REQUEST_TOOL, isError: false };
+			await harness.commit(async (tx) => {
+				await tx.appendEntry(AssistantEntry, id, { model } as never);
+				const shown = { model: [{ ...result, content: [], details, timestamp: 1 }], data: { diagnostics: [] } };
+				await tx.appendEntry(ToolResultEntry, id, shown as never);
+			}, context);
+			for (const file of gone) {
+				await harness.commit((tx) => writeLibrary(tx, 2, (data) => removeFromLibrary(data, file)), context);
+			}
+			const conversation = await harness.conversation(id, context);
+			assert.ok(conversation);
+			assert.equal(await libraries.grant(conversation, call, paths, true, "en", "me@localhost"), "sent");
+			return sent.at(-1);
+		};
+
+		const one = await answered("call-1", [1]);
+		assert.match(one?.text ?? "", /^I allow library\/quote\.pdf in this conversation: .*\nThe library no longer has /);
+		assert.deepEqual(one?.entry.data, {
+			call: "call-1",
+			allowed: ["library/quote.pdf"],
+			refused: [],
+			gone: ["library/lease.pdf"],
+			by: "me@localhost",
+		});
+		assert.equal(
+			grantLine(one?.entry.data as GrantData, new Map(), "en"),
+			"Allowed: library/quote.pdf\nNo longer in the documents: library/lease.pdf",
+		);
 	});
 });
 
