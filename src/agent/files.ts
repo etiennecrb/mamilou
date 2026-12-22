@@ -192,7 +192,8 @@ export function openFileStore(dir: string) {
 						throw new FileTooLarge(max);
 					}
 					hash.update(chunk);
-					await handle.write(chunk);
+					// All of it: `write` may take only part of a chunk.
+					await handle.writeFile(chunk);
 				}
 				// The message that lists it is committed next: the bytes must be on disk first.
 				await handle.sync();

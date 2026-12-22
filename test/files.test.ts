@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -127,6 +128,23 @@ test("the store keeps one copy per content, and refuses a file past the limit le
 
 	await assert.rejects(store.put([new Uint8Array(6), new Uint8Array(6)], 10), FileTooLarge);
 	assert.deepEqual(readdirSync(join(store.path(first.sha), "..")), [first.sha]);
+});
+
+test("a file is stored whole when the system writes a chunk of it in parts", async (context) => {
+	const store = tempStore();
+	const whole = "0123456789".repeat(100);
+	const handle = await open(store.path((await store.put([bytes("any")])).sha));
+	type Write = (chunk: Uint8Array, offset?: number, length?: number) => Promise<unknown>;
+	const prototype: { write: Write } = Object.getPrototypeOf(handle);
+	await handle.close();
+	const { write } = prototype;
+	// A nearly full disk takes what it has room for, and says how much that was.
+	context.mock.method(prototype, "write", function (this: unknown, chunk: Uint8Array) {
+		return write.call(this, chunk, 0, Math.ceil(chunk.byteLength / 2));
+	});
+	const { sha, size } = await store.put([bytes(whole)]);
+	assert.equal(size, whole.length);
+	assert.equal((await store.read(sha)).toString("utf8"), whole);
 });
 
 test("the sweep removes the stored files no conversation lists, once they are a day old", async () => {
