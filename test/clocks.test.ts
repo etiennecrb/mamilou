@@ -11,7 +11,8 @@ import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { clocks } from "../src/agent/clocks.ts";
 import { buildModels } from "../src/agent/models.ts";
-import { addSchedule, ruleOf, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
+import { ruleOf } from "../src/agent/schedule-rules.ts";
+import { addSchedule, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
 import { openDatabase } from "../src/agent/threads.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";

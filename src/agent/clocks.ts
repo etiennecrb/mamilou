@@ -29,10 +29,9 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { everyItem } from "./scan.ts";
+import { nextDue, type Rule } from "./schedule-rules.ts";
 import {
 	LATE_MS,
-	nextDue,
-	type Rule,
 	type RunState,
 	running,
 	SCHEDULE_RUN_TASK,

@@ -36,24 +36,19 @@ process.env.APP_URL = "http://127.0.0.1:8765";
 const { openAgent } = await import("../src/agent/agent.ts");
 const {
 	addSchedule,
-	instantAt,
 	leaverSchedules,
-	nextDue,
 	NOTHING_TO_REPORT_TOOL,
 	removeFromSchedules,
-	ruleOf,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULED,
-	ScheduleError,
 	Schedules,
-	schedulesPrompt,
-	scheduleText,
-	schedulingText,
 } = await import("../src/agent/schedules.ts");
 const { clocks } = await import("../src/agent/clocks.ts");
 const { scheduler } = await import("../src/agent/scheduling.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
+const { instantAt, nextDue, ruleOf, ScheduleError } = await import("../src/agent/schedule-rules.ts");
+const { schedulesPrompt, scheduleText, schedulingText } = await import("../src/agent/schedule-prompt.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { Thread } = await import("../src/agent/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");

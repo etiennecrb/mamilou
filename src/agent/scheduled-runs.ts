@@ -12,6 +12,7 @@ import type { modelChoices } from "./model-choice.ts";
 import { Notes, projectNote } from "./notes.ts";
 import { nameOf, type PeopleData } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
+import { scheduledText } from "./schedule-prompt.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
 	readSchedules,
@@ -21,7 +22,6 @@ import {
 	type Schedule,
 	type ScheduledData,
 	Schedules,
-	scheduledText,
 } from "./schedules.ts";
 import { oneLine, PREVIEW_MAX, visible } from "./text.ts";
 import { readable, Thread, type ThreadState, Title } from "./threads.ts";

@@ -1,7 +1,8 @@
 // A schedule being edited, in place of its row on the Scheduled page or a project's.
 
 import type { ModelPicker } from "../agent/model-choice.ts";
-import { PROMPT_MAX, REPEATS, type Rule, type Schedule, TITLE_MAX, WEEKDAYS } from "../agent/schedules.ts";
+import { REPEATS, type Rule, WEEKDAYS } from "../agent/schedule-rules.ts";
+import { PROMPT_MAX, type Schedule, TITLE_MAX } from "../agent/schedules.ts";
 import { localDay } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { weekdayName } from "./dates.ts";

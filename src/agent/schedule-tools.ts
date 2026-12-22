@@ -1,6 +1,7 @@
 // The model's schedule tools and the extension a run adds: what reads and writes the stored schedules for a
-// conversation. The schedules themselves, their rules and the text the model reads of them are schedules.ts's, which
-// the interface reads without reaching the notes' or threads' storage.
+// conversation. The schedules themselves are in `schedules.ts`, their rules in `schedule-rules.ts` and the text the
+// model reads of them in `schedule-prompt.ts`, which reach neither the notes' nor the threads' storage, so the
+// interface reads them.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -16,19 +17,23 @@ import { arr, bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-sc
 import { cardResult, waitOnCard } from "./ask.ts";
 import { Notes, notesFor, projectNote } from "./notes.ts";
 import { type Audience, reaches } from "./people.ts";
+import { ruleText, schedulesPrompt, scheduleText } from "./schedule-prompt.ts";
+import {
+	nextDue,
+	REPEATS,
+	type Rule,
+	type RuleFields,
+	ruleFields,
+	ruleOf,
+	ScheduleError,
+	WEEKDAYS,
+} from "./schedule-rules.ts";
 import {
 	cleanPrompt,
 	cleanScheduleTitle,
 	currentRuns,
 	NOTHING_TO_REPORT_TOOL,
-	nextDue,
-	REPEATS,
-	type Rule,
-	type RuleFields,
 	readSchedules,
-	ruleFields,
-	ruleOf,
-	ruleText,
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULE_PAUSE_TOOL,
@@ -36,14 +41,10 @@ import {
 	SCHEDULED_RUN_EXTENSION,
 	type Schedule,
 	type ScheduleDetails,
-	ScheduleError,
 	type ScheduleProposal,
 	ScheduleRuns,
 	Schedules,
-	schedulesPrompt,
-	scheduleText,
 	TITLE_MAX,
-	WEEKDAYS,
 } from "./schedules.ts";
 import { plain } from "./text.ts";
 import { audienceOf, Thread, threadState } from "./threads.ts";

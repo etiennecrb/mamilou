@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { PROMPT_MAX, ruleOf, type ScheduleFields, TITLE_MAX, WEEKDAYS } from "../../agent/schedules.ts";
+import { ruleOf, WEEKDAYS } from "../../agent/schedule-rules.ts";
+import { PROMPT_MAX, type ScheduleFields, TITLE_MAX } from "../../agent/schedules.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { ScheduledPage } from "../../ui/page.tsx";

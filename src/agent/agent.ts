@@ -79,8 +79,9 @@ import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } 
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { RECAP_TIMEOUT_MS } from "./recap.ts";
 import { type Sandbox, sandboxState } from "./sandbox.ts";
+import type { Rule } from "./schedule-rules.ts";
 import { scheduledRuns } from "./scheduled-runs.ts";
-import { type DroppedSchedules, leaverSchedules, type Rule, removeFromSchedules, Schedules } from "./schedules.ts";
+import { type DroppedSchedules, leaverSchedules, removeFromSchedules, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
