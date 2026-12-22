@@ -133,6 +133,23 @@ test("the page's modules are served from the versioned folder their relative imp
 	assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
 });
 
+test("the language switch is a page's link: a picture in an answer that points at it switches nothing", async () => {
+	const { agent } = fakeAgent();
+	const app = createApp(agent);
+	const get = (headers: HeadersInit) => app.fetch(new Request("http://localhost/lang/fr?next=%2Fnotes", { headers }));
+	const drawn = await get({ "sec-fetch-dest": "image", accept: "image/avif,image/webp,*/*;q=0.8" });
+	assert.equal(drawn.status, 404);
+	assert.equal(drawn.headers.get("set-cookie"), null);
+	const followed = await get({ "sec-fetch-dest": "document", accept: "text/html" });
+	assert.equal(followed.headers.get("location"), "/notes");
+	assert.match(followed.headers.get("set-cookie") ?? "", /^lang=fr;/);
+	assert.match(
+		(await get({})).headers.get("set-cookie") ?? "",
+		/^lang=fr;/,
+		"a browser that does not say still switches",
+	);
+});
+
 test("the language switch only returns to the app's own pages", async () => {
 	const { agent } = fakeAgent();
 	const app = createApp(agent);
