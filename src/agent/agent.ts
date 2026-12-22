@@ -5,7 +5,6 @@ import {
 	type ConversationId,
 	createRegistry,
 	defineDoc,
-	type EntryId,
 	type Extension,
 	Harness,
 	InboxDoc,
@@ -28,7 +27,7 @@ import type { ApprovalAnswer, Reply } from "./ask.ts";
 import { budgetAlerts } from "./budget-alerts.ts";
 import { calendarExtension } from "./calendar.ts";
 import { calendarDecisions } from "./calendar-decisions.ts";
-import { LimitReached, limitsExtension, payerOf } from "./caps.ts";
+import { limitsExtension, payerOf } from "./caps.ts";
 import { catalog } from "./catalog.ts";
 import { type ChatSummary, chatList } from "./chat-list.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
@@ -68,7 +67,7 @@ import {
 	devSignInFetch,
 } from "./dev-mcp.ts";
 import { Files, fileType, isSha, openFileStore, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
-import { forgetAtStart, forgetConversations, removeThreadsOf } from "./forget.ts";
+import { forgetAtStart, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
 import { googleCalendar } from "./google-calendar.ts";
@@ -101,23 +100,17 @@ import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } from "./skills.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
+import { threadActions } from "./thread-actions.ts";
 import {
 	audienceOf,
-	changeThread,
-	deletionOf,
 	forEachThread,
-	markDeleted,
 	openDatabase,
 	purgeDeleted,
 	readable,
 	Thread,
-	type ThreadChange,
-	Title,
 	threadOwner,
 	threadsOf,
-	versionsOf,
 } from "./threads.ts";
-import { titleFrom } from "./title.ts";
 import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { assistantExtension } from "./tools.ts";
@@ -950,6 +943,15 @@ export async function openAgent(
 
 	// What a person does with the family's apps, on their page and through their screens (`app-pages.ts`).
 	const appsOf = appPages({ harness, apps, accounts, host, readThread, sendDecision, withheld });
+	// What a person does to a thread (`thread-actions.ts`).
+	const actionsOf = threadActions({
+		harness,
+		conversations: reads,
+		forks,
+		owner: config.ownerEmail,
+		limitOn,
+		sendMessage,
+	});
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
 	const chats = chatList({ harness, conversations: reads, waitsOnAnswer });
 	// Library files described in the background, and project summaries tidied (`describe.ts`).
@@ -1334,66 +1336,8 @@ export async function openAgent(
 			get: (id: ConversationId): Promise<Conversation | undefined> => readableConversation(id, person),
 			/** Dictation and read aloud's cloud voice, each `undefined` while its setting is not (`voice.ts`). */
 			...voicesOf(person),
-			/**
-			 * A branch of their conversation from its answer `entry`, a thread of its own (`forks.ts`); only its owner makes
-			 * one, which is theirs too, and shared if the conversation is.
-			 */
-			async branch(conversation: Conversation, entry: EntryId): Promise<ConversationId> {
-				await ownThread(conversation.id, person);
-				return forks.branch(conversation, entry);
-			},
-			/**
-			 * A version of their thread in which their message `entry` says `text` instead, and goes on from there
-			 * (`forks.ts`): its answers are new, and the model reads what the ones it replaces did. Its files go with it.
-			 * Sent twice with `requestId`, it is one version and one message.
-			 */
-			async edit(
-				conversation: Conversation,
-				entry: EntryId,
-				text: string,
-				requestId: string,
-				language: Language,
-			): Promise<ConversationId> {
-				await readThread(conversation.id, person);
-				const made = await forks.edit(conversation, entry, person, requestId, text);
-				const version = await harness.conversation(made.id, context);
-				if (version === undefined) {
-					throw new Error(`version ${made.id} is gone`);
-				}
-				await sendMessage(version, { text, files: made.files }, requestId, language, person, made.steps);
-				return made.id;
-			},
-			/**
-			 * A version of their thread in which their last message `entry` is asked again as it was (`forks.ts`), when
-			 * nothing that answered it changed anything beyond the conversation. Asked twice, it is one version, whatever
-			 * the limits. Refused as forks refuse it (ForkError) first; then, for a new version only, while a limit would
-			 * keep its message from the model again (LimitReached), with no version: judged as the version's message
-			 * would be, since a version carries what its thread spent. That judgement and the fork are not one commit:
-			 * spending that crosses the limit between them makes the version, its message kept under a notice.
-			 */
-			async retry(conversation: Conversation, entry: EntryId, language: Language): Promise<ConversationId> {
-				await readThread(conversation.id, person);
-				if ((await forks.retrying(conversation, entry, person)) === undefined) {
-					const limit = await limitOn(conversation, () => person);
-					if (limit !== undefined) {
-						throw new LimitReached(limit, person === config.ownerEmail, "retry");
-					}
-				}
-				const made = await forks.retry(conversation, entry, person);
-				const version = await harness.conversation(made.id, context);
-				if (version === undefined) {
-					throw new Error(`version ${made.id} is gone`);
-				}
-				await sendMessage(
-					version,
-					{ text: made.text, files: made.files },
-					`retry-${entry}`,
-					language,
-					person,
-					made.steps,
-				);
-				return made.id;
-			},
+			/** What they do to a thread: fork it, star, archive, name, share or delete it (`thread-actions.ts`). */
+			...actionsOf(person),
 			/** The request IDs of conversation `id`'s latest messages, for its page (`requestIdsOf`). */
 			async requestIds(id: ConversationId): Promise<RequestIds> {
 				await readThread(id, person);
@@ -1403,78 +1347,6 @@ export async function openAgent(
 			async forkMarks(id: ConversationId): Promise<ForkMarks> {
 				await readThread(id, person);
 				return forks.marks(id, person);
-			},
-			/** Star, unstar, archive or bring back a thread, in their own list. */
-			async changeThread(id: ConversationId, change: ThreadChange): Promise<void> {
-				await readThread(id, person);
-				await harness.commit(async (tx) => {
-					for (const version of await versionsOf(tx, id)) {
-						const doc = await tx.doc(Thread, version);
-						const next = changeThread(doc, change, person);
-						doc.pinnedBy = next.pinnedBy;
-						doc.archivedBy = next.archivedBy;
-					}
-				}, context);
-			},
-			/**
-			 * Name a thread, for everyone who reads it. The model's title request stands down once the title is set, so a
-			 * thread named by hand is not renamed again. The name is the reader's own text: cut like a title, never
-			 * translated.
-			 */
-			async rename(id: ConversationId, title: string): Promise<void> {
-				await readThread(id, person);
-				const name = titleFrom(title);
-				if (name === "") {
-					return;
-				}
-				await harness.commit(async (tx) => {
-					for (const version of await versionsOf(tx, id)) {
-						(await tx.doc(Title, version)).title = name;
-					}
-				}, context);
-			},
-			/**
-			 * Delete their thread, every version of it, for everyone: it leaves the lists and its URLs at once, its runs
-			 * stop (this resolves once they have), and its data is erased at the next start (`purgeDeleted`), when nothing in
-			 * this process holds it any more. A branch made from it stays, and so does what the branch reads through, hidden,
-			 * until the branch goes too (`deletionOf`). In the same commit, the notes, the libraries and the runs stop naming
-			 * it, and the notes' links to it become plain text (`forgetConversations`). Only its owner deletes it.
-			 */
-			async remove(conversation: Conversation): Promise<void> {
-				await ownThread(conversation.id, person);
-				const stopped = await harness.commit(async (tx) => {
-					const marked = await deletionOf(tx, conversation.id);
-					const visible = await markDeleted(tx, marked);
-					await forgetConversations(tx, marked.forgotten);
-					return visible;
-				}, context);
-				for (const id of stopped) {
-					await (await harness.conversation(id, context))?.abort(context);
-				}
-			},
-			/**
-			 * Share their conversation with the family, or make it private again. A conversation shared from a private
-			 * project leaves it, whose note and documents stay theirs alone; one made private leaves a family project,
-			 * whose conversations are all shared. Only its owner does either.
-			 */
-			async share(id: ConversationId, shared: boolean): Promise<void> {
-				await ownThread(id, person);
-				const notes = await readNotes(harness, context);
-				await harness.commit(async (tx) => {
-					for (const version of await versionsOf(tx, id)) {
-						const doc = await tx.doc(Thread, version);
-						const project = projectNote(notes, doc.project);
-						if (project !== undefined && (project.owner === undefined) !== shared) {
-							delete doc.project;
-							await dropOtherProjects(tx, version, undefined);
-						}
-						if (shared) {
-							doc.shared = true;
-						} else {
-							delete doc.shared;
-						}
-					}
-				}, context);
 			},
 			/**
 			 * The notes they see, for the Notes page: their own and the family's, and the projects (`notebook.ts`). Their
