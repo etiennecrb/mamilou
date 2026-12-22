@@ -250,6 +250,7 @@ function inMode(
 		// Other tools may still call it; the model is never offered it.
 		return { ...tool, callers: ["tools"] };
 	}
+	const declared = Object.keys((tool.parameters as { properties?: object }).properties ?? {});
 	return {
 		...tool,
 		// The model's calls only: a card is for the person, and only the model's calls reach the transcript.
@@ -281,7 +282,9 @@ function inMode(
 			}
 			// Auto mode: the call goes, is blocked, or asks, as the guard says; without a verdict, it asks.
 			const auto = because === undefined && set === "auto";
-			const verdict = auto ? await guard({ conversationId: id, tool: tool.name, arguments: args }, context) : undefined;
+			const verdict = auto
+				? await guard({ conversationId: id, tool: tool.name, arguments: args, declared }, context)
+				: undefined;
 			if (verdict?.decision === "allow") {
 				return tool.execute(args, api, context);
 			}

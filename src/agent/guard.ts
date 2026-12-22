@@ -139,24 +139,45 @@ export async function judge(
 	}
 }
 
-/** Every value inside `value`, however deep: its strings, numbers, booleans and nulls. */
+/** Everything `value` says, however deep: its strings, numbers, booleans and nulls, and the names of its fields. */
 function leavesOf(value: unknown): unknown[] {
 	if (Array.isArray(value)) {
 		return value.flatMap(leavesOf);
 	}
 	if (typeof value === "object" && value !== null) {
-		return Object.values(value).flatMap(leavesOf);
+		return Object.entries(value).flatMap(([name, item]) => [name, ...leavesOf(item)]);
 	}
 	return [value];
 }
 
+/** `href` with what it encodes in the plain, as a person reads it: `/%C3%A9cole` as `/école`. */
+function readable(href: string): string {
+	try {
+		return decodeURI(href);
+	} catch {
+		return href;
+	}
+}
+
+/**
+ * Whether `address` is written as its parser writes it, or as that reads: a parser drops what `/a/../`, `\` or a
+ * character no one sees hides, which the call still carries.
+ */
+function isPlainAddress(address: string): boolean {
+	const { href } = new URL(address);
+	return [href, readable(href)].some((written) => written === address || written === `${address}/`);
+}
+
 /**
  * Whether a call needs no judge: everything it sends is a web address with no query string or fragment, each a page a
- * search listed (`found`, by `addressKey`). Such a call carries nothing the conversation did not already get from
- * outside. Anything else, a number or a word among them, goes to the judge.
+ * search listed (`found`, by `addressKey`), under the names the tool's schema gives its arguments (`declared`). Such a
+ * call carries nothing the conversation did not already get from outside. Anything else, a number or a word among them,
+ * goes to the judge.
  */
-export function onlyFoundAddresses(args: unknown, found: ReadonlySet<string>): boolean {
-	const leaves = leavesOf(args);
+export function onlyFoundAddresses(args: unknown, found: ReadonlySet<string>, declared: readonly string[]): boolean {
+	const leaves = Object.entries(args ?? {}).flatMap(([name, value]) =>
+		declared.includes(name) ? leavesOf(value) : [name, ...leavesOf(value)],
+	);
 	return (
 		leaves.length > 0 &&
 		leaves.every((leaf) => {
@@ -166,6 +187,7 @@ export function onlyFoundAddresses(args: unknown, found: ReadonlySet<string>): b
 			const url = new URL(leaf);
 			const key = addressKey(leaf);
 			return (
+				isPlainAddress(leaf) &&
 				(url.protocol === "https:" || url.protocol === "http:") &&
 				url.search === "" &&
 				url.hash === "" &&
@@ -221,8 +243,16 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 	return { messages, found };
 }
 
-/** A call auto mode screens: in which conversation, of which tool, with which arguments. */
-export type GuardCall = { conversationId: ConversationId; tool: string; arguments: unknown };
+/**
+ * A call auto mode screens: in which conversation, of which tool, with which arguments, and the names its schema
+ * declares for them, since many a schema lets others through.
+ */
+export type GuardCall = {
+	conversationId: ConversationId;
+	tool: string;
+	arguments: unknown;
+	declared: readonly string[];
+};
 
 /**
  * Auto mode's screen of a call, under the call's own context, which stopping the turn aborts: its verdict, or
@@ -242,7 +272,7 @@ type GuardDeps = { harness: Harness; models: Models; model: Model<Api>; closing:
  */
 export async function screen(deps: GuardDeps, call: GuardCall, context: Context): Promise<Verdict | undefined> {
 	const { messages, found } = await readFor(deps.harness, call.conversationId, context);
-	if (onlyFoundAddresses(call.arguments, found)) {
+	if (onlyFoundAddresses(call.arguments, found, call.declared)) {
 		return { decision: "allow" };
 	}
 	const signals = [deps.closing, ...(context.abortSignal === undefined ? [] : [context.abortSignal])];

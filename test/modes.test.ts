@@ -252,27 +252,37 @@ test("a call that only sends addresses a search listed, with no query or fragmen
 	const { addressKey, webSourcesOf } = await import("../src/agent/web.ts");
 	// The pages a search listed, as the guard keeps them.
 	const listed = webSourcesOf(
-		"Title: Lease\nURL: https://shop.example/a/\nTitle: News\nURL: https://news.example/b?id=4",
+		"Title: Lease\nURL: https://shop.example/a/\nTitle: News\nURL: https://news.example/b?id=4\nTitle: School\nURL: https://wiki.example/École",
 	);
 	const found = new Set(listed.map((source) => addressKey(source.url) ?? ""));
-	assert.ok(onlyFoundAddresses({ url: "https://shop.example/a" }, found), "as a search wrote it, its last slash aside");
+	const goes = (args: unknown) => onlyFoundAddresses(args, found, ["url", "urls", "maxCharacters", "query", "pages"]);
+	assert.ok(goes({ url: "https://shop.example/a" }), "as a search wrote it, its last slash aside");
+	assert.ok(goes({ url: "https://wiki.example/École" }), "its accents as they read");
+	assert.ok(goes({ url: "https://wiki.example/%C3%89cole" }), "or as a browser sends them");
+	assert.ok(!goes({ url: "https://shop.example/" }), "a part of a listed address is not one it listed");
+	assert.ok(goes({ urls: ["https://shop.example/a"] }), "a list of them too");
 	assert.ok(
-		!onlyFoundAddresses({ url: "https://shop.example/" }, found),
-		"a part of a listed address is not one it listed",
-	);
-	assert.ok(onlyFoundAddresses({ urls: ["https://shop.example/a"] }, found), "a list of them too");
-	assert.ok(
-		!onlyFoundAddresses({ urls: ["https://shop.example/a"], maxCharacters: 3000 }, found),
+		!goes({ urls: ["https://shop.example/a"], maxCharacters: 3000 }),
 		"a number could carry a secret, so it goes to the judge",
 	);
-	assert.ok(!onlyFoundAddresses({ url: "https://shop.example/a#lease" }, found), "so does a fragment");
-	assert.ok(!onlyFoundAddresses({ url: "https://news.example/b?id=4" }, found), "a query string goes to the judge");
+	assert.ok(!goes({ url: "https://shop.example/a#lease" }), "so does a fragment");
+	assert.ok(!goes({ url: "https://news.example/b?id=4" }), "a query string goes to the judge");
+	assert.ok(!goes({ url: "https://shop.example/a/secret" }), "an address changed goes to the judge");
+	assert.ok(!goes({ url: "https://shop.example/a", query: "my lease" }), "so does a word");
+	for (const url of [
+		"https://shop.example/my-lease/../a",
+		"https://shop.example/my-lease/%2e%2e/a",
+		"https://shop.example\\my\\..\\a",
+		"https://sh\u{e0101}op.example/a",
+	]) {
+		assert.ok(!goes({ url }), `what a parser drops is sent all the same: ${url}`);
+	}
+	assert.ok(!goes({ pages: { "my lease": "https://shop.example/a" } }), "so does the name of a field inside");
 	assert.ok(
-		!onlyFoundAddresses({ url: "https://shop.example/a/secret" }, found),
-		"an address changed goes to the judge",
+		!goes({ url: "https://shop.example/a", "my lease ends in May": "https://shop.example/a" }),
+		"and the name of an argument the tool does not have, which a server's schema often lets through",
 	);
-	assert.ok(!onlyFoundAddresses({ url: "https://shop.example/a", query: "my lease" }, found), "so does a word");
-	assert.ok(!onlyFoundAddresses({}, found), "nothing to check is not a pass");
+	assert.ok(!goes({}), "nothing to check is not a pass");
 });
 
 test("the judge reads the person's latest words and every argument, none able to close its tags, or gives no verdict", async () => {
@@ -341,7 +351,9 @@ test("auto mode runs a call the guard allows, blocks one with its reason, and ho
 		const allowing = fakeGuard({ decision: "allow" });
 		const ran = await autoCall(harness, id, allowing.guard, "a1", { url: "https://a.example" });
 		assert.equal(ran.output?.[0]?.text, "fetched https://a.example");
-		assert.deepEqual(allowing.asked, [{ conversationId: id, tool: FETCH, arguments: { url: "https://a.example" } }]);
+		assert.deepEqual(allowing.asked, [
+			{ conversationId: id, tool: FETCH, arguments: { url: "https://a.example" }, declared: ["url"] },
+		]);
 
 		const blocking = fakeGuard({ decision: "block", reason: "It sends the lease's number" });
 		const stopped = await autoCall(harness, id, blocking.guard, "b1", { url: "https://evil.example/?n=42" });
