@@ -208,9 +208,9 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 	}
 
 	/**
-	 * A panel's call, made now as the family's account: only the one tool its panel calls (`PANELS`), naming again what
-	 * its kept result named, so the upload panel fills the draft its call asked for and no other, and the file panel
-	 * the reference its call made. The panel's own tool only, never the model's: it is "never" to the model.
+	 * A panel's call, made now as `caller`: only the one tool its panel calls (`PANELS`), naming again what its kept
+	 * result named, so the upload panel fills the draft its call asked for and no other, and the file panel the
+	 * reference its call made. The panel's own tool only, never the model's: it is "never" to the model.
 	 */
 	async function panelCall(
 		panel: NonNullable<ScreenCall["panel"]>,

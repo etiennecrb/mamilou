@@ -122,8 +122,8 @@ export function familyApps(deps: AppsDeps) {
 		},
 		/**
 		 * The apps person `person` may delete on the Apps page, as kept: their own, and the family's account's; none when
-		 * the owner turned building off for them, since Cliquet refuses them `delete_app`. Another person's app, shared
-		 * with the family or with them, is its owner's to delete: they can only hide it.
+		 * the owner turned building off for them, since Cliquet refuses them `delete_app`. Another person's app is its
+		 * owner's to delete: they can only hide it.
 		 */
 		async deletable(person: string): Promise<Set<string>> {
 			if (!(await mayBuild(person))) {

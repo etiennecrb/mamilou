@@ -3,8 +3,8 @@
 // needs.
 //
 // - The box's `data-screen-src` answers JSON: the address of the page that draws the screen, which the app serves under
-//   a policy of its own, the arguments it was shown with and the result to hand it; or a line of text, with a link to
-//   open the screen elsewhere.
+//   a policy of its own, the arguments it was shown with and the result to hand it; or a line of text that says why it
+//   is not drawn.
 // - The frame runs the page's scripts without the app's origin (`sandbox="allow-scripts allow-forms"`): it reaches
 //   neither the app's pages nor its cookies, and its page reaches no network.
 // - The module tells the frame light or dark, the language and the width, hands it the screen, and takes its height. A

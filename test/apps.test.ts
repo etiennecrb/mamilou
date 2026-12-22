@@ -1541,7 +1541,7 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 	}
 });
 
-test("a screen opens from its chip with the stand-in renderer, and its button's tap is made as the family's account through the screen's relay", async () => {
+test("a screen opens from its chip with the stand-in renderer, and its button's tap is made as the viewer through the screen's relay", async () => {
 	fauxApps.reset();
 	const { createApp } = await import("../src/server/app.tsx");
 	const { SCREEN_PAGE_POLICY } = await import("../src/agent/screens.ts");
@@ -1642,7 +1642,7 @@ test("a screen opens from its chip with the stand-in renderer, and its button's 
 		host.receive({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: 1_000_000 } });
 		assert.deepEqual(heights, [8000], "a screen grows only so tall");
 
-		// Its button: the tap goes through the app's route to the screen's relay, as the family's account.
+		// Its button: the tap goes through the app's route to the screen's relay, as the viewer.
 		const button = screen.result.structuredContent.rows[0]?.call;
 		const relay = { app: "family/shopping", role: "member" };
 		host.receive({

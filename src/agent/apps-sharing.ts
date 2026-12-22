@@ -48,7 +48,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 			);
 			return row.roles[sizes.lastIndexOf(Math.min(...sizes))] ?? null;
 		} catch (error) {
-			console.error(`reading the roles of ${row.app} failed; it is shared with the family later`, error);
+			console.error(`reading the roles of ${row.app} failed; they are read again when next needed`, error);
 			return null;
 		}
 	}

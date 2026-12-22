@@ -73,10 +73,7 @@ export function appsPages({ harness, apps, accounts, host, readThread, sendDecis
 		});
 	}
 
-	/**
-	 * The apps `person` sees, in the family's apps service (`apps.ts`): their own, the family's and those shared with them
-	 * alone; their screens act as them.
-	 */
+	/** The apps `person` sees in the family's apps service (`apps.ts`), theirs and the family's; a screen acts as them. */
 	return (person: string) => ({
 		/** What they see of the apps, as last kept, without reading the service again (`AppsView`). */
 		kept: (): Promise<AppsView> => apps.view(person),
@@ -93,7 +90,7 @@ export function appsPages({ harness, apps, accounts, host, readThread, sendDecis
 		/** Whether they hold role `role` in the app of screen `call`, as it acts there. */
 		holds: (call: ScreenCall, role: string) => apps.holds(call, role, person),
 		screen: (call: ScreenCall) => apps.screen(call, person),
-		/** The apps they reach, read now as themselves: their own, the family's and others', apart (`ReachedApps`). */
+		/** The apps they reach, read now as themselves: their own and the family's, apart (`ReachedApps`). */
 		reached: () => apps.reached(person),
 		/** Share one of their own apps with the family, after they confirmed it; AppsError for another's. */
 		share: (app: string) => apps.share(person, app),
