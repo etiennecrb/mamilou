@@ -98,6 +98,9 @@ export const NOTE_TITLE_MAX = 80;
 
 export const NOTE_SUMMARY_MAX = 200;
 
+/** The versions of notes, by note id. */
+export type NoteVersions = ReadonlyMap<number, readonly Version[]>;
+
 export const NOTE_BODY_MAX = 20_000;
 
 export const TRASH_DAYS = 30;

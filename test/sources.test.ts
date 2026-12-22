@@ -6,7 +6,8 @@ import { test } from "node:test";
 const { turnPages } = await import("../src/ui/sources.tsx");
 const { assistantExtension } = await import("../src/agent/tools.ts");
 const { markdown } = await import("../src/ui/markdown.ts");
-const { Entries, Live } = await import("../src/ui/chat.tsx");
+const { Entries } = await import("../src/ui/chat.tsx");
+const { Live } = await import("../src/ui/live.tsx");
 
 const SEARCH = "mcp__exa__web_search_exa";
 const FETCH = "mcp__exa__web_fetch_exa";

@@ -2832,7 +2832,7 @@
 	.spend-warning {
 		@apply mb-2 flex items-start gap-2 rounded-lg border border-attention/40 bg-attention-soft px-3 py-2 text-xs text-attention-foreground [&>svg]:mt-px [&>svg]:shrink-0;
 	}
-	/* A limit's notice in the transcript (`chat.tsx`): no error, so in the same amber as the line above. */
+	/* A limit's notice in the transcript (`turn.tsx`): no error, so in the same amber as the line above. */
 	.alert[data-limit] {
 		@apply border-attention/40 bg-attention-soft text-attention-foreground;
 	}

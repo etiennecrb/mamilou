@@ -10,13 +10,15 @@ import { shownNotes } from "../agent/excerpt.ts";
 import type { ForkMarks } from "../agent/fork-model.ts";
 import type { PanelContext } from "../agent/librarian.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import type { NotesData } from "../agent/note-model.ts";
+import type { NotesData, NoteVersions } from "../agent/note-model.ts";
 import { editsIn } from "../agent/notes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { inboxOf, type RequestIds, viewState, wholeView } from "../agent/transcript.ts";
 import { config } from "../config.ts";
 import type { Language } from "../i18n.ts";
-import { type Authors, Entries, entriesKey, isBusy, Live, type NoteVersions } from "../ui/chat.tsx";
+import { Entries, entriesKey, isBusy } from "../ui/chat.tsx";
+import { Live } from "../ui/live.tsx";
+import type { Authors } from "../ui/message.tsx";
 import { PanelBody, PanelCount, panelOf } from "../ui/panel.tsx";
 
 /** How often the page is updated while an answer streams in. Pi Durable commits partials every 100 ms. */
