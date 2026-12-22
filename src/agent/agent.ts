@@ -150,7 +150,7 @@ export type Removed = {
 
 export type Agent = Awaited<ReturnType<typeof openAgent>>;
 
-/** The clock a test runs the app on: the Harness's `now` and `setTimer` (`clocks.ts`). */
+/** The clock a test runs the app on: the Harness's `now` and `setTimer`, which its clocks (`clocks.ts`) sleep on. */
 type AgentClock = { now: () => number; setTimer: SetTimer };
 
 /** A change made on a page, by `person`, at `at`. */

@@ -713,10 +713,10 @@
 		@apply flex w-80 max-w-full flex-col items-center gap-3 px-6 text-center text-base font-medium break-all;
 	}
 
-	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer or the note pane, as
-	   the page's root says (`data-panel`, app/panel.js). On a wide screen it sits right of the transcript, narrow for the
-	   overview, wide enough to read a document in the viewer and a note in its pane; on a narrower one it is a sheet
-	   over the whole page, inside the notch and the home bar. */
+	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer, the note pane or the
+	   screen pane, as the page's root says (`data-panel`, app/panel.js). On a wide screen it sits right of the
+	   transcript, narrow for the overview, wide enough to read a document in the viewer, or a note or a screen in its
+	   pane; on a narrower one it is a sheet over the whole page, inside the notch and the home bar. */
 	.side-panel {
 		@apply hidden flex-col bg-background;
 	}
@@ -2320,8 +2320,8 @@
 	body:has(.page-title) #thread-title {
 		@apply invisible;
 	}
-	/* The conversation's project before its title in the header, a link to its page: both truncate, the title last. A
-	   narrow screen leaves the title the whole header: the project is in the panel and the sidebar there too. */
+	/* The conversation's title in the header, its project before it, a link to its page: both truncate, the project at
+	   40% of the line. A narrow screen leaves out the project, which is in the panel and the sidebar there too. */
 	.thread-heading {
 		@apply flex min-w-0 items-center gap-2 font-display text-base font-semibold tracking-tight;
 	}
