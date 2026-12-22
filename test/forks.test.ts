@@ -14,7 +14,9 @@ import {
 	type Conversation,
 	type ConversationId,
 	type Cursor,
+	createRegistry,
 	type EntryId,
+	Harness,
 	type ToolExecutionApi,
 	type ToolRegistration,
 	ToolResultEntry,
@@ -22,7 +24,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-forks-"));
 delete process.env.MODELS;
@@ -33,6 +35,8 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { Fork } = await import("../src/agent/threads.ts");
+const { sandboxState } = await import("../src/agent/sandbox.ts");
+const { scriptedModels } = await import("./scripted-model.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
@@ -286,6 +290,24 @@ test("a tombstone stays while its branch lives, and goes at the start after the 
 		assert.deepEqual(rowsOf([root, version, branch]), { conversations: 0, entries: 0 });
 	} finally {
 		await agent.close();
+	}
+});
+
+test("what is deleted leaves the sandbox too, though a start that erased it went no further", async () => {
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(DATABASE),
+		{ models: scriptedModels({}).models, registry: createRegistry() },
+		context,
+	);
+	try {
+		// The older version's purge erased the first two and told nobody, as a start that fails after its purge does.
+		const { forget } = await sandboxState(harness, [], context);
+		assert.deepEqual(
+			forget,
+			[lone, loneVersion, root, version, branch].sort((a, b) => a - b),
+		);
+	} finally {
+		await harness.close(context);
 	}
 });
 

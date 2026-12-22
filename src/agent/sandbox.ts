@@ -9,7 +9,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
-import { type ConversationId, defineDoc, type EnvTarget, type Harness } from "@earendil-works/pi-durable";
+import { type ConversationId, defineDoc, type EnvTarget, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-works/pi-durable/env";
 import { RemoteError } from "@earendil-works/pi-env";
 import { DaemonConnection, type DaemonProcess } from "@flydotio/pi-durable-sprites";
@@ -97,8 +97,8 @@ export async function flushDir(
 /**
  * The sandbox's state in the database. `owner` is this database's ID in its sandbox: conversation IDs start at 1 in
  * every database, so a second database pointed at the same sandbox (a development copy) would open the first one's
- * `/work/1`, and the marker makes it fail instead. `forget` lists the conversations the thread purge erased whose user
- * and directory may still be in the sandbox; a document written before it existed has none.
+ * `/work/1`, and the marker makes it fail instead. `forget` lists the conversations deleted whose user and
+ * directory may still be in the sandbox; a document written before it existed has none.
  */
 const SandboxState = defineDoc<{ owner: string; forget?: number[] }>({
 	kind: "app.sandbox",
@@ -109,10 +109,20 @@ const SandboxState = defineDoc<{ owner: string; forget?: number[] }>({
 });
 
 /**
+ * The user and directory of conversations `ids` have to go at the next start, inside the commit that deletes them: once
+ * that start's purge has erased them, one that fails before it writes them down leaves nothing to name them by.
+ * Recorded even without a sandbox, so one configured later still removes them.
+ */
+export async function forgetInSandbox(tx: Tx, ids: readonly ConversationId[]): Promise<void> {
+	const doc = await tx.doc(SandboxState);
+	doc.forget = [...new Set([...(doc.forget ?? []), ...ids])].sort((a, b) => a - b);
+}
+
+/**
  * This database's owner ID, made on the first call, and the conversations whose sandbox directories still have to go,
- * `erased` among them. Recorded even without a sandbox, so one configured later still removes them; and recorded before
- * the root is opened, because the root's ID comes back when every conversation was erased, and the new root must not
- * find the old one's files. A short commit, with no network call inside.
+ * `erased`, what the purge has just erased, among them. Recorded before the root is opened, because the root's ID comes
+ * back when every conversation was erased, and the new root must not find the old one's files. A short commit, with no
+ * network call inside.
  */
 export async function sandboxState(
 	harness: Pick<Harness, "commit">,
@@ -124,11 +134,10 @@ export async function sandboxState(
 		if (doc.owner === "") {
 			doc.owner = randomUUID();
 		}
-		const forget = [...new Set([...(doc.forget ?? []), ...erased])].sort((a, b) => a - b);
 		if (erased.length > 0) {
-			doc.forget = forget;
+			await forgetInSandbox(tx, erased);
 		}
-		return { owner: doc.owner, forget: forget as ConversationId[] };
+		return { owner: doc.owner, forget: [...(doc.forget ?? [])] as ConversationId[] };
 	}, context);
 }
 
