@@ -4,15 +4,16 @@
 // for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, a draft kept, the settings
-// dialog, the search, a file in the viewer, a question answered, by a tap and by number keys, a note's change undone
-// from its chip, what rises into place on a send, a message shown as it leaves on a slow network and put back when it
-// fails, a page back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch
-// screen, a sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as
-// a menu on a phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's
-// text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long
-// content that slides nothing sideways, and no toast as a page comes back to the foreground while its stream
-// reconnects; and a person removed from the family once their address was typed. What a context changes is its own, but
-// for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// dialog, the search, a file in the viewer, a question answered, by a tap and by number keys, a card's answers kept as
+// the transcript is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown
+// as it leaves on a slow network and put back when it fails, a page back online that loads again unless the reader is
+// writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions
+// with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by
+// a long press on a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one
+// line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page
+// comes back to the foreground while its stream reconnects; and a person removed from the family once their address was
+// typed. What a context changes is its own, but for the faux apps service's one app, which the contexts take turns with
+// (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -905,6 +906,38 @@ async function checkReload({ page, name, at, check }) {
 	);
 }
 
+/** Draws the transcript `page` shows again from what the server has now, as the stream's next snapshot would. */
+async function redrawTranscript(page) {
+	await page.evaluate(async () => {
+		const drawn = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
+		const entries = document.getElementById("entries");
+		const swap = { swapStyle: "morph:innerHTML", swapDelay: 0, settleDelay: 0 };
+		htmx.swap(entries, drawn.getElementById("entries").innerHTML, swap, { contextElement: entries });
+	});
+	await page.waitForTimeout(300);
+}
+
+/**
+ * A card that waits keeps what the reader picked on it when the transcript is drawn again: on a proposed schedule's,
+ * which `page` shows, the model it answers with and that it is the family's.
+ */
+async function checkCard({ page, name, at, check }) {
+	at("picking on a proposed schedule's card");
+	const card = page.locator("#entries form[data-ask]");
+	await card.locator("select[name=entry]").selectOption({ label: "Deep" });
+	await card.locator("input[name=family][value='1']").evaluate((radio) => radio.click());
+	await redrawTranscript(page);
+	const posted = await card.evaluate((form) => {
+		const data = new FormData(form);
+		return { entry: data.get("entry"), family: data.get("family") };
+	});
+	check(
+		`${name}: a schedule's card keeps the model and the family picked on it as the transcript is drawn again`,
+		posted.entry === "Deep" && posted.family === "1",
+		JSON.stringify(posted),
+	);
+}
+
 async function sweep(
 	engine,
 	label,
@@ -1624,6 +1657,12 @@ async function sweep(
 		}
 		await screening.close();
 	});
+
+	const proposing = await send(context, base, "schedule: water the plants", undefined, watch);
+	await checkCard({ page: proposing, name, at, check });
+	await proposing.locator("#entries button[value=refuse]").click();
+	await idle(proposing);
+	await proposing.close();
 
 	const asking = await send(context, base, "ask me", undefined, watch);
 	const option = asking.locator("#entries form[data-ask] button.ask-option").first();

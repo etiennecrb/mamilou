@@ -43,22 +43,38 @@ test("the page's modules link from main.js: each import names an export of a mod
 
 test("a live update waits on a form always there only while a field differs from what the server sent or it shows a refusal", async () => {
 	type Field = { type: string; value?: string; defaultValue?: string; checked?: boolean; defaultChecked?: boolean };
+	type Option = { selected: boolean; defaultSelected: boolean };
 	const { unsaved } = (await import(new URL("../public/app/forms.js", import.meta.url).href)) as {
 		unsaved(form: unknown): boolean;
 	};
 	/**
-	 * A form of `fields`, showing a refusal when `refused`, at a field marked invalid or in an alert that is not hidden, as
-	 * the page has it.
+	 * A form of `fields` and of the `options` of its lists, showing a refusal when `refused`, at a field marked invalid
+	 * or in an alert that is not hidden, as the page has it.
 	 */
-	const form = (fields: Field[], refused = false) => ({
+	const form = (
+		fields: Field[],
+		{ options = [], refused = false }: { options?: Option[]; refused?: boolean } = {},
+	) => ({
 		querySelector: (selector: string) =>
 			selector === '[aria-invalid="true"], [role="alert"]:not([hidden])' && refused ? {} : null,
-		querySelectorAll: (selector: string) => (selector === "input, textarea" ? fields : []),
+		querySelectorAll: (selector: string) => ({ "input, textarea": fields, option: options })[selector] ?? [],
 	});
 	const sent = { type: "text", value: "5.00", defaultValue: "5.00" };
 	const box = { type: "checkbox", checked: true, defaultChecked: true };
-	assert.equal(unsaved(form([sent, box])), false, "as the server sent it, the update comes in");
+	const picked = { selected: true, defaultSelected: true };
+	const left = { selected: false, defaultSelected: false };
+	const options = [picked, left];
+	assert.equal(unsaved(form([sent, box], { options })), false, "as the server sent it, the update comes in");
 	assert.equal(unsaved(form([sent, { ...sent, value: "7" }])), true, "a field typed in holds it back");
 	assert.equal(unsaved(form([sent, { ...box, checked: false }])), true, "a box ticked off holds it back");
-	assert.equal(unsaved(form([sent, box], true)), true, "a refusal shown holds it back, its typed values with it");
+	assert.equal(
+		unsaved(form([sent, box], { options: options.map((option) => ({ ...option, selected: !option.selected })) })),
+		true,
+		"another choice in a list holds it back",
+	);
+	assert.equal(
+		unsaved(form([sent, box], { refused: true })),
+		true,
+		"a refusal shown holds it back, its typed values with it",
+	);
 });
