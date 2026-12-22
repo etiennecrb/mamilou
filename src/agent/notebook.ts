@@ -26,6 +26,7 @@ import {
 	undoEdit,
 } from "./notes.ts";
 import { reaches } from "./people.ts";
+import { giveSchedulesOf } from "./scheduling.ts";
 import { forEachThread, Thread, versionsOf } from "./threads.ts";
 import { wholeView } from "./transcript.ts";
 
@@ -166,8 +167,8 @@ export function notebook(deps: NotebookDeps) {
 						);
 					},
 					/**
-					 * Give their note to the family, for good: a topic note, or a project with its library, whose conversations
-					 * are all shared from then on, as a family project's are.
+					 * Give their note to the family, for good: a topic note, or a project with its library, its schedules and its
+					 * conversations, all shared from then on, as a family project's are.
 					 */
 					async share(id: number): Promise<void> {
 						await harness.commit(async (tx) => {
@@ -180,6 +181,7 @@ export function notebook(deps: NotebookDeps) {
 									thread.shared = true;
 								}
 							});
+							await giveSchedulesOf(tx, id);
 						}, context);
 					},
 				},

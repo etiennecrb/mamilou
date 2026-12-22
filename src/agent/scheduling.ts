@@ -11,7 +11,7 @@ import type { Connectors } from "./connectors.ts";
 import type { Messenger } from "./messaging.ts";
 import type { modelChoices } from "./model-choice.ts";
 import type { NotesData } from "./note-model.ts";
-import { Notes, projectNote } from "./notes.ts";
+import { Notes, projectNote, readNotes } from "./notes.ts";
 import { nameOf, type PeopleData } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
 import {
@@ -96,6 +96,15 @@ async function giveToFamily(tx: Tx, schedule: Schedule): Promise<void> {
 	for (const run of runs) {
 		if (run.conversation === undefined || (await tx.doc(Thread, run.conversation)).shared !== true) {
 			delete run.text;
+		}
+	}
+}
+
+/** Project `project`'s schedules follow it to the family, inside the commit that gives it with its conversations. */
+export async function giveSchedulesOf(tx: Tx, project: number): Promise<void> {
+	for (const schedule of (await tx.doc(Schedules)).schedules) {
+		if (schedule.project === project && schedule.owner !== undefined) {
+			await giveToFamily(tx, schedule);
 		}
 	}
 }
@@ -347,8 +356,10 @@ export function scheduler(deps: SchedulerDeps) {
 				return "sent";
 			}
 			const action = actionOf(proposal);
-			// A project's schedule is its project's: the card offers no choice then.
-			const whose = proposal.project === undefined ? (family ?? proposal.family) : proposal.project.family;
+			// A project's schedule is its project's, which may have been given since its card was shown: the card offers no
+			// choice then.
+			const project = projectNote(await readNotes(harness, context), proposal.project?.id);
+			const whose = project === undefined ? (family ?? proposal.family) : project.owner === undefined;
 			let schedule = proposal.id;
 			let missed: SchedulingData["missed"];
 			if (approved && action === "create") {
