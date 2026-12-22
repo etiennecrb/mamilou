@@ -44,18 +44,8 @@ import {
 } from "./apps-service.ts";
 import type { ApprovalAnswer, Reply } from "./ask.ts";
 import { budgetAlerts } from "./budget-alerts.ts";
-import {
-	beginWrite,
-	CALENDAR_ANSWER,
-	CALENDAR_PROPOSAL_TOOLS,
-	type CalendarAnswerData,
-	calendarExtension,
-	decidedAll,
-	decisionText,
-	proposalOf,
-	proposedEvents,
-	writeProposal,
-} from "./calendar.ts";
+import { calendarExtension } from "./calendar.ts";
+import { calendarDecisions } from "./calendar-decisions.ts";
 import { LimitReached, limitsExtension, payerOf } from "./caps.ts";
 import { CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
 import { type ChatSummary, chatList } from "./chat-list.ts";
@@ -155,16 +145,7 @@ import { titleFrom } from "./title.ts";
 import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { assistantExtension } from "./tools.ts";
-import {
-	oneDecisionAtATime,
-	openProposals,
-	type RequestIds,
-	requestIdsOf,
-	sentBefore,
-	toolCallIn,
-	toolResultIn,
-	wholeView,
-} from "./transcript.ts";
+import { type RequestIds, requestIdsOf, sentBefore, toolCallIn, toolResultIn, wholeView } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
 import {
 	type ConversationCost,
@@ -900,6 +881,14 @@ export async function openAgent(
 		setAccess: libraries.setAccess,
 		sendMessage,
 	});
+	// What a person decides on a calendar card, written by the app (`calendar-decisions.ts`).
+	const calendarCards = calendarDecisions({
+		harness,
+		calendar: () => host.calendar(),
+		timeZone: config.timeZone,
+		sendDecision,
+		withheld,
+	});
 	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
 	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
 	const scheduling = scheduler({
@@ -1108,9 +1097,6 @@ export async function openAgent(
 		return `The builder's tools, such as ${build}, are in this conversation from your next step.`;
 	}
 
-	/** A calendar card's decision, one at a time. */
-	const onlyOnce = oneDecisionAtATime();
-
 	/**
 	 * A screen's message for the person, from chip `call` of `app`: their next input, which the model reads as the
 	 * app's, not their words, and the transcript shows as the app's. The page names each message (`sent`): retried, it
@@ -1145,62 +1131,6 @@ export async function openAgent(
 			entry: { kind: SCREEN_MESSAGE, data },
 			preview: text,
 			fromApp: true,
-		});
-	}
-
-	/**
-	 * Decide on a proposed change to the calendar: the events the person picked (`picked`, by their place in the card;
-	 * none when they refused) are written by the app, from what the card showed, then their decision is their next
-	 * message, which the model reads as text. Only an open card takes one, once: the request ID is the call's. A write
-	 * found begun with no decision after it was interrupted by a stop, and is reported as maybe made, never tried again.
-	 */
-	async function decideCalendar(
-		conversation: Conversation,
-		call: string,
-		picked: readonly number[],
-		language: Language,
-		person: string,
-	): Promise<"sent" | "closed"> {
-		const requestId = `calendar:${call}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
-			return "sent";
-		}
-		const calendar = host.calendar();
-		if (calendar === undefined) {
-			return "closed";
-		}
-		return onlyOnce(call, async () => {
-			const open = await openProposals(conversation, CALENDAR_PROPOSAL_TOOLS);
-			const proposal = proposalOf(open.find((candidate) => candidate.call === call)?.details);
-			if (proposal === undefined) {
-				return "closed";
-			}
-			// Nothing is written while a limit keeps the decision from the model: the card waits for it to be raised.
-			if (await withheld(conversation, person, requestId)) {
-				return "sent";
-			}
-			const chosen = new Set(picked.filter((index) => index < proposedEvents(proposal).length));
-			let events = decidedAll(proposal, "refused");
-			if (chosen.size > 0) {
-				const first = await harness.commit((tx) => beginWrite(tx, conversation.id, call), context);
-				events = first
-					? await writeProposal(calendar, proposal, chosen, config.timeZone)
-					: decidedAll(proposal, "unknown", chosen);
-			}
-			const data: CalendarAnswerData = { call, action: proposal.action, events, by: person };
-			// The other cards of the turn close with this message: the model hears they went unanswered.
-			const closed = open
-				.filter((other) => other.call !== call)
-				.flatMap((other) => {
-					const shown = proposalOf(other.details);
-					return shown === undefined ? [] : proposedEvents(shown).map((event) => event.title);
-				});
-			return sendDecision(conversation, person, language, {
-				requestId,
-				text: decisionText(data, closed),
-				entry: { kind: CALENDAR_ANSWER, data },
-				preview: events.map((event) => event.title).join(", "),
-			});
 		});
 	}
 
@@ -2018,7 +1948,7 @@ export async function openAgent(
 				await approving.revoke(id, tool);
 			},
 			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
-				decideCalendar(conversation, call, picked, language, person),
+				calendarCards.decide(conversation, call, picked, language, person),
 			/**
 			 * Decide on a proposed schedule's card: a new one for them or the family, on the entry of MODELS the card
 			 * posted, `null` to follow `default`, the conversation's without one (UnknownEntry for a name that is none).

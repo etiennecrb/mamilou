@@ -1,8 +1,8 @@
 // The family calendar: Mamilou reads it freely and changes it only with the person's approval. `calendar_events` reads
 // it. A change is a proposal: `calendar_create`, `calendar_update` and `calendar_delete` check it, read the event it
 // changes as it stands, and show the person a card (`ui/calendar.tsx`), ending the turn as a question does. Their
-// Approve makes the app write what the card showed (`agent.ts`, `decideCalendar`), never the model, so a hostile page
-// can at most make a card appear. Their decision, an `app.calendar` entry, is their next message.
+// Approve makes the app write what the card showed (`calendar-decisions.ts`), never the model, so a hostile page can at
+// most make a card appear. Their decision, an `app.calendar` entry, is their next message.
 //
 // Times are the family's local time throughout: `YYYY-MM-DD` for an all-day event, whose end is its last day, and
 // `YYYY-MM-DDTHH:MM` otherwise. Google gets them with the zone, and counts an all-day event's end the day after.
