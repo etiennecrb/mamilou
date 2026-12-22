@@ -193,7 +193,7 @@ function hasOf(input: PromptInput): Has {
 		maps: server !== undefined && names.has(server),
 		map: input.agent.tools.some((tool) => tool.name === MAP_TOOL),
 		calendar: connector("calendar"),
-		// The family's apps come with the family's apps service (`apps.ts`): its section says what goes where.
+		// The family's apps come with the family's apps service (`apps-prompt.ts`): its section says what goes where.
 		apps: names.has(APPS_EXTENSION),
 	};
 }

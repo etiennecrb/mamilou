@@ -30,7 +30,7 @@ import type { ConversationId, Extension, Harness, Registry } from "@earendil-wor
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { publicFetch } from "./address.ts";
-import type { AppsServerInstalled } from "./apps.ts";
+import type { AppsServerInstalled } from "./apps-reach.ts";
 import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
 import {
 	Catalog,
@@ -124,9 +124,9 @@ type HostDeps = {
 	/** The interface's names for the tools; the host writes a catalog tool's, and asks the model for a built-in one's. */
 	labels: ToolLabels;
 	name(tools: readonly { name: string; description: string }[]): void;
-	/** What the family's apps add around the model's calls of their service (`apps.ts`). */
+	/** What the family's apps add around the model's calls of their service (`apps-calls.ts`). */
 	appsHooks?(): McpHooks;
-	/** When a call of tool `name` asks first whatever its mode, as the family's apps say (`apps.ts`). */
+	/** When a call of tool `name` asks first whatever its mode, as the family's apps say (`apps-calls.ts`). */
 	asksWhen?(name: string): AskWhen | undefined;
 	/** The deployment's own Cliquet, when it has one: the family's apps service is reached through it. */
 	familyApps?: FamilyAppsReach;

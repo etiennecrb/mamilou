@@ -1,6 +1,6 @@
 // The family's apps as the app keeps them and the interface reads them: the lists Mamilou read from the family's
-// apps service (`apps.ts`), the family's and each person's own, the apps each person hid from Mamilou, and a call's
-// name in the transcript. The interface reads this module, so it reaches no configuration.
+// apps service (`apps-lists.ts`), the family's and each person's own, the apps each person hid from Mamilou, and a
+// call's name in the transcript. The interface reads this module, so it reaches no configuration.
 
 import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
 import { type Language, t } from "../i18n.ts";
