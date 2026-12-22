@@ -193,6 +193,13 @@ test("a snippet maps what matched without accents back to the text as written", 
 	assert.equal(snippetOf(written(text), ["meteo"])?.includes("Météo"), true);
 	assert.match(snippetOf(written(text), ["meteo"]) ?? "", /^…/);
 	assert.equal(snippetOf(written("nothing here"), ["meteo"]), undefined);
+	// Cut among emoji, each two characters long, it holds no half of one: at one of two lengths, each end falls in one.
+	for (const before of ["", "a"]) {
+		const crowded = `${before}${"🍋".repeat(200)}meteo${"🍋".repeat(200)}`;
+		const snippet = snippetOf(written(crowded), ["meteo"]) ?? "";
+		assert.match(snippet, /^…(?:🍋)+meteo(?:🍋)+…$/u);
+		assert.ok(snippet.isWellFormed());
+	}
 });
 
 test("documents, scheduled tasks and apps are found by name, then by their words, the archived and hidden left out", async () => {

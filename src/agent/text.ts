@@ -34,9 +34,14 @@ export function visibleLine(text: string): string {
 	return visible(text).replace(/\s+/g, " ").trim();
 }
 
-/** The first `max` characters of `text`, less the last when it is only half of an emoji, which counts as two. */
+/** `part`, cut from a text, less the half of an emoji, which counts as two characters, that either end may hold. */
+export function wholeEnds(part: string): string {
+	return part.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+}
+
+/** The first `max` characters of `text`, less the last when it is only half of an emoji. */
 export function upTo(text: string, max: number): string {
-	return text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+	return wholeEnds(text.slice(0, max));
 }
 
 /**
