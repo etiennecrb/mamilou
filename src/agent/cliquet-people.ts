@@ -175,6 +175,20 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 	}
 
 	/**
+	 * The login Cliquet has `address` under already, as its refusal of `login` (`message`) names it or the family's group
+	 * has it, which is theirs again. Throws when there is none, or when it cannot be theirs (`taken`).
+	 */
+	async function loginWith(address: string, email: string, login: string, message: string): Promise<string> {
+		const holder = WAITING_LOGIN.exec(message)?.[1] ?? (await memberWith(address));
+		if (holder === undefined || holder === login || (await taken(holder, email))) {
+			throw new Error(
+				"another account in Cliquet has a person's address, and none Mamilou may give them: no account can be made for them",
+			);
+		}
+		return holder;
+	}
+
+	/**
 	 * Make person `email`'s account in Cliquet, with a login chosen as Cliquet's rule says and kept before it is sent,
 	 * so a login Cliquet took is never forgotten: the one kept, else the next of `loginCandidates`, each tried once.
 	 * When Cliquet has their address under another login already, as after Mamilou's data was restored from before
@@ -188,6 +202,13 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 		const address = kept?.account?.email ?? cliquetAddress(email);
 		const rights = rightsOf(kept);
 		const candidates = loginCandidates(address);
+		/** Keep `login` as theirs before it is sent. */
+		const take = async (login: string) => {
+			await keepAccount(email, (person) => {
+				person.account = { login, email: address };
+			});
+			return login;
+		};
 		let login = kept?.account?.login;
 		for (let tries = 0; tries < LOGIN_TRIES; tries += 1) {
 			if (login === undefined) {
@@ -196,10 +217,7 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 				if (await taken(next, email)) {
 					continue;
 				}
-				await keepAccount(email, (person) => {
-					person.account = { login: next, email: address };
-				});
-				login = next;
+				login = await take(next);
 			}
 			try {
 				await embed.putPerson(login, { email: address, rights });
@@ -210,21 +228,10 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 				if (NOT_AN_ADDRESS.test(error.message)) {
 					throw new Error("Cliquet takes a person's address for none, so no account can be made for them");
 				}
-				if (ADDRESS_HELD.test(error.message)) {
-					const holder = WAITING_LOGIN.exec(error.message)?.[1] ?? (await memberWith(address));
-					if (holder === undefined || holder === login || (await taken(holder, email))) {
-						throw new Error(
-							"another account in Cliquet has a person's address, and none Mamilou may give them: no account can be made for them",
-						);
-					}
-					await keepAccount(email, (person) => {
-						person.account = { login: holder, email: address };
-					});
-					login = holder;
-					continue;
-				}
 				// A login taken, or one Cliquet refuses: the next is tried.
-				login = undefined;
+				login = ADDRESS_HELD.test(error.message)
+					? await take(await loginWith(address, email, login, error.message))
+					: undefined;
 				continue;
 			}
 			const made = login;
