@@ -4,7 +4,7 @@ import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { OpenCard } from "./card.tsx";
-import { Fold } from "./notes.tsx";
+import { Fold } from "./fold.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";
 
 /** Past this many characters, or lines, a value shows its start, and opens on the rest. */

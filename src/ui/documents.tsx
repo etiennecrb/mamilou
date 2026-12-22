@@ -5,9 +5,9 @@
 
 import type { LibraryData } from "../agent/library.ts";
 import { type Language, t } from "../i18n.ts";
+import { ErrorAlert } from "./form.tsx";
 import { FolderIcon, UsersIcon } from "./icons.tsx";
 import { LibrarySection } from "./library.tsx";
-import { ErrorAlert } from "./notes.tsx";
 
 /**
  * A project's documents, as the page lists them: its note's id, its name, whether it is archived and whether it is the

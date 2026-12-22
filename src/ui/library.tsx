@@ -18,6 +18,7 @@ import { DecisionCard, OfferedList } from "./card.tsx";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { extensionOf, FileTypeIcon, formatBytes } from "./files.tsx";
+import { EditFooter } from "./form.tsx";
 import {
 	ChevronDownIcon,
 	DownloadIcon,
@@ -54,29 +55,6 @@ function viewLink(note: number, file: LibraryFile, version: LibraryVersion) {
 		contents = { "data-preview": `/notes/${note}/files/${file.id}/previews/${version.sha}` };
 	}
 	return { href, download: file.name, "data-view-file": file.name, ...contents };
-}
-
-/**
- * The pencil at the end of a line of text (a note's title or summary, a file's description), which fetches its form
- * (`get`) in place of `target`.
- */
-export function InlineEdit({ get, target, label }: { get: string; target: string; label: string }) {
-	return (
-		<button
-			class="btn inline-edit"
-			data-variant="ghost"
-			type="button"
-			hx-get={get}
-			hx-target={target}
-			hx-swap="outerHTML"
-			aria-label={label}
-			data-tooltip={label}
-			data-side="bottom"
-			data-align="center"
-		>
-			<PencilIcon />
-		</button>
-	);
 }
 
 /** A document's description, a line under its name; while Mamilou writes it, a spinner says so. */
@@ -121,14 +99,7 @@ export function DescriptionForm({
 					autofocus
 				/>
 				<p class="text-muted-foreground text-sm">{t(language, "fileDescriptionHint")}</p>
-				<footer class="flex gap-2">
-					<button class="btn" data-size="sm" type="submit">
-						{t(language, "save")}
-					</button>
-					<button class="btn" data-variant="ghost" data-size="sm" type="button" hx-get={cancel}>
-						{t(language, "cancel")}
-					</button>
-				</footer>
+				<EditFooter cancel={cancel} language={language} />
 			</form>
 		</li>
 	);

@@ -9,11 +9,10 @@ import type { Removal, RemovalRefusal, Removed } from "../agent/agent.ts";
 import { appName } from "../agent/apps-model.ts";
 import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
 import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
-import { Field } from "./connectors.tsx";
 import { dateFormat, weekdayName } from "./dates.ts";
+import { ErrorAlert, Field, Switch } from "./form.tsx";
 import { CheckIcon, ChevronDownIcon, CircleDollarSignIcon, XIcon } from "./icons.tsx";
 import { amountOf, fieldOf, moneyOf } from "./money.ts";
-import { ErrorAlert } from "./notes.tsx";
 
 /** The fields of the family's limits, by the limit each sets: the limits form's first, before each person's cap. */
 export const LIMIT_FIELDS = ["warnAt", "ceiling", "budget", "familyCap"] as const;
@@ -374,16 +373,7 @@ function BuildSwitch({ person, on, language }: { person: PersonSpend; on: boolea
 		<div class="grid gap-1">
 			<input type="hidden" name={buildField(person.email)} value="off" />
 			<label class="flex items-center gap-2 text-sm" for={id}>
-				<input
-					id={id}
-					class="input"
-					type="checkbox"
-					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
-					role="switch"
-					name={buildField(person.email)}
-					value="on"
-					checked={on}
-				/>
+				<Switch id={id} name={buildField(person.email)} value="on" on={on} />
 				{t(language, "usageBuildOf", { name: person.name })}
 			</label>
 			{/* Under the label's words, past the switch. */}
