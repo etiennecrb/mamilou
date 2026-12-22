@@ -451,8 +451,8 @@ function AllowedTools({
 }
 
 /**
- * A note the conversation read or changed, a link to it, which app/panel.js opens in the panel's note pane, as any link to a
- * note. Its name is the current one when the note is still there, its own copy for You and Family.
+ * A note the conversation read or changed, a link to it, which app/panel.js opens in the panel's note pane, as any link
+ * to a note. Its name is the current one when the note is still there, in the page's language for Family.
  */
 function PanelNoteRow({ note, notes, language }: { note: PanelNote; notes?: NotesData; language: Language }) {
 	const current = notes?.notes.find((candidate) => candidate.id === note.id);

@@ -70,7 +70,7 @@ export type SearchSources = {
 
 /** Results each group shows at most. */
 export const GROUP_MAX = 8;
-/** A query shorter than this searches titles and names only. */
+/** A query shorter than this finds conversations by their titles only, not by their messages. */
 const TEXT_FROM = 3;
 /** How many of the person's latest conversations a search of messages reads. */
 export const TEXT_CONVERSATIONS = 200;

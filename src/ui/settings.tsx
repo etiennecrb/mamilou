@@ -301,7 +301,7 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 /**
  * Appearance: the theme and the language, each a segmented control. The theme is applied locally and immediately (a
  * cookie write plus a class change, `aria-pressed` on the choice). The language stays a link: its cookie is HttpOnly,
- * so the server sets it and redirects back to `next`, a `/c/:id` path.
+ * so the server sets it and redirects back to `next`, the page the dialog was opened at.
  */
 function AppearanceSettings({ next, language, theme }: { next: string; language: Language; theme: Theme }) {
 	return (

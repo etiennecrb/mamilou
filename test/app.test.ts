@@ -38,7 +38,6 @@ function fake(parts: Record<string, unknown>): Agent {
 	return agent as unknown as Agent;
 }
 
-/** A conversation of the owner's own, private: what a row is without people sharing anything. */
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
 

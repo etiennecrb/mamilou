@@ -26,10 +26,10 @@ export const GRANT = "app.grant";
  */
 export type GrantData = { call: string; allowed: string[]; refused: string[]; gone?: string[]; by?: string };
 
-/** The result's details of a call held for the person's approval, which the transcript draws as a card. */
 /** Auto mode asked about a call, with the guard's reason when it gave one. */
 export type AutoAsked = { reason?: string };
 
+/** The result's details of a call held for the person's approval, which the transcript draws as a card. */
 export type ApprovalDetails = { approval: true; auto?: AutoAsked; because?: MessageKey };
 
 /** Whether a result's details say its call waits for the person's approval. */

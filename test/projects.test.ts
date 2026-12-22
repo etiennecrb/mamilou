@@ -280,8 +280,8 @@ test("the Projects page tiles the active projects, latest first, folds the archi
 		);
 	let chat = 0;
 	try {
-		// New project sits beside the page's title, as the sidebar's + does; with none yet, the page says what a project
-		// is for. The sidebar marks the Projects row as the page open, a link with nothing to unfold.
+		// New project sits beside the page's title; with none yet, the page says what a project is for. The sidebar marks
+		// the Projects row as the page open, a link with nothing to unfold.
 		const empty = await page("/projects");
 		assert.match(
 			empty,

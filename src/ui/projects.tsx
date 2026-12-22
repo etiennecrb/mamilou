@@ -24,7 +24,7 @@ import { ActionsMenu } from "./menu.tsx";
 import { type ChangedWords, type Names, type Titles, whoChanged } from "./notes.tsx";
 import { activeProjects, lastActive, ProjectItems, ProjectRowMenu } from "./sidebar.tsx";
 
-/** The Projects page's New project, beside its title: the sidebar's + opens the same dialog (app/sidebar.js). */
+/** The Projects page's New project, beside its title, which opens the project dialog on it (app/sidebar.js). */
 export function NewProjectButton({ language }: { language: Language }) {
 	return (
 		<button class="btn" data-variant="outline" data-size="sm" type="button" data-new-project="">

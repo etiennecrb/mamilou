@@ -1,7 +1,7 @@
-// Notes: edits apply whole or not at all, a whole new text is refused on a note changed since it was read, You and
-// Family stay under their limit, the prompt changes only with what it shows, version 1 notes become Markdown, links
-// to conversations are checked, the documents keep versions, empty the trash and forget a deleted chat, and a search
-// finds only the notes a conversation may see, quickly and within a bounded result.
+// Notes: edits apply whole or not at all, a whole new text is refused on a note changed since it was read, Family stays
+// under its limit, the prompt changes only with what it shows, version 1 notes become Markdown, links to conversations
+// are checked, the documents keep versions, empty the trash and forget a deleted chat, and a search finds only the
+// notes a conversation may see, quickly and within a bounded result.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
