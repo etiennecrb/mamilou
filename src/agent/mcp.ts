@@ -1,10 +1,11 @@
 // Third-party services arrive through MCP. This bridge knows nothing about what a server offers: it exposes each tool
-// a server lists as a Pi Durable tool named `mcp__<server>__<tool>`, the way pi itself does. A built-in connector's
-// server is listed at every start (`openMcpServer`), so a provider adding, renaming or re-scheming a tool is picked up
-// then, and the app never drifts from a hand-written client. A catalog connector's is built from the tools the owner
-// reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is offered. Its tools
-// are deferred (`McpListing.deferred`): a conversation's requests hold them only once a search found them
-// (`tool-search.ts`), so a large server does not fill every request.
+// a server lists as a Pi Durable tool named `mcp__<server>__<tool>`, the way pi itself does. The server of a built-in
+// connector with a key is listed at every start (`openMcpServer`), so a provider adding, renaming or re-scheming a tool
+// is picked up then, and the app never drifts from a hand-written client. The family's apps service is listed again
+// while the app runs too (`connector-host.ts`), and built from its last listing. A catalog connector's is built from
+// the tools the owner reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is
+// offered. Its tools are deferred (`McpListing.deferred`): a conversation's requests hold them only once a search found
+// them (`tool-search.ts`), so a large server does not fill every request.
 
 import { createHash } from "node:crypto";
 import {
@@ -819,10 +820,6 @@ function mcpExtension(
 	};
 }
 
-/**
- * Connects to one MCP server and turns the tools it lists into an extension. Throws when the server cannot
- * be reached or listed: the caller decides whether to start without web access.
- */
 /** What the server open on `keep` lists and says, within the connect timeout, so a silent server holds nothing up. */
 async function listingOf(keep: Keeper, options: McpServerOptions): Promise<McpListing> {
 	const first = await keep.current();
@@ -835,10 +832,14 @@ async function listingOf(keep: Keeper, options: McpServerOptions): Promise<McpLi
 	return { tools, ...(instructions === undefined || instructions === "" ? {} : { instructions }) };
 }
 
+/**
+ * Connects to one MCP server and turns the tools it lists into an extension. Throws when the server cannot be reached
+ * or listed: the caller decides whether to go on without it.
+ */
 export async function openMcpServer(options: McpServerOptions): Promise<McpServer> {
 	const keep = keeper(options);
-	// A server that cannot list its tools is not a half-working web access: close it and let the caller start
-	// without one, rather than keep a session nothing can call.
+	// A server that cannot list its tools is not a half-working one: close it and let the caller go on without, rather
+	// than keep a session nothing can call.
 	try {
 		const listing = await listingOf(keep, options);
 		return { ...mcpExtension(options.name, listing, async () => keep), close: () => keep.close() };
