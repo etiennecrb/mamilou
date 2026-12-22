@@ -57,7 +57,8 @@ function refreshNotes() {
 		staleNotes.delete(id);
 		const url = region ? refreshOf(region) : undefined;
 		if (url !== undefined) {
-			htmx.ajax("GET", url, { target: `#${id}`, swap: "morph:innerHTML" });
+			// From what holds the region, so that it waits for no change on its way, and only the last one waits.
+			htmx.ajax("GET", url, { source: region.parentElement, target: region, swap: "morph:innerHTML" });
 		}
 	}
 }
