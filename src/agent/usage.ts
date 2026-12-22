@@ -984,6 +984,8 @@ export function ledger(deps: LedgerDeps) {
 	};
 }
 
+export type Ledger = ReturnType<typeof ledger>;
+
 /** Person `email`'s line on the owner's page. */
 function personSpend(people: PeopleData, limits: Limits, email: string, spent: number): PersonSpend {
 	const cap = limits.personCaps[email];

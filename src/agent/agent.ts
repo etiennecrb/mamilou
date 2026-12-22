@@ -67,7 +67,7 @@ import {
 	devMcpConnection,
 	devSignInFetch,
 } from "./dev-mcp.ts";
-import { Files, fileType, isSha, openFileStore } from "./files.ts";
+import { fileType, isSha, openFileStore } from "./files.ts";
 import { forgetAtStart, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
@@ -75,7 +75,6 @@ import { googleCalendar } from "./google-calendar.ts";
 import { screen } from "./guard.ts";
 import { handOver } from "./hand-over.ts";
 import { librarian } from "./librarian.ts";
-import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { CONNECT_TIMEOUT_MS } from "./mcp.ts";
@@ -89,16 +88,15 @@ import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
 import { Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
 import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } from "./people.ts";
 import { forgetDevices, notifier, Push } from "./push.ts";
-import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
-import { openDockerSandbox } from "./sandbox-docker.ts";
-import { openSpriteSandbox } from "./sandbox-sprite.ts";
+import { type Sandbox, sandboxState } from "./sandbox.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
 import { type DroppedSchedules, leaverSchedules, type Rule, removeFromSchedules, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { FLOW_TIMEOUT_MS, type SignIns, signIns } from "./signin.ts";
-import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } from "./skills.ts";
+import { loadSkills, offeredSkills, SKILLS_DIR, skillsExtension } from "./skills.ts";
+import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
 import { threadActions } from "./thread-actions.ts";
@@ -839,31 +837,7 @@ export async function openAgent(
 	});
 
 	if (config.sandbox !== undefined) {
-		const shared = {
-			owner,
-			forget,
-			skills: sandboxFiles(skills),
-			onForgotten: (removed: readonly ConversationId[]) => {
-				sandboxForgotten(harness, removed, context).catch((error) =>
-					console.error("sandbox: removed conversations not recorded; the next start removes them again", error),
-				);
-			},
-		};
-		sandbox =
-			config.sandbox.kind === "sprite"
-				? openSpriteSandbox({ ...config.sandbox, ...shared })
-				: openDockerSandbox({ ...config.sandbox, ...shared });
-		if (forget.length > 0) {
-			// Not awaited: the start never waits on the sandbox or fails because of it. The next command or start tries again.
-			sandbox
-				.prepare()
-				.catch((error) =>
-					console.error(
-						`sandbox: ${forget.length} erased conversation(s) still in ${config.sandbox?.kind} ${config.sandbox?.name}; the next command or start tries again`,
-						error,
-					),
-				);
-		}
+		sandbox = openSandbox({ harness, settings: config.sandbox, owner, forget, skills });
 	}
 
 	// The root conversation is created on the first run and is the first chat in the sidebar. It is not recreated once
@@ -875,57 +849,17 @@ export async function openAgent(
 	// After the root, which a first run makes before any other conversation: then the app's own, and the clocks.
 	await Clock.startClocks(harness, context);
 
-	// Conversations store their model. Each is set again at every start from its entry of MODELS, kept by name, so a
-	// change to MODELS reaches it, and one whose entry left MODELS runs on `default`. The files they list are kept; the
-	// others go below.
-	// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
-	const listed = new Set<string>();
-	for (const record of await allConversations()) {
-		const conversation = await harness.conversation(record.id, context);
-		await conversation?.configure(await choices.atStart(record.id), context);
-		// A run left unfinished goes on below without a message to choose its connectors: chosen again here, so its next
-		// steps have the search of the added ones' tools (`tool-search.ts`), which a run begun before there was one lacks.
-		if ((await harness.snapshot(LiveDoc, record.id, context))?.run !== undefined) {
-			await keeper.sync(record.id);
-		}
-		const files = (await harness.snapshot(Files, record.id, context))?.files ?? [];
-		const project = (await harness.snapshot(Thread, record.id, context))?.project;
-		if (holdsOtherProject(files, project)) {
-			await harness.commit((tx) => dropOtherProjects(tx, record.id, project), context);
-		}
-		for (const file of files) {
-			listed.add(file.sha);
-		}
-		// What a crash left uncounted, and a conversation from before the ledger counted from now.
-		await costs.catchUp(record.id);
-	}
-	// And the budget alerts a stopped process reached without pushing them.
+	// Every conversation set right before its run goes on, then the stored files nothing lists removed (`startup.ts`).
+	const listed = await readyConversations({
+		harness,
+		conversations: reads,
+		models: choices,
+		connectors: keeper,
+		costs,
+	});
+	// The budget alerts a stopped process reached without pushing them.
 	await alerts.catchUp();
-	// And the libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that
-	// goes without one for a while keeps them.
-	for (const note of (await readNotes(harness, context)).notes) {
-		for (const sha of libraryShas((await harness.snapshot(Library, String(note.id), context)) ?? emptyLibrary())) {
-			listed.add(sha);
-		}
-	}
-	// And the people's pictures.
-	for (const sha of Object.values((await harness.snapshot(People, context))?.pictures ?? {})) {
-		listed.add(sha);
-	}
-	// And the screens' pages read from the family's apps service, kept by their name.
-	for (const sha of await apps.renderers()) {
-		listed.add(sha);
-	}
-	// The stored files no conversation lists: those of the threads the purge erased, and uploads never sent. Not
-	// awaited: the start does not wait on a disk walk.
-	store
-		.sweep(listed)
-		.then((removed) => {
-			if (removed > 0) {
-				console.log(`removed ${removed} stored file(s) no conversation lists`);
-			}
-		})
-		.catch((error) => console.error("removing unlisted files failed; the next start tries again", error));
+	await sweepFiles({ harness, store, listed, renderers: await apps.renderers() });
 
 	// Continue any run a previous process (a restart, a crash) left unfinished.
 	harness.resume();
