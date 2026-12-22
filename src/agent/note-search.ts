@@ -3,6 +3,7 @@
 import { arr, bool, int, obj, opt, type Static, str, unsafe } from "@earendil-works/pi-schema";
 import type { RE2JS } from "re2js";
 import {
+	APART,
 	capped,
 	LINE_CUT,
 	matchStart,
@@ -11,6 +12,7 @@ import {
 	SEARCH_CONTEXT_MAX,
 	SEARCH_LINE_MAX,
 	searchPattern,
+	shownAround,
 	shownLine,
 } from "./grep.ts";
 import { NOTE_STATES, type Note, type NoteState, type NotesData } from "./note-model.ts";
@@ -183,33 +185,18 @@ function matchedLines(
 	pattern: RE2JS,
 	inTime: () => void,
 ): { lines: ResultLine[]; left: number } {
-	const around = (value: number | undefined) => Math.min(Math.max(value ?? args.context ?? 0, 0), SEARCH_CONTEXT_MAX);
-	const [before, after] = [around(args.before), around(args.after)];
-
 	/** The lines of `text` at `kept`, those that match, with the ones around them. */
-	function shownAt(text: readonly string[], kept: ReadonlySet<number>): ResultLine[] {
-		const shown = new Set<number>();
-		for (const index of kept) {
-			for (let line = Math.max(index - before, 0); line <= Math.min(index + after, text.length - 1); line += 1) {
-				shown.add(line);
+	const shownAt = (text: readonly string[], kept: ReadonlySet<number>) =>
+		shownAround(text.length, kept, args).map((index): ResultLine => {
+			if (index === undefined) {
+				return APART;
 			}
-		}
-		const found: ResultLine[] = [];
-		let last: number | undefined;
-		for (const index of [...shown].sort((a, b) => a - b)) {
 			inTime();
-			if (last !== undefined && index > last + 1 && before + after > 0) {
-				found.push({ line: "--", match: false });
-			}
-			last = index;
 			const line = text[index] ?? "";
-			const matched = kept.has(index);
-			const start = matched && line.length > SEARCH_LINE_MAX ? matchStart(pattern, line) : 0;
-			found.push({ line: `${index + 1}${matched ? ":" : "-"} ${shownLine(line, start)}`, match: matched });
-		}
-		return found;
-	}
-
+			const match = kept.has(index);
+			const start = match && line.length > SEARCH_LINE_MAX ? matchStart(pattern, line) : 0;
+			return { line: `${index + 1}${match ? ":" : "-"} ${shownLine(line, start)}`, match };
+		});
 	const lines: ResultLine[] = [];
 	let room = limit;
 	let left = 0;

@@ -14,6 +14,7 @@ export const PATTERN_MAX = 500;
  */
 const PATTERN_STEPS_MAX = 600;
 
+/** The lines a search shows on each side of a match, at most. */
 export const SEARCH_CONTEXT_MAX = 20;
 /** A search's result, in characters, at most, whatever the pattern matches. */
 const SEARCH_OUTPUT_MAX = 10_000;
@@ -108,6 +109,34 @@ export function shownLine(line: string, start: number): string {
 
 /** A line of a search's result, and whether it is one of the matches, which the limit and the cap count. */
 export type ResultLine = { line: string; match: boolean };
+
+/** What stands between two parts of a result that do not follow each other. */
+export const APART: ResultLine = { line: "--", match: false };
+
+/**
+ * Which of `count` lines a search shows, in order: those that match, at `matching`, with those around them that the
+ * search asks for, `context` on a side it names nothing for; and `undefined` between parts apart, for APART, when it
+ * asks for some.
+ */
+export function shownAround(
+	count: number,
+	matching: Iterable<number>,
+	asked: { before?: number; after?: number; context?: number },
+): (number | undefined)[] {
+	const around = (value: number | undefined) => Math.min(Math.max(value ?? asked.context ?? 0, 0), SEARCH_CONTEXT_MAX);
+	const [before, after] = [around(asked.before), around(asked.after)];
+	const shown = new Set<number>();
+	for (const index of matching) {
+		for (let at = Math.max(index - before, 0); at <= Math.min(index + after, count - 1); at += 1) {
+			shown.add(at);
+		}
+	}
+	const inOrder = [...shown].sort((a, b) => a - b);
+	return inOrder.flatMap((at, place) => {
+		const apart = place > 0 && at > (inOrder[place - 1] ?? 0) + 1 && before + after > 0;
+		return apart ? [undefined, at] : [at];
+	});
+}
 
 /**
  * A search's result: its `intro`, then as many of `lines` as fit in SEARCH_OUTPUT_MAX characters, and how many of the
