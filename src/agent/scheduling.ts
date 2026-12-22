@@ -84,6 +84,22 @@ type SchedulerDeps = {
 	>;
 };
 
+/**
+ * Make `schedule` the family's, inside a commit. Everyone reads its runs' lines from then on: one keeps how the run
+ * went, and what it said only when the family reads its conversation, not when that was its owner's own. One a run
+ * paused stays paused, without the reason that run gave.
+ */
+async function giveToFamily(tx: Tx, schedule: Schedule): Promise<void> {
+	delete schedule.owner;
+	delete schedule.pausedBy;
+	const { runs } = await tx.doc(ScheduleRuns, String(schedule.id), null);
+	for (const run of runs) {
+		if (run.conversation === undefined || (await tx.doc(Thread, run.conversation)).shared !== true) {
+			delete run.text;
+		}
+	}
+}
+
 export function scheduler(deps: SchedulerDeps) {
 	const { harness, clock: Clock, now, timeZone, models, extensions, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
@@ -221,22 +237,27 @@ export function scheduler(deps: SchedulerDeps) {
 	 * `nothing_to_report` or `schedule_pause`, its library and connectors as they were; with nothing to report, or kept
 	 * from the model by a monthly cap, the family's or a person's, so that it holds only its message, it stays out of the
 	 * lists, reached from its line. One stopped at its conversation's ceiling did work, and stays in them. A run that said
-	 * its job is done pauses its own schedule, with its reason; its clock, no longer named, stops when it wakes.
+	 * its job is done pauses its own schedule, with its reason; its clock, no longer named, stops when it wakes. Returns
+	 * what the run's line says of it.
 	 */
-	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<void> {
-		if (outcome.paused !== undefined) {
-			const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === input.schedule);
-			if (schedule !== undefined && running(schedule)) {
-				schedule.paused = true;
+	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined> {
+		const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === input.schedule);
+		const thread = await tx.doc(Thread, input.conversation);
+		// Others read a schedule given away meanwhile: not what this run said in its owner's own conversation (`giveToFamily`).
+		const told = schedule?.owner === input.owner || thread.shared === true;
+		if (outcome.paused !== undefined && schedule !== undefined && running(schedule)) {
+			schedule.paused = true;
+			if (told) {
 				schedule.pausedBy = { reason: outcome.paused, at: now() };
-				delete schedule.clock;
 			}
+			delete schedule.clock;
 		}
 		await connectors.select(tx, input.conversation, new Map([[extensions.run, false]]));
 		const capped = outcome.state === "failed" && (outcome.limit === "family" || outcome.limit === "person");
 		if (outcome.state === "quiet" || capped) {
-			(await tx.doc(Thread, input.conversation)).quiet = true;
+			thread.quiet = true;
 		}
+		return told ? outcome.text : undefined;
 	}
 
 	/** What a failed run's notification says: that it failed, or the limit that kept it from the model or stopped it. */
@@ -576,10 +597,10 @@ export function scheduler(deps: SchedulerDeps) {
 						now(),
 						timeZone,
 					);
-					await changeSchedule(id, person, (schedule) => {
+					await changeSchedule(id, person, async (schedule, tx) => {
 						const rearm = rewrite(schedule, checked, person, language);
 						if (checked.family && schedule.owner !== undefined) {
-							delete schedule.owner;
+							await giveToFamily(tx, schedule);
 						} else if (!checked.family) {
 							schedule.owner = person;
 							delete schedule.muted;
