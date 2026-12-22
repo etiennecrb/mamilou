@@ -1,5 +1,5 @@
 // The family's Google Calendar, through Google's Calendar API as a service account. Google's own Calendar MCP server
-// takes only a person's OAuth sign-in, so this is the one third-party service the app reaches without MCP (ARCHITECTURE.md).
+// takes only a person's OAuth sign-in, so the app reaches this service without MCP (ARCHITECTURE.md).
 //
 // The key never leaves this module. It signs the service account's tokens, which go only to Google's token endpoint
 // and to the one calendar's events, by URLs built here from the configured calendar and an event ID checked to be one,

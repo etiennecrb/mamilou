@@ -418,8 +418,7 @@ export async function openAgent(
 						address === DEV_KEY_ADDRESS || address === DEV_SIGN_IN_ADDRESS ? devKeyFetch() : undefined,
 				}
 			: {}),
-		// The family calendar needs a service account's key, and is the one service reached without MCP
-		// (`google-calendar.ts`).
+		// The family calendar needs a service account's key, and is reached without MCP (`google-calendar.ts`).
 		calendar: (key) => {
 			const client = googleCalendar({ key, calendarId: key.calendarId, timeZone: config.timeZone });
 			return { client, extension: calendarExtension(client, { timeZone: config.timeZone }) };
