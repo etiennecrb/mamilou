@@ -6,15 +6,16 @@
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
 // search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a list ticked
-// while someone else changes it, forms kept as the page is drawn around them, a card's answers kept as the transcript
-// is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves
-// on a slow network and put back when it fails, a page back online that loads again unless the reader is writing on it,
-// a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing,
-// as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by a long press on
-// a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an
-// answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to
-// the foreground while its stream reconnects; and a person removed from the family once their address was typed. What a
-// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// while someone else changes it, forms kept as the page is drawn around them, the archive a page's search opened, a
+// card's answers kept as the transcript is drawn again, a note's change undone from its chip, what rises into place on
+// a send, a message shown as it leaves on a slow network and put back when it fails, a page back online that loads
+// again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model
+// picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
+// editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a phone,
+// the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
+// sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from
+// the family once their address was typed. What a context changes is its own, but for the faux apps service's one app,
+// which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1192,6 +1193,38 @@ async function checkForms({ page, look, name, at, check }) {
 	);
 }
 
+/**
+ * A fold a page's search opened closes with it, though the page was drawn again meanwhile: the Notes page's archive, once
+ * the note open on `page` is archived.
+ */
+async function checkPageSearch({ page, base, name, at, check }) {
+	at("searching the archive on the Notes page");
+	const title = await page.evaluate(async () => {
+		const { noteId } = document.getElementById("note-panel").dataset;
+		await fetch(`/notes/${noteId}/archive`, { method: "POST", headers: { "hx-request": "true" } });
+		return document.querySelector("#note-details .note-title").textContent;
+	});
+	await page.goto(`${base}/notes`);
+	const archive = page.locator("#notes-archived");
+	const isOpen = () => archive.evaluate((fold) => fold.open);
+	const before = await isOpen();
+	await page.fill("#page-search", title);
+	const searching = await isOpen();
+	await page.evaluate(() => {
+		const { refresh } = document.getElementById("notes-main").dataset;
+		htmx.ajax("GET", refresh, { target: "#notes-main", swap: "morph:innerHTML" });
+	});
+	await page.waitForTimeout(500);
+	const drawnAgain = await isOpen();
+	await page.fill("#page-search", "");
+	const cleared = await isOpen();
+	check(
+		`${name}: a fold the page's search opened closes with it`,
+		!before && searching && drawnAgain && !cleared,
+		JSON.stringify({ before, searching, drawnAgain, cleared }),
+	);
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -1936,6 +1969,7 @@ async function sweep(
 	await checkTicks({ context: unworked, base, note, watch, name, at, check });
 	await checkRefusedTick({ context: unworked, base, note, name, at, check });
 	await checkForms({ page: noting, look, name, at, check });
+	await checkPageSearch({ page: noting, base, name, at, check });
 	await noting.close();
 
 	if (resume) {
