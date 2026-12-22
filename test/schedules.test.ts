@@ -17,11 +17,11 @@ import {
 	type ConversationId,
 	createRegistry,
 	Harness,
-	type SetTimer,
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { fakeClock } from "./fake-clock.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
 
@@ -355,51 +355,6 @@ globalThis.fetch = async (input, init) => {
 after(() => {
 	globalThis.fetch = realFetch;
 });
-
-/**
- * A clock the test moves on: the Harness reads the time from it, and its timers run as they would, while `advance`
- * runs at once those that fall due, as the clocks' sleeps do, and has the others wait for what is left of their time
- * on the moved clock. A timer is due a millisecond or two after the time its sleep names, since its delay was counted
- * from an earlier reading of the clock: after `advance` to that very time it runs then, not at once.
- */
-function fakeClock(start: number) {
-	let offset = start - Date.now();
-	const timers = new Set<{ at: number; fire: () => void; wait: () => void }>();
-	const now = () => Date.now() + offset;
-	const setTimer: SetTimer = (callback, delayMs) => {
-		let real: NodeJS.Timeout | undefined;
-		const timer = {
-			at: now() + delayMs,
-			fire: () => {
-				timers.delete(timer);
-				clearTimeout(real);
-				callback();
-			},
-			wait: () => {
-				clearTimeout(real);
-				real = setTimeout(timer.fire, Math.min(Math.max(0, timer.at - now()), 2 ** 31 - 1));
-				real.unref();
-			},
-		};
-		timer.wait();
-		timers.add(timer);
-		return () => {
-			timers.delete(timer);
-			clearTimeout(real);
-		};
-	};
-	const advance = (to: number) => {
-		offset = to - Date.now();
-		for (const timer of [...timers]) {
-			if (timer.at <= now()) {
-				timer.fire();
-			} else {
-				timer.wait();
-			}
-		}
-	};
-	return { now, setTimer, advance };
-}
 
 /** Waits up to ten seconds for `check` to hold. */
 async function until(check: () => Promise<boolean> | boolean, what: string) {

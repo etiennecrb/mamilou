@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createModels } from "@earendil-works/pi-ai/models";
-import type { Conversation, ConversationId, SetTimer } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { ModelsSetting } from "../src/config.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedule-model-"));
 delete process.env.MODELS;
@@ -50,13 +51,7 @@ const WITHOUT_DEEP: ModelsSetting = {
 
 /** Monday 11 January 2027, 13:00 in Paris, going on: no task's 07:30 comes while the file runs. */
 const START = Date.parse("2027-01-11T12:00:00Z");
-const offset = START - Date.now();
-const setTimer: SetTimer = (callback, delayMs) => {
-	const timer = setTimeout(callback, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-	timer.unref();
-	return () => clearTimeout(timer);
-};
-const clock = { now: () => Date.now() + offset, setTimer };
+const clock = fakeClock(START);
 
 /** The agent on `setting`, the dev model under both names. */
 function open(setting: ModelsSetting): Promise<Agent> {

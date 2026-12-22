@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ConversationId, Harness, LiveDoc, type SetTimer, type Tx } from "@earendil-works/pi-durable";
+import { type ConversationId, Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import type { Voices } from "../src/agent/voice.ts";
 import { lastAnswer } from "./answers.ts";
+import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 import { runTasks, storedRevisions } from "./revisions.ts";
 
@@ -66,36 +67,6 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Me = ReturnType<Agent["as"]>;
 
-/** A clock that starts at `start` and moves on with real time; `advance` jumps it by `ms`, firing the timers now due. */
-function fakeClock(start: string) {
-	let offset = Date.parse(start) - Date.now();
-	const timers = new Set<{ at: number; fire: () => void }>();
-	const now = () => Date.now() + offset;
-	const setTimer: SetTimer = (callback, delayMs) => {
-		const timer = {
-			at: now() + delayMs,
-			fire: () => {
-				timers.delete(timer);
-				clearTimeout(real);
-				callback();
-			},
-		};
-		const real = setTimeout(timer.fire, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-		real.unref();
-		timers.add(timer);
-		return () => {
-			timers.delete(timer);
-			clearTimeout(real);
-		};
-	};
-	const advance = (ms: number) => {
-		offset += ms;
-		for (const timer of [...timers].filter((candidate) => candidate.at <= now())) {
-			timer.fire();
-		}
-	};
-	return { now, setTimer, advance };
-}
 type Clock = ReturnType<typeof fakeClock>;
 
 /** The tokens the authorization server was asked to revoke. */
@@ -220,7 +191,7 @@ async function moving<T>(clock: Clock, ms: number, work: Promise<T>): Promise<T>
 	while (!done) {
 		assert.ok(Date.now() < deadline, "it settles within 20 s");
 		if (await modelIdle()) {
-			clock.advance(ms);
+			clock.advance(clock.now() + ms);
 		} else {
 			await sleep(25);
 		}
@@ -241,7 +212,7 @@ const pending = (agent: Agent) => inCommit(agent, async (tx) => Object.keys((awa
 async function overFor(agent: Agent, clock: Clock, person: string) {
 	await until(async () => {
 		if (await modelIdle()) {
-			clock.advance(30_000);
+			clock.advance(clock.now() + 30_000);
 		}
 		return !(await pending(agent)).includes(person);
 	}, `the end of the removal of ${person}`);
@@ -287,7 +258,7 @@ async function loginOf(agent: Agent, email: string): Promise<string> {
 const embed = cliquetEmbed({ url: devCliquet().url, token: fauxApps.embedToken, fetch: fauxApps.fetch });
 
 test("who removes a person, and who is not removed: each refusal says why and changes nothing", async () => {
-	const clock = fakeClock("2030-01-08T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-01-08T10:00:00Z"));
 	let agent = await open(clock);
 	try {
 		await chat(agent, OWNER, "hello");
@@ -348,12 +319,12 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	const ZOE = "zoe@localhost";
 	fauxApps.reset();
 	// A month they spent in, before.
-	let agent = await open(fakeClock("2030-01-15T10:00:00Z"));
+	let agent = await open(fakeClock(Date.parse("2030-01-15T10:00:00Z")));
 	await chat(agent, ZOE, "hello from January");
 	await agent.usageRecorded();
 	await agent.close();
 
-	const clock = fakeClock("2030-02-12T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-02-12T10:00:00Z"));
 	agent = await open(clock);
 	const me = agent.as(OWNER);
 	const zoe = agent.as(ZOE);
@@ -490,10 +461,10 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	await agent.close();
 
 	// The next day, on the same data: the start erased what was deleted, and only the family's schedule runs.
-	const later = fakeClock("2030-02-13T05:00:00Z");
+	const later = fakeClock(Date.parse("2030-02-13T05:00:00Z"));
 	agent = await open(later);
 	try {
-		later.advance(Date.parse("2030-02-13T06:30:01Z") - later.now());
+		later.advance(Date.parse("2030-02-13T06:30:01Z"));
 		const ran = async () => (await scheduleOf(agent.as(LEO), family))?.runs[0];
 		await until(async () => (await ran())?.state === "answered", "the family's run");
 		const conversation = (await ran())?.conversation;
@@ -537,7 +508,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		await agent.close();
 	}
 	// Nothing of the removal is left to take what she has since.
-	agent = await open(fakeClock("2030-02-14T10:00:00Z"));
+	agent = await open(fakeClock(Date.parse("2030-02-14T10:00:00Z")));
 	try {
 		await agent.removalsOver();
 		assert.equal((await agent.as(ZOE).list("en")).filter((row) => row.mine).length, 1);
@@ -549,7 +520,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 test("a run under way in their private conversation stops, never as the administrator, and what is made as them meanwhile goes too", async () => {
 	const MIA = "mia@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-03-12T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-03-12T10:00:00Z"));
 	const agent = await open(clock);
 	const release = fauxApps.hold("execute");
 	try {
@@ -593,7 +564,7 @@ test("a run under way in their private conversation stops, never as the administ
 test("a scheduled run in a conversation they own acts as them until it is over, and only then is the conversation the administrator's", async () => {
 	const NINA = "nina@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-04-09T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-04-09T10:00:00Z"));
 	const agent = await open(clock);
 	const release = fauxApps.hold("execute");
 	try {
@@ -627,7 +598,7 @@ test("a scheduled run in a conversation they own acts as them until it is over, 
 test("a scheduled message waiting in a conversation they own goes, the run it waits behind goes on, and the conversation is then the administrator's", async () => {
 	const PIA = "pia@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-05-14T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-05-14T10:00:00Z"));
 	const agent = await open(clock);
 	const release = fauxApps.hold("execute");
 	try {
@@ -678,7 +649,7 @@ test("a scheduled message waiting in a conversation they own goes, the run it wa
 test("a removal the app stopped in the middle of is finished at the next start, its runs stopped and its conversation handed on", async () => {
 	const UMA = "uma@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-06-11T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-06-11T10:00:00Z"));
 	let agent = await open(clock);
 	const release = fauxApps.hold("execute");
 	let run: ConversationId | undefined;
@@ -736,7 +707,7 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 test("with Cliquet down the request answers and nothing acts as them; the next round deletes their account", async () => {
 	const TOM = "tom@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-07-09T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-07-09T10:00:00Z"));
 	let agent = await open(clock);
 	let login: string;
 	try {
@@ -767,7 +738,7 @@ test("with Cliquet down the request answers and nothing acts as them; the next r
 test("without a Cliquet a person is removed all the same, and what was kept of their apps goes", async () => {
 	const IDA = "ida@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-08-13T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-08-13T10:00:00Z"));
 	let agent = await open(clock);
 	await chat(agent, OWNER, "hello");
 	await chat(agent, IDA, "build the garden app");
@@ -793,7 +764,7 @@ test("anyone something is kept for can be removed, whatever it is, and is then l
 	const [NED, OLGA, PAVEL, RITA] = ["ned@localhost", "olga@localhost", "pavel@localhost", "rita@localhost"];
 	fauxApps.reset();
 	// Months before, none of them gave a name: a private conversation, a note, spend, and words in Léo's conversation.
-	let agent = await open(fakeClock("2030-09-10T10:00:00Z"));
+	let agent = await open(fakeClock(Date.parse("2030-09-10T10:00:00Z")));
 	await chat(agent, OWNER, "hello");
 	const old = await chat(agent, NED, "an old private word");
 	await agent.as(OLGA).notes.edit({ note: "Bulbs", create: true, summary: "To plant", append: "- tulips" });
@@ -811,7 +782,7 @@ test("anyone something is kept for can be removed, whatever it is, and is then l
 	});
 	await agent.close();
 
-	const later = fakeClock("2030-12-10T10:00:00Z");
+	const later = fakeClock(Date.parse("2030-12-10T10:00:00Z"));
 	agent = await open(later);
 	try {
 		const removal = removalBy(agent);
@@ -843,7 +814,7 @@ test("anyone something is kept for can be removed, whatever it is, and is then l
 test("a removal a failure interrupted is tried again within minutes, and what the person makes once back stays", async (t) => {
 	const WALT = "walt@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2030-11-12T10:00:00Z");
+	const clock = fakeClock(Date.parse("2030-11-12T10:00:00Z"));
 	const { agent, failing } = await openFailing(clock);
 	const logged = t.mock.method(console, "error", () => undefined);
 	try {
@@ -857,7 +828,7 @@ test("a removal a failure interrupted is tried again within minutes, and what th
 		assert.ok(logged.mock.calls.some((call) => /tried again in 1 min/.test(String(call.arguments[0]))));
 		assert.ok(clock.now() < Date.parse("2030-11-12T10:15:00Z"), "long before the night");
 		const fresh = await chat(agent, WALT, "hello again");
-		clock.advance(Date.parse("2030-11-13T03:00:05Z") - clock.now());
+		clock.advance(Date.parse("2030-11-13T03:00:05Z"));
 		await sleep(300);
 		await over(agent, clock);
 		assert.ok(await agent.as(WALT).get(fresh));
@@ -869,7 +840,7 @@ test("a removal a failure interrupted is tried again within minutes, and what th
 test("a removal that keeps failing is left to the night, which finishes it without a restart", async (t) => {
 	const VERA = "vera@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2031-01-14T10:00:00Z");
+	const clock = fakeClock(Date.parse("2031-01-14T10:00:00Z"));
 	const { agent, failing } = await openFailing(clock);
 	const logged = t.mock.method(console, "error", () => undefined);
 	try {
@@ -885,7 +856,7 @@ test("a removal that keeps failing is left to the night, which finishes it witho
 
 		const late = await chat(agent, VERA, "still signed in");
 		await until(modelIdle, "its title");
-		clock.advance(Date.parse("2031-01-15T03:00:05Z") - clock.now());
+		clock.advance(Date.parse("2031-01-15T03:00:05Z"));
 		await overFor(agent, clock, VERA);
 		await over(agent, clock);
 		assert.equal(await agent.as(VERA).get(late), undefined);
@@ -898,7 +869,7 @@ test("a removal that keeps failing is left to the night, which finishes it witho
 test("the app closes at once while a failed removal waits to be tried again, and the next start finishes it", async (t) => {
 	const XENA = "xena@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2031-03-11T10:00:00Z");
+	const clock = fakeClock(Date.parse("2031-03-11T10:00:00Z"));
 	const { agent, failing } = await openFailing(clock);
 	const logged = t.mock.method(console, "error", () => undefined);
 	await chat(agent, OWNER, "hello");
@@ -907,7 +878,7 @@ test("the app closes at once while a failed removal waits to be tried again, and
 	const failed = failing(XENA);
 	await until(async () => {
 		if (failed.failures === 0 && (await modelIdle())) {
-			clock.advance(30_000);
+			clock.advance(clock.now() + 30_000);
 		}
 		return logged.mock.calls.some((call) => /tried again in/.test(String(call.arguments[0])));
 	}, "the failure");
@@ -927,7 +898,7 @@ test("the app closes at once while a failed removal waits to be tried again, and
 test("a dictation under way when its person is removed, and answered at the last moment, brings nothing of theirs back", async () => {
 	const YVES = "yves@localhost";
 	fauxApps.reset();
-	const clock = fakeClock("2031-04-08T10:00:00Z");
+	const clock = fakeClock(Date.parse("2031-04-08T10:00:00Z"));
 	let asked = false;
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -953,7 +924,7 @@ test("a dictation under way when its person is removed, and answered at the last
 		// The removal is past its first passes, and time goes on until just before the dictation is given up.
 		await sleep(500);
 		for (let gone = 0; gone < TRANSCRIPTION_TIMEOUT_MS - 1_000; gone += 1_000) {
-			clock.advance(1_000);
+			clock.advance(clock.now() + 1_000);
 			await sleep(10);
 		}
 		answer();
@@ -974,7 +945,7 @@ test("a dictation under way when its person is removed, and answered at the last
 test("the night leaves a removal going on alone, and nothing is erased once that one is over", async () => {
 	const [HUGO, IRIS] = ["hugo@localhost", "iris@localhost"];
 	fauxApps.reset();
-	const clock = fakeClock("2031-05-13T10:00:00Z");
+	const clock = fakeClock(Date.parse("2031-05-13T10:00:00Z"));
 	const agent = await open(clock);
 	const release = fauxApps.hold("execute");
 	try {
@@ -986,7 +957,7 @@ test("the night leaves a removal going on alone, and nothing is erased once that
 		await inCommit(agent, async (tx) => {
 			(await tx.doc(Removals)).people[IRIS] = { at: clock.now() };
 		});
-		clock.advance(Date.parse("2031-05-14T03:00:05Z") - clock.now());
+		clock.advance(Date.parse("2031-05-14T03:00:05Z"));
 		await overFor(agent, clock, IRIS);
 		assert.deepEqual(await pending(agent), [HUGO], "his call still goes on");
 		release();
@@ -995,7 +966,7 @@ test("the night leaves a removal going on alone, and nothing is erased once that
 		const fresh = await chat(agent, HUGO, "hello");
 		const { note } = await agent.as(HUGO).notes.edit({ note: "New", create: true, summary: "New", append: "- new" });
 		await over(agent, clock);
-		clock.advance(60_000);
+		clock.advance(clock.now() + 60_000);
 		await over(agent, clock);
 		assert.ok(await agent.as(HUGO).get(fresh));
 		assert.ok((await agent.as(HUGO).notes.read()).notes.some((kept) => kept.id === note.id));
