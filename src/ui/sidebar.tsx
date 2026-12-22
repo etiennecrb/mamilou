@@ -229,15 +229,16 @@ export function Sidebar({
 	);
 }
 
-/** Threads started longer ago than this many days share one "Older" group; the ones before get a group per day. */
+/** Threads last written in longer ago than this many days share one "Older" group; the others get a group per day. */
 const DAILY_GROUPS = 14;
 
 type Group = { label: string; threads: ChatSummary[] };
 
 /**
- * The list's groups, in order: the threads that wait on the person's answer, starred threads, then one group per calendar day the person last wrote in a thread, for
- * the last two weeks (today and yesterday by name), then everything older. Each group keeps the list's order, latest
- * first. Archived threads are in their day's group, never shown: the search finds them (`search.ts`).
+ * The list's groups, in order: the threads that wait on the person's answer, starred threads, then one group per
+ * calendar day the person last wrote in a thread, for the last two weeks (today and yesterday by name), then everything
+ * older. Each group keeps the list's order, latest first. Archived threads are in their day's group, never shown: the
+ * search finds them (`search.ts`).
  */
 function groupThreads(
 	conversations: readonly ChatSummary[],
@@ -838,7 +839,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 			</Dialog>
 
 			{/* Add to a project, from a thread's menu: pick one in the combobox, or make one (New project, which the
-			    sidebar's Projects row and the Projects page open directly). app/sidebar.js shows one mode or the other and posts the pick. */}
+			    Projects page opens directly). app/sidebar.js shows one mode or the other and posts the pick. */}
 			<Dialog
 				id="project-dialog"
 				labelledBy="project-dialog-title"
@@ -908,7 +909,8 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 							{t(language, "newProject")}
 						</button>
 					</form>
-					{/* The conversation whose menu opened it goes into the new project (app/sidebar.js); none from the sidebar. */}
+					{/* The conversation whose menu opened it goes into the new project (app/sidebar.js); from the Projects page,
+					    none does. */}
 					<form id="project-form" class="form grid gap-4" hx-post="/projects" hx-swap="none" data-project-mode="create">
 						<input type="hidden" name="conversation" />
 						<div class="grid gap-2">

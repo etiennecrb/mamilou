@@ -39,13 +39,16 @@ export const MAX_MESSAGE = 20_000;
  */
 export const MAX_BODY = 256 * 1024;
 
-/** Where the composer uploads a file: the only route whose body is past MAX_BODY, and it is never held in memory. */
+/**
+ * Where the composer uploads a file: its body, past MAX_BODY too, is written to disk as it comes, never held in memory
+ * (`routes/files.tsx`).
+ */
 export const UPLOAD_PATH = "/files";
 
 /**
  * A conversation's chip's calls, where a panel sends a part of a file, which the service takes up to 2 MB at a time in
- * base64: the one route read in memory past MAX_BODY, up to SCREEN_CALL_BODY (`routes/apps.tsx` refuses a screen's
- * longer than a button's).
+ * base64: read in memory past MAX_BODY, up to SCREEN_CALL_BODY (`routes/apps.tsx` refuses a screen's longer than a
+ * button's).
  */
 export const SCREEN_CALL_PATH = /^\/c\/[^/]+\/screens\/[^/]+\/call$/;
 export const SCREEN_CALL_BODY = 3 * 1024 * 1024;
@@ -57,7 +60,7 @@ export const SCREEN_CALL_BODY = 3 * 1024 * 1024;
 export const TRANSCRIBE_PATH = "/transcribe";
 export const TRANSCRIBE_BODY = 10 * 1024 * 1024;
 
-/** A form field as text: absent, or sent twice, is empty. */
+/** A form field as text: empty when absent, a file, or a list (`parseBody` with `all`, for one sent twice). */
 export function field(form: Record<string, unknown>, name: string): string {
 	const value = form[name];
 	return typeof value === "string" ? value : "";
@@ -156,7 +159,10 @@ export function pathOn(c: Context): string | undefined {
 	return url === undefined || !URL.canParse(url) ? undefined : new URL(url).pathname;
 }
 
-/** Where the content of the page a request comes from is fetched again: a project's, the Documents or the Notes page. */
+/**
+ * Where the content of the page a request comes from is fetched again: a project's, the Scheduled, the Documents or the
+ * Notes page.
+ */
 export function pageMain(c: Context): string {
 	const project = projectOn(c);
 	if (project !== undefined) {

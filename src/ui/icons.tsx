@@ -569,6 +569,7 @@ export function ListChecksIcon() {
 	);
 }
 
+/** Lucide's message-square: a conversation, in the search's results and where a project has none yet. */
 export function MessageSquareIcon() {
 	return (
 		<Lucide>
@@ -686,7 +687,6 @@ export function HistoryIcon() {
 }
 
 /** Lucide's users: the family, whose documents the Documents page lists first. */
-/** Lucide's message-square: a conversation, in the search's results. */
 export function UsersIcon() {
 	return (
 		<Lucide>

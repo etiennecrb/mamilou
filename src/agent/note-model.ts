@@ -134,7 +134,10 @@ export function initialNotes(): NotesData {
 /** A checklist line's start: its indent, list marker and box, `- [ ] `, ticked as `- [x] `. */
 export const CHECKLIST_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/;
 
-/** Whether `line` of a note is one whose box the page ticks: a list item that starts with it, not one quoted or nested. */
+/**
+ * Whether `line` of a note is one whose box the page ticks: a list item that starts with it, at any depth, but not one
+ * in a quote or after another list's marker on its line.
+ */
 export function isChecklistLine(line: string): boolean {
 	return CHECKLIST_LINE.test(line);
 }

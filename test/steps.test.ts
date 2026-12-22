@@ -118,7 +118,7 @@ test("five steps between two texts fold into one block named by its latest step"
 		/<summary><span class="activity-icons" aria-hidden="true">(?:<svg[^>]*>.*?<\/svg>)+<\/span><span class="activity-label">Thinking<\/span><span class="activity-counts"><span>5 steps<\/span><\/span><svg[^>]*><path d="m9 18 6-6-6-6"><\/path><\/svg><\/summary>/,
 	);
 	// Open, the steps hang from the block's line as rows that open in place, by the ids the page keeps them open by. A
-	// row's line names its step, and a tool's its output's size; what the step holds is inside, never on the line.
+	// row's line names its step; what the step holds is inside, never on the line.
 	const rows = [...out.matchAll(/<details class="activity-step" id="([^"]+)"/g)].map((m) => m[1]);
 	assert.deepEqual(rows, ["thinking-1000-0", "tool-a", "thinking-2000-0", "tool-b", "thinking-3000-0"]);
 	assert.match(

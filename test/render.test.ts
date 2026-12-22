@@ -1711,7 +1711,7 @@ test("a branch's header says so after its title, and links to its source while t
 	assert.ok(!(await html(ThreadHeader({ conversation: base, language: "en" }))).includes("thread-heading-branch"));
 });
 
-test("a closed tool step shows its output's size and whether it failed, and its output only once open", async () => {
+test("a closed tool step shows whether it failed, and its output only once open", async () => {
 	const card = async (text: string) => {
 		const call = { type: "toolCall", id: `call-${nextId}`, name: "current_time", arguments: {} };
 		const answer = {

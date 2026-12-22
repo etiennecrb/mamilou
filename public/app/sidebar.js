@@ -31,8 +31,8 @@ for (const link of document.querySelectorAll("[data-new-chat]")) {
 }
 
 // --- Keyboard shortcuts -------------------------------------------------------------------------------------
-// Cmd/Ctrl+N is the keyboard's New chat, whichever tab the sidebar shows: Mamilou starts the notes. Some browsers
-// reserve it for a new window; when the key event reaches the page, this wins, and it always works in the installed app.
+// Cmd/Ctrl+N is the keyboard's New chat, whichever page is open. Some browsers reserve it for a new window; when the
+// key event reaches the page, this wins, and it always works in the installed app.
 for (const hint of document.querySelectorAll("[data-shortcut]")) {
 	hint.textContent = APPLE_KEYS ? "⌘N" : "Ctrl+N";
 }
@@ -240,9 +240,9 @@ deleteDialog?.querySelector("[data-delete-confirm]")?.addEventListener("click", 
 // --- Projects -----------------------------------------------------------------------------------------------
 // The project dialog has two modes. Add to a project, from a thread's menu, picks one in its combobox (Basecoat's) and
 // posts it like the menu's other actions, putting the list it gets back into #threads; the project the conversation
-// is in already cannot be picked. New project, from there, the sidebar's Projects row or the Projects page, posts the project's
-// name and summary, and the conversation whose menu opened it, which goes into the new project. The server answers
-// with the page to go to; a name another note has is refused, and the dialog says why.
+// is in already cannot be picked. New project, from there or the Projects page, posts the project's name and summary,
+// and the conversation whose menu opened it, which goes into the new project. The server answers with the page to go
+// to; a name another note has is refused, and the dialog says why.
 const projectDialog = document.getElementById("project-dialog");
 const projectPick = () => document.getElementById("project-pick");
 
