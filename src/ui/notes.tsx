@@ -23,6 +23,8 @@ import { DAY_MS } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
+import { Fold } from "./fold.tsx";
+import { EditFooter, ErrorAlert, InlineEdit, LineField } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -36,7 +38,6 @@ import {
 	TrashIcon,
 	UsersIcon,
 } from "./icons.tsx";
-import { InlineEdit } from "./library.tsx";
 import { markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
 
@@ -56,51 +57,6 @@ export function noteTitle(note: Note, language: Language): string {
 
 /** Most recently changed first, as the sidebar lists its threads. */
 const newestFirst = (a: Note, b: Note) => b.changed.at - a.changed.at;
-
-export function ErrorAlert({ error }: { error?: string }) {
-	if (error === undefined) {
-		return null;
-	}
-	return (
-		<div class="alert" data-variant="destructive" role="alert">
-			<section>{error}</section>
-		</div>
-	);
-}
-
-/**
- * A part of the page that opens in place: earlier versions, the archive, the trash, archived schedules, a schedule's
- * prompt. Its line turns its chevron when open, so it reads as something to open. The id lets app/transcript.js keep
- * it open across snapshots and visits.
- */
-export function Fold({
-	id,
-	label,
-	class: kind,
-	open,
-	children,
-}: {
-	id: string;
-	/** Its line: words, or a version's line of who changed it when. */
-	label: Child;
-	/** Open from the start, as a form refused with what was typed is. */
-	open?: boolean;
-	/** A class of its own beside `notes-fold`, for a fold set closer to what it opens. */
-	class?: string;
-	children: Child;
-}) {
-	return (
-		<details id={id} class={kind === undefined ? "notes-fold" : `notes-fold ${kind}`} open={open}>
-			<summary>
-				<span class="notes-chevron">
-					<ChevronRightIcon />
-				</span>
-				<span>{label}</span>
-			</summary>
-			<div class="notes-fold-content">{children}</div>
-		</details>
-	);
-}
 
 /** How many lines of a note's checklists are not ticked: `- [ ] …`. */
 function toDo(note: Note): number {
@@ -357,14 +313,7 @@ export function BodyForm({ note, language }: { note: Note; language: Language })
 				>
 					{note.body}
 				</textarea>
-				<footer class="flex gap-2">
-					<button class="btn" data-size="sm" type="submit">
-						{t(language, "save")}
-					</button>
-					<button class="btn" data-variant="ghost" data-size="sm" type="button" hx-get={`/notes/${note.id}/main`}>
-						{t(language, "cancel")}
-					</button>
-				</footer>
+				<EditFooter cancel={`/notes/${note.id}/main`} language={language} />
 			</form>
 		</div>
 	);
@@ -386,58 +335,31 @@ export function DetailsForm({
 	return (
 		<section id="note-details">
 			<form class="form notes-form" data-note-form hx-post={`/notes/${note.id}/details`}>
-				<div class="grid gap-2">
-					<label class="label" for="note-title-field">
-						{t(language, "noteTitle")}
-					</label>
-					<input
-						class="input"
-						id="note-title-field"
-						name="title"
-						value={note.title}
-						required
-						maxlength={NOTE_TITLE_MAX}
-						autocomplete="off"
-						autofocus={focus === "title"}
-					/>
-				</div>
-				<div class="grid gap-2">
-					<label class="label" for="note-summary-field">
-						{t(language, "noteSummary")}
-					</label>
-					<input
-						class="input"
-						id="note-summary-field"
-						name="summary"
-						value={note.summary}
-						required
-						maxlength={NOTE_SUMMARY_MAX}
-						autocomplete="off"
-						autofocus={focus === "summary"}
-					/>
-					<p class="text-muted-foreground text-sm">{t(language, "noteSummaryHint")}</p>
-				</div>
-				<div class="grid gap-2">
-					<label class="label" for="note-aliases-field">
-						{t(language, "noteAliases")}
-					</label>
-					<input
-						class="input"
-						id="note-aliases-field"
-						name="aliases"
-						value={note.aliases.join(", ")}
-						autocomplete="off"
-					/>
-					<p class="text-muted-foreground text-sm">{t(language, "noteAliasesHint")}</p>
-				</div>
-				<footer class="flex gap-2">
-					<button class="btn" data-size="sm" type="submit">
-						{t(language, "save")}
-					</button>
-					<button class="btn" data-variant="ghost" data-size="sm" type="button" hx-get={`/notes/${note.id}/main`}>
-						{t(language, "cancel")}
-					</button>
-				</footer>
+				<LineField
+					id="note-title-field"
+					name="title"
+					label={t(language, "noteTitle")}
+					value={note.title}
+					max={NOTE_TITLE_MAX}
+					autofocus={focus === "title"}
+				/>
+				<LineField
+					id="note-summary-field"
+					name="summary"
+					label={t(language, "noteSummary")}
+					value={note.summary}
+					max={NOTE_SUMMARY_MAX}
+					hint={t(language, "noteSummaryHint")}
+					autofocus={focus === "summary"}
+				/>
+				<LineField
+					id="note-aliases-field"
+					name="aliases"
+					label={t(language, "noteAliases")}
+					value={note.aliases.join(", ")}
+					hint={t(language, "noteAliasesHint")}
+				/>
+				<EditFooter cancel={`/notes/${note.id}/main`} language={language} />
 			</form>
 		</section>
 	);

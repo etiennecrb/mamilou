@@ -15,6 +15,8 @@ import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath }
 import { type Language, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
+import { Fold } from "./fold.tsx";
+import { EditFooter, ErrorAlert, InlineEdit, LineField } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -25,10 +27,10 @@ import {
 	TrashIcon,
 	UsersIcon,
 } from "./icons.tsx";
-import { InlineEdit, LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
+import { LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
 import { blockCut, markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
-import { type ChangedWords, ErrorAlert, Fold, type Names, type Titles, whoChanged } from "./notes.tsx";
+import { type ChangedWords, type Names, type Titles, whoChanged } from "./notes.tsx";
 import { activeProjects, lastActive, ProjectRowMenu } from "./sidebar.tsx";
 
 /** The Projects page's New project, beside its title: the sidebar's + opens the same dialog (app/sidebar.js). */
@@ -181,45 +183,24 @@ export function ProjectDetailsForm({
 	return (
 		<section id="project-details">
 			<form class="form notes-form" data-note-form hx-post={`/projects/${note.id}/details`}>
-				<div class="grid gap-2">
-					<label class="label" for="project-name-field">
-						{t(language, "projectName")}
-					</label>
-					<input
-						class="input"
-						id="project-name-field"
-						name="title"
-						value={note.title}
-						required
-						maxlength={NOTE_TITLE_MAX}
-						autocomplete="off"
-						autofocus={focus === "title"}
-					/>
-				</div>
-				<div class="grid gap-2">
-					<label class="label" for="project-about-field">
-						{t(language, "projectSummary")}
-					</label>
-					<input
-						class="input"
-						id="project-about-field"
-						name="summary"
-						value={note.summary}
-						required
-						maxlength={NOTE_SUMMARY_MAX}
-						autocomplete="off"
-						autofocus={focus === "summary"}
-					/>
-					<p class="text-muted-foreground text-sm">{t(language, "projectSummaryHint")}</p>
-				</div>
-				<footer class="flex gap-2">
-					<button class="btn" data-size="sm" type="submit">
-						{t(language, "save")}
-					</button>
-					<button class="btn" data-variant="ghost" data-size="sm" type="button" hx-get={`/projects/${note.id}/main`}>
-						{t(language, "cancel")}
-					</button>
-				</footer>
+				<LineField
+					id="project-name-field"
+					name="title"
+					label={t(language, "projectName")}
+					value={note.title}
+					max={NOTE_TITLE_MAX}
+					autofocus={focus === "title"}
+				/>
+				<LineField
+					id="project-about-field"
+					name="summary"
+					label={t(language, "projectSummary")}
+					value={note.summary}
+					max={NOTE_SUMMARY_MAX}
+					hint={t(language, "projectSummaryHint")}
+					autofocus={focus === "summary"}
+				/>
+				<EditFooter cancel={`/projects/${note.id}/main`} language={language} />
 			</form>
 		</section>
 	);

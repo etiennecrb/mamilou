@@ -26,6 +26,8 @@ import { type Language, locale, type MessageKey, t } from "../i18n.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { dateFormat, wallDay, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
+import { Fold } from "./fold.tsx";
+import { EditFooter, ErrorAlert, Field } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -41,7 +43,6 @@ import {
 } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { RelayedBubble, type Waiting } from "./message.tsx";
-import { ErrorAlert, Fold } from "./notes.tsx";
 
 /** A local `HH:MM` as the person's language writes it. */
 function timeWords(time: string, language: Language): string {
@@ -881,10 +882,7 @@ function EntryField({
 	// replaces it.
 	const kept = missing ?? current;
 	return (
-		<div class="schedule-field">
-			<label class="label" for={id}>
-				{t(language, "scheduleModel")}
-			</label>
+		<Field id={id} label={t(language, "scheduleModel")}>
 			<EntrySelect
 				id={id}
 				models={models}
@@ -898,7 +896,7 @@ function EntryField({
 					{t(language, "scheduleModelGone", { name: missing, entry: current })}
 				</p>
 			)}
-		</div>
+		</Field>
 	);
 }
 
@@ -949,10 +947,7 @@ export function ScheduleForm({
 			hx-swap="outerHTML"
 		>
 			<ErrorAlert error={error} />
-			<div class="schedule-field">
-				<label class="label" for={field("title")}>
-					{t(language, "scheduleName")}
-				</label>
+			<Field id={field("title")} label={t(language, "scheduleName")}>
 				<input
 					class="input"
 					id={field("title")}
@@ -962,15 +957,12 @@ export function ScheduleForm({
 					maxlength={TITLE_MAX}
 					autocomplete="off"
 				/>
-			</div>
-			<div class="schedule-field">
-				<label class="label" for={field("prompt")}>
-					{t(language, "schedulePrompt")}
-				</label>
+			</Field>
+			<Field id={field("prompt")} label={t(language, "schedulePrompt")}>
 				<textarea class="textarea" id={field("prompt")} name="prompt" rows={4} required maxlength={PROMPT_MAX}>
 					{schedule.prompt}
 				</textarea>
-			</div>
+			</Field>
 			<fieldset class="schedule-chips">
 				<legend class="schedule-chips-label">{t(language, "scheduleRepeats")}</legend>
 				{REPEATS.map((repeat) => (
@@ -980,10 +972,7 @@ export function ScheduleForm({
 					</label>
 				))}
 			</fieldset>
-			<div class="schedule-field schedule-once">
-				<label class="label" for={field("date")}>
-					{t(language, "scheduleDate")}
-				</label>
+			<Field id={field("date")} label={t(language, "scheduleDate")} class="schedule-once">
 				<input
 					class="input w-auto"
 					type="date"
@@ -991,7 +980,7 @@ export function ScheduleForm({
 					name="date"
 					value={rule.repeat === "once" ? rule.date : localDay(Date.now(), timeZone)}
 				/>
-			</div>
+			</Field>
 			<fieldset class="schedule-weekly schedule-chips">
 				<legend class="schedule-chips-label">{t(language, "scheduleDays")}</legend>
 				{WEEKDAYS.map((day, index) => (
@@ -1006,10 +995,7 @@ export function ScheduleForm({
 					</label>
 				))}
 			</fieldset>
-			<div class="schedule-field schedule-monthly">
-				<label class="label" for={field("day")}>
-					{t(language, "scheduleDayOfMonth")}
-				</label>
+			<Field id={field("day")} label={t(language, "scheduleDayOfMonth")} class="schedule-monthly">
 				<select class="select w-auto" id={field("day")} name="day">
 					{Array.from({ length: 28 }, (_, index) => index + 1).map((day) => (
 						<option value={String(day)} selected={rule.repeat === "monthly" && rule.day === day}>
@@ -1020,13 +1006,10 @@ export function ScheduleForm({
 						{t(language, "scheduleLastDay")}
 					</option>
 				</select>
-			</div>
+			</Field>
 			<div class="schedule-field schedule-span">
 				<div class="schedule-span-days">
-					<div class="schedule-field">
-						<label class="label" for={field("from")}>
-							{t(language, "scheduleFrom")}
-						</label>
+					<Field id={field("from")} label={t(language, "scheduleFrom")}>
 						<input
 							class="input w-auto"
 							type="date"
@@ -1034,11 +1017,8 @@ export function ScheduleForm({
 							name="from"
 							value={rule.repeat === "once" ? undefined : rule.from}
 						/>
-					</div>
-					<div class="schedule-field">
-						<label class="label" for={field("until")}>
-							{t(language, "scheduleUntil")}
-						</label>
+					</Field>
+					<Field id={field("until")} label={t(language, "scheduleUntil")}>
 						<input
 							class="input w-auto"
 							type="date"
@@ -1046,20 +1026,14 @@ export function ScheduleForm({
 							name="until"
 							value={rule.repeat === "once" ? undefined : rule.until}
 						/>
-					</div>
+					</Field>
 				</div>
 				<p class="text-sm text-muted-foreground">{t(language, "scheduleSpanHint")}</p>
 			</div>
-			<div class="schedule-field">
-				<label class="label" for={field("time")}>
-					{t(language, "scheduleAt")}
-				</label>
+			<Field id={field("time")} label={t(language, "scheduleAt")}>
 				<input class="input w-auto" type="time" id={field("time")} name="time" value={rule.time} required />
-			</div>
-			<div class="schedule-field">
-				<label class="label" for={field("project")}>
-					{t(language, "scheduleProject")}
-				</label>
+			</Field>
+			<Field id={field("project")} label={t(language, "scheduleProject")}>
 				<select class="select w-auto" id={field("project")} name="project">
 					<option value="" selected={schedule.project === undefined}>
 						{t(language, "scheduleNoProject")}
@@ -1071,7 +1045,7 @@ export function ScheduleForm({
 					))}
 				</select>
 				<p class="schedule-project-hint text-sm text-muted-foreground">{t(language, "scheduleProjectHint")}</p>
-			</div>
+			</Field>
 			<fieldset class="schedule-whose schedule-chips">
 				<legend class="schedule-chips-label">{t(language, "scheduleFor")}</legend>
 				<label>
@@ -1086,22 +1060,11 @@ export function ScheduleForm({
 			{several(models) && (
 				<EntryField id={field("entry")} models={models} entry={schedule.entry} picked={entry} language={language} />
 			)}
-			<footer class="flex gap-2">
-				<button class="btn" data-size="sm" type="submit">
-					{t(language, "save")}
-				</button>
-				<button
-					class="btn"
-					data-variant="ghost"
-					data-size="sm"
-					type="button"
-					hx-get={cancel}
-					hx-target="#notes-main"
-					hx-swap="morph:innerHTML"
-				>
-					{t(language, "cancel")}
-				</button>
-			</footer>
+			<EditFooter
+				cancel={cancel}
+				swap={{ "hx-target": "#notes-main", "hx-swap": "morph:innerHTML" }}
+				language={language}
+			/>
 		</form>
 	);
 }

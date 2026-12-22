@@ -6,6 +6,8 @@ import { NAME_MAX } from "../agent/people.ts";
 import { LANGUAGES, type Language, type MessageKey, t } from "../i18n.ts";
 import { modeText } from "./connectors.tsx";
 import { Dialog } from "./dialog.tsx";
+import { Fold } from "./fold.tsx";
+import { Switch } from "./form.tsx";
 import {
 	BellIcon,
 	ChevronRightIcon,
@@ -20,7 +22,6 @@ import {
 	UserIcon,
 } from "./icons.tsx";
 import { monthSpendOf } from "./money.ts";
-import { Fold } from "./notes.tsx";
 import { PersonMark } from "./person.tsx";
 import type { Theme } from "./theme.ts";
 
@@ -209,19 +210,7 @@ export function AppsSettings({ sharesMade, language }: { sharesMade: boolean; la
 				hintId={`${id}-hint`}
 				lead={<LayoutGridIcon />}
 			>
-				<input
-					id={id}
-					class="input"
-					type="checkbox"
-					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
-					role="switch"
-					name="on"
-					checked={sharesMade}
-					aria-describedby={`${id}-hint`}
-					hx-post="/settings/apps/shares-made"
-					hx-trigger="change"
-					hx-swap="none"
-				/>
+				<Switch id={id} on={sharesMade} describedBy={`${id}-hint`} post="/settings/apps/shares-made" />
 			</SettingsRow>
 		</div>
 	);
@@ -476,19 +465,12 @@ export function ConnectorRow({
 						{t(language, "connectorDisconnect")}
 					</button>
 				)}
-				<input
+				<Switch
 					id={id}
-					class="input"
-					type="checkbox"
-					// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
-					role="switch"
-					name="on"
-					checked={available && on}
+					on={available && on}
 					disabled={!available}
-					aria-describedby={`${id}-about`}
-					hx-post={`/settings/connectors/${connector.id}`}
-					hx-trigger="change"
-					hx-swap="none"
+					describedBy={`${id}-about`}
+					post={`/settings/connectors/${connector.id}`}
 				/>
 			</>
 		);

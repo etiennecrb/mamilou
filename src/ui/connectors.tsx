@@ -30,9 +30,10 @@ import { connectorCopy, type PersonalWays, personalOf } from "../agent/connector
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { EmptyState } from "./empty.tsx";
+import { Fold } from "./fold.tsx";
+import { ErrorAlert, Field, Switch } from "./form.tsx";
 import { ConnectorIcon, PlugIcon, RotateCcwIcon, TrashIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
-import { ErrorAlert, Fold } from "./notes.tsx";
 import { toolLabel } from "./tool-name.ts";
 
 /** What the page says of a refusal. */
@@ -152,54 +153,14 @@ function ToolsFold({
 	);
 }
 
-/** A switch that posts at once: its answer swaps in when `swap` says so, and changes nothing on the page otherwise. */
-function PostSwitch({
-	field,
-	post,
-	on,
-	label,
-	swap = false,
-}: {
-	field: string;
-	post: string;
-	on: boolean;
-	label: string;
-	swap?: boolean;
-}) {
-	return (
-		<label class="flex items-center gap-2 text-sm" for={field}>
-			<input
-				id={field}
-				class="input"
-				type="checkbox"
-				// biome-ignore lint/a11y/useAriaPropsForRole: Basecoat's switch is a native checkbox, whose checked state is the switch's.
-				role="switch"
-				name="on"
-				checked={on}
-				hx-post={post}
-				hx-trigger="change"
-				{...(swap ? {} : { "hx-swap": "none" })}
-			/>
-			{label}
-		</label>
-	);
-}
-
 /** A connector's default for anyone who never chose: a switch that posts at once. */
 function DefaultSwitch({ id, post, on, language }: { id: string; post: string; on: boolean; language: Language }) {
-	return <PostSwitch field={`${id}-default`} post={post} on={on} label={t(language, "catalogDefault")} />;
-}
-
-/** One input of a form, with its label and an optional hint under it. */
-export function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: Child }) {
+	const field = `${id}-default`;
 	return (
-		<div class="schedule-field">
-			<label class="label" for={id}>
-				{label}
-			</label>
-			{children}
-			{hint !== undefined && <p class="text-xs text-muted-foreground">{hint}</p>}
-		</div>
+		<label class="flex items-center gap-2 text-sm" for={field}>
+			<Switch id={field} on={on} post={post} />
+			{t(language, "catalogDefault")}
+		</label>
 	);
 }
 
@@ -207,6 +168,39 @@ const KEY_STATES: Record<Exclude<BuiltInRow["key"], "none">, MessageKey> = {
 	typed: "catalogKeyTyped",
 	deployment: "catalogKeyDeployment",
 };
+
+/** A connector's key typed again, folded: its fields, Save, and with `remove`, the words of the button that drops it. */
+function KeyFold({
+	id,
+	post,
+	remove,
+	language,
+	children,
+}: {
+	id: string;
+	post: string;
+	remove?: string;
+	language: Language;
+	children: Child;
+}) {
+	return (
+		<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
+			<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
+				{children}
+				<div class="flex flex-wrap gap-2">
+					<button class="btn" data-size="sm" type="submit">
+						{t(language, "save")}
+					</button>
+					{remove !== undefined && (
+						<button class="btn" data-variant="outline" data-size="sm" type="button" hx-post={`${post}/key/remove`}>
+							{remove}
+						</button>
+					)}
+				</div>
+			</form>
+		</Fold>
+	);
+}
 
 /** A built-in connector: its default, where its key comes from and a new one, and its tools' modes. */
 function BuiltInCard({
@@ -242,48 +236,41 @@ function BuiltInCard({
 			{row.key !== "none" && <p class="text-xs text-muted-foreground">{t(language, KEY_STATES[row.key])}</p>}
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
 			{sealing && row.keyed && (
-				<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
-					<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
-						<Field id={`${id}-key-value`} label={t(language, row.calendar ? "catalogServiceKey" : "catalogKey")}>
-							{row.calendar ? (
-								<textarea class="textarea" id={`${id}-key-value`} name="key" rows={3} required maxlength={KEY_MAX} />
-							) : (
-								<input
-									class="input"
-									id={`${id}-key-value`}
-									name="key"
-									type="password"
-									required
-									maxlength={KEY_MAX}
-									autocomplete="off"
-								/>
-							)}
-						</Field>
-						{row.calendar && (
-							<Field id={`${id}-calendar-id`} label={t(language, "catalogCalendarId")}>
-								<input
-									class="input"
-									id={`${id}-calendar-id`}
-									name="calendarId"
-									value={row.calendarId}
-									required
-									maxlength={CALENDAR_ID_MAX}
-									autocomplete="off"
-								/>
-							</Field>
+				<KeyFold
+					id={id}
+					post={post}
+					remove={row.key === "typed" ? t(language, "catalogKeyRemove") : undefined}
+					language={language}
+				>
+					<Field id={`${id}-key-value`} label={t(language, row.calendar ? "catalogServiceKey" : "catalogKey")}>
+						{row.calendar ? (
+							<textarea class="textarea" id={`${id}-key-value`} name="key" rows={3} required maxlength={KEY_MAX} />
+						) : (
+							<input
+								class="input"
+								id={`${id}-key-value`}
+								name="key"
+								type="password"
+								required
+								maxlength={KEY_MAX}
+								autocomplete="off"
+							/>
 						)}
-						<div class="flex flex-wrap gap-2">
-							<button class="btn" data-size="sm" type="submit">
-								{t(language, "save")}
-							</button>
-							{row.key === "typed" && (
-								<button class="btn" data-variant="outline" data-size="sm" type="button" hx-post={`${post}/key/remove`}>
-									{t(language, "catalogKeyRemove")}
-								</button>
-							)}
-						</div>
-					</form>
-				</Fold>
+					</Field>
+					{row.calendar && (
+						<Field id={`${id}-calendar-id`} label={t(language, "catalogCalendarId")}>
+							<input
+								class="input"
+								id={`${id}-calendar-id`}
+								name="calendarId"
+								value={row.calendarId}
+								required
+								maxlength={CALENDAR_ID_MAX}
+								autocomplete="off"
+							/>
+						</Field>
+					)}
+				</KeyFold>
 			)}
 			<ToolsFold id={id} rows={row.tools} labels={labels} language={language} />
 		</li>
@@ -353,21 +340,14 @@ function AddedCard({
 			</Fold>
 			{/* A key of the family's, which only a connector that is the family's takes. */}
 			{sealing && row.personal === undefined && (
-				<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
-					<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
-						<KeyFields id={id} header={row.header} language={language} required />
-						<div class="flex flex-wrap gap-2">
-							<button class="btn" data-size="sm" type="submit">
-								{t(language, "save")}
-							</button>
-							{row.header !== undefined && (
-								<button class="btn" data-variant="outline" data-size="sm" type="button" hx-post={`${post}/key/remove`}>
-									{t(language, "catalogKeyDrop")}
-								</button>
-							)}
-						</div>
-					</form>
-				</Fold>
+				<KeyFold
+					id={id}
+					post={post}
+					remove={row.header === undefined ? undefined : t(language, "catalogKeyDrop")}
+					language={language}
+				>
+					<KeyFields id={id} header={row.header} language={language} required />
+				</KeyFold>
 			)}
 			<ToolsFold id={id} rows={row.tools} labels={labels} language={language} />
 		</li>

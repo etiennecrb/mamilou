@@ -21,10 +21,11 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { Dialog } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
+import { Fold } from "./fold.tsx";
+import { ErrorAlert } from "./form.tsx";
 import { EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { RelayedBubble, type Waiting } from "./message.tsx";
-import { ErrorAlert, Fold } from "./notes.tsx";
 import { toolLabel } from "./tool-name.ts";
 
 /**
