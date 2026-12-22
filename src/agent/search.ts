@@ -15,7 +15,7 @@ import type { NotesData } from "./note-model.ts";
 import { entriesOf } from "./scan.ts";
 import type { ScheduleItem } from "./scheduling.ts";
 import { firstMessage } from "./steps.ts";
-import { unaccented } from "./text.ts";
+import { unaccented, wholeEnds } from "./text.ts";
 
 /** The groups of results, in the order the dialog shows them. */
 const SEARCH_GROUPS = ["conversations", "notes", "documents", "scheduled", "apps", "actions"] as const;
@@ -131,8 +131,7 @@ export function snippetOf(body: Text, words: readonly string[]): string | undefi
 		return undefined;
 	}
 	const from = Math.max(0, offset + (starts[Math.min(...found)] ?? 0) - SNIPPET_BEFORE);
-	const line = body.text
-		.slice(from, from + SNIPPET_LENGTH)
+	const line = wholeEnds(body.text.slice(from, from + SNIPPET_LENGTH))
 		.replace(/\s+/g, " ")
 		.trim();
 	return `${from > 0 ? "…" : ""}${line}${from + SNIPPET_LENGTH < body.text.length ? "…" : ""}`;
