@@ -98,36 +98,42 @@ function seeTranscript() {
 seeTranscript();
 
 /**
+ * Marks the blocks of the transcript the reader has not seen: new only at the end, past every block seen, and only
+ * while no run is going, since the run's own steps and text, which reach the transcript as it goes and when it ends,
+ * were in the live part already. A reader's message is new unless it waited there as a queued one, or showed as
+ * pending.
+ */
+function enterBlocks(entries) {
+	const all = [...blocks(entries)];
+	const after = all.findLastIndex((block) => seenBlocks.has(block)) + 1;
+	const running = document.body.dataset.busy === "true";
+	for (const [index, block] of all.entries()) {
+		if (!seenBlocks.has(block) && index >= after && (!running || block.matches(".own-message"))) {
+			// A queued message taken by the run is drawn in the transcript before the live part lets it go, and one that
+			// left the composer showed as pending.
+			const queued = block.matches(".own-message") && document.querySelector("#live [id^='queued-'] .own-message");
+			if (!queued && !wasPending(block)) {
+				enter(block);
+			}
+		}
+		seenBlocks.add(block);
+	}
+}
+
+/**
  * After a snapshot of `region`, before the page reads the live part's new state: marks what it brought that the reader
- * has not seen. A transcript block is new only at the end, past every block seen, and only while no run is going: the
- * run's own steps and text, which reach the transcript as it goes and when it ends, were in the live part already. A
- * reader's message is new unless it waited there as a queued one, or showed as pending.
+ * has not seen, in the transcript or in the live part, which is new as a whole when a run starts.
  */
 export function enterNew(region) {
-	const live = document.getElementById("live");
-	if (region.id !== "entries" && region !== live) {
-		return;
-	}
 	if (region.id === "entries") {
-		const all = [...blocks(region)];
-		const after = all.findLastIndex((block) => seenBlocks.has(block)) + 1;
-		const running = document.body.dataset.busy === "true";
-		for (const [index, block] of all.entries()) {
-			if (!seenBlocks.has(block) && index >= after && (!running || block.matches(".own-message"))) {
-				// A queued message taken by the run is drawn in the transcript before the live part lets it go, and one that
-				// left the composer showed as pending.
-				const queued = block.matches(".own-message") && live?.querySelector("[id^='queued-'] .own-message");
-				if (!queued && !wasPending(block)) {
-					enter(block);
-				}
-			}
-			seenBlocks.add(block);
-		}
-	} else {
-		const now = live.querySelector(":scope > [data-busy]");
+		enterBlocks(region);
+	} else if (region.id === "live") {
+		const now = region.querySelector(":scope > [data-busy]");
 		if (now?.dataset.busy === "true" && !wasBusy) {
 			enter(now);
 		}
+	} else {
+		return;
 	}
 	for (const node of markedIds(region)) {
 		if (!seenIds.has(node.id)) {
