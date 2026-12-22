@@ -63,20 +63,35 @@ function whenWords(at: number, language: Language, timeZone: string): string {
 	}).format(at);
 }
 
-/** A local day as a span says it, its year only when it is not this one: "Sun 15 Nov". */
-function shortDay(day: string, language: Language): string {
-	const date = new Date(`${day}T00:00:00Z`);
+/** A local day as a span says it, its year only when it is not this one in the family's `timeZone`: "Sun 15 Nov". */
+function shortDay(day: string, language: Language, timeZone: string): string {
+	const thisYear = localDay(Date.now(), timeZone).slice(0, 4) === day.slice(0, 4);
 	return dateFormat(language, {
 		weekday: "short",
 		day: "numeric",
 		month: "short",
-		...(date.getUTCFullYear() === new Date().getUTCFullYear() ? {} : { year: "numeric" }),
+		...(thisYear ? {} : { year: "numeric" }),
 		timeZone: "UTC",
-	}).format(date);
+	}).format(new Date(`${day}T00:00:00Z`));
 }
 
-/** When a rule runs, in words: "Every weekday at 07:30", and the days it runs between when it says so. */
-export function ruleWords(rule: Rule, language: Language): string {
+/** When a monthly rule runs, in words: its day, French's first of the month written its own way, or the last. */
+function monthlyWords(day: number | "last", time: string, language: Language): string {
+	switch (day) {
+		case "last":
+			return t(language, "ruleMonthlyLast", { time });
+		case 1:
+			return t(language, "ruleMonthlyFirst", { time });
+		default:
+			return t(language, "ruleMonthly", { day, time });
+	}
+}
+
+/**
+ * When a rule runs, in words: "Every weekday at 07:30", and the days it runs between when it says so, as the family's
+ * `timeZone` has them.
+ */
+export function ruleWords(rule: Rule, language: Language, timeZone: string): string {
 	const time = timeWords(rule.time, language);
 	let words: string;
 	switch (rule.repeat) {
@@ -96,13 +111,10 @@ export function ruleWords(rule: Rule, language: Language): string {
 			break;
 		}
 		case "monthly":
-			words =
-				rule.day === "last"
-					? t(language, "ruleMonthlyLast", { time })
-					: t(language, "ruleMonthly", { day: rule.day, time });
+			words = monthlyWords(rule.day, time, language);
 	}
-	const from = rule.from === undefined ? undefined : shortDay(rule.from, language);
-	const until = rule.until === undefined ? undefined : shortDay(rule.until, language);
+	const from = rule.from === undefined ? undefined : shortDay(rule.from, language, timeZone);
+	const until = rule.until === undefined ? undefined : shortDay(rule.until, language, timeZone);
 	if (from !== undefined && until !== undefined) {
 		return `${words}${t(language, "spanFromUntil", { from, until })}`;
 	}
@@ -185,8 +197,8 @@ function ProposalFields({
 				<dt>{t(language, "calendarWhen")}</dt>
 				<dd>
 					{changed(
-						before === undefined ? undefined : ruleWords(before.rule, language),
-						ruleWords(proposal.rule, language),
+						before === undefined ? undefined : ruleWords(before.rule, language, timeZone),
+						ruleWords(proposal.rule, language, timeZone),
 					)}
 					{when !== undefined &&
 						proposal.rule.repeat !== "once" &&
@@ -614,10 +626,10 @@ function ScheduleMenu({ schedule, person, language }: { schedule: Schedule; pers
 }
 
 /** A rule's repeat under its time, as short as a column allows: "Every day", "Mon Wed", "Sun 15 Nov", "Every month". */
-function repeatShort(rule: Rule, language: Language): string {
+function repeatShort(rule: Rule, language: Language, timeZone: string): string {
 	switch (rule.repeat) {
 		case "once":
-			return shortDay(rule.date, language);
+			return shortDay(rule.date, language, timeZone);
 		case "daily":
 			return t(language, "repeatDaily");
 		case "weekly":
@@ -791,7 +803,7 @@ function ScheduleRow({ item, ...props }: { item: ScheduleItem } & ScheduleListPr
 		>
 			<p class="schedule-time">
 				<span class="schedule-clock">{timeWords(schedule.rule.time, language)}</span>
-				<span class="schedule-repeat">{repeatShort(schedule.rule, language)}</span>
+				<span class="schedule-repeat">{repeatShort(schedule.rule, language, timeZone)}</span>
 			</p>
 			<div class="schedule-body">
 				<header class="schedule-head">
@@ -803,7 +815,7 @@ function ScheduleRow({ item, ...props }: { item: ScheduleItem } & ScheduleListPr
 				</header>
 				<ScheduleMarks item={item} {...props} />
 				<p class="schedule-when">
-					{ruleWords(schedule.rule, language)}
+					{ruleWords(schedule.rule, language, timeZone)}
 					{upcoming !== undefined && ` · ${upcoming}`}
 				</p>
 				{latest !== undefined && <LastRun run={latest} language={language} timeZone={timeZone} />}
