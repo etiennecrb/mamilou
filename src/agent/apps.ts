@@ -1,6 +1,6 @@
 // The family's apps: small apps kept in the deployment's own Cliquet (`apps-service.ts`), whose data lasts under the
 // app's rules, with screens. They come with the built-in connector `family-apps`, there when the deployment configures
-// Cliquet (`connector-host.ts`). Each person has an account there, and the family one, `family`, which owns the apps
+// Cliquet (`apps-listing.ts`). Each person has an account there, and the family one, `family`, which owns the apps
 // made in shared conversations (`cliquet-accounts.ts`). The family's apps are those of the group `family-group`: every
 // app the family's account owns is shared with it under each of its roles, which Mamilou keeps in step, and a person
 // shares theirs with it on the Apps page, under one role.
@@ -60,7 +60,7 @@ type AppsDeps = {
 	/** The Harness clock. */
 	now(): number;
 	/**
-	 * List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never
+	 * List the service's tools again, as the connector host follows them (`relist` in `apps-listing.ts`). Never
 	 * throws.
 	 */
 	follow(): Promise<void>;

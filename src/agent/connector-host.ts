@@ -13,78 +13,42 @@
 // - the `approvals` extension is installed again, with every tool's mode as the catalog now says (`modes.ts`), and
 //   every tool of a connector each person's wrapped, to read at each call the mode its person set for themselves.
 //
-// The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
-// (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
-// it acts as (`apps-callers.ts`). Its tools follow what the service lists to the family's account, which may build
-// (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it no longer has
-// (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as when Cliquet
-// was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts` defines it:
-// its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's apps.
+// The family's apps service, the built-in `family-apps`, is listed and built apart (`apps-listing.ts`), and installed
+// here.
 //
 // The host's default list follows: the built-in connectors' extensions are in it, so a conversation removes one that
-// is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). This is the only
-// module that opens a sealed key.
+// is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). How each server is
+// reached, and with which key, is `connector-access.ts`'s.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, Extension, Harness, Registry } from "@earendil-works/pi-durable";
-import type { McpFetch } from "@earendil-works/pi-mcp";
+import type { Extension, Harness, Registry } from "@earendil-works/pi-durable";
 import { config, serviceAccountKeyOf } from "../config.ts";
-import { publicFetch } from "./address.ts";
-import type { AppsInstalled } from "./apps-reach.ts";
-import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
-import {
-	Catalog,
-	type CatalogEntry,
-	CatalogError,
-	type CatalogKey,
-	type CatalogState,
-	catalogToolOf,
-	keyPurpose,
-	type PersonalKey,
-	personalKeyPurpose,
-	personalKeyValue,
-	type ReadAs,
-	reviewed,
-	toolOf,
-} from "./catalog.ts";
-import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
+import { appsListing, type FamilyAppsReach } from "./apps-listing.ts";
+import { FAMILY_APPS } from "./apps-service.ts";
+import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf, type ReadAs, toolOf } from "./catalog.ts";
+import { type AccessDeps, connectorAccess } from "./connector-access.ts";
 import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
 import {
-	bearerAuth,
-	bearerConnection,
-	keyedFetch,
-	type McpConnection,
 	type McpHooks,
 	type McpListing,
 	type McpServer,
 	type McpServerOptions,
 	mcpToolName,
 	openMcpServer,
-	PersonalKeyError,
 	personalMcpServer,
-	type RequestKey,
 	readMcpServer,
 	storedMcpServer,
-	within,
 } from "./mcp.ts";
 import { type AskWhen, approvalExtension, modeIn } from "./modes.ts";
-import { type Sealed, type Sealer, sameSealed } from "./seal.ts";
-import type { SignIns } from "./signin.ts";
 import type { ToolLabels } from "./tool-labels.ts";
-
-/**
- * How long checking a person's key that its server refused may take (`refuses`): past it, the key is kept. Well within
- * a connection's own time to connect, since the refused request may be its handshake's.
- */
-const KEY_CHECK_MS = 5_000;
 
 /** The family calendar's key and calendar, as the client is built from them. */
 type CalendarKey = { calendarId: string; clientEmail: string; privateKey: string };
 
-/** What the host works with. */
-type HostDeps = {
+/** What the host works with, beside how servers are reached. */
+type HostDeps = AccessDeps & {
 	registry: Registry;
 	/** The app's own extensions before the connectors' in the default list, and after them. */
 	head: readonly Extension[];
@@ -92,81 +56,18 @@ type HostDeps = {
 	/** The extensions that go with built-in connector `id` without a key of their own, such as `show_map`. */
 	extras: Readonly<Record<string, readonly Extension[]>>;
 	guard: Guard;
-	sealer?: Sealer;
-	/** The connection to use for a catalog address instead of the network, as the faux server's (`dev-mcp.ts`). */
-	connectionFor?(address: string): (() => Promise<McpConnection>) | undefined;
-	/**
-	 * How requests to a catalog address leave instead of `publicFetch`, as to the faux server that takes each person's
-	 * key (`dev-mcp.ts`): the headers go with them, which a connection (`connectionFor`) never sees.
-	 */
-	fetchFor?(address: string): McpFetch | undefined;
-	/** The sign-ins of the connectors each person signs in to (`signin.ts`), made once the Harness is open. */
-	signIns(): SignIns;
-	/** The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request. */
-	personalKeyOf(person: string, connector: string): Promise<Sealed | undefined>;
-	/**
-	 * Forget `sealed`, the key `person` typed for connector `connector`, which its server refused, on a connection of its
-	 * own too, while it is still their connection to it; returns whether they are still connected to it
-	 * (`forgetPersonalKey` in `connectors.ts`).
-	 */
-	forgetPersonalKey(person: string, connector: string, sealed: Sealed): Promise<boolean>;
-	/** How long checking a person's key that its server refused may take; KEY_CHECK_MS without it. */
-	keyCheckMs?: number;
-	/** Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call. */
-	isConnected(person: string, connector: string): Promise<boolean>;
-	/**
-	 * Whose sign-in or key a call of conversation `id` carries: its owner's while it is private; none once it is
-	 * shared, since nobody connects for another person.
-	 */
-	personOf(id: ConversationId): Promise<string | undefined>;
 	/** The family calendar's client for `key`, and its extension. */
 	calendar(key: CalendarKey): { client: CalendarClient; extension: Extension };
 	/** The interface's names for the tools; the host writes a catalog tool's, and asks the model for a built-in one's. */
 	labels: ToolLabels;
 	name(tools: readonly { name: string; description: string }[]): void;
-	/** What the family's apps add around the model's calls of their service (`apps-calls.ts`). */
-	appsHooks?(): McpHooks;
 	/** When a call of tool `name` asks first whatever its mode, as the family's apps say (`apps-calls.ts`). */
 	asksWhen?(name: string): AskWhen | undefined;
+	/** What the family's apps add around the model's calls of their service (`apps-calls.ts`). */
+	appsHooks?(): McpHooks;
 	/** The deployment's own Cliquet, when it has one: the family's apps service is reached through it. */
 	familyApps?: FamilyAppsReach;
 };
-
-/** How the family's apps service is reached. */
-type FamilyAppsReach = {
-	/** Its endpoint's address, and the bearer its requests carry as `caller`, the family's account by default. */
-	connection(caller?: AppsCaller): AppsConnection;
-	/**
-	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or the sentence the model
-	 * reads when nobody may make it (`apps-callers.ts`).
-	 */
-	callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
-	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */
-	connect?(url: string, headers: Record<string, string>): Promise<McpConnection>;
-	/** What to do once the service is listed after it could not be at the start: what failed with it then. */
-	listed?(): void;
-	/** The first wait before the service, which could not be listed, is listed again: FAMILY_FIRST_RETRY_MS. */
-	retryMs?: number;
-};
-
-/** How often, at most, the family's apps service is listed again while it could not be. */
-const FAMILY_RETRY_MS = 60_000;
-/**
- * The first wait before the family's apps service, which could not be listed since the start, is listed again on its
- * own, doubled after each failure up to FAMILY_RETRY_MS.
- */
-const FAMILY_FIRST_RETRY_MS = 2_000;
-
-/** What the model reads when a connector each person's is called in a shared conversation. */
-const SHARED_REFUSED =
-	"This connector acts as one person, with their own sign-in or key, so it is not used in a shared conversation.";
-
-/**
- * What the model reads when a connector each person's is called as a person not connected to it now: they never
- * connected it or disconnected, or their sign-in was never finished or has ended.
- */
-const NOT_CONNECTED =
-	"The person is not connected to this connector right now, so the call was not made. Tell them they can connect it in Settings, Connectors, then try again.";
 
 /** A server and the key it was connected with, to tell when it must connect again. */
 type Connected = { server: McpServer; fingerprint: string };
@@ -194,28 +95,13 @@ export function connectorHost(deps: HostDeps) {
 	const added = new Map<string, Connected>();
 	let calendar: { extension: Extension; fingerprint: string; client: CalendarClient } | undefined;
 	let state: CatalogState | undefined;
-	/** The family's apps service's tools as last listed, cleaned as a review cleans them, while it is installed. */
-	let familyTools: CatalogEntry["tools"] = [];
+	const { opened, opens, optionsOf, personalOptions, readOptions, connectedPersonOf } = connectorAccess({
+		...deps,
+		entryOf: (id) => state?.entries[id],
+	});
 	/** The host's default list, made again whenever what is installed changes. */
 	let listed: Extension[] = [...deps.head, ...deps.tail];
 	let queue: Promise<void> = Promise.resolve();
-	/** The checks of a person's key under way, by connector and person (`forgetRefused`). */
-	const checking = new Map<string, Promise<boolean>>();
-
-	/** `sealed`, a key for connector `id`, opened; `undefined` when it does not open, which the log says. */
-	function opened(sealed: Sealed, id: string): string | undefined {
-		const value = deps.sealer?.open(sealed, keyPurpose(id));
-		if (value === undefined) {
-			console.error(`the key typed for the ${id} connector does not open with CONNECTOR_KEY; it is left out`);
-		}
-		return value;
-	}
-
-	/** Catalog connector `id`'s key, as the header it goes in. */
-	function headersOf(key: CatalogKey | undefined, id: string): Record<string, string> {
-		const value = key === undefined ? undefined : opened(key.sealed, id);
-		return key === undefined || value === undefined ? {} : { [key.header]: value };
-	}
 
 	/** The key the owner typed for built-in connector `id`, opened. */
 	function typedKey(id: string): string | undefined {
@@ -345,178 +231,6 @@ export function connectorHost(deps: HostDeps) {
 			.finally(() => retiring.delete(server));
 	}
 
-	/** Server options for catalog connector `id` at `address`: through `publicFetch`, with its key opened. */
-	function optionsOf(id: string, address: string, key: CatalogKey | undefined): McpServerOptions {
-		const connect = deps.connectionFor?.(address);
-		return {
-			name: id,
-			url: address,
-			headers: headersOf(key, id),
-			fetch: deps.fetchFor?.(address) ?? publicFetch,
-			...(connect === undefined ? {} : { connect }),
-		};
-	}
-
-	/**
-	 * Server options for connector `id` at `address` with a person's own key: `personalKey`'s header carries what `key`
-	 * gives, read again at each request. Never through a connection that skips the headers (`connectionFor`).
-	 */
-	function keyedOptions(
-		id: string,
-		address: string,
-		personalKey: PersonalKey,
-		key: () => Promise<RequestKey | undefined>,
-	): McpServerOptions {
-		const { connect: _connect, fetch: send = publicFetch, ...options } = optionsOf(id, address, undefined);
-		return {
-			...options,
-			fetch: keyedFetch(send, personalKey.header, async () => {
-				const sent = await key();
-				return sent === undefined ? undefined : { ...sent, value: personalKeyValue(personalKey, sent.value) };
-			}),
-		};
-	}
-
-	/**
-	 * The key `person` keeps for connector `id` at `address`, opened, with how to forget it once its server refuses it;
-	 * `undefined` for none, or one that does not open, which the log says.
-	 */
-	async function personalKey(
-		person: string,
-		id: string,
-		address: string,
-		keyed: PersonalKey,
-	): Promise<RequestKey | undefined> {
-		const sealed = await deps.personalKeyOf(person, id);
-		if (sealed === undefined) {
-			return undefined;
-		}
-		const value = deps.sealer?.open(sealed, personalKeyPurpose(id, person));
-		if (value === undefined) {
-			console.error(`a key typed for the ${id} connector does not open with CONNECTOR_KEY; its calls are refused`);
-			return undefined;
-		}
-		const refused = () => refuses(person, id, address, keyed, sealed, value);
-		return { value, forget: () => forgetRefused(person, id, sealed, refused) };
-	}
-
-	/**
-	 * Forget `sealed`, the key `person` keeps for connector `id`, which its server refused, if `refused` finds it refused
-	 * on a connection of its own too, while it is still their connection; returns whether they are still connected. Their
-	 * refusals at the same time share one check: one of a key typed meanwhile reads it kept, and its next call checks it.
-	 */
-	function forgetRefused(
-		person: string,
-		id: string,
-		sealed: Sealed,
-		refused: () => Promise<boolean>,
-	): Promise<boolean> {
-		const at = JSON.stringify([id, person]);
-		const under = checking.get(at);
-		if (under !== undefined) {
-			return under;
-		}
-		const held = (async () => {
-			if (!(await refused())) {
-				return true;
-			}
-			return deps.forgetPersonalKey(person, id, sealed).catch((error: unknown) => {
-				// Not forgotten: it is still their connection, which Settings shows.
-				console.error(`forgetting a key the ${id} connector refused failed`, error);
-				return true;
-			});
-		})();
-		checking.set(at, held);
-		void held.finally(() => checking.delete(at));
-		return held;
-	}
-
-	/**
-	 * Whether the server at `address` refuses `value`, the key `person` keeps for connector `id`, sealed as `sealed`, with
-	 * a 401, read once on a connection of its own, as when they typed it (`readOptions`). Not when it lists its tools, nor
-	 * when it answers with a 403, which a firewall or a rate limit may, fails any other way, or takes longer than
-	 * KEY_CHECK_MS: it may well take the key later. Once this is over, or the key is not their connection any more, it
-	 * sends nothing more; in the second case `forgetPersonalKey` says whether they are still connected.
-	 */
-	async function refuses(
-		person: string,
-		id: string,
-		address: string,
-		keyed: PersonalKey,
-		sealed: Sealed,
-		value: string,
-	): Promise<boolean> {
-		const ms = deps.keyCheckMs ?? KEY_CHECK_MS;
-		let over = false;
-		const options = keyedOptions(id, address, keyed, async () => {
-			const kept = await deps.personalKeyOf(person, id);
-			return !over && kept !== undefined && sameSealed(kept, sealed) ? { value } : undefined;
-		});
-		try {
-			await within(readMcpServer(options), ms, `checking a key of the ${id} connector`);
-			return false;
-		} catch (error) {
-			return error instanceof PersonalKeyError && (error.status === 401 || error.outcome === "gone");
-		} finally {
-			over = true;
-		}
-	}
-
-	/**
-	 * Server options for connector `entry`, each person's, as `person`, by what their connection to it holds: their key,
-	 * when it is one or the connector takes no sign-in, else their sign-in. One or the other, never both.
-	 */
-	async function personalOptions(
-		entry: Pick<CatalogEntry, "id" | "address" | "signIn" | "personalKey">,
-		person: string,
-	): Promise<McpServerOptions> {
-		const { id, address, personalKey: keyed } = entry;
-		if (keyed !== undefined && (entry.signIn === undefined || (await deps.personalKeyOf(person, id)) !== undefined)) {
-			return keyedOptions(id, address, keyed, () => personalKey(person, id, address, keyed));
-		}
-		return signedInOptions(id, address, { person });
-	}
-
-	/** Server options to read the server at `address` once for connector `id`, as `as` says. */
-	async function readOptions(address: string, as: ReadAs, id: string): Promise<McpServerOptions> {
-		// A key typed is no one's connection yet: one the server refuses ends nothing, so it is never checked again.
-		if ("typed" in as) {
-			const { value, ...keyed } = as.typed;
-			return keyedOptions(id, address, keyed, async () => ({ value }));
-		}
-		if ("own" in as) {
-			const entry = state?.entries[id];
-			if (entry === undefined) {
-				throw new CatalogError("gone");
-			}
-			return personalOptions(entry, as.own);
-		}
-		return "signIn" in as ? signedInOptions(id, address, as.signIn) : optionsOf(id, address, as.key);
-	}
-
-	/**
-	 * The person whose connection a call of conversation `id` to connector `connector`, each person's, carries; else the
-	 * sentence the model reads, before any request: nobody's in a shared conversation, and nothing for a person not
-	 * connected to it now, whose call would reach the server with no key or token.
-	 */
-	async function connectedPersonOf(connector: string, id: ConversationId): Promise<string | { refused: string }> {
-		const person = await deps.personOf(id);
-		if (person === undefined) {
-			return { refused: SHARED_REFUSED };
-		}
-		return (await deps.isConnected(person, connector)) ? person : { refused: NOT_CONNECTED };
-	}
-
-	/** Server options for connector `id` at `address` as a person who signed in to it, with their sign-in. */
-	async function signedInOptions(
-		id: string,
-		address: string,
-		as: { person: string; review?: string },
-	): Promise<McpServerOptions> {
-		const target = { connector: id, ...as };
-		return { ...optionsOf(id, address, undefined), authProvider: await deps.signIns().authProvider(target) };
-	}
-
 	/** Install the catalog's connectors as they are now, and uninstall the ones removed. */
 	async function applyCatalog(): Promise<void> {
 		const entries = state?.entries ?? {};
@@ -597,73 +311,6 @@ export function connectorHost(deps: HostDeps) {
 		}
 	}
 
-	/**
-	 * The family's apps service's options as `caller`, the family's account by default: its endpoint, as the bearer of
-	 * that account, with plain `fetch`, since its address is private by design, and its screens drawn.
-	 */
-	function familyOptions(reach: FamilyAppsReach, caller?: AppsCaller): McpServerOptions {
-		const connection = reach.connection(caller);
-		const { url } = connection;
-		const open = reach.connect;
-		return {
-			name: FAMILY_APPS,
-			url,
-			screens: true,
-			authProvider: bearerAuth(connection),
-			...(open === undefined ? {} : { connect: bearerConnection(connection, (headers) => open(url, headers)) }),
-		};
-	}
-
-	/**
-	 * List the family's apps service's tools as the family's account, which may build, and build it again when they or
-	 * its guidance changed: cleaned as a review cleans them, the builder's apart, with the hooks of the family's apps,
-	 * each call made as whom it acts as. Throws when it cannot be listed.
-	 */
-	async function listFamily(reach: FamilyAppsReach): Promise<void> {
-		const options = familyOptions(reach);
-		const read = reviewed(await readMcpServer(options), FAMILY_APPS);
-		// Their modes are the approvals' business, and a tool's screens' page changes with each version of the service.
-		const fingerprint = JSON.stringify({
-			guidance: read.guidance,
-			tools: read.tools.map(({ mode: _mode, resourceUri, ...tool }) => ({
-				...tool,
-				screens: resourceUri !== undefined,
-			})),
-		});
-		const before = builtIn.get(FAMILY_APPS);
-		familyTools = read.tools;
-		if (before?.fingerprint === fingerprint) {
-			return;
-		}
-		const guidance = splitGuidance(read.guidance);
-		const server = storedMcpServer(
-			options,
-			{
-				tools: read.tools.map(toolOf),
-				...(guidance.endpoint === undefined ? {} : { instructions: guidance.endpoint }),
-			},
-			"",
-			deps.appsHooks?.(),
-			{
-				name: APPS_BUILDER_EXTENSION,
-				tools: isBuilderTool,
-				...(guidance.builder === undefined ? {} : { instructions: guidance.builder }),
-			},
-			{
-				of: async (id, tool, args) => {
-					const caller = await reach.callerOf(id, tool, args);
-					return "refused" in caller ? caller : callerKey(caller);
-				},
-				optionsFor: (key) => familyOptions(reach, callerOfKey(key)),
-			},
-		);
-		swapServer(before?.server, server);
-		builtIn.set(FAMILY_APPS, { server, fingerprint });
-		deps.name(server.tools);
-		reinstallApprovals();
-		tell();
-	}
-
 	/** Who hears that what is installed changed (`subscribe`). */
 	const listeners = new Set<() => void>();
 	const tell = () => {
@@ -672,67 +319,18 @@ export function connectorHost(deps: HostDeps) {
 		}
 	};
 
-	/**
-	 * The listing of the family's apps service under way, which a second asker shares, and when the last began: never
-	 * before the start's.
-	 */
-	let relisting: Promise<void> | undefined;
-	let relistedAt: number | undefined;
-
-	/** The next listing on its own while the family's apps service was never listed, and the wait before the one after. */
-	let retrying: ReturnType<typeof setTimeout> | undefined;
-	let retryWait: number | undefined;
-	let closed = false;
-
-	/** Whether the family's apps service is installed, as once it was listed. */
-	const familyInstalled = () => builtIn.has(FAMILY_APPS);
-
-	/**
-	 * List the family's apps service again on its own, while it was never listed, as when Cliquet was not listening yet
-	 * at the start: after a wait doubled each time, until a listing works, then what failed with it (`listed`).
-	 */
-	function retryFamily(reach: FamilyAppsReach): void {
-		if (retrying !== undefined || closed || familyInstalled()) {
-			return;
-		}
-		const wait = retryWait ?? reach.retryMs ?? FAMILY_FIRST_RETRY_MS;
-		retryWait = Math.min(wait * 2, FAMILY_RETRY_MS);
-		retrying = setTimeout(() => {
-			retrying = undefined;
-			void (async () => {
-				// A listing that fails tries again on its own (`relist`).
-				await relist();
-				if (familyInstalled() && !closed) {
-					retryWait = undefined;
-					reach.listed?.();
-				}
-			})();
-		}, wait);
-		retrying.unref?.();
-	}
-
-	/**
-	 * List the family's apps service's tools again (`listFamily`), or share the listing under way. Never throws: while
-	 * it was never listed, it is listed again on its own (`retryFamily`).
-	 */
-	function relist(): Promise<void> {
-		const reach = deps.familyApps;
-		if (reach === undefined) {
-			return Promise.resolve();
-		}
-		relisting ??= (async () => {
-			relistedAt = Date.now();
-			try {
-				await listFamily(reach);
-			} catch (error) {
-				console.error("listing the family's apps service failed; its tools stay as they were", error);
-			}
-			retryFamily(reach);
-		})().finally(() => {
-			relisting = undefined;
-		});
-		return relisting;
-	}
+	const apps = appsListing({
+		reach: deps.familyApps,
+		hooks: () => deps.appsHooks?.(),
+		installed: () => builtIn.get(FAMILY_APPS),
+		install(service) {
+			swapServer(builtIn.get(FAMILY_APPS)?.server, service.server);
+			builtIn.set(FAMILY_APPS, service);
+			deps.name(service.server.tools);
+			reinstallApprovals();
+			tell();
+		},
+	});
 
 	/** Bring what is installed in line with the catalog `next`. */
 	async function apply(next: CatalogState | undefined): Promise<void> {
@@ -772,7 +370,7 @@ export function connectorHost(deps: HostDeps) {
 				return "none";
 			}
 			const typed = state?.builtIn[id]?.key;
-			if (typed !== undefined && deps.sealer?.open(typed, keyPurpose(id)) !== undefined) {
+			if (typed !== undefined && opens(typed, id)) {
 				return "typed";
 			}
 			const mcp = connector.mcp;
@@ -781,25 +379,12 @@ export function connectorHost(deps: HostDeps) {
 		},
 		/** The catalog as last applied, which the connectors and the modes read. */
 		state: () => state,
-		/**
-		 * The family's apps service as installed now, and whether it lists the builder's tools, which it does only for an
-		 * account that may build; `undefined` while it is not. One that could not be listed is listed again, once a
-		 * minute at most, besides on its own (`retryFamily`).
-		 */
-		appsService(): (AppsInstalled & { builds: boolean }) | undefined {
-			const direct = builtIn.get(FAMILY_APPS)?.server.direct;
-			if (direct === undefined) {
-				if (relistedAt !== undefined && relistedAt <= Date.now() - FAMILY_RETRY_MS) {
-					void relist();
-				}
-				return undefined;
-			}
-			return { direct, tools: familyTools, builds: buildsApps(familyTools) };
-		},
 		/** Whether the deployment has a Cliquet of its own, which the family's apps come from, reachable or not. */
 		appsOn: () => deps.familyApps !== undefined,
+		/** The family's apps service as installed now (`service` in `apps-listing.ts`). */
+		appsService: apps.service,
 		/** List the family's apps service's tools again, as the night and the Apps page do; settles once listed. */
-		relist,
+		relist: apps.relist,
 		/** The host's default list: the app's own, the built-in connectors', and the approvals last. */
 		defaults: () => listed,
 		/** The built-in MCP servers connected now, for the startup log. */
@@ -845,8 +430,7 @@ export function connectorHost(deps: HostDeps) {
 			await builtIn.get(FAMILY_APPS)?.server.drop?.(key);
 		},
 		async close(): Promise<void> {
-			closed = true;
-			clearTimeout(retrying);
+			apps.stop();
 			await Promise.all(
 				[...[...builtIn.values(), ...added.values()].map((connected) => connected.server), ...retiring].map((server) =>
 					server.close(),

@@ -2,7 +2,7 @@
 // a server lists as a Pi Durable tool named `mcp__<server>__<tool>`, the way pi itself does. The server of a built-in
 // connector with a key is listed at every start (`openMcpServer`), so a provider adding, renaming or re-scheming a tool
 // is picked up then, and the app never drifts from a hand-written client. The family's apps service is listed again
-// while the app runs too (`connector-host.ts`), and built from its last listing. A catalog connector's is built from
+// while the app runs too (`apps-listing.ts`), and built from its last listing. A catalog connector's is built from
 // the tools the owner reviewed (`storedMcpServer`), and connects only at its first call: what the owner saw is what is
 // offered. Its tools are deferred (`McpListing.deferred`): a conversation's requests hold them only once a search found
 // them (`tool-search.ts`), so a large server does not fill every request.

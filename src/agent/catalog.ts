@@ -9,9 +9,9 @@
 // as notes are (`visible`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is
 // what is offered: the stored tools build the connector's extension (`storedMcpServer` in `mcp.ts`), and the server is
 // never listed again until the owner reads it again, which shows what changed and is confirmed the same way. The
-// family's apps are a built-in connector, whose tools follow the service (`connector-host.ts`), never an entry here.
+// family's apps are a built-in connector, whose tools follow the service (`apps-listing.ts`), never an entry here.
 //
-// A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-host.ts` opens it, to read a server
+// A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-access.ts` opens it, to read a server
 // for a review as to install it. A person's own key is sealed for them here too, once the server listed its tools with
 // it (`saveKey`), and kept as their connection (`keepPersonalKey`); the owner's own, typed when they add a connector,
 // is kept the same way, and goes with its review when it is never confirmed. The interface reads this module for its

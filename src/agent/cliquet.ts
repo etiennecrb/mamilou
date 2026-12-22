@@ -12,7 +12,7 @@ const CALL_TIMEOUT_MS = 15_000;
  * The deployment's own Cliquet: its address and the secret its embed API takes (CLIQUET_URL and CLIQUET_EMBED_TOKEN),
  * and for the faux one (`dev-apps.ts`) how it is reached instead of the network: its embed API's `fetch`, and its
  * person's endpoint's connection with the headers given; and, for a test, the first wait before its tools, which could
- * not be listed at the start, are listed again (`connector-host.ts`).
+ * not be listed at the start, are listed again (`apps-listing.ts`).
  */
 export type CliquetSetup = {
 	url: string;
