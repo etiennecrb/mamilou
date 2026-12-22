@@ -144,7 +144,7 @@ export function viewAttributes(conversation: ConversationId, file: StoredFile) {
 }
 
 /**
- * One file as a link: an image opens in the viewer (`data-view-image`, app/panel.js) with its thumbnail, a text file or a
+ * One file as a link: an image opens in the viewer (`data-view-image`, app/viewer.js) with its thumbnail, a text file or a
  * PDF opens there with its contents (`data-preview`, `data-pdf`), any other file downloads with its icon
  * (`data-view-file`: in the viewer too, pinned to an iPhone's home screen); then its name and size.
  */
@@ -349,7 +349,7 @@ function creditText(source: AssetDetails["source"]): string {
  * as are the files a tool brings in that are not pictures, as an artifact's card. Several are a gallery whose layout
  * the CSS picks from the width the conversation has: a grid of tiles, a fifth and later ones summed up as "+N" on the
  * fourth, each tile's caption and credit over its foot, or, where the conversation is narrow, a carousel to swipe, one
- * picture at a time with its caption and credit under it, and dots that app/panel.js moves. Each picture opens in the image
+ * picture at a time with its caption and credit under it, and dots that app/viewer.js moves. Each picture opens in the image
  * viewer, which goes through all of them. The caption is the assistant's, and only ever shown as text.
  */
 export function Gallery({
@@ -534,10 +534,10 @@ export function AssetChip({
  * lets it be, with a bar across its top that the picture shows through: its caption or name, the download, and the ✕
  * that closes it, as do Escape and a tap beside the picture. A picture with a credit has it along the foot. A picture of
  * a gallery has its place in it beside its caption, and the buttons on either side, the arrow keys and a swipe go to
- * the gallery's others. In the app pinned to an iPhone's home screen it also shows any other
- * file by its name (app/panel.js picks): pinned there, the page has no back button and iOS keeps its own links inside it, so
- * a file opened in its place, or a download, strands the reader. The file goes to the share sheet instead (save to
- * Files, AirDrop, open in another app), which closes back onto the conversation, and that button takes the download's
+ * the gallery's others. In the app pinned to an iPhone's home screen it also shows any other file by its name
+ * (app/viewer.js): pinned there, the page has no back button and iOS keeps its own links inside it, so a file opened in
+ * its place, or a download, strands the reader. The file goes to the share sheet instead (save to Files, AirDrop, open in
+ * another app), which closes back onto the conversation, and that button takes the download's
  * place. Text files and PDFs open in the panel's viewer instead (`panel.tsx`).
  */
 export function ImageViewer({ language }: { language: Language }) {

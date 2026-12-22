@@ -1037,7 +1037,7 @@
 
 	/* Where the conversation is narrow, a carousel, as the social apps show a post's pictures: one at a time, as wide as
 	   the conversation, swiped from one to the next, each with its caption and credit under it, and dots that say which
-	   one this is (app/panel.js moves them). Every picture is in it, those the grid sums up included. */
+	   one this is (app/viewer.js moves them). Every picture is in it, those the grid sums up included. */
 	@container gallery (width < 30rem) {
 		.gallery-frame .gallery {
 			@apply flex aspect-auto max-w-none snap-x snap-mandatory gap-0 overflow-x-auto border-0 bg-transparent;

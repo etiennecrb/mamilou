@@ -1861,7 +1861,7 @@ test("a message with files shows them above its text: an image opens in the view
 	assert.match(out, /<img class="file-thumb" src="\/c\/5\/files\/a{64}\/photo.png"/);
 	assert.ok(out.includes('download="facture été.docx"'));
 	assert.ok(out.includes("1.2 MB"));
-	// An image opens over the conversation, never in its place; another file downloads, and app/panel.js hands it to the
+	// An image opens over the conversation, never in its place; another file downloads, and app/viewer.js hands it to the
 	// share sheet instead in the app pinned to an iPhone's home screen (data-view-file).
 	assert.match(
 		out,
@@ -2291,7 +2291,7 @@ test("an image opens over the whole screen in the page's one image viewer, its d
 		viewer,
 		/^<dialog id="image-viewer" class="image-viewer" aria-labelledby="image-viewer-name"><div class="image-viewer-bar">/,
 	);
-	// app/panel.js shows the image or, in the pinned app, the file's name, and the download or the share button.
+	// app/viewer.js shows the image or, in the pinned app, the file's name, and the download or the share button.
 	assert.match(viewer, /<img alt="" data-viewer-image="true" hidden=""/);
 	assert.match(viewer, /<div class="image-viewer-file" data-viewer-file="true" hidden="">/);
 	assert.match(
@@ -2810,7 +2810,7 @@ test("a text file or a PDF opens in the viewer, from a message or from the assis
 	assert.ok(archive.includes("<span>Télécharger</span>"));
 	assert.ok(!archive.includes("<span>Voir</span>"), "a file the page cannot show only downloads");
 
-	// A PDF has no preview route: app/panel.js draws its pages from the file itself.
+	// A PDF has no preview route: app/pdf.js draws its pages from the file itself.
 	const pdf = await html(MessageFiles({ conversation: 4 as ChatSummary["id"], files: [lease], language: "en" }));
 	assert.match(pdf, /download="bail.pdf" data-view-file="bail.pdf" data-pdf="" aria-label="View bail.pdf"/);
 	assert.ok(!pdf.includes("data-preview"));

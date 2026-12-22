@@ -39,3 +39,6 @@ export function remember(key, value) {
 		// No storage.
 	}
 }
+
+/** Whether the page is the app pinned to a phone's home screen, or installed: there it has no back button and no tabs. */
+export const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;

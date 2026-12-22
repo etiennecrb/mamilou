@@ -1,8 +1,8 @@
 // Settings: its sections' tabs, the profile picture, the theme, and notifications on this device.
+import { standalone } from "./browser.js";
 import { newRequestId } from "./composer.js";
 import { answered, fetchFailed, onConversationPage, serviceWorker, tellServiceWorker } from "./connection.js";
 import { openDialog } from "./dialogs.js";
-import { standalone } from "./panel.js";
 
 // --- Profile picture ---------------------------------------------------------------------------------------
 // A picture picked in Settings goes up as a small square drawn from it: its middle, at most PICTURE_SIZE pixels a
