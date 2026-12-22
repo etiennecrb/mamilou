@@ -193,10 +193,10 @@ export function workLabel(language: Language, retry: string | undefined, tool: s
  * straight on what a single step holds. While the run is on it (`working`), the line spins and says what is under way,
  * shimmering: "Thinking…", the tool that runs, "Thinking…" again between two steps while the model starts its next
  * response, or the retry. Once done, it names a group by the recap the model wrote for it, or by its latest step until
- * then, and a single step by itself, with its output's size for a tool. What the steps hold stays inside, never on the
- * line. A group says how many steps it holds and how many failed, so a failure is never folded out of sight. A recap
- * wraps across the line's width, the counts following its last words. The id comes from the first step, so the block
- * stays the same, open or closed, while the run adds steps and when it moves from the live part to the transcript.
+ * then, and a single step by itself. What the steps hold stays inside, never on the line. A group says how many steps
+ * it holds and how many failed, so a failure is never folded out of sight. A recap wraps across the line's width, the
+ * counts following its last words. The id comes from the first step, so the block stays the same, open or closed, while
+ * the run adds steps and when it moves from the live part to the transcript.
  */
 export function Activity({ steps, draw, working }: { steps: StepItem[]; draw: StepDraw; working: boolean }) {
 	const [first] = steps;
@@ -206,12 +206,12 @@ export function Activity({ steps, draw, working }: { steps: StepItem[]; draw: St
 	}
 	const { language } = draw;
 	const id = groupId(first.id);
-	const latestStatus = stepStatus(latest, draw);
-	const running = latestStatus === "running" && latest.part.type === "toolCall";
+	// Tools of one round run at once: the latest may be done before another.
+	const running = steps.findLast((step) => step.part.type === "toolCall" && stepStatus(step, draw) === "running");
 	const label = working
-		? workLabel(language, draw.retry, running ? stepLabel(latest, draw) : undefined)
+		? workLabel(language, draw.retry, running === undefined ? undefined : stepLabel(running, draw))
 		: stepLabel(latest, draw);
-	const failedLast = !working && latestStatus === "error";
+	const failedLast = !working && stepStatus(latest, draw) === "error";
 	const failed = steps.filter((step) => stepStatus(step, draw) === "error").length;
 	const recap = working ? undefined : draw.recaps?.get(id);
 	const counts = steps.length >= GROUP_MIN && (

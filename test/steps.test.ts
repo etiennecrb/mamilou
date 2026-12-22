@@ -274,6 +274,26 @@ test("while a run goes on, its trailing steps are drawn by the live part, as one
 	assert.deepEqual(blocks(await html(Entries({ view: view(withResult), language: "en" }))), ["steps-thinking-1000-0"]);
 });
 
+test("while tools run at once, the line names one that runs, though a later one is done", async () => {
+	const fetching = { type: "toolCall", id: "a", name: "bash", arguments: { command: "sleep 30" } };
+	const committed = [user("check both"), response(1000, [fetching, call("b")]), result("b", "10:00")];
+	const docs = {
+		"pi.live": {
+			run: { taskId: 1, inputs: [] },
+			tools: [
+				{ callId: "a", name: "bash", status: "running" },
+				{ callId: "b", name: "current_time", status: "done" },
+			],
+		},
+	};
+	const line = async (entries: unknown[]) =>
+		/<span class="activity-label label-shimmer">([^<]*)</.exec(
+			await html(Live({ view: view(entries, docs), language: "en" })),
+		)?.[1];
+	assert.equal(await line(committed), "Running a command…");
+	assert.equal(await line([...committed, result("a", "")]), "Thinking…", "once both are done");
+});
+
 test("the recap request says which language to write in and what each step did, leaving out thinking and the clock", () => {
 	const search = {
 		kind: "tool",
