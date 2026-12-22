@@ -81,7 +81,7 @@ function unreachableText(failure: McpFailure): string {
 }
 
 type AppsCallsDeps = {
-	lists: Pick<AppsLists, "refresh" | "refreshPerson">;
+	lists: Pick<AppsLists, "refresh" | "refreshBoth">;
 	reach: AppsReach;
 	sharing: Pick<AppsSharing, "loginOf" | "ownApp" | "shareRow">;
 	/** Who shares what the assistant makes for them, in the deployment's Cliquet; none without one. */
@@ -99,7 +99,7 @@ type AppsCallsDeps = {
 
 export function appsCalls(deps: AppsCallsDeps) {
 	const { lists, reach, sharing, accounts, callerOf } = deps;
-	const { refresh, refreshPerson } = lists;
+	const { refresh, refreshBoth } = lists;
 	const { loginOf, ownApp, shareRow } = sharing;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
@@ -221,7 +221,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
 						await shareFirstPublish(args);
 						const caller = await callerOf(id, tool, args);
-						await Promise.all([refresh(), "person" in caller ? refreshPerson(caller.person) : undefined]);
+						await refreshBoth("person" in caller ? caller.person : undefined);
 					}
 				},
 				failed: async (tool, failure) => {

@@ -15,7 +15,15 @@ import {
 	type PersonApps,
 	viewFor,
 } from "./apps-model.ts";
-import { type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, remembered } from "./apps-reach.ts";
+import {
+	AppsError,
+	type AppsReach,
+	checkedApp,
+	inFamily,
+	type ReachedApp,
+	reachedOf,
+	remembered,
+} from "./apps-reach.ts";
 import { APPS_LIST_TOOL } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import {
@@ -314,22 +322,30 @@ export function appsLists(deps: AppsListsDeps) {
 	/** The apps each caller reaches, by `callerKey`, read once a minute at most, for a screen's roles. */
 	const reachedBy = new Map<string, () => Promise<ReachedApp[]>>();
 
-	/** The apps `caller` reaches (`reachedBy`): none when the service cannot say. */
-	async function reachedAs(caller: AppsCaller): Promise<ReachedApp[]> {
+	/** The apps `caller` reaches (`reachedBy`); `undefined` when the service cannot say now. */
+	async function reachedAs(caller: AppsCaller): Promise<ReachedApp[] | undefined> {
 		const key = callerKey(caller);
 		let reached = reachedBy.get(key);
 		if (reached === undefined) {
 			reached = remembered(deps.now, REACHED_TTL_MS, async () => {
-				return reachedOf(await reach.call(APPS_LIST_TOOL, {}, caller)) ?? [];
+				const listed = reachedOf(await reach.call(APPS_LIST_TOOL, {}, caller));
+				if (listed === undefined) {
+					throw new AppsError("unreachable");
+				}
+				return listed;
 			});
 			reachedBy.set(key, reached);
 		}
-		return reached().catch(() => []);
+		return reached().catch(() => undefined);
 	}
 
-	/** The roles read for the screens forgotten, as once an app was shared or taken back (`reachedBy`). */
-	function forgetReached(): void {
+	/**
+	 * Both lists read again once a change to the apps went: the family's, and person `person`'s when it was theirs. The
+	 * roles read before it are forgotten (`reachedBy`).
+	 */
+	async function refreshBoth(person?: string): Promise<void> {
 		reachedBy.clear();
+		await Promise.all([refresh(), person === undefined ? undefined : refreshPerson(person)]);
 	}
 
 	return {
@@ -340,7 +356,7 @@ export function appsLists(deps: AppsListsDeps) {
 		refreshPeople,
 		forget,
 		reachedAs,
-		forgetReached,
+		refreshBoth,
 		/** What person `person` sees of the apps, as kept (`AppsView`). */
 		view: viewOf,
 		/**

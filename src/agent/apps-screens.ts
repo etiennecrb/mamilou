@@ -231,14 +231,23 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 		return screenResult(await reach.call(rule.calls, given, caller));
 	}
 
+	/** The roles `caller` holds in app `app`; `undefined` when it cannot be told now. */
+	async function rolesHeld(app: string, caller: AppsCaller): Promise<string[] | undefined> {
+		return (await reachedAs(caller))?.find((row) => sameApp(row.app, app))?.roles;
+	}
+
 	/**
-	 * The role a call of app `app` as `caller` acts with: `role` when given, else the first `caller` holds when they hold
-	 * several, as the service's own page opens it, since the service refuses a call without one then. With one role
-	 * held, none: the service takes the one held, which stays right while what was read is out of date.
+	 * The role a call of app `app` as `caller` acts with: `role`, which the chip named, when they hold it, or when it
+	 * cannot be told; else the first they hold when they hold several, as the service's own page opens it, since the
+	 * service refuses a call without one then. With one role held, none: the service takes the one held, which stays
+	 * right while what was read is out of date.
 	 */
 	async function roleFor(app: string, role: string | undefined, caller: AppsCaller): Promise<string | undefined> {
-		const held = (await reachedAs(caller)).find((row) => sameApp(row.app, app))?.roles ?? [];
-		return role ?? (held.length > 1 ? held[0] : undefined);
+		const held = await rolesHeld(app, caller);
+		if (role !== undefined && (held === undefined || held.includes(role))) {
+			return role;
+		}
+		return held !== undefined && held.length > 1 ? held[0] : undefined;
 	}
 
 	/** The hashes of the screens' pages kept, which the start's sweep keeps. */
@@ -252,8 +261,7 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 	return {
 		/** Whether `viewer` holds role `role` in the app of screen `call`, as they reach it there. */
 		async holds(call: Pick<ScreenCall, "app" | "shared">, role: string, viewer: string): Promise<boolean> {
-			const caller = await screenCaller(call, viewer);
-			return (await reachedAs(caller)).find((row) => sameApp(row.app, call.app))?.roles.includes(role) === true;
+			return (await rolesHeld(call.app, await screenCaller(call, viewer)))?.includes(role) === true;
 		},
 		/**
 		 * Screen `call` laid out afresh for `viewer`, as them (`screenCaller`): the service's `show_app` called now, with
