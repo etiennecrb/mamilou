@@ -3,6 +3,7 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +13,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
 	AssistantEntry,
+	CompactionEntry,
 	type Conversation,
 	type ConversationId,
 	type Cursor,
@@ -26,12 +28,19 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { Allowed } from "../src/agent/connectors.ts";
+import { NotYours } from "../src/agent/conversations.ts";
+import { ARTIFACT_TOOL, Files, openFileStore } from "../src/agent/files.ts";
+import { ForkError } from "../src/agent/fork-model.ts";
+import { NotesSeen } from "../src/agent/notes.ts";
+import { textOfUserEntry } from "../src/agent/said.ts";
+import { sandboxState } from "../src/agent/sandbox.ts";
+import { Fork, Thread } from "../src/agent/threads.ts";
+import { viewState, wholeView } from "../src/agent/transcript.ts";
+import { workspaceExtension } from "../src/agent/workspace.ts";
+import { scriptedModels } from "./scripted-model.ts";
 
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
-const { Fork } = await import("../src/agent/threads.ts");
-const { sandboxState } = await import("../src/agent/sandbox.ts");
-const { scriptedModels } = await import("./scripted-model.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
@@ -329,12 +338,6 @@ async function uploaded(agent: Agent, text: string, name: string) {
 }
 
 test("a branch from an answer is one thread for one answer, with what it keeps of its source and nothing more", async () => {
-	const { Allowed } = await import("../src/agent/connectors.ts");
-	const { Files } = await import("../src/agent/files.ts");
-	const { NotesSeen } = await import("../src/agent/notes.ts");
-	const { Thread } = await import("../src/agent/threads.ts");
-	const { NotYours } = await import("../src/agent/conversations.ts");
-	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -449,7 +452,6 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
  * named `path` and its result in the transcript, and the file listed as an artifact.
  */
 async function handOver(agent: Agent, conversation: Conversation, path: string, content: string, name: string) {
-	const { ARTIFACT_TOOL, Files } = await import("../src/agent/files.ts");
 	const { sha } = await uploaded(agent, content, name);
 	const artifact = { sha, name, size: content.length, type: "text/markdown", origin: "artifact" as const };
 	const call = `artifact-${conversation.id}-${path}-${sha.slice(0, 8)}`;
@@ -497,13 +499,11 @@ async function handOver(agent: Agent, conversation: Conversation, path: string, 
 
 /** What conversation `conversation` is still to put back in its workspace: each file's name and path. */
 async function toPutBack(conversation: Conversation) {
-	const { Files } = await import("../src/agent/files.ts");
 	const doc = await read(conversation, async (tx) => plain(await tx.doc(Files, conversation.id)));
 	return doc.restore?.map((made) => [made.name, made.path]);
 }
 
 test("a fork is to put back the files its own history handed over, each at its path and in its last version there", async () => {
-	const { Files } = await import("../src/agent/files.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -595,8 +595,6 @@ test("a fork is to put back the files its own history handed over, each at its p
 });
 
 test("a branch made after the assistant handed a file over finds that file in its workspace before its first command", async () => {
-	const { Files, openFileStore } = await import("../src/agent/files.ts");
-	const { workspaceExtension } = await import("../src/agent/workspace.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -658,8 +656,6 @@ test("a branch made after the assistant handed a file over finds that file in it
 });
 
 test("a branch made after a compaction shows the whole history before it, and the model reads what it would have", async () => {
-	const { CompactionEntry } = await import("@earendil-works/pi-durable");
-	const { wholeView } = await import("../src/agent/transcript.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -719,8 +715,6 @@ function said(entries: readonly { kind: string; data?: unknown }[]): string[] {
 }
 
 test("editing a message makes a version of the thread from it, one row with arrows to the others, and one thread to delete", async () => {
-	const { ForkError } = await import("../src/agent/fork-model.ts");
-	const { textOfUserEntry } = await import("../src/agent/said.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -836,7 +830,6 @@ test("editing a message makes a version of the thread from it, one row with arro
 });
 
 test("an edit whose message could not go is found again by its retry, and is no row or version meanwhile", async () => {
-	const { rename } = await import("node:fs/promises");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -897,7 +890,6 @@ test("an edit whose message could not go is found again by its retry, and is no 
 let askedAgain: ConversationId[] = [];
 
 test("the last message is asked again in a new version, unless what answered it changed something beyond it", async () => {
-	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -960,7 +952,6 @@ test("the purge of the version before forks erases a thread whose first message 
 });
 
 test("a last message whose answer failed may be asked again by its writer, in a new version that answers it", async () => {
-	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);

@@ -1,11 +1,16 @@
 // Skills: the loader holds each folder to the Agent Skills spec, the section lists what a conversation is offered, and
 // the `skill` tool returns only what the loader kept.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
+import { CREATE_MAX } from "../src/agent/calendar.ts";
+import { FILE_MAX } from "../src/agent/files.ts";
+import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/agent/note-model.ts";
+import { LATE_MS } from "../src/agent/schedules.ts";
 import {
 	loadSkills,
 	offeredSkills,
@@ -15,6 +20,7 @@ import {
 	sandboxFiles,
 	skillsExtension,
 } from "../src/agent/skills.ts";
+import { assistantName, messages, setAssistantName } from "../src/i18n.ts";
 
 /** A skills folder holding `files`, by path from the folder. */
 async function skillsDir(files: Record<string, string | Uint8Array>): Promise<string> {
@@ -244,7 +250,6 @@ test("the skill tool returns a skill's instructions, with where its files are", 
 });
 
 test("the skill tool says the assistant's name where a skill's Markdown says {assistant}, and leaves its scripts alone", async () => {
-	const { assistantName, setAssistantName } = await import("../src/i18n.ts");
 	const { skills } = await load({
 		"guide/SKILL.md": skillMd("guide", "How {assistant} works.", "You are {assistant}."),
 		"guide/references/more.md": "Ask {assistant}.\n",
@@ -346,7 +351,6 @@ test("every skill that renders pages ships the same render script, so a fix reac
 });
 
 test("every skill's Python script parses, as the sandbox's python3 will read it", async () => {
-	const { spawnSync } = await import("node:child_process");
 	const skills = await loadSkills(SKILLS_DIR);
 	const scripts = skills.flatMap((skill) =>
 		skill.files
@@ -365,11 +369,6 @@ test("every skill's Python script parses, as the sandbox's python3 will read it"
 });
 
 test("the app-guide skill quotes the interface's labels as the app writes them, and the numbers its code holds", async () => {
-	const { messages } = await import("../src/i18n.ts");
-	const { TRASH_DAYS, SPECIAL_LIMITS } = await import("../src/agent/note-model.ts");
-	const { FILE_MAX } = await import("../src/agent/files.ts");
-	const { LATE_MS } = await import("../src/agent/schedules.ts");
-	const { CREATE_MAX } = await import("../src/agent/calendar.ts");
 	const skill = (await loadSkills(SKILLS_DIR)).find((candidate) => candidate.name === "app-guide");
 	assert.ok(skill, "the app-guide skill is there");
 	assert.equal(skill.needsComputer, false, "offered in every conversation");

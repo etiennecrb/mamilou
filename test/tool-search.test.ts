@@ -9,6 +9,8 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import { AgentDoc, CompactionEntry, type Conversation, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
+import type { CatalogEntry, Mode } from "../src/agent/catalog-model.ts";
+import type { Connectors } from "./connector-fixture.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
@@ -16,9 +18,6 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { ANN, OWNER, withConnectors } = await import("./connector-fixture.ts");
-type Connectors = import("./connector-fixture.ts").Connectors;
-type CatalogEntry = import("../src/agent/catalog-model.ts").CatalogEntry;
-type Mode = import("../src/agent/catalog-model.ts").Mode;
 const { TOOL_SEARCH_EXTENSION } = await import("../src/agent/connectors.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_MCP_ADDRESS, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 const { ownModes } = await import("../src/agent/modes.ts");

@@ -5,15 +5,15 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { excerptOf, excerptText, locateExcerpt, shownNotes, withoutTitle } from "../src/agent/excerpt.ts";
+import { applyEdit } from "../src/agent/note-edit.ts";
+import { initialNotes } from "../src/agent/note-model.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { createApp } from "../src/server/app.tsx";
+import { Entries } from "../src/ui/chat.tsx";
+import { NoteExcerpt } from "../src/ui/notes.tsx";
 
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
-const { excerptOf, excerptText, locateExcerpt, shownNotes, withoutTitle } = await import("../src/agent/excerpt.ts");
-const { applyEdit } = await import("../src/agent/note-edit.ts");
-const { initialNotes } = await import("../src/agent/note-model.ts");
-const { Entries } = await import("../src/ui/chat.tsx");
-const { NoteExcerpt } = await import("../src/ui/notes.tsx");
-const { createApp } = await import("../src/server/app.tsx");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 const TRIP = [

@@ -6,10 +6,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CompactionEntry } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { NOTICE } from "../src/agent/steps.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { NOTICE } = await import("../src/agent/steps.ts");
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";

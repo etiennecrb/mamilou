@@ -7,18 +7,17 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { LibraryError } from "../src/agent/library.ts";
+import { initialNotes } from "../src/agent/note-model.ts";
+import { findNote, NoteError } from "../src/agent/note-names.ts";
+import { NoteHistory, Notes } from "../src/agent/notes.ts";
+import { Thread } from "../src/agent/threads.ts";
+import { createApp } from "../src/server/app.tsx";
 import { until } from "./until.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
-
-const { createApp } = await import("../src/server/app.tsx");
-const { NoteError, findNote } = await import("../src/agent/note-names.ts");
-const { NoteHistory, Notes } = await import("../src/agent/notes.ts");
-const { initialNotes } = await import("../src/agent/note-model.ts");
-const { Thread } = await import("../src/agent/threads.ts");
 
 const post = (path: string, values: Record<string, string>, from?: string, target?: string) =>
 	new Request(`http://localhost${path}`, {
@@ -32,7 +31,6 @@ const post = (path: string, values: Record<string, string>, from?: string, targe
 	});
 
 test("a document added to the library by a hash no longer stored is refused with the library's reason", async () => {
-	const { LibraryError } = await import("../src/agent/library.ts");
 	const agent = await openAgent();
 	try {
 		const family = (await agent.as(OWNER).notes.read()).notes.find((note) => note.special === "family");

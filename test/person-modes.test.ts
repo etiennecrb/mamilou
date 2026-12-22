@@ -18,6 +18,8 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { CatalogEntry, Mode } from "../src/agent/catalog-model.ts";
+import type { GuardCall, Verdict } from "../src/agent/guard.ts";
 import { until } from "./until.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
@@ -29,15 +31,11 @@ const { isApprovalRequest } = await import("../src/agent/ask.ts");
 const { Catalog } = await import("../src/agent/catalog-model.ts");
 const { catalog } = await import("../src/agent/catalog.ts");
 const { keyPurpose } = await import("../src/agent/catalog-keys.ts");
-type CatalogEntry = import("../src/agent/catalog-model.ts").CatalogEntry;
-type Mode = import("../src/agent/catalog-model.ts").Mode;
 const { connectorHost } = await import("../src/agent/connector-host.ts");
 const { Connections, connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } = await import(
 	"../src/agent/connectors.ts"
 );
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
-type Verdict = import("../src/agent/guard.ts").Verdict;
-type GuardCall = import("../src/agent/guard.ts").GuardCall;
 const { buildModels } = await import("../src/agent/models.ts");
 const { allow, modeIn, OwnModeError, ownModes } = await import("../src/agent/modes.ts");
 const { sealer } = await import("../src/agent/seal.ts");

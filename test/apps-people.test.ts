@@ -7,18 +7,18 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { AppsDoc } from "../src/agent/apps-model.ts";
+import { AppsError } from "../src/agent/apps-reach.ts";
+import { cliquetEmbed } from "../src/agent/cliquet.ts";
+import { FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
+import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { createApp } from "../src/server/app.tsx";
 import { until } from "./until.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
-const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
-const { FAMILY_GROUP } = await import("../src/agent/cliquet-login.ts");
-const { AppsDoc } = await import("../src/agent/apps-model.ts");
-const { AppsError } = await import("../src/agent/apps-reach.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { createRegistry, Harness } = await import("@earendil-works/pi-durable");
-const { openNodeSqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite/node");
-const { viewState } = await import("../src/agent/transcript.ts");
 
 const OWNER = "me@localhost";
 /** Made-up people of the family, besides the owner. */
@@ -739,7 +739,6 @@ test("an app deleted is hidden no more, those hidden for everyone before each pe
 
 test("a person the owner turned building off for may delete no app, the family's account's included, nor upload to a draft, until it is on again", async () => {
 	fauxApps.reset();
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const page = createApp(agent, { identify: async () => LEO });
 	const post = async (path: string, body: Record<string, string>) =>

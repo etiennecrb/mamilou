@@ -3,14 +3,11 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { applyEdit } = await import("../src/agent/note-edit.ts");
-const { initialNotes } = await import("../src/agent/note-model.ts");
-const { markdown } = await import("../src/ui/markdown.ts");
-const { createApp } = await import("../src/server/app.tsx");
-type Source = import("../src/agent/note-model.ts").Source;
-type NotesData = import("../src/agent/note-model.ts").NotesData;
+import { context, openAgent } from "../src/agent/agent.ts";
+import { applyEdit } from "../src/agent/note-edit.ts";
+import { initialNotes, type NotesData, type Source } from "../src/agent/note-model.ts";
+import { createApp } from "../src/server/app.tsx";
+import { markdown } from "../src/ui/markdown.ts";
 
 const page: Source = { by: "page", at: 1_000, person: "me@localhost" };
 const LIST = "## This week\n\n- [x] Milk\n- [ ] Bread\n- [ ] Milk\n\nNot a box";

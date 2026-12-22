@@ -2,25 +2,35 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
+import { APPROVAL, GRANT } from "../src/agent/ask.ts";
+import { CALENDAR_ANSWER } from "../src/agent/calendar.ts";
 import type { ChatSummary } from "../src/agent/chat-list.ts";
-import type { Note } from "../src/agent/note-model.ts";
+import { initialNotes, type Note } from "../src/agent/note-model.ts";
+import { SCHEDULING } from "../src/agent/schedules.ts";
 import { preferredLanguage, t } from "../src/i18n.ts";
+import { AppDeleteDialog, AppsView } from "../src/ui/apps.tsx";
+import { Entries } from "../src/ui/chat.tsx";
+import { Composer } from "../src/ui/composer.tsx";
+import { ConversationPage, ThreadActions, ThreadHeader } from "../src/ui/conversation-page.tsx";
+import { ArtifactCard, ImageViewer, MessageFiles, RefusedChip, UploadChip } from "../src/ui/files.tsx";
+import { FolderIcon, ListChecksIcon, NotebookIcon } from "../src/ui/icons.tsx";
+import { LibrarySection } from "../src/ui/library.tsx";
+import { Live } from "../src/ui/live.tsx";
+import { linkLabel } from "../src/ui/markdown.ts";
+import { MessageMenu } from "../src/ui/message.tsx";
+import { NotesIndex, NoteView } from "../src/ui/notes.tsx";
+import { OfflinePage } from "../src/ui/offline.tsx";
+import { AppPage, ConnectorsPage } from "../src/ui/page.tsx";
+import { PanelBody, PanelCount, panelOf } from "../src/ui/panel.tsx";
+import { FilePreview, PREVIEW_ROWS, parseDelimited } from "../src/ui/preview.tsx";
+import { ProjectView } from "../src/ui/projects.tsx";
+import { SearchDialog, SearchResultsList } from "../src/ui/search.tsx";
+import { SettingsDialog } from "../src/ui/settings.tsx";
+import { Sidebar, ThreadDialogs, ThreadList } from "../src/ui/sidebar.tsx";
 
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
-
-const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
-const { APPROVAL, GRANT } = await import("../src/agent/ask.ts");
-const { CALENDAR_ANSWER } = await import("../src/agent/calendar.ts");
-const { SCHEDULING } = await import("../src/agent/schedules.ts");
-const { Entries } = await import("../src/ui/chat.tsx");
-const { Live } = await import("../src/ui/live.tsx");
-const { MessageMenu } = await import("../src/ui/message.tsx");
-const { AppPage, ConnectorsPage } = await import("../src/ui/page.tsx");
-const { ConversationPage, ThreadActions, ThreadHeader } = await import("../src/ui/conversation-page.tsx");
-const { SearchDialog, SearchResultsList } = await import("../src/ui/search.tsx");
-const { SettingsDialog } = await import("../src/ui/settings.tsx");
-const { Sidebar, ThreadList, ThreadDialogs } = await import("../src/ui/sidebar.tsx");
 
 let nextId = 1;
 const user = (text: string, timestamp = 0) => ({
@@ -1054,7 +1064,6 @@ test("the sidebar groups threads: starred, then by day for two weeks, then older
 });
 
 test("the sidebar shows ten threads after the starred ones, the open one always, and Show more for the rest", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
 	const notes = initialNotes();
 	const you = notes.notes[0];
 	assert.ok(you !== undefined);
@@ -1085,7 +1094,6 @@ test("the sidebar shows ten threads after the starred ones, the open one always,
 });
 
 test("a project's row in the sidebar is a link to its page with its menu, and no conversation under it", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
 	const notes = initialNotes();
 	const you = notes.notes[0];
 	assert.ok(you !== undefined);
@@ -1926,7 +1934,6 @@ test("the addresses in the person's message are links to a new tab, shown as the
 	assert.ok(out.includes("&lt;b&gt;ok&lt;/b&gt;"), "the rest is text, escaped");
 	assert.ok(out.includes("</a>\net "), "the line break stays where it was written");
 
-	const { linkLabel } = await import("../src/ui/markdown.ts");
 	assert.equal(linkLabel("https://fr.wikipedia.org/wiki/Djerba_(île)"), "fr.wikipedia.org/wiki/Djerba_(île)");
 	assert.equal(linkLabel("https://example.com/search?q=lyon"), "example.com/search…", "a query is left out");
 	assert.equal(linkLabel("http://localhost:8080/c/12/"), "localhost:8080/c/12");
@@ -2001,7 +2008,6 @@ test("the messages before a compaction stay above its divider, and a turn it cut
 	const running = await drawn([...before, compaction()], { "pi.live": { run: { taskId: 1, inputs: [] } } });
 	assert.ok(running.search(SUMMARIZED) < running.indexOf("Looking at the dates."));
 
-	const { panelOf } = await import("../src/ui/panel.tsx");
 	assert.deepEqual(
 		panelOf([...before, ...kept, compaction(), ...next] as never).outputs.map((file) => file.name),
 		["Trip.pdf"],
@@ -2308,7 +2314,6 @@ test("pictures shown in one call are one whole with its caption, or a gallery of
 });
 
 test("an image opens over the whole screen in the page's one image viewer, its download or sharing in a bar across its top", async () => {
-	const { ArtifactCard, ImageViewer } = await import("../src/ui/files.tsx");
 	const chart = { sha: "d".repeat(64), name: "chart.png", size: 4096, type: "image/png", origin: "artifact" as const };
 	const card = await html(ArtifactCard({ conversation: 3 as ChatSummary["id"], file: chart, language: "en" }));
 	assert.match(card, /<a href="\/c\/3\/files\/d{64}\/chart.png" data-view-image="chart.png" target="_blank"/);
@@ -2395,8 +2400,6 @@ test("a conversation's page has the panel, closed, with its button in the header
 });
 
 test("the panel lists a conversation's plan, files, notes and web pages, newest first, each as the transcript opens it", async () => {
-	const { PanelBody, PanelCount, panelOf } = await import("../src/ui/panel.tsx");
-	const { initialNotes } = await import("../src/agent/note-model.ts");
 	const photo = { sha: "a".repeat(64), name: "plan.jpg", size: 2000, type: "image/jpeg", origin: "upload" };
 	const memo = { sha: "b".repeat(64), name: "memo.md", size: 1200, type: "text/markdown", origin: "upload" };
 	const report = { sha: "c".repeat(64), name: "report.pdf", size: 52_000, type: "application/pdf", origin: "artifact" };
@@ -2550,7 +2553,6 @@ test("the panel lists a conversation's plan, files, notes and web pages, newest 
 });
 
 test("past eight web pages, the panel folds the rest under how many more there are", async () => {
-	const { PanelBody, panelOf } = await import("../src/ui/panel.tsx");
 	const text = Array.from({ length: 11 }, (_, index) => `Title: Page ${index}\nURL: https://example.com/${index}`).join(
 		"\n\n",
 	);
@@ -2579,8 +2581,6 @@ test("past eight web pages, the panel folds the rest under how many more there a
 });
 
 test("the composer picks files through its own button and template, shows their upload and the send under way, and a refused upload says why", async () => {
-	const { Composer } = await import("../src/ui/composer.tsx");
-	const { RefusedChip, UploadChip } = await import("../src/ui/files.tsx");
 	const composer = await html(Composer({ post: "/new/messages", language: "fr" }));
 	assert.match(composer, /<input id="composer-file-input" type="file" multiple="" hidden=""/);
 	assert.ok(composer.includes('aria-label="Ajouter des fichiers et réglages"'), "the + opens a menu");
@@ -2669,7 +2669,6 @@ test("the composer has a mic with animated sound bars left of Send only with dic
 });
 
 test("the composer's model picker names the entry right of the +, ticks it among every entry, and says when one left MODELS", async () => {
-	const { Composer } = await import("../src/ui/composer.tsx");
 	const options = [
 		{ name: "Quick", model: "faux-1", thinking: "off" as const, default: true as const },
 		{ name: "Deep <b>", model: "faux-2", thinking: "high" as const },
@@ -2734,7 +2733,6 @@ test("the composer's model picker names the entry right of the +, ticks it among
 });
 
 test("a CSV is read with its own delimiter, quotes understood, and a TSV with tabs", async () => {
-	const { parseDelimited } = await import("../src/ui/preview.tsx");
 	// A French spreadsheet writes semicolons; a quoted field may hold the delimiter, a line break and doubled quotes.
 	assert.deepEqual(
 		parseDelimited('﻿poste;montant;note\nCourses;420;"pain; lait"\r\nÉnergie;135;"dit ""cher""\nencore"\n'),
@@ -2755,7 +2753,6 @@ test("a CSV is read with its own delimiter, quotes understood, and a TSV with ta
 });
 
 test("a text file's preview renders Markdown safely, a CSV as a table, JSON indented, and says when it is cut", async () => {
-	const { FilePreview, PREVIEW_ROWS } = await import("../src/ui/preview.tsx");
 	const preview = (type: string, text: string, cut = false) => html(FilePreview({ type, text, cut, language: "fr" }));
 
 	const recipe = await preview("text/markdown", "# Crêpes\n\n- farine\n- **œufs**\n\n<script>alert(1)</script>");
@@ -2793,7 +2790,6 @@ test("a text file's preview renders Markdown safely, a CSV as a table, JSON inde
 });
 
 test("a JSON file's preview keeps each number as the file writes it", async () => {
-	const { FilePreview } = await import("../src/ui/preview.tsx");
 	const text = '{"id":12345678901234567890,"price":1.0,"far":1e400,"none":-0,"list":[1,2.50],"text":"1.0","on":true}';
 	const out = await html(FilePreview({ type: "application/json", text, cut: false, language: "en" }));
 	const shown = out.replace(/<[^>]+>/g, "").replaceAll("&quot;", '"');
@@ -2801,7 +2797,6 @@ test("a JSON file's preview keeps each number as the file writes it", async () =
 });
 
 test("a text file or a PDF opens in the viewer, from a message or from the assistant's card, whose view button says so", async () => {
-	const { ArtifactCard, MessageFiles } = await import("../src/ui/files.tsx");
 	const notes = { sha: "e".repeat(64), name: "notes.md", size: 120, type: "text/markdown", origin: "upload" as const };
 	const lease = {
 		sha: "9".repeat(64),
@@ -2890,7 +2885,6 @@ test("the composer says when the device is offline, in the interface language", 
 });
 
 test("the offline page follows the preferences and loads only versioned files of the app, which the worker caches", async () => {
-	const { OfflinePage } = await import("../src/ui/offline.tsx");
 	const out = await html(OfflinePage({ language: "fr", theme: "dark", assetVersion: "test-build" }));
 	assert.match(out, /^<html lang="fr" data-theme="dark" class="dark">/);
 	assert.ok(out.includes("Impossible de joindre Mamilou"));
@@ -3015,8 +3009,6 @@ test("a link to the app's own pages opens in place, any other link in a new tab"
 });
 
 test("the Notes page pins Family in a card, with what it holds, and the date only once it changed", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { NotesIndex } = await import("../src/ui/notes.tsx");
 	const notes = initialNotes();
 	const family = notes.notes[0];
 	assert.ok(family !== undefined);
@@ -3054,7 +3046,6 @@ test("the Notes page pins Family in a card, with what it holds, and the date onl
 		new RegExp(`data-note-row="${id}"[^>]*><a href="/notes/${id}"><span class="notes-row-icon">(<svg.*?</svg>)`).exec(
 			out,
 		)?.[1];
-	const { ListChecksIcon, FolderIcon, NotebookIcon } = await import("../src/ui/icons.tsx");
 	assert.equal(iconOf(3), await html(ListChecksIcon()));
 	assert.equal(iconOf(4), await html(ListChecksIcon()));
 	assert.equal(iconOf(5), await html(NotebookIcon()));
@@ -3070,8 +3061,6 @@ test("the Notes page pins Family in a card, with what it holds, and the date onl
 });
 
 test("a note's pane names it in its header, says whose it is, and keeps its actions in a menu", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { NoteView } = await import("../src/ui/notes.tsx");
 	const notes = initialNotes();
 	const family = notes.notes[0];
 	assert.ok(family !== undefined);
@@ -3130,11 +3119,6 @@ test("a note's pane names it in its header, says whose it is, and keeps its acti
 });
 
 test("an empty list says so beside its kind's icon, with a conversation to start where one would fill it", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { NotesIndex } = await import("../src/ui/notes.tsx");
-	const { AppsView } = await import("../src/ui/apps.tsx");
-	const { ProjectView } = await import("../src/ui/projects.tsx");
-	const { LibrarySection } = await import("../src/ui/library.tsx");
 	const start =
 		/<a class="btn" data-variant="outline" data-size="sm" href="\/"><svg[^>]*>.*?<\/svg>Start a conversation<\/a>/;
 
@@ -3195,8 +3179,6 @@ test("an empty list says so beside its kind's icon, with a conversation to start
 });
 
 test("a project's page shows the top of its note, cut after whole blocks or a list's whole items, with its boxes ticked on their own lines", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { ProjectView } = await import("../src/ui/projects.tsx");
 	const family = initialNotes().notes[0];
 	assert.ok(family !== undefined);
 	const items = Array.from({ length: 150 }, (_, index) => `- [${index === 4 ? "x" : " "}] Item ${index + 1}`);
@@ -3280,8 +3262,6 @@ test("a project's page shows the top of its note, cut after whole blocks or a li
 });
 
 test("a project's note card says when the note last changed and where, as its versions do", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { ProjectView } = await import("../src/ui/projects.tsx");
 	const family = initialNotes().notes[0];
 	assert.ok(family !== undefined);
 	const note = {
@@ -3333,8 +3313,6 @@ test("a project's note card says when the note last changed and where, as its ve
 });
 
 test("a project's conversations show five, those waiting for an answer first, then the latest, each saying what it did, then Show all", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	const { ProjectView } = await import("../src/ui/projects.tsx");
 	const family = initialNotes().notes[0];
 	assert.ok(family !== undefined);
 	const note = { ...family, id: 7, special: undefined, project: true as const, title: "Lisbon", summary: "" };
@@ -3414,7 +3392,6 @@ test("a project's conversations show five, those waiting for an answer first, th
 });
 
 test("the Apps page shows the viewer's own apps, each shared or theirs alone, then the family's with who made each", async () => {
-	const { AppsView } = await import("../src/ui/apps.tsx");
 	const shopping = {
 		app: "family/shopping",
 		owner: "family",
@@ -3507,7 +3484,6 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 		/data-dialog-open="app-delete-dialog" data-app-delete="family\/shopping" data-app-title="Shopping" data-app-name="shopping"/,
 	);
 	// Its dialog names the app as its tile does, and shows the name to type as code, both filled in by app/apps.js.
-	const { AppDeleteDialog } = await import("../src/ui/apps.tsx");
 	const dialog = await html(AppDeleteDialog({ language: "en" }));
 	assert.match(dialog, /<h2 id="app-delete-title">Delete <span data-app-delete-title="true"><\/span>\?<\/h2>/);
 	assert.match(
@@ -3555,7 +3531,6 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 });
 
 test("two apps whose owner and name read the same once joined keep element ids of their own on the page", async () => {
-	const { AppsView } = await import("../src/ui/apps.tsx");
 	const row = (owner: string, name: string) => ({ app: `${owner}/${name}`, owner, description: "", roles: [] });
 	const family = [row("ana", "hau-budget"), row("ana-hau", "budget")];
 	const page = {
@@ -3759,7 +3734,6 @@ test("an approval card shows its tool's icon and name, and its arguments as text
 });
 
 test("the panel lists the tools allowed in the conversation, each with a button that takes it back", async () => {
-	const { PanelBody, panelOf } = await import("../src/ui/panel.tsx");
 	const out = await html(
 		PanelBody({
 			conversation: 3 as ChatSummary["id"],
@@ -3888,7 +3862,6 @@ test("an answer that saved to a note ends with a chip that opens it, one per not
 });
 
 test("a chip names its note as the panel does: the family's in the page's language, another by its title now", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
 	const data = initialNotes();
 	const family = data.notes.find((note) => note.special === "family");
 	assert.ok(family);
@@ -3952,8 +3925,6 @@ test("an edit that left the note as it was makes no chip, and its answer's other
 });
 
 test("a note's chip offers Undo, asks first once the note changed since, and offers Redo once undone, in both languages", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	type Note = import("../src/agent/note-model.ts").Note;
 	const source = { by: "page" as const, at: 1 };
 	const list = (revision: number, body: string, state: Note["state"] = "active"): Note => ({
 		id: 7,
@@ -4041,8 +4012,6 @@ test("a note's chip offers Undo, asks first once the note changed since, and off
 });
 
 test("a chip of a note the answer started puts it in the trash, and brings it back", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	type Note = import("../src/agent/note-model.ts").Note;
 	const source = { by: "page" as const, at: 1 };
 	const list = (revision: number, body: string, state: Note["state"] = "active"): Note => ({
 		id: 7,
@@ -4087,8 +4056,6 @@ test("a chip of a note the answer started puts it in the trash, and brings it ba
 });
 
 test("a chip offers to give the family a note of the reader's own the answer started, asking first, and no other", async () => {
-	const { initialNotes } = await import("../src/agent/note-model.ts");
-	type Note = import("../src/agent/note-model.ts").Note;
 	const source = { by: "page" as const, at: 1 };
 	const own = (changes: Partial<Note> = {}): Note => ({
 		id: 7,
@@ -4183,7 +4150,6 @@ test("a chip offers to give the family a note of the reader's own the answer sta
 });
 
 test("the composer brings an empty, faded copy of a message for the page to show while it is on its way", async () => {
-	const { Composer } = await import("../src/ui/composer.tsx");
 	const composer = await html(Composer({ post: "/c/1/messages", language: "fr" }));
 	const template = composer.match(/<template id="pending-message">(.*?)<\/template>/s)?.[1];
 	assert.ok(template, "the composer has the template");

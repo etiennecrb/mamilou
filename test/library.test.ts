@@ -48,7 +48,17 @@ import { isGrantRequest, isStep } from "../src/agent/steps.ts";
 import { chatSource, Thread } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { Composer } from "../src/ui/composer.tsx";
-import { GrantCard, grantLine, LibrarySection, libraryPaths } from "../src/ui/library.tsx";
+import { DocumentsView } from "../src/ui/documents.tsx";
+import { MessageFiles } from "../src/ui/files.tsx";
+import {
+	DescriptionForm,
+	GrantCard,
+	grantLine,
+	LibraryHistory,
+	LibrarySection,
+	libraryPaths,
+} from "../src/ui/library.tsx";
+import { PanelBody } from "../src/ui/panel.tsx";
 
 const page = (at = 1_000): Source => ({ by: "page", at });
 const sha = (digit: string) => digit.repeat(64);
@@ -611,7 +621,6 @@ test("a library's section lists its files, each with its description alone, and 
 });
 
 test("the Documents page lists the family's documents, then the projects' that have any, the archived ones last", async () => {
-	const { DocumentsView } = await import("../src/ui/documents.tsx");
 	const view = await html(
 		DocumentsView({
 			family: { note: 2, data: families() },
@@ -643,7 +652,6 @@ test("the Documents page lists the family's documents, then the projects' that h
 });
 
 test("a project's page lists its documents compact, the latest five, then Show all, and the Documents page lists them whole", async () => {
-	const { DocumentsView } = await import("../src/ui/documents.tsx");
 	const DAY = 24 * 60 * 60 * 1000;
 	let data = emptyLibrary();
 	for (let index = 1; index <= 7; index++) {
@@ -714,7 +722,6 @@ test("a project's page lists its documents compact, the latest five, then Show a
 });
 
 test("a document is a line: its type's icon, its name over its description, and a menu whose History opens in the viewer", async () => {
-	const { DescriptionForm, LibraryHistory } = await import("../src/ui/library.tsx");
 	let data = addToLibrary(
 		emptyLibrary(),
 		{ ...lease, name: "budget.xlsx", type: "application/zip" },
@@ -795,7 +802,6 @@ test("a library's files open as a chat's do: a PDF and a text file in the viewer
 });
 
 test("a panel file's menu adds it to the documents, as a version when the name is taken, downloads it and deletes it", async () => {
-	const { PanelBody } = await import("../src/ui/panel.tsx");
 	const upload: StoredFile = { ...lease, sha: sha("9"), origin: "upload" };
 	const menu = (file: StoredFile, library: LibraryData, removed: string[] = []) =>
 		html(
@@ -830,7 +836,6 @@ test("a panel file's menu adds it to the documents, as a version when the name i
 	assert.match(there, /disabled="" aria-disabled="true"><svg[^>]*>.*?<\/svg>In the documents/);
 	// Deleted, it is gone from the panel; where the transcript had it, it says so, with no link left.
 	assert.doesNotMatch(await menu(upload, emptyLibrary(), [`${sha("9")}/lease.pdf`]), /lease\.pdf/);
-	const { MessageFiles } = await import("../src/ui/files.tsx");
 	const message = await html(
 		MessageFiles({
 			conversation: 4 as never,

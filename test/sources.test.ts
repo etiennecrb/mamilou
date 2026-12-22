@@ -2,12 +2,11 @@
 // which numbers, and that a mark is drawn only for a page the turn's web tools returned.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-const { turnPages } = await import("../src/ui/sources.tsx");
-const { assistantExtension } = await import("../src/agent/tools.ts");
-const { markdown } = await import("../src/ui/markdown.ts");
-const { Entries } = await import("../src/ui/chat.tsx");
-const { Live } = await import("../src/ui/live.tsx");
+import { assistantExtension } from "../src/agent/tools.ts";
+import { Entries } from "../src/ui/chat.tsx";
+import { Live } from "../src/ui/live.tsx";
+import { markdown } from "../src/ui/markdown.ts";
+import { turnPages } from "../src/ui/sources.tsx";
 
 const SEARCH = "mcp__exa__web_search_exa";
 const FETCH = "mcp__exa__web_fetch_exa";

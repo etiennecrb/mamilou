@@ -15,19 +15,18 @@ import {
 	Harness,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { SCHEDULE_RUN_TASK } from "../src/agent/schedules.ts";
+import { changeThread, openDatabase, purgeDeleted, Thread, threadFromV2 } from "../src/agent/threads.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import { runTasks } from "./revisions.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const { changeThread, openDatabase, purgeDeleted, Thread, threadFromV2 } = await import("../src/agent/threads.ts");
-const { SCHEDULE_RUN_TASK } = await import("../src/agent/schedules.ts");
-const { FAUX_MODELS } = await import("../src/config.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { SqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite");
-const { openNodeSqliteDatabase } = await import("@earendil-works/pi-durable/storage/sqlite/node");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /**

@@ -6,15 +6,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { completeText } from "../src/agent/complete.ts";
+import { devModelProvider } from "../src/agent/dev-model.ts";
+import { GUARD_PROMPT } from "../src/agent/guard.ts";
+import { entriesOf } from "../src/agent/models.ts";
+import { RECAP, RECAP_PROMPT } from "../src/agent/recap.ts";
+import { TITLE_PROMPT } from "../src/agent/title.ts";
 import { until } from "./until.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { completeText } = await import("../src/agent/complete.ts");
-const { devModelProvider } = await import("../src/agent/dev-model.ts");
-const { GUARD_PROMPT } = await import("../src/agent/guard.ts");
-const { entriesOf } = await import("../src/agent/models.ts");
-const { RECAP, RECAP_PROMPT } = await import("../src/agent/recap.ts");
-const { TITLE_PROMPT } = await import("../src/agent/title.ts");
 
 const OWNER = "me@localhost";
 

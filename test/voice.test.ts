@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { Voices } from "../src/agent/voice.ts";
+import type { SpeechSetting, TranscriptionSetting } from "../src/config.ts";
 import { fakeClock } from "./fake-clock.ts";
 
 process.env.TZ = "Europe/Paris";
@@ -19,9 +21,6 @@ const { createApp } = await import("../src/server/app.tsx");
 const { t } = await import("../src/i18n.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
-type Voices = import("../src/agent/voice.ts").Voices;
-type TranscriptionSetting = import("../src/config.ts").TranscriptionSetting;
-type SpeechSetting = import("../src/config.ts").SpeechSetting;
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";

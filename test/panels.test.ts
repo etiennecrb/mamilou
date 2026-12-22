@@ -5,15 +5,18 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { DEV_PANEL_HTML, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
-const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { familyApps } from "../src/agent/apps.ts";
+import { AppsDoc, SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
+import { isPanelTool } from "../src/agent/apps-service.ts";
+import { DEV_PANEL_HTML, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
+import { APP_PAGE_TYPE, keptScreenOf } from "../src/agent/mcp.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { createApp } from "../src/server/app.tsx";
 
 const OWNER = "me@localhost";
-const { familyApps } = await import("../src/agent/apps.ts");
-const { APP_PAGE_TYPE, keptScreenOf } = await import("../src/agent/mcp.ts");
-const { isPanelTool } = await import("../src/agent/apps-service.ts");
 
 const PANEL = "ui://cliquet/upload-1234.html";
 const RENDERER = "ui://cliquet/screen-1234.html";
@@ -27,9 +30,6 @@ const ASKED = {
 
 /** The family's apps over a stand-in endpoint, which records what it was asked. */
 async function panelApps(listed: Record<string, string> = {}, gone: readonly string[] = []) {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -204,7 +204,6 @@ test("a panel calls only its one tool, naming again the draft or the reference i
 });
 
 test("a draft's upload panel in a private conversation sends as the family's account for one of the family's apps, as its call went, else as the viewer", async () => {
-	const { AppsDoc } = await import("../src/agent/apps-model.ts");
 	const { apps, calls, callers, harness } = await panelApps();
 	await harness.commit(async (tx) => {
 		const doc = await tx.doc(AppsDoc);
@@ -356,7 +355,6 @@ test("a screen given `message` says so when it starts, and its messages go there
 });
 
 test("the model's request for a file leaves a chip whose panel uploads in parts through the app, then starts a turn as the app's", async () => {
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openAgent(undefined, undefined, undefined, devCliquet());
 	const app = createApp(agent);
 	const stranger = createApp(agent, { identify: async () => "you@localhost" });

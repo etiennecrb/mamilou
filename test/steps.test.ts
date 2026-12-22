@@ -5,18 +5,16 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
+import { context, openAgent } from "../src/agent/agent.ts";
+import { RECAP, RECAP_MAX, recapRequest } from "../src/agent/recap.ts";
+import { callStates, groupId, isCard, isShown, isStep, runsOf, stepId } from "../src/agent/steps.ts";
+import { cleanAnswer } from "../src/agent/text.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { Entries, entriesKey } from "../src/ui/chat.tsx";
+import { Live } from "../src/ui/live.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
-
-const { RECAP, RECAP_MAX, recapRequest } = await import("../src/agent/recap.ts");
-const { cleanAnswer } = await import("../src/agent/text.ts");
-const { groupId, isShown, isStep, runsOf, stepId } = await import("../src/agent/steps.ts");
-const { Entries, entriesKey } = await import("../src/ui/chat.tsx");
-const { Live } = await import("../src/ui/live.tsx");
 
 let nextId = 1;
 const user = (text: string) => ({
@@ -364,7 +362,6 @@ test("a finished turn's group gets the model's recap, written as an entry the tr
 });
 
 test("a call held for approval is a card, never a step, on the page and in the recap alike", async () => {
-	const { callStates, isCard } = await import("../src/agent/steps.ts");
 	const fetch = call("h", "mcp__exa__web_fetch_exa") as never;
 	const entries = [
 		{

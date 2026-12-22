@@ -5,14 +5,14 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { ASK_TOOL } from "../src/agent/ask.ts";
 import type { ChatSummary } from "../src/agent/chat-list.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
+import { find, GROUP_MAX, snippetOf, TEXT_CONVERSATIONS, written } from "../src/agent/search.ts";
+import { firstMessage } from "../src/agent/steps.ts";
+import { createApp } from "../src/server/app.tsx";
 
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { createApp } = await import("../src/server/app.tsx");
-const { ASK_TOOL } = await import("../src/agent/ask.ts");
-const { firstMessage } = await import("../src/agent/steps.ts");
-const { find, GROUP_MAX, snippetOf, TEXT_CONVERSATIONS, written } = await import("../src/agent/search.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Me = ReturnType<Agent["as"]>;
 
