@@ -9,35 +9,29 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, FileError } from "@earendil-works/pi-durable/env";
-import { type FileStore, Files, type HandedOver, stillListed, workspacePath } from "./files.ts";
+import { type FileStore, Files, type RemovedFile, stillListed, workspacePath } from "./files.ts";
 import { remoteFields } from "./sandbox.ts";
 
+/** A stored file, and its path in a workspace, relative to it. */
+type StoredAt = { sha: string; path: string };
+
 /**
- * Removes `path`, relative to the workspace, as the conversation's own user. A command of the conversation can have
- * taken that user's write permission away from the folder (`chmod a-w project`), which would keep a project's file in
- * a conversation shared or moved since. As the folders' owner the user can always give it back, so a removal that
- * failed does that, for the workspace itself and the path's first folder, and tries once more.
+ * Why a file could not be put in the workspace, or taken out of it:
+ *
+ * - `unanswered`: the sandbox did not answer (a connection lost, a daemon that did not start, a call aborted), so
+ *   nothing is known of the file, and the next one would get no answer either;
+ * - `passing`: the next try may work, since the sandbox was busy or short of something (`PASSING`), or the stored copy
+ *   could not be read;
+ * - `full`: the sandbox has no room for it, which a command may make;
+ * - `refused`: the file's own, its path that cannot be written or its bytes gone from the store. Tried again before
+ *   every command, it would stop the conversation's tools for good.
  */
-async function removeOwned(env: ExecutionEnv, path: string, context: Context) {
-	const removed = await env.remove(path, { force: true }, context);
-	const top = path.split("/")[0] ?? "";
-	if (removed.ok || path.startsWith("/") || top === "" || top === "." || top === "..") {
-		return removed;
-	}
-	await env.exec(["sh", "-c", 'chmod u+rwx . && chmod -R u+rwX -- "$1"', "sh", top], { timeout: 30 }, context);
-	return env.remove(path, { force: true }, context);
-}
+type Failure = { kind: "unanswered" | "passing" | "full" | "refused"; error: unknown };
 
-/** What a `FileError` says when the sandbox answered that the file itself cannot be read or written. */
-const FILE_REFUSALS: ReadonlySet<string> = new Set([
-	"not_found",
-	"permission_denied",
-	"not_directory",
-	"is_directory",
-	"invalid",
-]);
+/** How many commands try to put a file in whose failure may pass, before it is let go. */
+const PUT_TRIES = 3;
 
-/** The system errors a sandbox may answer once and not the next time: it was busy or short of something. */
+/** The system errors a sandbox may answer once and not the next time. */
 const PASSING: ReadonlySet<string> = new Set([
 	"EIO",
 	"EBUSY",
@@ -49,88 +43,115 @@ const PASSING: ReadonlySet<string> = new Set([
 	"ETIMEDOUT",
 ]);
 
-/** How many commands try a put-back whose failure may pass, before it is let go. */
-const PUT_BACK_TRIES = 3;
+/** The system errors of a sandbox with no room left. */
+const FULL: ReadonlySet<string> = new Set(["ENOSPC", "EDQUOT"]);
+
+/** What a `FileError` says when the sandbox answered that the file itself cannot be read or written. */
+const FILE_REFUSALS: ReadonlySet<string> = new Set([
+	"not_found",
+	"permission_denied",
+	"not_directory",
+	"is_directory",
+	"invalid",
+]);
 
 /**
- * What a failed file operation says of the sandbox:
- *
- * - `unanswered`: it did not answer (a connection lost, a daemon that did not start, a call aborted), so nothing is
- *   known of the file;
- * - `passing`: it answered with a system error that may be gone at the next try (`PASSING`);
- * - `refused`: it answered anything else about the file, by one of the codes only its answer gives, or by a system
- *   error the environment has no code for (a full or read-only disk, a file where a folder should be, one this list
- *   does not know), which it keeps as the error's cause (`remoteFields`).
+ * What a failed file operation says of the sandbox. A system error the environment has no code for (a full or read-only
+ * disk, a name too long, one neither `PASSING` nor `FULL` knows) is its answer about the file too: it keeps that as the
+ * error's cause (`remoteFields`).
  */
-function failureOf(error: FileError): "unanswered" | "passing" | "refused" {
+function failureOf(error: FileError): Failure {
 	const fields = remoteFields(error.cause);
 	const code = fields?.lost === true ? undefined : fields?.code;
 	const system = typeof code === "string" && /^E[A-Z]/.test(code) ? code : undefined;
 	if (system !== undefined && PASSING.has(system)) {
-		return "passing";
+		return { kind: "passing", error };
 	}
-	return system !== undefined || FILE_REFUSALS.has(error.code) ? "refused" : "unanswered";
+	if (system !== undefined && FULL.has(system)) {
+		return { kind: "full", error };
+	}
+	return { kind: system !== undefined || FILE_REFUSALS.has(error.code) ? "refused" : "unanswered", error };
 }
 
 /**
- * Puts a file the assistant handed over back at its path in the workspace, from its stored bytes, unless a file is
- * there already: what the conversation has since is never overwritten. The environment writes a file in pieces, so the
- * bytes go under a short name of their own in the same folder first, and are moved once whole: a file at the path is
- * never a cut one, which would then be left as it is.
- *
- * Returns nothing once the put-back is settled, done or let go:
- *
- * - a sandbox that did not answer throws, every time: the command would fail anyway, and so would the next put-back;
- * - a failure that may pass, the sandbox's (`failureOf`) or a stored copy that cannot be read, is returned for the
- *   put-back to be tried again before the next command, while `again()` says so, then is let go;
- * - any other, the file's own (its bytes gone from the store, its path not writable), is let go at once: tried again
- *   before every command, it would stop the conversation's tools for good, and a missing file can be made again.
- *
- * What is let go is said in the log.
+ * Runs `operation` on `path`, and once more when its permission is denied, with the user's write permission given back:
+ * a command of the conversation can have taken it away from the folder (`chmod a-w project`), which would keep a
+ * project's file in a conversation shared or moved since, or an attachment out. As the folders' owner the user can
+ * always give it back: to the workspace itself, and in the path's first folder.
  */
-async function putBack(
+async function asOwner(
+	env: ExecutionEnv,
+	path: string,
+	context: Context,
+	operation: () => Promise<Failure | undefined>,
+): Promise<Failure | undefined> {
+	const failure = await operation();
+	const denied = (failure?.error as Partial<FileError> | undefined)?.code === "permission_denied";
+	const top = path.split("/")[0] ?? "";
+	if (!denied || top === "" || top === "." || top === "..") {
+		return failure;
+	}
+	await env.exec(["sh", "-c", 'chmod u+rwx . && chmod -R u+rwX -- "$1"', "sh", top], { timeout: 30 }, context);
+	return operation();
+}
+
+/**
+ * Where a file is written before it is moved to its path: under a short name of its own in the same folder, not the
+ * path with a suffix, since a name near the system's longest would pass it.
+ */
+function partOf({ sha, path }: StoredAt): string {
+	return `${path.slice(0, path.lastIndexOf("/") + 1)}.${sha.slice(0, 8)}.part`;
+}
+
+/**
+ * Puts a stored file at its path, over a file already there only with `replace`: what the conversation has since is
+ * never overwritten. The environment writes a file in pieces, so it is moved to its path once whole: a file there is
+ * never a cut one, which would then be left as it is.
+ */
+async function putIn(
 	env: ExecutionEnv,
 	store: FileStore,
-	made: HandedOver,
-	id: ConversationId,
-	again: () => boolean,
+	file: StoredAt,
+	replace: boolean,
 	context: Context,
-): Promise<{ failure: unknown } | undefined> {
-	const failed = (error: unknown, failure: ReturnType<typeof failureOf>) => {
-		if (failure === "unanswered") {
-			throw error;
+): Promise<Failure | undefined> {
+	if (!replace) {
+		const exists = await env.exists(file.path, context);
+		if (!exists.ok) {
+			return failureOf(exists.error);
 		}
-		if (failure === "passing" && again()) {
-			return { failure: error };
+		if (exists.value) {
+			return undefined;
 		}
-		console.error(`putting ${made.path} back in conversation ${id}'s workspace failed`, error);
-		return undefined;
-	};
-	const exists = await env.exists(made.path, context);
-	if (!exists.ok) {
-		return failed(exists.error, failureOf(exists.error));
-	}
-	if (exists.value) {
-		return undefined;
 	}
 	let bytes: Uint8Array;
 	try {
-		bytes = await store.read(made.sha);
+		bytes = await store.read(file.sha);
 	} catch (error) {
-		return failed(error, (error as NodeJS.ErrnoException).code === "ENOENT" ? "refused" : "passing");
+		return { kind: (error as NodeJS.ErrnoException).code === "ENOENT" ? "refused" : "passing", error };
 	}
-	// Not the path with a suffix: a name near the system's longest would pass it.
-	const whole = `${made.path.slice(0, made.path.lastIndexOf("/") + 1)}.${made.sha.slice(0, 8)}.part`;
-	const written = await env.writeFile(whole, bytes, context);
-	const moved = written.ok ? await env.renameFile(whole, made.path, context) : written;
+	const part = partOf(file);
+	const written = await env.writeFile(part, bytes, context);
+	const moved = written.ok ? await env.renameFile(part, file.path, context) : written;
 	if (moved.ok) {
 		return undefined;
 	}
-	const retry = failed(moved.error, failureOf(moved.error));
-	if (retry === undefined) {
-		await env.remove(whole, { force: true }, context);
+	const failure = failureOf(moved.error);
+	if (failure.kind !== "unanswered") {
+		await env.remove(part, { force: true }, context);
 	}
-	return retry;
+	return failure;
+}
+
+/** Takes a file out of the workspace, and what a copy of it cut short may have left beside it. */
+async function takeOut(env: ExecutionEnv, file: StoredAt, context: Context): Promise<Failure | undefined> {
+	for (const path of [file.path, partOf(file)]) {
+		const removed = await env.remove(path, { force: true }, context);
+		if (!removed.ok) {
+			return failureOf(removed.error);
+		}
+	}
+	return undefined;
 }
 
 /**
@@ -138,113 +159,153 @@ async function putBack(
  * it, what the conversation lists.
  */
 export function workspaceFiles(store: FileStore) {
-	// The attachments, assets and library files each conversation has in its workspace, as far as this process knows, by
-	// hash and path. After a restart a file is looked for once more, and copied only if it is missing: one the assistant
-	// edited stays edited. A library file is copied again then, and whenever its version changes. The files the person
-	// deleted are removed first, once: the list stops naming their path, so a later file there stays. In a fork, the
-	// files its history handed over are put back next, once too (`Files`' `restore`).
-	const placed = new Map<ConversationId, Set<string>>();
+	// The attachments, assets and library files each conversation has in its workspace, as far as this process knows: the
+	// hash of the file last put at each path. After a restart a file is looked for once more, and copied only if it is
+	// missing: one the assistant edited stays edited. A library file is copied again then, and whenever its version
+	// changes.
+	const placed = new Map<ConversationId, Map<string, string>>();
 	// One copy at a time per conversation, so a `read` running beside a `bash` never sees a file half written.
 	const placing = new Map<ConversationId, Promise<void>>();
-	// How many commands tried a put-back whose failure may pass, by conversation, hash and path, until it is settled.
-	// In this process only: after a restart it is tried afresh.
+	// How many commands tried a file whose failure may pass, by conversation, hash and path, until it is settled. In this
+	// process only: after a restart it is tried afresh.
 	const tries = new Map<string, number>();
 
+	/**
+	 * Takes the files the person deleted out: the paths settled, and the failure of a sandbox that did not answer, which
+	 * leaves the rest for the next command. A file that cannot be removed, at a path the conversation's user cannot write
+	 * as an artifact's can be, is let go and said in the log.
+	 */
+	async function clear(
+		env: ExecutionEnv,
+		id: ConversationId,
+		removed: readonly RemovedFile[],
+		context: Context,
+	): Promise<{ gone: Set<string>; failure: Failure | undefined }> {
+		const gone = new Set<string>();
+		for (const { sha, path } of removed) {
+			if (path === undefined || gone.has(path)) {
+				continue;
+			}
+			const failure = await asOwner(env, path, context, () => takeOut(env, { sha, path }, context));
+			if (failure?.kind === "unanswered") {
+				return { gone, failure };
+			}
+			if (failure !== undefined) {
+				console.error(`removing ${path} from conversation ${id}'s workspace failed`, failure.error);
+			}
+			gone.add(path);
+		}
+		return { gone, failure: undefined };
+	}
+
+	/**
+	 * Puts `files` in by `put`, and returns those still to put in, with the failure the command is to end with. It ends
+	 * once the others are settled, in or let go, so a failure that may pass costs the conversation two commands at most,
+	 * however many files it has. A file let go is said in the log, as `doing` that failed; `keptOut` holds those let go
+	 * because the sandbox had no room for them.
+	 */
+	async function putAll<F extends StoredAt>(
+		id: ConversationId,
+		files: readonly F[],
+		put: (file: F) => Promise<Failure | undefined>,
+		doing: (path: string) => string,
+	): Promise<{ left: F[]; keptOut: F[]; failure: Failure | undefined }> {
+		const left: F[] = [];
+		const keptOut: F[] = [];
+		let first: Failure | undefined;
+		for (const [index, file] of files.entries()) {
+			const failure = await put(file);
+			if (failure?.kind === "unanswered") {
+				return { left: [...left, ...files.slice(index)], keptOut, failure: first ?? failure };
+			}
+			const key = `${id}/${file.sha}/${file.path}`;
+			const tried = (tries.get(key) ?? 0) + 1;
+			if (failure?.kind === "passing" && tried < PUT_TRIES) {
+				tries.set(key, tried);
+				left.push(file);
+				first ??= failure;
+				continue;
+			}
+			tries.delete(key);
+			if (failure !== undefined) {
+				console.error(`${doing(file.path)} conversation ${id}'s workspace failed`, failure.error);
+			}
+			if (failure?.kind === "full") {
+				keptOut.push(file);
+			}
+		}
+		return { left, keptOut, failure: first };
+	}
+
 	async function place(api: ToolExecutionApi, context: Context): Promise<void> {
-		const env = api.env;
+		const { env, conversationId: id } = api;
 		if (env === undefined) {
 			return;
 		}
-		const doc = await api.snapshot(Files, api.conversationId, context);
-		const listed = doc?.files ?? [];
-		const gone = new Set<string>();
-		for (const { path } of doc?.removed ?? []) {
-			if (path !== undefined && !gone.has(path)) {
-				const removed = await removeOwned(env, path, context);
-				// A copy that cannot be removed, at a path the conversation's user cannot write as an artifact's can be, is
-				// let go: tried again before every command, it would stop the conversation's tools for good.
-				if (!removed.ok) {
-					console.error(`removing ${path} from conversation ${api.conversationId}'s workspace failed`, removed.error);
-				}
-				gone.add(path);
-			}
+		const { files: listed = [], removed = [], restore = [] } = (await api.snapshot(Files, id, context)) ?? {};
+		const here = placed.get(id) ?? new Map<string, string>();
+		placed.set(id, here);
+
+		// The files the person deleted leave first, once: the list stops naming their path, so a later file there stays.
+		const cleared = await clear(env, id, removed, context);
+		for (const path of cleared.gone) {
+			here.delete(path);
 		}
-		// Then the files a fork's history handed over, but those the person deleted since: before what the conversation
-		// lists is placed, so a library's file there is the library's copy. The list keeps those to try again, and the
-		// command fails once the others are settled: a failure that may pass costs the conversation two commands at most,
-		// however many files it has.
-		const restore = doc?.restore ?? [];
-		const left: HandedOver[] = [];
-		let failed: { failure: unknown } | undefined;
-		for (const [index, made] of restore.entries()) {
-			if (!stillListed(listed, made)) {
-				continue;
-			}
-			const key = `${api.conversationId}/${made.sha}/${made.path}`;
-			const again = () => {
-				const tried = (tries.get(key) ?? 0) + 1;
-				tries.set(key, tried);
-				return tried < PUT_BACK_TRIES;
-			};
-			try {
-				const retry = await putBack(env, store, made, api.conversationId, again, context);
-				if (retry === undefined) {
-					tries.delete(key);
-				} else {
-					left.push(made);
-					failed ??= retry;
-				}
-			} catch (failure) {
-				// No answer: this one and those after it wait for a sandbox that does.
-				left.push(...restore.slice(index));
-				failed ??= { failure };
-				break;
-			}
-		}
-		if (gone.size > 0 || left.length < restore.length) {
+
+		// Then, in a fork, the files its history handed over are put back, once too, but those the person deleted since:
+		// before what the conversation lists is copied, so a library's file there is the library's copy.
+		const back =
+			cleared.failure === undefined
+				? await putAll(
+						id,
+						restore.filter((made) => stillListed(listed, made)),
+						(made) => putIn(env, store, made, false, context),
+						(path) => `putting ${path} back in`,
+					)
+				: { left: restore, failure: cleared.failure };
+		if (cleared.gone.size > 0 || back.left.length < restore.length) {
 			await api.commit(async (tx) => {
-				const files = await tx.doc(Files, api.conversationId);
-				if (gone.size > 0) {
-					files.removed = (files.removed ?? []).map(({ path, ...removed }) =>
-						path === undefined || gone.has(path) ? removed : { ...removed, path },
+				const doc = await tx.doc(Files, id);
+				if (cleared.gone.size > 0) {
+					doc.removed = (doc.removed ?? []).map(({ path, ...file }) =>
+						path === undefined || cleared.gone.has(path) ? file : { ...file, path },
 					);
 				}
-				if (left.length === 0) {
-					delete files.restore;
+				if (back.left.length === 0) {
+					delete doc.restore;
 				} else {
-					files.restore = left;
+					doc.restore = [...back.left];
 				}
 			}, context);
 		}
-		if (failed !== undefined) {
-			throw failed.failure;
+		if (back.failure !== undefined) {
+			throw back.failure.error;
 		}
-		const done = placed.get(api.conversationId) ?? new Set<string>();
-		placed.set(api.conversationId, done);
-		// A file listed again at a path just cleared is copied again.
-		for (const key of done) {
-			if ([...gone].some((path) => key.endsWith(`/${path}`))) {
-				done.delete(key);
+
+		// Last, what the conversation lists: the last of two at one path, as a library's file and the one added there under
+		// its name once it was removed. A library's file is the library's copy, which the assistant leaves as it is:
+		// another version replaces it.
+		const wanted = new Map(listed.map((file) => [workspacePath(file), file]));
+		const missing: (StoredAt & { replace: boolean })[] = [];
+		for (const [path, { sha, origin }] of wanted) {
+			if (path !== undefined && here.get(path) !== sha) {
+				missing.push({ sha, path, replace: origin === "library" });
 			}
 		}
-		for (const file of listed) {
-			const path = workspacePath(file);
-			const key = `${file.sha}/${path}`;
-			if (path === undefined || done.has(key)) {
-				continue;
+		const copied = await putAll(
+			id,
+			missing,
+			(file) => asOwner(env, file.path, context, () => putIn(env, store, file, file.replace, context)),
+			(path) => `copying ${path} into`,
+		);
+		for (const file of missing) {
+			// One kept out for want of room is tried again before the next command, since this one may make some.
+			if (!copied.left.includes(file) && !copied.keptOut.includes(file)) {
+				here.set(file.path, file.sha);
 			}
-			const exists = await env.exists(path, context);
-			if (!exists.ok) {
-				throw exists.error;
-			}
-			// A library's file is the library's copy, which the assistant leaves as it is: a newer version replaces it.
-			if (!exists.value || file.origin === "library") {
-				const written = await env.writeFile(path, await store.read(file.sha), context);
-				if (!written.ok) {
-					throw written.error;
-				}
-			}
-			done.add(key);
+		}
+		if (copied.failure !== undefined) {
+			throw copied.failure.error;
 		}
 	}
 
