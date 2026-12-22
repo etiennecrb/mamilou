@@ -58,13 +58,27 @@ const conversationsOf = (person: string, shared = true) =>
 		turnPersonOf: async () => person,
 	}) as unknown as AppsDeps["conversations"];
 
+/** A harness that keeps the apps' lists alone, in memory: none at first. */
+function listsOnly(): AppsDeps["harness"] {
+	let kept: unknown;
+	const harness = {
+		snapshot: async () => kept,
+		commit: async (change: (tx: unknown) => Promise<void>) => {
+			const doc = structuredClone(kept ?? AppsDoc.definition.initial());
+			await change({ doc: async () => doc });
+			kept = doc;
+		},
+	};
+	return harness as unknown as AppsDeps["harness"];
+}
+
 /**
  * The family's apps over the service `given` stands in for, alone: nothing kept yet, in a shared conversation of the
  * owner's, and no page of a screen stored, unless `given` says otherwise.
  */
 const appsOver = (given: Partial<AppsDeps> & Pick<AppsDeps, "service">) =>
 	familyApps({
-		harness: { snapshot: async () => undefined } as never,
+		harness: listsOnly(),
 		context,
 		conversations: conversationsOf(OWNER),
 		now: () => 0,
@@ -72,6 +86,36 @@ const appsOver = (given: Partial<AppsDeps> & Pick<AppsDeps, "service">) =>
 		store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },
 		...given,
 	});
+
+/** An app of the family's as the service lists it, with the roles whoever asks holds. */
+const listedApp = (app: string, roles: string[]) => ({
+	...{ app, owner: "family", description: "", roles, groups: ["family-group"] },
+});
+
+/**
+ * A stand-in for the family's apps service, which lists the apps `list` gives, or answers an error when it gives none,
+ * and draws every screen; with the arguments of each call of `show_app` it got.
+ */
+function screensOf(list: () => ReturnType<typeof listedApp>[] | undefined) {
+	const shown: Record<string, unknown>[] = [];
+	const direct = {
+		call: async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
+			if (name !== "list_apps") {
+				shown.push(args);
+				return { content: [], structuredContent: {} };
+			}
+			const apps = list();
+			return apps === undefined
+				? { content: [{ type: "text", text: "Not now." }], isError: true }
+				: { content: [], structuredContent: { apps } };
+		},
+		read: async (uri: string) => ({ contents: [{ uri, mimeType: APP_PAGE_TYPE, text: "<p>A screen.</p>" }] }),
+		list: async () => [
+			{ name: "show_app", inputSchema: { type: "object" as const }, _meta: { ui: { resourceUri: "ui://x/s.html" } } },
+		],
+	};
+	return { service: () => ({ direct, tools: [] }), shown };
+}
 
 /** Person `email`'s login in Cliquet, their account made now if it was not. */
 async function loginOf(agent: Awaited<ReturnType<typeof openApps>>, email: string): Promise<string> {
@@ -1286,6 +1330,53 @@ test("an app's page is its screen alone, as the app opens it, drawn as the first
 		assert.equal(fauxApps.calls.at(-1)?.args.view, "list");
 	} finally {
 		await agent.close();
+	}
+});
+
+test("a screen opens as the roles its app has since the publish or the deletion that just went", async () => {
+	let roles = ["member"];
+	const { service, shown } = screensOf(() => [listedApp("family/plan", roles)]);
+	const apps = appsOver({ service });
+	const roleOpened = async () => {
+		const drawn = await apps.screen({ app: "family/plan", shared: true }, ZOE);
+		assert.ok("renderer" in drawn);
+		return shown.at(-1)?.role;
+	};
+	const settled = (tool: string, args: Record<string, unknown>) =>
+		apps.hooks().settled?.(tool, args, { content: [] }, 1 as never);
+	assert.equal(await roleOpened(), undefined, "its one role, which the service takes by itself");
+	roles = ["member", "owner"];
+	assert.equal(await roleOpened(), undefined, "read a minute at most");
+	await settled("build_app", { app: "plan", code: "builder.publish('An owner')" });
+	assert.equal(await roleOpened(), "member", "the first of two, since the service refuses a call without one then");
+	roles = ["member"];
+	await settled("delete_app", { app: "plan" });
+	assert.equal(await roleOpened(), undefined);
+});
+
+test("an error the service answered for the apps someone reaches is not kept as having none", async () => {
+	let listed: ReturnType<typeof listedApp>[] | undefined;
+	const { service, shown } = screensOf(() => listed);
+	const apps = appsOver({ service });
+	await apps.screen({ app: "family/plan" }, ZOE);
+	assert.equal(shown.at(-1)?.role, undefined, "it cannot be told");
+	listed = [listedApp("family/plan", ["member", "owner"])];
+	await apps.screen({ app: "family/plan" }, ZOE);
+	assert.equal(shown.at(-1)?.role, "member", "the next screen asks again");
+});
+
+test("a chip opens as the role its call named only for someone who holds it, else as one of theirs", async () => {
+	const roleFor = async (listed: ReturnType<typeof listedApp>[] | undefined, role?: string) => {
+		const { service, shown } = screensOf(() => listed);
+		await appsOver({ service }).screen({ app: "family/chores", ...(role === undefined ? {} : { role }) }, ZOE);
+		return shown.at(-1)?.role;
+	};
+	const chores = (...roles: string[]) => [listedApp("family/chores", roles)];
+	assert.equal(await roleFor(chores("child", "parent"), "parent"), "parent");
+	assert.equal(await roleFor(chores("child", "reader"), "parent"), "child", "the first of theirs, as with none named");
+	assert.equal(await roleFor(chores("child"), "parent"), undefined, "their one role, which the service takes itself");
+	for (const unknown of [undefined, []]) {
+		assert.equal(await roleFor(unknown, "parent"), "parent", "it cannot be told what they hold: the service says");
 	}
 });
 

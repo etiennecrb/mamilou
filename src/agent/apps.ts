@@ -152,7 +152,7 @@ export function familyApps(deps: AppsDeps) {
 			}
 			// Gone from the lists now, even when reading them again fails.
 			await lists.forget(app);
-			await Promise.all([refresh(), refreshPerson(person)]);
+			await lists.refreshBoth(person);
 			return textOf(result);
 		},
 		/**
@@ -181,8 +181,7 @@ export function familyApps(deps: AppsDeps) {
 			if (!shared) {
 				throw new AppsError("unreachable");
 			}
-			lists.forgetReached();
-			await Promise.all([refresh(), refreshPerson(person)]);
+			await lists.refreshBoth(person);
 		},
 		/**
 		 * Take person `person`'s own app `app` back from the family, a person's act on the Apps page: only one of theirs,
@@ -195,8 +194,7 @@ export function familyApps(deps: AppsDeps) {
 			} catch (error) {
 				throw new AppsError("refused", (error as Error).message);
 			}
-			lists.forgetReached();
-			await Promise.all([refresh(), refreshPerson(person)]);
+			await lists.refreshBoth(person);
 		},
 	};
 }
