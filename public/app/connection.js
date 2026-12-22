@@ -164,10 +164,26 @@ document.addEventListener("visibilitychange", () => {
 		resumed();
 	}
 });
+// A page the browser kept (Back) that an answer sent elsewhere still shows its request on its way, which htmx leaves so:
+// the draft page's Send spins, the button that added a connector takes no press. It starts again. In the transcript,
+// the stream draws those buttons again. A page left while its request is on its way goes on: the answer comes, and what
+// was sent would be lost with the page, or sent twice.
+const LEFT_WAITING = ".composer.htmx-request, [data-disabled-by-htmx]:not(#entries *)";
+/** Whether an answer sent the page elsewhere since it last showed. */
+let sentElsewhere = false;
+document.addEventListener("htmx:afterRequest", (event) => {
+	sentElsewhere ||= event.detail.keepIndicators === true;
+});
 addEventListener("pageshow", (event) => {
-	if (event.persisted) {
-		resumed();
+	if (!event.persisted) {
+		return;
 	}
+	if (sentElsewhere && document.querySelector(LEFT_WAITING)) {
+		location.reload();
+		return;
+	}
+	sentElsewhere = false;
+	resumed();
 });
 
 /** A request that failed with `status`, 0 when nothing came back. */
