@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
 
@@ -167,6 +167,9 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 			this.writes += 1;
 			workspace.set(path, content);
 			return ok(undefined);
+		},
+		async absolutePath(path: string) {
+			return ok(path);
 		},
 		async createTempFile(options: { prefix: string; suffix: string }) {
 			this.temps += 1;
@@ -720,6 +723,29 @@ test("an attachment whose copy was cut short is copied whole by the next command
 	stopped = false;
 	await read.execute({}, toolApi(env, doc), context);
 	assert.deepEqual(shown(workspace), [["attachments/facture.txt", "Total: 42 €"]]);
+});
+
+test("a Stop ends the wait for a sandbox that is still starting, and the next command finds the attachment there", async () => {
+	const store = tempStore();
+	const doc = { files: [await attached(store, "Total: 42 €", "facture.txt")] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	const start = Promise.withResolvers<void>();
+	const exists = env.exists.bind(env);
+	env.exists = async (path) => {
+		await start.promise;
+		return exists(path);
+	};
+	const read = wrappedRead(store);
+	const stop = new AbortController();
+	const stopped = read.execute({}, toolApi(env, doc), withAbortSignal(stop.signal, context));
+	stop.abort();
+	await assert.rejects(Promise.race([stopped, sleep(5000, undefined, { ref: false })]), /aborted/);
+	const next = read.execute({}, toolApi(env, doc), context);
+	start.resolve();
+	await next;
+	assert.deepEqual(shown(workspace), [["attachments/facture.txt", "Total: 42 €"]]);
+	assert.equal(env.writes, 1);
 });
 
 test("a deleted file leaves the workspace once the sandbox answers, and the list names it until then", async (t) => {

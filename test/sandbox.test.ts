@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	createRegistry,
@@ -23,9 +23,10 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
-import { type HandedOver, openFileStore, type StoredFile } from "../src/agent/files.ts";
+import { type FileStore, type HandedOver, openFileStore, type StoredFile } from "../src/agent/files.ts";
 import { buildModels } from "../src/agent/models.ts";
 import {
 	conversationDir,
@@ -75,6 +76,8 @@ function fakeSprite() {
 		uploads: [] as { args: string[]; input: Buffer | undefined }[],
 		spawns: [] as string[][],
 		policies: [] as unknown[],
+		/** Whether a daemon starts and never answers, rather than fail to start. */
+		silent: false,
 	};
 	const sprite = {
 		name: "mamilou-test",
@@ -105,7 +108,9 @@ function fakeSprite() {
 				stderr: new PassThrough(),
 				close() {},
 			});
-			queueMicrotask(() => command.emit("error", new Error("no daemon in tests")));
+			queueMicrotask(() =>
+				state.silent ? command.emit("spawn") : command.emit("error", new Error("no daemon in tests")),
+			);
 			return command;
 		},
 	};
@@ -184,12 +189,20 @@ type Opened = {
 	close(): Promise<void>;
 };
 
-const backends: { name: string; where: string; open(options?: Omit<SandboxOptions, "owner">): Promise<Opened> }[] = [
+type Backend = {
+	name: string;
+	where: string;
+	/** With `silent`, a daemon starts and never answers, rather than fail to start. */
+	open(options?: Omit<SandboxOptions, "owner">, silent?: boolean): Promise<Opened>;
+};
+
+const backends: Backend[] = [
 	{
 		name: "Sprite",
 		where: "Sprite mamilou-test",
-		async open(options) {
+		async open(options, silent = false) {
 			const { sprite, state } = fakeSprite();
+			state.silent = silent;
 			const { sandbox, calls } = sandboxWith(sprite, undefined, options);
 			return {
 				sandbox,
@@ -216,8 +229,8 @@ const backends: { name: string; where: string; open(options?: Omit<SandboxOption
 	{
 		name: "Docker",
 		where: "Docker volume mamilou-test-work",
-		async open(options) {
-			const { docker, sandbox, steps } = await dockerWith(options);
+		async open(options, silent = false) {
+			const { docker, sandbox, steps } = await dockerWith(options, silent ? silentDaemon : failingDaemon);
 			const step = (name: string) => [...docker.containers.values()].filter((one) => one.config.Entrypoint[3] === name);
 			return {
 				sandbox,
@@ -264,6 +277,19 @@ async function dockerWith(
 		...options,
 	});
 	return { docker, sandbox, steps };
+}
+
+/** A daemon that starts and never answers. */
+const silentDaemon: Program = (_container, io) => {
+	io.stdin.resume();
+	return undefined;
+};
+
+/** `bash` as a conversation has it, its files put in place before a command (`workspace.ts`). */
+function inWorkspace(store: FileStore, bash: ToolRegistration): ToolRegistration {
+	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
+	assert.ok(wrap !== undefined && "tool" in wrap);
+	return wrap.wrap(bash);
 }
 
 const started = (containers: FakeContainer[]) => containers.filter((one) => one.started);
@@ -348,6 +374,27 @@ for (const backend of backends) {
 			assert.equal(opened.daemons().length, 0, "no daemon was started");
 		} finally {
 			await opened.close();
+		}
+	});
+
+	test(`${backend.name}: a Stop ends the wait for a daemon that is still starting, which the next command gets`, async () => {
+		const opened = await backend.open({}, true);
+		const dir = await mkdtemp(join(tmpdir(), "mamilou-store-"));
+		try {
+			const env = opened.sandbox.env(target(1));
+			const bash = inWorkspace(openFileStore(dir), createBashTool());
+			const api = { conversationId: id(1), env, snapshot: async () => undefined } as unknown as ToolExecutionApi;
+			const stop = new AbortController();
+			const run = bash.execute({ command: "true" }, api, withAbortSignal(stop.signal, context));
+			await until(() => opened.daemons().length === 1);
+			stop.abort();
+			await assert.rejects(Promise.race([run, delay(5000, undefined, { ref: false })]), /aborted/);
+			void env.exec("true", undefined, context);
+			await delay(50);
+			assert.deepEqual(opened.daemons(), [1], "the start went on: the next command waits for the same daemon");
+		} finally {
+			await opened.close();
+			await rm(dir, { recursive: true });
 		}
 	});
 
@@ -754,11 +801,9 @@ test("on Docker, a file handed over is put back in a fork's folder through the d
 			snapshot: async () => doc,
 			commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => doc }),
 		} as unknown as ToolExecutionApi;
-		const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
-		assert.ok(wrap !== undefined && "tool" in wrap);
 		const bash = { name: "bash", execute: async () => ({}) } as unknown as ToolRegistration;
 		const logged = t.mock.method(console, "error", () => undefined);
-		await wrap.wrap(bash).execute({}, api, context);
+		await inWorkspace(store, bash).execute({}, api, context);
 
 		assert.deepEqual(await readdir(join(dir, "out/deep")), [longest], "nothing is left under the short name");
 		assert.ok((await readFile(join(dir, "out/deep", longest))).equals(content));

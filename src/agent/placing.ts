@@ -10,7 +10,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, FileError } from "@earendil-works/pi-durable/env";
 import { type FileStore, Files, type RemovedFile, stillListed, workspacePath } from "./files.ts";
-import { remoteFields } from "./sandbox.ts";
+import { remoteFields, untilStopped } from "./sandbox.ts";
 
 /** A stored file, and its path in a workspace, relative to it. */
 type StoredAt = { sha: string; path: string };
@@ -242,6 +242,12 @@ export function workspaceFiles(store: FileStore) {
 		if (env === undefined) {
 			return;
 		}
+		// The wait for a sandbox still starting is here, where a Stop ends it, even with no file to put in: a Sprite's
+		// environment waits for one whatever becomes of the command.
+		const up = await env.absolutePath(".", context);
+		if (!up.ok) {
+			throw up.error;
+		}
 		const { files: listed = [], removed = [], restore = [] } = (await api.snapshot(Files, id, context)) ?? {};
 		const here = placed.get(id) ?? new Map<string, string>();
 		placed.set(id, here);
@@ -313,6 +319,7 @@ export function workspaceFiles(store: FileStore) {
 		const previous = placing.get(api.conversationId) ?? Promise.resolve();
 		const next = previous.catch(() => undefined).then(() => place(api, context));
 		placing.set(api.conversationId, next);
-		return next;
+		// A sandbox still starting may take long: a Stop ends this call, and the next one waits for what is under way.
+		return untilStopped(next, context.abortSignal);
 	};
 }
