@@ -30,7 +30,7 @@ import {
 	type TimeWrite,
 	UnansweredWrite,
 } from "./google-calendar.ts";
-import { upTo, visible } from "./text.ts";
+import { upTo, visible, visibleLine } from "./text.ts";
 import { DAY, DAY_MS, dayMs, instantOfWall, localDay } from "./zone.ts";
 
 export const CALENDAR_LIST_TOOL = "calendar_events";
@@ -562,19 +562,19 @@ function whenLine(event: Pick<EventView, "start" | "end">): string {
 	return `${dated(event.start)} → ${dated(event.end)}`;
 }
 
-/** One event of a listing, for the model. */
+/** One event of a listing, for the model, on one line whatever it holds. */
 function eventLine(event: GoogleEvent): string {
 	const view = viewOf(event);
 	const parts = [whenLine(view), JSON.stringify(view.title)];
 	if (view.location !== undefined) {
-		parts.push(`at ${view.location}`);
+		parts.push(`at ${visibleLine(view.location)}`);
 	}
 	parts.push(`id ${event.id}`);
 	if (view.series !== undefined) {
 		parts.push(`occurrence of the repeating event ${view.series}`);
 	}
-	const notes = view.description?.replace(/\s+/g, " ");
-	if (notes !== undefined) {
+	if (view.description !== undefined) {
+		const notes = visibleLine(view.description);
 		parts.push(`notes: ${notes.length > NOTES_SHOWN ? `${upTo(notes, NOTES_SHOWN)}…` : notes}`);
 	}
 	return `- ${parts.join(" · ")}`;
