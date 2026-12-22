@@ -11,7 +11,7 @@ import { type Api, contentText, type Model, type Models } from "@earendil-works/
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { type Charge, completeText } from "./complete.ts";
 import { MESSAGE } from "./message-model.ts";
-import { textOfUserEntry } from "./messaging.ts";
+import { textOfUserEntry } from "./said.ts";
 import { entriesOf } from "./scan.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";

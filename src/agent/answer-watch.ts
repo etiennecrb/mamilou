@@ -1,0 +1,289 @@
+// The watch on each answer a person waits for: it explains one that never came, has the turn recapped (`recap.ts`), and
+// tells the message's writer how it ended, or the question the conversation waits on.
+
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+	type Conversation,
+	type ConversationId,
+	type Harness,
+	InboxDoc,
+	LiveDoc,
+	type SettledSubmissionRecord,
+	type Submission,
+	type SubmissionId,
+	type SubmissionRecord,
+} from "@earendil-works/pi-durable";
+import { type Language, type MessageKey, t } from "../i18n.ts";
+import { ASK_TOOL, Asking, questionsOf } from "./ask.ts";
+import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
+import { isLimit, limitAfter } from "./caps.ts";
+import { Allowed } from "./connectors.ts";
+import { LIBRARY_REQUEST_TOOL } from "./library.ts";
+import { type notifier, Push } from "./push.ts";
+import type { recaps } from "./recap.ts";
+import { type Input, inputOf, quoteOf } from "./said.ts";
+import { entryOf, firstEntry } from "./scan.ts";
+import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
+import { firstMessage, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
+import { oneLine, PREVIEW_MAX } from "./text.ts";
+import { readable, type ThreadState, threadOwner } from "./threads.ts";
+import { byOf, openCall, openProposals, turnEnd } from "./transcript.ts";
+import type { Limit } from "./usage.ts";
+
+const context = BACKGROUND_CONTEXT;
+
+const UNANSWERED: Partial<Record<string, MessageKey>> = {
+	no_model: "noticeNoModel",
+	model_error: "noticeModelError",
+};
+
+/** The tools whose calls show as a card the person approves or not: changes to the calendar, and schedules. */
+const PROPOSAL_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...SCHEDULE_PROPOSAL_TOOLS]);
+
+/** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
+export const steerRequest = (id: SubmissionId) => `steer:${id}`;
+
+/** What a watch works with: the open Harness, the notifications, and what the agent knows of a conversation. */
+type AnswerWatchDeps = {
+	harness: Harness;
+	/** The owner's address: a limit's notice to them points to the usage page. */
+	owner: string;
+	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
+	threadOf(id: ConversationId): Promise<ThreadState>;
+	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
+	titleOf(id: ConversationId): Promise<string | undefined>;
+	recapTurn: ReturnType<typeof recaps>["recapTurn"];
+	/** Logs what failed, but for what closing the app cut short. */
+	logFailure(what: string, error: unknown): void;
+};
+
+export function answerWatch(deps: AnswerWatchDeps) {
+	const { harness, owner, threadOf, titleOf, recapTurn, logFailure } = deps;
+	const { readers, notify } = deps.notifications;
+	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
+	const watched = new Set<SubmissionId>();
+
+	/**
+	 * Whether a conversation waits on the person's answer: the question it records (`app.asking`) is still open in the
+	 * transcript. That check catches a message that was queued while the question was being asked, and so cleared the
+	 * record before it was written. A conversation that records none is not read.
+	 */
+	async function waitsOnAnswer(id: ConversationId): Promise<boolean> {
+		const call = (await harness.snapshot(Asking, id, context))?.call ?? "";
+		if (call === "") {
+			return false;
+		}
+		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined) {
+			return false;
+		}
+		// A call held for approval: its tool is the one the app recorded when it held it (`modes.ts`).
+		const held = (await harness.snapshot(Allowed, id, context))?.held?.[call]?.tool;
+		return (
+			((await openCall(conversation, call, ASK_TOOL)) ??
+				(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) ??
+				(held === undefined ? undefined : await openCall(conversation, call, held))) !== undefined ||
+			(await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
+		);
+	}
+
+	/**
+	 * Once a message is answered, tell `person`, who sent it, and recap the turn; if it gets no answer, say why, and tell
+	 * them too. Not awaited: the message is on its way. `text` is what the message says, for a notice that quotes it.
+	 */
+	function watchAnswer(
+		conversation: Conversation,
+		submission: Submission,
+		text: string,
+		language: Language,
+		person: string,
+	) {
+		if (watched.has(submission.id)) {
+			return;
+		}
+		watched.add(submission.id);
+		void submission
+			.wait(context)
+			.then(async (settled) => {
+				await explainUnanswered(conversation, settled, text, language);
+				// A run stopped at its conversation's ceiling says so: the recap, another request there, waits for it raised.
+				const done = settled.type === "input" && settled.status === "done" ? settled : undefined;
+				const stopped = done === undefined ? undefined : await limitAfter(conversation, done.answer, context);
+				await notifyTurn(conversation, settled, person, stopped);
+				if (done !== undefined && stopped === undefined) {
+					await recapTurn(conversation, done.entry, done.answer, language);
+				}
+			})
+			.catch((error) => logFailure("waiting for an answer failed", error))
+			.finally(() => watched.delete(submission.id));
+	}
+
+	/**
+	 * After a restart, watch again the answers the last process was waiting for, which `harness.resume()` carries on, so
+	 * their writers still hear how each ended and the turns still get their notices and recaps. A scheduled run's first
+	 * message is its task's to report (`runScheduled` in `scheduling.ts`). The language a message was sent in is not
+	 * kept: its writer's device's stands in, English without one.
+	 */
+	async function watchResumed(): Promise<void> {
+		const { submissions } = await harness.inspect(context);
+		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+		for (const record of submissions) {
+			if (record.type !== "input" || record.requestId?.startsWith("schedule:") === true) {
+				continue;
+			}
+			const conversation = await harness.conversation(record.conversationId, context);
+			const submission = await harness.submission(record.id, context);
+			if (conversation === undefined || submission === undefined) {
+				continue;
+			}
+			const input = await resumedInput(conversation, record);
+			const person = byOf(input.entry) ?? threadOwner(await threadOf(conversation.id));
+			const language = devices.find((device) => device.person === person)?.language ?? "en";
+			watchAnswer(conversation, submission, quoteOf(input, language), language, person);
+		}
+	}
+
+	/** An input a restart left unanswered: from its entry once placed, from the queue before. */
+	async function resumedInput(
+		conversation: Conversation,
+		record: Extract<SubmissionRecord, { type: "input" }>,
+	): Promise<Input> {
+		if (record.status === "placed") {
+			// Read by its id: a compaction of a long run may have taken it out of the model's view.
+			const entry = await entryOf(conversation, record.entry, context);
+			return { entry, content: (entry && firstMessage(entry, "user"))?.content ?? "" };
+		}
+		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find(
+			(queued) => queued.id === record.id,
+		);
+		return item === undefined || item.mode === "write" ? { content: "" } : inputOf(item);
+	}
+
+	/**
+	 * A message that got no answer leaves nothing in the transcript by itself: say why, so nobody waits for nothing.
+	 * The notice is a write with its own request ID, so it is added once even if this runs twice.
+	 */
+	async function explainUnanswered(
+		conversation: Conversation,
+		settled: SettledSubmissionRecord,
+		text: string,
+		language: Language,
+	): Promise<void> {
+		// A limit's notice is written with the input it kept from the model (`caps.ts`).
+		if (settled.status !== "unanswered" || isLimit(settled.reason)) {
+			return;
+		}
+		let notice: string;
+		if (settled.reason === "aborted") {
+			// The stopped run itself shows "Stopped". Messages still queued behind it were withdrawn: say so.
+			if (settled.entry !== undefined) {
+				return;
+			}
+			// A follow-up sent again as a steer was withdrawn on purpose: its message is still on its way.
+			const steered = await harness.commit(
+				(tx) => tx.submissionByRequest(conversation.id, steerRequest(settled.id)),
+				context,
+			);
+			if (steered !== undefined) {
+				return;
+			}
+			notice = t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) });
+		} else {
+			if (settled.reason === "model_error") {
+				// Usually the failed answer is already in the transcript with its error; don't repeat it.
+				const last = await firstEntry(conversation, {}, context);
+				const answer = last?.kind === "pi.assistant" ? last.model?.find((m) => m.role === "assistant") : undefined;
+				if (answer?.role === "assistant" && answer.stopReason === "error") {
+					return;
+				}
+			}
+			const reason = UNANSWERED[settled.reason];
+			notice = t(language, "noticeNoAnswer", {
+				reason: reason === undefined ? settled.reason : t(language, reason),
+			});
+			console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
+		}
+		await conversation.submit(
+			{
+				type: "write",
+				requestId: `notice:${settled.id}`,
+				entry: { kind: NOTICE, data: { text: notice } satisfies NoticeData },
+			},
+			context,
+		);
+	}
+
+	/**
+	 * Tell the person whose message this was how it ended, unless they stopped it: the first line of the answer, the
+	 * question it waits on, that there was none, or the limit that `stopped` the run. Never about a conversation they no
+	 * longer read, or one of their pages shows now. A failure is only logged: the answer is in the transcript either way.
+	 */
+	async function notifyTurn(
+		conversation: Conversation,
+		settled: SettledSubmissionRecord,
+		person: string,
+		stopped?: Limit,
+	) {
+		if (
+			settled.type !== "input" ||
+			(settled.status === "unanswered" && (settled.reason === "aborted" || isLimit(settled.reason)))
+		) {
+			return;
+		}
+		try {
+			if (readers.reads(person, conversation.id) || !readable(await threadOf(conversation.id), person)) {
+				return;
+			}
+			const end = settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : undefined;
+			// A later message of theirs, moved up into the turn, ends as this one does and tells them of it.
+			if (end?.joined.includes(person) ?? (await joinedFailed(conversation, settled.id, person))) {
+				return;
+			}
+			const named = await titleOf(conversation.id);
+			const asked = stopped === undefined && end?.failed === false && (await waitsOnAnswer(conversation.id));
+			const question = asked ? await questionWaiting(conversation) : undefined;
+			const line = (language: Language) => {
+				if (stopped !== undefined) {
+					return t(language, noticeKey(stopped, person === owner, true));
+				}
+				if (end === undefined || end.failed) {
+					return t(language, "pushNoAnswer");
+				}
+				return asked ? (question ?? t(language, "threadWaiting")) : (end.line ?? t(language, "pushAnswered"));
+			};
+			await notify(person, conversation.id, (language) => ({
+				// iOS already says it is from Mamilou, on a line of its own under the title.
+				title: named ?? t(language, "newConversation"),
+				body: line(language),
+				urgency: asked ? "high" : "normal",
+			}));
+		} catch (error) {
+			logFailure(`notifying about conversation ${conversation.id} failed`, error);
+		}
+	}
+
+	/**
+	 * Whether a message of `person` was moved up after message `id` into the run that failed with both. Not known once
+	 * another run started: that clears what the conversation keeps of the failed one.
+	 */
+	async function joinedFailed(conversation: Conversation, id: SubmissionId, person: string): Promise<boolean> {
+		const inputs = (await harness.snapshot(LiveDoc, conversation.id, context))?.runFailure?.inputs ?? [];
+		for (const later of inputs.includes(id) ? inputs.slice(inputs.indexOf(id) + 1) : []) {
+			const record = await (await harness.submission(later, context))?.status(context);
+			const entry = record?.entry === undefined ? undefined : await entryOf(conversation, record.entry, context);
+			if (byOf(entry) === person) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */
+	async function questionWaiting(conversation: Conversation): Promise<string | undefined> {
+		const call = (await harness.snapshot(Asking, conversation.id, context))?.call ?? "";
+		const asked = call === "" ? undefined : await openCall(conversation, call, ASK_TOOL);
+		return asked === undefined ? undefined : questionsOf(asked.arguments)[0]?.question;
+	}
+
+	return { watchAnswer, watchResumed, waitsOnAnswer, questionWaiting, explainUnanswered };
+}

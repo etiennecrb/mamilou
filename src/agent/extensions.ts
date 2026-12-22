@@ -35,7 +35,7 @@ type AppExtensionsDeps = {
 		connectors(): boolean;
 		/** Whether the family's apps service answers, and its tools are installed. */
 		appsInstalled(): boolean;
-		/** Whether a conversation waits on the person's answer to a card (`messaging.ts`). */
+		/** Whether a conversation waits on the person's answer to a card (`answer-watch.ts`). */
 		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
 		/** What loading a skill brings to its conversation (`apps-making.ts`). */
 		brings: SkillBrings;

@@ -49,9 +49,9 @@ import {
 	shownLine,
 } from "./grep.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
-import { openingTitle, textOfUserEntry } from "./messaging.ts";
 import { CONVERSATION_SEARCH_TOOL } from "./note-model.ts";
 import { nameOf, People } from "./people.ts";
+import { openingTitle, textOfUserEntry } from "./said.ts";
 import { everyItem } from "./scan.ts";
 import { firstMessage } from "./steps.ts";
 import { unaccented, visibleLine } from "./text.ts";

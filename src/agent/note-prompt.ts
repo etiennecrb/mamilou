@@ -109,7 +109,7 @@ export function notesPrompt(data: NotesData, audience: Audience = FAMILY): strin
 
 /**
  * The `people` section: who the model is talking with. A private conversation is its owner's; a shared one is the
- * family's, and each message comes after its writer's name (`framed` in `messaging.ts`).
+ * family's, and each message comes after its writer's name (`framed` in `framing.ts`).
  */
 export function peoplePrompt(audience: Audience, owner: string, people: PeopleData | undefined): string {
 	const name = nameOf(people, owner);
