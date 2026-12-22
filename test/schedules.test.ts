@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import {
 	AgentDoc,
 	type ConversationId,
@@ -57,6 +59,7 @@ const { scheduler } = await import("../src/agent/scheduling.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
+const { scriptedModels } = await import("./scripted-model.ts");
 const { isScheduleProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { ruleWords, ScheduleCard, ScheduledBubble, ScheduledView, schedulingLine } = await import(
@@ -358,6 +361,7 @@ after(() => {
 });
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
+type Person = ReturnType<Agent["as"]>;
 
 /**
  * Asks the dev model to schedule `prompt` and approves the card, for the family or not, as `person`; the schedule's
@@ -675,6 +679,92 @@ test("a family schedule tells everyone who did not mute it, and anyone in the fa
 		assert.equal((await itemOf(agent, id))?.next, undefined);
 		await you.schedules.remove(id);
 		assert.equal(await itemOf(agent, id), undefined);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a schedule given to the family keeps how its past runs went, not what a private conversation said", async () => {
+	const clock = fakeClock(Date.parse("2027-01-14T05:00:00Z"));
+	const last = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(clock, scriptedModels({ "Anything from the clinic?": last.promise }));
+	try {
+		const me = agent.as(OWNER);
+		const you = agent.as(OTHER);
+		const id = await scheduled(agent, "given, What time is it?");
+		const { title, prompt, rule } = (await itemOf(agent, id))?.schedule ?? assert.fail("the schedule");
+		const answered = async (count: number) => {
+			const [run, ...before] = await runsOf(agent, id);
+			return run?.state === "answered" && before.length === count - 1;
+		};
+		await me.schedules.runNow(id);
+		await until(() => answered(1), "the first run's answer");
+		const [shared] = await runsOf(agent, id);
+		assert.ok(shared?.text !== undefined && shared.conversation !== undefined);
+		await me.share(shared.conversation, true);
+		await me.schedules.runNow(id);
+		await until(() => answered(2), "the second run's answer");
+		assert.notEqual((await runsOf(agent, id))[0]?.text, undefined);
+
+		// Given while a third one runs, in its owner's own conversation as the second did.
+		await me.schedules.edit(id, { title, prompt: "Anything from the clinic?", rule, family: false }, "en");
+		await me.schedules.runNow(id);
+		await me.schedules.edit(id, { title, prompt, rule, family: true }, "en");
+		last.resolve(fauxAssistantMessage("The clinic says yes."));
+		await until(() => answered(3), "the third run's answer");
+
+		const lines = async (person: Person) =>
+			(await person.schedules.list())
+				.find((item) => item.schedule.id === id)
+				?.runs.map(({ state, text, conversation }) => ({ state, text, private: conversation !== shared.conversation }));
+		const kept = [
+			{ state: "answered", text: undefined, private: true },
+			{ state: "answered", text: undefined, private: true },
+			{ state: "answered", text: shared.text, private: false },
+		];
+		assert.deepEqual(await lines(you), kept);
+		assert.deepEqual(await lines(me), kept);
+		assert.equal(
+			(await runsOf(agent, id)).filter((run) => run.conversation !== undefined).length,
+			3,
+			"theirs still open",
+		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a schedule given to the family stays paused, without the reason a private run gave for it", async () => {
+	const clock = fakeClock(Date.parse("2027-01-14T05:00:00Z"));
+	const ending = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(clock, scriptedModels({ "Anything from the clinic?": ending.promise }));
+	try {
+		const me = agent.as(OWNER);
+		const answered = (id: number) =>
+			until(async () => (await runsOf(agent, id))[0]?.state === "answered", "the run's answer");
+		const give = async (id: number) => {
+			const { title, prompt, rule } = (await itemOf(agent, id))?.schedule ?? assert.fail("the schedule");
+			await me.schedules.edit(id, { title, prompt, rule, family: true }, "en");
+		};
+		const read = async (id: number) => {
+			const listed = (await agent.as(OTHER).schedules.list()).find((item) => item.schedule.id === id);
+			return { paused: listed?.schedule.paused, reason: listed?.schedule.pausedBy?.reason };
+		};
+		const over = await scheduled(agent, "done, then given to the family");
+		await me.schedules.runNow(over);
+		await answered(over);
+		assert.equal((await itemOf(agent, over))?.schedule.pausedBy?.reason, "Dev: done");
+		await give(over);
+		assert.deepEqual(await read(over), { paused: true, reason: undefined });
+
+		// Given while the run that pauses it is under way, in its owner's own conversation.
+		const watching = await scheduled(agent, "Anything from the clinic?");
+		await me.schedules.runNow(watching);
+		await give(watching);
+		const pause = fauxToolCall("schedule_pause", { reason: "the clinic says yes" }, { id: "pause-1" });
+		ending.resolve(fauxAssistantMessage([pause], { stopReason: "toolUse" }));
+		await answered(watching);
+		assert.deepEqual(await read(watching), { paused: true, reason: undefined });
 	} finally {
 		await agent.close();
 	}

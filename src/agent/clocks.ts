@@ -84,8 +84,8 @@ export type ClockHost = {
 	conversationFor(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId>;
 	/** A run's work, outside any commit: its message sent, which a retry finds, and its answer waited for. */
 	run(input: RunInput, context: Context): Promise<RunOutcome>;
-	/** Inside the commit that records how a run went: what its conversation keeps of it. */
-	settle(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<void>;
+	/** Inside the commit that records how a run went: what its conversation keeps of it. Returns what its line says. */
+	settle(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined>;
 	/** Tell whom a run concerns how it went. */
 	notify(input: RunInput, outcome: RunOutcome): Promise<void>;
 };
@@ -202,14 +202,14 @@ export function clocks(host: ClockHost) {
 			run: async (task, runtime, context) => {
 				const outcome = await host.run(task.input, context);
 				await runtime.commit(async (tx) => {
-					await host.settle(tx, task.input, outcome);
+					const text = await host.settle(tx, task.input, outcome);
 					const runs = await tx.doc(ScheduleRuns, String(task.input.schedule), null);
 					const run = runs.runs.find((listed) => listed.due === task.input.due);
 					if (run !== undefined) {
 						runs.runs = withRun(runs.runs, {
 							...run,
 							state: outcome.state,
-							...(outcome.text === undefined ? {} : { text: outcome.text }),
+							...(text === undefined ? {} : { text }),
 							...(outcome.limit === undefined ? {} : { limit: outcome.limit }),
 						});
 					}
