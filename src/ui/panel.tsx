@@ -168,6 +168,17 @@ export function PanelToggle({ plan, language }: { plan?: readonly PlanStep[]; la
 	);
 }
 
+/** A part of the overview: its heading, its rows, and what comes after them. */
+function PanelSection({ title, after, children }: { title: string; after?: Child; children: Child }) {
+	return (
+		<section class="panel-section">
+			<h3 class="panel-heading">{title}</h3>
+			<ul class="panel-list">{children}</ul>
+			{after}
+		</section>
+	);
+}
+
 function StepIcon({ step, busy }: { step: PlanStep; busy: boolean }) {
 	if (step.status === "completed") {
 		return <CircleCheckIcon />;
@@ -360,39 +371,33 @@ function Files({
 	language: Language;
 }) {
 	return (
-		<section class="panel-section">
-			<h3 class="panel-heading">{title}</h3>
-			<ul class="panel-list">
-				{files.map((file) => (
-					<PanelFile
-						id={`panel-${list}-${fileKey(file)}`}
-						conversation={conversation}
-						file={file}
-						library={library}
-						language={language}
-					/>
-				))}
-			</ul>
-		</section>
+		<PanelSection title={title}>
+			{files.map((file) => (
+				<PanelFile
+					id={`panel-${list}-${fileKey(file)}`}
+					conversation={conversation}
+					file={file}
+					library={library}
+					language={language}
+				/>
+			))}
+		</PanelSection>
 	);
 }
 
 /** The project a conversation belongs to: a row to its page, where its note, conversations and files are. */
 function ProjectRow({ project, language }: { project: NonNullable<PanelContext["project"]>; language: Language }) {
 	return (
-		<section class="panel-section">
-			<h3 class="panel-heading">{t(language, "panelProject")}</h3>
-			<ul class="panel-list">
-				<li>
-					<a class="panel-item" href={`/projects/${project.note}`}>
-						<span class="panel-item-icon">
-							<FolderIcon />
-						</span>
-						<span class="panel-item-name">{project.title}</span>
-					</a>
-				</li>
-			</ul>
-		</section>
+		<PanelSection title={t(language, "panelProject")}>
+			<li>
+				<a class="panel-item" href={`/projects/${project.note}`}>
+					<span class="panel-item-icon">
+						<FolderIcon />
+					</span>
+					<span class="panel-item-name">{project.title}</span>
+				</a>
+			</li>
+		</PanelSection>
 	);
 }
 
@@ -412,66 +417,36 @@ function AllowedTools({
 	language: Language;
 }) {
 	return (
-		<section class="panel-section">
-			<h3 class="panel-heading">{t(language, "panelAllowed")}</h3>
-			<ul class="panel-list">
-				{tools.map((tool) => {
-					const name = toolLabel(language, tool, labels);
-					const id = `panel-allowed-${tool}`;
-					return (
-						<li id={id}>
-							<span class="panel-item">
-								<span class="panel-item-name">{name}</span>
-							</span>
-							<ActionsMenu
-								id={`${id}-actions`}
-								menu={`${id}-menu`}
-								label={t(language, "fileActions", { name })}
-								class="panel-item-action"
+		<PanelSection title={t(language, "panelAllowed")}>
+			{tools.map((tool) => {
+				const name = toolLabel(language, tool, labels);
+				const id = `panel-allowed-${tool}`;
+				return (
+					<li id={id}>
+						<span class="panel-item">
+							<span class="panel-item-name">{name}</span>
+						</span>
+						<ActionsMenu
+							id={`${id}-actions`}
+							menu={`${id}-menu`}
+							label={t(language, "fileActions", { name })}
+							class="panel-item-action"
+						>
+							<button
+								type="button"
+								role="menuitem"
+								hx-post={`/c/${conversation}/approvals/revoke`}
+								hx-vals={JSON.stringify({ tool })}
+								hx-swap="none"
 							>
-								<button
-									type="button"
-									role="menuitem"
-									hx-post={`/c/${conversation}/approvals/revoke`}
-									hx-vals={JSON.stringify({ tool })}
-									hx-swap="none"
-								>
-									<RotateCcwIcon />
-									{t(language, "panelAllowedRevoke")}
-								</button>
-							</ActionsMenu>
-						</li>
-					);
-				})}
-			</ul>
-		</section>
-	);
-}
-
-/** The library's files a conversation was granted: those the person allowed, and its project's it opened. */
-function LibraryAccess({
-	conversation,
-	library,
-	language,
-}: {
-	conversation: ConversationId;
-	library: LibraryContext;
-	language: Language;
-}) {
-	return (
-		<section class="panel-section">
-			<h3 class="panel-heading">{t(language, "panelLibrary")}</h3>
-			<ul class="panel-list">
-				{library.granted.map((file) => (
-					<PanelFile
-						id={`panel-granted-${fileKey(file)}`}
-						conversation={conversation}
-						file={file}
-						language={language}
-					/>
-				))}
-			</ul>
-		</section>
+								<RotateCcwIcon />
+								{t(language, "panelAllowedRevoke")}
+							</button>
+						</ActionsMenu>
+					</li>
+				);
+			})}
+		</PanelSection>
 	);
 }
 
@@ -499,24 +474,25 @@ function Sources({ sources, language }: { sources: readonly WebSource[]; languag
 	const shown = sources.slice(0, SOURCES_SHOWN);
 	const more = sources.slice(SOURCES_SHOWN);
 	return (
-		<section class="panel-section">
-			<h3 class="panel-heading">{t(language, "sources")}</h3>
-			<ul class="panel-list">
-				{shown.map((source) => (
-					<SourceRow source={source} />
-				))}
-			</ul>
-			{more.length > 0 && (
-				<details id="panel-more-sources" class="panel-more">
-					<summary>{t(language, "moreSources", { count: more.length })}</summary>
-					<ul class="panel-list">
-						{more.map((source) => (
-							<SourceRow source={source} />
-						))}
-					</ul>
-				</details>
-			)}
-		</section>
+		<PanelSection
+			title={t(language, "sources")}
+			after={
+				more.length > 0 && (
+					<details id="panel-more-sources" class="panel-more">
+						<summary>{t(language, "moreSources", { count: more.length })}</summary>
+						<ul class="panel-list">
+							{more.map((source) => (
+								<SourceRow source={source} />
+							))}
+						</ul>
+					</details>
+				)
+			}
+		>
+			{shown.map((source) => (
+				<SourceRow source={source} />
+			))}
+		</PanelSection>
 	);
 }
 
@@ -543,65 +519,38 @@ export function PanelBody({
 }) {
 	const library = context?.library;
 	const project = context?.project;
+	// The library's files the conversation was granted: those the person allowed, and its project's it opened.
+	const granted = library?.granted ?? [];
 	const allowed = context?.allowed ?? [];
 	// A file the person deleted is gone from the panel; the transcript says so where it had it.
 	const removed = new Set(context?.removed);
 	const uploads = data.uploads.filter((file) => !removed.has(removedKey(file)));
 	const outputs = data.outputs.filter((file) => !removed.has(removedKey(file)));
-	const empty =
-		(library === undefined || library.granted.length === 0) &&
-		project === undefined &&
-		allowed.length === 0 &&
-		data.plan === undefined &&
-		uploads.length === 0 &&
-		outputs.length === 0 &&
-		data.notes.length === 0 &&
-		data.sources.length === 0;
-	if (empty) {
-		return <p class="panel-empty">{t(language, "panelEmpty")}</p>;
-	}
-	return (
-		<div class="panel-sections">
-			{project !== undefined && <ProjectRow project={project} language={language} />}
-			{data.plan !== undefined && <Plan plan={data.plan} busy={busy} language={language} />}
-			{outputs.length > 0 && (
-				<Files
-					list="outputs"
-					title={t(language, "outputs")}
-					files={outputs}
-					conversation={conversation}
-					library={library}
-					language={language}
-				/>
-			)}
-			{uploads.length > 0 && (
-				<Files
-					list="uploads"
-					title={t(language, "attachments")}
-					files={uploads}
-					conversation={conversation}
-					library={library}
-					language={language}
-				/>
-			)}
-			{data.notes.length > 0 && (
-				<section class="panel-section">
-					<h3 class="panel-heading">{t(language, "notes")}</h3>
-					<ul class="panel-list">
-						{data.notes.map((note) => (
-							<PanelNoteRow note={note} notes={notes} language={language} />
-						))}
-					</ul>
-				</section>
-			)}
-			{data.sources.length > 0 && <Sources sources={data.sources} language={language} />}
-			{library !== undefined && library.granted.length > 0 && (
-				<LibraryAccess conversation={conversation} library={library} language={language} />
-			)}
-			{allowed.length > 0 && (
-				<AllowedTools conversation={conversation} tools={allowed} labels={labels} language={language} />
-			)}
-		</div>
+	const shared = { conversation, language };
+	const sections = [
+		project !== undefined && <ProjectRow project={project} language={language} />,
+		data.plan !== undefined && <Plan plan={data.plan} busy={busy} language={language} />,
+		outputs.length > 0 && (
+			<Files list="outputs" title={t(language, "outputs")} files={outputs} library={library} {...shared} />
+		),
+		uploads.length > 0 && (
+			<Files list="uploads" title={t(language, "attachments")} files={uploads} library={library} {...shared} />
+		),
+		data.notes.length > 0 && (
+			<PanelSection title={t(language, "notes")}>
+				{data.notes.map((note) => (
+					<PanelNoteRow note={note} notes={notes} language={language} />
+				))}
+			</PanelSection>
+		),
+		data.sources.length > 0 && <Sources sources={data.sources} language={language} />,
+		granted.length > 0 && <Files list="granted" title={t(language, "panelLibrary")} files={granted} {...shared} />,
+		allowed.length > 0 && <AllowedTools tools={allowed} labels={labels} {...shared} />,
+	].filter((section) => section !== false);
+	return sections.length === 0 ? (
+		<p class="panel-empty">{t(language, "panelEmpty")}</p>
+	) : (
+		<div class="panel-sections">{sections}</div>
 	);
 }
 
