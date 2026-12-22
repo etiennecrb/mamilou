@@ -3811,6 +3811,29 @@ test("an answer that saved to a note ends with a chip that opens it, one per not
 	assert.equal(out.match(/class="receipt"/g)?.length, 1);
 });
 
+test("a chip names its note as the panel does: the family's in the page's language, another by its title now", async () => {
+	const { initialNotes } = await import("../src/agent/note-model.ts");
+	const data = initialNotes();
+	const family = data.notes.find((note) => note.special === "family");
+	assert.ok(family);
+	const renamed = { ...family, special: undefined, id: 7, title: "Courses" };
+	const entries = [
+		user("retiens"),
+		calls([toolCall("e1", "note_edit"), toolCall("e2", "note_edit"), toolCall("e3", "note_edit")]),
+		toolResult("e1", "note_edit", { note: { id: family.id, title: family.title } }),
+		toolResult("e2", "note_edit", { note: { id: 7, title: "Liste" } }),
+		toolResult("e3", "note_edit", { note: { id: 9, title: "Films" } }),
+		assistant("C'est noté."),
+	];
+	const notes = { ...data, notes: [family, renamed] };
+	const out = await html(Entries({ view: view(entries), language: "fr", notes }));
+	assert.deepEqual(
+		[...out.matchAll(/<span class="receipt-text">([^<]*)</g)].map((match) => match[1]),
+		["Enregistré dans Famille", "Enregistré dans Courses", "Enregistré dans Films"],
+		"one the page no longer has keeps the title the call gave it",
+	);
+});
+
 test("a turn that saved to a note says so without a word of an answer, once nothing answers it any more", async () => {
 	const edit = { note: { id: 7, title: "Groceries" }, revision: { before: 4, after: 5 } };
 	const question = { questions: [{ question: "How much?", options: [{ label: "1 L" }, { label: "2 L" }] }] };
