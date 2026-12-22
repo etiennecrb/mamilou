@@ -36,12 +36,12 @@ process.env.APP_URL = "http://127.0.0.1:8765";
 const { openAgent } = await import("../src/agent/agent.ts");
 const {
 	addSchedule,
-	leaverSchedules,
 	NOTHING_TO_REPORT_TOOL,
 	removeFromSchedules,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULED,
 	Schedules,
+	schedulesOf,
 } = await import("../src/agent/schedules.ts");
 const { clocks } = await import("../src/agent/clocks.ts");
 const { scheduler } = await import("../src/agent/scheduling.ts");
@@ -1421,10 +1421,7 @@ test("once a person left, their own task never runs again, a restart included, a
 		const ownRuns = async () => (await leaver.schedules.list()).find((item) => item.schedule.id === own)?.runs ?? [];
 		await until(async () => (await ownRuns())[0]?.state === "answered", "the leaver's own run");
 
-		assert.deepEqual(await inCommit(agent, (tx) => leaverSchedules(tx, OTHER)), {
-			own: [{ id: own, title: "Dev schedule" }],
-			family: [{ id: family, title: "Dev schedule" }],
-		});
+		assert.deepEqual(await inCommit(agent, (tx) => schedulesOf(tx, OTHER)), { own: 1, family: 1 });
 		const stayed = (await agent.as(THIRD).schedules.list()).find((item) => item.schedule.id === staying);
 		const dropped = await inCommit(agent, (tx) => removeFromSchedules(tx, OTHER, OWNER));
 		assert.deepEqual(
@@ -1432,7 +1429,7 @@ test("once a person left, their own task never runs again, a restart included, a
 			[own],
 		);
 		assert.deepEqual(dropped.running, []);
-		assert.deepEqual(await inCommit(agent, (tx) => leaverSchedules(tx, OTHER)), { own: [], family: [] });
+		assert.deepEqual(await inCommit(agent, (tx) => schedulesOf(tx, OTHER)), { own: 0, family: 0 });
 
 		// Run again, it changes nothing: not even the count of what it erased.
 		const after = await inCommit(agent, async (tx) => JSON.stringify(await tx.doc(Schedules)));

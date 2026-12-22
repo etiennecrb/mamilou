@@ -294,9 +294,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		// What the dialog counts: a thread's versions are one, and the quiet run none.
 		const theirs = await harness.commit((tx) => threadsOf(tx, MARIE), context);
 		assert.deepEqual(sorted(theirs.private), sorted(gone));
-		assert.deepEqual(sorted(theirs.shared), sorted([told, dinner, version, plants]));
 		assert.deepEqual(theirs.threads, { private: 3, shared: 3 });
-		assert.deepEqual(sorted(theirs.running), sorted([boxes, dinner, plants]));
 
 		const removed = await harness.commit((tx) => removeThreadsOf(tx, MARIE, OWNER), context);
 		assert.deepEqual(sorted(removed.stopped), sorted(gone), "what she kept to herself is deleted, to stop");

@@ -15,6 +15,7 @@ import {
 	type SetTimer,
 } from "@earendil-works/pi-durable";
 import type { FamilyApps } from "./apps.ts";
+import type { LeavingApps } from "./apps-lists.ts";
 import { payerOf } from "./caps.ts";
 import { callerKey } from "./cliquet-accounts.ts";
 import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
@@ -27,7 +28,7 @@ import { TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { Notes, notesOf } from "./notes.ts";
 import { nameOf, People, type PeopleData } from "./people.ts";
 import { RECAP_TIMEOUT_MS } from "./recap.ts";
-import { leaverSchedules } from "./schedules.ts";
+import { schedulesOf } from "./schedules.ts";
 import type { Scheduler } from "./scheduling.ts";
 import { FLOW_TIMEOUT_MS, type SignIns } from "./signin.ts";
 import { plain } from "./stored.ts";
@@ -63,8 +64,8 @@ export type Removal =
 			projects: number;
 			/** Their own scheduled tasks, which go, and the family's that run as them, which run as the administrator. */
 			schedules: { own: number; family: number };
-			/** How many apps of theirs go, as last read, and which of those the family loses, each `owner/name`. */
-			apps: { own: number; shared: string[] };
+			/** Their apps, which go, as last read, and which of those the family loses. */
+			apps: LeavingApps;
 	  };
 
 /** What is left to do once a person was removed, which goes on by itself. */
@@ -235,18 +236,17 @@ export function removals(deps: RemovalDeps) {
 		if (refused !== undefined) {
 			return { refused };
 		}
-		const [people, { own, shared }] = await Promise.all([peopleNow(), apps.leaving(email)]);
-		return harness.commit(async (tx) => {
-			const { threads } = await threadsOf(tx, email);
-			const schedules = await leaverSchedules(tx, email);
-			return {
+		const [people, theirApps] = await Promise.all([peopleNow(), apps.leaving(email)]);
+		return harness.commit(
+			async (tx) => ({
 				name: nameOf(people, email),
-				conversations: threads,
+				conversations: (await threadsOf(tx, email)).threads,
 				...notesOf(await tx.doc(Notes), email),
-				schedules: { own: schedules.own.length, family: schedules.family.length },
-				apps: { own: own.length, shared },
-			};
-		}, context);
+				schedules: await schedulesOf(tx, email),
+				apps: theirApps,
+			}),
+			context,
+		);
 	}
 
 	/**

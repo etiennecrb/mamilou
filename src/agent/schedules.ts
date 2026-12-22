@@ -183,21 +183,16 @@ export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promi
 	}
 }
 
-/** What removing a person does to the schedules, for the administrator to read before they confirm. */
-export type LeaverSchedules = {
-	/** Their own, which go, with their runs. */
-	own: Pick<Schedule, "id" | "title">[];
-	/** The family's they last changed, which stay and run as the heir from then on. */
-	family: Pick<Schedule, "id" | "title">[];
-};
-
-/** What removing `leaver` would do to the schedules (`removeFromSchedules`), inside a commit; it changes nothing. */
-export async function leaverSchedules(tx: Tx, leaver: string): Promise<LeaverSchedules> {
+/**
+ * How many schedules removing `leaver` would concern (`removeFromSchedules`), for the administrator to read before they
+ * confirm: `own`, theirs, which go, with their runs; and `family`, those of the family's they last changed, which stay
+ * and run as the heir from then on. Inside a commit, which it changes nothing in.
+ */
+export async function schedulesOf(tx: Tx, leaver: string): Promise<{ own: number; family: number }> {
 	const { schedules } = await tx.doc(Schedules);
-	const named = (listed: Schedule[]) => listed.map(({ id, title }) => ({ id, title }));
 	return {
-		own: named(schedules.filter((schedule) => schedule.owner === leaver)),
-		family: named(schedules.filter((schedule) => schedule.owner === undefined && schedule.changedBy === leaver)),
+		own: schedules.filter((schedule) => schedule.owner === leaver).length,
+		family: schedules.filter((schedule) => schedule.owner === undefined && schedule.changedBy === leaver).length,
 	};
 }
 
