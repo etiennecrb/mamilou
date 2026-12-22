@@ -26,6 +26,9 @@ import { SCREEN_MESSAGE, type ScreenMessageData } from "./apps-model.ts";
 import {
 	ANSWER,
 	type AnswerData,
+	APPROVAL,
+	APPROVAL_LINES,
+	type ApprovalData,
 	ASK_TOOL,
 	Asking,
 	answerLine,
@@ -38,7 +41,7 @@ import {
 } from "./ask.ts";
 import { CALENDAR_ANSWER, CALENDAR_PROPOSAL_TOOLS, type CalendarAnswerData } from "./calendar.ts";
 import { isLimit, LimitReached, limitAfter, limitNotice, payerOf, withdrawLeftovers, withholdIn } from "./caps.ts";
-import { Allowed } from "./connectors.ts";
+import { Allowed, toolLabelKey } from "./connectors.ts";
 import {
 	ATTACHMENTS_DIR,
 	addUploads,
@@ -83,7 +86,7 @@ import {
 	runsOf,
 	stepId,
 } from "./steps.ts";
-import { oneLine, PREVIEW_MAX } from "./text.ts";
+import { oneLine, PREVIEW_MAX, withContext, withoutContext } from "./text.ts";
 import {
 	audienceOf,
 	chatSource,
@@ -147,7 +150,10 @@ function summaryOf(message: { text: string; files: readonly { name: string }[] }
 	return message.text === "" ? message.files.map((file) => file.name).join(", ") : message.text;
 }
 
-/** What a person's entry says: a message's text, or its files' names; a scheduled run's title; the input itself. */
+/**
+ * What a person's entry says: a message's text, or its files' names; a scheduled run's title; else what the model reads
+ * of it, but for the context the app put before.
+ */
 export function textOfUserEntry(entry: EntryRecord): string {
 	if (entry.kind === MESSAGE) {
 		return summaryOf(entry.data as MessageData);
@@ -158,8 +164,8 @@ export function textOfUserEntry(entry: EntryRecord): string {
 	if (entry.kind === SCREEN_MESSAGE) {
 		return (entry.data as ScreenMessageData).text;
 	}
-	const message = entry.model?.find((candidate) => candidate.role === "user");
-	return message === undefined ? "" : contentText(message.content, " ");
+	const message = firstMessage(entry, "user");
+	return message === undefined ? "" : withoutContext(contentText(message.content, " "));
 }
 
 /**
@@ -170,31 +176,45 @@ export function openingTitle(entry: EntryRecord): string | undefined {
 	return isMessageEntry(entry) ? titleFrom(textOfUserEntry(entry)) || undefined : undefined;
 }
 
-/** What a queued input says, for a notice that quotes it, as `textOfUserEntry` says it once placed. */
-function textOfQueued(item: Extract<InboxItem, { content: unknown }>): string {
-	if (item.entry?.kind === MESSAGE) {
-		return summaryOf(item.entry.data as MessageData);
-	}
-	if (item.entry?.kind === ANSWER) {
-		return (item.entry.data as AnswerData).answers.map(answerLine).join(" · ");
-	}
-	if (item.entry?.kind === GRANT) {
-		return (item.entry.data as GrantData).allowed.join(", ");
-	}
-	if (item.entry?.kind === CALENDAR_ANSWER) {
-		return (item.entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");
-	}
-	if (item.entry?.kind === SCHEDULED || item.entry?.kind === SCHEDULING) {
-		return (item.entry.data as ScheduledData | SchedulingData).title;
-	}
-	if (item.entry?.kind === SCREEN_MESSAGE) {
-		return (item.entry.data as ScreenMessageData).text;
-	}
-	return contentText(item.content as UserInput, " ");
-}
+/** An input to the model: the entry it is placed as, or will be, and what the model reads. */
+type Input = { entry?: Pick<InputEntry, "kind" | "data">; content: UserInput };
 
-/** Who wrote a queued input, as its entry says. */
-const authorOf = (item: Extract<InboxItem, { content: unknown }>) => byOf(item.entry);
+/** A queued item, not a write, as the input it is. */
+const inputOf = ({ entry, content }: Extract<InboxItem, { content: unknown }>): Input => ({
+	entry,
+	content: content as UserInput,
+});
+
+/**
+ * What the person said with an input, for a notice that quotes it, in their words or the page's: a message's text, the
+ * options picked on a card, the files or the events it was about, a schedule's title.
+ */
+function quoteOf({ entry, content }: Input, language: Language): string {
+	switch (entry?.kind) {
+		case MESSAGE:
+			return summaryOf(entry.data as MessageData);
+		case ANSWER:
+			return (entry.data as AnswerData).answers.map(answerLine).join(" · ");
+		case APPROVAL: {
+			const { answer, tool } = entry.data as ApprovalData;
+			const label = toolLabelKey(tool);
+			return t(language, APPROVAL_LINES[answer], { tool: label === undefined ? tool : t(language, label) });
+		}
+		case GRANT: {
+			const { allowed, refused } = entry.data as GrantData;
+			return [...allowed, ...refused].join(", ");
+		}
+		case CALENDAR_ANSWER:
+			return (entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");
+		case SCHEDULED:
+		case SCHEDULING:
+			return (entry.data as ScheduledData | SchedulingData).title;
+		case SCREEN_MESSAGE:
+			return (entry.data as ScreenMessageData).text;
+		default:
+			return withoutContext(contentText(content, " "));
+	}
+}
 
 /** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
 const steerRequest = (id: SubmissionId) => `steer:${id}`;
@@ -423,7 +443,7 @@ export function messenger(deps: MessengerDeps) {
 		const shared = (await threadOf(conversation.id)).shared === true;
 		// A message of a screen's is the app's, never put in the person's mouth.
 		const name = shared && named ? `${nameOf(people, person)}: ` : "";
-		return { content: `<context>\n${lines.join("\n")}\n</context>\n${name}${content}`, changes, saw };
+		return { content: withContext(lines, `${name}${content}`), changes, saw };
 	}
 
 	/**
@@ -535,13 +555,13 @@ export function messenger(deps: MessengerDeps) {
 	 * Send the person's decision on a card as their next message: `text` for the model, framed with what changed in the
 	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry; `fromApp`, for
 	 * a screen's message, which is never named as the person's in a shared conversation. The question the
-	 * conversation waited on is closed, and the answer watched, `preview` being what a notice about it quotes.
+	 * conversation waited on is closed, and the answer watched.
 	 */
 	async function sendDecision(
 		conversation: Conversation,
 		person: string,
 		language: Language,
-		decision: { requestId: string; text: string; entry: InputEntry; preview: string; fromApp?: boolean },
+		decision: { requestId: string; text: string; entry: InputEntry; fromApp?: boolean },
 	): Promise<"sent"> {
 		await beforeMessage(conversation.id);
 		await judgeLeftovers(conversation);
@@ -554,7 +574,7 @@ export function messenger(deps: MessengerDeps) {
 		);
 		await framing.saw();
 		await stopAsking(conversation.id, waitedOn);
-		watchAnswer(conversation, submission, decision.preview, language, person);
+		watchAnswer(conversation, submission, quoteOf({ ...decision, content: decision.text }, language), language, person);
 		return "sent";
 	}
 
@@ -732,29 +752,27 @@ export function messenger(deps: MessengerDeps) {
 			if (conversation === undefined || submission === undefined) {
 				continue;
 			}
-			const said = await resumedInput(conversation, record);
-			const person = said.by ?? threadOwner(await threadOf(conversation.id));
+			const input = await resumedInput(conversation, record);
+			const person = byOf(input.entry) ?? threadOwner(await threadOf(conversation.id));
 			const language = devices.find((device) => device.person === person)?.language ?? "en";
-			watchAnswer(conversation, submission, said.text, language, person);
+			watchAnswer(conversation, submission, quoteOf(input, language), language, person);
 		}
 	}
 
-	/** What an input a restart left unanswered said, and who wrote it: from its entry once placed, its queue's before. */
+	/** An input a restart left unanswered: from its entry once placed, from the queue before. */
 	async function resumedInput(
 		conversation: Conversation,
 		record: Extract<SubmissionRecord, { type: "input" }>,
-	): Promise<{ text: string; by?: string }> {
+	): Promise<Input> {
 		if (record.status === "placed") {
 			// Read by its id: a compaction of a long run may have taken it out of the model's view.
 			const entry = await entryOf(conversation, record.entry, context);
-			return { text: entry === undefined ? "" : textOfUserEntry(entry), by: byOf(entry) };
+			return { entry, content: (entry && firstMessage(entry, "user"))?.content ?? "" };
 		}
 		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find(
 			(queued) => queued.id === record.id,
 		);
-		return item === undefined || item.mode === "write"
-			? { text: "" }
-			: { text: textOfQueued(item), by: authorOf(item) };
+		return item === undefined || item.mode === "write" ? { content: "" } : inputOf(item);
 	}
 
 	/**
@@ -789,7 +807,6 @@ export function messenger(deps: MessengerDeps) {
 			requestId,
 			text: answerText(answers),
 			entry: { kind: ANSWER, data },
-			preview: answers.map(answerLine).join(" · "),
 		});
 	}
 
@@ -834,7 +851,7 @@ export function messenger(deps: MessengerDeps) {
 			return "gone";
 		}
 		// The message's author hears of its answer, whoever moved it up.
-		watchAnswer(conversation, submission, textOfQueued(item), language, authorOf(item) ?? person);
+		watchAnswer(conversation, submission, quoteOf(inputOf(item), language), language, byOf(item.entry) ?? person);
 		return "steered";
 	}
 

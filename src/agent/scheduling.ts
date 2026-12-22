@@ -388,7 +388,6 @@ export function scheduler(deps: SchedulerDeps) {
 				requestId,
 				text: schedulingText(data, proposal, now(), timeZone),
 				entry: { kind: SCHEDULING, data },
-				preview: proposal.title,
 			});
 		});
 	}

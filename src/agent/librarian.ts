@@ -170,7 +170,6 @@ export function librarian(deps: LibrarianDeps) {
 			requestId,
 			text: lines.join("\n"),
 			entry: { kind: GRANT, data },
-			preview: data.allowed.join(", "),
 		});
 	}
 

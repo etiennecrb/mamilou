@@ -23,6 +23,8 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");
+const { ASK_TOOL } = await import("../src/agent/ask.ts");
+const { firstMessage } = await import("../src/agent/steps.ts");
 const { find, GROUP_MAX, snippetOf, TEXT_CONVERSATIONS, written } = await import("../src/agent/search.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Me = ReturnType<Agent["as"]>;
@@ -111,6 +113,28 @@ function summary(id: number, title: string, at: number, archived = false): ChatS
 		notes: [],
 	};
 }
+
+test("a card's answer is found by what was picked, never by what the app told the model beside it", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const ann = agent.as(ANN);
+		const id = await chat(ann, "ask me where to start");
+		const conversation = await ann.get(id);
+		assert.ok(conversation);
+		const asked = (await conversation.entries({}, 100, undefined, context)).items
+			.flatMap((entry) => firstMessage(entry, "assistant")?.content ?? [])
+			.find((part) => part.type === "toolCall" && part.name === ASK_TOOL);
+		assert.ok(asked?.type === "toolCall");
+		assert.equal(await ann.answer(conversation, asked.id, { picked: [[0]], texts: [""] }, "en"), "sent");
+		await conversation.waitForIdle(context);
+		const found = new RegExp(`href="/c/${id}"`);
+		assert.match(await search(app, "ann", "kitchen"), found);
+		assert.doesNotMatch(await search(app, "ann", "this conversation"), found);
+	} finally {
+		await agent.close();
+	}
+});
 
 test("titles are searched on every keystroke, messages only from three characters on and over the latest conversations", async () => {
 	const conversations = Array.from({ length: TEXT_CONVERSATIONS + 20 }, (_, index) =>

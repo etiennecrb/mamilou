@@ -12,7 +12,17 @@
 import { type ConversationId, defineDoc, defineDocFamily, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { type Audience, reaches } from "./people.ts";
-import { changed, type Erasable, markErased, plain, upTo, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import {
+	changed,
+	type Erasable,
+	markErased,
+	plain,
+	upTo,
+	visible,
+	visibleLine,
+	wholeOnErasure,
+	withContext,
+} from "./text.ts";
 import type { Limit } from "./usage.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
@@ -722,7 +732,7 @@ export function scheduledText(
 			? "Nobody is watching as you answer: they read it later."
 			: `${names.by} asked for this run now, to see what it gives.`,
 	];
-	return `<context>\n${lines.join("\n")}\n</context>\n${data.prompt}`;
+	return withContext(lines, data.prompt);
 }
 
 // --- The index ---------------------------------------------------------------------------------------------------

@@ -69,7 +69,6 @@ export function appPages({ harness, apps, accounts, host, readThread, sendDecisi
 			requestId,
 			text: said,
 			entry: { kind: SCREEN_MESSAGE, data },
-			preview: text,
 			fromApp: true,
 		});
 	}

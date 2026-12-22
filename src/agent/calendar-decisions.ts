@@ -84,7 +84,6 @@ export function calendarDecisions({ harness, calendar, timeZone, sendDecision, w
 				requestId,
 				text: decisionText(data, closed),
 				entry: { kind: CALENDAR_ANSWER, data },
-				preview: events.map((event) => event.title).join(", "),
 			});
 		});
 	}
