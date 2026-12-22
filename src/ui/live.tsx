@@ -11,6 +11,7 @@ import { callStates, retriedErrors } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
 import { type Language, t } from "../i18n.ts";
+import { workLabel } from "./activity.tsx";
 import { RefusalLine } from "./answer-toolbar.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";
 import { ArrowUpIcon, Spinner } from "./icons.tsx";
@@ -101,15 +102,9 @@ function Queued({
 
 /** What the pending line says: a retry, then a running tool, then thinking. */
 function statusText(live: LiveState, language: Language, labels?: ToolLabels): string {
-	const retry = live.generation?.retry;
-	if (retry) {
-		return t(language, "retrying", { error: retry.error });
-	}
 	const running = (live.tools ?? []).find((slot) => slot.status === "running");
-	if (running) {
-		return t(language, "runningTool", { name: toolLabel(language, running.name, labels) });
-	}
-	return t(language, "thinkingNow");
+	const tool = running === undefined ? undefined : toolLabel(language, running.name, labels);
+	return workLabel(language, live.generation?.retry?.error, tool);
 }
 
 /**

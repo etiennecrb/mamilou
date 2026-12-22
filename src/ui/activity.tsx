@@ -178,6 +178,14 @@ function ToolIcons({ steps }: { steps: readonly StepItem[] }) {
 	);
 }
 
+/** What a run is doing, as its line says it: the retry after an error, the tool that runs, by its name, or thinking. */
+export function workLabel(language: Language, retry: string | undefined, tool: string | undefined): string {
+	if (retry !== undefined) {
+		return t(language, "retrying", { error: retry });
+	}
+	return tool === undefined ? t(language, "thinkingNow") : t(language, "runningTool", { name: tool });
+}
+
 /**
  * The work between two things the assistant writes, one step or several, as one quiet line that opens on its steps, or
  * straight on what a single step holds. While the run is on it (`working`), the line spins and says what is under way,
@@ -197,17 +205,10 @@ export function Activity({ steps, draw, working }: { steps: StepItem[]; draw: St
 	const { language } = draw;
 	const id = groupId(first.id);
 	const latestStatus = stepStatus(latest, draw);
-	let label = stepLabel(latest, draw);
-	if (working) {
-		const running = latestStatus === "running";
-		if (draw.retry !== undefined) {
-			label = t(language, "retrying", { error: draw.retry });
-		} else if (!running || latest.part.type === "thinking") {
-			label = t(language, "thinkingNow");
-		} else {
-			label = t(language, "runningTool", { name: label });
-		}
-	}
+	const running = latestStatus === "running" && latest.part.type === "toolCall";
+	const label = working
+		? workLabel(language, draw.retry, running ? stepLabel(latest, draw) : undefined)
+		: stepLabel(latest, draw);
 	const failedLast = !working && latestStatus === "error";
 	const failed = steps.filter((step) => stepStatus(step, draw) === "error").length;
 	const recap = working ? undefined : draw.recaps?.get(id);
