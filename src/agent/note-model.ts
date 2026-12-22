@@ -167,15 +167,7 @@ export function editRevisionsOf(details: unknown): EditRevisions | undefined {
 		: { after: revision.after };
 }
 
-/**
- * Where an answer's edits of a note stand now, from the note as the reader sees it and its versions, which its chip
- * says and acts on: `saved` while the note holds what they made, `undone` while it holds what was there before (a note
- * they created is in the trash), `changed` once anything else changed it since. `undefined` when it cannot be undone
- * or done again: the note is not the reader's, a note that was there before is in the trash, the version to put
- * back is no longer kept, or a note the answer started was given to the family since (`givenSince`). Nothing is
- * stored: the state is read from what the note holds, its text and summary, since a version put back can leave out a
- * name another note took meanwhile.
- */
+/** Where an answer's edits of a note stand, which its chip says and acts on (`editState`). */
 export type EditState = "saved" | "undone" | "changed";
 
 /**
@@ -191,6 +183,15 @@ export function givenSince(note: Note, versions: readonly Version[], started: nu
 	return first === undefined || first.owner !== undefined;
 }
 
+/**
+ * Where an answer's edits of a note stand now, from the note as the reader sees it and its versions, which its chip
+ * says and acts on: `saved` while the note holds what they made, `undone` while it holds what was there before (a note
+ * they created is in the trash), `changed` once anything else changed it since. `undefined` when it cannot be undone
+ * or done again: the note is not the reader's, a note that was there before is in the trash, the version to put
+ * back is no longer kept, or a note the answer started was given to the family since (`givenSince`). Nothing is
+ * stored: the state is read from what the note holds, its text and summary, since a version put back can leave out a
+ * name another note took meanwhile.
+ */
 export function editState(
 	note: Note | undefined,
 	versions: readonly Version[],

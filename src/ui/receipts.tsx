@@ -1,31 +1,32 @@
 // What an answer saved, at its end: a chip for each note its steps changed, with Undo, and Give to the family.
 
+import type { ConversationId } from "@earendil-works/pi-durable";
 import {
 	type EditRevisions,
+	type EditState,
 	editRevisionsOf,
 	editState,
 	NOTE_EDIT_TOOL,
+	type Note,
 	type NoteDetails,
 	notePath,
+	type Version,
 } from "../agent/note-model.ts";
-import { t } from "../i18n.ts";
+import { type Language, t } from "../i18n.ts";
 import { NotebookIcon, UsersIcon } from "./icons.tsx";
 import type { Draw, Item } from "./turn.tsx";
 
 /** A note an answer changed, as its chip shows it: the first call that changed it, and the revisions around its calls. */
 type Receipt = { call: string; title: string; edit?: EditRevisions };
 
-/**
- * What an answer saved, at its end: a chip for each note its steps changed, in the order first changed, which opens the
- * note in the panel (app/panel.js opens every `/notes/<id>` link there). A failed edit changed nothing and has none.
- */
-export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Draw }) {
+/** The notes a turn's steps changed, by note id, in the order first changed. A failed edit changed nothing. */
+function receiptsOf(items: readonly Item[], results: Draw["results"]): Map<number, Receipt> {
 	const notes = new Map<number, Receipt>();
 	for (const item of items) {
 		if (item.kind !== "step" || item.part.type !== "toolCall" || item.part.name !== NOTE_EDIT_TOOL) {
 			continue;
 		}
-		const result = draw.results.get(item.part.id);
+		const result = results.get(item.part.id);
 		const note = (result?.details as Partial<NoteDetails> | undefined)?.note;
 		if (result === undefined || result.isError || typeof note?.id !== "number" || typeof note.title !== "string") {
 			continue;
@@ -41,6 +42,15 @@ export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Dr
 				was.edit === undefined || revisions === undefined ? undefined : { ...was.edit, after: revisions.after };
 		}
 	}
+	return notes;
+}
+
+/**
+ * What an answer saved, at its end: a chip for each note its steps changed, which opens the note in the panel
+ * (app/panel.js opens every `/notes/<id>` link there).
+ */
+export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Draw }) {
+	const notes = receiptsOf(items, draw.results);
 	if (notes.size === 0) {
 		return null;
 	}
@@ -53,6 +63,41 @@ export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Dr
 	);
 }
 
+/** A chip's Undo or Redo: where the change stands, and what its button sends. */
+type Undo = { state: EditState; values: Record<string, string> };
+
+/** The undo of an answer's change to `note`: none without the note's versions, or when it cannot be undone. */
+function undoOf(
+	edit: EditRevisions | undefined,
+	note: Note | undefined,
+	versions: readonly Version[] | undefined,
+): Undo | undefined {
+	if (edit === undefined || note === undefined || versions === undefined) {
+		return undefined;
+	}
+	const state = editState(note, versions, edit);
+	if (state === undefined) {
+		return undefined;
+	}
+	return {
+		state,
+		values: {
+			action: state === "undone" ? "redo" : "undo",
+			...(edit.before === undefined ? {} : { before: String(edit.before) }),
+			after: String(edit.after),
+			seen: String(note.revision),
+		},
+	};
+}
+
+/** Whether the reader may give `note` to the family from its chip: their own, the answer started it, no project's. */
+const mayGive = (note: Note, edit: EditRevisions | undefined) =>
+	edit !== undefined &&
+	edit.before === undefined &&
+	note.owner !== undefined &&
+	note.project !== true &&
+	note.state !== "trashed";
+
 /**
  * One note's chip: "Saved to" with Undo, which asks first once the note changed since, or "Undone in" with Redo, read
  * from what the note holds now (`editState`). Without its versions, or for an edit that cannot be undone, the chip only
@@ -61,74 +106,67 @@ export function NoteReceipts({ items, draw }: { items: readonly Item[]; draw: Dr
  * theirs, and the server checks it all again.
  */
 function NoteReceipt({ id, receipt, draw }: { id: number; receipt: Receipt; draw: Draw }) {
-	const { language } = draw;
+	const { language, conversation } = draw;
+	const { title, edit } = receipt;
 	const note = draw.notes?.notes.find((candidate) => candidate.id === id);
-	const versions = draw.versions?.get(id);
-	const state =
-		receipt.edit === undefined || versions === undefined || draw.conversation === undefined
-			? undefined
-			: editState(note, versions, receipt.edit);
-	const { title } = receipt;
-	const values =
-		state === undefined || note === undefined || receipt.edit === undefined
-			? undefined
-			: {
-					action: state === "undone" ? "redo" : "undo",
-					...(receipt.edit.before === undefined ? {} : { before: String(receipt.edit.before) }),
-					after: String(receipt.edit.after),
-					seen: String(note.revision),
-				};
-	const giving =
-		note !== undefined &&
-		draw.conversation !== undefined &&
-		receipt.edit !== undefined &&
-		receipt.edit.before === undefined &&
-		note.owner !== undefined &&
-		note.project !== true &&
-		note.state !== "trashed";
+	const undo = conversation === undefined ? undefined : undoOf(edit, note, draw.versions?.get(id));
+	const undone = undo?.state === "undone";
 	return (
-		<span class="receipt" id={`receipt-${receipt.call}`} data-state={state}>
+		<span class="receipt" id={`receipt-${receipt.call}`} data-state={undo?.state}>
 			<a class="receipt-link" href={notePath(id)}>
 				<NotebookIcon />
-				<span class="receipt-text">{t(language, state === "undone" ? "undoneInNote" : "savedToNote", { title })}</span>
+				<span class="receipt-text">{t(language, undone ? "undoneInNote" : "savedToNote", { title })}</span>
 			</a>
-			{values !== undefined && (
+			{undo !== undefined && (
 				<button
 					type="button"
 					class="receipt-action"
-					hx-post={`/c/${draw.conversation}/notes/${id}/undo`}
-					hx-vals={JSON.stringify(values)}
+					hx-post={`/c/${conversation}/notes/${id}/undo`}
+					hx-vals={JSON.stringify(undo.values)}
 					hx-swap="none"
-					{...(state === "changed"
+					{...(undo.state === "changed"
 						? {
 								"hx-confirm": t(language, "noteUndoQuestion", { title }),
-								"data-confirm-detail": t(
-									language,
-									receipt.edit?.before === undefined ? "noteUndoCreated" : "noteUndoChanged",
-									{ title },
-								),
+								"data-confirm-detail": t(language, edit?.before === undefined ? "noteUndoCreated" : "noteUndoChanged", {
+									title,
+								}),
 								"data-confirm-label": t(language, "noteUndoConfirm"),
 							}
 						: {})}
 				>
-					{t(language, state === "undone" ? "noteRedo" : "noteUndo")}
+					{t(language, undone ? "noteRedo" : "noteUndo")}
 				</button>
 			)}
-			{giving && (
-				<button
-					type="button"
-					class="receipt-action"
-					hx-post={`/c/${draw.conversation}/notes/${id}/share`}
-					hx-vals={JSON.stringify({ seen: String(note.revision) })}
-					hx-swap="none"
-					hx-confirm={t(language, "shareNoteQuestion", { title: note.title })}
-					data-confirm-label={t(language, "shareNoteConfirm")}
-					data-confirm-variant="primary"
-				>
-					<UsersIcon />
-					<span class="receipt-action-label">{t(language, "shareNote")}</span>
-				</button>
+			{note !== undefined && conversation !== undefined && mayGive(note, edit) && (
+				<GiveButton note={note} conversation={conversation} language={language} />
 			)}
 		</span>
+	);
+}
+
+/** Gives the note to the family, asking first. */
+function GiveButton({
+	note,
+	conversation,
+	language,
+}: {
+	note: Note;
+	conversation: ConversationId;
+	language: Language;
+}) {
+	return (
+		<button
+			type="button"
+			class="receipt-action"
+			hx-post={`/c/${conversation}/notes/${note.id}/share`}
+			hx-vals={JSON.stringify({ seen: String(note.revision) })}
+			hx-swap="none"
+			hx-confirm={t(language, "shareNoteQuestion", { title: note.title })}
+			data-confirm-label={t(language, "shareNoteConfirm")}
+			data-confirm-variant="primary"
+		>
+			<UsersIcon />
+			<span class="receipt-action-label">{t(language, "shareNote")}</span>
+		</button>
 	);
 }
