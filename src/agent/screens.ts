@@ -10,78 +10,93 @@ const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscri
 /** The `rel` values of a `<link>` that load code or a stylesheet. */
 const LOADING_LINK = /(^|\s)(stylesheet|modulepreload|preload|prefetch|import)(\s|$)/i;
 
-/** A start tag's attributes, by lower-case name; one without a value is "". */
-function attributesOf(tag: string): Map<string, string> {
-	const attributes = new Map<string, string>();
-	const body = tag.replace(/^<[^\s/>]+/, "").replace(/\/?>$/, "");
-	for (const match of body.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
-		const name = (match[1] ?? "").toLowerCase();
-		if (!attributes.has(name)) {
-			attributes.set(name, match[2] ?? match[3] ?? match[4] ?? "");
+/**
+ * What a browser skips whole at a `<`: a comment, which `<!-->`, `<!--->` and `--!>` end too, or a doctype and anything
+ * else that is no tag, up to its `>`; each to the end of the page when nothing ends it.
+ */
+const SKIPPED = /<!--(?:-?>|.*?(?:--!?>|$))|<(?:[!?]|\/(?![a-z]))[^>]*(?:>|$)/isy;
+/** A tag's name, after a `/` for a closing one, up to HTML's own white space, a `/` or a `>`. */
+const TAG_NAME = /<(\/?)([a-z][^\t\n\f\r />]*)/iy;
+/** One of its attributes: a name, then a value, which only a quote right after the `=` puts in quotes. */
+const ATTRIBUTE =
+	/[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"?|'([^']*)'?|([^\t\n\f\r >]*)))?/y;
+/** Its end. */
+const TAG_END = /[\t\n\f\r /]*>/y;
+
+/** A start tag: its name, and its attributes by theirs, all in lower case; an attribute without a value is "". */
+type StartTag = { name: string; attributes: Map<string, string> };
+
+/**
+ * The start tags of page `html`, in order, as a browser reads them: none of those in a comment, or in the text of its
+ * scripts and styles, where a bundled page keeps such tags as strings. Such a text ends at its first closing tag here,
+ * though a script that holds a `<!--` then a `<script` goes on past it in a browser.
+ */
+function* startTags(html: string): Generator<StartTag> {
+	let at = html.indexOf("<");
+	/** What `pattern` matches at `at`, which moves past it. */
+	const read = (pattern: RegExp): RegExpExecArray | undefined => {
+		pattern.lastIndex = at;
+		const match = pattern.exec(html) ?? undefined;
+		at += match?.[0].length ?? 0;
+		return match;
+	};
+	for (; at !== -1; at = html.indexOf("<", at)) {
+		if (read(SKIPPED) !== undefined) {
+			continue;
+		}
+		const tag = read(TAG_NAME);
+		if (tag === undefined) {
+			// A `<` that opens nothing is text.
+			at += 1;
+			continue;
+		}
+		const attributes = new Map<string, string>();
+		for (let given = read(ATTRIBUTE); given !== undefined; given = read(ATTRIBUTE)) {
+			const name = (given[1] ?? "").toLowerCase();
+			if (!attributes.has(name)) {
+				attributes.set(name, given[2] ?? given[3] ?? given[4] ?? "");
+			}
+		}
+		if (read(TAG_END) === undefined) {
+			// The page ends inside the tag, which a browser drops.
+			return;
+		}
+		const name = (tag[2] ?? "").toLowerCase();
+		if (tag[1] === "/") {
+			continue;
+		}
+		yield { name, attributes };
+		if (RAW_TEXT.has(name)) {
+			const text = html.slice(at).search(new RegExp(`</${name}[\\t\\n\\f\\r />]`, "i"));
+			if (text === -1) {
+				return;
+			}
+			at += text;
 		}
 	}
-	return attributes;
+}
+
+/** Whether a start tag loads code or styles from an address, or could send the frame elsewhere. */
+function loads({ name, attributes }: StartTag): boolean {
+	return (
+		(name === "script" && attributes.has("src")) ||
+		(name === "link" && attributes.has("href") && LOADING_LINK.test(attributes.get("rel") ?? "")) ||
+		name === "base" ||
+		(name === "meta" && /refresh/i.test(attributes.get("http-equiv") ?? ""))
+	);
 }
 
 /**
  * Whether page `html` loads code or styles from an address, or could send the frame elsewhere: a `<script src>`, a
- * `<link>` that loads a stylesheet or a module, a `<base>`, or a `<meta>` refresh, in its markup itself, never in the
- * text of its scripts and styles, where a bundled page keeps such tags as strings.
+ * `<link>` that loads a stylesheet or a module, a `<base>`, or a `<meta>` refresh, in its markup itself (`startTags`).
  */
 export function loadsFromElsewhere(html: string): boolean {
-	// Only ASCII is lowered, so every position in it is the same in `html`: a "İ" lowers to two characters.
-	const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
-	let at = 0;
-	for (;;) {
-		const open = html.indexOf("<", at);
-		if (open === -1) {
-			return false;
-		}
-		if (html.startsWith("<!--", open)) {
-			const end = html.indexOf("-->", open + 4);
-			if (end === -1) {
-				return false;
-			}
-			at = end + 3;
-			continue;
-		}
-		const name = /^<([a-zA-Z][a-zA-Z0-9-]*)/.exec(html.slice(open, open + 64))?.[1]?.toLowerCase();
-		if (name === undefined) {
-			at = open + 1;
-			continue;
-		}
-		// The tag ends at the first `>` outside a quoted value.
-		let end = open + name.length + 1;
-		let quote: string | undefined;
-		for (; end < html.length; end++) {
-			const character = html[end];
-			if (quote !== undefined) {
-				quote = character === quote ? undefined : quote;
-			} else if (character === '"' || character === "'") {
-				quote = character;
-			} else if (character === ">") {
-				break;
-			}
-		}
-		const attributes = attributesOf(html.slice(open, end + 1));
-		if (
-			(name === "script" && attributes.has("src")) ||
-			(name === "link" && attributes.has("href") && LOADING_LINK.test(attributes.get("rel") ?? "")) ||
-			name === "base" ||
-			(name === "meta" && /refresh/i.test(attributes.get("http-equiv") ?? ""))
-		) {
+	for (const tag of startTags(html)) {
+		if (loads(tag)) {
 			return true;
 		}
-		if (RAW_TEXT.has(name)) {
-			const close = lower.indexOf(`</${name}`, end + 1);
-			if (close === -1) {
-				return false;
-			}
-			at = close + 2;
-			continue;
-		}
-		at = end + 1;
 	}
+	return false;
 }
 
 /**
