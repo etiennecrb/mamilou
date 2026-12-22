@@ -202,7 +202,7 @@ export function openSpriteSandbox(options: SpriteSandboxOptions): Sandbox {
 	const skills = skillsArchive(options.skills ?? []);
 	return conversationSandbox(options, {
 		where: `Sprite ${sprite.name}`,
-		prepare: () => prepare(client, sprite, options.owner, options.forget ?? [], skills),
+		prepare: (forget) => prepare(client, sprite, options.owner, forget, skills),
 		open: (id, token) => openDaemonAs(sprite, deploy, id, token),
 		env: (id, connection) => new SandboxEnv({ sprite, connection, cwd: conversationDir(id) }),
 	});

@@ -927,6 +927,23 @@ test("on Docker, a volume removed while the app runs fails that operation, and t
 	}
 });
 
+test("on Docker, a setup that runs again erases no conversation twice, and stops no container of this process", async () => {
+	await withRealDaemon({ forget: [id(1)] }, async ({ docker, sandbox }, dir) => {
+		// The ID of a conversation erased is used again, and its command runs as the volume goes and another one starts.
+		const running = sandbox.env(target(1)).exec("sleep 1", { cwd: dir }, context);
+		await until(() => started(docker.labelled("mamilou.conversation")).length === 1);
+		docker.state.lostVolume = true;
+		assert.match(await operate(sandbox.env(target(2))), /cannot access path/);
+		await operate(sandbox.env(target(2)));
+		const setups = [...docker.containers.values()].filter((one) => one.config.Entrypoint[3] === "setting up");
+		assert.deepEqual(
+			setups.map((one) => one.config.Cmd),
+			[["owner-1", "1"], ["owner-1"]],
+		);
+		assert.deepEqual(await running, { ok: true, value: { exitCode: 0 } });
+	});
+});
+
 test("on Docker, a user namespace too small for the conversations' users stops with what to give Docker", async () => {
 	const { docker, sandbox, steps } = await dockerWith();
 	try {
