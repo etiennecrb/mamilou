@@ -25,7 +25,8 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 const OWNER = "me@localhost";
 
 const { createApp } = await import("../src/server/app.tsx");
-const { NoteError, NoteHistory, Notes, findNote } = await import("../src/agent/notes.ts");
+const { NoteError, findNote } = await import("../src/agent/note-names.ts");
+const { NoteHistory, Notes } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { Thread } = await import("../src/agent/threads.ts");
 

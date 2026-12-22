@@ -54,17 +54,9 @@ import {
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
 import { isMessageEntry, MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
+import { changeSince, changeText, type NoteChange, type Seen } from "./note-changes.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "./note-model.ts";
-import {
-	changeSince,
-	changeText,
-	type NoteChange,
-	NotesSeen,
-	notesFor,
-	readNotes,
-	readVersions,
-	type Seen,
-} from "./notes.ts";
+import { NotesSeen, notesFor, readNotes, readVersions } from "./notes.ts";
 import { nameOf, People } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
 import { generateRecap, RECAP, type RecapData, type StepSummary } from "./recap.ts";

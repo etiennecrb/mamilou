@@ -18,7 +18,7 @@ for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { applyEdit } = await import("../src/agent/notes.ts");
+const { applyEdit } = await import("../src/agent/note-edit.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { markdown } = await import("../src/ui/markdown.ts");
 const { createApp } = await import("../src/server/app.tsx");

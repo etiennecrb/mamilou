@@ -32,6 +32,8 @@ import { forgetAtStart, forgetConversations } from "../src/agent/forget.ts";
 import { addToLibrary, Library, removeFromLibrary, restoreLibraryVersion, writeLibrary } from "../src/agent/library.ts";
 import { collectIntoProject } from "../src/agent/library-tools.ts";
 import { buildModels } from "../src/agent/models.ts";
+import { applyEdit, type NoteEdit } from "../src/agent/note-edit.ts";
+import { noteFromV1 } from "../src/agent/note-migrations.ts";
 import {
 	CONVERSATION_SEARCH_TOOL,
 	editState,
@@ -45,22 +47,17 @@ import {
 	type Source,
 	TRASH_DAYS,
 } from "../src/agent/note-model.ts";
+import { NoteError } from "../src/agent/note-names.ts";
+import { notesPrompt, noteText, peoplePrompt } from "../src/agent/note-prompt.ts";
+import { notesExtension } from "../src/agent/note-tools.ts";
 import {
-	applyEdit,
 	editNotes,
 	expiredTrash,
 	makesVersion,
-	type NoteEdit,
-	NoteError,
 	Notes,
 	NotesSeen,
-	noteFromV1,
 	notesChangedBy,
-	notesExtension,
 	notesFor,
-	notesPrompt,
-	noteText,
-	peoplePrompt,
 	purgeNotes,
 	readNotes,
 	readVersions,

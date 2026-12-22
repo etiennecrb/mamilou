@@ -102,6 +102,9 @@ export const NOTE_BODY_MAX = 20_000;
 
 export const TRASH_DAYS = 30;
 
+/** How many of the conversations that changed a note it names. */
+export const CONVERSATIONS_MAX = 30;
+
 const NOBODY: Source = { by: "page", at: 0 };
 
 function specialNote(id: number, special: SpecialNote): Note {

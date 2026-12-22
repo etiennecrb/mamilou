@@ -33,7 +33,8 @@ import {
 import { collectIntoProject, librariesOf, libraryExtension } from "../src/agent/library-tools.ts";
 import { buildModels } from "../src/agent/models.ts";
 import type { Source } from "../src/agent/note-model.ts";
-import { editNotes, notesExtension } from "../src/agent/notes.ts";
+import { notesExtension } from "../src/agent/note-tools.ts";
+import { editNotes } from "../src/agent/notes.ts";
 import { isGrantRequest, isStep } from "../src/agent/steps.ts";
 import { chatSource, Thread } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";

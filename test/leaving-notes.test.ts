@@ -2,6 +2,7 @@
 // erased for good for every reader, with their versions and their libraries, and from every revision Pi Durable
 // stored; a note they gave to the family stays, without the versions saved while it was theirs; everyone else's and
 // the family's stay as they are. Each test runs what the removal's one commit runs for the notes, on its own database.
+
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,18 +13,10 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { forgetConversations } from "../src/agent/forget.ts";
 import { addToLibrary, Library, removeFromLibrary, setDescription, writeLibrary } from "../src/agent/library.ts";
 import { buildModels } from "../src/agent/models.ts";
+import { applyEdit, type NoteEdit } from "../src/agent/note-edit.ts";
 import { initialNotes, type Source } from "../src/agent/note-model.ts";
 import { removeNotesOf } from "../src/agent/notebook.ts";
-import {
-	applyEdit,
-	editNotes,
-	type NoteEdit,
-	Notes,
-	notesFor,
-	notesOf,
-	readNotes,
-	readVersions,
-} from "../src/agent/notes.ts";
+import { editNotes, Notes, notesFor, notesOf, readNotes, readVersions } from "../src/agent/notes.ts";
 import { type Audience, FAMILY } from "../src/agent/people.ts";
 import { openDatabase } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
