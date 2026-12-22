@@ -55,6 +55,9 @@ test("a name is readable without a label", () => {
 	assert.equal(humanizeToolName("mcp__exa__web_fetch_exa"), "exa · web_fetch_exa");
 	assert.equal(humanizeToolName("current_time"), "current_time");
 	assert.equal(toolId("mcp__exa__web_fetch_exa"), "web_fetch_exa");
+	// A server's name has no "__", a tool's may.
+	assert.equal(humanizeToolName("mcp__gh__issues__list"), "gh · issues__list");
+	assert.equal(toolId("mcp__gh__issues__list"), "issues__list");
 	assert.equal(toolId("current_time"), "current_time");
 });
 
