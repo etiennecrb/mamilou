@@ -4,13 +4,13 @@ import type { ChatSummary } from "../agent/chat-list.ts";
 import type { ConnectorSwitch } from "../agent/connectors.ts";
 import type { PanelContext } from "../agent/librarian.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import type { NotesData } from "../agent/note-model.ts";
+import type { NotesData, NoteVersions } from "../agent/note-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
 import type { ConversationCost } from "../agent/usage.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
-import { type Authors, Entries, isBusy, Live, MessageMenu, type NoteVersions } from "./chat.tsx";
+import { Entries, isBusy } from "./chat.tsx";
 import { Composer, SpendWarning } from "./composer.tsx";
 import { Dialog } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
@@ -24,6 +24,8 @@ import {
 	UsersIcon,
 	XIcon,
 } from "./icons.tsx";
+import { Live } from "./live.tsx";
+import { type Authors, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle, panelOf, ViewerPanel } from "./panel.tsx";
 import { PersonMark } from "./person.tsx";
 import { NewProjectButton } from "./projects.tsx";

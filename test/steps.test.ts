@@ -23,7 +23,8 @@ const OWNER = "me@localhost";
 const { RECAP, RECAP_MAX, recapRequest } = await import("../src/agent/recap.ts");
 const { cleanAnswer } = await import("../src/agent/text.ts");
 const { groupId, isShown, isStep, runsOf, stepId } = await import("../src/agent/steps.ts");
-const { Entries, entriesKey, Live } = await import("../src/ui/chat.tsx");
+const { Entries, entriesKey } = await import("../src/ui/chat.tsx");
+const { Live } = await import("../src/ui/live.tsx");
 
 let nextId = 1;
 const user = (text: string) => ({

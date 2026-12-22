@@ -10,7 +10,9 @@ import { preferredLanguage, t } from "../src/i18n.ts";
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
 
-const { Entries, Live, MessageMenu } = await import("../src/ui/chat.tsx");
+const { Entries } = await import("../src/ui/chat.tsx");
+const { Live } = await import("../src/ui/live.tsx");
+const { MessageMenu } = await import("../src/ui/message.tsx");
 const { AppPage, ConnectorsPage, Page, ThreadActions, ThreadHeader } = await import("../src/ui/page.tsx");
 const { SearchDialog, SearchResultsList } = await import("../src/ui/search.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");

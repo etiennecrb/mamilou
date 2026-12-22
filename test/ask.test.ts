@@ -21,7 +21,8 @@ const { viewState } = await import("../src/agent/transcript.ts");
 const OWNER = "me@localhost";
 
 const { ANSWER, ASK_TOOL, answersOf, answerText, questionsOf } = await import("../src/agent/ask.ts");
-const { Entries, isBusy, Live } = await import("../src/ui/chat.tsx");
+const { Entries, isBusy } = await import("../src/ui/chat.tsx");
+const { Live } = await import("../src/ui/live.tsx");
 
 let nextId = 1;
 const user = (text: string) => ({

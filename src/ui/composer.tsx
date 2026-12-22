@@ -3,7 +3,6 @@ import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
 import type { ConversationCost } from "../agent/usage.ts";
 import { type Language, t } from "../i18n.ts";
-import { PendingMessageTemplate } from "./chat.tsx";
 import { UploadTemplate } from "./files.tsx";
 import {
 	ArrowUpIcon,
@@ -20,6 +19,7 @@ import {
 	StopIcon,
 	TrashIcon,
 } from "./icons.tsx";
+import { PendingMessageTemplate } from "./message.tsx";
 import { moneyOf } from "./money.ts";
 
 /**

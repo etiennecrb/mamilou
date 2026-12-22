@@ -104,7 +104,7 @@ const showMap = defineTool({
 
 /**
  * When a map helps, where it shows, and that it covers public transport, which the Maps tools' routes do not. The map
- * is drawn where the call is in the turn (`ui/chat.tsx`), so the model places it by when it calls.
+ * is drawn where the call is in the turn (`ui/turn.tsx`), so the model places it by when it calls.
  */
 const MAP_GUIDE = `${MAP_TOOL} puts an interactive Google map in your answer where you call it: write what introduces the map, call ${MAP_TOOL}, then go on with what follows it. Show one when seeing a place or a route helps: where something is, or how to get there. For public transport, show a transit route rather than giving lines, stops or times from memory.`;
 
