@@ -2,7 +2,6 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import {
 	type ConversationId,
 	type ConversationRecord,
-	type Cursor,
 	defineDoc,
 	type Harness,
 	LiveDoc,
@@ -14,6 +13,7 @@ import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlit
 import { config } from "../config.ts";
 import { type Source, unnamed } from "./note-model.ts";
 import { type Audience, FAMILY } from "./people.ts";
+import { everyItem } from "./scan.ts";
 import { SCHEDULE_RUN_TASK } from "./schedules.ts";
 
 /**
@@ -215,12 +215,9 @@ export function changeThread(state: ThreadState, change: ThreadChange, person: s
 /** Every conversation record, inside a commit, oldest first unless `order` says newest first. */
 export async function allRecords(tx: Tx, order: ScanOrder = "ascending"): Promise<ConversationRecord[]> {
 	const records: ConversationRecord[] = [];
-	let cursor: Cursor | undefined;
-	do {
-		const page = await tx.scanConversations({ order }, 100, cursor);
-		records.push(...page.items);
-		cursor = page.next;
-	} while (cursor !== undefined);
+	for await (const record of everyItem((cursor, limit) => tx.scanConversations({ order }, limit, cursor))) {
+		records.push(record);
+	}
 	return records;
 }
 
@@ -497,25 +494,20 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 	try {
 		const records: ConversationRecord[] = [];
 		const marked = new Set<ConversationId>();
-		let cursor: Cursor | undefined;
-		do {
-			const page = await storage.scanConversations({}, 100, cursor, context);
-			for (const record of page.items) {
-				records.push(record);
-				// A conversation a task owns goes with its owner's conversation, never on its own: the task may read it.
-				if (record.owner !== undefined) {
-					continue;
-				}
-				const scope = { kind: "conversation", conversationId: record.id } as const;
-				const found = await storage.findDocument({ kind: Thread.definition.kind, scope }, "current", context);
-				const stored = found === undefined ? undefined : await storage.document(found.id, "current", context);
-				const visibility = stored?.value.visibility;
-				if (visibility === "deleted" || visibility === "tombstone") {
-					marked.add(record.id);
-				}
+		for await (const record of everyItem((cursor, limit) => storage.scanConversations({}, limit, cursor, context))) {
+			records.push(record);
+			// A conversation a task owns goes with its owner's conversation, never on its own: the task may read it.
+			if (record.owner !== undefined) {
+				continue;
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+			const scope = { kind: "conversation", conversationId: record.id } as const;
+			const found = await storage.findDocument({ kind: Thread.definition.kind, scope }, "current", context);
+			const stored = found === undefined ? undefined : await storage.document(found.id, "current", context);
+			const visibility = stored?.value.visibility;
+			if (visibility === "deleted" || visibility === "tombstone") {
+				marked.add(record.id);
+			}
+		}
 		const deleted = doomedOf(records, marked);
 		if (deleted.length === 0) {
 			return [];

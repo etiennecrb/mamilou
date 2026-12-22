@@ -22,7 +22,6 @@ import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
-	type Cursor,
 	defineDoc,
 	defineDocFamily,
 	type EntryId,
@@ -36,6 +35,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Charge } from "./complete.ts";
 import { nameOf, People, type PeopleData } from "./people.ts";
+import { everyItem } from "./scan.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { localDay } from "./zone.ts";
 
@@ -722,20 +722,14 @@ export function ledger(deps: LedgerDeps) {
 	/** Every month that has records, newest first. */
 	async function months(): Promise<string[]> {
 		const found: string[] = [];
-		let cursor: Cursor | undefined;
-		do {
-			const page = await deps.storage.scanDocuments(
-				{ scope: { kind: "session" }, at: "current", kind: UsageMonth.definition.kind },
-				100,
-				cursor,
-				context,
-			);
-			const keys = page.items.flatMap((record) => (record.key === undefined ? [] : [record.key]));
-			const totals = await Promise.all(keys.map((key) => harness.snapshot(UsageMonth, key, context)));
+		const query = { scope: { kind: "session" }, at: "current", kind: UsageMonth.definition.kind } as const;
+		const stored = everyItem((cursor, limit) => deps.storage.scanDocuments(query, limit, cursor, context));
+		for await (const { key } of stored) {
 			// A cap check reads a month before its first request, which stores it empty.
-			found.push(...keys.filter((_, index) => Object.keys(totals[index]?.days ?? {}).length > 0));
-			cursor = page.next;
-		} while (cursor !== undefined);
+			if (key !== undefined && Object.keys((await totalsOf(key)).days).length > 0) {
+				found.push(key);
+			}
+		}
 		return found.sort().reverse();
 	}
 

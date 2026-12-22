@@ -40,10 +40,11 @@ import {
 import { t } from "../i18n.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
+import { entriesOf } from "./scan.ts";
 import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { Thread, type ThreadState, threadOwner, threadState } from "./threads.ts";
-import { byOf, TURN_ENTRIES_MAX } from "./transcript.ts";
+import { byOf } from "./transcript.ts";
 import {
 	ConversationSpend,
 	type Limit,
@@ -191,12 +192,8 @@ export async function limitAfter(
 	from: EntryId,
 	context: Context,
 ): Promise<Limit | undefined> {
-	const query = { order: "ascending", minEntryId: from } as const;
-	const entries = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items;
-	for (const entry of entries) {
-		if (entry.id === from) {
-			continue;
-		}
+	const after = { order: "ascending", minEntryId: (from + 1) as EntryId } as const;
+	for await (const entry of entriesOf(conversation, after, context)) {
 		if (entry.kind === NOTICE) {
 			const limit = (entry.data as NoticeData | undefined)?.limit;
 			if (limit !== undefined) {

@@ -19,7 +19,6 @@ import {
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
-	type Cursor,
 	type EntryId,
 	type EntryRecord,
 	type Extension,
@@ -37,6 +36,7 @@ import type { ForkMarks, VersionSlot } from "./fork-model.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
+import { entriesOf, entryOf, firstEntry } from "./scan.ts";
 import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, type ThreadState, Title, threadOwner, versionRoot } from "./threads.ts";
@@ -50,9 +50,6 @@ export class ForkError extends Error {}
  * schedule decision. Each is a message that closes the cards before it.
  */
 const DECISIONS: ReadonlySet<string> = new Set([ANSWER, GRANT, APPROVAL, CALENDAR_ANSWER, SCHEDULING]);
-
-/** How many entries one read of a history takes. */
-const PAGE = 500;
 
 /**
  * The app's tools that change something beyond their conversation: an answer that called one is not asked again,
@@ -237,18 +234,13 @@ export function forkings(deps: ForkDeps) {
 		const entries: EntryRecord[] = [];
 		const parts: string[] = [];
 		let switched: string | undefined;
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries({ order: "ascending", maxEntryId: at }, PAGE, cursor, context);
-			for (const entry of page.items) {
-				entries.push(entry);
-				parts.push(JSON.stringify([entry.data ?? null, entry.model ?? null]));
-				if (entry.kind === MESSAGE) {
-					switched = (entry.data as MessageData).model?.entry ?? switched;
-				}
+		for await (const entry of entriesOf(conversation, { order: "ascending", maxEntryId: at }, context)) {
+			entries.push(entry);
+			parts.push(JSON.stringify([entry.data ?? null, entry.model ?? null]));
+			if (entry.kind === MESSAGE) {
+				switched = (entry.data as MessageData).model?.entry ?? switched;
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+		}
 		const last = new Map<string, HandedOver>();
 		for (const { file, path, conversationId } of handOvers(entries)) {
 			const inside = inWorkspace(path, conversationId);
@@ -282,44 +274,32 @@ export function forkings(deps: ForkDeps) {
 	 * to the decision stays behind. Refused for an entry that is not an answer there.
 	 */
 	async function branchPoint(conversation: Conversation, entry: EntryId): Promise<EntryId> {
-		const found = (await conversation.entries({ minEntryId: entry, maxEntryId: entry }, 1, undefined, context))
-			.items[0];
-		if (found?.id !== entry || found.kind !== "pi.assistant") {
+		if ((await entryOf(conversation, entry, context))?.kind !== "pi.assistant") {
 			throw new ForkError(`entry ${entry} is not an answer of conversation ${conversation.id}`);
 		}
 		let at = entry;
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries({ order: "ascending", minEntryId: entry }, PAGE, cursor, context);
-			for (const later of page.items) {
-				if (isMessageEntry(later)) {
-					return DECISIONS.has(later.kind) ? later.id : at;
-				}
-				at = later.id;
+		for await (const later of entriesOf(conversation, { order: "ascending", minEntryId: entry }, context)) {
+			if (isMessageEntry(later)) {
+				return DECISIONS.has(later.kind) ? later.id : at;
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+			at = later.id;
+		}
 		return at;
 	}
 
 	/** The calls of `conversation` made since its last message up to entry `at`, whose cards are open there. */
 	async function openAt(conversation: Conversation, at: EntryId): Promise<Set<string>> {
 		const calls = new Set<string>();
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries({ order: "descending", maxEntryId: at }, PAGE, cursor, context);
-			for (const entry of page.items) {
-				if (isMessageEntry(entry)) {
-					return calls;
-				}
-				for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-					if (part.type === "toolCall") {
-						calls.add(part.id);
-					}
+		for await (const entry of entriesOf(conversation, { order: "descending", maxEntryId: at }, context)) {
+			if (isMessageEntry(entry)) {
+				break;
+			}
+			for (const part of firstMessage(entry, "assistant")?.content ?? []) {
+				if (part.type === "toolCall") {
+					calls.add(part.id);
 				}
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+		}
 		return calls;
 	}
 
@@ -330,24 +310,15 @@ export function forkings(deps: ForkDeps) {
 	 */
 	async function stepsAfter(conversation: Conversation, entry: EntryId): Promise<string[]> {
 		const steps = new Set<string>();
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries(
-				{ order: "ascending", minEntryId: (entry + 1) as EntryId },
-				PAGE,
-				cursor,
-				context,
-			);
-			for (const later of page.items) {
-				const result = firstMessage(later, "toolResult");
-				if (result === undefined || result.isError) {
-					continue;
-				}
-				const key = toolLabelKey(result.toolName);
-				steps.add(key === undefined ? "Using a connector's tool" : t("en", key));
+		const after = { order: "ascending", minEntryId: (entry + 1) as EntryId } as const;
+		for await (const later of entriesOf(conversation, after, context)) {
+			const result = firstMessage(later, "toolResult");
+			if (result === undefined || result.isError) {
+				continue;
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+			const key = toolLabelKey(result.toolName);
+			steps.add(key === undefined ? "Using a connector's tool" : t("en", key));
+		}
 		return [...steps];
 	}
 
@@ -388,12 +359,10 @@ export function forkings(deps: ForkDeps) {
 			return known;
 		};
 		const forkedAt = (record: ConversationRecord) => record.parent?.at ?? 0;
+		const nextIn = (conversation: Conversation, after: number) =>
+			firstEntry(conversation, { order: "ascending", minEntryId: (after + 1) as EntryId }, context);
 		const own = async (record: ConversationRecord) =>
-			(
-				await (
-					await conversationOf(record.id)
-				).entries({ order: "ascending", minEntryId: (forkedAt(record) + 1) as EntryId }, 1, undefined, context)
-			).items.length > 0;
+			(await nextIn(await conversationOf(record.id), forkedAt(record))) !== undefined;
 		const at = new Map<number, ConversationRecord[]>();
 		for (const version of versions) {
 			if (await own(version)) {
@@ -407,12 +376,7 @@ export function forkings(deps: ForkDeps) {
 		const rootRecord = byId.get(root);
 		const members = [...(rootRecord === undefined ? [] : [rootRecord]), ...[...at.values()].flat()];
 		const shows = async (member: ConversationRecord, entry: number) =>
-			entry === 0 ||
-			(
-				await (
-					await conversationOf(member.id)
-				).entries({ minEntryId: entry as EntryId, maxEntryId: entry as EntryId }, 1, undefined, context)
-			).items.length > 0;
+			entry === 0 || (await entryOf(await conversationOf(member.id), entry as EntryId, context)) !== undefined;
 		// The version of the message after entry `before` that `member` shows: the first conversation up its parents
 		// forked there whose entries it still reads, when it is one of the thread's versions; the message they replace
 		// otherwise, `undefined`.
@@ -433,9 +397,7 @@ export function forkings(deps: ForkDeps) {
 			if (self === undefined || !(await shows(self, before))) {
 				continue;
 			}
-			const next = (
-				await conversation.entries({ order: "ascending", minEntryId: (before + 1) as EntryId }, 1, undefined, context)
-			).items[0];
+			const next = await nextIn(conversation, before);
 			if (next === undefined || !isMessageEntry(next)) {
 				continue;
 			}
@@ -480,27 +442,22 @@ export function forkings(deps: ForkDeps) {
 	 * of theirs (a card's answer, a scheduled run's prompt).
 	 */
 	async function retryable(conversation: Conversation, person: string): Promise<EntryId | undefined> {
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries({ order: "descending" }, PAGE, cursor, context);
-			for (const entry of page.items) {
-				const result = firstMessage(entry, "toolResult");
-				if (
-					result !== undefined &&
-					(toolLabelKey(result.toolName) === undefined || CHANGING_TOOLS.has(result.toolName))
-				) {
-					return undefined;
-				}
-				if (isMessageEntry(entry)) {
-					const by =
-						entry.kind === MESSAGE
-							? ((entry.data as MessageData).by ?? threadOwner(await deps.threadOf(conversation.id)))
-							: undefined;
-					return by === person ? entry.id : undefined;
-				}
+		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
+			const result = firstMessage(entry, "toolResult");
+			if (
+				result !== undefined &&
+				(toolLabelKey(result.toolName) === undefined || CHANGING_TOOLS.has(result.toolName))
+			) {
+				return undefined;
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+			if (isMessageEntry(entry)) {
+				const by =
+					entry.kind === MESSAGE
+						? ((entry.data as MessageData).by ?? threadOwner(await deps.threadOf(conversation.id)))
+						: undefined;
+				return by === person ? entry.id : undefined;
+			}
+		}
 		return undefined;
 	}
 
@@ -513,9 +470,8 @@ export function forkings(deps: ForkDeps) {
 		if (await busy(conversation.id)) {
 			throw new ForkError(`conversation ${conversation.id} is busy`);
 		}
-		const found = (await conversation.entries({ minEntryId: entry, maxEntryId: entry }, 1, undefined, context))
-			.items[0];
-		if (found?.id !== entry || found.kind !== MESSAGE) {
+		const found = await entryOf(conversation, entry, context);
+		if (found?.kind !== MESSAGE) {
 			throw new ForkError(`entry ${entry} is not a message of conversation ${conversation.id}`);
 		}
 		const data = found.data as MessageData;
@@ -550,9 +506,7 @@ export function forkings(deps: ForkDeps) {
 		text?: string,
 	): Promise<MadeVersion> {
 		const { said, files } = await versionOf(conversation, entry, person, text);
-		const before = (
-			await conversation.entries({ order: "descending", maxEntryId: (entry - 1) as EntryId }, 1, undefined, context)
-		).items[0];
+		const before = await firstEntry(conversation, { maxEntryId: (entry - 1) as EntryId }, context);
 		const id = await forkIn(conversation.id, before?.id, {
 			kind: "version",
 			of: await threadRoot(conversation.id),

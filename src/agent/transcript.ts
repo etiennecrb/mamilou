@@ -9,7 +9,6 @@ import {
 	type Conversation,
 	type ConversationId,
 	type ConversationView,
-	type Cursor,
 	type EntryId,
 	type EntryRecord,
 	type Harness,
@@ -20,17 +19,14 @@ import {
 } from "@earendil-works/pi-durable";
 import { isMessageEntry } from "./message-model.ts";
 import { firstLineOf } from "./push.ts";
+import { entriesOf } from "./scan.ts";
 import { failedCalls, firstMessage } from "./steps.ts";
 import { oneLine, visible } from "./text.ts";
 
-/** How many entries one turn is read in at most: far more than a turn's steps. */
-export const TURN_ENTRIES_MAX = 1_000;
 /** How much of a run's reason is kept. */
 const REASON_MAX = 80;
 /** How many conversations' entries from before their latest compaction are kept in memory: those open on a page. */
 const EARLIER_KEPT = 32;
-/** How many entries one read of those takes. */
-const EARLIER_PAGE = 500;
 
 /**
  * The entries before each conversation's latest compaction, by conversation, with that compaction's entry. They never
@@ -145,13 +141,12 @@ export async function wholeView<View extends { readonly entries: readonly EntryR
 async function entriesBefore(conversation: Conversation, marker: EntryId, head: EntryId): Promise<EntryRecord[]> {
 	const read: EntryRecord[] = [];
 	// Entry IDs are numbers, so the last one before the marker is at most one less.
-	const query = { order: "ascending", maxEntryId: (marker - 1) as EntryId } as const;
-	let cursor: Cursor | undefined;
-	do {
-		const page = await conversation.entries(query, EARLIER_PAGE, cursor, context);
-		read.push(...page.items.filter((entry) => entry.id < head || CompactionEntry.is(entry)));
-		cursor = page.next;
-	} while (cursor !== undefined);
+	const before = { order: "ascending", maxEntryId: (marker - 1) as EntryId } as const;
+	for await (const entry of entriesOf(conversation, before, context)) {
+		if (entry.id < head || CompactionEntry.is(entry)) {
+			read.push(entry);
+		}
+	}
 	const reset = read.findLastIndex((entry) => ResetEntry.is(entry));
 	const shown: EntryRecord[] = [];
 	for (const entry of reset === -1 ? read : read.slice(reset)) {
@@ -166,7 +161,7 @@ async function entriesBefore(conversation: Conversation, marker: EntryId, head: 
  * and the messages a limit kept from the model have none, however many there are.
  */
 export function lastMessageAt(conversation: Conversation): Promise<number | undefined> {
-	return lookBack(conversation, Number.POSITIVE_INFINITY, (entry) => {
+	return lookBack(conversation, (entry) => {
 		const times = (entry.model ?? []).map((message) => message.timestamp);
 		return times.length === 0 ? undefined : Math.max(...times);
 	});
@@ -241,59 +236,53 @@ export async function requestIdsOf(storage: Storage, id: ConversationId): Promis
 	return { entries, queued };
 }
 
-/** One entry of a conversation's transcript, as its pages give it. */
-type TranscriptEntry = Awaited<ReturnType<Conversation["entries"]>>["items"][number];
-
 /** Who wrote an entry, by their address, when it says: the person's messages and answers do. */
 export function byOf(entry: { data?: unknown } | undefined): string | undefined {
 	const by = (entry?.data as { by?: unknown } | undefined)?.by;
 	return typeof by === "string" ? by : undefined;
 }
 
-/**
- * The first of `conversation`'s entries, read from its end, that `pick` turns into something, looked for at most
- * `limit` entries back.
- */
+/** What `pick` first makes of `conversation`'s entries, read from its end, at most `most` entries back. */
 async function lookBack<T>(
 	conversation: Conversation,
-	limit: number,
-	pick: (entry: TranscriptEntry) => T | undefined,
+	pick: (entry: EntryRecord) => T | undefined,
+	most?: number,
 ): Promise<T | undefined> {
-	let cursor: Cursor | undefined;
-	let read = 0;
-	do {
-		const page = await conversation.entries({ order: "descending" }, 100, cursor, context);
-		for (const entry of page.items) {
-			const found = pick(entry);
-			if (found !== undefined) {
-				return found;
-			}
+	for await (const entry of entriesOf(conversation, { order: "descending" }, context, most)) {
+		const found = pick(entry);
+		if (found !== undefined) {
+			return found;
 		}
-		read += page.items.length;
-		cursor = page.next;
-	} while (cursor !== undefined && read < limit);
+	}
 	return undefined;
 }
 
-/** The model's call `call` in `conversation`, as the transcript keeps it, at most `limit` entries back. */
-export function toolCallIn(conversation: Conversation, call: string, limit: number): Promise<ToolCall | undefined> {
-	return lookBack(conversation, limit, (entry) =>
-		firstMessage(entry, "assistant")?.content.find(
-			(part): part is ToolCall => part.type === "toolCall" && part.id === call,
-		),
+/** The model's call `call`, when entry `entry` is the answer that made it. */
+function callIn(entry: EntryRecord, call: string): ToolCall | undefined {
+	return firstMessage(entry, "assistant")?.content.find(
+		(part): part is ToolCall => part.type === "toolCall" && part.id === call,
 	);
 }
 
-/** The result of call `call`, read back from the transcript's end over `limit` entries at most. */
+/** The model's call `call` in `conversation`, as the transcript keeps it, at most `most` entries back. */
+export function toolCallIn(conversation: Conversation, call: string, most: number): Promise<ToolCall | undefined> {
+	return lookBack(conversation, (entry) => callIn(entry, call), most);
+}
+
+/** The result of call `call`, read back from the transcript's end over `most` entries at most. */
 export function toolResultIn(
 	conversation: Conversation,
 	call: string,
-	limit: number,
+	most: number,
 ): Promise<ReturnType<typeof firstMessage<"toolResult">> | undefined> {
-	return lookBack(conversation, limit, (entry) => {
-		const result = firstMessage(entry, "toolResult");
-		return result?.toolCallId === call ? result : undefined;
-	});
+	return lookBack(
+		conversation,
+		(entry) => {
+			const result = firstMessage(entry, "toolResult");
+			return result?.toolCallId === call ? result : undefined;
+		},
+		most,
+	);
 }
 
 /**
@@ -303,26 +292,19 @@ export function toolResultIn(
  */
 export async function openCall(conversation: Conversation, call: string, tool: string): Promise<ToolCall | undefined> {
 	let shown = false;
-	let cursor: Cursor | undefined;
-	do {
-		const page = await conversation.entries({ order: "descending" }, 100, cursor, context);
-		for (const entry of page.items) {
-			if (isMessageEntry(entry)) {
-				return undefined;
-			}
-			const result = firstMessage(entry, "toolResult");
-			if (result?.toolCallId === call) {
-				shown = !result.isError;
-			}
-			const asked = firstMessage(entry, "assistant")?.content.find(
-				(part): part is ToolCall => part.type === "toolCall" && part.id === call,
-			);
-			if (asked !== undefined) {
-				return shown && asked.name === tool ? asked : undefined;
-			}
+	for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
+		if (isMessageEntry(entry)) {
+			return undefined;
 		}
-		cursor = page.next;
-	} while (cursor !== undefined);
+		const result = firstMessage(entry, "toolResult");
+		if (result?.toolCallId === call) {
+			shown = !result.isError;
+		}
+		const asked = callIn(entry, call);
+		if (asked !== undefined) {
+			return shown && asked.name === tool ? asked : undefined;
+		}
+	}
 	return undefined;
 }
 
@@ -336,26 +318,31 @@ export async function openProposals(
 ): Promise<{ call: string; details: unknown }[]> {
 	const shown = new Map<string, unknown>();
 	const open: { call: string; details: unknown }[] = [];
-	let cursor: Cursor | undefined;
-	do {
-		const page = await conversation.entries({ order: "descending" }, 100, cursor, context);
-		for (const entry of page.items) {
-			if (isMessageEntry(entry)) {
-				return open;
-			}
-			const result = firstMessage(entry, "toolResult");
-			if (result !== undefined && !result.isError) {
-				shown.set(result.toolCallId, result.details);
-			}
-			for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-				if (part.type === "toolCall" && tools.has(part.name) && shown.has(part.id)) {
-					open.push({ call: part.id, details: shown.get(part.id) });
-				}
+	for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
+		if (isMessageEntry(entry)) {
+			break;
+		}
+		const result = firstMessage(entry, "toolResult");
+		if (result !== undefined && !result.isError) {
+			shown.set(result.toolCallId, result.details);
+		}
+		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
+			if (part.type === "toolCall" && tools.has(part.name) && shown.has(part.id)) {
+				open.push({ call: part.id, details: shown.get(part.id) });
 			}
 		}
-		cursor = page.next;
-	} while (cursor !== undefined);
+	}
 	return open;
+}
+
+/** The entries of one turn of `conversation`, from its message (`from`) to its answer (`to`), oldest first. */
+export async function turnEntries(conversation: Conversation, from: EntryId, to: EntryId): Promise<EntryRecord[]> {
+	const entries: EntryRecord[] = [];
+	const turn = { order: "ascending", minEntryId: from, maxEntryId: to } as const;
+	for await (const entry of entriesOf(conversation, turn, context)) {
+		entries.push(entry);
+	}
+	return entries;
 }
 
 /**
@@ -367,14 +354,14 @@ export async function turnEnd(
 	from: EntryId,
 	to: EntryId,
 ): Promise<{ failed: boolean; error?: string; line?: string }> {
-	const query = { order: "descending", minEntryId: from, maxEntryId: to } as const;
-	const messages = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items.flatMap(
+	const messages = (await turnEntries(conversation, from, to)).flatMap(
 		(entry) => firstMessage(entry, "assistant") ?? [],
 	);
-	if (messages[0]?.stopReason === "error") {
-		return { failed: true, ...(messages[0].errorMessage === undefined ? {} : { error: messages[0].errorMessage }) };
+	const last = messages.at(-1);
+	if (last?.stopReason === "error") {
+		return { failed: true, ...(last.errorMessage === undefined ? {} : { error: last.errorMessage }) };
 	}
-	for (const message of messages) {
+	for (const message of messages.reverse()) {
 		const line = firstLineOf(message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"));
 		if (line !== undefined) {
 			return { failed: false, line };
@@ -393,8 +380,7 @@ export async function reasonOf(
 	to: EntryId,
 	tool: string,
 ): Promise<string | undefined> {
-	const query = { order: "ascending", minEntryId: from, maxEntryId: to } as const;
-	const entries = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items;
+	const entries = await turnEntries(conversation, from, to);
 	const failed = failedCalls(entries);
 	for (const entry of entries) {
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {

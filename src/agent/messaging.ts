@@ -7,7 +7,6 @@ import { type Api, contentText, type Model, type Models } from "@earendil-works/
 import {
 	type Conversation,
 	type ConversationId,
-	type Cursor,
 	type EntryId,
 	type EntryRecord,
 	type Harness,
@@ -60,6 +59,7 @@ import { NotesSeen, notesFor, readNotes, readVersions } from "./notes.ts";
 import { nameOf, People } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
 import { generateRecap, RECAP, type RecapData, type StepSummary } from "./recap.ts";
+import { entriesOf, firstEntry } from "./scan.ts";
 import {
 	SCHEDULE_PROPOSAL_TOOLS,
 	SCHEDULED,
@@ -97,7 +97,7 @@ import {
 } from "./threads.ts";
 import { generateTitle, titleFrom } from "./title.ts";
 import { sentLine } from "./tools.ts";
-import { byOf, lastMessageAt, openCall, openProposals, sentBefore, TURN_ENTRIES_MAX, turnEnd } from "./transcript.ts";
+import { byOf, lastMessageAt, openCall, openProposals, sentBefore, turnEnd, turnEntries } from "./transcript.ts";
 import type { Charger, Limit } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -111,8 +111,6 @@ const UNANSWERED: Partial<Record<string, MessageKey>> = {
 export const TITLE_TIMEOUT_MS = 20_000;
 /** How long a recap request may take before its group keeps naming its latest step. */
 export const RECAP_TIMEOUT_MS = 20_000;
-/** How many entries a page reads at once, through a conversation from before its notes seen were kept. */
-const SEEN_ENTRIES = 500;
 /** The tools whose result is a note the conversation saw. */
 const NOTE_TOOLS: ReadonlySet<string> = new Set([NOTE_OPEN_TOOL, NOTE_EDIT_TOOL]);
 /** The tools whose calls show as a card the person approves or not: changes to the calendar, and schedules. */
@@ -339,23 +337,17 @@ export function messenger(deps: MessengerDeps) {
 			return { notes: kept.notes, kept: true };
 		}
 		const notes: Record<string, Seen> = {};
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation.entries({ order: "ascending" }, SEEN_ENTRIES, cursor, context);
-			for (const entry of page.items) {
-				for (const message of entry.model ?? []) {
-					const id = (
-						message.role === "toolResult" && !message.isError && NOTE_TOOLS.has(message.toolName)
-							? (message.details as Partial<NoteDetails> | undefined)
-							: undefined
-					)?.note?.id;
-					if (typeof id === "number" && message.role === "toolResult") {
-						notes[String(id)] = { revision: -1, at: message.timestamp };
-					}
+		for await (const entry of entriesOf(conversation, { order: "ascending" }, context)) {
+			for (const message of entry.model ?? []) {
+				if (message.role !== "toolResult" || message.isError || !NOTE_TOOLS.has(message.toolName)) {
+					continue;
+				}
+				const id = (message.details as Partial<NoteDetails> | undefined)?.note?.id;
+				if (typeof id === "number") {
+					notes[String(id)] = { revision: -1, at: message.timestamp };
 				}
 			}
-			cursor = page.next;
-		} while (cursor !== undefined);
+		}
 		return { notes, kept: false };
 	}
 
@@ -854,8 +846,7 @@ export function messenger(deps: MessengerDeps) {
 	 * logged, and the group keeps naming its latest step; the entry's request ID makes it land once.
 	 */
 	async function recapTurn(conversation: Conversation, from: EntryId, to: EntryId, language: Language) {
-		const query = { order: "ascending", minEntryId: from, maxEntryId: to } as const;
-		const read = (await conversation.entries(query, TURN_ENTRIES_MAX, undefined, context)).items;
+		const read = await turnEntries(conversation, from, to);
 		// A message steered into the run starts a turn of its own on the page, which its own submission recaps.
 		const next = read.findIndex((entry) => entry.id !== from && isMessageEntry(entry));
 		const entries = next === -1 ? read : read.slice(0, next);
@@ -962,7 +953,7 @@ export function messenger(deps: MessengerDeps) {
 		} else {
 			if (settled.reason === "model_error") {
 				// Usually the failed answer is already in the transcript with its error; don't repeat it.
-				const last = (await conversation.entries({}, 1, undefined, context)).items[0];
+				const last = await firstEntry(conversation, {}, context);
 				const answer = last?.kind === "pi.assistant" ? last.model?.find((m) => m.role === "assistant") : undefined;
 				if (answer?.role === "assistant" && answer.stopReason === "error") {
 					return;

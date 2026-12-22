@@ -27,7 +27,6 @@ import { contentText } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	type ConversationRecord,
-	type Cursor,
 	defineExtension,
 	defineTool,
 	type EntryId,
@@ -54,6 +53,7 @@ import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { openingTitle } from "./messaging.ts";
 import { CONVERSATION_SEARCH_TOOL } from "./note-model.ts";
 import { nameOf, People } from "./people.ts";
+import { everyItem } from "./scan.ts";
 import { firstMessage } from "./steps.ts";
 import { unaccented, visibleLine } from "./text.ts";
 import {
@@ -77,8 +77,6 @@ import { timeText } from "./tools.ts";
 const SEARCH_MS = 5_000;
 const SEARCH_LIMIT = 20;
 const SEARCH_LIMIT_MAX = 50;
-/** Entries read at once from a transcript, the clock checked between. */
-const PAGE = 100;
 
 /** A message a person wrote, as the search reads it: on one line, and without its accents (`bare`) to match. */
 type Said = {
@@ -149,7 +147,7 @@ function messageReader(harness: Harness) {
 		end: () => {},
 	});
 
-	/** Conversation `id`'s messages, reading what is new a page at a time, `inTime` checked before each page. */
+	/** Conversation `id`'s messages, reading what is new, `inTime` checked before each page of its entries. */
 	async function read(id: ConversationId, inTime: () => void): Promise<Read> {
 		let known = reads.get(id);
 		if (known === undefined) {
@@ -161,30 +159,31 @@ function messageReader(harness: Harness) {
 		}
 		const before = changes.get(id);
 		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined) {
+			return known;
+		}
 		// Past the last entry read: a conversation's entry IDs grow along its history.
 		const query = { order: "ascending", minEntryId: ((known.after ?? 0) + 1) as EntryId } as const;
-		let cursor: Cursor | undefined;
-		do {
+		const unread = everyItem((cursor, limit) => {
 			inTime();
-			const page = await conversation?.entries(query, PAGE, cursor, context);
-			for (const entry of page?.items ?? []) {
-				// Another call may have read it meanwhile.
-				if (entry.id <= (known.after ?? 0)) {
-					continue;
-				}
-				known.after = entry.id;
-				// What a limit withheld titles nothing here: it never reaches the model.
-				if (!isMessageEntry(entry) || withheldAt(entry) !== undefined) {
-					continue;
-				}
-				known.opening ??= openingTitle(entry);
-				const said = saidIn(entry);
-				if (said !== undefined) {
-					known.said.push(said);
-				}
+			return conversation.entries(query, limit, cursor, context);
+		});
+		for await (const entry of unread) {
+			// Another call may have read it meanwhile.
+			if (entry.id <= (known.after ?? 0)) {
+				continue;
 			}
-			cursor = page?.next;
-		} while (cursor !== undefined);
+			known.after = entry.id;
+			// What a limit withheld titles nothing here: it never reaches the model.
+			if (!isMessageEntry(entry) || withheldAt(entry) !== undefined) {
+				continue;
+			}
+			known.opening ??= openingTitle(entry);
+			const said = saidIn(entry);
+			if (said !== undefined) {
+				known.said.push(said);
+			}
+		}
 		known.complete = changes.get(id) === before;
 		return known;
 	}
