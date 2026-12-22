@@ -59,7 +59,7 @@ import {
 } from "./note-model.ts";
 import { NoteError, nameTaken } from "./note-names.ts";
 import { type Audience, reaches } from "./people.ts";
-import { changed, markErased, plain, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, markErased, plain, upTo, visibleLine, wholeOnErasure } from "./text.ts";
 import { isForgotten, Thread } from "./threads.ts";
 import { DAY_MS } from "./zone.ts";
 
@@ -399,7 +399,7 @@ export async function improveSummary(tx: Tx, id: number, yours: string, improved
 	const doc = await tx.doc(Notes);
 	const index = doc.notes.findIndex((note) => note.id === id);
 	const note = doc.notes[index];
-	const summary = visibleLine(improved).slice(0, NOTE_SUMMARY_MAX).trim();
+	const summary = upTo(visibleLine(improved), NOTE_SUMMARY_MAX).trim();
 	if (note === undefined || note.project !== true || note.summary !== yours || summary === "" || summary === yours) {
 		return false;
 	}

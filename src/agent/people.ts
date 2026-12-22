@@ -12,7 +12,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { type FileStore, FileTooLarge, fileType, isInlineImage } from "./files.ts";
-import { visibleLine } from "./text.ts";
+import { upTo, visibleLine } from "./text.ts";
 
 /** Longest name a person gives themselves. */
 export const NAME_MAX = 40;
@@ -80,7 +80,7 @@ export function isPicture(people: PeopleData | undefined, sha: string): boolean 
 
 /** A name as it is kept: one line, its spaces collapsed, nothing a reader cannot see, at most NAME_MAX characters. */
 function cleanPersonName(value: string): string {
-	return visibleLine(value).slice(0, NAME_MAX).trim();
+	return upTo(visibleLine(value), NAME_MAX).trim();
 }
 
 /** Who something is for: one person, by their address, or the whole family. */

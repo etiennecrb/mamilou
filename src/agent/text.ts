@@ -20,6 +20,11 @@ export function visibleLine(text: string): string {
 	return visible(text).replace(/\s+/g, " ").trim();
 }
 
+/** The first `max` characters of `text`, less the last when it is only half of an emoji, which counts as two. */
+export function upTo(text: string, max: number): string {
+	return text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+}
+
 /**
  * `line` cut to `max` characters, ending in an ellipsis when it was longer. With `atWord`, the cut goes before the word
  * the limit falls in, unless that would leave less than half the line.
@@ -28,7 +33,7 @@ export function cut(line: string, max: number, atWord = false): string {
 	if (line.length <= max) {
 		return line;
 	}
-	let kept = line.slice(0, max);
+	let kept = upTo(line, max);
 	const space = kept.lastIndexOf(" ");
 	if (atWord && line[max] !== " " && space >= max / 2) {
 		kept = kept.slice(0, space);

@@ -6,6 +6,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { assetOf } from "../agent/files.ts";
 import { GROUP_MIN, groupId } from "../agent/steps.ts";
+import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { AssetChip } from "./files.tsx";
@@ -43,7 +44,8 @@ function short(value: string, language: Language, max = 2000): string {
 	if (value.length <= max) {
 		return value;
 	}
-	return `${value.slice(0, max)}\n${t(language, "toolOutputCut", { count: value.length - max })}`;
+	const shown = upTo(value, max);
+	return `${shown}\n${t(language, "toolOutputCut", { count: value.length - shown.length })}`;
 }
 
 /**

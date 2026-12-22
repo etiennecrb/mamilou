@@ -28,7 +28,7 @@ import {
 	type GoogleEvent,
 	type GoogleTime,
 } from "./google-calendar.ts";
-import { visible } from "./text.ts";
+import { upTo, visible } from "./text.ts";
 import { DAY, DAY_MS, dayMs, instantOfWall, localDay } from "./zone.ts";
 
 export const CALENDAR_LIST_TOOL = "calendar_events";
@@ -552,7 +552,7 @@ function eventLine(event: GoogleEvent): string {
 	}
 	const notes = view.description?.replace(/\s+/g, " ");
 	if (notes !== undefined) {
-		parts.push(`notes: ${notes.length > NOTES_SHOWN ? `${notes.slice(0, NOTES_SHOWN)}…` : notes}`);
+		parts.push(`notes: ${notes.length > NOTES_SHOWN ? `${upTo(notes, NOTES_SHOWN)}…` : notes}`);
 	}
 	return `- ${parts.join(" · ")}`;
 }
