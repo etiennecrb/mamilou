@@ -28,9 +28,11 @@ const keepsMenu = (name, node) =>
 	(name === "aria-expanded" || name === "aria-hidden" || name === "popover") &&
 	node.parentElement?.matches?.("[data-dropdown-menu-initialized]");
 
-// What rises into place keeps its mark until it is there: the server's HTML has none, and the live part's snapshots
-// land ten times a second.
-const keepsEntering = (name, _node, mutation) => name === "data-enter" && mutation === "remove";
+// What the page itself marks keeps its mark, of which the server's HTML has none: what rises into place until it is there
+// (`data-enter`), as the live part's snapshots land ten times a second, and a fold the page's search opened, which it
+// closes in the end (`data-search-opened`).
+const MARKS = new Set(["data-enter", "data-search-opened"]);
+const keepsMark = (name, _node, mutation) => mutation === "remove" && MARKS.has(name);
 
 // A message's editor stays open, with what was typed and the request it sends, through every update: the server's
 // HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected.
@@ -47,7 +49,7 @@ const keepsReading = (name, node, mutation) =>
 	node.dataset?.speak !== undefined &&
 	node.dataset.speak === document.body.dataset.reading;
 
-const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsEntering, keepsEditor, keepsReading];
+const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor, keepsReading];
 
 // A line that says why a limit refused a button keeps what it says while it shows (app/transcript.js): the server's
 // HTML draws it hidden and empty, a snapshot of the transcript, a recap landing, morphs the turn it is in, and the live
