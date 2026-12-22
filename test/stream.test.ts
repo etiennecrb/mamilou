@@ -1,5 +1,6 @@
 // The SSE streams: a transcript snapshot per new entry, the costly conversation listing only when it can change, and a
 // page's parts only when they differ.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { Duplex } from "node:stream";
 import { test } from "node:test";

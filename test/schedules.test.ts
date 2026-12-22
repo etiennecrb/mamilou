@@ -5,9 +5,8 @@
 // nowhere, as does a schedule approved after its card's conversation was deleted; and the notes' trash is emptied at
 // night. The push service is a stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose
 // private key decrypts it (`push-service.ts`).
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -29,17 +28,10 @@ import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
 import { until } from "./until.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedules-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
 // A connector each person signs in to, which the owner connects to through the faux authorization server.
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.APP_URL = "http://127.0.0.1:8765";
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const {

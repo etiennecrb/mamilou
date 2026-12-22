@@ -1,5 +1,6 @@
 // The connectors' catalog: the addresses it takes, the keys it seals, what a review keeps of a server, the owner's
 // flow from a server read to a connector installed, the modes it gives, and the page only the owner reaches.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

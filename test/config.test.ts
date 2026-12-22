@@ -1,4 +1,5 @@
 // Configuration: where the database lives, which port and interface the app listens on, and which models it runs.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

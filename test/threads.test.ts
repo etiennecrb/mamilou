@@ -1,12 +1,11 @@
 // Thread state: pinned and archived threads, names given by hand, and deletion, which erases a thread's data at the
 // next start. One scenario on one database, in order, since the app reads DATA_DIR once. Last, on a file of its own, a
 // purge takes erased conversations out of the scheduled runs' finished tasks.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	type ConversationId,
@@ -17,12 +16,6 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { runTasks } from "./revisions.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-threads-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 

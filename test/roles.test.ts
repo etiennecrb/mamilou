@@ -1,23 +1,12 @@
 // The roles of MODELS at work: the conversations, the guard and the one-shot requests each ask the model of their
 // role, the conversations alone with their entry's thinking level, the others thinking as little as the model allows.
 // Three names of the dev model stand in for three models, with no network.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { until } from "./until.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-roles-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { completeText } = await import("../src/agent/complete.ts");

@@ -1,25 +1,12 @@
 // The global search end to end: Ann on `ann.localhost` and Bob on `bob.localhost`, as without Cloudflare Access. Each
 // finds only what they read, archived conversations included, and an empty query gives the latest conversations and
 // the actions. The dev model stands in for a real one.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../src/agent/chat-list.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-search-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");

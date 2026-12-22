@@ -3,7 +3,7 @@
 // have, a call that carries nobody's sign-in in a shared conversation, and what is left of a person who left: nothing,
 // their sign-ins revoked. The authorization server is the faux one, with a revocation endpoint added where a test
 // says so.
-
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";

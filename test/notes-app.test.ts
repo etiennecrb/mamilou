@@ -1,22 +1,14 @@
 // Notes end to end: the assistant saves what it is told in a chat, the Notes page lists it, the panel shows and
 // corrects it, deleting the chat leaves the notes as they are, no longer naming it, and a search reads them without
 // opening any. The dev model stands in for a real one.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { naming, storedRevisions } from "./revisions.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-notes-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

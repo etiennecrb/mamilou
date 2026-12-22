@@ -1,24 +1,15 @@
 // What people see of the family's usage: the owner's usage page, which nobody else reaches, its figures by person, by
 // day and by month, its budget alerts and the forms that set the limits; the owner's way to it in Settings; and the
-// line above a costly conversation's composer; and removing a person who left, from the page's end. On the agent at set prices (`costly-model.ts`), through the routes.
+// line above a costly conversation's composer; and removing a person who left, from the page's end. On the agent at set
+// prices (`costly-model.ts`), through the routes.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Removal, RemovalRefusal, Removed } from "../src/agent/agent.ts";
 import { fakeClock } from "./fake-clock.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-page-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent, RemovalRefused } = await import("../src/agent/agent.ts");
 const { costlyModels } = await import("./costly-model.ts");

@@ -4,7 +4,7 @@
 // nothing of the leaver stays in the documents; while Cliquet has not confirmed, nothing is made for them or acts as
 // them, and the deletion is tried again; back later, they get another login. The faux Cliquet (`dev-apps.ts`) stands
 // in for the network.
-
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";

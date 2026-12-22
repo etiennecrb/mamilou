@@ -1,23 +1,10 @@
 // Excerpts: a note, or a part of it, that the assistant shows in its answer with show_note, found again in the note's
 // current text by a heading or its first and last lines, and drawn from the note as it is, its boxes ticked in place.
 // The dev model stands in for a real one.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-excerpt-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

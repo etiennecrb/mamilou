@@ -2,19 +2,9 @@
 // reaches, saved with the limits and kept when Cliquet cannot be told; and each person's switch in Settings to share
 // what it makes for them with the family, for someone who may. Both are there only with the deployment's own Cliquet.
 // Through the routes, on the agent with the faux Cliquet (`dev-apps.ts`) as the deployment's own.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-making-apps-"));
-delete process.env.MODELS;
-delete process.env.CLIQUET_URL;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+import { test } from "node:test";
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");

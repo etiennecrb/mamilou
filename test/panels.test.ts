@@ -2,15 +2,9 @@
 // was with its own page, kept apart from the screens', and the panel calls only its one tool, naming again what its
 // request named. A screen's message for the person goes to the conversation as the app's.
 
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-panels-"));
-delete process.env.MODELS;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+import { test } from "node:test";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { DEV_PANEL_HTML, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");

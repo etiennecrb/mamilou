@@ -1,12 +1,13 @@
 // Files: what the store keeps and sweeps, what a file's bytes say it is, how uploads and assets are named in the
 // workspace, how they reach it and artifacts leave it, and a message with files sent through the agent without a sandbox.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
@@ -14,14 +15,6 @@ import { FileError } from "@earendil-works/pi-durable/env";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-files-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const files = await import("../src/agent/files.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");

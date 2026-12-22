@@ -3,9 +3,8 @@
 // everything; what was under way for them stopped, never as the administrator; what it made meanwhile taken out by the
 // passes after it, a restart included; the removals refused; and the same address, back later, as a new person. The
 // faux model, the faux Cliquet and the faux authorization server stand in for the network, and FAMILY names one person.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -22,7 +21,6 @@ const OWNER = "me@localhost";
 const LEO = "leo@localhost";
 const APP = "http://127.0.0.1:8765";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-removal-"));
 process.env.TZ = "Europe/Paris";
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.APP_URL = APP;
@@ -31,18 +29,9 @@ process.env.SIGN_IN = "header";
 process.env.IDENTITY_HEADER = "Remote-Email";
 process.env.TRUSTED_PROXIES = "127.0.0.1";
 process.env.FAMILY = LEO;
-for (const name of ["MODELS", "CLIQUET_URL", "EXA_API_KEY", "GOOGLE_MAPS_API_KEY", "SPRITES_TOKEN", "DOCKER_SOCKET"]) {
-	delete process.env[name];
-}
-for (const name of ["ACCESS_TEAM", "ACCESS_AUD"]) {
-	delete process.env[name];
-}
 /** What the devices are told, in the network's place. */
 const push = pushService();
-after(() => {
-	push.restore();
-	rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true });
-});
+after(() => push.restore());
 
 const { context, openAgent, RemovalRefused, Removals } = await import("../src/agent/agent.ts");
 const { AppsDoc } = await import("../src/agent/apps-model.ts");

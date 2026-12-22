@@ -2,21 +2,12 @@
 // adds it by signing in, a person connects with a key, then a sign-in, then a key again, and each call after a change
 // goes with what they hold now, never on the connection opened with the other. The faux server behind the faux
 // sign-in address (`dev-mcp.ts`) answers only a request that carries a key or a sign-in's token.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-personal-connections-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 process.env.APP_URL = "http://127.0.0.1:8765";
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");

@@ -6,37 +6,14 @@
 // speaks MCP and hears every request's Authorization header, beside a faux sign-in provider on another host. A sign-in
 // leaves through `publicFetch`, as in production, to hosts answered on this machine (`loopback.ts`): nothing reaches
 // the network.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { CallToolResult, McpFetch } from "@earendil-works/pi-mcp";
 import { overLoopback, type Serve } from "./loopback.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-outside-cliquet-"));
-for (const name of [
-	"APP_URL",
-	"CLIQUET_URL",
-	"MODELS",
-	"EXA_API_KEY",
-	"GOOGLE_MAPS_API_KEY",
-	"GOOGLE_CALENDAR_KEY",
-	"SPRITES_TOKEN",
-	"DOCKER_SOCKET",
-	"SIGN_IN",
-	"ACCESS_TEAM",
-	"ACCESS_AUD",
-	"IDENTITY_HEADER",
-	"TRUSTED_PROXIES",
-	"FAMILY",
-]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { publicFetch } = await import("../src/agent/address.ts");
 const { openAgent } = await import("../src/agent/agent.ts");

@@ -3,9 +3,8 @@
 // not even a title. Ask again makes no version then, and says the limit is still reached. A run under way goes on. The
 // model is the dev model at set prices (`costly-model.ts`), whose log says every request that went; each test is in a
 // month of its own, since the month's totals are the database's.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -23,15 +22,7 @@ import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 import { until } from "./until.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-caps-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 const service = pushService();
 const { pushed, restore } = service;
 after(restore);

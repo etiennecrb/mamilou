@@ -1,5 +1,6 @@
 // Routes: a POST body is bounded before it is read, a message within the limit still goes through, and static files
 // are served from the app's own folder.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

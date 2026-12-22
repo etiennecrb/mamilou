@@ -2,11 +2,10 @@
 // day and month, and each conversation's own spend; once each, across restarts, from the deploy on; the budget alerts;
 // and the owner's limits. The model is the dev model at set prices (`costly-model.ts`), whose log every total is held
 // to; a bare Harness between two starts stands for what an older release, or a crash, left.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import {
 	type Conversation,
 	type ConversationId,
@@ -19,15 +18,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { NotYours } = await import("../src/agent/conversations.ts");

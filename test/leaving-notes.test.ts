@@ -2,7 +2,7 @@
 // erased for good for every reader, with their versions and their libraries, and from every revision Pi Durable
 // stored; a note they gave to the family stays, without the versions saved while it was theirs; everyone else's and
 // the family's stay as they are. Each test runs what the removal's one commit runs for the notes, on its own database.
-
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

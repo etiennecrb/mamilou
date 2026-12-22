@@ -2,6 +2,7 @@
 // written for and can be put back, the prompt's index changes only with the family's library, a conversation reads a
 // family file only once it is granted and its project's without asking, and a project collects its conversations'
 // files.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";

@@ -2,10 +2,8 @@
 // kept by a change the assistant proposes, changed on the Scheduled page, and `default` while MODELS lacks it. Each
 // run's conversation answers from it and its composer reads it. Two names of the dev model stand in for two models,
 // and an answer records the model it came from. One scenario on one database, in order.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, test } from "node:test";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
@@ -13,15 +11,7 @@ import type { ModelsSetting } from "../src/config.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedule-model-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devModelProvider } = await import("../src/agent/dev-model.ts");

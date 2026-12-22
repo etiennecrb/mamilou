@@ -1,26 +1,15 @@
 // Dictation and read aloud's cloud voice (#55): the requests to the OpenAI-compatible endpoints, what each costs and
 // whom, the limits that refuse one before it goes out, and the routes the page calls. The provider is a fake `fetch`;
 // nothing reaches the network, and nothing logs the audio or the text.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, type TestContext, test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fakeClock } from "./fake-clock.ts";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-voice-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-delete process.env.TRANSCRIPTION;
-delete process.env.SPEECH;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { buildModels } = await import("../src/agent/models.ts");
