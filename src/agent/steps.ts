@@ -133,7 +133,7 @@ export function isHeld(part: Part, calls: CallStates): part is ToolCall {
  * Whether a part is a question to the person: a call of the ask tool, which shows as a card in its turn. One that
  * failed (`failed`, by call id), its arguments refused, is a step like any other call, so the failure shows.
  */
-export function isQuestion(part: Part, failed: ReadonlySet<string>): part is ToolCall {
+function isQuestion(part: Part, failed: ReadonlySet<string>): part is ToolCall {
 	return part.type === "toolCall" && part.name === ASK_TOOL && !failed.has(part.id);
 }
 

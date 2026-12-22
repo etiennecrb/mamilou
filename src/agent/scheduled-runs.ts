@@ -1,8 +1,7 @@
 // A run of a schedule, as its clock opens it (`clocks.ts`): its conversation, its message and its answer, what the
 // conversation keeps of it, and who hears of it.
 
-import type { Context } from "@earendil-works/chord/context";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryId, Extension, Harness, Tx } from "@earendil-works/pi-durable";
 import { type MessageKey, t } from "../i18n.ts";
 import { limitAfter } from "./caps.ts";

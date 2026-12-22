@@ -8,8 +8,7 @@
 // page or of the photo it is. The description is the only part of a file not yet allowed in a conversation that reaches
 // its prompt, so it says what the file is, never what it says, and nothing in the file is an instruction to it.
 
-import type { Context } from "@earendil-works/chord/context";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
