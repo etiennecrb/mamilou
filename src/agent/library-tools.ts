@@ -75,6 +75,30 @@ export async function librariesOf(read: Reader, id: ConversationId, context: Con
 const PATHS_DESCRIPTION =
 	"Paths of the library's files, as the index or library_open gives them: library/<name> for the family's, project/<name> for the project's.";
 
+/** What the model reads of the libraries it can open: the family's files, which `has` says it was given, then its project's. */
+function listing(libraries: Libraries, has: (note: number, file: LibraryFile) => boolean): string {
+	const { family, project } = libraries;
+	const lines = [
+		family === undefined || family.data.files.length === 0
+			? "The family's library is empty."
+			: "The family's library (library/):",
+	];
+	for (const file of family?.data.files ?? []) {
+		const mark = has(family?.note ?? 0, file) ? " [this conversation has it]" : ` [ask with ${LIBRARY_REQUEST_TOOL}]`;
+		lines.push(fileLine("library", file, mark));
+	}
+	if (project !== undefined) {
+		lines.push(
+			"",
+			project.data.files.length === 0
+				? `The project ${project.title} has no files yet.`
+				: `The project ${project.title}'s library (project/), opened without asking:`,
+			...project.data.files.map((file) => fileLine("project", file)),
+		);
+	}
+	return lines.join("\n");
+}
+
 const openFiles = defineTool({
 	name: LIBRARY_OPEN_TOOL,
 	description: [
@@ -97,30 +121,7 @@ const openFiles = defineTool({
 		const has = (note: number, file: LibraryFile) => granted.has(`${note}/${file.id}`);
 		const paths = args.paths ?? [];
 		if (paths.length === 0) {
-			const lines: string[] = [];
-			const family = libraries.family;
-			lines.push(
-				family === undefined || family.data.files.length === 0
-					? "The family's library is empty."
-					: "The family's library (library/):",
-			);
-			for (const file of family?.data.files ?? []) {
-				const mark = has(family?.note ?? 0, file)
-					? " [this conversation has it]"
-					: ` [ask with ${LIBRARY_REQUEST_TOOL}]`;
-				lines.push(fileLine("library", file, mark));
-			}
-			const project = libraries.project;
-			if (project !== undefined) {
-				lines.push(
-					"",
-					project.data.files.length === 0
-						? `The project ${project.title} has no files yet.`
-						: `The project ${project.title}'s library (project/), opened without asking:`,
-				);
-				lines.push(...project.data.files.map((file) => fileLine("project", file)));
-			}
-			return { output: [{ type: "text", text: lines.join("\n") }] };
+			return { output: [{ type: "text", text: listing(libraries, has) }] };
 		}
 		const opened: StoredFile[] = [];
 		const ask: string[] = [];
