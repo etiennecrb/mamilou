@@ -136,7 +136,7 @@ export function UploadTemplate({ language }: { language: Language }) {
  * What has app/panel.js open a file's contents in the panel's viewer rather than download it: a text file's preview,
  * rendered by the server, or a PDF, whose pages it draws from the file itself. Nothing for any other file.
  */
-export function viewAttributes(conversation: ConversationId, file: StoredFile) {
+function viewAttributes(conversation: ConversationId, file: StoredFile) {
 	if (isPdf(file.type)) {
 		return { "data-pdf": "" };
 	}
@@ -144,10 +144,22 @@ export function viewAttributes(conversation: ConversationId, file: StoredFile) {
 }
 
 /**
- * One file as a link: an image opens in the viewer (`data-view-image`, app/viewer.js) with its thumbnail, a text file or a
- * PDF opens there with its contents (`data-preview`, `data-pdf`), any other file downloads with its icon
- * (`data-view-file`: in the viewer too, pinned to an iPhone's home screen); then its name and size.
+ * A link to one of `conversation`'s files: an image opens in the viewer (`data-view-image`, app/viewer.js), a text file or
+ * a PDF opens there with its contents (`data-preview`, `data-pdf`), any other file downloads (`data-view-file`: in the
+ * viewer too, pinned to an iPhone's home screen). Its label says which.
  */
+export function fileLink(conversation: ConversationId, file: StoredFile, language: Language) {
+	const image = isInlineImage(file.type);
+	const view = viewAttributes(conversation, file);
+	return {
+		href: fileUrl(conversation, file),
+		...(image ? { "data-view-image": file.name } : { download: file.name, "data-view-file": file.name }),
+		...view,
+		"aria-label": t(language, image || view ? "viewFile" : "downloadFile", { name: file.name }),
+	};
+}
+
+/** One file as a link (`fileLink`): an image's thumbnail or another file's icon, then its name and size. */
 function FileLink({
 	conversation,
 	file,
@@ -157,17 +169,9 @@ function FileLink({
 	file: StoredFile;
 	language: Language;
 }) {
-	const image = isInlineImage(file.type);
-	const view = viewAttributes(conversation, file);
 	return (
-		<a
-			class="file-chip"
-			href={fileUrl(conversation, file)}
-			{...(image ? { "data-view-image": file.name } : { download: file.name, "data-view-file": file.name })}
-			{...view}
-			aria-label={t(language, image || view ? "viewFile" : "downloadFile", { name: file.name })}
-		>
-			{image ? (
+		<a class="file-chip" {...fileLink(conversation, file, language)}>
+			{isInlineImage(file.type) ? (
 				<img class="file-thumb" src={fileUrl(conversation, file)} alt="" loading="lazy" />
 			) : (
 				<FileTypeIcon file={file} />
@@ -272,7 +276,8 @@ export function ArtifactCard({
 		return <DeletedFile name={file.name} language={language} />;
 	}
 	const url = fileUrl(conversation, file);
-	const view = viewAttributes(conversation, file);
+	const opens = viewAttributes(conversation, file) !== undefined;
+	const link = fileLink(conversation, file, language);
 	return (
 		<div class="artifact-card">
 			{isInlineImage(file.type) && (
@@ -283,15 +288,8 @@ export function ArtifactCard({
 			<div class="artifact-row">
 				<FileTypeIcon file={file} />
 				<div class="min-w-0 flex-1">
-					{view ? (
-						<a
-							class="artifact-name"
-							href={url}
-							download={file.name}
-							data-view-file={file.name}
-							{...view}
-							aria-label={t(language, "viewFile", { name: file.name })}
-						>
+					{opens ? (
+						<a class="artifact-name" {...link}>
 							{file.name}
 						</a>
 					) : (
@@ -300,17 +298,8 @@ export function ArtifactCard({
 					<div class="text-xs text-muted-foreground">{formatBytes(file.size, language)}</div>
 				</div>
 				<div class="artifact-actions">
-					{view && (
-						<a
-							class="btn"
-							data-variant="outline"
-							data-size="sm"
-							href={url}
-							download={file.name}
-							data-view-file={file.name}
-							{...view}
-							aria-label={t(language, "viewFile", { name: file.name })}
-						>
+					{opens && (
+						<a class="btn" data-variant="outline" data-size="sm" {...link}>
 							<EyeIcon />
 							<span>{t(language, "view")}</span>
 						</a>
