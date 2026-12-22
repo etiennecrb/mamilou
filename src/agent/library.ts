@@ -58,15 +58,15 @@ const INDEX_MAX = 100;
 /** How many files one request asks for at most. */
 export const REQUEST_MAX = 10;
 
-/** One version of a file: its bytes, by hash, and who added it when. */
+/** One version of a file: its bytes, by hash, and who added it when. Its `at` names it among the file's versions. */
 export type LibraryVersion = { sha: string; size: number; type: string; at: number; by: Source };
 
 /**
  * A file in a library. Its name is unique there, and is its path in `library/` or `project/`. Its description says what
  * it is, for the index: written by the person (`you`), or by the assistant from the file (`claudine`, the value it was
- * stored with before the app was Mamilou), who also tidies the person's once, keeping theirs in `yours`, which says it
- * was. `describing` marks one the assistant is to write, in `language` when the
- * person's is known, and stays until it is written: a description that failed is tried again at the next start.
+ * stored with before the app was Mamilou), who also tidies the person's once, keeping theirs in `yours`. `describing`
+ * marks one the assistant is to write, in `language` when the person's is known, and stays until it is written: a
+ * description that failed is tried again at the next start.
  */
 export type LibraryFile = {
 	/** Never given twice in its library. */
@@ -140,6 +140,22 @@ function sameFile(data: LibraryData, file: NewFile): LibraryFile | undefined {
 }
 
 /**
+ * Make `version` the current one of `file`, what was current becoming an earlier version. Its time is after the last
+ * one's even when both are stored at once, as the files of a conversation moved into a project are. A description
+ * Mamilou wrote is about the version it read, so it is written again; one the person wrote stays theirs.
+ */
+function setCurrent(file: LibraryFile, version: LibraryVersion): void {
+	file.versions.push(file.current);
+	if (file.versions.length > VERSIONS_MAX) {
+		file.versions.splice(0, file.versions.length - VERSIONS_MAX);
+	}
+	file.current = { ...version, at: Math.max(version.at, file.current.at + 1) };
+	if (file.describedBy !== "you") {
+		file.describing = file.language === undefined ? {} : { language: file.language };
+	}
+}
+
+/**
  * `data` with `file` added by `by`: a new file, or a new version of the file of that name when `mode` says so. A file
  * whose description Mamilou writes gets `describing`. The same bytes under the same name change nothing.
  */
@@ -162,15 +178,7 @@ export function addToLibrary(
 		if (named.language === undefined && language !== undefined) {
 			named.language = language;
 		}
-		named.versions.push(named.current);
-		if (named.versions.length > VERSIONS_MAX) {
-			named.versions.splice(0, named.versions.length - VERSIONS_MAX);
-		}
-		named.current = version;
-		// A description Mamilou wrote is about the version it read; one the person wrote stays theirs.
-		if (named.describedBy !== "you") {
-			named.describing = named.language === undefined ? {} : { language: named.language };
-		}
+		setCurrent(named, version);
 		return { data: next, file: named, changed: true };
 	}
 	const added: LibraryFile = {
@@ -277,11 +285,7 @@ export function restoreLibraryVersion(data: LibraryData, id: number, at: number,
 		throw new LibraryError("There is no such version.");
 	}
 	file.versions.splice(index, 1);
-	file.versions.push(file.current);
-	file.current = { ...version, at: by.at, by };
-	if (file.describedBy !== "you") {
-		file.describing = file.language === undefined ? {} : { language: file.language };
-	}
+	setCurrent(file, { ...version, at: by.at, by });
 	return next;
 }
 
