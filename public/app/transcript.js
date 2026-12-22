@@ -481,9 +481,10 @@ document.addEventListener("basecoat:popover", (event) => {
 // from the live part to the transcript) and for the tab's session, so a reload or a trip to another thread finds them
 // as they were.
 const keepOpen = (name, node, mutation) => !(name === "open" && mutation === "remove" && node.tagName === "DETAILS");
-// An open question card keeps what the reader ticked and typed: the server's card, drawn again with every transcript
-// update (a recap landing, say), has nothing picked.
-const keepAnswer = (name, node) => !((name === "checked" || name === "value") && node.closest?.("form[data-ask]"));
+// An open question card keeps what the reader ticked, picked and typed: the server's card, drawn again with every
+// transcript update (a recap landing, say), has nothing of it.
+const ANSWERED_BY = new Set(["checked", "selected", "value"]);
+const keepAnswer = (name, node) => !(ANSWERED_BY.has(name) && node.closest?.("form[data-ask]"));
 // A Basecoat component the page set up (a row's menu) keeps the marks that say so: the server's HTML has none, and a
 // component that lost them is set up again once a later morph moves it, its trigger then toggling twice per click.
 const keepSetUp = (name, mutation) =>
