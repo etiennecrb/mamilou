@@ -59,7 +59,7 @@ import { NotesSeen, notesFor, readNotes, readVersions } from "./notes.ts";
 import { nameOf, People } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
 import { generateRecap, RECAP, type RecapData, type StepSummary } from "./recap.ts";
-import { entriesOf, firstEntry } from "./scan.ts";
+import { entriesOf, entryOf, firstEntry } from "./scan.ts";
 import {
 	SCHEDULE_PROPOSAL_TOOLS,
 	SCHEDULED,
@@ -745,8 +745,8 @@ export function messenger(deps: MessengerDeps) {
 		record: Extract<SubmissionRecord, { type: "input" }>,
 	): Promise<{ text: string; by?: string }> {
 		if (record.status === "placed") {
-			const { entries } = await conversation.context(context);
-			const entry = entries.find((candidate) => candidate.id === record.entry);
+			// Read by its id: a compaction of a long run may have taken it out of the model's view.
+			const entry = await entryOf(conversation, record.entry, context);
 			return { text: entry === undefined ? "" : textOfUserEntry(entry), by: byOf(entry) };
 		}
 		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find(

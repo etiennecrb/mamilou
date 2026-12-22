@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { CompactionEntry } from "@earendil-works/pi-durable";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-notify-"));
@@ -17,9 +18,11 @@ delete process.env.SPRITES_TOKEN;
 delete process.env.DOCKER_SOCKET;
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
-const { openAgent } = await import("../src/agent/agent.ts");
+const { context, openAgent } = await import("../src/agent/agent.ts");
+const { NOTICE } = await import("../src/agent/steps.ts");
 
 const OWNER = "me@localhost";
+const OTHER = "you@localhost";
 const DEVICE = { endpoint: `${ENDPOINT}test-device`, ...KEYS };
 
 /** The push service: what it was sent, and the status it answers with. */
@@ -164,6 +167,35 @@ test("an answer a restart cut off still notifies its writer once it ends, and on
 		assert.equal(notified?.message.notification.lang, "fr", "in the language of the writer's device");
 		await settled(agent, id);
 		assert.equal(pushed.length, before + 1);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("an answer cut off by a restart, once a compaction hid its message, still notifies who wrote it", async () => {
+	answer = 201;
+	let agent = await openAgent();
+	assert.ok(await agent.as(OTHER).push.add(DEVICE, "en", "https://mamilou.example"));
+	const id = await agent.as(OWNER).start({ text: "hello", files: [] }, "notify-compacted-start", "en");
+	await settled(agent, id);
+	await agent.as(OWNER).share(id, true);
+	const before = pushed.length;
+	const conversation = await agent.as(OTHER).get(id);
+	assert.ok(conversation);
+	await agent.as(OTHER).send(conversation, { text: "tell me about summaries", files: [] }, "notify-compacted", "en");
+	// While it is being written, a compaction keeps only what follows the message in view.
+	const summary = [{ role: "user" as const, content: "They asked about summaries", timestamp: Date.now() }];
+	await conversation.commit(async (tx) => {
+		const after = await tx.appendEntry(id, { kind: NOTICE, data: { text: "Long conversation" } });
+		await tx.appendEntry(CompactionEntry, id, { model: summary, head: after.id, data: { reason: "threshold" } });
+	}, context);
+	await agent.close();
+	assert.equal(pushed.length, before, "the first process ended before the answer");
+
+	agent = await openAgent();
+	try {
+		const notified = await nextPush(before + 1);
+		assert.equal(notified?.message.notification.navigate, `https://mamilou.example/c/${id}`);
 	} finally {
 		await agent.close();
 	}
