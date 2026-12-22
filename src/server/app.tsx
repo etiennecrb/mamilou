@@ -10,7 +10,7 @@ import { NotYours } from "../agent/conversations.ts";
 import { ForkError } from "../agent/forks.ts";
 import { LibraryError } from "../agent/library.ts";
 import { UnknownEntry } from "../agent/model-choice.ts";
-import { NoteError } from "../agent/notes.ts";
+import { NoteError } from "../agent/note-names.ts";
 import { ScheduleError } from "../agent/schedules.ts";
 import { refusalKey } from "../agent/steps.ts";
 import { config } from "../config.ts";

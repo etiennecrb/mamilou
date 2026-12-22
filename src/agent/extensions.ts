@@ -12,7 +12,7 @@ import { conversationSearchExtension } from "./conversation-search.ts";
 import type { FileStore } from "./files.ts";
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
-import { notesExtension } from "./notes.ts";
+import { notesExtension } from "./note-tools.ts";
 import { scheduledRunExtension, schedulesExtension } from "./schedule-tools.ts";
 import { type Skill, type SkillBrings, skillsExtension } from "./skills.ts";
 import { assistantExtension } from "./tools.ts";

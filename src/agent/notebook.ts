@@ -8,14 +8,14 @@ import { type Conversations, NotYours } from "./conversations.ts";
 import { Files } from "./files.ts";
 import { dropOtherProjects, eraseLibrary, Library } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
+import type { NoteEdit } from "./note-edit.ts";
 import type { EditRevisions, NotesData, Source } from "./note-model.ts";
+import { NoteError } from "./note-names.ts";
 import {
 	editNotes,
 	editsIn,
 	eraseNotesOf,
 	expiredTrash,
-	type NoteEdit,
-	NoteError,
 	Notes,
 	projectNote,
 	purgeNotes,

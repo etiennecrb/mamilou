@@ -1,7 +1,7 @@
-// Excerpts: a note, or a part of it, that the assistant shows in its answer with `show_note` (`notes.ts`), drawn from
-// the note as it is whenever someone looks, never from a copy, so a box ticked there or anywhere else shows ticked in
-// every excerpt of it. The call keeps only what names the part: a heading, or its first and last lines, found again in
-// the note's current text, so lines added above it, or a box ticked in it, do not lose it.
+// Excerpts: a note, or a part of it, that the assistant shows in its answer with `show_note` (`note-tools.ts`), drawn
+// from the note as it is whenever someone looks, never from a copy, so a box ticked there or anywhere else shows ticked
+// in every excerpt of it. The call keeps only what names the part: a heading, or its first and last lines, found again
+// in the note's current text, so lines added above it, or a box ticked in it, do not lose it.
 
 import type { EntryRecord } from "@earendil-works/pi-durable";
 
