@@ -4,18 +4,18 @@
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationView, EntryRecord, InboxState, LiveState } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
-import { ANSWER, type AnswerData } from "../agent/ask.ts";
+import type { LibraryData } from "../agent/library.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "../agent/message-model.ts";
 import { callStates, retriedErrors } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import type { RequestIds } from "../agent/transcript.ts";
+import { inboxOf, type RequestIds } from "../agent/transcript.ts";
 import { type Language, t } from "../i18n.ts";
 import { workLabel } from "./activity.tsx";
 import { RefusalLine } from "./answer-toolbar.tsx";
-import { ScreenMessageBubble } from "./apps.tsx";
 import { ArrowUpIcon, Spinner } from "./icons.tsx";
-import { OwnBubble } from "./message.tsx";
+import { libraryPaths } from "./library.tsx";
+import { type Authors, authorName, OwnBubble } from "./message.tsx";
+import { plainBubble, type SentDraw, sentBubble } from "./sent.tsx";
 import { toolLabel } from "./tool-name.ts";
 import {
 	addToTurn,
@@ -26,10 +26,41 @@ import {
 	itemsOf,
 	newTurn,
 	pagesOf,
-	textOf,
+	toolCalls,
 	toolResults,
 	trailingSteps,
 } from "./turn.tsx";
+
+/** A message in the queue: the entry it will be placed as, and what the model reads of it. */
+type QueuedMessage = Extract<InboxState["items"][number], { content: unknown }>;
+
+/**
+ * The bubble of a queued message, dimmed, with how it waits: its words and files as the transcript will draw them, but
+ * not what the transcript says beside a message once it is placed, such as a change of model.
+ */
+function waitingBubble(
+	{ entry, content }: QueuedMessage,
+	conversation: ConversationId,
+	requestId: string | undefined,
+	sent: SentDraw,
+): Child {
+	if (entry?.kind !== MESSAGE) {
+		return (entry && sentBubble(entry, sent)) ?? plainBubble(content as UserMessage["content"], sent);
+	}
+	const data = entry.data as MessageData;
+	const author = authorName(sent.authors, data.by);
+	return (
+		<OwnBubble
+			text={data.text}
+			files={data.files}
+			conversation={conversation}
+			queued={sent.queued}
+			author={author}
+			requestId={author === undefined ? requestId : undefined}
+			language={sent.language}
+		/>
+	);
+}
 
 /**
  * A message waiting in the inbox, dimmed. A follow-up waits for the answer to end; its "Send now" has the running
@@ -40,42 +71,19 @@ function Queued({
 	item,
 	conversation,
 	requestId,
-	language,
+	sent,
 }: {
-	item: InboxState["items"][number];
+	item: QueuedMessage;
 	conversation: ConversationId;
 	/** The request ID it was sent with. */
 	requestId?: string;
-	language: Language;
+	sent: SentDraw;
 }) {
-	if (item.mode === "write") {
-		return null;
-	}
-	let bubble: Child;
-	if (item.entry?.kind === MESSAGE) {
-		const data = item.entry.data as MessageData;
-		bubble = (
-			<OwnBubble
-				text={data.text}
-				files={data.files}
-				conversation={conversation}
-				queued={item.mode}
-				requestId={requestId}
-				language={language}
-			/>
-		);
-	} else if (item.entry?.kind === ANSWER) {
-		bubble = <OwnBubble answer={item.entry.data as AnswerData} queued={item.mode} language={language} />;
-	} else if (item.entry?.kind === SCREEN_MESSAGE) {
-		bubble = <ScreenMessageBubble data={item.entry.data as ScreenMessageData} language={language} />;
-	} else {
-		const text = textOf(item.content as UserMessage["content"], language);
-		bubble = <OwnBubble text={text} queued={item.mode} language={language} />;
-	}
+	const { language } = sent;
 	const refusal = `queued-${item.id}-refusal`;
 	return (
 		<div id={`queued-${item.id}`} class="flex flex-col items-end gap-1">
-			{bubble}
+			{waitingBubble(item, conversation, requestId, { ...sent, queued: item.mode })}
 			{item.mode === "followUp" && (
 				<>
 					<button
@@ -97,6 +105,23 @@ function Queued({
 				</>
 			)}
 		</div>
+	);
+}
+
+/** The messages that wait, in the order the model will read them. */
+function Queue({ view, language, labels, requests, authors, library }: LiveProps) {
+	const waiting = inboxOf(view).filter((item) => item.mode !== "write");
+	if (waiting.length === 0) {
+		return null;
+	}
+	const sent = { language, labels, authors, files: libraryPaths(library), asked: toolCalls(view.entries) };
+	const conversation = view.conversation.id;
+	return (
+		<>
+			{waiting.map((item) => (
+				<Queued item={item} conversation={conversation} requestId={requests?.queued.get(item.id)} sent={sent} />
+			))}
+		</>
 	);
 }
 
@@ -142,25 +167,26 @@ function lastTurnEntries(entries: readonly EntryRecord[]): EntryRecord[] {
 	return turn;
 }
 
-/**
- * What is happening right now: the running turn's trailing steps with the answer being written, queued messages.
- * Re-rendered often. The Stop button is not in here but in the composer (a button replaced 10 times a second is hard
- * to tap on a phone); `data-busy` tells the page whether to show it.
- */
-export function Live({
-	view,
-	language,
-	labels,
-	requests,
-}: {
+type LiveProps = {
 	view: ConversationView;
 	language: Language;
 	labels?: ToolLabels;
 	/** The request IDs its queued messages were sent with (`requestIdsOf`). */
 	requests?: RequestIds;
-}) {
+	/** Who wrote its messages, for the reader; without it, every message is theirs. */
+	authors?: Authors;
+	/** The family's library, whose files an answer to a request to read it names. */
+	library?: LibraryData;
+};
+
+/**
+ * What is happening right now: the running turn's trailing steps with the answer being written, queued messages.
+ * Re-rendered often. The Stop button is not in here but in the composer (a button replaced 10 times a second is hard
+ * to tap on a phone); `data-busy` tells the page whether to show it.
+ */
+export function Live(props: LiveProps) {
+	const { view, language, labels } = props;
 	const live = (view.docs["pi.live"] ?? {}) as LiveState;
-	const inbox = (view.docs["pi.inbox"] ?? { items: [] }) as InboxState;
 	const busy = live.run !== undefined;
 	const partial = live.generation?.message as AssistantMessage | undefined;
 	const compacting = (live.compactions ?? []).length > 0;
@@ -206,14 +232,7 @@ export function Live({
 			{/* Always there, hidden while empty: a container appearing in front of the queued messages makes the morph take
 			    them out of the page and put them back, under a pointer that may be on their Send now. */}
 			<div class="space-y-3 empty:hidden">{drawItems(items, draw, busy)}</div>
-			{inbox.items.map((item) => (
-				<Queued
-					item={item}
-					conversation={view.conversation.id}
-					requestId={requests?.queued.get(item.id)}
-					language={language}
-				/>
-			))}
+			<Queue {...props} />
 			{compacting && <Divider label={t(language, "summarizing")} />}
 			{busy && !onBlock && (
 				<PendingLine live={live} language={language} labels={labels} writing={writing && retry === undefined} />

@@ -23,6 +23,7 @@ import { Dialog } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
 import { EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
+import { RelayedBubble, type Waiting } from "./message.tsx";
 import { ErrorAlert, Fold } from "./notes.tsx";
 import { toolLabel } from "./tool-name.ts";
 
@@ -443,22 +444,26 @@ export function ScreenChip({
 export function ScreenMessageBubble({
 	data,
 	by,
+	queued,
 	language,
 }: {
 	data: ScreenMessageData;
 	by?: string;
+	queued?: Waiting;
 	language: Language;
 }) {
 	const app = appName(data.app);
 	return (
-		<div class="own-message flex flex-col items-end gap-2">
-			<div class="message-author">
-				<LayoutGridIcon />
-				{by === undefined
+		<RelayedBubble
+			icon={<LayoutGridIcon />}
+			from={
+				by === undefined
 					? t(language, "screenMessageBubble", { app })
-					: t(language, "screenMessageBubbleBy", { app, name: by })}
-			</div>
-			<div class="bubble-own scheduled-prompt">{data.text}</div>
-		</div>
+					: t(language, "screenMessageBubbleBy", { app, name: by })
+			}
+			text={data.text}
+			queued={queued}
+			language={language}
+		/>
 	);
 }

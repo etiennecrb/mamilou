@@ -17,7 +17,7 @@ import { cardsOf } from "./cards.tsx";
 import { libraryPaths } from "./library.tsx";
 import { type Authors, authorName, modelSwitchLabel, OwnBubble } from "./message.tsx";
 import { NoteReceipts } from "./receipts.tsx";
-import { type SentDraw, sentBubble } from "./sent.tsx";
+import { plainBubble, type SentDraw, sentBubble } from "./sent.tsx";
 import { AnswerSources } from "./sources.tsx";
 import {
 	addToTurn,
@@ -27,7 +27,6 @@ import {
 	newTurn,
 	pagesOf,
 	type Turn,
-	textOf,
 	toolCalls,
 	toolResults,
 	trailingSteps,
@@ -202,21 +201,9 @@ function messageNodes(entry: EntryRecord, props: EntriesProps, draw: Draw, sent:
 		const bubble = typedBubble(entry, props, draw);
 		return model === undefined ? [bubble] : [<Divider label={modelSwitchLabel(model, authors, language)} />, bubble];
 	}
-	const bubble = sentBubble(entry, sent);
-	if (bubble !== undefined) {
-		return [bubble];
-	}
-	// Pi's own message, which names nobody.
 	const message = firstMessage(entry, "user");
-	return message === undefined
-		? []
-		: [
-				<OwnBubble
-					text={textOf(message.content, language)}
-					author={authorName(authors, undefined)}
-					language={language}
-				/>,
-			];
+	const bubble = sentBubble(entry, sent) ?? (message === undefined ? undefined : plainBubble(message.content, sent));
+	return bubble === undefined ? [] : [bubble];
 }
 
 /** A message typed in the composer; one of the reader's own has its request ID, and its editor while no turn runs. */
