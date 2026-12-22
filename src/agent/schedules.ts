@@ -538,11 +538,6 @@ export function reachable(schedule: Schedule, person: string): boolean {
 	return schedule.owner === undefined || schedule.owner === person;
 }
 
-/** Whether a schedule's runs notify `person`: theirs, or the family's unless they muted it. */
-export function notifies(schedule: Pick<Schedule, "owner" | "muted">, person: string): boolean {
-	return schedule.owner === undefined ? !(schedule.muted ?? []).includes(person) : schedule.owner === person;
-}
-
 /**
  * What a person sets of a schedule: from a card they approve, or the page's form. `family` is whose it is, and
  * `entry` the entry of MODELS its runs answer with, none following `default`.
