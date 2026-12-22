@@ -400,3 +400,30 @@ test("no stored revision of the sign-ins or the switches keeps anything of a per
 		rmSync(directory, { recursive: true, force: true });
 	}
 });
+
+test("a sign-in finished after its connector was removed is kept nowhere", async () => {
+	/** What happens while the authorization server exchanges a code. */
+	let exchanging: () => Promise<void> = async () => undefined;
+	await withSignIns(
+		async (sign, harness) => {
+			const state = (await sign.begin({ person: "ann@family", connector: "app" })).searchParams.get("state") ?? "";
+			// As `remove` does, in one commit.
+			exchanging = () =>
+				harness.commit(async (tx) => {
+					delete (await tx.doc(Catalog)).entries.app;
+					await sign.forget(tx, "app");
+				}, context);
+			await assert.rejects(
+				sign.finish("ann@family", { state, code: "faux-code" }),
+				(error) => error instanceof CatalogError && error.problem === "gone",
+			);
+			assert.deepEqual((await harness.snapshot(SignInsDoc, context))?.people["ann@family"], {});
+		},
+		async (input, init) => {
+			if (new URL(String(input)).pathname === "/token") {
+				await exchanging();
+			}
+			return devSignInFetch(APP)(input, init);
+		},
+	);
+});
