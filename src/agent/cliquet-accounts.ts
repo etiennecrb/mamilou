@@ -134,12 +134,16 @@ export const CliquetPeople = defineDoc<CliquetPeopleData>({
 	checkpointWhen: () => true,
 });
 
-/** Inside commit `tx`, person `from`'s account becomes `to`'s, as when the owner's address changes, unless `to` has one. */
+/**
+ * Inside commit `tx`, person `from`'s account becomes `to`'s, as when the owner's address changes, unless `to` has one:
+ * with the settings kept with it, but where `to` has their own.
+ */
 export async function moveCliquetPerson(tx: Tx, from: string, to: string): Promise<void> {
 	const doc = await tx.doc(CliquetPeople);
 	const kept = doc.people[from];
-	if (kept !== undefined && doc.people[to] === undefined) {
-		doc.people[to] = plain(kept);
+	const theirs = doc.people[to] ?? {};
+	if (kept !== undefined && theirs.account === undefined) {
+		doc.people[to] = { ...plain(kept), ...plain(theirs) };
 		delete doc.people[from];
 	}
 }
