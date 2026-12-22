@@ -102,6 +102,19 @@ test("a file name is cut to what a file system takes, in bytes too, splitting no
 	}
 });
 
+test("a size reads in the unit that it rounds to, for the model and on the page", async () => {
+	const { formatBytes } = await import("../src/ui/files.tsx");
+	/** French writes the space before its unit as one that does not break. */
+	const spaced = (size: string) => size.replace(/\s/g, " ");
+	const sizes = (bytes: number) =>
+		[files.formatSize(bytes), formatBytes(bytes, "en"), formatBytes(bytes, "fr")].map(spaced);
+	assert.deepEqual(sizes(999), ["999 bytes", "999 bytes", "999 octets"]);
+	assert.deepEqual(sizes(1_240), ["1.2 kB", "1.2 kB", "1,2 ko"]);
+	assert.deepEqual(sizes(999_949), ["999.9 kB", "999.9 kB", "999,9 ko"]);
+	assert.deepEqual(sizes(999_950), ["1.0 MB", "1 MB", "1 Mo"], "never 1000 kB");
+	assert.deepEqual(sizes(3_400_000), ["3.4 MB", "3.4 MB", "3,4 Mo"]);
+});
+
 test("the store keeps one copy per content, and refuses a file past the limit leaving nothing behind", async () => {
 	const store = tempStore();
 	const first = await store.put([bytes("hello "), bytes("world")]);

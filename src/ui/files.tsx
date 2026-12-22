@@ -4,6 +4,7 @@ import {
 	FILE_MAX,
 	isInlineImage,
 	isText,
+	MEGABYTE_FROM,
 	removedKey,
 	type StoredFile,
 	type Upload,
@@ -42,7 +43,7 @@ export function formatBytes(bytes: number, language: Language): string {
 	if (bytes < 1000) {
 		return new Intl.NumberFormat(language, { style: "unit", unit: "byte", unitDisplay: "long" }).format(bytes);
 	}
-	const [unit, value] = bytes < 1_000_000 ? ["kilobyte", bytes / 1000] : ["megabyte", bytes / 1_000_000];
+	const [unit, value] = bytes < MEGABYTE_FROM ? ["kilobyte", bytes / 1000] : ["megabyte", bytes / 1_000_000];
 	return new Intl.NumberFormat(language, { style: "unit", unit, maximumFractionDigits: 1 }).format(value);
 }
 
