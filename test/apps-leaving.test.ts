@@ -179,18 +179,14 @@ test("removing a person deletes their account in Cliquet with their apps, those 
 
 		// What the dialog names, read from what is kept: no call of Cliquet.
 		const before = sent.length;
-		assert.deepEqual(await apps.leaving(ZOE), {
-			login: "zoe",
-			own: ["zoe/diary", "zoe/recipes"],
-			shared: ["zoe/recipes"],
-		});
-		assert.deepEqual(await apps.leaving(MIA), { own: [], shared: [] }, "nothing for someone with no account");
+		assert.deepEqual(await apps.leaving(ZOE), { own: 2, shared: ["zoe/recipes"] });
+		assert.deepEqual(await apps.leaving(MIA), { own: 0, shared: [] }, "nothing for someone with no account");
 		// Her own list out of date, as one never read since she shared: the family's list still says what it loses.
 		const hers = (await apps.kept()).people[ZOE];
 		await harness.commit(async (tx) => {
 			delete (await tx.doc(AppsDoc)).people[ZOE];
 		}, context);
-		assert.deepEqual(await apps.leaving(ZOE), { login: "zoe", own: ["zoe/recipes"], shared: ["zoe/recipes"] });
+		assert.deepEqual(await apps.leaving(ZOE), { own: 1, shared: ["zoe/recipes"] });
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(AppsDoc);
 			doc.people = { ...doc.people, ...(hers === undefined ? {} : { [ZOE]: hers }) };

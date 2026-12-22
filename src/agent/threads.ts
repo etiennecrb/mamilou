@@ -7,7 +7,6 @@ import {
 	type ConversationRecord,
 	defineDoc,
 	type Harness,
-	LiveDoc,
 	type ScanOrder,
 	type Tx,
 } from "@earendil-works/pi-durable";
@@ -354,12 +353,11 @@ export async function markDeleted(tx: Tx, marked: Pick<Deletion, "deleted" | "to
 type PersonThreads = {
 	/** Their private ones, which nobody else reads: deleted with them. */
 	private: ConversationId[];
-	/** Those they shared with the family, a family project's included: kept, and the heir's from then on. */
-	shared: ConversationId[];
-	/** How many threads those are, as a list counts them: a thread's versions are one, and a quiet run is none. */
+	/**
+	 * How many threads those are, and those they shared with the family, a family project's included, which stay and are
+	 * the heir's from then on: as a list counts them, a thread's versions being one, and a quiet run none.
+	 */
 	threads: { private: number; shared: number };
-	/** Those of the two with a run under way. */
-	running: ConversationId[];
 };
 
 /**
@@ -368,22 +366,21 @@ type PersonThreads = {
  * owner's and never theirs.
  */
 export async function threadsOf(tx: Tx, person: string): Promise<PersonThreads> {
-	const found: Omit<PersonThreads, "threads"> = { private: [], shared: [], running: [] };
+	const own: ConversationId[] = [];
 	const threads = { private: new Set<ConversationId>(), shared: new Set<ConversationId>() };
 	await forEachThread(tx, async (thread, id) => {
 		if (thread.owner !== person || thread.visibility !== "visible") {
 			return;
 		}
 		const kind = thread.shared === true ? "shared" : "private";
-		found[kind].push(id);
+		if (kind === "private") {
+			own.push(id);
+		}
 		if (thread.quiet !== true) {
 			threads[kind].add(versionRoot(await tx.doc(Fork, id), id));
 		}
-		if ((await tx.doc(LiveDoc, id)).run !== undefined) {
-			found.running.push(id);
-		}
 	});
-	return { ...found, threads: { private: threads.private.size, shared: threads.shared.size } };
+	return { private: own, threads: { private: threads.private.size, shared: threads.shared.size } };
 }
 
 /**

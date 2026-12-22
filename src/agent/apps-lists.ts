@@ -160,11 +160,10 @@ export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
 }
 
 /**
- * What goes with person `person` if the administrator removes them, as kept: their login in the service once it made
- * their account, their own apps, and those of them the family has, which it loses; each app as the service names it,
- * `owner/name`.
+ * What goes with a person the administrator removes, as kept: how many apps of their own, and which of those the
+ * family has, and loses, each as the service names it, `owner/name`.
  */
-export type LeavingApps = { login?: string; own: string[]; shared: string[] };
+export type LeavingApps = { own: number; shared: string[] };
 
 type AppsListsDeps = {
 	harness: Harness;
@@ -383,8 +382,7 @@ export function appsLists(deps: AppsListsDeps) {
 			const had = account === undefined ? [] : apps.family.filter((row) => ownerPart(row.app) === account.login);
 			const ids = (rows: AppRow[]) => [...new Set(rows.map((row) => row.app))];
 			return {
-				...(account?.made === true ? { login: account.login } : {}),
-				own: ids([...theirs, ...had]),
+				own: ids([...theirs, ...had]).length,
 				shared: ids([...theirs.filter((row) => row.shared === true), ...had]),
 			};
 		},
