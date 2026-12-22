@@ -265,7 +265,7 @@ test("a family file opens only once granted, its project's without asking, and a
 		const refused = await open.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
 		assert.match(text(refused), /Not allowed in this conversation yet: library\/lease\.pdf/);
 		const opened = await open.execute({ paths: ["project/quote.pdf"] }, toolApi(harness, chat), context);
-		assert.match(text(opened), /Opened project\/quote\.pdf/);
+		assert.match(text(opened), /Opened project\/quote\.pdf: [^.]*\. Read it there\."/, "and nothing is said missing");
 		const files = (await harness.snapshot(Files, chat, context))?.files ?? [];
 		assert.deepEqual(files.map(workspacePath), ["project/quote.pdf"]);
 
@@ -291,6 +291,45 @@ test("a family file opens only once granted, its project's without asking, and a
 		assert.match(elsewhere, /ask with library_request/);
 		assert.doesNotMatch(elsewhere, /quote\.pdf/);
 		assert.notEqual(ASK_TOOL, LIBRARY_REQUEST_TOOL);
+	});
+});
+
+test("a project's file asked for as the conversation leaves the project does not open", async () => {
+	await withHarness(async (harness) => {
+		const chat = await harness.commit(
+			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
+			context,
+		);
+		const kitchen = await harness.commit(
+			(tx) =>
+				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
+					person: "me@localhost",
+				}),
+			context,
+		);
+		await harness.commit(async (tx) => {
+			(await tx.doc(Thread, chat)).project = kitchen.note.id;
+			await writeLibrary(tx, kitchen.note.id, (data) => addToLibrary(data, lease, page(), "separate").data);
+		}, context);
+		// The person shares the conversation, which takes it out of the project, once the tool read what it may open.
+		const api = toolApi(harness, chat);
+		const racing = {
+			...api,
+			commit: async (...args: Parameters<typeof api.commit>) => {
+				await harness.commit(async (tx) => {
+					const thread = await tx.doc(Thread, chat);
+					thread.shared = true;
+					delete thread.project;
+					await dropOtherProjects(tx, chat, undefined);
+				}, context);
+				return api.commit(...args);
+			},
+		} as ToolExecutionApi;
+		await assert.rejects(
+			tool(LIBRARY_OPEN_TOOL).execute({ paths: ["project/lease.pdf"] }, racing, context),
+			/The library has no project\/lease\.pdf/,
+		);
+		assert.deepEqual((await harness.snapshot(Files, chat, context))?.files ?? [], []);
 	});
 });
 

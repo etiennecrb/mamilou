@@ -448,7 +448,7 @@ export function requestedFiles(libraries: Libraries, args: unknown): { path: str
 }
 
 /** Whether `file` is from the library of a project other than `project`. */
-function fromOtherProject(file: StoredFile, project: number | undefined): boolean {
+export function fromOtherProject(file: StoredFile, project: number | undefined): boolean {
 	return file.origin === "library" && file.library?.dir === "project" && file.library.note !== project;
 }
 
