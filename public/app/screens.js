@@ -120,15 +120,19 @@ const callFor = async (box, name, args) => (await send(box, box.dataset.screenCa
 /** A screen's message for the person, sent to the box's route, which adds it to the conversation as the app's. */
 const messageFor = (box, text) => send(box, box.dataset.screenMessage, { text, sent: crypto.randomUUID() });
 
-/**
- * The screen at the box's `data-screen-src`, as JSON: its page, its arguments and its result, or a line of text. Laid
- * out where the screen laid itself out last, when it did.
- */
-async function screenOf(box) {
-	const src = box.dataset.screenSrc;
+/** Where the screen of `box` laid itself out last (`layouts`), when that is the chip it shows now. */
+function layoutOf(box) {
 	const layout = layouts.get(box);
+	return layout?.src === box.dataset.screenSrc ? layout : undefined;
+}
+
+/**
+ * The screen at `src`, a box's `data-screen-src`, as JSON: its page, its arguments and its result, or a line of text;
+ * laid out at `layout` when there is one (`layoutOf`), else as its chip showed it.
+ */
+async function screenOf(src, layout) {
 	const url = new URL(src, location.href);
-	if (layout?.src === src) {
+	if (layout) {
 		url.searchParams.set(
 			"layout",
 			JSON.stringify({ view: layout.view, arguments: layout.arguments, ...(layout.role ? { role: layout.role } : {}) }),
@@ -244,11 +248,15 @@ function isScreenResult(answer) {
 export async function mountScreen(box) {
 	const asked = box.dataset.screenSrc;
 	try {
-		let screen = await screenOf(box);
-		if (!screen.renderer && layouts.get(box)?.src === asked) {
-			// Where the screen went is gone, its view renamed say: it is read as its chip showed it.
-			layouts.delete(box);
-			screen = await screenOf(box);
+		const layout = layoutOf(box);
+		let screen = await screenOf(asked, layout);
+		if (!screen.renderer && layout) {
+			// Where the screen went is gone, its view renamed say: it is read as its chip showed it, and stays there. When it
+			// cannot be drawn there either, the service away say, the next read goes back to where the person went.
+			screen = await screenOf(asked);
+			if (screen.renderer && layouts.get(box) === layout) {
+				layouts.delete(box);
+			}
 		}
 		// Another screen took the box meanwhile.
 		if (box.dataset.screenSrc !== asked) {
@@ -286,7 +294,7 @@ export async function mountScreen(box) {
  */
 async function settle(box, frame, calls) {
 	try {
-		const screen = await screenOf(box);
+		const screen = await screenOf(box.dataset.screenSrc, layoutOf(box));
 		const drawn = mounted.get(box);
 		if (drawn?.frame === frame && drawn.calls === calls && screen.renderer === drawn.renderer) {
 			drawn.host.known(screen.result);
