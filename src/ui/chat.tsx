@@ -22,14 +22,7 @@ import { AnswerToolbar, FailedRetry } from "./answer-toolbar.tsx";
 import { approvalLine } from "./approval.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";
-import {
-	answersByCall,
-	calendarsByCall,
-	grantsByCall,
-	openQuestions,
-	requestsAfterWeb,
-	schedulingsByCall,
-} from "./cards.tsx";
+import { cardsOf } from "./cards.tsx";
 import { grantLine, libraryPaths } from "./library.tsx";
 import { type Authors, authorName, modelSwitchLabel, OwnBubble } from "./message.tsx";
 import { NoteReceipts } from "./receipts.tsx";
@@ -109,43 +102,20 @@ export function Entries({
 	const conversation = view.conversation.id;
 	const calls = callStates(view.entries);
 	const asked = toolCalls(view.entries);
-	const open = openQuestions(view.entries, calls);
 	const files = libraryPaths(library);
-	const afterWeb = requestsAfterWeb(view.entries, calls);
 	const draw: Draw = {
 		language,
 		removed: new Set(removed),
 		labels,
 		results: toolResults(view.entries, language),
 		recaps: recapsOf(view.entries),
-		questions: {
-			post: `/c/${conversation}/answers`,
-			open,
-			answers: answersByCall(view.entries),
-		},
-		approvals: { post: `/c/${conversation}/approvals`, open },
-		grants: {
-			post: `/c/${conversation}/grants`,
-			open,
-			answers: grantsByCall(view.entries),
+		cards: cardsOf(view.entries, calls, {
+			conversation,
 			files,
-			web: afterWeb,
-		},
-		calendar: {
-			post: `/c/${conversation}/calendar`,
-			open,
-			answers: calendarsByCall(view.entries),
-			web: afterWeb,
-		},
-		schedules: {
-			post: `/c/${conversation}/schedule`,
-			open,
-			answers: schedulingsByCall(view.entries),
-			web: afterWeb,
 			timeZone: timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 			now: now ?? Date.now(),
-			...(model === undefined ? {} : { models: model }),
-		},
+			models: model,
+		}),
 		conversation,
 		mapsKey,
 		notes,

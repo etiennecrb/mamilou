@@ -191,17 +191,31 @@ export function isScreen(part: Part, calls: CallStates): part is ToolCall {
 }
 
 /**
- * Whether a part is a card the person answers in its turn: a question, a request to read the library, a proposed
- * change to the calendar or schedule, or a call held for approval. The page, its open cards and the recap ask here.
+ * A call that shows as a card the person answers in its turn: one held for approval, a question, a request to read the
+ * library, or a proposed change to the calendar or to a schedule.
  */
+export type Card = { kind: "approval" | "question" | "grant" | "calendar" | "schedule"; call: ToolCall };
+
+/** The card a part is, if it is one: a held call first, whatever its tool. The page and its open cards ask here. */
+export function cardOf(part: Part, calls: CallStates): Card | undefined {
+	if (isHeld(part, calls)) {
+		return { kind: "approval", call: part };
+	}
+	if (isQuestion(part, calls.failed)) {
+		return { kind: "question", call: part };
+	}
+	if (isGrantRequest(part, calls.failed)) {
+		return { kind: "grant", call: part };
+	}
+	if (isCalendarProposal(part, calls.failed)) {
+		return { kind: "calendar", call: part };
+	}
+	return isScheduleProposal(part, calls.failed) ? { kind: "schedule", call: part } : undefined;
+}
+
+/** Whether a part is a card the person answers in its turn (`cardOf`). */
 export function isCard(part: Part, calls: CallStates): part is ToolCall {
-	return (
-		isHeld(part, calls) ||
-		isQuestion(part, calls.failed) ||
-		isGrantRequest(part, calls.failed) ||
-		isCalendarProposal(part, calls.failed) ||
-		isScheduleProposal(part, calls.failed)
-	);
+	return cardOf(part, calls) !== undefined;
 }
 
 /**

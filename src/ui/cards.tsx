@@ -1,92 +1,160 @@
 // The cards of a turn, where the assistant's call asks the person something: a question, a request to read the library,
-// a change to the calendar or to a schedule, or a step to allow. What was answered, and which still take an answer.
+// a change to the calendar or to a schedule, or a step to allow. What each is drawn from, and which still take an
+// answer.
 
-import type { EntryRecord } from "@earendil-works/pi-durable";
-import { ANSWER, type AnswerData, GRANT, type GrantData } from "../agent/ask.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar.ts";
+import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
+import type { Child } from "hono/jsx";
+import { ANSWER, type AnswerData, type ApprovalDetails, GRANT, type GrantData } from "../agent/ask.ts";
+import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/calendar.ts";
+import type { LibraryRequestDetails } from "../agent/library.ts";
 import { isMessageEntry } from "../agent/message-model.ts";
-import { SCHEDULING, type SchedulingData } from "../agent/schedules.ts";
-import {
-	type CallStates,
-	firstMessage,
-	isCalendarProposal,
-	isCard,
-	isGrantRequest,
-	isHeld,
-	isScheduleProposal,
-} from "../agent/steps.ts";
-
-/** The person's answers to question cards, by the call that asked. */
-export function answersByCall(entries: readonly EntryRecord[]): Map<string, AnswerData> {
-	const answers = new Map<string, AnswerData>();
-	for (const entry of entries) {
-		if (entry.kind === ANSWER) {
-			const data = entry.data as AnswerData;
-			answers.set(data.call, data);
-		}
-	}
-	return answers;
-}
-
-/** The person's answers to requests to read the library, by the call that asked. */
-export function grantsByCall(entries: readonly EntryRecord[]): Map<string, GrantData> {
-	const grants = new Map<string, GrantData>();
-	for (const entry of entries) {
-		if (entry.kind === GRANT) {
-			const data = entry.data as GrantData;
-			grants.set(data.call, data);
-		}
-	}
-	return grants;
-}
-
-/** The decisions on proposed changes to the calendar, by the call that proposed. */
-export function calendarsByCall(entries: readonly EntryRecord[]): Map<string, CalendarAnswerData> {
-	const decisions = new Map<string, CalendarAnswerData>();
-	for (const entry of entries) {
-		if (entry.kind === CALENDAR_ANSWER) {
-			const data = entry.data as CalendarAnswerData;
-			decisions.set(data.call, data);
-		}
-	}
-	return decisions;
-}
-
-/** The decisions on proposed schedules, by the call that proposed. */
-export function schedulingsByCall(entries: readonly EntryRecord[]): Map<string, SchedulingData> {
-	const decisions = new Map<string, SchedulingData>();
-	for (const entry of entries) {
-		if (entry.kind === SCHEDULING) {
-			const data = entry.data as SchedulingData;
-			decisions.set(data.call, data);
-		}
-	}
-	return decisions;
-}
-
-/** The tools a request made after one of them could have been steered by what they brought back: MCP servers'. */
-const OUTSIDE_TOOLS = "mcp__";
+import type { ModelPicker } from "../agent/model-choice.ts";
+import { SCHEDULING, type SchedulingData, scheduleProposalOf } from "../agent/schedules.ts";
+import { type CallStates, type Card, cardOf, firstMessage, isCard, isHeld } from "../agent/steps.ts";
+import { isMessageKey } from "../i18n.ts";
+import type { StepDraw } from "./activity.tsx";
+import { ApprovalCard } from "./approval.tsx";
+import { QuestionCard } from "./ask.tsx";
+import { CalendarCard } from "./calendar.tsx";
+import { GrantCard, type GrantDraw } from "./library.tsx";
+import { ScheduleCard } from "./scheduled.tsx";
 
 /**
- * The requests to read the library and the proposed changes to the calendar made after the conversation called a web or
- * maps tool, by call id. A call held for approval did not run, so it called nothing.
+ * What the cards of the transcript are drawn with, by the id of their call. Only the transcript has it: a card the live
+ * part draws is still being written, or its run goes on without it.
  */
-export function requestsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
-	const { failed } = calls;
+export type Cards = {
+	/** The conversation, where their answers are sent. */
+	conversation: ConversationId;
+	/** Those that still take an answer. */
+	open: ReadonlySet<string>;
+	/** Those asked after the conversation used a web tool: what it read there may be what asks. */
+	afterWeb: ReadonlySet<string>;
+	/** The person's answers to questions, to requests to read the library and to proposals. */
+	answers: ReadonlyMap<string, AnswerData>;
+	grants: ReadonlyMap<string, GrantData>;
+	calendar: ReadonlyMap<string, CalendarAnswerData>;
+	schedules: ReadonlyMap<string, SchedulingData>;
+	/** The library's files, which the requests to read it name. */
+	files: GrantDraw["files"];
+	/** The zone a schedule's times are in, and the time now, from which an open card counts its next runs. */
+	timeZone: string;
+	now: number;
+	/** The entries of MODELS, and the conversation's, which a new schedule's card offers. */
+	models?: ModelPicker;
+};
+
+/** The cards of a transcript, from its entries and what the page knows beside them. */
+export function cardsOf(
+	entries: readonly EntryRecord[],
+	calls: CallStates,
+	page: Pick<Cards, "conversation" | "files" | "timeZone" | "now" | "models">,
+): Cards {
+	return {
+		...page,
+		open: openCards(entries, calls),
+		afterWeb: cardsAfterWeb(entries, calls),
+		answers: byCall<AnswerData>(entries, ANSWER),
+		grants: byCall<GrantData>(entries, GRANT),
+		calendar: byCall<CalendarAnswerData>(entries, CALENDAR_ANSWER),
+		schedules: byCall<SchedulingData>(entries, SCHEDULING),
+	};
+}
+
+/** The answers kept as entries of `kind`, by the call each answers. */
+function byCall<Data extends { call: string }>(entries: readonly EntryRecord[], kind: string): Map<string, Data> {
+	const answers = entries.filter((entry) => entry.kind === kind).map((entry) => entry.data as Data);
+	return new Map(answers.map((data) => [data.call, data]));
+}
+
+/** One card, or `null` for a proposal whose result is not in: it shows the change as the tool checked it. */
+export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards }): Child {
+	const { language, labels, cards } = draw;
+	const details = draw.results.get(call.id)?.details;
+	const web = cards?.afterWeb.has(call.id) ?? false;
+	// Where its answer goes, while it takes one.
+	const post = (path: string) => (cards?.open.has(call.id) === true ? `/c/${cards.conversation}/${path}` : undefined);
+	switch (kind) {
+		case "question":
+			return (
+				<QuestionCard call={call} post={post("answers")} answer={cards?.answers.get(call.id)} language={language} />
+			);
+		case "approval": {
+			const { auto, because } = (details ?? {}) as Partial<ApprovalDetails>;
+			return (
+				<ApprovalCard
+					call={call}
+					post={post("approvals")}
+					auto={auto}
+					because={typeof because === "string" && isMessageKey(because) ? because : undefined}
+					labels={labels}
+					language={language}
+				/>
+			);
+		}
+		case "grant": {
+			const { paths } = (details ?? {}) as Partial<LibraryRequestDetails>;
+			return (
+				<GrantCard
+					call={call}
+					paths={Array.isArray(paths) ? paths : undefined}
+					draw={{ post: post("grants"), answer: cards?.grants.get(call.id), files: cards?.files ?? new Map(), web }}
+					language={language}
+				/>
+			);
+		}
+		case "calendar": {
+			const proposal = proposalOf(details);
+			return proposal === undefined ? null : (
+				<CalendarCard
+					call={call}
+					proposal={proposal}
+					draw={{ post: post("calendar"), answer: cards?.calendar.get(call.id), web }}
+					language={language}
+				/>
+			);
+		}
+		case "schedule": {
+			const proposal = scheduleProposalOf(details);
+			return proposal === undefined || cards === undefined ? null : (
+				<ScheduleCard
+					call={call}
+					proposal={proposal}
+					draw={{
+						post: post("schedule"),
+						answer: cards.schedules.get(call.id),
+						web,
+						now: cards.now,
+						models: cards.models,
+					}}
+					language={language}
+					timeZone={cards.timeZone}
+				/>
+			);
+		}
+	}
+}
+
+/** The tools a card asked after one of them could have been steered by what they brought back: MCP servers'. */
+const OUTSIDE_TOOLS = "mcp__";
+
+/** The cards whose text the model wrote: a request, a proposal. A held call is the tool's own, a question asks only. */
+const STEERED: ReadonlySet<Card["kind"]> = new Set(["grant", "calendar", "schedule"]);
+
+/**
+ * The requests to read the library and the proposals made after the conversation called an MCP server's tool, by call
+ * id. A call held for approval did not run, so it called nothing.
+ */
+function cardsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
 	const after = new Set<string>();
 	let web = false;
 	for (const entry of entries) {
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-			if (part.type !== "toolCall") {
-				continue;
+			const card = cardOf(part, calls);
+			if (web && card !== undefined && STEERED.has(card.kind)) {
+				after.add(card.call.id);
 			}
-			if (
-				(isGrantRequest(part, failed) || isCalendarProposal(part, failed) || isScheduleProposal(part, failed)) &&
-				web
-			) {
-				after.add(part.id);
-			}
-			if (part.name.startsWith(OUTSIDE_TOOLS) && !isHeld(part, calls)) {
+			if (part.type === "toolCall" && part.name.startsWith(OUTSIDE_TOOLS) && !isHeld(part, calls)) {
 				web = true;
 			}
 		}
@@ -95,11 +163,11 @@ export function requestsAfterWeb(entries: readonly EntryRecord[], calls: CallSta
 }
 
 /**
- * The question cards that still take an answer, by call id: those shown since the person's last message, their call
- * answered without error. Writing something else instead closes them, as an answer does. Requests to read the library
- * and proposed changes to the calendar are cards too, and are among them.
+ * The cards that still take an answer, by call id: those shown since the person's last message, their call answered
+ * without error. Writing something else instead closes them, as an answer does. The server asks the same of storage
+ * before it takes an answer (`openCall` and `openProposals`, agent/transcript.ts).
  */
-export function openQuestions(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
+function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
 	const open = new Set<string>();
 	const shown = new Set<string>();
 	for (const entry of entries.toReversed()) {
