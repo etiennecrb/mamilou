@@ -363,6 +363,29 @@ test("a closed server stops calling and does not reconnect", async () => {
 	assert.equal(closed(), 1);
 });
 
+test("a call goes through though its server is built again while what goes around it gets ready", async () => {
+	const { connection, calls } = fake();
+	const options = { name: "exa", url: "https://example.com/mcp", connect: async () => connection };
+	const mcp = storedMcpServer(
+		options,
+		{ tools: [search] },
+		"Exa: the web.",
+		{
+			// Its tools are listed anew meanwhile: the server they made before is retired once its calls settle.
+			prepare: async (_tool, args) => {
+				await mcp.retire?.();
+				return args;
+			},
+		},
+		undefined,
+		{ of: async () => "own zoe@example.com", optionsFor: () => options },
+	);
+	const result = await firstTool(mcp).execute({ query: "x" }, { conversationId: 1 } as never, {} as never);
+	assert.deepEqual(result?.output, [{ type: "text", text: "result" }]);
+	assert.equal(calls.length, 1);
+	await mcp.close();
+});
+
 test("a request a deadline of its own ended, as one for a token, is a call that got no answer, as a lost connection is", async () => {
 	const { connection } = fake();
 	const heard: unknown[] = [];
