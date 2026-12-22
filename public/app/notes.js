@@ -41,6 +41,13 @@ function editingIn(region) {
 	);
 }
 
+/** Whether the reader is editing something in the page's content, or in the note in the panel. */
+export const editingNotes = () =>
+	LIVE_NOTES.some((id) => {
+		const region = document.getElementById(id);
+		return region !== null && editingIn(region);
+	});
+
 function refreshNotes() {
 	for (const id of staleNotes) {
 		const region = document.getElementById(id);

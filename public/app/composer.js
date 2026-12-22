@@ -538,10 +538,10 @@ function isWriting() {
 }
 
 /**
- * Whether reloading would lose what the reader wrote: what the composer holds, or a message on its way, which a failed
- * send puts back. One the server has shows again after a reload.
+ * Whether the composer holds what a reload would lose: text or files, a recording until its text lands, or a message on
+ * its way, which a failed send puts back. One the server has shows again after a reload.
  */
-export const wouldLose = () => isWriting() || sentMessage !== undefined;
+export const composing = () => isWriting() || composer()?.dataset.dictating !== undefined || sentMessage !== undefined;
 
 /** Whether `node`, a message a snapshot drew or what holds it, was showing as pending: it is not new to the reader. */
 export function wasPending(node) {

@@ -1,7 +1,8 @@
 // The connection to Mamilou: the stream's updates, phones that sleep, and what the page says when she cannot be
 // reached or the device is offline.
-import { composer, settlePending, syncAsk, syncEmpty, syncSend, wouldLose } from "./composer.js";
-import { applyPageFilter } from "./notes.js";
+import { composer, composing, settlePending, syncAsk, syncEmpty, syncSend } from "./composer.js";
+import { unsaved } from "./forms.js";
+import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
 import { syncThreadList, syncTitle } from "./sidebar.js";
 import { enterNew, followSoon, holdEnd, reopenDetails, syncBusy } from "./transcript.js";
@@ -77,6 +78,15 @@ document.addEventListener("htmx:sseError", (event) => {
 		streamDown = event.detail.source?.readyState === EventSource.CLOSED;
 	}
 });
+
+/**
+ * Whether reloading would lose what the reader is writing: in the composer, a message's editor, a question's or an
+ * approval's card, the page's content or the note in the panel, or a dialog.
+ */
+const wouldLose = () =>
+	composing() ||
+	editingNotes() ||
+	[...document.querySelectorAll("form[data-edit], form[data-ask], dialog[open] form")].some(unsaved);
 
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {

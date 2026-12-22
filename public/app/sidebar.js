@@ -172,9 +172,12 @@ document.addEventListener("click", (event) => {
 	const rename = event.target.closest?.("[data-rename]");
 	if (rename && renameDialog && renameForm) {
 		renameForm.dataset.action = rename.dataset.rename;
-		renameForm.elements.title.value = rename.dataset.title ?? "";
+		const { title } = renameForm.elements;
+		title.value = rename.dataset.title ?? "";
+		// As the server would have sent it: opening the dialog is not writing in it (`changed`, app/forms.js).
+		title.defaultValue = title.value;
 		openDialog(renameDialog);
-		renameForm.elements.title.select();
+		title.select();
 		return;
 	}
 	const remove = event.target.closest?.("[data-delete]");
