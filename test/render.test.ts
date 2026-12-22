@@ -2753,6 +2753,14 @@ test("a text file's preview renders Markdown safely, a CSV as a table, JSON inde
 	assert.ok(long.includes("file-preview-cut"));
 });
 
+test("a JSON file's preview keeps each number as the file writes it", async () => {
+	const { FilePreview } = await import("../src/ui/preview.tsx");
+	const text = '{"id":12345678901234567890,"price":1.0,"far":1e400,"none":-0,"list":[1,2.50],"text":"1.0","on":true}';
+	const out = await html(FilePreview({ type: "application/json", text, cut: false, language: "en" }));
+	const shown = out.replace(/<[^>]+>/g, "").replaceAll("&quot;", '"');
+	assert.equal(shown.replace(/\n\s*/g, "").replaceAll('": ', '":'), text);
+});
+
 test("a text file or a PDF opens in the viewer, from a message or from the assistant's card, whose view button says so", async () => {
 	const { ArtifactCard, MessageFiles } = await import("../src/ui/files.tsx");
 	const notes = { sha: "e".repeat(64), name: "notes.md", size: 120, type: "text/markdown", origin: "upload" as const };
