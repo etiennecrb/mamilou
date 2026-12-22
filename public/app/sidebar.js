@@ -1,6 +1,7 @@
 // The sidebar: its conversations and projects, their menus and actions, New chat and its shortcut, and the header's
 // title. Its Search opens the global search (app/search.js).
 
+import { plainClick } from "./browser.js";
 import { focusComposer } from "./composer.js";
 import { closeDialog, openDialog, openOnLongPress } from "./dialogs.js";
 import { pageSearch } from "./notes.js";
@@ -11,17 +12,21 @@ import { stopAnswer } from "./transcript.js";
 // --- New chat -----------------------------------------------------------------------------------------------
 // The home page is a new chat. Asking for another one from there would reload the draft away, losing whatever is
 // typed: keep it and put the caret back in the composer instead.
-function newChat(event) {
-	if (location.pathname !== "/") {
+function newChat() {
+	if (location.pathname === "/") {
+		focusComposer();
+	} else {
 		location.assign("/");
-		return;
 	}
-	event?.preventDefault();
-	focusComposer();
 }
 
 for (const link of document.querySelectorAll("[data-new-chat]")) {
-	link.addEventListener("click", newChat);
+	link.addEventListener("click", (event) => {
+		if (plainClick(event)) {
+			event.preventDefault();
+			newChat();
+		}
+	});
 }
 
 // --- Keyboard shortcuts -------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // The panel beside a page: its overview, the viewer of images, text files and PDFs, the carousels, the note pane,
 // and links in the app installed on a phone.
 
+import { plainClick } from "./browser.js";
 import { answered, fetchFailed, requestFailed } from "./connection.js";
 import { closeDialog, openDialog } from "./dialogs.js";
 import { mountScreen, relayoutScreen, showLine, unmountScreen } from "./screens.js";
@@ -571,7 +572,7 @@ function openPanelViewer(link) {
 
 document.addEventListener("click", (event) => {
 	const link = event.target.closest?.("a[data-view-image], a[data-view-file]");
-	if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+	if (!link || !plainClick(event)) {
 		return;
 	}
 	const image = link.hasAttribute("data-view-image");
@@ -682,7 +683,7 @@ function openNote(id, opener) {
 
 document.addEventListener("click", (event) => {
 	const link = event.target.closest?.("a[href]");
-	if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+	if (!link || !plainClick(event)) {
 		return;
 	}
 	const id = link.hasAttribute("download") ? undefined : noteLinked(link);
@@ -801,7 +802,7 @@ function openScreen(chip) {
 
 document.addEventListener("click", (event) => {
 	const chip = event.target.closest?.("a[data-screen-open]");
-	if (!chip || !panel() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+	if (!chip || !panel() || !plainClick(event)) {
 		return;
 	}
 	event.preventDefault();
