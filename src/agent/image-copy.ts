@@ -2,7 +2,7 @@
 // than the deployment's Machine has to spare. `read` gets an image as a copy Pillow makes in the sandbox, upright and
 // within the size models take, which Pi Durable's `read` then sends as it is.
 
-import type { Context } from "@earendil-works/chord/context";
+import { type Context, withoutAbortSignal } from "@earendil-works/chord/context";
 import type { ToolExecutionApi, ToolExecutionResult, ToolPark, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
@@ -11,7 +11,9 @@ import { fileType, isInlineImage } from "./files.ts";
 /**
  * Turns the image at argv[1] upright, shrinks it into a box of argv[3] by argv[4] pixels, flattens it on white and saves
  * it to argv[2] as a JPEG at the quality models are sent: within every model's limits, whatever it was. `draft` lets a
- * JPEG decode at 1/2, 1/4 or 1/8 of its size when that still covers the box. Prints the upright size before and after.
+ * JPEG decode at 1/2, 1/4 or 1/8 of its size when that still covers the box. The 65,536 greys of a scanner's PNG are
+ * brought down to 256 first: a conversion alone would make all but the darkest white. Prints the upright size before
+ * and after.
  */
 const SHRINK_SCRIPT = `
 import sys
@@ -22,6 +24,8 @@ with Image.open(source) as image:
     image.draft(None, (width, height))
     image = ImageOps.exif_transpose(image)
 image.thumbnail((width, height))
+if image.mode.startswith("I;16"):
+    image = image.point(lambda grey: grey * (1 / 257)).convert("L")
 if image.mode != "RGB":
     image = image.convert("RGBA")
     flat = Image.new("RGB", image.size, "white")
@@ -41,68 +45,113 @@ export async function readImageCopy(
 	api: ToolExecutionApi,
 	context: Context,
 ): Promise<ToolExecutionResult | ToolPark> {
-	const env = api.env;
-	const path = (args as { path?: unknown }).path;
-	if (env === undefined || typeof path !== "string" || !(await isImage(env, path, context))) {
+	const { env } = api;
+	const { path: asked } = args as { path?: unknown };
+	if (env === undefined || typeof asked !== "string") {
 		return read.execute(args, api, context);
 	}
-	const temp = await env.createTempFile({ prefix: "image-", suffix: ".jpg" }, context);
+	const source = await imageAt(env, asked, context);
+	if (source === undefined) {
+		return read.execute(args, api, context);
+	}
+	const temp = await env.createTempDir("image-", context);
 	if (!temp.ok) {
 		throw temp.error;
 	}
 	try {
-		const { maxWidth, maxHeight } = DEFAULT_IMAGE_LIMITS;
-		let stdout = "";
-		let stderr = "";
-		const ran = await env.exec(
-			["python3", "-I", "-c", SHRINK_SCRIPT, path, temp.value, String(maxWidth), String(maxHeight)],
-			{
-				timeout: 60,
-				onOutput: (text, _context, info) => {
-					if (info.stream === "stdout") {
-						stdout += text;
-					} else {
-						stderr = (stderr + text).slice(-2000);
-					}
-				},
-			},
-			context,
-		);
-		if (!ran.ok) {
-			throw ran.error;
-		}
-		const sizes = /^(\d+)x(\d+) (\d+)x(\d+)$/m.exec(stdout);
-		if (ran.value.exitCode !== 0 || sizes === null) {
-			const reason = stderr.trim().split("\n").at(-1) ?? "";
-			throw new Error(`Cannot read ${path} as an image${reason === "" ? "" : `: ${reason}`}`);
-		}
-		const result = await read.execute({ ...(args as object), path: temp.value }, api, context);
-		const [, fromWidth, fromHeight, toWidth, toHeight] = sizes;
+		const copy = `${temp.value}/image.jpg`;
+		const { from, to } = await shrink(env, { asked, source, target: copy }, context);
+		const result = await read.execute({ ...(args as object), path: copy }, api, context);
 		// A park goes back as it is: a wrapper never changes one.
-		if (result.kind !== undefined || (fromWidth === toWidth && fromHeight === toHeight)) {
+		if (result.kind !== undefined || (from.width === to.width && from.height === to.height)) {
 			return result;
 		}
-		const scale = (Number(fromWidth) / Number(toWidth)).toFixed(2);
-		const note = `Resized from ${fromWidth}x${fromHeight} to ${toWidth}x${toHeight}. Multiply coordinates by ${scale} to map them to the original.`;
+		const scale = (from.width / to.width).toFixed(2);
+		const note = `Resized from ${from.width}x${from.height} to ${to.width}x${to.height}. Multiply coordinates by ${scale} to map them to the original.`;
 		return {
 			...result,
 			diagnostics: [...(result.diagnostics ?? []), { severity: "info", code: "image", message: note }],
 		};
 	} finally {
-		await env.remove(temp.value, { force: true }, context);
+		// After a Stop too, whose signal would refuse it.
+		await env.remove(temp.value, { recursive: true, force: true }, withoutAbortSignal(context));
 	}
 }
 
-/** Whether a workspace file is an image models take, as its first bytes say; `read` reports one it cannot open. */
-async function isImage(env: ExecutionEnv, path: string, context: Context): Promise<boolean> {
-	const opened = await env.openBinaryReader(path, {}, context);
-	if (!opened.ok) {
-		return false;
+type Size = { width: number; height: number };
+
+/**
+ * Saves the image at `source`, which the model asked for as `asked`, to `target` by `SHRINK_SCRIPT`: its size before
+ * and after.
+ */
+async function shrink(
+	env: ExecutionEnv,
+	{ asked, source, target }: { asked: string; source: string; target: string },
+	context: Context,
+): Promise<{ from: Size; to: Size }> {
+	const { maxWidth, maxHeight } = DEFAULT_IMAGE_LIMITS;
+	let stdout = "";
+	let stderr = "";
+	const ran = await env.exec(
+		["python3", "-I", "-c", SHRINK_SCRIPT, source, target, String(maxWidth), String(maxHeight)],
+		{
+			timeout: 60,
+			onOutput: (text, _context, info) => {
+				if (info.stream === "stdout") {
+					stdout += text;
+				} else {
+					stderr = (stderr + text).slice(-2000);
+				}
+			},
+		},
+		context,
+	);
+	if (!ran.ok) {
+		throw ran.error;
 	}
-	try {
-		const head = await opened.value.read(0, 16, context);
-		return head.ok && isInlineImage(fileType(head.value, path));
-	} finally {
-		await opened.value.close(context);
+	const printed = /^(\d+)x(\d+) (\d+)x(\d+)$/m.exec(stdout);
+	if (ran.value.exitCode !== 0 || printed === null) {
+		const reason = stderr.trim().split("\n").at(-1) ?? "";
+		throw new Error(`Cannot read ${asked} as an image${reason === "" ? "" : `: ${reason}`}`);
 	}
+	const [width = 0, height = 0, toWidth = 0, toHeight = 0] = printed.slice(1).map(Number);
+	return { from: { width, height }, to: { width: toWidth, height: toHeight } };
+}
+
+/**
+ * Where the image that `path` names is, when its first bytes say it is one models take; `read` reports a file it cannot
+ * open. Looked for under that very name, which `ls` may have shown, then as Pi Durable's `read` does (its
+ * `tools/path-utils.js`, which it does not export), so that whatever `read` would send is shrunk: with an `@` before
+ * the path dropped and odd spaces made plain, then as macOS spells its screenshots, with a narrow space before AM or
+ * PM, accents apart from their letters, or a curly apostrophe.
+ */
+async function imageAt(env: ExecutionEnv, path: string, context: Context): Promise<string | undefined> {
+	const plain = path.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").replace(/^@/, "");
+	const named = await env.absolutePath(path, context);
+	const absolute = await env.absolutePath(plain, context);
+	if (!named.ok || !absolute.ok) {
+		return undefined;
+	}
+	const asked = absolute.value;
+	const spellings = new Set([
+		named.value,
+		asked,
+		asked.replace(/ (AM|PM)\./gi, "\u202f$1."),
+		asked.normalize("NFD"),
+		asked.replaceAll("'", "’"),
+		asked.normalize("NFD").replaceAll("'", "’"),
+	]);
+	for (const spelling of spellings) {
+		const opened = await env.openBinaryReader(spelling, {}, context);
+		if (!opened.ok) {
+			continue;
+		}
+		try {
+			const head = await opened.value.read(0, 16, context);
+			return head.ok && isInlineImage(fileType(head.value, spelling)) ? spelling : undefined;
+		} finally {
+			await opened.value.close(context);
+		}
+	}
+	return undefined;
 }

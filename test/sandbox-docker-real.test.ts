@@ -13,8 +13,9 @@ import http from "node:http";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { ConversationId } from "@earendil-works/pi-durable";
+import type { ConversationId, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { readImageCopy } from "../src/agent/image-copy.ts";
 import type { Sandbox } from "../src/agent/sandbox.ts";
 import { openDockerSandbox } from "../src/agent/sandbox-docker.ts";
 import { loadSkills, SKILLS_DIR, sandboxFiles } from "../src/agent/skills.ts";
@@ -213,6 +214,33 @@ test("read and write work on the conversation's files, and edit's changes stay",
 	assert.deepEqual(read, { ok: true, value: "one\n" });
 	assert.ok((await env(1).writeFile("/work/1/notes/today.md", "one\ntwo\n", context)).ok);
 	assert.equal((await sh(env(1), "cat notes/today.md; stat -c %u notes/today.md")).out, "one\ntwo\n100001");
+});
+
+test("read's copy of an image keeps the greys of a 16-bit scan, and nothing of it stays behind", { skip }, async () => {
+	const made = `python3 -c '
+from PIL import Image
+scan = Image.new("I;16", (256, 100))
+scan.putdata([grey * 257 for _ in range(100) for grey in range(256)])
+scan.save("scan.png")
+'`;
+	assert.deepEqual(await sh(env(1), made), { code: 0, out: "" });
+	// What Pi Durable's `read` would be given, looked at in the sandbox instead of sent to a model.
+	const greys = `python3 -c '
+import sys
+from PIL import Image
+copy = Image.open(sys.argv[1])
+print(copy.format, copy.mode, [round(copy.getpixel((x, 50))[0] / 64) for x in (0, 64, 128, 192, 255)])
+'`;
+	const read = {
+		name: "read",
+		execute: async ({ path }: { path: string }) => ({
+			output: [{ type: "text", text: (await sh(env(1), `${greys} ${path}`)).out }],
+		}),
+	} as unknown as ToolRegistration;
+	const api = { env: env(1) } as unknown as ToolExecutionApi;
+	const result = await readImageCopy(read, { path: "scan.png" }, api, context);
+	assert.deepEqual(result, { output: [{ type: "text", text: "JPEG RGB [0, 1, 2, 3, 4]" }] });
+	assert.equal((await sh(env(1), "ls -A /tmp | grep -v '^x$'")).out, "");
 });
 
 test("an idle conversation's container is removed, and its folder stays for the next one", { skip }, async () => {
