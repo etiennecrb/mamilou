@@ -433,6 +433,27 @@ for (const next of ["reads again", "goes"] as const) {
 	});
 }
 
+test("a HEAD of a stream says what it is and opens none", async () => {
+	let listening = false;
+	const app = new Hono();
+	app.get("/stream", (c) =>
+		streamSnapshots(c, "the test page", {
+			render: async () => ({ part: "" }),
+			subscribe() {
+				listening = true;
+				return () => {
+					listening = false;
+				};
+			},
+		}),
+	);
+	const response = await app.request("/stream", { method: "HEAD" });
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("content-type"), "text/event-stream");
+	await sleep(20);
+	assert.equal(listening, false);
+});
+
 test("a part kept until its source changes is rendered again after a change that came while it rendered", async () => {
 	let change = () => {};
 	let content = "one";

@@ -90,6 +90,10 @@ function compressed(response: Response, encoding: ReturnType<typeof streamEncodi
  * compressed as the browser allows (`compressed`).
  */
 function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, frames: Frames) => Promise<void>) {
+	// Hono answers HEAD by running the GET route and dropping its body unread, which would leave the stream open.
+	if (c.req.method === "HEAD") {
+		return c.body(null, 200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" });
+	}
 	const encoding = streamEncoding(c.req.header("Accept-Encoding"));
 	const response = streamSSE(c, async (stream) => {
 		// Register the disconnect handler before any await: Hono only notifies handlers registered at that moment,
