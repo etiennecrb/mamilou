@@ -20,6 +20,7 @@ import { MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { entriesOf } from "./scan.ts";
+import { plain } from "./text.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage-model.ts";
 
@@ -38,11 +39,6 @@ export type ForkMakingDeps = {
 	/** The scheduled run's extension, which a fork never has. */
 	run: Extension;
 };
-
-/** A document's value as plain data, to write into another conversation's. */
-function copied<T>(value: T): T {
-	return JSON.parse(JSON.stringify(value)) as T;
-}
 
 export function forkMaking(deps: ForkMakingDeps) {
 	const { harness, context } = deps;
@@ -148,12 +144,12 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 * conversation, whose first message goes out on that entry with no line before it, as if it had been picked for it.
 	 */
 	async function copyOf(tx: Tx, source: ConversationId, id: ConversationId): Promise<void> {
-		Object.assign(await tx.doc(Thread, id), copied(await tx.doc(Thread, source)));
-		Object.assign(await tx.doc(Title, id), copied(await tx.doc(Title, source)));
-		Object.assign(await tx.doc(Allowed, id), copied(await tx.doc(Allowed, source)));
-		Object.assign(await tx.doc(Files, id), copied(await tx.doc(Files, source)));
+		Object.assign(await tx.doc(Thread, id), plain(await tx.doc(Thread, source)));
+		Object.assign(await tx.doc(Title, id), plain(await tx.doc(Title, source)));
+		Object.assign(await tx.doc(Allowed, id), plain(await tx.doc(Allowed, source)));
+		Object.assign(await tx.doc(Files, id), plain(await tx.doc(Files, source)));
 		await carrySpend(tx, source, id);
-		const { sent: _, ...choice } = copied(await tx.doc(ModelChoice, source));
+		const { sent: _, ...choice } = plain(await tx.doc(ModelChoice, source));
 		if (choice.entry !== undefined) {
 			Object.assign(await tx.doc(ModelChoice, id), choice);
 		}
