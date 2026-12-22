@@ -1,6 +1,6 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../agent/ask.ts";
-import { upTo } from "../agent/text.ts";
+import { upTo, withHiddenShown } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { OpenCard } from "./card.tsx";
@@ -13,12 +13,12 @@ const LINES_SHOWN = 4;
 
 /**
  * One of a call's arguments as the card shows it, as text only, since the model wrote it: a string as it is, anything
- * else as compact JSON, and a long one folded on its start. The fold's id is the call's and the argument's place, so a
- * morph keeps it open.
+ * else as compact JSON, with the characters a reader cannot see, and a long one folded on its start. The fold's id is
+ * the call's and the argument's place, so a morph keeps it open.
  */
 function ArgumentValue({ id, value }: { id: string; value: unknown }) {
-	const text = typeof value === "string" ? value : JSON.stringify(value);
 	const json = typeof value !== "string";
+	const text = withHiddenShown(json ? JSON.stringify(value) : value);
 	const lines = text.split("\n");
 	if (text.length <= VALUE_SHOWN && lines.length <= LINES_SHOWN) {
 		return json ? <code class="approval-json">{text}</code> : <span>{text}</span>;
@@ -45,7 +45,7 @@ function Arguments({ call }: { call: ToolCall }) {
 		<dl class="calendar-event approval-arguments">
 			{entries.map(([key, value], index) => (
 				<div>
-					<dt>{key}</dt>
+					<dt>{withHiddenShown(key)}</dt>
 					<dd>
 						<ArgumentValue id={`approval-${call.id}-${index}`} value={value} />
 					</dd>
