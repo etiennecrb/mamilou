@@ -4,16 +4,17 @@
 // for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
-// where the focus goes, what a press opens and closes, a draft kept, the settings dialog, the search, a file in the
-// viewer, a question answered, by a tap and by number keys, a card's answers kept as the transcript is drawn again, a
-// note's change undone from its chip, what rises into place on a send, a message shown as it leaves on a slow network
-// and put back when it fails, a page back online that loads again unless the reader is writing on it, a menu as a
-// popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing, as buttons
-// on a wide screen and as a menu on a phone, and a message's editor opened from its menu by a long press on a touch
-// screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's
-// Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
-// foreground while its stream reconnects; and a person removed from the family once their address was typed. What a
-// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
+// search, a file in the viewer, a question answered, by a tap and by number keys, a card's answers kept as the
+// transcript is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown as
+// it leaves on a slow network and put back when it fails, a page back online that loads again unless the reader is
+// writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions
+// with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by
+// a long press on a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one
+// line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page
+// comes back to the foreground while its stream reconnects; and a person removed from the family once their address was
+// typed. What a context changes is its own, but for the faux apps service's one app, which the contexts take turns with
+// (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1095,6 +1096,32 @@ async function checkPresses({ page, narrow, name, at, check }) {
 	}
 }
 
+/** A click that asks the browser for a new tab leaves the page where it is: on New chat, and on a search's result. */
+async function checkNewTabs({ page, name, at, check }) {
+	at("opening links in new tabs");
+	const path = new URL(page.url()).pathname;
+	const opened = [];
+	const follow = async (link) => {
+		const tab = page
+			.context()
+			.waitForEvent("page", { timeout: 5000 })
+			.catch(() => undefined);
+		await link.click({ modifiers: ["ControlOrMeta"] });
+		await (await tab)?.close();
+		await page.waitForTimeout(300);
+		opened.push({ tab: (await tab) !== undefined, stayed: new URL(page.url()).pathname === path });
+	};
+	await follow(page.locator("[data-new-chat]").first());
+	await page.keyboard.press("ControlOrMeta+k");
+	await follow(page.locator("#search-results a[role=option]").first());
+	await page.keyboard.press("Escape");
+	check(
+		`${name}: New chat and a search's result open in a new tab when asked to, the page staying where it is`,
+		opened.every(({ tab, stayed }) => tab && stayed),
+		JSON.stringify(opened),
+	);
+}
+
 async function sweep(
 	engine,
 	label,
@@ -1166,7 +1193,7 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the eighteen modules load`, modules.size === 18, [...modules].join(", "));
+	check(`${name}: the nineteen modules load`, modules.size === 19, [...modules].join(", "));
 
 	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
 	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
@@ -1628,6 +1655,10 @@ async function sweep(
 	const viewing = await look(withFile);
 	await checkKeyboard({ page: viewing, unworked, narrow, name, at, check });
 	await checkPresses({ page: viewing, narrow, name, at, check });
+	// In one engine: what a modifier opens is the browser's own.
+	if (engine === "chromium" && !narrow) {
+		await checkNewTabs({ page: viewing, name, at, check });
+	}
 	await viewing.locator("#entries a[data-view-file]").first().click();
 	await viewing.waitForTimeout(1000);
 	const viewer = await viewing.evaluate(() => ({

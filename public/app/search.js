@@ -3,6 +3,7 @@
 // opens it, a click too, and Escape closes the dialog. It remembers nothing: each opening starts empty, on the latest
 // conversations and the actions.
 
+import { plainClick } from "./browser.js";
 import { closeDialog, openDialog } from "./dialogs.js";
 
 const dialog = document.getElementById("search-dialog");
@@ -80,7 +81,7 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	const option = event.target.closest?.('#search-results [role="option"]');
-	if (option) {
+	if (option && (plainClick(event) || !option.hasAttribute("href"))) {
 		event.preventDefault();
 		run(option);
 	}
