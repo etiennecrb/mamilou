@@ -149,7 +149,7 @@ test("a device is its person's: another one subscribing from it takes it over, a
 	}
 });
 
-test("an answer a restart cut off still notifies its writer once it ends, and only once", async () => {
+test("an answer a restart cut off still notifies its writer once it ends, and only once", async (t) => {
 	answer = 201;
 	let agent = await openAgent();
 	const me = () => agent.as(OWNER);
@@ -157,8 +157,15 @@ test("an answer a restart cut off still notifies its writer once it ends, and on
 	const before = pushed.length;
 	const id = await me().start({ text: "tell me about restarts", files: [] }, "notify-restart", "en");
 	// The dev model writes for over a second: closing now leaves the turn for the next start to carry on.
+	const logged = t.mock.method(console, "error", () => undefined);
 	await agent.close();
 	assert.equal(pushed.length, before, "the first process ended before the answer");
+	assert.deepEqual(
+		logged.mock.calls.map((call) => call.arguments),
+		[],
+		"nothing failed",
+	);
+	logged.mock.restore();
 
 	agent = await openAgent();
 	try {

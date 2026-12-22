@@ -281,6 +281,13 @@ export function messenger(deps: MessengerDeps) {
 	// Conversations whose title request is running, so two quick messages do not ask the model twice.
 	const naming = new Set<ConversationId>();
 
+	/** Log what failed, but for what closing the app cut short: that is not a failure worth a line in the log. */
+	function logFailure(what: string, error: unknown) {
+		if (!closing.aborted) {
+			console.error(what, error);
+		}
+	}
+
 	/**
 	 * Ask the model for a title. The message is already on its way, and the sidebar and header keep the first line of it
 	 * until the title is committed: the model's answer arrives as `sidebar` and `title` snapshots. A failure is only
@@ -317,10 +324,7 @@ export function messenger(deps: MessengerDeps) {
 				}
 			}, context);
 		} catch (error) {
-			// Closing the app aborts the request; that is not a failure worth a line in the log.
-			if (!closing.aborted) {
-				console.error(`naming conversation ${conversation.id} failed`, error);
-			}
+			logFailure(`naming conversation ${conversation.id} failed`, error);
 		} finally {
 			naming.delete(conversation.id);
 		}
@@ -730,7 +734,7 @@ export function messenger(deps: MessengerDeps) {
 					await recapTurn(conversation, done.entry, done.answer, language);
 				}
 			})
-			.catch((error) => console.error("waiting for an answer failed", error))
+			.catch((error) => logFailure("waiting for an answer failed", error))
 			.finally(() => watched.delete(submission.id));
 	}
 
@@ -930,10 +934,7 @@ export function messenger(deps: MessengerDeps) {
 					context,
 				);
 			} catch (error) {
-				// Closing the app aborts the request; that is not a failure worth a line in the log.
-				if (!closing.aborted) {
-					console.error(`recapping ${group} in conversation ${conversation.id} failed`, error);
-				}
+				logFailure(`recapping ${group} in conversation ${conversation.id} failed`, error);
 			}
 		}
 	}
@@ -1045,7 +1046,7 @@ export function messenger(deps: MessengerDeps) {
 				}));
 			}
 		} catch (error) {
-			console.error(`notifying about conversation ${conversation.id} failed`, error);
+			logFailure(`notifying about conversation ${conversation.id} failed`, error);
 		}
 	}
 
