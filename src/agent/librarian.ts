@@ -13,7 +13,9 @@ import type { Language } from "../i18n.ts";
 import { GRANT, type GrantData } from "./ask.ts";
 import { Allowed } from "./connector-model.ts";
 import type { Connectors } from "./connectors.ts";
-import { BadFile, cleanName, type FileStore, Files, isSha, removedKey, type StoredFile, type Upload } from "./files.ts";
+import { cleanName } from "./file-names.ts";
+import { type FileStore, isSha } from "./file-store.ts";
+import { BadFile, Files, removedKey, type StoredFile, type Upload } from "./files.ts";
 import {
 	type AddMode,
 	addToLibrary,

@@ -595,7 +595,7 @@ export const config = {
 	host: setting("HOST") ?? "127.0.0.1",
 	dataDir,
 	databasePath: join(dataDir, DATABASE_FILE),
-	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/files.ts`). */
+	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/file-store.ts`). */
 	filesDir: join(dataDir, "files"),
 	/** The named models and the role of each; without MODELS, the local fake model, "faux/faux-1", is every role. */
 	models: modelsOf(setting("MODELS")),

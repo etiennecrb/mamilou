@@ -15,7 +15,8 @@ import {
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import type { Language } from "../i18n.ts";
 import { showCard } from "./ask.ts";
-import { cleanName, Files, type StoredFile } from "./files.ts";
+import { cleanName } from "./file-names.ts";
+import { Files, type StoredFile } from "./files.ts";
 import {
 	addToLibrary,
 	emptyLibrary,

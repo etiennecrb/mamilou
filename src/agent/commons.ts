@@ -17,14 +17,13 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
+import type { FileStore } from "./file-store.ts";
+import { fileType, isInlineImage } from "./file-type.ts";
 import {
 	ASSETS_DIR,
 	type AssetDetails,
 	type AssetSource,
-	type FileStore,
-	fileType,
 	formatSize,
-	isInlineImage,
 	keepAsset,
 	type ShownPictures,
 	workspacePath,

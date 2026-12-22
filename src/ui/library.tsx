@@ -5,7 +5,7 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
 import type { GrantData } from "../agent/ask.ts";
-import { isInlineImage } from "../agent/files.ts";
+import { isInlineImage } from "../agent/file-type.ts";
 import {
 	DESCRIPTION_MAX,
 	type LibraryData,

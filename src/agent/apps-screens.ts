@@ -10,7 +10,7 @@ import { AppsError, type AppsReach, remembered, sameApp, textOf } from "./apps-r
 import { APP_SHOW_TOOL, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
 import { resourceUriOf } from "./catalog-listing.ts";
 import type { AppsCaller } from "./cliquet-accounts.ts";
-import type { FileStore } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
 import { loadsFromElsewhere } from "./screens.ts";
 
 /**

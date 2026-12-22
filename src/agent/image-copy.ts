@@ -6,7 +6,7 @@ import { type Context, withoutAbortSignal } from "@earendil-works/chord/context"
 import type { ToolExecutionApi, ToolExecutionResult, ToolPark, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
-import { fileType, isInlineImage } from "./files.ts";
+import { fileType, isInlineImage } from "./file-type.ts";
 import { runPython } from "./python.ts";
 
 /**

@@ -1,7 +1,8 @@
 // Files in a conversation: those a message carries, and those the assistant hands over.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { isInlineImage, removedKey, type StoredFile } from "../agent/files.ts";
+import { isInlineImage } from "../agent/file-type.ts";
+import { removedKey, type StoredFile } from "../agent/files.ts";
 import { type Language, t } from "../i18n.ts";
 import { FileTypeIcon, fileLink, fileUrl, formatBytes, viewAttributes } from "./file-link.tsx";
 import { DownloadIcon, EyeIcon, TrashIcon } from "./icons.tsx";

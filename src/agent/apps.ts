@@ -35,7 +35,7 @@ import { appsSharing } from "./apps-sharing.ts";
 import { CliquetError } from "./cliquet.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import type { Conversations } from "./conversations.ts";
-import type { FileStore } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
 
 /** What the family's apps work with. */
 type AppsDeps = {

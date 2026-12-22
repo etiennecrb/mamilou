@@ -3,7 +3,9 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
-import { ATTACHMENTS_DIR, type FileStore, formatSize, isText, type StoredFile } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
+import { isText } from "./file-type.ts";
+import { ATTACHMENTS_DIR, formatSize, type StoredFile } from "./files.ts";
 import { changeSince, changesText, type NoteChange, type Seen } from "./note-changes.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "./note-model.ts";
 import { NotesSeen, notesFor, readNotes, readVersions } from "./notes.ts";

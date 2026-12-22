@@ -10,7 +10,7 @@ import { FAMILY_APPS } from "./apps-service.ts";
 import { limitsExtension } from "./caps.ts";
 import { commonsExtension } from "./commons.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
-import type { FileStore } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
 import { libraryExtension } from "./library-tools.ts";
 import { mapExtension } from "./map.ts";
 import { notesExtension } from "./note-tools.ts";
