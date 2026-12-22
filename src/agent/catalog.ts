@@ -38,6 +38,21 @@ export function catalog(deps: CatalogDeps) {
 	const readServer = serverReader(deps.read);
 	const { sealing, sealedKey } = catalogSeals(sealer);
 
+	/** The key the owner typed for built-in connector `id`, checked and sealed, with the calendar it opens. */
+	function builtInKey(id: string, typed: { value: string; calendarId?: string }): { key: Sealed; calendarId?: string } {
+		const value = typed.value.trim();
+		const calendarId = typed.calendarId?.trim();
+		// The family calendar's key is a JSON file, sent in no header, and goes with the calendar it opens.
+		const isCalendar = id === "calendar";
+		const sendable = isCalendar ? value !== "" : HEADER_VALUE.test(value);
+		const calendarNamed =
+			calendarId === undefined ? !isCalendar : calendarId !== "" && calendarId.length <= CALENDAR_ID_MAX;
+		if (!sendable || value.length > KEY_MAX || !calendarNamed || !deps.validKey(id, value)) {
+			throw new CatalogError("badKey");
+		}
+		return { key: sealing().seal(value, keyPurpose(id)), ...(calendarId === undefined ? {} : { calendarId }) };
+	}
+
 	return {
 		/** The catalog as it is: the connectors added, the built-in ones' choices, the modes, the reviews waiting. */
 		state: () => readCatalog(harness, context),
@@ -160,47 +175,16 @@ export function catalog(deps: CatalogDeps) {
 			if (change.key !== undefined && change.key !== null && !takesKey(connector)) {
 				throw new CatalogError("badKey");
 			}
-			let key: { sealed: Sealed; calendarId?: string } | null | undefined;
-			if (change.key === null) {
-				key = null;
-			} else if (change.key !== undefined) {
-				const value = change.key.value.trim();
-				const calendarId = change.key.calendarId?.trim();
-				// The family calendar's key is a JSON file, sent in no header, and goes with the calendar it opens.
-				const needsCalendar = id === "calendar";
-				const typed = needsCalendar ? value !== "" : HEADER_VALUE.test(value);
-				if (!typed || value.length > KEY_MAX || !deps.validKey(id, value)) {
-					throw new CatalogError("badKey");
-				}
-				if (
-					(needsCalendar && calendarId === undefined) ||
-					(calendarId !== undefined && (calendarId === "" || calendarId.length > CALENDAR_ID_MAX))
-				) {
-					throw new CatalogError("badKey");
-				}
-				key = {
-					sealed: sealing().seal(value, keyPurpose(id)),
-					...(calendarId === undefined ? {} : { calendarId }),
-				};
-			}
+			const typed = change.key === undefined || change.key === null ? {} : builtInKey(id, change.key);
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(Catalog);
-				const choice = { ...plain(doc.builtIn[id] ?? {}) };
-				if (change.on !== undefined) {
-					choice.on = change.on;
-				}
-				if (key === null) {
+				const choice = plain(doc.builtIn[id] ?? {});
+				if (change.key !== undefined) {
+					// The key and the calendar it opens change together, and go together.
 					delete choice.key;
 					delete choice.calendarId;
-				} else if (key !== undefined) {
-					choice.key = key.sealed;
-					if (key.calendarId === undefined) {
-						delete choice.calendarId;
-					} else {
-						choice.calendarId = key.calendarId;
-					}
 				}
-				doc.builtIn[id] = choice;
+				doc.builtIn[id] = { ...choice, ...(change.on === undefined ? {} : { on: change.on }), ...typed };
 			}, context);
 			await deps.changed();
 		},

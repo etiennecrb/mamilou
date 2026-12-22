@@ -14,6 +14,7 @@ import { catalogSeals, checkedKey, personalKeyOf, personalKeyPurpose } from "./c
 import { changesOf, type ReadAs, reviewed, type ServerRead, serverReader } from "./catalog-listing.ts";
 import {
 	Catalog,
+	type CatalogEntry,
 	CatalogError,
 	type CatalogProblem,
 	checkedLabel,
@@ -84,6 +85,44 @@ type ConnectorForm = {
 	personalKey?: boolean;
 	prefix?: string;
 };
+
+/** What the owner answers to a review: a mode for each tool, and whose sentence to keep, Mamilou's or their own. */
+type Choice = { modes: Readonly<Record<string, Mode>>; sentence: "tidied" | "yours" };
+
+/**
+ * What a new connector says of itself: Mamilou's sentence, with the owner's kept beside it, or the owner's own.
+ */
+function wordsOf(review: Review, choice: Choice): Pick<CatalogEntry, "label" | "sentence" | "sentenceYours"> {
+	const { label, sentence, tidied } = review;
+	return choice.sentence === "tidied" && tidied !== undefined
+		? { label, sentence: tidied, sentenceYours: sentence }
+		: { label, sentence };
+}
+
+/**
+ * The connector that `review` makes, as the owner confirmed it. One read again (`before`) keeps its words, its default
+ * and the key it has now, which the owner may have changed while the review waited.
+ */
+function confirmed(review: Review, before: CatalogEntry | undefined, choice: Choice): Omit<CatalogEntry, "by" | "at"> {
+	const { label, sentence, sentenceYours } = before ?? wordsOf(review, choice);
+	const key = before === undefined ? review.key : before.key;
+	return {
+		id: review.connector,
+		label,
+		sentence,
+		...(sentenceYours === undefined ? {} : { sentenceYours }),
+		address: review.address,
+		...(key === undefined ? {} : { key: plain(key) }),
+		...(review.signIn === undefined ? {} : { signIn: plain(review.signIn) }),
+		...(review.personalKey === undefined ? {} : { personalKey: plain(review.personalKey) }),
+		on: before?.on ?? true,
+		tools: review.tools.map((tool) => ({
+			...plain(tool),
+			mode: (Object.hasOwn(choice.modes, tool.name) ? choice.modes[tool.name] : undefined) ?? tool.mode,
+		})),
+		...(review.guidance === undefined ? {} : { guidance: review.guidance }),
+	};
+}
 
 /** What the reviews work with: the open Harness, the sealer when CONNECTOR_KEY is set, and how a server is read. */
 export type CatalogReviewsDeps = {
@@ -309,11 +348,7 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 	 * The owner confirms review `id`, with a mode for each tool and the sentence they keep: the connector is stored as
 	 * it was read, and installed. Returns its id.
 	 */
-	async function confirm(
-		by: string,
-		id: string,
-		choice: { modes: Readonly<Record<string, Mode>>; sentence: "tidied" | "yours" },
-	): Promise<string> {
+	async function confirm(by: string, id: string, choice: Choice): Promise<string> {
 		let made: string | undefined;
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(Catalog);
@@ -325,48 +360,14 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 			if (waitsForSignIn(review)) {
 				throw new CatalogError("notSignedIn");
 			}
-			const entryId = review.connector;
-			const before = doc.entries[entryId];
+			const before = doc.entries[review.connector];
 			// A connector read again must still be there, and a new one's id must still be free.
 			if ((review.again === true) !== (before !== undefined)) {
 				throw new CatalogError("gone");
 			}
-			// One read again keeps the key it has now, which the owner may have changed while the review waited.
-			const kept = before === undefined ? review.key : before.key;
-			const key = kept === undefined ? undefined : plain(kept);
-			const tools = review.tools.map((tool) => ({
-				...plain(tool),
-				mode: (Object.hasOwn(choice.modes, tool.name) ? choice.modes[tool.name] : undefined) ?? tool.mode,
-			}));
-			// A connector read again keeps its words; a new one takes Mamilou's sentence, keeping the owner's beside it,
-			// or the owner's own.
-			const tidied = choice.sentence === "tidied" ? review.tidied : undefined;
-			const words =
-				before === undefined
-					? {
-							sentence: tidied ?? review.sentence,
-							...(tidied === undefined ? {} : { sentenceYours: review.sentence }),
-						}
-					: {
-							sentence: before.sentence,
-							...(before.sentenceYours === undefined ? {} : { sentenceYours: before.sentenceYours }),
-						};
-			doc.entries[entryId] = {
-				id: entryId,
-				label: before?.label ?? review.label,
-				...words,
-				address: review.address,
-				...(key === undefined ? {} : { key }),
-				...(review.signIn === undefined ? {} : { signIn: plain(review.signIn) }),
-				...(review.personalKey === undefined ? {} : { personalKey: plain(review.personalKey) }),
-				on: before?.on ?? true,
-				tools,
-				...(review.guidance === undefined ? {} : { guidance: review.guidance }),
-				by,
-				at: now(),
-			};
+			doc.entries[review.connector] = { ...confirmed(review, before, choice), by, at: now() };
 			delete doc.reviews[id];
-			made = entryId;
+			made = review.connector;
 		}, context);
 		await deps.changed();
 		return made ?? "";
