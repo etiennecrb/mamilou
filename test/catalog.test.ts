@@ -325,6 +325,23 @@ test("a server read is stored only once the owner confirms its review, with the 
 	);
 });
 
+test("a connector's name never gives it an id that the pages' addresses or every object already use", async () => {
+	await withCatalog(async (owned) => {
+		const made = async (label: string) => {
+			const id = await owned.propose("me@localhost", { label, sentence: "x", address: "https://x.example/mcp" });
+			return owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" });
+		};
+		const ids = ["Reviews", "Modes", "Add", "Constructor", "Calendar"];
+		assert.deepEqual(await Promise.all(ids.map(made)), ["reviews2", "modes2", "add2", "constructor2", "calendar2"]);
+		for (const id of ["constructor", "__proto__"]) {
+			assert.equal(await problemOf(owned.update(id, { label: "Changed" })), "gone", id);
+			assert.equal(await problemOf(owned.reread("me@localhost", id)), "gone", id);
+			assert.equal(await problemOf(owned.saveKey("me@localhost", id, "key")), "gone", id);
+		}
+		assert.equal(({} as { label?: string }).label, undefined, "no object gained a field");
+	});
+});
+
 test("the owner's form is refused with its reason: no name, an address that is not public, a server that lists nothing", async () => {
 	await withCatalog(
 		async (owned) => {
