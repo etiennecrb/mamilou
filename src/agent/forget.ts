@@ -22,7 +22,7 @@ import { forgetInLibraries, Library } from "./library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "./notes.ts";
 import { everyItem } from "./scan.ts";
 import { forgetInSchedules, ScheduleRuns, Schedules } from "./schedules.ts";
-import { markErased } from "./text.ts";
+import { markErased } from "./stored.ts";
 import { deletionOfAll, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
 
 /**

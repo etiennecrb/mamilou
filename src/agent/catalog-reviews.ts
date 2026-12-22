@@ -27,7 +27,7 @@ import {
 } from "./catalog-model.ts";
 import { BUILT_IN_CONNECTORS, builtInServer, isPersonal, keepPersonalKey } from "./connector-model.ts";
 import type { Sealed, Sealer } from "./seal.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /** How long a review waits for the owner's answer before it is let go. */
 const REVIEW_TTL_MS = 60 * 60_000;

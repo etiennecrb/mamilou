@@ -26,7 +26,8 @@ import {
 	titleOf,
 } from "./note-names.ts";
 import { type Audience, FAMILY, ownerFor } from "./people.ts";
-import { cut, markOf, plain, visible } from "./text.ts";
+import { plain } from "./stored.ts";
+import { cut, markOf, visible } from "./text.ts";
 
 /** Topic notes the index lists at most: past it, another waits for one to be archived or merged. */
 const INDEX_MAX = 60;

@@ -20,7 +20,7 @@ import { MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { entriesOf } from "./scan.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage-model.ts";
 

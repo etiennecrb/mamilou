@@ -25,7 +25,8 @@ import type { Language } from "../i18n.ts";
 import { freeName, isNumberOf } from "./file-names.ts";
 import { Files, formatSize, type LibraryDir, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { forgetSource, type Note, type NotesData, type Source } from "./note-model.ts";
-import { changed, cut, type Erasable, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, type Erasable, markErased, plain, wholeOnErasure } from "./stored.ts";
+import { cut, visible, visibleLine } from "./text.ts";
 
 export const LIBRARY_OPEN_TOOL = "library_open";
 export const LIBRARY_REQUEST_TOOL = "library_request";

@@ -29,7 +29,7 @@ import type { AppsSharing } from "./apps-sharing.ts";
 import { type AppsCaller, type CliquetAccounts, callerKey } from "./cliquet-accounts.ts";
 import { removeCliquetPerson } from "./cliquet-leaving.ts";
 import { CliquetPeople, isLeavingLogin } from "./cliquet-people.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /**
  * The most apps a list keeps, for the prompt and the Apps page. What an account may do is told from its list as read,

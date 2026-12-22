@@ -8,7 +8,7 @@ import type { Connectors } from "./connectors.ts";
 import { mcpToolName } from "./mcp-names.ts";
 import { CLOSED_TOOLS, modeIn, type ownModes } from "./modes.ts";
 import type { SignIns } from "./signin.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 type ConnectorPagesDeps = {
 	/** The owner's catalog, which also keeps the key a person typed for a connector each person's. */

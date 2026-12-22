@@ -11,7 +11,8 @@ import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, defineDoc, defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { isRule, nextDue, type Rule, ScheduleError } from "./schedule-rules.ts";
-import { changed, type Erasable, markErased, plain, upTo, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, type Erasable, markErased, plain, wholeOnErasure } from "./stored.ts";
+import { upTo, visible, visibleLine } from "./text.ts";
 import type { Limit } from "./usage-limits.ts";
 
 export const SCHEDULE_PROPOSE_TOOL = "schedule_propose";

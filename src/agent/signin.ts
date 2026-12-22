@@ -42,7 +42,7 @@ import { Catalog, CatalogError, type CatalogProblem, type CatalogState, type Sig
 import { type Connection, SignInsDoc } from "./connector-model.ts";
 import { SignInHeldError } from "./mcp-auth.ts";
 import type { Sealed, Sealer } from "./seal.ts";
-import { plain } from "./text.ts";
+import { plain } from "./stored.ts";
 
 /** How long a sign-in under way may take before its state is refused. */
 const PENDING_MS = 10 * 60_000;
