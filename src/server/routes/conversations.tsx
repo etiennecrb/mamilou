@@ -1,6 +1,6 @@
 import type { EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
-import { type Agent, context, type NewChat } from "../../agent/agent.ts";
+import { type Agent, context } from "../../agent/agent.ts";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
 import { CREATE_MAX } from "../../agent/calendar.ts";
 import { isConnectorId } from "../../agent/catalog.ts";
@@ -10,6 +10,7 @@ import { FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
 import type { OutgoingMessage } from "../../agent/messaging.ts";
 import { UnknownEntry } from "../../agent/model-choice.ts";
+import type { NewChat } from "../../agent/new-chats.ts";
 import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
 import { SpendWarning } from "../../ui/composer.tsx";
