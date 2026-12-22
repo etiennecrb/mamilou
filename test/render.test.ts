@@ -3443,12 +3443,15 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	);
 	assert.match(
 		out,
-		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family-shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
+		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family--shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
 	);
-	assert.match(out, /id="app-zoe-4k2-chores">.*?By Zoé<\/span>/s, "another person's, by their name");
-	assert.match(out, /id="app-marie-films">.*?By marie<\/span>/s, "someone outside the family, by their login");
-	assert.match(out, /id="app-me-7p1-diary">.*?<span class="badge self-start" data-variant="outline">Only you<\/span>/s);
-	assert.match(out, /id="app-me-7p1-garden">.*?<\/svg>Shared with the family<\/span>/s);
+	assert.match(out, /id="app-zoe-4k2--chores">.*?By Zoé<\/span>/s, "another person's, by their name");
+	assert.match(out, /id="app-marie--films">.*?By marie<\/span>/s, "someone outside the family, by their login");
+	assert.match(
+		out,
+		/id="app-me-7p1--diary">.*?<span class="badge self-start" data-variant="outline">Only you<\/span>/s,
+	);
+	assert.match(out, /id="app-me-7p1--garden">.*?<\/svg>Shared with the family<\/span>/s);
 
 	// One's own app is shared once the dialog said what the family will see, and with which role when it has several.
 	const share = (app: string) =>
@@ -3497,9 +3500,9 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	// A hidden app keeps its tile in its fold, with Show in its menu.
 	assert.match(
 		out,
-		/<details id="apps-hidden" class="notes-fold">.*?<ul class="app-tiles"><li class="app-tile" id="app-family-recipes">.*?<\/svg>Show to Mamilou<\/button>/s,
+		/<details id="apps-hidden" class="notes-fold">.*?<ul class="app-tiles"><li class="app-tile" id="app-family--recipes">.*?<\/svg>Show to Mamilou<\/button>/s,
 	);
-	assert.doesNotMatch(out, /id="app-family-recipes">.*?app-tile-description/s, "no empty description line");
+	assert.doesNotMatch(out, /id="app-family--recipes">.*?app-tile-description/s, "no empty description line");
 	assert.doesNotMatch(out, /turned off making apps/, "nothing said of making apps to one who may");
 
 	// A person the owner barred from making apps: the page says so, and offers no Delete, since Cliquet refuses it them.
@@ -3521,6 +3524,27 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	assert.match(
 		await barred("fr"),
 		/L’administrateur a désactivé la création d’apps pour toi\. Mamilou utilise toujours tes apps et celles de la famille\./,
+	);
+});
+
+test("two apps whose owner and name read the same once joined keep element ids of their own on the page", async () => {
+	const { AppsView } = await import("../src/ui/apps.tsx");
+	const row = (owner: string, name: string) => ({ app: `${owner}/${name}`, owner, description: "", roles: [] });
+	const family = [row("ana", "hau-budget"), row("ana-hau", "budget")];
+	const page = {
+		view: { own: [], family, hidden: [] },
+		read: true,
+		deletable: new Set<string>(),
+		makers: {},
+		roles: {},
+		builds: true,
+	};
+	const out = await html(AppsView({ page, language: "en" }));
+	const ids = [...out.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+	assert.deepEqual(
+		ids.filter((id, index) => ids.indexOf(id) !== index),
+		[],
+		"no id is there twice",
 	);
 });
 

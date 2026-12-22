@@ -48,9 +48,9 @@ export type AppsPageData = {
 /** Whose an app is on the page: the viewer's own, or the family's. */
 type AppKind = "own" | "family";
 
-/** An app's id on the page: its address's path, `owner/name`, made an element id. */
+/** An app's id on the page: `owner/name` made an element id, its slash as the `--` that no login holds. */
 function appId(app: string): string {
-	return `app-${app.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+	return `app-${app.replace("/", "--").replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
 /** The line under an app's description: whether the family has it, for one's own; else who made it. */
