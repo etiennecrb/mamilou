@@ -9,6 +9,7 @@ import type { librarian } from "./librarian.ts";
 import type { Messenger, OutgoingMessage } from "./messaging.ts";
 import type { modelChoices } from "./model-choice.ts";
 import { notesFor, projectNote, readNotes } from "./notes.ts";
+import { firstEntry } from "./scan.ts";
 import { Fork, Thread, type ThreadState } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -76,13 +77,10 @@ export function newChats({ harness, threadOf, models, connectors, setAccess, sen
 			(await harness.snapshot(Fork, latest.id, context))?.kind === undefined
 		) {
 			const conversation = await harness.conversation(latest.id, context);
-			if (conversation !== undefined) {
-				const entries = await conversation.entries({}, 1, undefined, context);
-				// A conversation with no entries has no message, no title and no run: it is still the new chat.
-				if (entries.items.length === 0) {
-					await claim(conversation.id, person);
-					return conversation;
-				}
+			// A conversation with no entries has no message, no title and no run: it is still the new chat.
+			if (conversation !== undefined && (await firstEntry(conversation, {}, context)) === undefined) {
+				await claim(conversation.id, person);
+				return conversation;
 			}
 		}
 		const conversation = await harness.createConversation(

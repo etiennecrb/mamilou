@@ -17,7 +17,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
-	type Cursor,
 	defineDoc,
 	defineExtension,
 	defineTask,
@@ -27,6 +26,7 @@ import {
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { everyItem } from "./scan.ts";
 import {
 	LATE_MS,
 	nextDue,
@@ -287,19 +287,15 @@ export function clocks(host: ClockHost) {
 		await harness.commit(async (tx) => {
 			const live = new Set<number>();
 			const jobs = new Set<string>();
-			let cursor: Cursor | undefined;
-			do {
-				const page = await tx.scanTasks({ conversationId: conversation }, 100, cursor);
-				for (const task of page.items) {
-					if (task.state.status !== "terminal" && task.state.status !== "completing") {
-						live.add(task.id);
-						if (task.kind === JobClock.definition.name) {
-							jobs.add((task.input as { job: string }).job);
-						}
+			const owned = { conversationId: conversation };
+			for await (const task of everyItem((cursor, limit) => tx.scanTasks(owned, limit, cursor))) {
+				if (task.state.status !== "terminal" && task.state.status !== "completing") {
+					live.add(task.id);
+					if (task.kind === JobClock.definition.name) {
+						jobs.add((task.input as { job: string }).job);
 					}
 				}
-				cursor = page.next;
-			} while (cursor !== undefined);
+			}
 			for (const job of host.jobs) {
 				if (!jobs.has(job.name)) {
 					await tx.createTask(

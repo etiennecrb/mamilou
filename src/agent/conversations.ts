@@ -6,13 +6,13 @@ import {
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
-	type Cursor,
 	type Harness,
 	LiveDoc,
 } from "@earendil-works/pi-durable";
 import { payerOf, withheldAt } from "./caps.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { openingTitle } from "./messaging.ts";
+import { entriesOf, entryOf } from "./scan.ts";
 import { firstMessage } from "./steps.ts";
 import type { subscriptions } from "./subscriptions.ts";
 import { allRecords, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
@@ -27,6 +27,9 @@ export class NotYours extends Error {}
 
 /** What a conversation's first message gives the sidebar. Entries are immutable, so it is read once per process. */
 type Opening = { title: string | undefined };
+
+/** How many of a conversation's first entries are read for the message that titles it. */
+const OPENING_ENTRIES = 20;
 
 type ConversationsDeps = {
 	harness: Harness;
@@ -59,9 +62,8 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 		if (conversation === undefined) {
 			return undefined;
 		}
-		const page = await conversation.entries({ order: "ascending" }, 20, undefined, context);
 		let opening: Opening | undefined;
-		for (const entry of page.items) {
+		for await (const entry of entriesOf(conversation, { order: "ascending" }, context, OPENING_ENTRIES)) {
 			if (!isMessageEntry(entry)) {
 				continue;
 			}
@@ -107,19 +109,18 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 			return known;
 		}
 		const conversation = await harness.conversation(id, context);
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation?.entries({ order: "descending" }, 100, cursor, context);
-			const message = page?.items.find(isMessageEntry);
-			if (message !== undefined) {
-				const at = firstMessage(message, "user")?.timestamp ?? withheldAt(message) ?? now();
+		if (conversation === undefined) {
+			return undefined;
+		}
+		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
+			if (isMessageEntry(entry)) {
+				const at = firstMessage(entry, "user")?.timestamp ?? withheldAt(entry) ?? now();
 				// A message committed during the read is later than this one.
 				const latest = Math.max(lastMessages.get(id) ?? at, at);
 				lastMessages.set(id, latest);
 				return latest;
 			}
-			cursor = page?.next;
-		} while (cursor !== undefined);
+		}
 		return undefined;
 	}
 
@@ -142,9 +143,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 			harness.conversation(id, context),
 		]);
 		const entry =
-			first === undefined || conversation === undefined
-				? undefined
-				: (await conversation.entries({ minEntryId: first, maxEntryId: first }, 1, undefined, context)).items[0];
+			first === undefined || conversation === undefined ? undefined : await entryOf(conversation, first, context);
 		return payerOf(entry, thread) ?? threadOwner(thread);
 	}
 

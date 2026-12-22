@@ -8,10 +8,11 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
-import type { ConversationId, Cursor, Harness } from "@earendil-works/pi-durable";
+import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { type Charge, completeText } from "./complete.ts";
 import { MESSAGE } from "./message-model.ts";
 import { textOfUserEntry } from "./messaging.ts";
+import { entriesOf } from "./scan.ts";
 import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { cleanAnswer, cut } from "./text.ts";
@@ -217,29 +218,22 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 	if (conversation === undefined) {
 		return { messages, found };
 	}
-	let cursor: Cursor | undefined;
-	let seen = 0;
-	do {
-		const page = await conversation.entries({ order: "descending" }, 100, cursor, context);
-		for (const entry of page.items) {
-			if (entry.kind === SCHEDULED) {
-				messages.unshift((entry.data as ScheduledData).prompt);
-			} else if (entry.kind === MESSAGE) {
-				messages.unshift(textOfUserEntry(entry));
-			}
-			const result = firstMessage(entry, "toolResult");
-			if (result?.toolName.startsWith(WEB_TOOLS) === true && result.toolName !== WEB_FETCH_TOOL) {
-				for (const source of webSourcesOf(contentText(result.content, "\n"))) {
-					const key = addressKey(source.url);
-					if (key !== undefined) {
-						found.add(key);
-					}
+	for await (const entry of entriesOf(conversation, { order: "descending" }, context, READ_MAX)) {
+		if (entry.kind === SCHEDULED) {
+			messages.unshift((entry.data as ScheduledData).prompt);
+		} else if (entry.kind === MESSAGE) {
+			messages.unshift(textOfUserEntry(entry));
+		}
+		const result = firstMessage(entry, "toolResult");
+		if (result?.toolName.startsWith(WEB_TOOLS) === true && result.toolName !== WEB_FETCH_TOOL) {
+			for (const source of webSourcesOf(contentText(result.content, "\n"))) {
+				const key = addressKey(source.url);
+				if (key !== undefined) {
+					found.add(key);
 				}
 			}
 		}
-		seen += page.items.length;
-		cursor = page.next;
-	} while (cursor !== undefined && seen < READ_MAX);
+	}
 	return { messages, found };
 }
 

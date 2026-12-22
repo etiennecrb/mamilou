@@ -11,7 +11,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
-	type Cursor,
 	type Harness,
 	InboxDoc,
 	LiveDoc,
@@ -21,6 +20,7 @@ import {
 import { payerOf } from "./caps.ts";
 import { forgetInLibraries, Library } from "./library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "./notes.ts";
+import { everyItem } from "./scan.ts";
 import { forgetInSchedules, ScheduleRuns, Schedules } from "./schedules.ts";
 import { markErased } from "./text.ts";
 import { deletionOfAll, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
@@ -133,16 +133,12 @@ export async function removeThreadsOf(
  */
 async function withDeltas(storage: Storage, kind: string, context: Context): Promise<string[]> {
 	const keys: string[] = [];
-	let cursor: Cursor | undefined;
-	do {
-		const page = await storage.scanDocuments({ scope: { kind: "session" }, at: "current", kind }, 100, cursor, context);
-		for (const record of page.items) {
-			if (((await storage.document(record.id, "current", context))?.deltasSinceBase ?? 0) > 0) {
-				keys.push(record.key ?? "");
-			}
+	const query = { scope: { kind: "session" }, at: "current", kind } as const;
+	for await (const record of everyItem((cursor, limit) => storage.scanDocuments(query, limit, cursor, context))) {
+		if (((await storage.document(record.id, "current", context))?.deltasSinceBase ?? 0) > 0) {
+			keys.push(record.key ?? "");
 		}
-		cursor = page.next;
-	} while (cursor !== undefined);
+	}
 	return keys;
 }
 

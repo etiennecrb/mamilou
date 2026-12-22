@@ -4,7 +4,7 @@
 // a commit adds to it.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
-import type { ConversationId, Cursor, EntryRecord, Harness } from "@earendil-works/pi-durable";
+import type { ConversationId, EntryRecord, Harness } from "@earendil-works/pi-durable";
 import { type Language, t } from "../i18n.ts";
 import { type AppsData, appName, appPath, shownApps } from "./apps-model.ts";
 import type { ChatSummary } from "./chat-list.ts";
@@ -12,6 +12,7 @@ import type { LibraryData } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { textOfUserEntry } from "./messaging.ts";
 import type { NotesData } from "./note-model.ts";
+import { entriesOf } from "./scan.ts";
 import type { ScheduleItem } from "./scheduling.ts";
 import { firstMessage } from "./steps.ts";
 import { unaccented } from "./text.ts";
@@ -388,18 +389,19 @@ export function conversationTexts(harness: Harness) {
 
 	async function read(id: ConversationId): Promise<Text> {
 		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined) {
+			return written("");
+		}
 		let text = "";
-		let cursor: Cursor | undefined;
-		do {
-			const page = await conversation?.entries({ order: "ascending" }, 100, cursor, context);
-			for (const entry of page?.items ?? []) {
-				const part = partsOf(entry);
-				if (part !== "") {
-					text += `${part}\n`;
-				}
+		for await (const entry of entriesOf(conversation, { order: "ascending" }, context)) {
+			const part = partsOf(entry);
+			if (part !== "") {
+				text += `${part}\n`;
 			}
-			cursor = page?.next;
-		} while (cursor !== undefined && text.length < TEXT_MAX);
+			if (text.length >= TEXT_MAX) {
+				break;
+			}
+		}
 		return written(text.slice(0, TEXT_MAX));
 	}
 
