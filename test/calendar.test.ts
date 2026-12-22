@@ -720,6 +720,25 @@ test("an open card shows each event to tick, or a change before and after, and s
 		/<li><span class="calendar-change-label">Où<\/span><del>Cabinet Martin<\/del><span aria-hidden="true">→<\/span><ins>\(retiré\)<\/ins><\/li>/,
 	);
 	assert.doesNotMatch(change, /grant-web/);
+	// What the event did not have is only added: nothing was removed.
+	const placed = await html(
+		CalendarCard({
+			call: card("c4", CALENDAR_UPDATE_TOOL),
+			proposal: {
+				action: "update",
+				eventId: "ev1",
+				etag: '"e1"',
+				before: { ...before, location: undefined },
+				after: before,
+			},
+			draw: { post: "/c/3/calendar", web: false },
+			language: "fr",
+		}),
+	);
+	assert.match(
+		placed,
+		/<ul class="calendar-changes"><li><span class="calendar-change-label">Où<\/span><ins>Cabinet Martin<\/ins><\/li><\/ul>/,
+	);
 
 	const series = await html(
 		CalendarCard({
