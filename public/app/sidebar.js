@@ -497,32 +497,42 @@ document.addEventListener(
 );
 
 function swiped(direction) {
+	if (direction === "right") {
+		swipedRight();
+	} else {
+		swipedLeft();
+	}
+}
+
+/** Whether the sidebar is over the page, as it opens on a narrow screen: on a wide one it stays beside it. */
+const sidebarCovers = () => !isWide() && sidebar?.getAttribute("aria-hidden") === "false";
+
+/** Leaves what is over the page, else goes back to the parent page, else opens the sidebar. */
+function swipedRight() {
+	const back = root.dataset.back;
 	if (panelCovers()) {
-		if (direction === "right" && root.dataset.panel === "overview") {
+		if (root.dataset.panel === "overview") {
 			closePanel();
-		} else if (direction === "right") {
+		} else {
 			leaveViewer();
 		}
-		return;
-	}
-	const open = sidebar?.getAttribute("aria-hidden") === "false";
-	const back = root.dataset.back;
-	if (direction === "right" && back && (isWide() || !open)) {
+	} else if (sidebarCovers()) {
+		// It came from this side.
+	} else if (back) {
 		goBack(back);
-		return;
-	}
-	if (isWide()) {
-		// The sidebar stays beside the page; only the panel can still come over it.
-	} else if (direction === "right" && !open) {
+	} else if (!isWide()) {
 		sidebar?.open?.();
-		return;
-	} else if (open) {
-		if (direction === "left") {
-			sidebar?.close?.();
-		}
+	}
+}
+
+/** Closes the sidebar over the page, else opens the panel's overview, which comes from that side. */
+function swipedLeft() {
+	if (panelCovers()) {
 		return;
 	}
-	if (direction === "left" && root.dataset.panel === undefined && panel()?.querySelector("[data-panel-overview]")) {
+	if (sidebarCovers()) {
+		sidebar?.close?.();
+	} else if (root.dataset.panel === undefined && panel()?.querySelector("[data-panel-overview]")) {
 		openOverview();
 	}
 }
