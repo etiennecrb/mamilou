@@ -98,9 +98,11 @@ function DateTile({ event, language }: { event: EventView; language: Language })
 	);
 }
 
+/** A field a change changes: its label, what the event had, none for one it gains, and what it will have. */
+type FieldChange = { label: MessageKey; was: string | undefined; will: string };
+
 /** What a change to an event changes: each field that differs, as it was and as it will be. */
-function changesOf(before: EventView, after: EventView, language: Language): [MessageKey, string, string][] {
-	const removed = t(language, "calendarRemoved");
+function changesOf(before: EventView, after: EventView, language: Language): FieldChange[] {
 	const fields: [MessageKey, (view: EventView) => string | undefined][] = [
 		["calendarFieldTitle", (view) => view.title],
 		["calendarWhen", (view) => whenText(view, language)],
@@ -111,7 +113,7 @@ function changesOf(before: EventView, after: EventView, language: Language): [Me
 	return fields.flatMap(([label, read]) => {
 		const was = read(before);
 		const will = read(after);
-		return was === will ? [] : [[label, was ?? removed, will ?? removed] as [MessageKey, string, string]];
+		return was === will ? [] : [{ label, was, will: will ?? t(language, "calendarRemoved") }];
 	});
 }
 
@@ -149,11 +151,15 @@ function EventSummary({
 				<Details event={event} action={action} language={language} />
 				{changes.length > 0 && (
 					<ul class="calendar-changes">
-						{changes.map(([label, was, will]) => (
+						{changes.map(({ label, was, will }) => (
 							<li>
 								<span class="calendar-change-label">{t(language, label)}</span>
-								<del>{was}</del>
-								<span aria-hidden="true">→</span>
+								{was !== undefined && (
+									<>
+										<del>{was}</del>
+										<span aria-hidden="true">→</span>
+									</>
+								)}
 								<ins>{will}</ins>
 							</li>
 						))}
