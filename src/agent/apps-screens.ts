@@ -8,7 +8,7 @@ import type { AppsLists } from "./apps-lists.ts";
 import { objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
 import { AppsError, type AppsReach, remembered, sameApp, textOf } from "./apps-reach.ts";
 import { APP_SHOW_TOOL, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
-import { resourceUriOf } from "./catalog.ts";
+import { resourceUriOf } from "./catalog-listing.ts";
 import type { AppsCaller } from "./cliquet-accounts.ts";
 import type { FileStore } from "./files.ts";
 import { loadsFromElsewhere } from "./screens.ts";

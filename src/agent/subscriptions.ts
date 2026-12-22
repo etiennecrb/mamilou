@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { AppsDoc } from "./apps-model.ts";
 import { Asking } from "./ask.ts";
-import { Catalog } from "./catalog.ts";
+import { Catalog } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
 import { Allowed } from "./connectors.ts";
 import { Files } from "./files.ts";

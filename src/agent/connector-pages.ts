@@ -1,13 +1,7 @@
 // What the connectors' pages do: a person's own connections and switches, in Settings, and the owner's catalog.
 
-import {
-	CatalogError,
-	type CatalogPage,
-	catalogToolOf,
-	type Mode,
-	type OwnersCatalog,
-	type ToolRow,
-} from "./catalog.ts";
+import type { OwnersCatalog } from "./catalog.ts";
+import { CatalogError, type CatalogPage, catalogToolOf, type Mode, type ToolRow } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
 import { BUILT_IN_CONNECTORS, builtInView, type Connectors, personalOf, takesKey } from "./connectors.ts";
 import { mcpToolName } from "./mcp.ts";

@@ -40,7 +40,7 @@ import {
 import type { Language, MessageKey } from "../i18n.ts";
 import { familyAppsMode } from "./apps-service.ts";
 import { APPROVAL, type ApprovalAnswer, type ApprovalData, type ApprovalDetails, showCard } from "./ask.ts";
-import { Catalog, type CatalogState, catalogToolOf, MODES_LISTED, type Mode } from "./catalog.ts";
+import { Catalog, type CatalogState, catalogToolOf, MODES_LISTED, type Mode } from "./catalog-model.ts";
 import { type Allowance, Allowed, Connections, isPersonal, ownModeIn } from "./connectors.ts";
 import type { Guard } from "./guard.ts";
 import { mcpToolName } from "./mcp.ts";

@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { CatalogError, MODES_LISTED } from "../../agent/catalog.ts";
+import { CatalogError, MODES_LISTED } from "../../agent/catalog-model.ts";
 import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent/modes.ts";
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";

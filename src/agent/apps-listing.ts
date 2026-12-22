@@ -10,7 +10,8 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { AppsInstalled } from "./apps-reach.ts";
 import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
-import { type CatalogEntry, reviewed, toolOf } from "./catalog.ts";
+import { reviewed, toolOf } from "./catalog-listing.ts";
+import type { CatalogEntry } from "./catalog-model.ts";
 import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
 import {
 	bearerAuth,

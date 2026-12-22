@@ -6,16 +6,9 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { publicFetch } from "./address.ts";
-import {
-	type CatalogEntry,
-	CatalogError,
-	type CatalogKey,
-	keyPurpose,
-	type PersonalKey,
-	personalKeyPurpose,
-	personalKeyValue,
-	type ReadAs,
-} from "./catalog.ts";
+import type { ReadAs } from "./catalog.ts";
+import { keyPurpose, personalKeyPurpose, personalKeyValue } from "./catalog-keys.ts";
+import { type CatalogEntry, CatalogError, type CatalogKey, type PersonalKey } from "./catalog-model.ts";
 import {
 	keyedFetch,
 	type McpConnection,

@@ -32,10 +32,9 @@ const { lastAnswer } = await import("./answers.ts");
 const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
 type Connectors = import("./connector-fixture.ts").Connectors;
 type Whose = import("./connector-fixture.ts").Whose;
-const { Catalog, CatalogError, keyPurpose, personalKeyPurpose, signInPurpose, waitsForSignIn } = await import(
-	"../src/agent/catalog.ts"
-);
-type CatalogEntry = import("../src/agent/catalog.ts").CatalogEntry;
+const { Catalog, CatalogError, waitsForSignIn } = await import("../src/agent/catalog-model.ts");
+const { keyPurpose, personalKeyPurpose, signInPurpose } = await import("../src/agent/catalog-keys.ts");
+type CatalogEntry = import("../src/agent/catalog-model.ts").CatalogEntry;
 const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, devKeyFetch, devSignInFetch } =
 	await import("../src/agent/dev-mcp.ts");

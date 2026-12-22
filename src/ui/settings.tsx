@@ -1,5 +1,5 @@
 import type { Child } from "hono/jsx";
-import { KEY_MAX, MODES_LISTED } from "../agent/catalog.ts";
+import { KEY_MAX, MODES_LISTED } from "../agent/catalog-model.ts";
 import { type ConnectorSetting, connectorCopy } from "../agent/connectors.ts";
 import type { OwnModeProblem, OwnToolMode } from "../agent/modes.ts";
 import { NAME_MAX } from "../agent/people.ts";

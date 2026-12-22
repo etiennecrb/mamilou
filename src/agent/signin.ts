@@ -37,14 +37,8 @@ import {
 	parseWwwAuthenticate,
 } from "@earendil-works/pi-mcp/oauth";
 import { assistantName } from "../i18n.ts";
-import {
-	Catalog,
-	CatalogError,
-	type CatalogProblem,
-	type CatalogState,
-	type SignInClient,
-	signInPurpose,
-} from "./catalog.ts";
+import { signInPurpose } from "./catalog-keys.ts";
+import { Catalog, CatalogError, type CatalogProblem, type CatalogState, type SignInClient } from "./catalog-model.ts";
 import { type Connection, SignInsDoc } from "./connectors.ts";
 import { SignInHeldError } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";

@@ -20,7 +20,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
-const { waitsForSignIn } = await import("../src/agent/catalog.ts");
+const { waitsForSignIn } = await import("../src/agent/catalog-model.ts");
 const { DEV_KEY_HEADER, DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 
 const OWNER = "me@localhost";
