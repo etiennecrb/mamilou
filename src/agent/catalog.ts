@@ -1137,6 +1137,8 @@ export function catalog(deps: CatalogDeps) {
 	};
 }
 
+export type OwnersCatalog = ReturnType<typeof catalog>;
+
 /** Each catalog connector's tool by the name the model calls it, for each catalog state, made once per state. */
 const toolsByName = new WeakMap<CatalogState, ReadonlyMap<string, { entry: CatalogEntry; tool: CatalogTool }>>();
 

@@ -834,3 +834,5 @@ export function connectorHost(deps: HostDeps) {
 		},
 	};
 }
+
+export type ConnectorHost = ReturnType<typeof connectorHost>;
