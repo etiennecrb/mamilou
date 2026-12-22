@@ -398,11 +398,12 @@ document.addEventListener(
 		if (document.querySelector("dialog[open], .dropdown-menu > [aria-expanded='true']")) {
 			return;
 		}
-		// Escape in a search box with text clears it, natively; in a note being edited it leaves what is typed alone.
+		// Escape in a search box with text clears it, natively; in a note being edited it leaves what is typed alone; a
+		// message's editor closes itself (app/transcript.js).
 		if (event.target === pageSearch() && event.target.value !== "") {
 			return;
 		}
-		if (isTyping(event.target) && event.target.closest("#panel")) {
+		if (isTyping(event.target) && event.target.closest("#panel, form[data-edit]")) {
 			return;
 		}
 		const shown = panel() ? root.dataset.panel : undefined;
