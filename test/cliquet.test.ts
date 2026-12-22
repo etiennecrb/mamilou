@@ -48,17 +48,9 @@ test("every call sends the embed token as its bearer, to the embed API under Cli
 	assert.equal(sent[0]?.body, undefined);
 });
 
-test("putPerson sends the email and rights, and says whether Cliquet made the account or found it", async () => {
-	const person = { login: "marie", email: "marie@example.com", rights: ["build"] };
-	const { client, sent } = fake([201, person], [200, person]);
-	assert.deepEqual(await client.putPerson("marie", { email: "marie@example.com", rights: ["build"] }), {
-		person,
-		created: true,
-	});
-	assert.deepEqual(await client.putPerson("marie", { email: "marie@example.com", rights: ["build"] }), {
-		person,
-		created: false,
-	});
+test("putPerson sends the email and rights", async () => {
+	const { client, sent } = fake([201, { login: "marie", email: "marie@example.com", rights: ["build"] }]);
+	await client.putPerson("marie", { email: "marie@example.com", rights: ["build"] });
 	assert.equal(sent[0]?.method, "PUT");
 	assert.equal(sent[0]?.headers.get("content-type"), "application/json");
 	assert.deepEqual(sent[0]?.body, { email: "marie@example.com", rights: ["build"] });
@@ -93,32 +85,18 @@ test("deletePerson deletes the account at its path, takes one already gone as do
 	);
 });
 
-test("mintToken posts its body, and hands back the secret apart from the token and what it replaced", async () => {
-	const token = {
-		id: "tok_new",
-		name: "embed: Mamilou",
-		apps: null,
-		group: "family-group",
-		created_at: "2026-12-16T10:00:00+00:00",
-		last_used_at: null,
-		expires_at: null,
-	};
-	const revoked = [{ id: "tok_old", name: "embed: Mamilou" }];
-	const { client, sent } = fake([201, { token: "cliquet_secret", ...token, revoked }]);
-	assert.deepEqual(await client.mintToken("marie", { name: "Mamilou", group: "family-group" }), {
-		secret: "cliquet_secret",
-		token,
-		revoked,
-	});
+test("mintToken posts its body, and hands back the secret", async () => {
+	const { client, sent } = fake([201, { token: "cliquet_secret", id: "tok_new", name: "embed: Mamilou" }]);
+	const secret = await client.mintToken("marie", { name: "Mamilou", group: "family-group" });
+	assert.equal(secret, "cliquet_secret");
 	assert.equal(sent[0]?.url, "http://cliquet:8080/embed/people/marie/tokens");
 	assert.equal(sent[0]?.method, "POST");
 	assert.deepEqual(sent[0]?.body, { name: "Mamilou", group: "family-group" });
 });
 
-test("putGroup sends the members and says whether Cliquet made the group", async () => {
-	const { client, sent } = fake([201, family], [200, family]);
-	assert.deepEqual(await client.putGroup("family-group", ["marie"]), { group: family, created: true });
-	assert.deepEqual(await client.putGroup("family-group", ["marie"]), { group: family, created: false });
+test("putGroup sends the members", async () => {
+	const { client, sent } = fake([201, family]);
+	await client.putGroup("family-group", ["marie"]);
 	assert.equal(sent[0]?.method, "PUT");
 	assert.deepEqual(sent[0]?.body, { members: ["marie"] });
 });
@@ -131,24 +109,19 @@ test("putGroup rejects when Cliquet deleted the group instead, with no group to 
 	);
 });
 
-test("a member is added and taken out at the group's member path", async () => {
-	const { client, sent } = fake([201, family], [204]);
-	assert.deepEqual(await client.putMember("family-group", "marie"), family);
-	assert.equal(await client.deleteMember("family-group", "marie"), undefined);
+test("a member is added at the group's member path", async () => {
+	const { client, sent } = fake([201, family]);
+	await client.putMember("family-group", "marie");
 	assert.deepEqual(
 		sent.map(({ method, url, body }) => [method, url, body]),
-		[
-			["PUT", "http://cliquet:8080/embed/groups/family-group/members/marie", undefined],
-			["DELETE", "http://cliquet:8080/embed/groups/family-group/members/marie", undefined],
-		],
+		[["PUT", "http://cliquet:8080/embed/groups/family-group/members/marie", undefined]],
 	);
 });
 
-test("an app is shared with a group under a role or none, and taken back under one role or all", async () => {
-	const { client, sent } = fake([201, family], [200, family], [204], [204]);
+test("an app is shared with a group under a role or none, and taken back under all", async () => {
+	const { client, sent } = fake([201, family], [200, family], [204]);
 	await client.shareWithGroup("family-group", "marie", "groceries", "member");
 	await client.shareWithGroup("family-group", "marie", "groceries");
-	await client.unshareFromGroup("family-group", "marie", "groceries", "member");
 	await client.unshareFromGroup("family-group", "marie", "groceries");
 	const app = "http://cliquet:8080/embed/groups/family-group/apps/marie/groceries";
 	assert.deepEqual(
@@ -157,7 +130,6 @@ test("an app is shared with a group under a role or none, and taken back under o
 			["PUT", app, { role: "member" }],
 			// Cliquet reads a JSON body even with no role.
 			["PUT", app, {}],
-			["DELETE", `${app}?role=member`, undefined],
 			["DELETE", app, undefined],
 		],
 	);

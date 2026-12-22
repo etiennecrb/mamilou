@@ -25,20 +25,6 @@ export type CliquetSetup = {
 /** An account, as the embed API answers it. */
 type CliquetPerson = { login: string; email: string; rights: string[] };
 
-/**
- * A token, never its secret. `apps` is `null` for a token for everywhere and for one limited to a group, which `group`
- * names; a role is `null` in an app without roles. Times are ISO 8601, in UTC.
- */
-type CliquetToken = {
-	id: string;
-	name: string;
-	apps: { app: string; role: string | null }[] | null;
-	group: string | null;
-	created_at: string;
-	last_used_at: string | null;
-	expires_at: string | null;
-};
-
 /** A group: its members, by login, and the apps shared with it, each as `owner/name`. */
 export type CliquetGroup = {
 	name: string;
@@ -57,15 +43,12 @@ export class CliquetError extends Error {
 }
 
 /**
- * The embed API's calls. Each rejects with a `CliquetError` when Cliquet answers with an error, and with fetch's own
- * error when Cliquet cannot be reached or takes longer than the timeout.
+ * What the app asks of the embed API. Each call rejects with a `CliquetError` when Cliquet answers with an error, and
+ * with fetch's own error when Cliquet cannot be reached or takes longer than the timeout.
  */
 export type CliquetEmbed = {
-	/** Makes the person's account, or finds it, and sets its rights: `created` when it was made. */
-	putPerson(
-		login: string,
-		body: { email: string; rights: string[] },
-	): Promise<{ person: CliquetPerson; created: boolean }>;
+	/** Makes the person's account, or finds it, and sets its rights. */
+	putPerson(login: string, body: { email: string; rights: string[] }): Promise<void>;
 	/** The account, or `undefined` when nobody has the login. */
 	getPerson(login: string): Promise<CliquetPerson | undefined>;
 	/**
@@ -75,42 +58,36 @@ export type CliquetEmbed = {
 	 */
 	deletePerson(login: string): Promise<void>;
 	/**
-	 * Mints a token that acts as the person, for everywhere, or limited to a group or to apps, and replaces their token
-	 * of the same name: `revoked` lists the tokens that went with it. `secret` is shown this once.
+	 * Mints a token that acts as the person, for everywhere or limited to a group, in place of their token of the same
+	 * name, and gives its secret, which Cliquet shows this once.
 	 */
-	mintToken(
-		login: string,
-		body: { name: string; group?: string; apps?: { app: string; role?: string }[]; days?: number },
-	): Promise<{ secret: string; token: CliquetToken; revoked: { id: string; name: string }[] }>;
+	mintToken(login: string, body: { name: string; group?: string }): Promise<string>;
 	/**
-	 * Makes the group, or finds it, with exactly these members: `created` when it was made. Rejects with a 204
-	 * `CliquetError` when Cliquet deleted the group instead, as it does with a group made in its console once nobody is
-	 * left in it.
+	 * Makes the group, or finds it, with exactly these members. Rejects with a 204 `CliquetError` when Cliquet deleted
+	 * the group instead, as it does with a group made in its console once nobody is left in it.
 	 */
-	putGroup(name: string, members: string[]): Promise<{ group: CliquetGroup; created: boolean }>;
+	putGroup(name: string, members: string[]): Promise<void>;
 	/** The group, or `undefined` when there is none of that name. */
 	getGroup(name: string): Promise<CliquetGroup | undefined>;
 	/** Adds the person to the group, already accepted, leaving the other members as they are. */
-	putMember(group: string, login: string): Promise<CliquetGroup>;
-	/** Takes the person out of the group, with the shares of their apps with it and their tokens limited to it. */
-	deleteMember(group: string, login: string): Promise<void>;
+	putMember(group: string, login: string): Promise<void>;
 	/** Shares the owner's published app with the group, under `role`, left out when the app has one role or none. */
-	shareWithGroup(group: string, owner: string, app: string, role?: string): Promise<CliquetGroup>;
-	/** Takes the owner's app back from the group, under every role, or under `role` alone. */
-	unshareFromGroup(group: string, owner: string, app: string, role?: string): Promise<void>;
+	shareWithGroup(group: string, owner: string, app: string, role?: string): Promise<void>;
+	/** Takes the owner's app back from the group, under every role. */
+	unshareFromGroup(group: string, owner: string, app: string): Promise<void>;
 };
 
-type Call = { method: "GET" | "PUT" | "POST" | "DELETE"; path: string[]; body?: unknown; query?: string };
+type Call = { method: "GET" | "PUT" | "POST" | "DELETE"; path: string[]; body?: unknown };
 
 /** A client of the embed API of the Cliquet at `url`, which sends `token` as its bearer. */
 export function cliquetEmbed(options: { url: string; token: string; fetch?: typeof fetch }): CliquetEmbed {
 	const base = options.url.replace(/\/+$/, "");
 	const send = options.fetch ?? fetch;
 
-	/** The answer's status and JSON, which is `undefined` when it has no body. */
-	async function call<T>(request: Call): Promise<{ status: number; body: T }> {
+	/** The answer's JSON, `undefined` when it has no body. */
+	async function call<T = unknown>(request: Call): Promise<T> {
 		const path = request.path.map(encodeURIComponent).join("/");
-		const response = await send(`${base}/embed/${path}${request.query ?? ""}`, {
+		const response = await send(`${base}/embed/${path}`, {
 			method: request.method,
 			headers: {
 				Authorization: `Bearer ${options.token}`,
@@ -125,13 +102,13 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 			throw new CliquetError(response.status, await errorOf(response));
 		}
 		const text = await response.text();
-		return { status: response.status, body: (text === "" ? undefined : JSON.parse(text)) as T };
+		return (text === "" ? undefined : JSON.parse(text)) as T;
 	}
 
 	/** What a call answers, or `undefined` when there is nothing of that name. */
 	async function find<T>(request: Call): Promise<T | undefined> {
 		try {
-			return (await call<T>(request)).body;
+			return await call<T>(request);
 		} catch (error) {
 			if (error instanceof CliquetError && error.status === 404) {
 				return undefined;
@@ -141,13 +118,8 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 	}
 
 	return {
-		async putPerson(login, body) {
-			const { status, body: person } = await call<CliquetPerson>({
-				method: "PUT",
-				path: ["people", login],
-				body: { email: body.email, rights: body.rights },
-			});
-			return { person, created: status === 201 };
+		async putPerson(login, { email, rights }) {
+			await call({ method: "PUT", path: ["people", login], body: { email, rights } });
 		},
 		async getPerson(login) {
 			return await find<CliquetPerson>({ method: "GET", path: ["people", login] });
@@ -156,42 +128,27 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 			await find({ method: "DELETE", path: ["people", login] });
 		},
 		async mintToken(login, body) {
-			const { body: made } = await call<CliquetToken & { token: string; revoked: { id: string; name: string }[] }>({
-				method: "POST",
-				path: ["people", login, "tokens"],
-				body,
-			});
-			const { token: secret, revoked, ...token } = made;
-			return { secret, token, revoked };
+			return (await call<{ token: string }>({ method: "POST", path: ["people", login, "tokens"], body })).token;
 		},
 		async putGroup(name, members) {
-			const { status, body: group } = await call<CliquetGroup | undefined>({
-				method: "PUT",
-				path: ["groups", name],
-				body: { members },
-			});
+			const group = await call({ method: "PUT", path: ["groups", name], body: { members } });
 			if (group === undefined) {
-				throw new CliquetError(status, `Cliquet deleted the group ${name}, as nobody is left in it`);
+				throw new CliquetError(204, `Cliquet deleted the group ${name}, as nobody is left in it`);
 			}
-			return { group, created: status === 201 };
 		},
 		async getGroup(name) {
 			return await find<CliquetGroup>({ method: "GET", path: ["groups", name] });
 		},
 		async putMember(group, login) {
-			return (await call<CliquetGroup>({ method: "PUT", path: ["groups", group, "members", login] })).body;
-		},
-		async deleteMember(group, login) {
-			await call({ method: "DELETE", path: ["groups", group, "members", login] });
+			await call({ method: "PUT", path: ["groups", group, "members", login] });
 		},
 		async shareWithGroup(group, owner, app, role) {
 			// Cliquet reads a JSON body even with no role.
 			const body = role === undefined ? {} : { role };
-			return (await call<CliquetGroup>({ method: "PUT", path: ["groups", group, "apps", owner, app], body })).body;
+			await call({ method: "PUT", path: ["groups", group, "apps", owner, app], body });
 		},
-		async unshareFromGroup(group, owner, app, role) {
-			const query = role === undefined ? "" : `?${new URLSearchParams({ role })}`;
-			await call({ method: "DELETE", path: ["groups", group, "apps", owner, app], query });
+		async unshareFromGroup(group, owner, app) {
+			await call({ method: "DELETE", path: ["groups", group, "apps", owner, app] });
 		},
 	};
 }
