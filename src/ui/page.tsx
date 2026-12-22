@@ -2,20 +2,17 @@
 // connectors, the usage), each morphed in from its stream, and an app's own page.
 
 import type { Child } from "hono/jsx";
-import type { ChatSummary } from "../agent/chat-list.ts";
 import type { NotesData } from "../agent/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
 import { SearchIcon, XIcon } from "./icons.tsx";
 import { ViewerPanel } from "./panel.tsx";
 import { NewProjectButton } from "./projects.tsx";
-import type { Viewer } from "./settings.tsx";
-import { documentTitle, Shell } from "./shell.tsx";
+import { documentTitle, type Frame, Shell } from "./shell.tsx";
 import type { PageOpen } from "./sidebar.tsx";
-import type { Theme } from "./theme.ts";
 import { RemovalDialog } from "./usage.tsx";
 
-/** The header on the Notes page: "Notes", or the open note's title, which names the tab too. */
+/** The header of a page around a list, and of an app's: its title, which names the tab too. */
 export function NotesHeader({ title }: { title: string }) {
 	return (
 		<div class="flex min-w-0 items-center gap-1">
@@ -72,23 +69,8 @@ function PageSearch({ label, empty }: { label: string; empty: string }) {
 	);
 }
 
-/**
- * What a page around a list takes from its route: the sidebar's conversations and notes, the reader's settings, its
- * title, and its content (`main`), as its stream sends it again.
- */
-type ListPageProps = {
-	conversations: readonly ChatSummary[];
-	notes: NotesData;
-	title: string;
-	main: Child;
-	documents?: boolean;
-	apps?: boolean;
-	viewer?: Viewer;
-	language: Language;
-	theme: Theme;
-	timeZone: string;
-	assetVersion: string;
-};
+/** What a page around a list takes from its route: its title and its content, `main`, which its stream sends again. */
+type ListPageProps = Frame & { notes: NotesData; title: string; main: Child };
 
 /**
  * A page around a list, at `path`: its content is morphed in from its stream (`<path>/stream`) as what it lists
@@ -291,9 +273,9 @@ export function UsagePage({ path, ...props }: ListPageProps & { path: string }) 
 }
 
 /**
- * The content of the Notes page, the Documents page, the Scheduled page and a project's, morphed in from its stream, which `refresh`
- * fetches again once the reader stops editing (app/notes.js). They behave alike, forms and libraries included, so they share
- * the id: what a button or form inside posts or fetches comes back here.
+ * The content of a page around a list, morphed in from its stream, which `refresh` fetches again once the reader stops
+ * editing (app/notes.js). These pages behave alike, forms and libraries included, so they share the id: what a button
+ * or form inside posts or fetches comes back here.
  */
 function NotesMain({
 	main,

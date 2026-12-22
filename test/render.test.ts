@@ -17,7 +17,7 @@ const { Entries } = await import("../src/ui/chat.tsx");
 const { Live } = await import("../src/ui/live.tsx");
 const { MessageMenu } = await import("../src/ui/message.tsx");
 const { AppPage, ConnectorsPage } = await import("../src/ui/page.tsx");
-const { Page, ThreadActions, ThreadHeader } = await import("../src/ui/conversation-page.tsx");
+const { ConversationPage, ThreadActions, ThreadHeader } = await import("../src/ui/conversation-page.tsx");
 const { SearchDialog, SearchResultsList } = await import("../src/ui/search.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 const { Sidebar, ThreadList, ThreadDialogs } = await import("../src/ui/sidebar.tsx");
@@ -327,7 +327,7 @@ test("a page with a parent names it for a swipe back, and the pages a swipe open
 	const review = await html(
 		ConnectorsPage({ ...frame, notes, path: "/connectors/reviews/3", title: "Review", main: "" }),
 	);
-	const home = await html(Page({ ...frame, labels: {} }));
+	const home = await html(ConversationPage({ ...frame, labels: {} }));
 	for (const page of [review, home]) {
 		assert.ok(!page.includes("data-back"));
 	}
@@ -336,7 +336,7 @@ test("a page with a parent names it for a swipe back, and the pages a swipe open
 test("the home page is a new chat draft: no conversation, no stream, and a composer that creates one", async () => {
 	const conversations = [{ id: 1, title: "Groceries", ...MINE }] as ChatSummary[];
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations,
 			language: "en",
 			theme: "system",
@@ -370,10 +370,9 @@ test("the home page is a new chat draft: no conversation, no stream, and a compo
 test("the header title is its own snapshot, so a stored title lands without a reload", async () => {
 	const conversations = [{ id: 1, title: "Groceries", ...MINE, pinned: false, archived: false }] as ChatSummary[];
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations,
-			active: 1 as ChatSummary["id"],
-			view: view([]),
+			open: { id: 1 as ChatSummary["id"], view: view([]) },
 			language: "en",
 			theme: "system",
 			labels: {},
@@ -439,10 +438,9 @@ test("the header title is its own snapshot, so a stored title lands without a re
 
 test("a conversation's transcript snapshots are morphed into the page, not swapped in", async () => {
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations: [],
-			active: 1 as ChatSummary["id"],
-			view: view([]),
+			open: { id: 1 as ChatSummary["id"], view: view([]) },
 			language: "en",
 			theme: "system",
 			labels: {},
@@ -460,10 +458,9 @@ test("a conversation's transcript snapshots are morphed into the page, not swapp
 
 test("a conversation with entries also focuses the composer", async () => {
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations: [{ id: 1, title: "Hi", ...MINE }] as ChatSummary[],
-			active: 1 as ChatSummary["id"],
-			view: view([user("hi"), assistant("Hello!")]),
+			open: { id: 1 as ChatSummary["id"], view: view([user("hi"), assistant("Hello!")]) },
 			language: "en",
 			theme: "system",
 			labels: {},
@@ -783,10 +780,9 @@ test("the browser language selects French", () => {
 
 test("the page renders the selected language and theme", async () => {
 	const out = await html(
-		Page({
+		ConversationPage({
 			conversations: [{ id: 1, title: "Bonjour", ...MINE }] as ChatSummary[],
-			active: 1 as ChatSummary["id"],
-			view: view([]),
+			open: { id: 1 as ChatSummary["id"], view: view([]) },
 			language: "fr",
 			theme: "dark",
 			labels: {},
@@ -1418,10 +1414,9 @@ test("a cloud voice marks the page, which shows Read aloud with no voice on the 
 	const entries = [user("time?"), assistant("Noon.")];
 	const page = (cloudVoice?: boolean) =>
 		html(
-			Page({
+			ConversationPage({
 				conversations,
-				active: 1 as ChatSummary["id"],
-				view: view(entries),
+				open: { id: 1 as ChatSummary["id"], view: view(entries) },
 				language: "en",
 				theme: "system",
 				labels: {},
@@ -1750,10 +1745,9 @@ test("a closed tool step shows its output's size and whether it failed, and its 
 
 test("the page has one polite live region and a jump-to-latest pill, hidden until the reader scrolls up", async () => {
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations: [chat(1, "Hi")],
-			active: 1 as ChatSummary["id"],
-			view: view([user("hi"), assistant("Hello!")]),
+			open: { id: 1 as ChatSummary["id"], view: view([user("hi"), assistant("Hello!")]) },
 			language: "fr",
 			theme: "system",
 			labels: {},
@@ -2316,10 +2310,9 @@ test("an image opens over the whole screen in the page's one image viewer, its d
 	assert.match(viewer, /<p class="image-viewer-credit" data-viewer-credit="true" hidden=""><\/p>/);
 	assert.ok(!viewer.includes("data-pdfjs"), "PDFs open in the panel, not here");
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations: [],
-			active: 1 as ChatSummary["id"],
-			view: view([]),
+			open: { id: 1 as ChatSummary["id"], view: view([]) },
 			language: "en",
 			theme: "system",
 			labels: {},
@@ -2332,10 +2325,9 @@ test("an image opens over the whole screen in the page's one image viewer, its d
 
 test("a conversation's page has the panel, closed, with its button in the header and its viewer for text files and PDFs", async () => {
 	const page = await html(
-		Page({
+		ConversationPage({
 			conversations: [],
-			active: 4 as ChatSummary["id"],
-			view: { ...view([user("hello")]), conversation: { id: 4 } },
+			open: { id: 4 as ChatSummary["id"], view: { ...view([user("hello")]), conversation: { id: 4 } } },
 			language: "fr",
 			theme: "system",
 			labels: {},
@@ -2363,7 +2355,14 @@ test("a conversation's page has the panel, closed, with its button in the header
 	assert.ok(page.indexOf('id="panel"') > page.indexOf('id="composer-footer"'), "beside the conversation, after it");
 
 	const draft = await html(
-		Page({ conversations: [], language: "en", theme: "system", labels: {}, timeZone: "UTC", assetVersion: "v" }),
+		ConversationPage({
+			conversations: [],
+			language: "en",
+			theme: "system",
+			labels: {},
+			timeZone: "UTC",
+			assetVersion: "v",
+		}),
 	);
 	assert.ok(!draft.includes('id="panel"') && !draft.includes("data-panel-toggle"), "a new chat has nothing beside it");
 });
@@ -2587,14 +2586,13 @@ test("the composer picks files through its own button and template, shows their 
 
 test("the composer has a mic with animated sound bars left of Send only with dictation, with a bin and a check of its own, in a new chat's composer and a conversation's, none of which sends the form", async () => {
 	const frame = { language: "fr", theme: "system", labels: {}, timeZone: "UTC", assetVersion: "test-build" } as const;
-	const draft = (dictation?: boolean) => html(Page({ ...frame, conversations: [], dictation }));
+	const draft = (dictation?: boolean) => html(ConversationPage({ ...frame, conversations: [], dictation }));
 	const conversation = (dictation?: boolean) =>
 		html(
-			Page({
+			ConversationPage({
 				...frame,
 				conversations: [{ id: 1, title: "Salut", ...MINE }] as ChatSummary[],
-				active: 1 as ChatSummary["id"],
-				view: view([user("salut"), assistant("Bonjour !")]),
+				open: { id: 1 as ChatSummary["id"], view: view([user("salut"), assistant("Bonjour !")]) },
 				dictation,
 			}),
 		);
@@ -2803,10 +2801,9 @@ test("a text file or a PDF opens in the viewer, from a message or from the assis
 
 test("an installed app has the app's name on the home screen and a service worker for the offline page", async () => {
 	const out = await html(
-		Page({
+		ConversationPage({
 			conversations: [{ id: 1, title: "Groceries", ...MINE }] as ChatSummary[],
-			active: 1 as ChatSummary["id"],
-			view: view([user("hi")]),
+			open: { id: 1 as ChatSummary["id"], view: view([user("hi")]) },
 			language: "en",
 			theme: "system",
 			labels: {},
@@ -2827,7 +2824,14 @@ test("the composer says when the device is offline, in the interface language", 
 		["fr", "Tu es hors ligne. Ton message reste ici jusqu’au retour de la connexion."],
 	] as const) {
 		const out = await html(
-			Page({ conversations: [], language, theme: "system", labels: {}, timeZone: "UTC", assetVersion: "test-build" }),
+			ConversationPage({
+				conversations: [],
+				language,
+				theme: "system",
+				labels: {},
+				timeZone: "UTC",
+				assetVersion: "test-build",
+			}),
 		);
 		assert.ok(
 			out.includes(`<p class="offline-notice mt-2 px-4 text-sm text-muted-foreground" role="status">${notice}</p>`),
