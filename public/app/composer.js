@@ -2,6 +2,7 @@
 // the question cards' answers, the composer's switches and its place on the page and above a phone's keyboard.
 
 import { requestFailed } from "./connection.js";
+import { succeeded } from "./forms.js";
 import { enter, followFrom, questions, scroller } from "./transcript.js";
 
 export const newRequestId = () =>
@@ -445,10 +446,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
 	if (event.detail.elt !== form && !answered) {
 		return;
 	}
-	// A response with HX-Redirect (the draft page's first message) has no `successful` in htmx's response info:
-	// read the status instead, so that send clears its draft and its error message like any other.
-	const status = event.detail.xhr?.status ?? 0;
-	const successful = event.detail.successful ?? (status >= 200 && status < 300);
+	const successful = succeeded(event);
 	document.body.dataset.sendError = successful ? "false" : "true";
 	if (!answered) {
 		// A message the stream already brought was sent, whatever the answer says: its pending copy is gone, and it does

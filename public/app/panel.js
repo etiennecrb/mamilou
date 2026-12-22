@@ -1,7 +1,7 @@
 // The panel beside a page: its overview, the viewer of images, text files and PDFs, the carousels, the note pane,
 // and links in the app installed on a phone.
 
-import { plainClick } from "./browser.js";
+import { plainClick, remember } from "./browser.js";
 import { answered, fetchFailed, requestFailed } from "./connection.js";
 import { closeDialog, openDialog } from "./dialogs.js";
 import { mountScreen, relayoutScreen, showLine, unmountScreen } from "./screens.js";
@@ -426,15 +426,10 @@ function setPanel(state) {
 	}
 	// Only a conversation's panel, which has an overview, is remembered: the viewer alone on a note's or a project's page
 	// leaves the conversations' as it was.
-	const remembered = panel()?.querySelector("[data-panel-overview]") !== null;
-	try {
-		if (remembered && state !== undefined && !viewerOnly && panelBeside()) {
-			sessionStorage.setItem(PANEL_KEY, "open");
-		} else if (remembered && state === undefined) {
-			sessionStorage.removeItem(PANEL_KEY);
-		}
-	} catch {
-		// See readOpen.
+	if (hasOverview() && state !== undefined && !viewerOnly && panelBeside()) {
+		remember(PANEL_KEY, "open");
+	} else if (hasOverview() && state === undefined) {
+		remember(PANEL_KEY, undefined);
 	}
 	syncPanel();
 }

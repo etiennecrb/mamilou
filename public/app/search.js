@@ -3,7 +3,7 @@
 // opens it, a click too, and Escape closes the dialog. It remembers nothing: each opening starts empty, on the latest
 // conversations and the actions.
 
-import { plainClick } from "./browser.js";
+import { APPLE_KEYS, plainClick } from "./browser.js";
 import { closeDialog, openDialog } from "./dialogs.js";
 
 const dialog = document.getElementById("search-dialog");
@@ -11,9 +11,8 @@ const input = document.getElementById("search-input");
 const list = document.getElementById("search-results");
 
 // The key the sidebar's Search names: the platform's own.
-const isApple = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
 for (const hint of document.querySelectorAll("[data-search-shortcut]")) {
-	hint.textContent = isApple ? "⌘ K" : "Ctrl K";
+	hint.textContent = APPLE_KEYS ? "⌘ K" : "Ctrl K";
 }
 
 const options = () => [...(list?.querySelectorAll('[role="option"]') ?? [])];

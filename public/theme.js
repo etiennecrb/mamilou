@@ -19,7 +19,8 @@
 (() => {
 	try {
 		const conversation = location.pathname.startsWith("/c/");
-		if (conversation && sessionStorage.getItem("panel") === "open" && matchMedia("(min-width: 64rem)").matches) {
+		const open = JSON.parse(sessionStorage.getItem("panel") ?? "null") === "open";
+		if (conversation && open && matchMedia("(min-width: 64rem)").matches) {
 			document.documentElement.dataset.panel = "overview";
 		}
 	} catch {

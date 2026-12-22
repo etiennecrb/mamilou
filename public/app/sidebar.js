@@ -1,9 +1,10 @@
 // The sidebar: its conversations and projects, their menus and actions, New chat and its shortcut, and the header's
 // title. Its Search opens the global search (app/search.js).
 
-import { plainClick } from "./browser.js";
+import { APPLE_KEYS, motion, plainClick, recall, remember } from "./browser.js";
 import { focusComposer } from "./composer.js";
 import { closeDialog, openDialog, openOnLongPress } from "./dialogs.js";
+import { succeeded } from "./forms.js";
 import { pageSearch } from "./notes.js";
 import { closePanel, leaveViewer, openOverview, panel, panelBeside, panelCovers, root } from "./panel.js";
 import { openSearch } from "./search.js";
@@ -32,9 +33,8 @@ for (const link of document.querySelectorAll("[data-new-chat]")) {
 // --- Keyboard shortcuts -------------------------------------------------------------------------------------
 // Cmd/Ctrl+N is the keyboard's New chat, whichever tab the sidebar shows: Mamilou starts the notes. Some browsers
 // reserve it for a new window; when the key event reaches the page, this wins, and it always works in the installed app.
-const isMac = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? "");
 for (const hint of document.querySelectorAll("[data-shortcut]")) {
-	hint.textContent = isMac ? "⌘N" : "Ctrl+N";
+	hint.textContent = APPLE_KEYS ? "⌘N" : "Ctrl+N";
 }
 
 document.addEventListener("keydown", (event) => {
@@ -66,17 +66,8 @@ export function syncTitle() {
 const MORE_KEY = "more";
 const MORE_STEP = 10;
 
-function readMore() {
-	try {
-		const asked = JSON.parse(sessionStorage.getItem(MORE_KEY) ?? "{}");
-		return asked !== null && typeof asked === "object" ? asked : {};
-	} catch {
-		// See readOpen: the lengths then last as long as the page.
-		return {};
-	}
-}
-
-const moreAsked = readMore();
+/** How many rows the reader asked for, by list. */
+const moreAsked = { ...recall(MORE_KEY) };
 
 /** The rows Show more counts: the conversations by day, not the projects' rows. */
 const moreRows = () => [...document.querySelectorAll("#threads li[data-thread]")];
@@ -114,11 +105,7 @@ document.addEventListener("click", (event) => {
 	const list = button.dataset.more;
 	const before = new Set(moreRows().filter((item) => !item.hidden));
 	moreAsked[list] = moreLimit(button) + MORE_STEP;
-	try {
-		sessionStorage.setItem(MORE_KEY, JSON.stringify(moreAsked));
-	} catch {
-		// See readMore.
-	}
+	remember(MORE_KEY, moreAsked);
 	syncThreadList();
 	// The focus goes to the first row it showed, where the reader goes on, rather than staying on a button that may hide.
 	moreRows()
@@ -318,9 +305,8 @@ projectPick()?.addEventListener("change", () => {
 	// It says again to pick a project, should the next submit have none.
 	error.textContent = error.dataset.firstText ?? error.textContent;
 });
-// The dialog closes once its request succeeds: a new project answers with HX-Redirect, which htmx leaves without
-// `successful`, so its status says. A refusal (409: a project gone since the page loaded, a name taken) says why in
-// the dialog; no answer, or a server error, gets the toast every request gets.
+// The dialog closes once its request succeeds. A refusal (409: a project gone since the page loaded, a name taken) says
+// why in the dialog; no answer, or a server error, gets the toast every request gets.
 let pickingProject;
 document.addEventListener("htmx:afterRequest", (event) => {
 	const creating = event.detail.elt?.id === "project-form";
@@ -333,7 +319,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
 	const error = projectDialog?.querySelector(
 		`#${creating ? "project-form" : "project-pick-form"} [data-project-error]`,
 	);
-	if (event.detail.successful ?? (status >= 200 && status < 300)) {
+	if (succeeded(event)) {
 		closeDialog(projectDialog);
 	} else if (error && status >= 400 && status < 500) {
 		error.dataset.firstText ??= error.textContent;
@@ -358,24 +344,14 @@ export const syncSidebarToggles = () => {
 const SIDEBAR_SCROLL_KEY = "sidebar-scroll";
 const threadPane = () => sidebar?.querySelector(":scope > nav > section");
 
-addEventListener("pagehide", () => {
-	try {
-		sessionStorage.setItem(SIDEBAR_SCROLL_KEY, String(threadPane()?.scrollTop ?? 0));
-	} catch {
-		// See readOpen.
-	}
-});
+addEventListener("pagehide", () => remember(SIDEBAR_SCROLL_KEY, threadPane()?.scrollTop ?? 0));
 
 export function restoreSidebarScroll() {
 	const pane = threadPane();
 	if (!pane) {
 		return;
 	}
-	try {
-		pane.scrollTop = Number(sessionStorage.getItem(SIDEBAR_SCROLL_KEY)) || 0;
-	} catch {
-		// See readOpen.
-	}
+	pane.scrollTop = recall(SIDEBAR_SCROLL_KEY) ?? 0;
 	document.querySelector('#threads [aria-current="page"]')?.scrollIntoView({ block: "nearest" });
 }
 
@@ -555,7 +531,6 @@ function swiped(direction) {
 // Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then the parent loads; without
 // motion it loads at once. A page the browser keeps and shows again on its own back comes back as it was.
 const LEAVE_MS = 150;
-const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 
 function goBack(path) {
 	if (root.dataset.leaving !== undefined) {

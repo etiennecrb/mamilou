@@ -1,5 +1,6 @@
 // The transcript: following new content, holding the end while a run goes on, the steps a reader opens, copying, why
 // a limit refused a button, the busy state and the live region that says an answer finished.
+import { motion, recall, remember } from "./browser.js";
 import { focusComposer, newRequestId, wasPending } from "./composer.js";
 import { openOnLongPress } from "./dialogs.js";
 
@@ -60,7 +61,6 @@ export function syncBusy() {
 // a snapshot brings something new, so the page opens still. A turn the run streamed in the live part is drawn anew in
 // the transcript when it ends, and a queued message moves there when it is taken: neither is new, and the morphs that
 // follow keep the mark (`keepEntering`) until its animation ends. Without motion nothing is marked.
-const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 const blocks = (region) => region?.firstElementChild?.children ?? [];
 // What the reader has seen: the transcript's blocks, and the cards and queued messages by id.
 const seenBlocks = new WeakSet();
@@ -551,25 +551,8 @@ const OPEN_KEY = "open";
 /** How many opened blocks are remembered; the oldest are forgotten first. */
 const OPEN_MAX = 200;
 
-function readOpen() {
-	try {
-		const ids = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "[]");
-		return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
-	} catch {
-		// No storage (or garbage in it): the blocks are remembered for as long as the page lives.
-		return [];
-	}
-}
-
-const openDetails = new Set(readOpen());
-
-function saveOpen() {
-	try {
-		sessionStorage.setItem(OPEN_KEY, JSON.stringify([...openDetails].slice(-OPEN_MAX)));
-	} catch {
-		// See readOpen.
-	}
-}
+const remembered = recall(OPEN_KEY);
+const openDetails = new Set(Array.isArray(remembered) ? remembered : []);
 
 export function reopenDetails() {
 	for (const id of openDetails) {
@@ -596,7 +579,7 @@ document.addEventListener(
 		} else {
 			openDetails.delete(id);
 		}
-		saveOpen();
+		remember(OPEN_KEY, [...openDetails].slice(-OPEN_MAX));
 		if (event.target.closest("#scroller")) {
 			readerToggled(event.target);
 		}
