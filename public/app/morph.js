@@ -10,14 +10,20 @@ const keepsOpen = (name, node, mutation) => name === "open" && mutation === "rem
 const ANSWERED_BY = new Set(["checked", "selected", "value"]);
 const keepsAnswer = (name, node) => ANSWERED_BY.has(name) && node.closest?.("form[data-ask]");
 
+// A box whose change is on its way stays as the reader left it, and so does the class htmx marks it with meanwhile: a
+// snapshot sent before the server had the change, as they tick a list's boxes one after the other, would untick it for
+// a moment. What the snapshot draws is noted all the same (`noteDrawn`), for a change the server refuses in the end.
+const isOnItsWay = (node) => node.type === "checkbox" && node.classList.contains("htmx-request");
+const keepsTicked = (name, node) => (name === "checked" || name === "class") && isOnItsWay(node);
+
 // A Basecoat component the page set up (a row's menu) keeps the marks that say so: the server's HTML has none, and a
 // component that lost them is set up again once a later morph moves it, its trigger then toggling twice per click.
 const keepsSetUp = (name, _node, mutation) =>
 	mutation === "remove" && (name === "data-basecoat-component" || /^data-[a-z-]+-initialized$/.test(name));
 
 // An open menu stays open: the server's HTML draws every menu closed, and a snapshot landing as the reader opens one (a
-// note's, whose region is fetched again when a ticked box loses the focus) would shut it under their pointer. On a
-// phone, it stays a sheet (app/dialogs.js).
+// note's, once a box ticked in it is saved) would shut it under their pointer. On a phone, it stays a sheet
+// (app/dialogs.js).
 const keepsMenu = (name, node) =>
 	(name === "aria-expanded" || name === "aria-hidden" || name === "popover") &&
 	node.parentElement?.matches?.("[data-dropdown-menu-initialized]");
@@ -41,7 +47,7 @@ const keepsReading = (name, node, mutation) =>
 	node.dataset?.speak !== undefined &&
 	node.dataset.speak === document.body.dataset.reading;
 
-const KEEPS = [keepsOpen, keepsAnswer, keepsSetUp, keepsMenu, keepsEntering, keepsEditor, keepsReading];
+const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsEntering, keepsEditor, keepsReading];
 
 // A line that says why a limit refused a button keeps what it says while it shows (app/transcript.js): the server's
 // HTML draws it hidden and empty, a snapshot of the transcript, a recap landing, morphs the turn it is in, and the live
@@ -76,6 +82,16 @@ function dropRequest(node, next) {
 	}
 }
 
+/**
+ * Note on `node`, a box whose change is on its way, whether the server draws it ticked, as `next`: its attribute says it
+ * from then on, which no longer changes how the box shows once the reader ticked or unticked it.
+ */
+function noteDrawn(node, next) {
+	if (isOnItsWay(node)) {
+		node.defaultChecked = next.defaultChecked;
+	}
+}
+
 if (window.Idiomorph) {
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
@@ -84,6 +100,7 @@ if (window.Idiomorph) {
 			return false;
 		}
 		dropRequest(node, next);
+		noteDrawn(node, next);
 		return true;
 	};
 }

@@ -6,12 +6,12 @@ import { isTyping } from "./sidebar.js";
 
 // --- Checklists ----------------------------------------------------------------------------------------------
 // A box in a note's view, or in an excerpt the assistant showed, ticks its line at once (`data-note-line`, htmx posts
-// the change). The note's stream then draws it everywhere; a change refused, the line moved meanwhile, or lost on the
-// way, puts the box back as it was.
+// the change). The note's stream then draws it everywhere; a change refused, the line moved or ticked by someone else
+// meanwhile, or lost on the way, puts the box back as the server drew it last, which its attribute says (app/morph.js).
 document.addEventListener("htmx:afterRequest", (event) => {
 	const box = event.detail.elt;
 	if (box.matches?.("input[data-note-line]") && !event.detail.successful) {
-		box.checked = !box.checked;
+		box.checked = box.defaultChecked;
 	}
 });
 
@@ -35,7 +35,8 @@ function refreshOf(region) {
 
 function editingIn(region) {
 	const active = document.activeElement;
-	const typing = isTyping(active) && region.contains(active) && active.value !== "";
+	// A box keeps the focus once ticked, and has nothing left to lose: its change is on its way.
+	const typing = isTyping(active) && active.type !== "checkbox" && region.contains(active) && active.value !== "";
 	return (
 		typing ||
 		region.querySelector("[data-note-form]") !== null ||

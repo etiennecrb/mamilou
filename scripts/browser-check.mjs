@@ -5,16 +5,16 @@
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
-// search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, forms kept as
-// the page is drawn around them, a card's answers kept as the transcript is drawn again, a note's change undone from
-// its chip, what rises into place on a send, a message shown as it leaves on a slow network and put back when it fails,
-// a page back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a
-// sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on
-// a phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at
-// the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content
-// that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
-// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
-// service's one app, which the contexts take turns with (`withApp`).
+// search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a list ticked
+// while someone else changes it, forms kept as the page is drawn around them, a card's answers kept as the transcript
+// is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves
+// on a slow network and put back when it fails, a page back online that loads again unless the reader is writing on it,
+// a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing,
+// as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by a long press on
+// a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an
+// answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to
+// the foreground while its stream reconnects; and a person removed from the family once their address was typed. What a
+// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1032,6 +1032,80 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 }
 
 /**
+ * A box just ticked, or unticked, in the list note `note` holds keeps the focus, and what someone changes in the note
+ * meanwhile comes in all the same, leaving the box as it is while its own change is on its way.
+ */
+async function checkTicks({ context, base, note, watch, name, at, check }) {
+	at("ticking a box while the note changes elsewhere");
+	const page = await open(context, `${base}/notes/${note}`, watch);
+	await page.route("**/lines", async (route) => {
+		await sleep(2000);
+		await route.fallback();
+	});
+	const box = page.locator("#note-panel input[data-note-line]").first();
+	const before = await box.isChecked();
+	const saved = page.waitForResponse("**/lines", { timeout: 10_000 });
+	await box.click();
+	const summary = `changed for the ${name} check`;
+	await page.evaluate(async (words) => {
+		const note = `/notes/${document.getElementById("note-panel").dataset.noteId}`;
+		const form = await (await fetch(`${note}/edit/details`)).text();
+		const typed = new FormData(new DOMParser().parseFromString(form, "text/html").querySelector("form"));
+		typed.set("summary", words);
+		const headers = { "hx-request": "true" };
+		await fetch(`${note}/details`, { method: "POST", headers, body: new URLSearchParams(typed) });
+	}, summary);
+	const came = await page
+		.locator("#note-details", { hasText: summary })
+		.waitFor({ timeout: 1500 })
+		.then(() => true)
+		.catch(() => false);
+	const state = async () => ({
+		changed: (await box.isChecked()) !== before,
+		focused: await box.evaluate((input) => input === document.activeElement),
+	});
+	const meanwhile = await state();
+	await saved;
+	await page.waitForTimeout(500);
+	const after = await state();
+	check(
+		`${name}: a box just ticked lets the note's changes in, and stays as it is while its own is on its way`,
+		came && meanwhile.changed && meanwhile.focused && after.changed,
+		JSON.stringify({ came, meanwhile, after }),
+	);
+	await page.close();
+}
+
+/**
+ * A box ticked, or unticked, on a line someone else changes the same way first, note `note`'s first one: the reader's
+ * change is refused, since the line no longer reads as they saw it, and the box shows what the note holds, not what it
+ * showed before. A refusal is an error in the console: the page is not watched for them.
+ */
+async function checkRefusedTick({ context, base, note, name, at, check }) {
+	at("ticking a box someone else ticks first");
+	const page = await open(context, `${base}/notes/${note}`);
+	const box = page.locator("#note-panel input[data-note-line]").first();
+	const before = await box.isChecked();
+	await page.route("**/lines", async (route) => {
+		// Someone else's change of the line, sent first and drawn while the reader's is on its way.
+		await route.fetch();
+		await page.waitForTimeout(700);
+		await route.fallback();
+	});
+	const answer = page.waitForResponse("**/lines", { timeout: 10_000 });
+	await box.click();
+	const status = (await answer).status();
+	await page.waitForTimeout(300);
+	const after = await box.isChecked();
+	check(
+		`${name}: a box whose change is refused shows what the note holds`,
+		status === 409 && after !== before,
+		JSON.stringify({ status, before, after }),
+	);
+	await page.close();
+}
+
+/**
  * A form being filled in keeps its words, whatever is drawn around it, until it is closed: a note's text, on the note's
  * page `page` shows, as its title is changed from the form beside it, and a schedule's prompt as its page is read
  * again. That text is then saved, under the new title. A form nothing was typed in stays open as the note is read
@@ -1820,7 +1894,8 @@ async function sweep(
 		await wide.close();
 	}
 
-	// A note's menu still opens once a ticked box had its pane read again: the morph must leave the menu's state alone.
+	// A note's menu stays open as its pane is drawn again, a ticked box's change landing: the morph must leave the menu's
+	// state alone.
 	const noting = await look("/notes");
 	const note = await noting.locator("[data-note-row]", { hasText: list }).first().getAttribute("data-note-row");
 	at("ticking a note's box");
@@ -1829,9 +1904,12 @@ async function sweep(
 	await noting.waitForTimeout(1500);
 	at("opening the note's menu");
 	await noting.locator(`#note-${note}-menu-trigger`).click();
-	await noting.waitForTimeout(300);
+	await noting.evaluate((id) => {
+		htmx.ajax("GET", `/notes/${id}/main`, { target: "#note-panel", swap: "morph:innerHTML" });
+	}, note);
+	await noting.waitForTimeout(500);
 	check(
-		`${name}: a note's menu opens after a box was ticked`,
+		`${name}: a note's menu stays open as the note is drawn again`,
 		(await noting.locator(`#note-${note}-menu-popover`).getAttribute("aria-hidden")) === "false",
 	);
 
@@ -1855,6 +1933,8 @@ async function sweep(
 		returned.join() === `fr /notes/${note},en /notes/${note}`,
 		returned.join(),
 	);
+	await checkTicks({ context: unworked, base, note, watch, name, at, check });
+	await checkRefusedTick({ context: unworked, base, note, name, at, check });
 	await checkForms({ page: noting, look, name, at, check });
 	await noting.close();
 
