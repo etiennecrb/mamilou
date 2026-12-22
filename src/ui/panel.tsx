@@ -756,7 +756,7 @@ function PanelViewer({ language, back }: { language: Language; back?: boolean })
 	);
 }
 
-/** Where PDF.js is loaded from, the first time a PDF opens: the panel carries it for app/panel.js. */
+/** Where PDF.js is loaded from, the first time a PDF opens: the panel carries it for app/pdf.js. */
 function pdfjsAttributes(assetVersion: string) {
 	return {
 		"data-pdfjs": `/vendor/pdf.min.mjs?v=${assetVersion}`,

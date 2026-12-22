@@ -10,6 +10,7 @@ import "./dictation.js";
 import "./transcript.js";
 import "./cards.js";
 import "./panel.js";
+import "./viewer.js";
 import "./screens.js";
 import "./apps.js";
 import "./notes.js";

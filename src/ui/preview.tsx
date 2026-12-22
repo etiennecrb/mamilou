@@ -18,7 +18,7 @@ export function isPreviewable(type: string): boolean {
 	return type === MARKDOWN || type === JSON_TYPE || type === PLAIN || DELIMITED.has(type);
 }
 
-/** Whether the viewer draws a file's pages: a PDF, which app/panel.js renders with PDF.js from the file itself. */
+/** Whether the viewer draws a file's pages: a PDF, which app/pdf.js renders with PDF.js from the file itself. */
 export function isPdf(type: string): boolean {
 	return type === "application/pdf";
 }
