@@ -1130,6 +1130,39 @@ test("a screens' page that names another host's scripts is refused, and a bundle
 	assert.equal(loadsFromElsewhere("<!-- <script src=x></script> --><p>fine</p>"), false);
 });
 
+test("a screens' page is read as a browser reads it, whatever hides a script from a hasty eye, or looks like one", async () => {
+	const { loadsFromElsewhere } = await import("../src/agent/screens.ts");
+	const script = "<script src=https://x.example/y.js></script>";
+	// What a browser finds in each, checked in Chromium.
+	for (const loads of [
+		`<!-->${script}`,
+		`<!--->${script}`,
+		`<!-- a --!>${script}`,
+		`<p title=it's>${script}`,
+		`<p title=5">${script}`,
+		`<p title="a>b">${script}`,
+		`<title>a</titles></title >${script}`,
+		`</p title="${script}">${script}`,
+		"<script\n\tsrc = 'https://x.example/y.js'/>",
+	]) {
+		assert.equal(loadsFromElsewhere(loads), true, loads);
+	}
+	for (const text of [
+		`<!-- ${script}`,
+		`<!-- -- > ${script} -->`,
+		`<p title="${script}">`,
+		`<p title='${script}`,
+		`<title>${script}</title>`,
+		`<style>a::after{content:"</styles>${script}"}</style>`,
+		`<?xml ${script}`.replace("</script>", ""),
+		`</p title="${script}">`,
+		"<base",
+		"<link-list href=x rel=stylesheet>",
+	]) {
+		assert.equal(loadsFromElsewhere(text), false, text);
+	}
+});
+
 test("a screen's call keeps that it showed one, never the screen, and the answer shows a chip that opens it", async () => {
 	const { callStates, isScreen, isStep } = await import("../src/agent/steps.ts");
 	const { Entries } = await import("../src/ui/chat.tsx");
