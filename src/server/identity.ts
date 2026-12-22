@@ -55,8 +55,10 @@ export function accessIdentity(
 		now = Date.now,
 	}: { fetchKeys?: (url: string) => Promise<Response>; now?: () => number } = {},
 ): Identify {
-	const issuer = `https://${access.team}.cloudflareaccess.com`;
-	const certs = `${issuer}/cdn-cgi/access/certs`;
+	const teamHost = `${access.team}.cloudflareaccess.com`;
+	const certs = `https://${teamHost}/cdn-cgi/access/certs`;
+	// A host's name is the same in any case, so ACCESS_TEAM is too.
+	const issuer = new RegExp(`^https://${teamHost.replaceAll(".", "\\.")}$`, "i");
 	let keys: HonoJsonWebKey[] = [];
 	let fetchedAt = Number.NEGATIVE_INFINITY;
 	let failedAt = Number.NEGATIVE_INFINITY;
