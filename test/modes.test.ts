@@ -144,7 +144,10 @@ test("a call with a reason of its own to ask does, though its tool is allowed fo
 		[fetchTool],
 		noVerdict,
 		() => "ask",
-		() => async (args) => ((args as { url: string }).url === lives ? "approvalBecauseNewVersion" : undefined),
+		() => ({
+			because: async (args) => ((args as { url: string }).url === lives ? "approvalBecauseNewVersion" : undefined),
+			actsAs: async () => "ann",
+		}),
 	);
 	await withHarness(async (harness, id) => {
 		await call(harness, id, fetchTool, "h", { url: "https://h.example" }, approvals);

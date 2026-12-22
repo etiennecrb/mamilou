@@ -355,10 +355,11 @@ type AllowedData = {
 };
 
 /**
- * A call held for approval: its tool, its arguments as one string (`argumentsKey` in `modes.ts`), and whether auto mode
- * or a condition of the call asked (`auto`), whose card allows that call only.
+ * A call held for approval: its tool, its arguments as one string (`argumentsKey` in `modes.ts`), whether auto mode or
+ * a condition of the call asked (`auto`), whose card allows that call only, and whom it would act as (`as`, `AskWhen`),
+ * as whom alone the answer lets it go; none for a call that acts as nobody in particular.
  */
-type HeldCall = { tool: string; arguments: string; auto?: boolean };
+type HeldCall = { tool: string; arguments: string; auto?: boolean; as?: string };
 
 export const Allowed = defineDoc<AllowedData>({
 	kind: "app.allowed",

@@ -344,6 +344,58 @@ test("a person who may build changes one of the family's apps from a private con
 	}
 });
 
+test("a yes about a person's own app never publishes the family's of the same name, whenever the conversation is shared", async () => {
+	fauxApps.reset();
+	const setup = devCliquet();
+	/** Run once, while the service is first asked which apps are published, as the approval of a publish asks. */
+	let meanwhile: (() => Promise<unknown>) | undefined;
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		connect: async (url, headers) => {
+			const connection = await setup.connect?.(url, headers);
+			assert.ok(connection);
+			return {
+				...connection,
+				callTool: async (name, args) => {
+					const now = name === "list_apps" ? meanwhile : undefined;
+					if (now !== undefined) {
+						meanwhile = undefined;
+						await now();
+					}
+					return connection.callTool(name, args);
+				},
+			};
+		},
+	});
+	try {
+		const zoe = agent.as(ZOE);
+		const zoeLogin = await loginOf(agent, ZOE);
+		const published = () => [whoChanged(`${zoeLogin}/shopping`).length, whoChanged("family/shopping").length];
+
+		// Their first version, which asks nobody: the conversation is shared while the app looks whether it is one.
+		const first = await chat(zoe, "hello", "yes-first");
+		meanwhile = () => zoe.share(first, true);
+		await say(zoe, first, "build the shopping app", "yes-first-build");
+		assert.deepEqual(published(), [1, 0], "it goes as it was asked about, theirs");
+
+		// Their second version waits on a card: the conversation is shared before they allow it.
+		const second = await chat(zoe, "hello", "yes-second");
+		await zoe.send((await zoe.get(second)) as never, { text: "build the shopping app", files: [] }, "yes-build", "en");
+		const card = await buildCard(zoe, second);
+		assert.ok(card, "a new version of an app that holds data asks first");
+		await zoe.share(second, true);
+		const conversation = await zoe.get(second);
+		assert.ok(conversation);
+		assert.equal(await zoe.approve(conversation, card, BUILD, "once", "en"), "sent");
+		await conversation.waitForIdle(context);
+		await say(zoe, second, "build the shopping app", "yes-build-again");
+		assert.deepEqual(published(), [1, 0], "the same call would now make the family's: the yes was not for it");
+		assert.equal((await zoe.list("en")).find((chat) => chat.id === second)?.waiting, true, "so it asks again");
+	} finally {
+		await agent.close();
+	}
+});
+
 test("an app made in a private conversation stays the person's, even named like a family app by its name alone, and a family name that is no app is refused", async () => {
 	fauxApps.reset();
 	const agent = await openApps();

@@ -730,30 +730,37 @@ test("a build that publishes a new version of an app that holds data asks first;
 	const build = apps.asksWhen("mcp__family_apps__build_app");
 	const publish = 'builder.check()\nbuilder.publish("first version")';
 	assert.equal(
-		await build?.({ app: "shopping", code: "builder.check()" }, conversation, context),
+		await build?.because({ app: "shopping", code: "builder.check()" }, conversation, context),
 		undefined,
 		"a draft goes",
 	);
-	assert.equal(await build?.({ app: "chores", code: publish }, conversation, context), undefined, "a new app goes");
 	assert.equal(
-		await build?.({ app: "draft", code: publish }, conversation, context),
+		await build?.because({ app: "chores", code: publish }, conversation, context),
+		undefined,
+		"a new app goes",
+	);
+	assert.equal(
+		await build?.because({ app: "draft", code: publish }, conversation, context),
 		undefined,
 		"one never published holds no data",
 	);
-	assert.equal(await build?.({ app: "shopping", code: publish }, conversation, context), "approvalBecauseNewVersion");
 	assert.equal(
-		await build?.({ app: "shopping", code: 'p = builder.publish\np("again")' }, conversation, context),
+		await build?.because({ app: "shopping", code: publish }, conversation, context),
+		"approvalBecauseNewVersion",
+	);
+	assert.equal(
+		await build?.because({ app: "shopping", code: 'p = builder.publish\np("again")' }, conversation, context),
 		"approvalBecauseNewVersion",
 		"a publish reached another way asks too",
 	);
 	assert.equal(
-		await build?.({ app: "family/shopping", code: publish }, conversation, context),
+		await build?.because({ app: "family/shopping", code: publish }, conversation, context),
 		"approvalBecauseNewVersion",
 		"named with its owner, it is the same app",
 	);
 	listed = undefined;
 	assert.equal(
-		await build?.({ app: "chores", code: publish }, conversation, context),
+		await build?.because({ app: "chores", code: publish }, conversation, context),
 		"approvalBecauseNewVersion",
 		"unsure, it asks",
 	);
@@ -806,16 +813,19 @@ test("publishing a family app from a private conversation asks first, listed as 
 		const build = apps.asksWhen("mcp__family_apps__build_app");
 		const publish = 'builder.publish("Renames the app, asked by Zoé")';
 		assert.equal(
-			await build?.({ app: "family/shopping", code: publish }, 1 as never, context),
+			await build?.because({ app: "family/shopping", code: publish }, 1 as never, context),
 			"approvalBecauseNewVersion",
 			"a new version of the family's app that holds data waits on a card",
 		);
 		assert.equal(
-			await build?.({ app: "shopping", code: publish }, 1 as never, context),
+			await build?.because({ app: "shopping", code: publish }, 1 as never, context),
 			undefined,
 			"named alone, it is a new app of the person's own",
 		);
-		assert.equal(await build?.({ app: "diary", code: publish }, 1 as never, context), "approvalBecauseNewVersion");
+		assert.equal(
+			await build?.because({ app: "diary", code: publish }, 1 as never, context),
+			"approvalBecauseNewVersion",
+		);
 
 		// Every builder's tool that works on a draft follows the family's app it names; the other tools, a name alone and a
 		// family name that is no app do not.
@@ -839,19 +849,19 @@ test("publishing a family app from a private conversation asks first, listed as 
 		assert.deepEqual(await actsAs("build_app", "family/shopping"), FAMILY_CALLER, "the list kept still says");
 		// Refused only for now, a publish asks first all the same: it may go as the family's account once the list reads.
 		assert.equal(
-			await build?.({ app: "family/later", code: publish }, 1 as never, context),
+			await build?.because({ app: "family/later", code: publish }, 1 as never, context),
 			"approvalBecauseNewVersion",
 		);
 		barred = true;
 		assert.equal(
-			await build?.({ app: "family/later", code: publish }, 1 as never, context),
+			await build?.because({ app: "family/later", code: publish }, 1 as never, context),
 			undefined,
 			"but one refused because its person may not build is refused whatever the list says, so it asks nobody",
 		);
 		barred = false;
 		down = false;
 		assert.equal(
-			await build?.({ app: "family/nothing", code: publish }, 1 as never, context),
+			await build?.because({ app: "family/nothing", code: publish }, 1 as never, context),
 			undefined,
 			"one the family's list says it has not is refused, so it asks nobody",
 		);
@@ -860,14 +870,15 @@ test("publishing a family app from a private conversation asks first, listed as 
 	}
 });
 
-test("a call whose condition says why asks first whatever its mode, and its card allows that call only", async () => {
+test("a call whose condition says why asks first whatever its mode, and its card allows that call only, as whom it acts then", async () => {
 	const { Harness, createRegistry, defineExtension, defineTool } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
 	const { obj, str } = await import("@earendil-works/pi-schema");
 	const { buildModels } = await import("../src/agent/models.ts");
-	const { approvalExtension } = await import("../src/agent/modes.ts");
+	const { allow, approvalExtension } = await import("../src/agent/modes.ts");
 	const { Allowed } = await import("../src/agent/connectors.ts");
 	const ran: string[] = [];
+	let actsAs = "own zoe";
 	const publish = defineTool({
 		name: "mcp__builder__publish",
 		description: "Publish.",
@@ -889,8 +900,11 @@ test("a call whose condition says why asks first whatever its mode, and its card
 			[publish],
 			async () => undefined,
 			() => "always",
-			() => async (args) =>
-				(args as { app: string }).app === "shopping" ? ("approvalBecauseNewVersion" as const) : undefined,
+			() => ({
+				because: async (args) =>
+					(args as { app: string }).app === "shopping" ? ("approvalBecauseNewVersion" as const) : undefined,
+				actsAs: async () => actsAs,
+			}),
 		).wraps;
 		const wrap = wraps?.[0];
 		assert.ok(wrap !== undefined && "tool" in wrap);
@@ -913,6 +927,22 @@ test("a call whose condition says why asks first whatever its mode, and its card
 			"its card allows that call only, never the tool for the rest of the conversation",
 		);
 		assert.deepEqual(ran, ["chores"]);
+
+		const yes = (callId: string) => harness.commit((tx) => allow(tx, id, callId, "once", { by: ZOE, at: 0 }), context);
+		assert.equal(await yes("c2"), true);
+		actsAs = "family";
+		assert.deepEqual((await run("c3", "shopping")).details, held.details, "made as someone else, it asks again");
+		actsAs = "own zoe";
+		assert.equal((await run("c4", "shopping")).output?.[0]?.text, "published shopping", "as Zoe, it goes");
+		assert.deepEqual((await run("c5", "shopping")).details, held.details, "once");
+		// One held before the app kept whom it would act as.
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Allowed, id);
+			delete doc.held?.c5?.as;
+		}, context);
+		assert.equal(await yes("c5"), true);
+		assert.equal((await run("c6", "shopping")).output?.[0]?.text, "published shopping");
+		assert.deepEqual(ran, ["chores", "shopping", "shopping"]);
 	} finally {
 		await harness.close(context);
 	}
