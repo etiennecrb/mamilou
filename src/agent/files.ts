@@ -37,6 +37,9 @@ const HEAD_BYTES = 4096;
 /** Longest file name kept, its extension included. */
 const NAME_MAX = 120;
 
+/** The same in bytes, which is what file systems count: 255 at most, a number after the name included (`numbered`). */
+const NAME_BYTES_MAX = 240;
+
 /** Where a conversation's attachments are in its workspace, relative to its directory. */
 export const ATTACHMENTS_DIR = "attachments";
 /** Where a conversation's assets are in its workspace, relative to its directory. */
@@ -357,31 +360,35 @@ export function fileType(bytes: Uint8Array, name: string): string {
 
 /**
  * A file name fit for the workspace and a download: its last path segment, without control characters, at most
- * NAME_MAX characters with its extension kept. A name with nothing left is `file`.
+ * NAME_MAX characters and NAME_BYTES_MAX bytes with its extension kept. A name with nothing left is `file`.
  */
 export function cleanName(raw: string): string {
 	// A lone surrogate, which a model's or a JSON string can carry, cannot be encoded for a download's header. A name
 	// reaches the prompt's index and the page, so it keeps nothing a reader cannot see, such as an override that would
 	// show `exe.pdf` for `fdp.exe`.
 	const base = raw.toWellFormed().split(/[/\\]/).at(-1) ?? "";
-	let name = visible(base)
+	const name = visible(base)
 		.replace(/\p{Cc}/gu, "")
 		.replace(/\s+/g, " ")
 		.trim();
 	if (name === "" || name === "." || name === "..") {
 		return "file";
 	}
-	if (name.length > NAME_MAX) {
-		const dot = name.lastIndexOf(".");
-		const extension = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
-		// The cut never splits a character outside the BMP, such as an emoji, in two.
-		let keep = NAME_MAX - extension.length;
-		if (/[\uD800-\uDBFF]/.test(name[keep - 1] ?? "")) {
-			keep -= 1;
-		}
-		name = `${name.slice(0, keep).trimEnd()}${extension}`;
+	const fits = (candidate: string) => candidate.length <= NAME_MAX && Buffer.byteLength(candidate) <= NAME_BYTES_MAX;
+	if (fits(name)) {
+		return name;
 	}
-	return name;
+	const dot = name.lastIndexOf(".");
+	const extension = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
+	// Character by character, so that one outside the BMP, such as an emoji, is never split in two.
+	let kept = "";
+	for (const char of name.slice(0, name.length - extension.length)) {
+		if (!fits(`${kept}${char}${extension}`)) {
+			break;
+		}
+		kept += char;
+	}
+	return `${kept.trimEnd()}${extension}`;
 }
 
 /** `name` numbered for its `n`th copy: `facture.pdf`, `facture (2).pdf`. */

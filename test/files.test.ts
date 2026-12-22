@@ -24,7 +24,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const files = await import("../src/agent/files.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
-const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, openFileStore } = files;
+const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, numbered, openFileStore } = files;
 const { artifactPath, handOvers, inWorkspace } = await import("../src/agent/artifacts.ts");
 const { workspaceExtension } = await import("../src/agent/workspace.ts");
 const { ARTIFACT_TOOL } = await import("../src/agent/files.ts");
@@ -92,6 +92,14 @@ test("a file name keeps its last path segment, loses control characters, and is 
 	// Nor anything a reader cannot see, which could pass `fdp.exe` off as `exe.pdf` or hide words from the prompt.
 	assert.equal(cleanName("photo\u202Egnp.exe"), "photognp.exe");
 	assert.equal(cleanName("report\u{E0049}\u{E0047}.pdf"), "report.pdf");
+});
+
+test("a file name is cut to what a file system takes, in bytes too, splitting no character", () => {
+	for (const word of ["日本語の長い題名", "Ελληνικά", "👩‍👧‍👦🎂"]) {
+		const name = cleanName(`${word.repeat(20)}.pdf`);
+		assert.ok(Buffer.byteLength(numbered(name, 100)) <= 255, "a number after it included");
+		assert.ok(name.endsWith(".pdf") && name.length > 60 && name.isWellFormed(), name);
+	}
 });
 
 test("the store keeps one copy per content, and refuses a file past the limit leaving nothing behind", async () => {
