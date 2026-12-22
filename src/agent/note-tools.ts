@@ -296,7 +296,11 @@ const editNote = defineTool({
 			refuseUnseenNumber(visible, mergeInto, seen, thread.project);
 			const revisions = new Map((await tx.doc(Notes)).notes.map((note) => [note.id, note.revision]));
 			const edited = await editNotes(tx, edit, by, audience);
-			await seeNote(tx, api.conversationId, edited.note, by.at);
+			// The note it names, and the one that was merged into.
+			const written = new Set([edited.note.id, ...edited.changed]);
+			for (const note of edited.data.notes.filter(({ id }) => written.has(id))) {
+				await seeNote(tx, api.conversationId, note, by.at);
+			}
 			return { result: edited, before: revisions.get(edited.note.id) };
 		}, context);
 		// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
