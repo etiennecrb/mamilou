@@ -256,21 +256,13 @@ async function speakInCloud(chunks, language, waking) {
 	};
 	let next = fetchAt(0);
 	for (let index = 0; index < chunks.length; index++) {
-		let buffer;
 		try {
-			buffer = await next;
-		} catch (error) {
-			if (own === session) {
-				fallBack(chunks.slice(index), language, error);
+			const buffer = await next;
+			if (own !== session) {
+				return;
 			}
-			return;
-		}
-		if (own !== session) {
-			return;
-		}
-		const playing = play(buffer);
-		next = index + 1 < chunks.length ? fetchAt(index + 1) : undefined;
-		try {
+			const playing = play(buffer);
+			next = index + 1 < chunks.length ? fetchAt(index + 1) : undefined;
 			await playing;
 		} catch (error) {
 			if (own === session) {
