@@ -63,6 +63,15 @@ test("a token Access signed names its person, by address; anything else names no
 	});
 	assert.equal(await identify(request(await Jwt.sign(claims(), key.sign))), "marie@example.org");
 	assert.deepEqual(fetched, [`${ISSUER}/cdn-cgi/access/certs`], "the team's keys");
+	const capital = accessIdentity(
+		{ ...ACCESS, team: "Family" },
+		{ fetchKeys: async () => Response.json({ keys: [key.certs] }) },
+	);
+	assert.equal(
+		await capital(request(await Jwt.sign(claims(), key.sign))),
+		"marie@example.org",
+		"a team is a host's name, the same however ACCESS_TEAM writes it",
+	);
 
 	assert.equal(await identify(request()), undefined, "no token");
 	assert.equal(await identify(request("not a token")), undefined);
