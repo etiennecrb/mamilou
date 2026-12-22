@@ -1,7 +1,6 @@
 import type { Hono } from "hono";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
 import { CREATE_MAX } from "../../agent/calendar.ts";
-import { UnknownEntry } from "../../agent/model-choice.ts";
 import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
 
 /** The call a card's form answers: a provider's own call ID, only ever compared with the ones stored. */
@@ -136,7 +135,7 @@ export function cardRoutes(app: Hono<Env>): void {
 	// A decision on a proposed schedule: approved, for the person or the family, on an entry of MODELS, or not. The app
 	// writes the schedule itself, as the card showed it, never the model. A card no longer open is a conflict, as for a
 	// question. The entry is the one the card showed or the person chose, empty to follow `default`; a card without one
-	// takes the conversation's. A name that is no entry is a forged or stale request.
+	// takes the conversation's.
 	app.post(
 		"/c/:id/schedule",
 		onConversation(async (c, conversation) => {
@@ -148,15 +147,14 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const family = form.family === undefined ? undefined : form.family === "1";
 			const entry = form.entry === undefined ? undefined : field(form, "entry") || null;
-			let result: "sent" | "closed";
-			try {
-				result = await me(c).decideSchedule(conversation, call, decision === "approve", family, languageOf(c), entry);
-			} catch (error) {
-				if (error instanceof UnknownEntry) {
-					return c.text("No such model", 400);
-				}
-				throw error;
-			}
+			const result = await me(c).decideSchedule(
+				conversation,
+				call,
+				decision === "approve",
+				family,
+				languageOf(c),
+				entry,
+			);
 			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
 		}),
 	);
