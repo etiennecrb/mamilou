@@ -51,10 +51,11 @@ const keepsReading = (name, node, mutation) =>
 
 const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor, keepsReading];
 
-// A line that says why a limit refused a button keeps what it says while it shows (app/transcript.js): the server's
-// HTML draws it hidden and empty, a snapshot of the transcript, a recap landing, morphs the turn it is in, and the live
-// part, where a queued message's Send now is, is morphed ten times a second while an answer streams.
-const showsRefusal = (node) => node.classList?.contains("limit-refusal") && !node.hidden;
+// A line the page writes in keeps what it says while it shows, since the server's HTML draws it hidden and empty: why a
+// limit refused a button (app/transcript.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
+// and the live part, where a queued message's Send now is, ten times a second while an answer streams; and how adding
+// documents goes (app/library.js), as each one added draws the page again.
+const showsWords = (node) => node.matches?.(".limit-refusal, [data-library-status]") && !node.hidden;
 
 // A form being filled in stays as it is, whatever is drawn around it, until its own answer takes its place: one open in
 // place of what it edits (`data-note-form`), with what holds it, and one always there (`data-live-form`) that the
@@ -98,7 +99,7 @@ if (window.Idiomorph) {
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
 	callbacks.beforeNodeMorphed = (node, next) => {
-		if (showsRefusal(node) || holdsForm(node)) {
+		if (showsWords(node) || holdsForm(node)) {
 			return false;
 		}
 		dropRequest(node, next);

@@ -366,7 +366,8 @@ export function LibrarySection({
 				/>
 			</header>
 			<p class="text-sm text-muted-foreground">{t(language, project ? "projectLibraryHint" : "libraryHint")}</p>
-			<p class="text-sm" role="status" data-library-status hidden />
+			{/* Says how adding documents goes (app/library.js), a line for each refused. */}
+			<p class="text-sm whitespace-pre-line" role="status" data-library-status hidden />
 			{files.length === 0 ? (
 				<EmptyState icon={<FileTextIcon />} text={t(language, "libraryEmpty")} />
 			) : (

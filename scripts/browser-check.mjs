@@ -7,15 +7,15 @@
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
 // search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a list ticked
 // while someone else changes it, forms kept as the page is drawn around them, the archive a page's search opened, a
-// card's answers kept as the transcript is drawn again, a note's change undone from its chip, what rises into place on
-// a send, a message shown as it leaves on a slow network and put back when it fails, a page back online that loads
-// again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model
-// picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
-// editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a phone,
-// the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
-// sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from
-// the family once their address was typed. What a context changes is its own, but for the faux apps service's one app,
-// which the contexts take turns with (`withApp`).
+// document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
+// rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page back
+// online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the
+// composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone,
+// and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at the left;
+// and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that
+// slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
+// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
+// service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1225,6 +1225,63 @@ async function checkPageSearch({ page, base, name, at, check }) {
 	);
 }
 
+/**
+ * Two documents added to a library at once, or the second while the first is on its way, the first refused: why is said
+ * once the second is in, and stays though the page was drawn again. Without a sandbox the instance has no library: a
+ * section of its markup stands in for one, on the page whose stream has the least to say, and the answers are made up.
+ * A refusal is an error in the console: the page is not watched for them.
+ */
+async function checkLibrary({ context, base, name, at, check }) {
+	at("adding two documents, the first refused");
+	const page = await open(context, `${base}/scheduled`);
+	const section = (documents) =>
+		`<section class="library"><p role="status" data-library-status hidden></p>
+		<input type="file" multiple data-library-upload="/notes/1/files" data-uploading="{name}…" data-failed="{name}?">
+		<ul>${documents}</ul></section>`;
+	const answer = (status, body) => (route) => route.fulfill({ status, contentType: "text/html; charset=utf-8", body });
+	const refused = '<li class="file-chip" data-refused><span class="file-chip-meta">too large</span></li>';
+	const uploaded = '<li class="file-chip" data-upload><input type="hidden" name="file" value="b"></li>';
+	const late = async (route) => {
+		await sleep(300);
+		await answer(413, refused)(route);
+	};
+	const upload = { "a.txt": late, "b.txt": answer(200, uploaded) };
+	await page.route("**/files", (route) => upload[route.request().headers()["x-file-name"]](route));
+	await page.route("**/notes/1/files", answer(200, section("<li>b.txt</li>")));
+	await page.evaluate((markup) => {
+		document.getElementById("notes-main").innerHTML = markup;
+	}, section(""));
+	const buffer = Buffer.from("words");
+	const files = Object.keys(upload).map((file) => ({ name: file, mimeType: "text/plain", buffer }));
+	const line = page.locator("#notes-main [data-library-status]");
+	const said = async () => ((await line.isVisible()) ? await line.textContent() : undefined);
+	const added = () => page.waitForResponse("**/notes/1/files", { timeout: 10_000 });
+	const once = added();
+	await page.setInputFiles("#notes-main input[data-library-upload]", files);
+	await once;
+	await page.waitForTimeout(300);
+	await page.evaluate((markup) => {
+		const main = document.getElementById("notes-main");
+		const swap = { swapStyle: "morph:innerHTML", swapDelay: 0, settleDelay: 0 };
+		htmx.swap(main, markup, swap, { contextElement: main });
+	}, section("<li>b.txt, described</li>"));
+	await page.waitForTimeout(300);
+	const together = await said();
+	const again = added();
+	for (const file of files) {
+		await page.setInputFiles("#notes-main input[data-library-upload]", file);
+	}
+	await again;
+	await page.waitForTimeout(300);
+	const meanwhile = await said();
+	check(
+		`${name}: a document refused says why, once those added with it, or picked meanwhile, are in`,
+		together === "a.txt: too large" && meanwhile === together,
+		JSON.stringify({ together, meanwhile }),
+	);
+	await page.close();
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -1970,6 +2027,7 @@ async function sweep(
 	await checkRefusedTick({ context: unworked, base, note, name, at, check });
 	await checkForms({ page: noting, look, name, at, check });
 	await checkPageSearch({ page: noting, base, name, at, check });
+	await checkLibrary({ context: unworked, base, name, at, check });
 	await noting.close();
 
 	if (resume) {
