@@ -606,6 +606,55 @@ export function connectors(deps: ConnectorDeps) {
 	const isAvailable = (id: string) => installed().some(({ connector }) => connector.id === id);
 
 	/**
+	 * What `person`'s conversation `id` has of the connectors, inside `tx`: each extension of theirs, with whether it is
+	 * on (`wanted`), and the tools of a connector each person's that its person turned off for themselves (`hidden`): not
+	 * offered to the model, besides being refused at the call (`modes.ts`).
+	 */
+	async function connectorsFor(
+		tx: Tx,
+		id: ConversationId,
+		person: string,
+	): Promise<{ wanted: Map<Extension, boolean>; hidden: ToolRegistration[] }> {
+		const wanted = new Map<Extension, boolean>();
+		const hidden: ToolRegistration[] = [];
+		let searched = false;
+		const own = await tx.doc(Allowed, id);
+		const choices = await tx.doc(Connections);
+		const listed = installed();
+		// Whether it is shared matters only for a connector each person's.
+		const signing = listed.some(({ personal }) => personal !== undefined);
+		const shared = signing && (await deps.isShared(tx, id));
+		const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
+		const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
+		for (const { connector, extensions, brought, fallback, personal } of listed) {
+			const on = allowed.has(connector.id) && connectorOn(connector.id, own, choices, person, fallback);
+			for (const extension of extensions) {
+				wanted.set(extension, on);
+			}
+			for (const extension of brought) {
+				wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
+			}
+			// Only a connector the owner added is each person's, and has its tools found by search.
+			if (!on || connector.builtIn) {
+				continue;
+			}
+			const tools = extensions.flatMap((extension) => extension.tools ?? []);
+			const off =
+				personal === undefined
+					? []
+					: tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never");
+			hidden.push(...off);
+			// The search is there while it may find a tool: one neither on the owner's Never nor turned off by its person.
+			searched ||= tools.some((tool) => !off.includes(tool) && deps.mode(tool.name) !== "never");
+		}
+		const search = byName(TOOL_SEARCH_EXTENSION);
+		if (search !== undefined) {
+			wanted.set(search, searched);
+		}
+		return { wanted, hidden };
+	}
+
+	/**
 	 * Inside commit `tx`, select or drop each extension of `change` for conversation `id` and, given its `person`, each
 	 * connector's as its own switches and that person's choices say, and the search of the added connectors' tools
 	 * while one of them is on with a tool to find; nothing when the stored selection already says so. Every change to a
@@ -618,46 +667,8 @@ export function connectors(deps: ConnectorDeps) {
 		change: ReadonlyMap<Extension, boolean>,
 		person?: string,
 	): Promise<void> {
-		const wanted = new Map(change);
-		// The tools of a connector each person's that its person turned off for themselves: not offered to the model,
-		// besides being refused at the call (`modes.ts`).
-		const hidden: ToolRegistration[] = [];
-		if (person !== undefined) {
-			let searched = false;
-			const own = await tx.doc(Allowed, id);
-			const choices = await tx.doc(Connections);
-			const listed = installed();
-			// Whether it is shared matters only for a connector each person's.
-			const signing = listed.some(({ personal }) => personal !== undefined);
-			const shared = signing && (await deps.isShared(tx, id));
-			const signIns = signing ? await tx.doc(SignInsDoc) : undefined;
-			const allowed = new Set(offered(listed, signIns, person, shared).map(({ connector }) => connector.id));
-			for (const { connector, extensions, brought, fallback, personal } of listed) {
-				const on = allowed.has(connector.id) && connectorOn(connector.id, own, choices, person, fallback);
-				for (const extension of extensions) {
-					wanted.set(extension, on);
-				}
-				for (const extension of brought) {
-					wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
-				}
-				// Only a connector the owner added is each person's, and has its tools found by search.
-				if (!on || connector.builtIn) {
-					continue;
-				}
-				const tools = extensions.flatMap((extension) => extension.tools ?? []);
-				const off =
-					personal === undefined
-						? []
-						: tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never");
-				hidden.push(...off);
-				// The search is there while it may find a tool: one neither on the owner's Never nor turned off by its person.
-				searched ||= tools.some((tool) => !off.includes(tool) && deps.mode(tool.name) !== "never");
-			}
-			const search = byName(TOOL_SEARCH_EXTENSION);
-			if (search !== undefined) {
-				wanted.set(search, searched);
-			}
-		}
+		const connectors = person === undefined ? undefined : await connectorsFor(tx, id, person);
+		const wanted = new Map([...change, ...(connectors?.wanted ?? [])]);
 		const stored = await tx.doc(AgentDoc, id);
 		const selection = reselect(stored.extensions, wanted, defaults(), byName);
 		if (selection !== undefined) {
@@ -665,7 +676,7 @@ export function connectors(deps: ConnectorDeps) {
 		}
 		// Written by name, as Pi Durable writes the tools a search loads: a found tool whose connector is off now, so
 		// not installed for this conversation, keeps its place.
-		const modelTools = person === undefined ? undefined : hiding(stored.modelTools, hidden);
+		const modelTools = connectors === undefined ? undefined : hiding(stored.modelTools, connectors.hidden);
 		if (modelTools === null) {
 			delete stored.modelTools;
 		} else if (modelTools !== undefined) {
