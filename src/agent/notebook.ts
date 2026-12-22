@@ -4,12 +4,14 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
+import { type Conversations, NotYours } from "./conversations.ts";
 import { Files } from "./files.ts";
 import { dropOtherProjects, eraseLibrary, Library } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
 import type { EditRevisions, NotesData, Source } from "./note-model.ts";
 import {
 	editNotes,
+	editsIn,
 	eraseNotesOf,
 	expiredTrash,
 	type NoteEdit,
@@ -24,7 +26,8 @@ import {
 	undoEdit,
 } from "./notes.ts";
 import { reaches } from "./people.ts";
-import { forEachThread, Thread, type ThreadState, versionsOf } from "./threads.ts";
+import { forEachThread, Thread, versionsOf } from "./threads.ts";
+import { wholeView } from "./transcript.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -95,13 +98,15 @@ type NotebookDeps = {
 	/** With a sandbox, a conversation moved into a project brings its files into the project's library. */
 	computer: boolean;
 	/** Conversation `id`'s thread, for what only its owner does; NotYours for anyone else. */
-	ownThread(id: ConversationId, person: string): Promise<ThreadState>;
+	ownThread: Conversations["ownThread"];
+	/** The same, for what everyone who reads it does. */
+	readThread: Conversations["readThread"];
 	/** Tidies a project's summary in the background (`describe.ts`). */
 	tidyProject(note: number): void;
 };
 
 export function notebook(deps: NotebookDeps) {
-	const { harness, computer, ownThread, tidyProject } = deps;
+	const { harness, computer, ownThread, readThread, tidyProject } = deps;
 	return {
 		/**
 		 * What `person` does with notes and projects: `visibleNotes` are those they read, and `by` says a change is
@@ -109,6 +114,21 @@ export function notebook(deps: NotebookDeps) {
 		 */
 		of(person: string, visibleNotes: () => Promise<NotesData>, by: () => Source) {
 			const audience = { person } as const;
+
+			/**
+			 * The revisions of each call of conversation `id`'s transcript that changed note `note`, which its chip acts on:
+			 * NotYours unless they read both.
+			 */
+			async function chipEdits(id: ConversationId, note: number): Promise<EditRevisions[]> {
+				await readThread(id, person);
+				const conversation = await harness.conversation(id, context);
+				if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
+					throw new NotYours(`note ${note} is not one ${person} reads`);
+				}
+				const { entries } = await wholeView(conversation, await conversation.context(context));
+				return editsIn(entries).get(note) ?? [];
+			}
+
 			return {
 				notes: {
 					read: visibleNotes,
@@ -134,9 +154,6 @@ export function notebook(deps: NotebookDeps) {
 					},
 					restore: (id: number, at: number) =>
 						harness.commit((tx) => restoreVersion(tx, id, at, by(), audience), context),
-					/** An answer's edit of a note undone from its chip, or done again (`undoEdit`). */
-					undo: (id: number, edit: EditRevisions, seen: number, redo: boolean) =>
-						harness.commit((tx) => undoEdit(tx, id, edit, seen, redo, by(), audience), context),
 					async purge(ids: readonly number[]) {
 						const visible = new Set((await visibleNotes()).notes.map((note) => note.id));
 						return harness.commit(
@@ -165,9 +182,39 @@ export function notebook(deps: NotebookDeps) {
 							});
 						}, context);
 					},
-					/** Their note given to the family from its chip under an answer, as it was at `seen` (`shareFromChip`). */
-					shareFromChip: (id: number, seen: number) =>
-						harness.commit((tx) => shareFromChip(tx, id, seen, by(), audience), context),
+				},
+				/** The chips under an answer, each for one note it changed. */
+				chips: {
+					/**
+					 * Undo an answer's `edit` of note `note` in conversation `id`, from its chip, or do it again (`redo`): only for a
+					 * conversation and a note they read, and an edit its transcript holds. A NoteError says why it cannot be made.
+					 */
+					async undoEdit(
+						id: ConversationId,
+						note: number,
+						edit: EditRevisions,
+						seen: number,
+						redo: boolean,
+					): Promise<void> {
+						const calls = await chipEdits(id, note);
+						const made = calls.some((call) => call.after === edit.after);
+						const from = calls.some((call) => call.before === edit.before);
+						if (!made || !from) {
+							throw new NotYours(`conversation ${id} made no such edit of note ${note}`);
+						}
+						await harness.commit((tx) => undoEdit(tx, note, edit, seen, redo, by(), audience), context);
+					},
+					/**
+					 * Give note `note` to the family from its chip under an answer of conversation `id`, as the chip drew it at
+					 * revision `seen`: only for a conversation and a note they read, which its transcript started. A NoteError says why
+					 * it cannot be given: the family's already, a project, in the trash, or changed since (`shareFromChip`).
+					 */
+					async shareNote(id: ConversationId, note: number, seen: number): Promise<void> {
+						if (!(await chipEdits(id, note)).some((call) => call.before === undefined)) {
+							throw new NotYours(`conversation ${id} did not start note ${note}`);
+						}
+						await harness.commit((tx) => shareFromChip(tx, note, seen, by(), audience), context);
+					},
 				},
 				/**
 				 * Projects: a layer over a note, which conversations belong to (`notes.ts`, `app.thread`). A person makes them,
