@@ -84,7 +84,7 @@ export function appExtensions({ settings, store, now, computer, familyApps, skil
 	if (computer) {
 		// `read`, `write`, `edit` and `bash` exist only with a sandbox to run them in (`sandbox.ts`); without one there is
 		// no environment, and they would only fail with "No execution environment is configured". Without an image
-		// processor: the app decodes no image, `read` gets them shrunk in the sandbox (`workspace.ts`).
+		// processor: the app decodes no image, `read` gets them shrunk in the sandbox (`image-copy.ts`).
 		tail.push(install(createCodingTools()));
 		// `create_artifact` and the copying of attachments into the workspace go with them.
 		tail.push(install(workspaceExtension(store)));

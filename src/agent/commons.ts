@@ -408,7 +408,7 @@ export function commonsExtension(
 					const kept = await keepPicture(image.file, api, context);
 					const caption = cleanCaption(image.caption);
 					pictures.push({ ...kept, shown: true, ...(caption === undefined ? {} : { caption }) });
-					// The workspace gets it before the next coding tool runs (`workspace.ts`).
+					// The workspace gets it before the next coding tool runs (`placing.ts`).
 					const where =
 						api.env === undefined ? "" : `, in your workspace as ${workspacePath(kept.asset)} (${sizeOf(kept)})`;
 					lines.push(`${index + 1}. Shown${where}, credited ${creditLine(kept.source)}.`);

@@ -10,7 +10,7 @@
 // conversation's `app.files`. A conversation reads its project's files without asking (`library_open`), and nothing of
 // another project's. The model never grants anything: a hostile page can at most make a card appear.
 //
-// A granted file is copied into the conversation's own directory before its next command (`workspace.ts`), as an
+// A granted file is copied into the conversation's own directory before its next command (`placing.ts`), as an
 // attachment is, so the sandbox boundary does not change. A library's bytes are in DATA_DIR/files with every other
 // file's, and `sweep()` keeps those a library lists, its earlier versions included.
 
