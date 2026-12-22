@@ -28,14 +28,9 @@ import { payerOf } from "./caps.ts";
 import { catalog } from "./catalog.ts";
 import { type ChatSummary, chatList } from "./chat-list.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
-import {
-	type CliquetAccounts,
-	CliquetPeople,
-	callerKey,
-	cliquetAccounts,
-	FAMILY_ACCOUNT,
-	isLeaving,
-} from "./cliquet-accounts.ts";
+import { type CliquetAccounts, callerKey, cliquetAccounts } from "./cliquet-accounts.ts";
+import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
+import { CliquetPeople, isLeaving } from "./cliquet-people.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
 import { connectorHost } from "./connector-host.ts";
 import { connectorPages } from "./connector-pages.ts";

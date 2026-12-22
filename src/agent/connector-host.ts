@@ -138,7 +138,7 @@ type FamilyAppsReach = {
 	connection(caller?: AppsCaller): AppsConnection;
 	/**
 	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or the sentence the model
-	 * reads when nobody may make it (`cliquet-accounts.ts`).
+	 * reads when nobody may make it (`apps-callers.ts`).
 	 */
 	callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
 	/** The connection to open instead of the network, with the headers given: the faux Cliquet's (`dev-apps.ts`). */

@@ -6,7 +6,8 @@
 import { type AppRow, FAMILY_LOGIN, namePart, objectOf, ownerPart } from "./apps-model.ts";
 import { AppsError, type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, sameApp } from "./apps-reach.ts";
 import { APP_DESCRIBE_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
-import { type AppsCaller, type CliquetAccounts, FAMILY_GROUP } from "./cliquet-accounts.ts";
+import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
+import { FAMILY_GROUP } from "./cliquet-login.ts";
 
 /**
  * The role a person's own app is shared with the family's group as when it has several: the one Cliquet's apps give

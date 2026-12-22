@@ -6,7 +6,7 @@ import { defineExtension, type Extension, section } from "@earendil-works/pi-dur
 import { APPS_SERVICE } from "../i18n.ts";
 import { type AppRow, AppsDoc, type KeptApps, viewFor } from "./apps-model.ts";
 import { APPS_EXTENSION } from "./apps-service.ts";
-import { CliquetPeople } from "./cliquet-accounts.ts";
+import { CliquetPeople } from "./cliquet-people.ts";
 import { audienceOf, threadState } from "./threads.ts";
 
 /**

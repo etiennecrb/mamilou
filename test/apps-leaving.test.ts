@@ -1,6 +1,6 @@
 // What removing a person does to their account in the deployment's own Cliquet and to the apps kept
-// (`removeAppsPerson` and `left` in `apps.ts`, `deleteLeft` in `cliquet-accounts.ts`), composed as the removal does:
-// the writer in one commit, then the step after it. The account and its apps go, those the family had included;
+// (`removeAppsPerson` and `left` in `apps-lists.ts`, `deleteLeft` in `cliquet-leaving.ts`), composed as the removal
+// does: the writer in one commit, then the step after it. The account and its apps go, those the family had included;
 // nothing of the leaver stays in the documents; while Cliquet has not confirmed, nothing is made for them or acts as
 // them, and the deletion is tried again; back later, they get another login. The faux Cliquet (`dev-apps.ts`) stands
 // in for the network.
@@ -17,14 +17,13 @@ import { AppsDoc } from "../src/agent/apps-model.ts";
 import { cliquetEmbed } from "../src/agent/cliquet.ts";
 import {
 	type AppsCaller,
-	CliquetPeople,
 	callerKey,
 	callerOfKey,
 	cliquetAccounts,
-	FAMILY_ACCOUNT,
 	FAMILY_CALLER,
-	FAMILY_GROUP,
 } from "../src/agent/cliquet-accounts.ts";
+import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
+import { CliquetPeople } from "../src/agent/cliquet-people.ts";
 import { SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { buildModels } from "../src/agent/models.ts";

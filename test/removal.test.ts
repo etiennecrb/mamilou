@@ -46,9 +46,10 @@ after(() => {
 
 const { context, openAgent, RemovalRefused, Removals } = await import("../src/agent/agent.ts");
 const { AppsDoc } = await import("../src/agent/apps-model.ts");
+const { FAMILY_ACCOUNT } = await import("../src/agent/cliquet-login.ts");
 const { costlyModels } = await import("./costly-model.ts");
 const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
-const { CliquetPeople, FAMILY_ACCOUNT } = await import("../src/agent/cliquet-accounts.ts");
+const { CliquetPeople } = await import("../src/agent/cliquet-people.ts");
 const { Connections, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import("../src/agent/dev-mcp.ts");
