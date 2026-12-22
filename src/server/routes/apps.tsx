@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import type { Conversation } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import type { Agent } from "../../agent/agent.ts";
 import { AppsError, type ScreenAnswer } from "../../agent/apps.ts";
 import { appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
 import { isSha } from "../../agent/files.ts";
@@ -11,9 +10,21 @@ import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
 import { type Language, type MessageKey, t } from "../../i18n.ts";
 import { type AppsPageData, AppsView, AppView } from "../../ui/apps.tsx";
 import { AppPage, AppsPage } from "../../ui/page.tsx";
-import { type Context, type Env, field, languageOf, type Me, pageResponse, SCREEN_CALL_BODY } from "../http.ts";
-import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
+import { frameOf, renderThreads } from "../frame.tsx";
+import {
+	type Context,
+	type Env,
+	field,
+	gate,
+	languageOf,
+	type Me,
+	me,
+	onConversation,
+	pageId,
+	pageResponse,
+	SCREEN_CALL_BODY,
+} from "../http.ts";
+import { keptUntil, onAny, streamSnapshots } from "../stream.ts";
 
 /** The longest screen call a frame may post: a button's arguments are a line's worth of data. */
 const CALL_MAX = 64 * 1024;
@@ -66,16 +77,9 @@ function screenJson(answer: ScreenAnswer, language: Language) {
  * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as them, with no
  * mode and no card.
  */
-export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const { frameOf, me, onConversation, renderThreads } = views;
-
-	for (const path of ["/apps", "/apps/*", "/screens/*", "/c/:id/screens/*"]) {
-		app.use(path, async (c, next) => {
-			if (!agent.appsOn()) {
-				return c.notFound();
-			}
-			await next();
-		});
+export function appRoutes(app: Hono<Env>): void {
+	for (const path of ["/apps/*", "/screens/*", "/c/:id/screens/*"]) {
+		gate(app, path, (c) => c.get("agent").appsOn());
 	}
 
 	/**
@@ -110,7 +114,7 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	/** The Apps page's content, saying why a change was refused; read again from the service only when the page opens. */
 	async function appsMain(c: Context, error?: string, read = false) {
 		const page = await appsPage(me(c), read);
-		return (await (<AppsView page={page} language={languageOf(c)} error={error} />).toString()) ?? "";
+		return (<AppsView page={page} language={languageOf(c)} error={error} />).toString();
 	}
 
 	/**
@@ -130,34 +134,17 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	}
 
 	app.get("/apps", async (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		const [frame, main, notes] = await Promise.all([frameOf(c, my), appsMain(c, undefined, true), my.notes.read()]);
-		const html = await (<AppsPage {...frame} notes={notes} title={t(language, "apps")} main={raw(main)} />).toString();
-		return pageResponse(c, html);
+		const [frame, main, notes] = await Promise.all([frameOf(c), appsMain(c, undefined, true), me(c).notes.read()]);
+		return pageResponse(c, <AppsPage {...frame} notes={notes} title={t(languageOf(c), "apps")} main={raw(main)} />);
 	});
 	app.get("/apps/main", async (c) => c.html(await appsMain(c)));
 	app.get("/apps/stream", (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		let rendered: string | undefined;
+		const { subscribeApps, subscribeThreads } = c.get("agent");
+		// The list as kept: reading the service again is for opening the page, not for every change.
+		const content = keptUntil(subscribeApps, () => appsMain(c));
 		return streamSnapshots(c, "the apps", {
-			render: async () => {
-				// The list as kept: reading the service again is for opening the page, not for every change.
-				rendered ??= (await (<AppsView page={await appsPage(my, false)} language={language} />).toString()) as string;
-				return { sidebar: await renderThreads(my, await my.list(language), undefined, language), notes: rendered };
-			},
-			subscribe: (listener) => {
-				const apps = agent.subscribeApps(() => {
-					rendered = undefined;
-					listener();
-				});
-				const threads = agent.subscribeThreads(listener);
-				return () => {
-					apps();
-					threads();
-				};
-			},
+			render: async () => ({ sidebar: await renderThreads(c), notes: await content.read() }),
+			subscribe: onAny(content.subscribe, subscribeThreads),
 		});
 	});
 
@@ -191,22 +178,19 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 
 	// An app's page, over the whole page: its screen as the app opens it, which shows its views and roles itself.
 	app.get("/apps/:owner/:name", async (c) => {
-		const my = me(c);
 		const shown = appOf(c);
-		const main = (await (<AppView app={shown} language={languageOf(c)} />).toString()) ?? "";
-		const html = await (
-			<AppPage {...(await frameOf(c, my))} path={`/apps/${shown}`} title={appName(shown)} main={raw(main)} />
-		).toString();
-		return pageResponse(c, html);
+		const main = await (<AppView app={shown} language={languageOf(c)} />).toString();
+		return pageResponse(
+			c,
+			<AppPage {...(await frameOf(c))} path={`/apps/${shown}`} title={appName(shown)} main={raw(main)} />,
+		);
 	});
-	app.get("/apps/:owner/:name/stream", (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		return streamSnapshots(c, "an app", {
-			render: async () => ({ sidebar: await renderThreads(my, await my.list(language), undefined, language) }),
-			subscribe: (listener) => agent.subscribeThreads(listener),
-		});
-	});
+	app.get("/apps/:owner/:name/stream", (c) =>
+		streamSnapshots(c, "an app", {
+			render: async () => ({ sidebar: await renderThreads(c) }),
+			subscribe: c.get("agent").subscribeThreads,
+		}),
+	);
 	// An app's screen: the view named, else the one the app opens on, as its page shows it.
 	app.get("/apps/:owner/:name/screens/:view?", async (c) => {
 		const view = c.req.param("view");
@@ -246,11 +230,9 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			} catch {
 				body = undefined;
 			}
-			const { text, sent } = body ?? {};
-			if (typeof text !== "string" || text.trim() === "" || text.length > SCREEN_MESSAGE_MAX) {
-				return c.text("Bad request", 400);
-			}
-			if (typeof sent !== "string" || !/^[\w-]{8,64}$/.test(sent)) {
+			const text = body?.text;
+			const sent = pageId(body?.sent);
+			if (typeof text !== "string" || text.trim() === "" || text.length > SCREEN_MESSAGE_MAX || sent === undefined) {
 				return c.text("Bad request", 400);
 			}
 			await me(c).apps.message(conversation, c.req.param("call") ?? "", call.app, text.trim(), sent, languageOf(c));
@@ -329,10 +311,10 @@ export function appRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	// styles run, it reaches no network, and it has no origin, framed or opened on its own.
 	app.get("/screens/renderer/:sha", async (c) => {
 		const sha = c.req.param("sha");
-		if (!isSha(sha) || !(await agent.isRenderer(sha))) {
+		if (!isSha(sha) || !(await c.get("agent").isRenderer(sha))) {
 			return c.notFound();
 		}
-		const bytes = await readFile(agent.filePath(sha));
+		const bytes = await readFile(c.get("agent").filePath(sha));
 		return c.body(bytes, 200, {
 			"Content-Type": "text/html; charset=utf-8",
 			"Content-Security-Policy": SCREEN_PAGE_POLICY,

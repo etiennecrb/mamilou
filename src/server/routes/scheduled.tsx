@@ -6,10 +6,14 @@ import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { ScheduledPage } from "../../ui/page.tsx";
 import { ScheduleForm } from "../../ui/scheduled.tsx";
+import { projectOptions, projectView, scheduledView, schedulesChanged } from "../contents.tsx";
+import { frameOf, renderThreads } from "../frame.tsx";
 import {
 	type Context,
 	type Env,
 	languageOf,
+	type Me,
+	me,
 	numberParam,
 	pageMain,
 	pageResponse,
@@ -17,7 +21,6 @@ import {
 	wholeNumber,
 } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
 
 /**
  * The Scheduled page (`ui/scheduled.tsx`): the person's schedules and the family's. Its rows behave like a project's
@@ -25,31 +28,23 @@ import type { Views } from "../views.tsx";
  * into `#notes-main`, and its stream sends it again as schedules change and their runs go. An edit's form answers in
  * place while it is refused.
  */
-export function scheduledRoutes(app: Hono<Env>, views: Views): void {
-	const { frameOf, me, projectOptions, projectView, renderThreads, scheduledView, schedulesChanged } = views;
-
+export function scheduledRoutes(app: Hono<Env>): void {
 	/** The answer to a change of a schedule: the content of the page it came from, a project's or this one. */
 	async function scheduleResponse(c: Context, error?: string) {
-		const language = languageOf(c);
-		const my = me(c);
 		const project = projectOn(c);
-		if (project !== undefined) {
-			const view = await projectView(my, language, project, await my.list(language), error);
-			if (view !== undefined) {
-				return c.html(view.main);
-			}
-		}
-		return c.html((await scheduledView(my, language, error)).main);
+		const view =
+			project === undefined ? undefined : await projectView(c, project, await me(c).list(languageOf(c)), error);
+		return c.html((view ?? (await scheduledView(c, error))).main);
 	}
 
-	/** Make a change to a schedule, and answer with the page it came from, saying why when it could not be made. */
-	async function scheduleChange(c: Context, change: (id: number) => Promise<unknown>) {
+	/** Make a change to the schedule a route names, and answer with the page it came from, saying why when refused. */
+	async function change(c: Context, make: (schedules: Me["schedules"], id: number) => Promise<unknown>) {
 		const id = numberParam(c, "id");
 		if (id === undefined) {
 			return c.notFound();
 		}
 		try {
-			await change(id);
+			await make(me(c).schedules, id);
 		} catch (error) {
 			if (error instanceof ScheduleError) {
 				return scheduleResponse(c, t(languageOf(c), "scheduleFailed", { reason: error.message }));
@@ -60,35 +55,28 @@ export function scheduledRoutes(app: Hono<Env>, views: Views): void {
 	}
 
 	app.get("/scheduled", async (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		const view = await scheduledView(my, language);
-		const frame = await frameOf(c, my);
-		const html = await (
-			<ScheduledPage {...frame} notes={view.data} title={t(language, "scheduled")} main={raw(view.main)} />
-		).toString();
-		return pageResponse(c, html);
+		const view = await scheduledView(c);
+		const title = t(languageOf(c), "scheduled");
+		return pageResponse(
+			c,
+			<ScheduledPage {...(await frameOf(c))} notes={view.data} title={title} main={raw(view.main)} />,
+		);
 	});
-	app.get("/scheduled/main", async (c) => c.html((await scheduledView(me(c), languageOf(c))).main));
-	app.get("/scheduled/stream", (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		return streamSnapshots(c, "the schedules", {
-			render: async () => ({
-				sidebar: await renderThreads(my, await my.list(language), undefined, language),
-				notes: (await scheduledView(my, language)).main,
-			}),
-			subscribe: schedulesChanged,
-		});
-	});
-	app.post("/scheduled/:id{[0-9]+}/run", (c) => scheduleChange(c, (id) => me(c).schedules.runNow(id)));
-	app.post("/scheduled/:id{[0-9]+}/pause", (c) => scheduleChange(c, (id) => me(c).schedules.pause(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/resume", (c) => scheduleChange(c, (id) => me(c).schedules.pause(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/mute", (c) => scheduleChange(c, (id) => me(c).schedules.mute(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/unmute", (c) => scheduleChange(c, (id) => me(c).schedules.mute(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/archive", (c) => scheduleChange(c, (id) => me(c).schedules.archive(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/unarchive", (c) => scheduleChange(c, (id) => me(c).schedules.archive(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/delete", (c) => scheduleChange(c, (id) => me(c).schedules.remove(id)));
+	app.get("/scheduled/main", async (c) => c.html((await scheduledView(c)).main));
+	app.get("/scheduled/stream", (c) =>
+		streamSnapshots(c, "the schedules", {
+			render: async () => ({ sidebar: await renderThreads(c), notes: (await scheduledView(c)).main }),
+			subscribe: schedulesChanged(c),
+		}),
+	);
+	app.post("/scheduled/:id{[0-9]+}/run", (c) => change(c, (schedules, id) => schedules.runNow(id)));
+	app.post("/scheduled/:id{[0-9]+}/pause", (c) => change(c, (schedules, id) => schedules.pause(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/resume", (c) => change(c, (schedules, id) => schedules.pause(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/mute", (c) => change(c, (schedules, id) => schedules.mute(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/unmute", (c) => change(c, (schedules, id) => schedules.mute(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/archive", (c) => change(c, (schedules, id) => schedules.archive(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/unarchive", (c) => change(c, (schedules, id) => schedules.archive(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/delete", (c) => change(c, (schedules, id) => schedules.remove(id)));
 
 	/** What a refused save had typed: all of it, but its times when those were what was refused. */
 	type Typed = Omit<ScheduleFields, "rule"> & { rule?: ScheduleFields["rule"] };

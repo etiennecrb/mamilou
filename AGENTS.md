@@ -13,7 +13,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `ARCHITECTURE.md` | The main architectural decisions, each with its reason |
 | `docs/` | `configuration.md`, every environment variable; `trust-model.md`, each boundary and its limits; `assets/`, the README's pictures |
 | `SECURITY.md`, `CONTRIBUTING.md` | How to report a vulnerability, and why pull requests are closed for now |
-| `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (`views.tsx`) and the live updates (`stream.ts`) |
+| `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (a page's frame in `frame.tsx`, its content in `contents.tsx`, a change's answer in `changes.tsx`) and the live updates (`stream.ts`) |
 | `src/agent/` | The assistant on Pi Durable: conversations, notes, schedules, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP |
 | `src/ui/` | The pages, in Hono JSX |
 | `src/config.ts`, `src/i18n.ts` | The environment variables, and the English and French copy |

@@ -1,12 +1,12 @@
 import type { EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
-import { type Agent, context } from "../../agent/agent.ts";
+import { context } from "../../agent/agent.ts";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
 import { CREATE_MAX } from "../../agent/calendar.ts";
 import { isConnectorId } from "../../agent/catalog.ts";
 import type { ChatSummary } from "../../agent/chat-list.ts";
 import { NotYours } from "../../agent/conversations.ts";
-import { FILE_MAX, isSha } from "../../agent/files.ts";
+import { BadFile, FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
 import type { OutgoingMessage } from "../../agent/messaging.ts";
 import { UnknownEntry } from "../../agent/model-choice.ts";
@@ -15,24 +15,29 @@ import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
 import { SpendWarning } from "../../ui/composer.tsx";
 import { RefusedChip, UploadChip } from "../../ui/files.tsx";
+import { authorsOf, renderChrome, renderPage, versionsOf } from "../conversation-page.tsx";
+import { fileResponse, previewResponse } from "../files.tsx";
+import { threadsResponse } from "../frame.tsx";
 import {
-	badFile,
 	type Context,
 	type Env,
 	FILE_NAME_FIELD_MAX,
 	field,
+	goTo,
 	languageOf,
 	MAX_MESSAGE,
 	type Me,
+	me,
 	numberParam,
+	onConversation,
 	openOn,
+	pageId,
 	parseId,
 	readFileField,
 	UPLOAD_PATH,
 	wholeNumber,
 } from "../http.ts";
-import { streamConversation } from "../stream.ts";
-import type { Views } from "../views.tsx";
+import { onAny, streamConversation } from "../stream.ts";
 
 /** Most files one message carries. */
 const MAX_FILES = 20;
@@ -53,17 +58,14 @@ function callOf(form: Record<string, unknown>): string | undefined {
 function readMessage(
 	form: Record<string, unknown>,
 ): (OutgoingMessage & { requestId: string; chat: NewChat }) | undefined {
-	const text = typeof form.text === "string" ? form.text.trim() : "";
-	const requestId = typeof form.requestId === "string" ? form.requestId : "";
+	const text = field(form, "text").trim();
+	const requestId = pageId(form.requestId);
 	const fields = form.file === undefined ? [] : [form.file].flat();
 	const files = fields.map(readFileField);
 	if (files.length > MAX_FILES || files.some((file) => file === undefined)) {
 		return undefined;
 	}
-	if ((text === "" && files.length === 0) || text.length > MAX_MESSAGE) {
-		return undefined;
-	}
-	if (!/^[\w-]{8,64}$/.test(requestId)) {
+	if ((text === "" && files.length === 0) || text.length > MAX_MESSAGE || requestId === undefined) {
 		return undefined;
 	}
 	// What a new chat starts in, from the draft: its project, whether it reads the library (the composer menu's
@@ -148,20 +150,20 @@ function readAnswer(form: Record<string, unknown>): { call: string; reply: Reply
 	return { call, reply: { picked, texts } };
 }
 
-/** A conversation's page and stream, what its page sends, and its files: `/`, `/c/:id/…`, `/new/messages` and the uploads. */
-export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const {
-		authorsOf,
-		onConversation,
-		fileResponse,
-		me,
-		previewResponse,
-		renderChrome,
-		renderPage,
-		threadsResponse,
-		versionsOf,
-	} = views;
+/** Send a message; one naming a file it cannot carry is a bad request, like any other malformed message. */
+async function badFile<T>(sending: Promise<T>): Promise<T | undefined> {
+	try {
+		return await sending;
+	} catch (error) {
+		if (error instanceof BadFile) {
+			return undefined;
+		}
+		throw error;
+	}
+}
 
+/** A conversation's page and stream, what its page sends, and its files: `/`, `/c/:id/…`, `/new/messages` and the uploads. */
+export function conversationRoutes(app: Hono<Env>): void {
 	// The home page is a new chat: it exists as a page before it exists as a record, so an unused new chat leaves nothing
 	// in the sidebar, and reopening the app starts another one.
 	app.get("/", (c) => renderPage(c));
@@ -183,10 +185,11 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.get(
 		"/c/:id/stream",
 		onConversation(async (c, conversation) => {
+			const agent = c.get("agent");
 			const language = languageOf(c);
 			const my = me(c);
 			return streamConversation(c, conversation, language, agent.toolLabels, {
-				render: () => renderChrome(my, conversation.id, language),
+				render: () => renderChrome(c, conversation.id),
 				notes: () => my.notes.read(),
 				panel: () => my.library.context(conversation.id),
 				authors: () => authorsOf(my, conversation.id),
@@ -201,14 +204,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 				},
 				// Made private, or deleted, while the page was open: the stream ends, and its next connection 404s.
 				allowed: async () => (await my.get(conversation.id)) !== undefined,
-				subscribe: (listener) => {
-					const threads = agent.subscribeThreads(listener);
-					const files = agent.subscribeFiles(conversation.id, listener);
-					return () => {
-						threads();
-						files();
-					};
-				},
+				subscribe: onAny(agent.subscribeThreads, (listener) => agent.subscribeFiles(conversation.id, listener)),
 			});
 		}),
 	);
@@ -224,9 +220,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		if (id === undefined) {
 			return c.text("Bad message", 400);
 		}
-		// htmx cannot follow a normal redirect from a fetch: tell it to navigate instead.
-		c.header("HX-Redirect", `/c/${id}`);
-		return c.body(null, 204);
+		return goTo(c, `/c/${id}`);
 	});
 
 	app.post(
@@ -255,22 +249,15 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.post(
 		"/c/:id/messages/:entry/edit",
 		onConversation(async (c, conversation) => {
-			const entry = numberParam(c, "entry");
+			const entry = parseId<EntryId>(c.req.param("entry") ?? "");
 			const form = await c.req.parseBody();
-			const text = typeof form.text === "string" ? form.text.trim() : "";
-			const requestId = typeof form.requestId === "string" ? form.requestId : "";
-			if (entry === undefined || entry === 0 || text.length > MAX_MESSAGE) {
+			const text = field(form, "text").trim();
+			const requestId = pageId(form.requestId);
+			if (entry === undefined || text.length > MAX_MESSAGE || requestId === undefined) {
 				return c.text("Bad message", 400);
 			}
-			if (!/^[\w-]{8,64}$/.test(requestId)) {
-				return c.text("Bad message", 400);
-			}
-			const version = await badFile(me(c).edit(conversation, entry as EntryId, text, requestId, languageOf(c)));
-			if (version === undefined) {
-				return c.text("Bad message", 400);
-			}
-			c.header("HX-Redirect", `/c/${version}`);
-			return c.body(null, 204);
+			const version = await badFile(me(c).edit(conversation, entry, text, requestId, languageOf(c)));
+			return version === undefined ? c.text("Bad message", 400) : goTo(c, `/c/${version}`);
 		}),
 	);
 
@@ -280,16 +267,12 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.post(
 		"/c/:id/retry",
 		onConversation(async (c, conversation) => {
-			const entry = wholeNumber(field(await c.req.parseBody(), "entry"));
-			if (entry === undefined || entry === 0) {
+			const entry = parseId<EntryId>(field(await c.req.parseBody(), "entry"));
+			if (entry === undefined) {
 				return c.text("Bad entry", 400);
 			}
-			const version = await badFile(me(c).retry(conversation, entry as EntryId, languageOf(c)));
-			if (version === undefined) {
-				return c.text("Bad message", 400);
-			}
-			c.header("HX-Redirect", `/c/${version}`);
-			return c.body(null, 204);
+			const version = await badFile(me(c).retry(conversation, entry, languageOf(c)));
+			return version === undefined ? c.text("Bad message", 400) : goTo(c, `/c/${version}`);
 		}),
 	);
 
@@ -298,13 +281,11 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.post(
 		"/c/:id/branch",
 		onConversation(async (c, conversation) => {
-			const entry = Number((await c.req.parseBody()).entry);
-			if (!Number.isSafeInteger(entry) || entry <= 0) {
+			const entry = parseId<EntryId>(field(await c.req.parseBody(), "entry"));
+			if (entry === undefined) {
 				return c.text("Bad entry", 400);
 			}
-			const branch = await me(c).branch(conversation, entry as EntryId);
-			c.header("HX-Redirect", `/c/${branch}`);
-			return c.body(null, 204);
+			return goTo(c, `/c/${await me(c).branch(conversation, entry)}`);
 		}),
 	);
 
@@ -491,7 +472,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		"/c/:id/library",
 		onConversation(async (c, conversation) => {
 			const family = await me(c).library.family();
-			if (family === undefined || !agent.computer) {
+			if (family === undefined || !c.get("agent").computer) {
 				return c.notFound();
 			}
 			const form = await c.req.parseBody();
@@ -515,7 +496,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 	app.post(
 		"/c/:id/library/access",
 		onConversation(async (c, conversation) => {
-			if (!agent.computer) {
+			if (!c.get("agent").computer) {
 				return c.notFound();
 			}
 			const form = await c.req.parseBody();
@@ -611,7 +592,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		if (Number(c.req.header("content-length") ?? 0) > FILE_MAX) {
 			return refused("too_large");
 		}
-		const result = await agent.upload(body, name, await uploadEntry(c, me(c)));
+		const result = await c.get("agent").upload(body, name, await uploadEntry(c, me(c)));
 		if (!result.ok) {
 			return refused(result.reason);
 		}
@@ -661,7 +642,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		"/c/:id/rename",
 		onConversation(async (c, conversation) => {
 			const form = await c.req.parseBody();
-			const title = typeof form.title === "string" ? form.title.trim() : "";
+			const title = field(form, "title").trim();
 			if (title === "" || title.length > MAX_MESSAGE) {
 				return c.text("Bad title", 400);
 			}
@@ -684,8 +665,7 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 			const index = before.findIndex((chat) => chat.id === conversation.id);
 			const same = (chat: ChatSummary | undefined) => chat !== undefined && chat.archived === before[index]?.archived;
 			const next = [before[index + 1], before[index - 1]].find(same);
-			c.header("HX-Redirect", next === undefined ? "/" : `/c/${next.id}`);
-			return c.body(null, 204);
+			return goTo(c, next === undefined ? "/" : `/c/${next.id}`);
 		}),
 	);
 
@@ -695,8 +675,8 @@ export function conversationRoutes(app: Hono<Env>, views: Views, agent: Agent): 
 		"/c/:id/reading",
 		onConversation(async (c, conversation) => {
 			const form = await c.req.parseBody();
-			const page = field(form, "page");
-			if (!/^[\w-]{8,64}$/.test(page)) {
+			const page = pageId(form.page);
+			if (page === undefined) {
 				return c.text("Bad page", 400);
 			}
 			me(c).reading(conversation.id, page, field(form, "shown") === "true");

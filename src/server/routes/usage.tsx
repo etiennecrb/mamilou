@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { type Agent, type Removal, RemovalRefused } from "../../agent/agent.ts";
+import { type Removal, RemovalRefused } from "../../agent/agent.ts";
 import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from "../../agent/usage.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
@@ -14,9 +14,9 @@ import {
 	UsageView,
 	yearOf,
 } from "../../ui/usage.tsx";
-import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
+import { frameOf, renderThreads } from "../frame.tsx";
+import { type Context, type Env, field, gate, languageOf, type Me, me, pageResponse } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
 
 /** The owner's usage: every route here reaches it only through the gate, which answers anyone else as not found. */
 type Owned = NonNullable<Me["usage"]>;
@@ -94,18 +94,8 @@ type Said = {
  * Cliquet, the form also says who may have the assistant make apps. This month's page also removes a person from the
  * family: a dialog says what that would do, and asks for their address again.
  */
-export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const { frameOf, me, renderThreads } = views;
-
-	// The gate: the family's usage is the owner's alone.
-	for (const path of ["/usage", "/usage/*"]) {
-		app.use(path, async (c, next) => {
-			if (me(c).usage === undefined) {
-				return c.notFound();
-			}
-			await next();
-		});
-	}
+export function usageRoutes(app: Hono<Env>): void {
+	gate(app, "/usage/*", (c) => me(c).usage !== undefined);
 
 	/** The owner's usage, past the gate. */
 	function owned(c: Context): Owned {
@@ -129,8 +119,9 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 	 * Whether each of `people` may have the assistant make apps, by address, with the deployment's own Cliquet alone:
 	 * kept by Mamilou, so read without asking Cliquet.
 	 */
-	async function buildsOf(usage: Owned, people: readonly { email: string }[]) {
-		if (!agent.appsOn()) {
+	async function buildsOf(c: Context, people: readonly { email: string }[]) {
+		const usage = owned(c);
+		if (!c.get("agent").appsOn()) {
 			return undefined;
 		}
 		const each = await Promise.all(people.map(async ({ email }) => [email, await usage.mayBuild(email)] as const));
@@ -182,11 +173,11 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 		);
 		const year = [current, ...reports].flatMap((each) => each?.days ?? []).filter((day) => day.day >= span.start);
 		const [people, removable] = now ? await Promise.all([usage.people(), removalOf(c).people()]) : [];
-		const html = await (
+		return (
 			<UsageView
 				report={now ? current : await usage.report(month)}
 				people={people}
-				builds={people === undefined ? undefined : await buildsOf(usage, people)}
+				builds={people === undefined ? undefined : await buildsOf(c, people)}
 				buildsUntold={said.untold}
 				removable={removable}
 				current={current.month}
@@ -199,32 +190,24 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 				typed={refused?.typed}
 			/>
 		).toString();
-		return html ?? "";
 	}
 
 	/** The page at `path`, with `main` as its content. */
 	async function page(c: Context, path: string, main: string) {
-		const my = me(c);
-		const [frame, notes] = await Promise.all([frameOf(c, my), my.notes.read()]);
-		const html = await (
-			<UsagePage {...frame} path={path} notes={notes} title={t(languageOf(c), "usage")} main={raw(main)} />
-		).toString();
-		return pageResponse(c, html);
+		const [frame, notes] = await Promise.all([frameOf(c), me(c).notes.read()]);
+		const title = t(languageOf(c), "usage");
+		return pageResponse(c, <UsagePage {...frame} path={path} notes={notes} title={title} main={raw(main)} />);
 	}
 
 	/** A stream that sends the sidebar and the content again as the conversations change, once their cost is recorded. */
 	function stream(c: Context, month?: string) {
-		const my = me(c);
-		const language = languageOf(c);
+		const { subscribeThreads, usageRecorded } = c.get("agent");
 		return streamSnapshots(c, "the usage page", {
 			render: async () => {
-				await agent.usageRecorded();
-				return {
-					sidebar: await renderThreads(my, await my.list(language), undefined, language),
-					notes: (await usageMain(c, month)) ?? "",
-				};
+				await usageRecorded();
+				return { sidebar: await renderThreads(c), notes: (await usageMain(c, month)) ?? "" };
 			},
-			subscribe: (listener) => agent.subscribeThreads(listener),
+			subscribe: subscribeThreads,
 		});
 	}
 
@@ -283,7 +266,7 @@ export function usageRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
 			}
 			throw error;
 		}
-		const untold = agent.appsOn() && (await setBuilds(usage, builds));
+		const untold = c.get("agent").appsOn() && (await setBuilds(usage, builds));
 		return c.html((await usageMain(c, undefined, { untold })) ?? "");
 	});
 

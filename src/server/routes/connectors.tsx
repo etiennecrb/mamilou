@@ -1,13 +1,12 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import type { Agent } from "../../agent/agent.ts";
 import { CatalogError, MODES_LISTED, type Mode, type Review, waitsForSignIn } from "../../agent/catalog.ts";
 import { t } from "../../i18n.ts";
 import { type AddValues, ConnectorsView, problemText, ReviewView } from "../../ui/connectors.tsx";
 import { ConnectorsPage } from "../../ui/page.tsx";
-import { type Context, type Env, field, languageOf, type Me, pageResponse } from "../http.ts";
-import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
+import { frameOf, renderThreads } from "../frame.tsx";
+import { type Context, type Env, field, gate, goTo, languageOf, type Me, me, pageResponse } from "../http.ts";
+import { keptUntil, onAny, streamSnapshots } from "../stream.ts";
 
 /** The owner's catalog: every route here reaches it only through the gate, which answers anyone else as not found. */
 type Owned = NonNullable<Me["catalog"]>;
@@ -23,18 +22,8 @@ function isMode(value: string): value is Mode {
  * page's stream sends it again as the catalog changes; a refusal answers with the content and why. A switch or a
  * select answers nothing, and a refusal of theirs is `onError`'s 409.
  */
-export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const { frameOf, me, renderThreads } = views;
-
-	// The gate: the catalog is the owner's alone.
-	for (const path of ["/connectors", "/connectors/*"]) {
-		app.use(path, async (c, next) => {
-			if (me(c).catalog === undefined) {
-				return c.notFound();
-			}
-			await next();
-		});
-	}
+export function connectorRoutes(app: Hono<Env>): void {
+	gate(app, "/connectors/*", (c) => me(c).catalog !== undefined);
 
 	/** The owner's catalog, past the gate. */
 	function owned(c: Context): Owned {
@@ -48,16 +37,13 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 	/** The page's content, saying why a change was refused, or the add form again with what was typed. */
 	async function connectorsMain(c: Context, error?: string, add?: { values: AddValues; error: string }) {
 		const page = await owned(c).page();
-		return (
-			(await (
-				<ConnectorsView page={page} labels={agent.toolLabels} language={languageOf(c)} error={error} add={add} />
-			).toString()) ?? ""
-		);
+		const labels = c.get("agent").toolLabels;
+		return (<ConnectorsView page={page} labels={labels} language={languageOf(c)} error={error} add={add} />).toString();
 	}
 
 	/** Review `review`'s content. */
 	async function reviewMain(c: Context, review: Review, error?: string) {
-		return (await (<ReviewView review={review} language={languageOf(c)} error={error} />).toString()) ?? "";
+		return (<ReviewView review={review} language={languageOf(c)} error={error} />).toString();
 	}
 
 	/** What the page says of a refusal. */
@@ -78,8 +64,7 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 			throw error;
 		}
 		if (typeof opened === "string") {
-			c.header("HX-Redirect", `/connectors/reviews/${opened}`);
-			return c.body(null, 204);
+			return goTo(c, `/connectors/reviews/${opened}`);
 		}
 		return c.html(await connectorsMain(c));
 	}
@@ -92,38 +77,20 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 
 	/** A page of the catalog's, at `path`, with `main` as its content. */
 	async function page(c: Context, path: string, title: string, main: string) {
-		const my = me(c);
-		const [frame, notes] = await Promise.all([frameOf(c, my), my.notes.read()]);
-		const html = await (
-			<ConnectorsPage {...frame} path={path} notes={notes} title={title} main={raw(main)} />
-		).toString();
-		return pageResponse(c, html);
+		const [frame, notes] = await Promise.all([frameOf(c), me(c).notes.read()]);
+		return pageResponse(c, <ConnectorsPage {...frame} path={path} notes={notes} title={title} main={raw(main)} />);
 	}
 
 	/**
 	 * A stream that sends the sidebar again as the conversations change, and `main` as the catalog does: only then is it
 	 * rendered again.
 	 */
-	function stream(c: Context, main: () => Promise<string | undefined>) {
-		const my = me(c);
-		const language = languageOf(c);
-		let rendered: string | undefined;
+	function stream(c: Context, main: () => Promise<string>) {
+		const { subscribeCatalog, subscribeThreads } = c.get("agent");
+		const content = keptUntil(subscribeCatalog, main);
 		return streamSnapshots(c, "the connectors", {
-			render: async () => {
-				rendered ??= (await main()) ?? "";
-				return { sidebar: await renderThreads(my, await my.list(language), undefined, language), notes: rendered };
-			},
-			subscribe: (listener) => {
-				const catalog = agent.subscribeCatalog(() => {
-					rendered = undefined;
-					listener();
-				});
-				const threads = agent.subscribeThreads(listener);
-				return () => {
-					catalog();
-					threads();
-				};
-			},
+			render: async () => ({ sidebar: await renderThreads(c), notes: await content.read() }),
+			subscribe: onAny(content.subscribe, subscribeThreads),
 		});
 	}
 
@@ -175,8 +142,7 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 				review !== undefined && waitsForSignIn(review)
 					? (await catalog.signInFor(id)).href
 					: `/connectors/reviews/${id}`;
-			c.header("HX-Redirect", next);
-			return c.body(null, 204);
+			return goTo(c, next);
 		} catch (error) {
 			if (error instanceof CatalogError) {
 				return refused(reason(c, error));
@@ -202,7 +168,7 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 	app.get("/connectors/reviews/:id/stream", (c) =>
 		stream(c, async () => {
 			const review = await owned(c).review(c.req.param("id"));
-			return review === undefined ? undefined : reviewMain(c, review);
+			return review === undefined ? "" : reviewMain(c, review);
 		}),
 	);
 	// Confirmed with a mode for each tool and the sentence kept: the connector is stored and installed, and the page
@@ -230,18 +196,15 @@ export function connectorRoutes(app: Hono<Env>, views: Views, agent: Agent): voi
 			}
 			throw error;
 		}
-		c.header("HX-Redirect", "/connectors");
-		return c.body(null, 204);
+		return goTo(c, "/connectors");
 	});
 	// The owner signs in to read the server of a review that waits for it.
 	app.post("/connectors/reviews/:id/sign-in", async (c) => {
-		c.header("HX-Redirect", (await owned(c).signInFor(c.req.param("id"))).href);
-		return c.body(null, 204);
+		return goTo(c, (await owned(c).signInFor(c.req.param("id"))).href);
 	});
 	app.post("/connectors/reviews/:id/cancel", async (c) => {
 		await owned(c).cancel(c.req.param("id"));
-		c.header("HX-Redirect", "/connectors");
-		return c.body(null, 204);
+		return goTo(c, "/connectors");
 	});
 
 	// --- The built-in connectors ----------------------------------------------------------------------------
