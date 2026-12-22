@@ -54,8 +54,9 @@ import {
 	personalKeyIn,
 	SignInsDoc,
 } from "./connectors.ts";
+import { conversationFiles } from "./conversation-files.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
-import { conversations, NotYours } from "./conversations.ts";
+import { conversations } from "./conversations.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
 import { fauxApps } from "./dev-apps.ts";
 import {
@@ -66,7 +67,7 @@ import {
 	devMcpConnection,
 	devSignInFetch,
 } from "./dev-mcp.ts";
-import { Files, fileType, isSha, openFileStore, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
+import { Files, fileType, isSha, openFileStore } from "./files.ts";
 import { forgetAtStart, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";
@@ -83,9 +84,9 @@ import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, modeIn, ownModes } from "./modes.ts";
 import { type NewChat, newChats } from "./new-chats.ts";
-import type { EditRevisions, Source } from "./note-model.ts";
+import type { Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
-import { editsIn, Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
+import { Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
 import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } from "./people.ts";
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { type Sandbox, sandboxForgotten, sandboxState } from "./sandbox.ts";
@@ -101,20 +102,11 @@ import { loadSkills, offeredSkills, SKILLS_DIR, sandboxFiles, skillsExtension } 
 import { subscriptions } from "./subscriptions.ts";
 import { plain } from "./text.ts";
 import { threadActions } from "./thread-actions.ts";
-import {
-	audienceOf,
-	forEachThread,
-	openDatabase,
-	purgeDeleted,
-	readable,
-	Thread,
-	threadOwner,
-	threadsOf,
-} from "./threads.ts";
+import { audienceOf, forEachThread, openDatabase, purgeDeleted, Thread, threadOwner, threadsOf } from "./threads.ts";
 import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { assistantExtension } from "./tools.ts";
-import { type RequestIds, requestIdsOf, wholeView } from "./transcript.ts";
+import { type RequestIds, requestIdsOf } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
 import {
 	type ConversationCost,
@@ -129,7 +121,7 @@ import {
 	type UsageReport,
 } from "./usage.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS, type Voices, voices } from "./voice.ts";
-import { artifactPath, workspaceExtension } from "./workspace.ts";
+import { workspaceExtension } from "./workspace.ts";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -952,6 +944,8 @@ export async function openAgent(
 		limitOn,
 		sendMessage,
 	});
+	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
+	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
 	const chats = chatList({ harness, conversations: reads, waitsOnAnswer });
 	// Library files described in the background, and project summaries tidied (`describe.ts`).
@@ -969,6 +963,7 @@ export async function openAgent(
 		harness,
 		computer,
 		ownThread,
+		readThread,
 		tidyProject: (id) => descriptions.tidyProject(id),
 	});
 
@@ -1294,19 +1289,6 @@ export async function openAgent(
 		const list = async (language: Language, showing?: ConversationId): Promise<ChatSummary[]> =>
 			chats.list(person, await visibleNotes(), language, showing);
 		const theirNotes = notebooks.of(person, visibleNotes, by);
-		/**
-		 * The revisions of each call of conversation `id`'s transcript that changed note `note`, which its chip acts on:
-		 * NotYours unless they read both.
-		 */
-		async function chipEdits(id: ConversationId, note: number): Promise<EditRevisions[]> {
-			await readThread(id, person);
-			const conversation = await harness.conversation(id, context);
-			if (conversation === undefined || !(await visibleNotes()).notes.some((visible) => visible.id === note)) {
-				throw new NotYours(`note ${note} is not one ${person} reads`);
-			}
-			const { entries } = await wholeView(conversation, await conversation.context(context));
-			return editsIn(entries).get(note) ?? [];
-		}
 		return {
 			/** Their address. */
 			person,
@@ -1495,75 +1477,10 @@ export async function openAgent(
 				language: Language,
 				entry?: string | null,
 			) => scheduling.decide(conversation, call, approved, family, language, person, entry),
-			/**
-			 * A file a conversation they read lists, by its hash; `undefined` when it lists none with that hash, or its
-			 * bytes are gone (a database restored without its files).
-			 */
-			async file(id: ConversationId, sha: string): Promise<StoredFile | undefined> {
-				if (!isSha(sha) || !readable(await threadOf(id), person)) {
-					return undefined;
-				}
-				const file = (await harness.snapshot(Files, id, context))?.files.find((listed) => listed.sha === sha);
-				return file !== undefined && (await store.size(sha)) !== undefined ? file : undefined;
-			},
-			/**
-			 * Undo an answer's `edit` of note `note` in conversation `id`, from its chip, or do it again (`redo`): only for a
-			 * conversation and a note they read, and an edit its transcript holds. A NoteError says why it cannot be made.
-			 */
-			async undoEdit(
-				id: ConversationId,
-				note: number,
-				edit: EditRevisions,
-				seen: number,
-				redo: boolean,
-			): Promise<void> {
-				const calls = await chipEdits(id, note);
-				const made = calls.some((call) => call.after === edit.after);
-				const from = calls.some((call) => call.before === edit.before);
-				if (!made || !from) {
-					throw new NotYours(`conversation ${id} made no such edit of note ${note}`);
-				}
-				await theirNotes.notes.undo(note, edit, seen, redo);
-			},
-			/**
-			 * Give note `note` to the family from its chip under an answer of conversation `id`, as the chip drew it at
-			 * revision `seen`: only for a conversation and a note they read, which its transcript started. A NoteError says why
-			 * it cannot be given: the family's already, a project, in the trash, or changed since (`shareFromChip`).
-			 */
-			async shareNote(id: ConversationId, note: number, seen: number): Promise<void> {
-				if (!(await chipEdits(id, note)).some((call) => call.before === undefined)) {
-					throw new NotYours(`conversation ${id} did not start note ${note}`);
-				}
-				await theirNotes.notes.shareFromChip(note, seen);
-			},
-			/**
-			 * Delete one of conversation `id`'s own files, from the panel of a conversation they read and write in: an
-			 * attachment, a file the assistant handed over or one a tool brought in, never a library's. Out of the
-			 * conversation's list, it shows as deleted, its copy in the workspace goes before the next command, and the
-			 * start's sweep erases its bytes unless something else lists them. What the assistant already read of it stays in
-			 * the transcript, which is append-only. Returns whether there was such a file.
-			 */
-			async removeFile(id: ConversationId, sha: string, name: string): Promise<boolean> {
-				const conversation = await harness.conversation(id, context);
-				if (conversation === undefined || !readable(await threadOf(id), person)) {
-					return false;
-				}
-				const { entries } = await wholeView(conversation, await conversation.context(context));
-				return harness.commit(async (tx) => {
-					const doc = await tx.doc(Files, id);
-					const file = doc.files.find((listed) => listed.sha === sha && listed.name === name);
-					if (file === undefined || file.origin === "library") {
-						return false;
-					}
-					const path = file.origin === "artifact" ? artifactPath(entries, file) : workspacePath(file);
-					const removed: RemovedFile = { sha, name, origin: file.origin, ...(path === undefined ? {} : { path }) };
-					doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), removed];
-					doc.files = doc.files
-						.filter((listed) => !(listed.sha === sha && listed.name === name))
-						.map((listed) => ({ ...listed }));
-					return true;
-				}, context);
-			},
+			/** What the chips of an answer do with the note it changed (`notebook.ts`). */
+			...theirNotes.chips,
+			/** The files of a conversation they read, one at a time, and deleting one of its own (`conversation-files.ts`). */
+			...filesOf(person),
 			send: (conversation: Conversation, message: OutgoingMessage, requestId: string, language: Language) =>
 				sendMessage(conversation, message, requestId, language, person),
 			answer: (conversation: Conversation, call: string, reply: Reply, language: Language) =>
