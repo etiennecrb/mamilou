@@ -610,6 +610,8 @@ function sentenceOf(text: string): string {
 
 /** A header name a key may go in. */
 const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
+/** What a header can carry: Latin-1, with no control character but the tab. */
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
 /** A word that may come before each person's key in its header. */
 const PREFIX = new RegExp(`^[A-Za-z0-9._-]{1,${KEY_PREFIX_MAX}}$`);
 
@@ -769,7 +771,7 @@ export function catalog(deps: CatalogDeps) {
 	/** A key typed for header `header`, trimmed; a CatalogError for a header or a key that cannot be sent. */
 	function checkedKey(header: string, typed: string): string {
 		const value = typed.trim();
-		if (value === "" || !HEADER.test(header) || value.length > KEY_MAX || /[\r\n]/.test(value)) {
+		if (!HEADER.test(header) || value.length > KEY_MAX || !HEADER_VALUE.test(value)) {
 			throw new CatalogError("badKey");
 		}
 		return value;
@@ -1105,11 +1107,12 @@ export function catalog(deps: CatalogDeps) {
 			} else if (change.key !== undefined) {
 				const value = change.key.value.trim();
 				const calendarId = change.key.calendarId?.trim();
-				if (value === "" || value.length > KEY_MAX || !deps.validKey(id, value)) {
+				// The family calendar's key is a JSON file, sent in no header, and goes with the calendar it opens.
+				const needsCalendar = id === "calendar";
+				const typed = needsCalendar ? value !== "" : HEADER_VALUE.test(value);
+				if (!typed || value.length > KEY_MAX || !deps.validKey(id, value)) {
 					throw new CatalogError("badKey");
 				}
-				// The family calendar's key goes with the calendar it opens.
-				const needsCalendar = id === "calendar";
 				if (
 					(needsCalendar && calendarId === undefined) ||
 					(calendarId !== undefined && (calendarId === "" || calendarId.length > CALENDAR_ID_MAX))

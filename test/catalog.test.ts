@@ -354,6 +354,25 @@ test("two servers proposed at once under one name are two connectors", async () 
 	});
 });
 
+test("a key no header can carry is refused, since the error that sending it gives repeats it", async () => {
+	await withCatalog(async (owned) => {
+		const form = { label: "X", sentence: "x", address: "https://x.example/mcp", header: "x-api-key" };
+		const made = await owned.confirm("me@localhost", await owned.propose("me@localhost", { ...form, key: "k" }), {
+			modes: {},
+			sentence: "yours",
+		});
+		for (const value of ["secret\u0000x", "secret\nx", "secret\u2026"]) {
+			assert.equal(await problemOf(owned.propose("me@localhost", { ...form, key: value })), "badKey");
+			assert.equal(await problemOf(owned.update(made, { key: { header: "x-api-key", value } })), "badKey");
+			assert.equal(await problemOf(owned.builtIn("web", { key: { value } })), "badKey");
+		}
+		await owned.builtIn("web", { key: { value: " a-key " } });
+		// A service account's key is a JSON file, sent in no header.
+		await owned.builtIn("calendar", { key: { value: '{\n  "private_key": "x"\n}', calendarId: "family@example.com" } });
+		assert.deepEqual(Object.keys((await owned.state()).builtIn).sort(), ["calendar", "web"]);
+	});
+});
+
 test("the owner's form is refused with its reason: no name, an address that is not public, a server that lists nothing", async () => {
 	await withCatalog(
 		async (owned) => {
