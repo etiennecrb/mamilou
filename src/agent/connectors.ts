@@ -72,7 +72,7 @@ export type BuiltInConnector = {
 	extensions?: readonly string[];
 	/**
 	 * The extensions a skill brings into a conversation, which it has only while the connector is on there: the family
-	 * apps' builder, once the conversation makes an app (`bringsOf` in `agent.ts`).
+	 * apps' builder, once the conversation makes an app (`app-callers.ts`).
 	 */
 	brings?: readonly string[];
 	/** The interface's names for its tools, by the name the model calls them by. */
@@ -82,7 +82,7 @@ export type BuiltInConnector = {
 /**
  * The built-in connectors, in the order Settings and the composer list them. Adding one is a line here, the copy of its
  * label, sentence and tools in `i18n.ts`, and its icon in `ConnectorIcon` (`ui/icons.tsx`); the app connects an MCP
- * server whose key is set (`agent.ts`).
+ * server whose key is set (`connector-host.ts`).
  */
 export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 	{
@@ -344,7 +344,7 @@ export type Allowance = { by: string; at: number };
  *   which only the app writes, so a card's answer can only allow a call that was really held.
  * - `calls`, the held calls a person allowed once, by call id, until the model makes the same call again.
  * - `brought`, the extensions a skill brought into it, by name, which it has while their connector is on: the family's
- *   builder, once it makes an app (`bringsOf` in `agent.ts`).
+ *   builder, once it makes an app (`app-callers.ts`).
  */
 type AllowedData = {
 	connectors: Record<string, boolean>;

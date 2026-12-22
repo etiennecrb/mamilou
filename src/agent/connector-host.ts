@@ -15,12 +15,11 @@
 //
 // The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
 // (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
-// it acts as, as the agent says (`appsCallerOf` in `agent.ts`). Its tools follow what the service lists to the family's
-// account, which may build (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it
-// no longer has (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as
-// when Cliquet was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts`
-// defines it: its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's
-// apps.
+// it acts as (`app-callers.ts`). Its tools follow what the service lists to the family's account, which may build
+// (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it no longer has
+// (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as when Cliquet
+// was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts` defines it:
+// its screens drawn, the builder's tools apart, which making an app brings, and the hooks of the family's apps.
 //
 // The host's default list follows: the built-in connectors' extensions are in it, so a conversation removes one that
 // is off; a catalog connector's is not, so a conversation adds one that is on (`connectors.ts`). This is the only
