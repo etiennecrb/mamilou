@@ -26,6 +26,7 @@ import {
 import { WEB_TOOLS } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
 import { Activity, type StepDraw, type StepItem, type ToolResult } from "./activity.tsx";
+import type { Answer } from "./answer-toolbar.tsx";
 import { ScreenChip } from "./apps.tsx";
 import { type Cards, drawCard } from "./cards.tsx";
 import { ArtifactCard, Gallery, type GalleryPicture } from "./files.tsx";
@@ -308,10 +309,8 @@ export type Turn = {
 	since?: number;
 	items: Item[];
 	text: string[];
-	first?: AssistantMessage;
-	last?: AssistantMessage;
-	/** The entry `last` was committed as. */
-	entry?: number;
+	/** Its responses, once it has one. */
+	answer?: Answer;
 	/** Its calls to web tools, whose results list the pages under its answer. */
 	web: ToolCall[];
 };
@@ -338,9 +337,7 @@ export function addToTurn(turn: Turn, entry: EntryRecord, language: Language, ca
 		return;
 	}
 	turn.items.push(...itemsOf(message, language, calls));
-	turn.first ??= message;
-	turn.last = message;
-	turn.entry = entry.id;
+	turn.answer = { first: turn.answer?.first ?? message, last: message, entry: entry.id };
 	for (const part of message.content) {
 		if (part.type === "text" && part.text.trim() !== "") {
 			turn.text.push(part.text);

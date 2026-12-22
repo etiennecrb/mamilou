@@ -191,7 +191,7 @@ export function Composer({
 				</div>
 			</form>
 			<UploadTemplate language={language} />
-			<PendingMessageTemplate language={language} />
+			<PendingMessageTemplate />
 			<p class="send-error mt-2 px-4 text-sm text-destructive" role="status">
 				{t(language, "sendError")}
 			</p>
