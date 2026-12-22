@@ -23,9 +23,9 @@
 // (`forget.ts`); an edit that commits after the deletion does not name it either. A note belongs to its topic, not to
 // one chat.
 //
-// This module stores them. What one edit does is `note-edit.ts`'s, a note's names `note-names.ts`'s, the tools
-// `note-tools.ts`'s, what the prompt says `note-prompt.ts`'s, and what a conversation is told changed
-// `note-changes.ts`'s.
+// This module stores them. What one edit does is `note-edit.ts`'s, a note's names `note-names.ts`'s, its links to
+// conversations `note-links.ts`'s, the tools `note-tools.ts`'s, what the prompt says `note-prompt.ts`'s, and what a
+// conversation is told changed `note-changes.ts`'s.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -39,6 +39,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Seen } from "./note-changes.ts";
 import { applyEdit, type EditResult, type NoteEdit, touched } from "./note-edit.ts";
+import { linkedConversations, unlinked } from "./note-links.ts";
 import { type NoteV1, noteFromV1, notesToV5, noteToV4, noteToV5 } from "./note-migrations.ts";
 import {
 	type EditRevisions,
@@ -143,37 +144,6 @@ export async function seeNote(tx: Tx, id: ConversationId, note: Pick<Note, "id" 
  */
 export function notesFor(data: NotesData, audience: Audience): NotesData {
 	return { ...data, notes: data.notes.filter((note) => reaches(audience, note.owner)) };
-}
-
-/**
- * Where a link reaches a conversation's page: `/c/12`, written plain or in angle brackets, as `../c/12` from a note's
- * page, with a query or a fragment after it, and a title after that.
- */
-const CONVERSATION_TARGET =
-	/\s*<?(?:\/|(?:\.\.\/)+)c\/(\d{1,15})(?:[?#][^\s>)]*)?>?(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*/.source;
-
-/** An inline Markdown link to a conversation's page, `[label](/c/12)`: the path the app opens in place. */
-const CONVERSATION_LINK = new RegExp(`\\[([^\\]\\n]*)\\]\\(${CONVERSATION_TARGET}\\)`, "g");
-
-/** A link reference's definition, `[name]: /c/12`, which every `[label][name]` in the text opens. */
-const CONVERSATION_REFERENCE = new RegExp(`^ {0,3}\\[[^\\]\\n]+\\]:${CONVERSATION_TARGET}$`, "gm");
-
-/** The conversations `text` links to. */
-function linkedConversations(text: string): Set<number> {
-	return new Set([
-		...[...text.matchAll(CONVERSATION_LINK)].map((match) => Number(match[2])),
-		...[...text.matchAll(CONVERSATION_REFERENCE)].map((match) => Number(match[1])),
-	]);
-}
-
-/**
- * `text` with its links to conversations `ids` turned into their plain label, and the definitions of references to
- * them dropped, which leaves the links that used them as their plain text.
- */
-function unlinked(text: string, ids: ReadonlySet<number>): string {
-	return text
-		.replace(CONVERSATION_LINK, (link, label: string, id: string) => (ids.has(Number(id)) ? label : link))
-		.replace(CONVERSATION_REFERENCE, (definition, id: string) => (ids.has(Number(id)) ? "" : definition));
 }
 
 /**
