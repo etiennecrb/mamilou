@@ -94,10 +94,12 @@ def main() -> None:
         computed = {}
         last_shown = min(last_row, sheet.max_row)
         for number, row in enumerate(
-            values[sheet.title].iter_rows(min_row=first_row, max_row=last_shown, values_only=True), start=first_row
+            values[sheet.title].iter_rows(min_row=first_row, max_row=last_shown), start=first_row
         ):
-            for column, value in enumerate(row, start=1):
-                computed[f"{get_column_letter(column)}{number}"] = value
+            for column, cell in enumerate(row, start=1):
+                # openpyxl reads an empty text as None too, from a cell of text ("str").
+                empty = cell.value is None and cell.data_type == "str"
+                computed[f"{get_column_letter(column)}{number}"] = "" if empty else cell.value
         for row in sheet.iter_rows(min_row=first_row, max_row=last_shown):
             for cell in row:
                 if cell.value is None:
