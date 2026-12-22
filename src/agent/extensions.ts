@@ -1,7 +1,7 @@
 // The app's own extensions, installed once at the start as the deployment is set up: with a sandbox or without one, with
 // a key to draw maps, with a Cliquet of its own. The connectors' come and go while the app runs (`connector-host.ts`).
 
-import { createRegistry, type Extension } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
 import { appsExtension } from "./apps.ts";
@@ -35,6 +35,8 @@ type AppExtensionsDeps = {
 		connectors(): boolean;
 		/** Whether the family's apps service answers, and its tools are installed. */
 		appsInstalled(): boolean;
+		/** Whether a conversation waits on the person's answer to a card (`messaging.ts`). */
+		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
 		/** What loading a skill brings to its conversation (`app-callers.ts`). */
 		brings: SkillBrings;
 		/** What the search of past conversations reads. */
@@ -60,7 +62,7 @@ export function appExtensions({ settings, store, now, computer, familyApps, skil
 	// Notes and schedules need nothing but their documents, so every conversation has them, with or without a sandbox.
 	const notes = install(notesExtension());
 	const search = install(conversationSearchExtension(later.search));
-	const schedules = install(schedulesExtension({ timeZone, now }));
+	const schedules = install(schedulesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer }));
 	const scheduledRun = install(scheduledRunExtension());
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
 	const limits = install(limitsExtension({ owner: settings.ownerEmail, timeZone }));

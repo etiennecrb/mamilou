@@ -18,6 +18,7 @@ import {
 	actionOf,
 	addSchedule,
 	checkedFields,
+	currentRuns,
 	type DroppedSchedules,
 	NOTHING_TO_REPORT_TOOL,
 	nextDue,
@@ -525,8 +526,9 @@ export function scheduler(deps: SchedulerDeps) {
 						if (!reachable(schedule, person)) {
 							continue;
 						}
+						const kept = (await harness.snapshot(ScheduleRuns, String(schedule.id), context))?.runs ?? [];
 						const runs: Run[] = [];
-						for (const run of (await harness.snapshot(ScheduleRuns, String(schedule.id), context))?.runs ?? []) {
+						for (const run of await currentRuns(kept, waitsOnAnswer)) {
 							const { conversation, ...rest } = run;
 							runs.push(conversation === undefined || readable(await threadOf(conversation), person) ? run : rest);
 						}
