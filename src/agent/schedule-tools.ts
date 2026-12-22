@@ -25,6 +25,7 @@ import {
 	REPEATS,
 	type Rule,
 	type RuleFields,
+	readSchedules,
 	ruleFields,
 	ruleOf,
 	ruleText,
@@ -320,10 +321,7 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOp
 			section("schedules", () => guide(timeZone)),
 			section("schedules-index", async (input, context) => {
 				const thread = await threadState(input.read, input.conversationId, context);
-				return schedulesPrompt(
-					(await input.read.snapshot(Schedules, context)) ?? Schedules.definition.initial(),
-					audienceOf(thread),
-				);
+				return schedulesPrompt(await readSchedules(input.read, context), audienceOf(thread));
 			}),
 		],
 		tools: [openSchedule, proposeSchedule, deleteSchedule],
@@ -332,7 +330,7 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOp
 
 /**
  * `nothing_to_report`, `schedule_pause` and the rules of a run: only a run's conversation selects this extension, from
- * its first message until the run ends (`settleRun` in `scheduling.ts`). Neither does anything by itself: the app reads their calls once
+ * its first message until the run ends (`settleRun` in `scheduled-runs.ts`). Neither does anything by itself: the app reads their calls once
  * the run's answer is in, and acts on the run's own schedule only.
  */
 export function scheduledRunExtension(): Extension {

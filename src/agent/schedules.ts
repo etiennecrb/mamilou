@@ -9,7 +9,8 @@
 // Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
 // one that exists after it; a time they repeat runs once, at its first occurrence.
 
-import { type ConversationId, defineDoc, defineDocFamily, type Tx } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import { type ConversationId, defineDoc, defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { type Audience, reaches } from "./people.ts";
 import {
@@ -118,6 +119,11 @@ export const Schedules = defineDoc<SchedulesData>({
 	initial: () => ({ next: 1, schedules: [] }),
 	checkpointWhen: wholeOnErasure(50),
 });
+
+/** Every schedule as it is now, outside any commit. */
+export async function readSchedules(read: Pick<Harness, "snapshot">, context: Context): Promise<SchedulesData> {
+	return (await read.snapshot(Schedules, context)) ?? Schedules.definition.initial();
+}
 
 /**
  * How a run went: under way; answered; waiting on the person's answer to a card; ended with nothing to report; failed;

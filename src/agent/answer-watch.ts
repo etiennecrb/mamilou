@@ -121,7 +121,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 	/**
 	 * After a restart, watch again the answers the last process was waiting for, which `harness.resume()` carries on, so
 	 * their writers still hear how each ended and the turns still get their notices and recaps. A scheduled run's first
-	 * message is its task's to report (`runScheduled` in `scheduling.ts`). The language a message was sent in is not
+	 * message is its task's to report (`runScheduled` in `scheduled-runs.ts`). The language a message was sent in is not
 	 * kept: its writer's device's stands in, English without one.
 	 */
 	async function watchResumed(): Promise<void> {

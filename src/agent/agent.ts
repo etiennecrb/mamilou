@@ -79,6 +79,7 @@ import { forgetProfile, isPicture, nameOf, People, type PeopleData, profileOf } 
 import { forgetDevices, notifier, Push } from "./push.ts";
 import { RECAP_TIMEOUT_MS } from "./recap.ts";
 import { type Sandbox, sandboxState } from "./sandbox.ts";
+import { scheduledRuns } from "./scheduled-runs.ts";
 import { type DroppedSchedules, leaverSchedules, type Rule, removeFromSchedules, Schedules } from "./schedules.ts";
 import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
@@ -463,7 +464,7 @@ export async function openAgent(
 	registry.install(toolSearchExtension(() => host.state()));
 
 	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
-	// A run's work is `scheduling`'s, made once the Harness is open and before a clock can wake.
+	// What a run does (`runs`) is made once the Harness is open, before a clock can wake.
 	const Clock = clocks({
 		timeZone: config.timeZone,
 		now,
@@ -490,10 +491,10 @@ export async function openAgent(
 				},
 			},
 		],
-		conversationFor: (tx, schedule, by) => scheduling.runs.conversationFor(tx, schedule, by),
-		run: (input, runContext) => scheduling.runs.run(input, runContext),
-		settle: (tx, input, outcome) => scheduling.runs.settle(tx, input, outcome),
-		notify: (input, outcome) => scheduling.runs.notify(input, outcome),
+		conversationFor: (tx, schedule, by) => runs.conversationFor(tx, schedule, by),
+		run: (input, runContext) => runs.run(input, runContext),
+		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
+		notify: (input, outcome) => runs.notify(input, outcome),
 	} satisfies ClockHost);
 	registry.install(Clock.extension);
 
@@ -744,11 +745,10 @@ export async function openAgent(
 		sendDecision,
 		withheld,
 	});
-	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
-	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
-	const scheduling = scheduler({
+	// The schedules' runs, which the clocks reach (`scheduled-runs.ts`): made before `startClocks` and `resume()` can
+	// wake one.
+	const runs = scheduledRuns({
 		harness,
-		clock: Clock,
 		now,
 		timeZone: config.timeZone,
 		models: choices,
@@ -762,10 +762,17 @@ export async function openAgent(
 			recapTurn,
 			waitsOnAnswer,
 			questionWaiting,
-			sendDecision,
-			withheld,
 			keptFromModel,
 		},
+	});
+	// The decision on a schedule's card, and what a person changes on the Scheduled page (`scheduling.ts`).
+	const scheduling = scheduler({
+		harness,
+		clock: Clock,
+		now,
+		timeZone: config.timeZone,
+		models: choices,
+		conversations: { threadOf, waitsOnAnswer, sendDecision, withheld },
 	});
 
 	if (config.sandbox !== undefined) {
