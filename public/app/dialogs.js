@@ -35,8 +35,14 @@ document.addEventListener("click", (event) => {
 });
 
 for (const dialog of document.querySelectorAll("dialog.dialog")) {
+	// Only a press that starts there: one that selects a field's words and ends past the dialog's edge is a click on the
+	// backdrop too, to the browser, and would take the words with the dialog.
+	let pressed;
+	dialog.addEventListener("pointerdown", (event) => {
+		pressed = event.target;
+	});
 	dialog.addEventListener("click", (event) => {
-		if (event.target === dialog) {
+		if (event.target === dialog && pressed === dialog) {
 			closeDialog(dialog);
 		}
 	});
@@ -190,9 +196,10 @@ document.addEventListener("click", (event) => {
 // --- Pressing and holding ------------------------------------------------------------------------------------
 // A touch screen shows no menu button on what a press and hold opens instead, as in a native app: a sidebar row's
 // menu, the reader's own message's. What opens one is marked `data-hold`, which the CSS keeps from selecting text or
-// raising the system's menu; a link inside it keeps its own. Moving the finger, to scroll, cancels the press. Android
-// raises its own menu for a long press, as a contextmenu event, which opens ours instead; iOS raises none, so a timer
-// does. The release then does nothing: on a phone it lands on the sheet just opened, or on what was held.
+// raising the system's menu; a link inside it keeps its own. Moving the finger, to scroll, cancels the press, and so
+// does a second one, to zoom. Android raises its own menu for a long press, as a contextmenu event, which opens ours
+// instead; iOS raises none, so a timer does. The release then does nothing: on a phone it lands on the sheet just
+// opened, or on what was held.
 const LONG_PRESS_MS = 500;
 const touchQuery = matchMedia("(hover: none)");
 
@@ -225,7 +232,8 @@ export function openOnLongPress(selector, open, { rightClick = false } = {}) {
 
 	document.addEventListener("pointerdown", (event) => {
 		pressed = undefined;
-		const held = touchQuery.matches ? heldAt(event.target) : undefined;
+		cancel();
+		const held = touchQuery.matches && event.isPrimary ? heldAt(event.target) : undefined;
 		if (held) {
 			press = { x: event.clientX, y: event.clientY, timer: setTimeout(() => hold(held), LONG_PRESS_MS) };
 		}
@@ -237,6 +245,14 @@ export function openOnLongPress(selector, open, { rightClick = false } = {}) {
 	});
 	document.addEventListener("pointerup", cancel);
 	document.addEventListener("pointercancel", cancel);
+	// A right click has no release to hold back: the next click may be the menu's own, of the item the keys reached.
+	document.addEventListener(
+		"keydown",
+		() => {
+			pressed = undefined;
+		},
+		true,
+	);
 	// The system's menu gives way only to ours: one already opened by this press, or that opens now.
 	document.addEventListener("contextmenu", (event) => {
 		const held = rightClick || touchQuery.matches ? heldAt(event.target) : undefined;
