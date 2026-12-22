@@ -6,7 +6,7 @@
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Language } from "../i18n.ts";
 import { type Charge, completeText } from "./complete.ts";
-import { toolLabelKey } from "./connectors.ts";
+import { toolLabelKey } from "./connector-model.ts";
 import { cleanAnswer, oneLine } from "./text.ts";
 
 /**

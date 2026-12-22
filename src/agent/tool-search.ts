@@ -36,7 +36,7 @@ import {
 import { createToolSearchTool, TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
-import { TOOL_SEARCH_EXTENSION } from "./connectors.ts";
+import { TOOL_SEARCH_EXTENSION } from "./connector-model.ts";
 import { mcpExtensionName } from "./mcp-names.ts";
 
 /** The search tool's name, Pi Durable's own: fixed, transcripts name it. */

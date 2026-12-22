@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { AddedRow, Review } from "../src/agent/catalog-model.ts";
-import type { ConnectorSetting } from "../src/agent/connectors.ts";
+import type { ConnectorSetting } from "../src/agent/connector-model.ts";
 import type { OwnToolMode } from "../src/agent/modes.ts";
 import type { Language } from "../src/i18n.ts";
 

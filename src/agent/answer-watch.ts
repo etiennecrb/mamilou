@@ -17,7 +17,7 @@ import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ASK_TOOL, Asking, questionsOf } from "./ask.ts";
 import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
 import { isLimit, limitAfter } from "./caps.ts";
-import { Allowed } from "./connectors.ts";
+import { Allowed } from "./connector-model.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { type notifier, Push } from "./push.ts";
 import type { recaps } from "./recap.ts";

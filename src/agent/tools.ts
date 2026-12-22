@@ -4,7 +4,7 @@ import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
 import { APPS_EXTENSION } from "./apps-service.ts";
 import { ASK_TOOL, askTool } from "./ask.ts";
 import { SHOW_IMAGES_TOOL } from "./commons.ts";
-import { connectorExtensions, connectorServerExtension } from "./connectors.ts";
+import { connectorExtensions, connectorServerExtension } from "./connector-model.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { MAP_TOOL } from "./map.ts";
 import { PLAN_TOOL, planTool } from "./plan.ts";

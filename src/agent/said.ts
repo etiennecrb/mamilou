@@ -16,7 +16,7 @@ import {
 	type GrantData,
 } from "./ask.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "./calendar.ts";
-import { toolLabelKey } from "./connectors.ts";
+import { toolLabelKey } from "./connector-model.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { SCHEDULED, SCHEDULING, type ScheduledData, type SchedulingData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";

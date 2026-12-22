@@ -11,7 +11,8 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { GRANT, type GrantData } from "./ask.ts";
-import { Allowed, type Connectors } from "./connectors.ts";
+import { Allowed } from "./connector-model.ts";
+import type { Connectors } from "./connectors.ts";
 import { BadFile, cleanName, type FileStore, Files, isSha, removedKey, type StoredFile, type Upload } from "./files.ts";
 import {
 	type AddMode,

@@ -24,7 +24,7 @@ import {
 } from "../src/agent/cliquet-accounts.ts";
 import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
 import { CliquetPeople } from "../src/agent/cliquet-people.ts";
-import { SignInsDoc } from "../src/agent/connectors.ts";
+import { SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";

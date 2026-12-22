@@ -14,7 +14,7 @@ import { AppsDoc } from "./apps-model.ts";
 import { Asking } from "./ask.ts";
 import { Catalog } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
-import { Allowed } from "./connectors.ts";
+import { Allowed } from "./connector-model.ts";
 import { Files } from "./files.ts";
 import { Library } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";

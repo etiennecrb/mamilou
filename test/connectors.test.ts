@@ -23,11 +23,10 @@ import {
 	type ConnectorSetting,
 	connectorExtensions,
 	connectorOn,
-	connectors,
-	reselect,
 	SignInsDoc,
 	toolLabelKey,
-} from "../src/agent/connectors.ts";
+} from "../src/agent/connector-model.ts";
+import { connectors, reselect } from "../src/agent/connectors.ts";
 import { NotYours } from "../src/agent/conversations.ts";
 import { mapExtension } from "../src/agent/map.ts";
 import { mcpExtensionName } from "../src/agent/mcp-names.ts";

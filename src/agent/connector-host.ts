@@ -28,7 +28,7 @@ import { FAMILY_APPS } from "./apps-service.ts";
 import { type ReadAs, toolOf } from "./catalog-listing.ts";
 import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
 import { type AccessDeps, connectorAccess } from "./connector-access.ts";
-import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connectors.ts";
+import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connector-model.ts";
 import type { CalendarClient } from "./google-calendar.ts";
 import type { Guard } from "./guard.ts";
 import {

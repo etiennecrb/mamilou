@@ -29,7 +29,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { Allowed } from "../src/agent/connectors.ts";
+import { Allowed } from "../src/agent/connector-model.ts";
 import { NotYours } from "../src/agent/conversations.ts";
 import { ARTIFACT_TOOL, Files, openFileStore } from "../src/agent/files.ts";
 import { ForkError } from "../src/agent/fork-model.ts";

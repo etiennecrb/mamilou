@@ -14,7 +14,7 @@ import { cliquetAccounts } from "../src/agent/cliquet-accounts.ts";
 import { emailLogin, FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
 import { CliquetPeople, moveCliquetPerson } from "../src/agent/cliquet-people.ts";
 import { tokenPurpose } from "../src/agent/cliquet-tokens.ts";
-import { SignInsDoc } from "../src/agent/connectors.ts";
+import { SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { bearerConnection } from "../src/agent/mcp-auth.ts";
 import { buildModels } from "../src/agent/models.ts";

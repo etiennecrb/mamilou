@@ -8,7 +8,7 @@ import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc
 import { t } from "../i18n.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar.ts";
-import { toolLabelKey } from "./connectors.ts";
+import { toolLabelKey } from "./connector-model.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";

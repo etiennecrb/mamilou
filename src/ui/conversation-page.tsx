@@ -3,7 +3,7 @@
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../agent/chat-list.ts";
-import type { ConnectorSwitch } from "../agent/connectors.ts";
+import type { ConnectorSwitch } from "../agent/connector-model.ts";
 import type { PanelContext } from "../agent/librarian.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData, NoteVersions } from "../agent/note-model.ts";

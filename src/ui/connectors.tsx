@@ -15,7 +15,7 @@ import {
 	type Mode,
 	type ToolRow,
 } from "../agent/catalog-model.ts";
-import { connectorCopy } from "../agent/connectors.ts";
+import { connectorCopy } from "../agent/connector-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";

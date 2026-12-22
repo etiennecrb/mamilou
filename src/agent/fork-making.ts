@@ -13,7 +13,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, EntryRecord, Extension, Harness, Tx } from "@earendil-works/pi-durable";
 import { handOvers, inWorkspace } from "./artifacts.ts";
-import { Allowed } from "./connectors.ts";
+import { Allowed } from "./connector-model.ts";
 import { Files, type HandedOver, stillListed } from "./files.ts";
 import { ForkError } from "./fork-model.ts";
 import { MESSAGE, type MessageData } from "./message-model.ts";

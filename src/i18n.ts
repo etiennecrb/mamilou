@@ -1973,9 +1973,9 @@ const fr: Record<MessageKey, string> = {
 export const messages: Record<Language, Record<MessageKey, string>> = { en, fr };
 
 /**
- * The tools the interface names itself, beside the connectors' (`BUILT_IN_CONNECTORS` in `src/agent/connectors.ts`,
- * read through `toolLabelKey` there). A tool missing from both gets a label from the model
- * (`src/agent/tool-labels.ts`), or its own title when the owner added its connector, and shows its id until then.
+ * The tools the interface names itself, beside the connectors' (`BUILT_IN_CONNECTORS` in
+ * `src/agent/connector-model.ts`, read through `toolLabelKey` there). A tool missing from both gets a label from the
+ * model (`src/agent/tool-labels.ts`), or its own title when the owner added its connector, and shows its id until then.
  */
 export const TOOL_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
 	current_time: "toolCurrentTime",

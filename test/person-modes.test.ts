@@ -32,8 +32,9 @@ const { Catalog } = await import("../src/agent/catalog-model.ts");
 const { catalog } = await import("../src/agent/catalog.ts");
 const { keyPurpose } = await import("../src/agent/catalog-keys.ts");
 const { connectorHost } = await import("../src/agent/connector-host.ts");
-const { Connections, connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } = await import(
-	"../src/agent/connectors.ts"
+const { connectors } = await import("../src/agent/connectors.ts");
+const { connectedIn, Connections, personalKeyIn, SignInsDoc, forgetPersonalKey } = await import(
+	"../src/agent/connector-model.ts"
 );
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 const { buildModels } = await import("../src/agent/models.ts");
