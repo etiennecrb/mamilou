@@ -34,6 +34,7 @@ import {
 	TrashIcon,
 	XIcon,
 } from "./icons.tsx";
+import { pageKey } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
 import { NoteRegion, noteTitle } from "./notes.tsx";
 import { SourceRow } from "./sources.tsx";
@@ -103,8 +104,9 @@ export function panelOf(entries: readonly EntryRecord[]): PanelData {
 		if (result.toolName.startsWith(WEB_TOOLS)) {
 			const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 			for (const source of webSourcesOf(text)) {
-				sources.delete(source.url);
-				sources.set(source.url, source);
+				const key = pageKey(source.url);
+				sources.delete(key);
+				sources.set(key, source);
 			}
 		}
 	}

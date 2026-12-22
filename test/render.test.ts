@@ -2453,6 +2453,18 @@ test("the panel lists a conversation's plan, files, notes and web pages, newest 
 		{ url: "https://news.example.org/b", title: "Fetched" },
 		{ url: "https://www.example.com/a", title: "First page" },
 	]);
+	const read = [
+		calls([toolCall("read", "mcp__exa__web_fetch_exa")]),
+		search("read", "# First page, whole\nURL: https://www.example.com/a/#top"),
+	];
+	assert.deepEqual(
+		panelOf([...entries, ...read] as never).sources,
+		[
+			{ url: "https://www.example.com/a/#top", title: "First page, whole" },
+			{ url: "https://news.example.org/b", title: "Fetched" },
+		],
+		"a page a search found, then read whole, is one page, however each writes its address",
+	);
 
 	const out = await html(
 		PanelBody({ conversation: 6 as ChatSummary["id"], data, notes: initialNotes(), busy: true, language: "en" }),
