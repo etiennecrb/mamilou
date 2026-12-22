@@ -14,9 +14,10 @@ import {
 } from "../agent/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { NotebookIcon, UsersIcon } from "./icons.tsx";
+import { noteTitle } from "./notes.tsx";
 import type { Draw, Item } from "./turn.tsx";
 
-/** A note an answer changed, as its chip shows it: the first call that changed it, and the revisions around its calls. */
+/** A note a turn changed: the first call that changed it, the title the last gave it, and the revisions around them. */
 type Receipt = { call: string; title: string; edit?: EditRevisions };
 
 /**
@@ -113,8 +114,9 @@ const mayGive = (note: Note, edit: EditRevisions | undefined) =>
  */
 function NoteReceipt({ id, receipt, draw }: { id: number; receipt: Receipt; draw: Draw }) {
 	const { language, conversation } = draw;
-	const { title, edit } = receipt;
+	const { edit } = receipt;
 	const note = draw.notes?.notes.find((candidate) => candidate.id === id);
+	const title = note === undefined ? receipt.title : noteTitle(note, language);
 	const undo = conversation === undefined ? undefined : undoOf(edit, note, draw.versions?.get(id));
 	const undone = undo?.state === "undone";
 	return (
