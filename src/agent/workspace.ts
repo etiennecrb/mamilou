@@ -11,16 +11,16 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
+import { cleanName } from "./file-names.ts";
+import type { FileStore } from "./file-store.ts";
+import { fileType } from "./file-type.ts";
 import {
 	ARTIFACT_TOOL,
 	type ArtifactDetails,
 	ASSETS_DIR,
 	ATTACHMENTS_DIR,
-	cleanName,
 	FILE_MAX,
-	type FileStore,
 	Files,
-	fileType,
 	formatSize,
 	type StoredFile,
 } from "./files.ts";

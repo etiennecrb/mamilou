@@ -58,7 +58,8 @@ import {
 	devSignInFetch,
 } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
-import { fileType, isSha, openFileStore } from "./files.ts";
+import { isSha, openFileStore } from "./file-store.ts";
+import { fileType } from "./file-type.ts";
 import { forgetAtStart, removeThreadsOf } from "./forget.ts";
 import type { ForkMarks } from "./fork-model.ts";
 import { forkings } from "./forks.ts";

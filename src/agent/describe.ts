@@ -15,7 +15,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
 import type { Charger } from "./charging.ts";
 import { type Charge, completeText, type RequestImage } from "./complete.ts";
-import type { FileStore } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
 import { applyDescription, cleanDescription, emptyLibrary, Library } from "./library.ts";
 import { improveSummary, projectNote, readNotes } from "./notes.ts";
 import { runPython } from "./python.ts";

@@ -22,16 +22,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
-import {
-	Files,
-	formatSize,
-	freeName,
-	isNumberOf,
-	type LibraryDir,
-	type RemovedFile,
-	type StoredFile,
-	workspacePath,
-} from "./files.ts";
+import { freeName, isNumberOf } from "./file-names.ts";
+import { Files, formatSize, type LibraryDir, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { forgetSource, type Note, type NotesData, type Source } from "./note-model.ts";
 import { changed, cut, type Erasable, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
 

@@ -17,7 +17,8 @@ import {
 	SAVE_IMAGE_TOOL,
 	SHOW_IMAGES_TOOL,
 } from "../src/agent/commons.ts";
-import { type AssetDetails, openFileStore, type ShownPictures, type StoredFile } from "../src/agent/files.ts";
+import { openFileStore } from "../src/agent/file-store.ts";
+import type { AssetDetails, ShownPictures, StoredFile } from "../src/agent/files.ts";
 import { toolLabel } from "../src/ui/tool-name.ts";
 
 const context = BACKGROUND_CONTEXT;

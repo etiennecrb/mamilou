@@ -2,7 +2,8 @@
 // their step, each with its credit.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { type AssetDetails, isInlineImage } from "../agent/files.ts";
+import { isInlineImage } from "../agent/file-type.ts";
+import type { AssetDetails } from "../agent/files.ts";
 import { type Language, t } from "../i18n.ts";
 import { fileUrl } from "./file-link.tsx";
 import { ArtifactCard, DeletedFile, isRemoved } from "./files.tsx";

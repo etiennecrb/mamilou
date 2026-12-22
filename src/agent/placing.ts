@@ -9,7 +9,8 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, FileError } from "@earendil-works/pi-durable/env";
-import { type FileStore, Files, type RemovedFile, stillListed, workspacePath } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
+import { Files, type RemovedFile, stillListed, workspacePath } from "./files.ts";
 import { remoteFields, untilStopped } from "./sandbox.ts";
 
 /** A stored file, and its path in a workspace, relative to it. */

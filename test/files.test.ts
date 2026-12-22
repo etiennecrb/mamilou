@@ -15,8 +15,20 @@ import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } 
 import { FileError } from "@earendil-works/pi-durable/env";
 import { context as agentContext, openAgent } from "../src/agent/agent.ts";
 import { artifactPath, handOvers, inWorkspace } from "../src/agent/artifacts.ts";
-import * as files from "../src/agent/files.ts";
-import { ARTIFACT_TOOL, BadFile, type HandedOver, type RemovedFile, type StoredFile } from "../src/agent/files.ts";
+import { cleanName, numbered } from "../src/agent/file-names.ts";
+import { FileTooLarge, openFileStore } from "../src/agent/file-store.ts";
+import { fileType, isInlineImage } from "../src/agent/file-type.ts";
+import {
+	ARTIFACT_TOOL,
+	addUploads,
+	assetsOf,
+	BadFile,
+	formatSize,
+	type HandedOver,
+	keepAsset,
+	type RemovedFile,
+	type StoredFile,
+} from "../src/agent/files.ts";
 import { MESSAGE, type MessageData } from "../src/agent/message-model.ts";
 import { workspaceExtension } from "../src/agent/workspace.ts";
 import { createApp } from "../src/server/app.tsx";
@@ -24,8 +36,6 @@ import { formatBytes } from "../src/ui/file-link.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
-
-const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, numbered, openFileStore } = files;
 
 const context = BACKGROUND_CONTEXT;
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -41,7 +51,7 @@ test("a result's assets are its one picture or file, or each picture it showed t
 		shown: true,
 		...extra,
 	});
-	const names = (details: unknown) => files.assetsOf(details).map((asset) => asset.asset.name);
+	const names = (details: unknown) => assetsOf(details).map((asset) => asset.asset.name);
 	assert.deepEqual(names(shown("one.png")), ["one.png"]);
 	assert.deepEqual(names({ pictures: [shown("a.png", { caption: "A" }), shown("b.png")] }), ["a.png", "b.png"]);
 	assert.deepEqual(
@@ -103,8 +113,7 @@ test("a file name is cut to what a file system takes, in bytes too, splitting no
 test("a size reads in the unit that it rounds to, for the model and on the page", async () => {
 	/** French writes the space before its unit as one that does not break. */
 	const spaced = (size: string) => size.replace(/\s/g, " ");
-	const sizes = (bytes: number) =>
-		[files.formatSize(bytes), formatBytes(bytes, "en"), formatBytes(bytes, "fr")].map(spaced);
+	const sizes = (bytes: number) => [formatSize(bytes), formatBytes(bytes, "en"), formatBytes(bytes, "fr")].map(spaced);
 	assert.deepEqual(sizes(999), ["999 bytes", "999 bytes", "999 octets"]);
 	assert.deepEqual(sizes(1_240), ["1.2 kB", "1.2 kB", "1,2 ko"]);
 	assert.deepEqual(sizes(999_949), ["999.9 kB", "999.9 kB", "999,9 ko"]);

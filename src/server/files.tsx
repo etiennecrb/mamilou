@@ -3,7 +3,7 @@
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { isInlineImage } from "../agent/files.ts";
+import { isInlineImage } from "../agent/file-type.ts";
 import { FilePreview, isPreviewable, PREVIEW_BYTES } from "../ui/preview.tsx";
 import { type Context, languageOf } from "./http.ts";
 

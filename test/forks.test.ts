@@ -31,7 +31,8 @@ import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/p
 import { context, openAgent } from "../src/agent/agent.ts";
 import { Allowed } from "../src/agent/connector-model.ts";
 import { NotYours } from "../src/agent/conversations.ts";
-import { ARTIFACT_TOOL, Files, openFileStore } from "../src/agent/files.ts";
+import { openFileStore } from "../src/agent/file-store.ts";
+import { ARTIFACT_TOOL, Files } from "../src/agent/files.ts";
 import { ForkError } from "../src/agent/fork-model.ts";
 import { NotesSeen } from "../src/agent/notes.ts";
 import { textOfUserEntry } from "../src/agent/said.ts";

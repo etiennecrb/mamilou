@@ -6,7 +6,8 @@ import { type ConversationId, type Harness, LiveDoc } from "@earendil-works/pi-d
 import type { SandboxConfig } from "../config.ts";
 import type { Connectors } from "./connectors.ts";
 import type { Conversations } from "./conversations.ts";
-import { type FileStore, Files } from "./files.ts";
+import type { FileStore } from "./file-store.ts";
+import { Files } from "./files.ts";
 import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
 import type { modelChoices } from "./model-choice.ts";
 import { readNotes } from "./notes.ts";

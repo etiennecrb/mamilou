@@ -2,7 +2,10 @@
 // the model its message would go out on could not read it.
 
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { BadFile, cleanName, type FileStore, FileTooLarge, fileType, isSha, isText, type Upload } from "./files.ts";
+import { cleanName } from "./file-names.ts";
+import { type FileStore, FileTooLarge, isSha } from "./file-store.ts";
+import { fileType, isText } from "./file-type.ts";
+import { BadFile, type Upload } from "./files.ts";
 
 /**
  * Why an upload is refused: it is past FILE_MAX, or, without a computer, the model could only read it with one, or it

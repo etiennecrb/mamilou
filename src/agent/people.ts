@@ -11,7 +11,8 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
-import { type FileStore, FileTooLarge, fileType, isInlineImage } from "./files.ts";
+import { type FileStore, FileTooLarge } from "./file-store.ts";
+import { fileType, isInlineImage } from "./file-type.ts";
 import { upTo, visibleLine } from "./text.ts";
 
 /** Longest name a person gives themselves. */
@@ -25,7 +26,7 @@ const PICTURE_MAX = 200_000;
 
 /**
  * The names people gave themselves in Settings, by address, their profile pictures, by address too, each the hash of a
- * stored file (`files.ts`), and the owner's address of record: the one the owner's things are under. When
+ * stored file (`file-store.ts`), and the owner's address of record: the one the owner's things are under. When
  * `OWNER_EMAIL` changes, they move to the new one at the next start (`hand-over.ts`).
  */
 export type PeopleData = {

@@ -27,7 +27,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
-import { type FileStore, type HandedOver, openFileStore, type StoredFile } from "../src/agent/files.ts";
+import { type FileStore, openFileStore } from "../src/agent/file-store.ts";
+import type { HandedOver, StoredFile } from "../src/agent/files.ts";
 import { buildModels } from "../src/agent/models.ts";
 import {
 	conversationDir,

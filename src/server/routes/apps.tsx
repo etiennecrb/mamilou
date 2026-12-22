@@ -5,7 +5,7 @@ import { raw } from "hono/html";
 import { appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
 import { AppsError } from "../../agent/apps-reach.ts";
 import type { ScreenAnswer } from "../../agent/apps-screens.ts";
-import { isSha } from "../../agent/files.ts";
+import { isSha } from "../../agent/file-store.ts";
 import { nameOf } from "../../agent/people.ts";
 import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
 import { type Language, type MessageKey, t } from "../../i18n.ts";
