@@ -296,7 +296,8 @@ function unanswered(error: unknown): boolean {
 	}
 	for (let cause: unknown = error, depth = 0; cause instanceof Error && depth < 5; cause = cause.cause, depth++) {
 		const code = (cause as { code?: unknown }).code;
-		if (typeof code === "string" && NETWORK_CODE.test(code)) {
+		// `fetch` ended by a signal's own deadline names its error, whose code is a number.
+		if ((typeof code === "string" && NETWORK_CODE.test(code)) || cause.name === "TimeoutError") {
 			return true;
 		}
 	}

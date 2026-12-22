@@ -363,6 +363,40 @@ test("a closed server stops calling and does not reconnect", async () => {
 	assert.equal(closed(), 1);
 });
 
+test("a request a deadline of its own ended, as one for a token, is a call that got no answer, as a lost connection is", async () => {
+	const { connection } = fake();
+	const heard: unknown[] = [];
+	const mcp = storedMcpServer(
+		{
+			name: "exa",
+			url: "https://example.com/mcp",
+			connect: async () => ({
+				...connection,
+				// As `fetch` rejects once its `AbortSignal.timeout` passes: an error whose code is a number.
+				callTool: async () => {
+					throw new Error("minting a token failed", {
+						cause: new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+					});
+				},
+			}),
+		},
+		{ tools: [search] },
+		"Exa: the web.",
+		{
+			failed: (_tool, failure) => {
+				heard.push(failure);
+				return failure.answered ? undefined : "Exa could not be reached.";
+			},
+		},
+	);
+	await assert.rejects(
+		Promise.resolve(firstTool(mcp).execute({ query: "x" }, { conversationId: 1 } as never, {} as never)),
+		/Exa could not be reached\./,
+	);
+	assert.deepEqual(heard, [{ answered: false, text: "minting a token failed" }]);
+	await mcp.close();
+});
+
 test("a server that cannot list its tools fails the opening, and its session is closed", async () => {
 	let closed = 0;
 	const connection: McpConnection = {
