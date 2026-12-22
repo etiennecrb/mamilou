@@ -2,7 +2,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
-import type { Conversation, EntryId } from "@earendil-works/pi-durable";
+import type { Conversation, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
 import type { Charger } from "./charging.ts";
 import { type Charge, completeText } from "./complete.ts";
@@ -18,7 +18,6 @@ import {
 	isStep,
 	NOTICE,
 	retriedErrors,
-	runsOf,
 	stepId,
 } from "./steps.ts";
 import { cleanAnswer, oneLine } from "./text.ts";
@@ -123,70 +122,85 @@ type RecapsDeps = {
 	logFailure(what: string, error: unknown): void;
 };
 
+/** A step of a turn, with the id its line has in the transcript. */
+type NamedStep = { id: string; step: StepSummary };
+
+/**
+ * The groups of steps of a turn, in order, as the transcript draws them (`steps.ts`): a text, a question, a map, a
+ * file, a screen's chip, a response that stopped or failed, and a notice end a group. One is empty where two ends meet.
+ */
+function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
+	const hidden = retriedErrors(entries);
+	const calls = callStates(entries);
+	const results = new Map<string, string>();
+	for (const entry of entries) {
+		const result = firstMessage(entry, "toolResult");
+		if (result !== undefined) {
+			results.set(result.toolCallId, contentText(result.content, "\n"));
+		}
+	}
+	const groups: NamedStep[][] = [[]];
+	const end = () => groups.push([]);
+	for (const entry of entries) {
+		if (entry.kind === NOTICE) {
+			end();
+		}
+		const message = hidden.has(entry) ? undefined : firstMessage(entry, "assistant");
+		if (message === undefined) {
+			continue;
+		}
+		for (const [index, part] of message.content.entries()) {
+			if (isStep(part, calls)) {
+				const step: StepSummary =
+					part.type === "thinking"
+						? { kind: "thinking" }
+						: { kind: "tool", name: part.name, args: JSON.stringify(part.arguments), result: results.get(part.id) };
+				groups.at(-1)?.push({ id: stepId(message, index), step });
+			} else if (
+				(part.type === "text" && part.text.trim() !== "") ||
+				isCard(part, calls) ||
+				isShown(part, calls.failed) ||
+				isScreen(part, calls)
+			) {
+				end();
+			}
+		}
+		if (message.stopReason === "error" || message.stopReason === "aborted") {
+			end();
+		}
+	}
+	return groups;
+}
+
 export function recaps({ models, model, charge, closing, logFailure }: RecapsDeps) {
 	/**
 	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
-	 * one recap request per group of at least GROUP_MIN steps, its phrase written as an `app.recap` entry, which the
-	 * transcript snapshot then carries to the page. The groups are the ones the transcript draws (`steps.ts`): text, a
-	 * question, a map, a file, a screen's chip, a response that stopped or failed, and a notice end a group. A failed request is only
-	 * logged, and the group keeps naming its latest step; the entry's request ID makes it land once.
+	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as an `app.recap`
+	 * entry, which the transcript snapshot then carries to the page. A failed request is only logged, and the group keeps
+	 * naming its latest step; the entry's request ID makes it land once.
 	 */
 	async function recapTurn(conversation: Conversation, from: EntryId, to: EntryId, language: Language) {
 		const read = await turnEntries(conversation, from, to);
 		// A message steered into the run starts a turn of its own on the page, which its own submission recaps.
 		const next = read.findIndex((entry) => entry.id !== from && isMessageEntry(entry));
-		const entries = next === -1 ? read : read.slice(0, next);
-		const hidden = retriedErrors(entries);
-		const calls = callStates(entries);
-		const results = new Map<string, string>();
-		for (const entry of entries) {
-			const result = firstMessage(entry, "toolResult");
-			if (result !== undefined) {
-				results.set(result.toolCallId, contentText(result.content, "\n"));
-			}
-		}
-		// The turn as runs of steps; `undefined` stands for whatever ends a run.
-		const items: ({ id: string; step: StepSummary } | undefined)[] = [];
-		for (const entry of entries) {
-			const message = hidden.has(entry) ? undefined : firstMessage(entry, "assistant");
-			if (entry.kind === NOTICE) {
-				items.push(undefined);
-			}
-			if (message === undefined) {
-				continue;
-			}
-			for (const [index, part] of message.content.entries()) {
-				if (isStep(part, calls)) {
-					const step: StepSummary =
-						part.type === "thinking"
-							? { kind: "thinking" }
-							: { kind: "tool", name: part.name, args: JSON.stringify(part.arguments), result: results.get(part.id) };
-					items.push({ id: stepId(message, index), step });
-				} else if (
-					(part.type === "text" && part.text.trim() !== "") ||
-					isCard(part, calls) ||
-					isShown(part, calls.failed) ||
-					isScreen(part, calls)
-				) {
-					items.push(undefined);
-				}
-			}
-			if (message.stopReason === "error" || message.stopReason === "aborted") {
-				items.push(undefined);
-			}
-		}
-		for (const run of runsOf(items, (item) => item !== undefined)) {
-			const first = run[0];
-			if (first === undefined || run.length < GROUP_MIN) {
+		for (const steps of stepGroups(next === -1 ? read : read.slice(0, next))) {
+			const first = steps[0];
+			if (first === undefined || steps.length < GROUP_MIN) {
 				continue;
 			}
 			const group = groupId(first.id);
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(RECAP_TIMEOUT_MS)]);
 			try {
-				const steps = run.flatMap((item) => (item === undefined ? [] : [item.step]));
 				// The turn's writer pays for its recap, whoever writes in the conversation since.
 				const charged = charge("recap", { conversation: conversation.id, entry: from });
-				const text = await generateRecap(models, model, steps, language, signal, charged);
+				const text = await generateRecap(
+					models,
+					model,
+					steps.map(({ step }) => step),
+					language,
+					signal,
+					charged,
+				);
 				if (text === undefined) {
 					continue;
 				}
