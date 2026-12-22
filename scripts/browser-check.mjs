@@ -9,13 +9,14 @@
 // while someone else changes it, forms kept as the page is drawn around them, the archive a page's search opened, a
 // document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
 // rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page back
-// online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the
-// composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone,
-// and a message's editor, opened from its menu by a long press on a touch screen, and kept while an answer runs; the
-// home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a
-// conversation with long content that slides nothing sideways, and no toast as a page comes back to the foreground
-// while its stream reconnects; and a person removed from the family once their address was typed. What a context
-// changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// online that loads again unless the reader is writing on it, the draft page the browser kept, which starts again, a
+// menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing,
+// as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long press on
+// a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the composer's
+// pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast
+// as a page comes back to the foreground while its stream reconnects; and a person removed from the family once their
+// address was typed. What a context changes is its own, but for the faux apps service's one app, which the contexts
+// take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1342,6 +1343,59 @@ async function checkEditor({ page, name, at, check }) {
 	check(`${name}: an edit sent again with other words says them`, said.trim() === "other words", said);
 }
 
+/**
+ * The draft page as the browser keeps it for Back, once its first message has opened its thread: it starts again, rather
+ * than wait for an answer it had. The thread opens nowhere here, so the page stays as it was left, and is not watched
+ * for that failed navigation.
+ */
+async function checkKept({ context, base, name, at, check }) {
+	at("going back to the draft page the browser kept");
+	const page = await open(context, `${base}/`);
+	await page.route(/\/c\/\d+$/, (route) => route.fulfill({ status: 204 }));
+	await page.fill("#composer textarea[name=text]", "a first message");
+	const opened = page.waitForRequest(/\/c\/\d+$/, { timeout: 10_000 });
+	await page.locator("#composer [data-send]").click();
+	await opened;
+	await page.waitForTimeout(300);
+	await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+	await page.waitForTimeout(1500);
+	await page.fill("#composer textarea[name=text]", "another");
+	const left = await page.evaluate(() => ({
+		waiting: document.querySelectorAll(".htmx-request").length,
+		pending: document.querySelectorAll("#pending-messages > *").length,
+		ready: !document.querySelector("#composer [data-send]").disabled,
+	}));
+	check(
+		`${name}: the draft page the browser kept can send again`,
+		left.waiting === 0 && left.pending === 0 && left.ready,
+		JSON.stringify(left),
+	);
+	await page.close();
+
+	at("going back to the draft page with its message on its way");
+	const going = await open(context, `${base}/`);
+	let sent = 0;
+	await going.route("**/messages", async (route) => {
+		sent += 1;
+		await sleep(1500);
+		await route.fallback().catch(() => undefined);
+	});
+	await going.fill("#composer textarea[name=text]", "a message on its way");
+	await going.locator("#composer [data-send]").click();
+	await going.waitForTimeout(500);
+	await going.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+	const arrived = await going
+		.waitForURL(/\/c\/\d+$/, { timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	check(
+		`${name}: a page the browser kept with its message on its way lets it arrive`,
+		arrived && sent === 1,
+		JSON.stringify({ arrived, sent }),
+	);
+	await going.close();
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -2088,6 +2142,7 @@ async function sweep(
 	await checkForms({ page: noting, look, name, at, check });
 	await checkPageSearch({ page: noting, base, name, at, check });
 	await checkLibrary({ context: unworked, base, name, at, check });
+	await checkKept({ context: unworked, base, name, at, check });
 	await noting.close();
 
 	if (resume) {

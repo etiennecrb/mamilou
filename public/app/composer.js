@@ -561,14 +561,6 @@ export function settlePending(region) {
 	}
 }
 
-// A page the browser kept (Back to the draft after it opened its thread) shows no message on its way any more.
-addEventListener("pageshow", (event) => {
-	if (event.persisted) {
-		pendingList()?.replaceChildren();
-		syncEmpty();
-	}
-});
-
 // --- Question cards -----------------------------------------------------------------------------------------
 // A card's Send waits for an answer: an option picked or words typed. The server draws it disabled, and every
 // transcript update draws it again, so it is set after each one too.
