@@ -36,7 +36,7 @@ import {
 } from "./icons.tsx";
 import { pageKey } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
-import { NoteRegion, noteTitle } from "./notes.tsx";
+import { NoteRegion, noteTitle } from "./note.tsx";
 import { SourceRow } from "./sources.tsx";
 import { toolLabel } from "./tool-name.ts";
 

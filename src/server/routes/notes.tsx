@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { t } from "../../i18n.ts";
 import { WAS } from "../../ui/form.tsx";
-import { BodyForm, DetailsForm, NoteGone } from "../../ui/notes.tsx";
+import { BodyForm, DetailsForm, NoteGone } from "../../ui/note.tsx";
 import { NotesPage } from "../../ui/page.tsx";
 import { changed, changeResponse, detailsEdit, editNote, type NoteForm, noteForm, saveForm } from "../changes.tsx";
 import { noteRegion, notesChanged, notesIndex, noteView } from "../contents.tsx";
@@ -21,10 +21,10 @@ import {
 import { streamSnapshots } from "../stream.ts";
 
 /**
- * What the assistant keeps between conversations, for the person to read and change (`ui/notes.tsx`): the Notes page
- * lists them, and a note opens in the panel, beside it, a project's page or a conversation. A change answers with
- * what it came from: the panel's note when its region is htmx's target (`HX-Target`), or else the page's content,
- * morphed into `#notes-main`. The streams send the same as the notes change meanwhile.
+ * What the assistant keeps between conversations, for the person to read and change: the Notes page (`ui/notes.tsx`)
+ * lists them, and a note (`ui/note.tsx`) opens in the panel, beside it, a project's page or a conversation. A change
+ * answers with what it came from: the panel's note when its region is htmx's target (`HX-Target`), or else the page's
+ * content, morphed into `#notes-main`. The streams send the same as the notes change meanwhile.
  */
 export function noteRoutes(app: Hono<Env>): void {
 	/** The Notes page, with note `id` open in the panel when the address names one. */

@@ -33,7 +33,7 @@ import { ArtifactCard, Gallery, type GalleryPicture } from "./files.tsx";
 import { CircleDollarSignIcon } from "./icons.tsx";
 import { MapEmbed } from "./map.tsx";
 import { type Marks, markdown } from "./markdown.ts";
-import { NoteExcerpt } from "./notes.tsx";
+import { NoteExcerpt } from "./note-excerpt.tsx";
 import { type TurnPages, turnPages } from "./sources.tsx";
 
 /**

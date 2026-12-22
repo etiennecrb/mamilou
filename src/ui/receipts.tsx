@@ -14,7 +14,7 @@ import {
 } from "../agent/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { NotebookIcon, UsersIcon } from "./icons.tsx";
-import { noteTitle } from "./notes.tsx";
+import { noteTitle } from "./note.tsx";
 import type { Draw, Item } from "./turn.tsx";
 
 /** A note a turn changed: the first call that changed it, the title the last gave it, and the revisions around them. */
