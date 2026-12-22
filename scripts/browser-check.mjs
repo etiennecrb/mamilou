@@ -4,16 +4,16 @@
 // for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
-// where the focus goes, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a
-// tap and by number keys, a card's answers kept as the transcript is drawn again, a note's change undone from its chip,
-// what rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page
-// back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet,
-// the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a
-// phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at the
-// left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that
-// slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
-// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
-// service's one app, which the contexts take turns with (`withApp`).
+// where the focus goes, what a press opens and closes, a draft kept, the settings dialog, the search, a file in the
+// viewer, a question answered, by a tap and by number keys, a card's answers kept as the transcript is drawn again, a
+// note's change undone from its chip, what rises into place on a send, a message shown as it leaves on a slow network
+// and put back when it fails, a page back online that loads again unless the reader is writing on it, a menu as a
+// popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing, as buttons
+// on a wide screen and as a menu on a phone, and a message's editor opened from its menu by a long press on a touch
+// screen; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's
+// Stop, a conversation with long content that slides nothing sideways, and no toast as a page comes back to the
+// foreground while its stream reconnects; and a person removed from the family once their address was typed. What a
+// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1030,6 +1030,71 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 	);
 }
 
+/**
+ * Presses that mean one thing only, on a conversation's page. With a mouse, a row's menu opened by a right click takes
+ * its keys at once, and a dialog closes on a press of the page behind it, not on one that selects a field's words and
+ * ends there. On a touch screen, two fingers on a message zoom, and open no menu.
+ */
+async function checkPresses({ page, narrow, name, at, check }) {
+	if (await page.evaluate(() => matchMedia("(hover: none)").matches)) {
+		at("two fingers on a message");
+		const bubble = page.locator("#entries .bubble-own").first();
+		const box = await bubble.boundingBox();
+		const finger = (id) => ({
+			pointerType: "touch",
+			pointerId: id,
+			isPrimary: id === 1,
+			clientX: box.x + 8 * id,
+			clientY: box.y + 8,
+		});
+		await bubble.dispatchEvent("pointerdown", finger(1));
+		await bubble.dispatchEvent("pointerdown", finger(2));
+		await page.waitForTimeout(700);
+		const menu = await page.locator(".message-menu > [data-popover]").getAttribute("aria-hidden");
+		await bubble.dispatchEvent("pointerup", finger(2));
+		await bubble.dispatchEvent("pointerup", finger(1));
+		check(`${name}: two fingers on a message open no menu`, menu === "true", `aria-hidden ${menu}`);
+	}
+	if (narrow) {
+		return;
+	}
+	at("using a row's menu from the keyboard after a right click");
+	const dialogs = () =>
+		page.evaluate(() => [...document.querySelectorAll("dialog[open]")].map((dialog) => dialog.id).join());
+	await page.locator("#threads li[data-thread] > a").first().click({ button: "right" });
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("Enter");
+	await page.waitForTimeout(300);
+	const opened = await dialogs();
+	check(
+		`${name}: a row's menu opened by a right click takes its keys at once`,
+		opened === "rename-dialog",
+		`opened ${opened || "none"}`,
+	);
+	if (opened === "rename-dialog") {
+		at("selecting a dialog's words past its edge");
+		// Typed, so that none of it is selected yet: a press on selected words would drag them instead.
+		const field = page.locator("#rename-form input[name=title]");
+		await field.fill("Kitchen works");
+		const box = await field.boundingBox();
+		const frame = await page.locator("#rename-dialog > div").boundingBox();
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(frame.x - 60, box.y + box.height / 2, { steps: 6 });
+		await page.mouse.up();
+		await page.waitForTimeout(200);
+		const selected = await dialogs();
+		await page.mouse.click(frame.x - 60, box.y);
+		await page.waitForTimeout(200);
+		const pressed = await dialogs();
+		check(
+			`${name}: selecting a dialog's words past its edge keeps it open, and a press beside it closes it`,
+			selected === "rename-dialog" && pressed === "",
+			JSON.stringify({ selected, pressed }),
+		);
+	}
+}
+
 async function sweep(
 	engine,
 	label,
@@ -1562,6 +1627,7 @@ async function sweep(
 
 	const viewing = await look(withFile);
 	await checkKeyboard({ page: viewing, unworked, narrow, name, at, check });
+	await checkPresses({ page: viewing, narrow, name, at, check });
 	await viewing.locator("#entries a[data-view-file]").first().click();
 	await viewing.waitForTimeout(1000);
 	const viewer = await viewing.evaluate(() => ({
