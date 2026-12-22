@@ -65,7 +65,7 @@ import {
 	restoreVersion,
 	undoEdit,
 } from "../src/agent/notes.ts";
-import { FAMILY } from "../src/agent/people.ts";
+import { type Audience, FAMILY } from "../src/agent/people.ts";
 import { SCHEDULE_PROPOSE_TOOL, type Schedule, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
 import { plain, visible, visibleLine } from "../src/agent/text.ts";
 import { audienceOf, openDatabase, Thread } from "../src/agent/threads.ts";
@@ -304,9 +304,35 @@ test("a renamed note keeps its old title as another name, however long it is and
 	const renamed = applyEdit(data, { note: "#3", title: "Lisbon", aliases: ["Holidays", "Portugal"] }, chat(3));
 	assert.deepEqual(renamed.note.aliases, ["Holidays", "Portugal", long.slice(0, NOTE_TITLE_MAX)]);
 	assert.match(renamed.report, /which stays another name for it\. Its other names: Holidays, Portugal, What the four/);
+	// Six names given with a new title are one too many, which the refusal explains.
+	assert.throws(
+		() => applyEdit(renamed.data, { note: "#3", title: "Trip", aliases: ["a", "b", "c", "d", "e", "f"] }, chat(3)),
+		/^Error: A note has 6 other names at most, counting its old title, "Lisbon"\.$/,
+	);
 	// A name given for the title it already has is not one more.
 	const same = applyEdit(renamed.data, { note: "Lisbon", title: "Lisbon", aliases: ["lisbon", "Portugal"] }, chat(3));
 	assert.deepEqual(same.note.aliases, ["Portugal"]);
+});
+
+test("a note back under a name another took meanwhile can be renamed, and that name then finds the one titled so", () => {
+	const named = (data: NotesData, name: string) => applyEdit(data, { note: name, append: "- Dune" }, chat(3)).note.id;
+	let data = notesAfter([films, { note: "#3", state: "trashed" }, films, { note: "#3", state: "active" }]);
+	const renamed = applyEdit(data, { note: "#3", title: "Old films", aliases: ["Seen"] }, page());
+	assert.deepEqual(renamed.note.aliases, ["Seen", "Films to watch"]);
+	assert.equal(named(renamed.data, "Films to watch"), 4);
+	// The other one too, which the first now finds before it.
+	assert.equal(named(applyEdit(data, { note: "#4", title: "New films" }, page()).data, "Films to watch"), 3);
+
+	// A merged note brought back is found by its name before the note it went into, which has it too.
+	data = notesAfter([
+		films,
+		{ note: "Movies", create: true, summary: "Films too." },
+		{ note: "Movies", mergeInto: "Films to watch" },
+		{ note: "#4", state: "active" },
+	]);
+	const target = applyEdit(data, { note: "#3", title: "Watchlist" }, page());
+	assert.deepEqual(target.note.aliases, ["Movies", "Films to watch"]);
+	assert.equal(named(target.data, "Movies"), 4);
 });
 
 test("a note merged into another stays archived, whatever state the same edit asks for but the trash", () => {
@@ -1166,6 +1192,45 @@ test("a name that a person's own note and the family's both answer to is their o
 	assert.equal(applyEdit(notesFor(data, ME), { note: "gift ideas", append: "A scarf" }, chat(4), ME).note.owner, OWNER);
 	const theirs = applyEdit(notesFor(data, FAMILY), { note: "gift ideas", append: "A book" }, chat(5), FAMILY).note;
 	assert.equal(theirs.id, taken.id, "a shared conversation sees the family's only");
+});
+
+test("a note keeps the names it has when another answers to one: what a person writes in theirs never goes to the family's", async () => {
+	await withHarness(async (harness) => {
+		const edit = (asked: NoteEdit, at: number, audience: Audience = ME) =>
+			harness.commit((tx) => editNotes(tx, asked, chat(3, at), audience), context);
+		const { note: own } = await edit(
+			{ note: "My health", create: true, summary: "My tests.", aliases: ["Health"], append: "- a first line" },
+			1_000,
+		);
+		// The family's takes that name in a conversation that does not see the person's own.
+		const { note: ours } = await edit({ note: "Health", create: true, summary: "The doctors." }, 2_000, FAMILY);
+		const names = async (id: number) => {
+			const note = (await readNotes(harness, context)).notes.find((candidate) => candidate.id === id);
+			return [note?.title, ...(note?.aliases ?? [])];
+		};
+
+		// A version put back changes the text, and none of the names.
+		await edit({ note: "My health", append: "- a second line" }, 3_000);
+		await harness.commit((tx) => restoreVersion(tx, own.id, 3_000, page(4_000), ME), context);
+		assert.deepEqual(await names(own.id), ["My health", "Health"]);
+
+		// Renamed, each keeps them all, and the name still finds the person's own.
+		await edit({ note: "My health", title: "Tests" }, 5_000);
+		assert.deepEqual(await names(own.id), ["Tests", "Health", "My health"]);
+		await edit({ note: `#${ours.id}`, title: "Doctors" }, 6_000);
+		assert.deepEqual(await names(ours.id), ["Doctors", "Health"]);
+		assert.equal((await edit({ note: "Health", append: "- my blood test" }, 7_000)).note.id, own.id);
+
+		// A title it had can be its title again, by an edit or by putting back a version.
+		await edit({ note: `#${own.id}`, title: "Health" }, 8_000);
+		assert.deepEqual(await names(own.id), ["Health", "My health", "Tests"]);
+		await edit({ note: `#${own.id}`, title: "Blood" }, 9_000);
+		await harness.commit((tx) => restoreVersion(tx, own.id, 9_000, page(10_000), ME), context);
+		assert.deepEqual(await names(own.id), ["Health", "My health", "Tests"]);
+
+		// A name it never had stays the other's.
+		await assert.rejects(edit({ note: "Doctors", aliases: ["Tests"] }, 11_000), /"Tests" already names Health/);
+	});
 });
 
 test("a note given to the family keeps what it said while it was private from everyone but its owner", async () => {

@@ -142,8 +142,8 @@ type Draft = {
 	data: NotesData;
 	/** The note edited, a copy the steps change in place, stored in `data` once they are all made. */
 	note: Note;
-	/** The title it had before the edit, which stays another name for it. */
-	was: string;
+	/** The note as it was before the edit: its title stays another name for it. */
+	was: Note;
 	said: string[];
 	/** The notes stored in `data` that were there before. */
 	changed: Set<number>;
@@ -201,14 +201,14 @@ function draftOf(notes: NotesData, edit: NoteEdit, by: Source, audience: Audienc
 	const changed = new Set<number>();
 	if (edit.create !== true) {
 		const note = plain(noteOf(data, edit.note));
-		return { edit, by, data, note, was: note.title, said: [], changed };
+		return { edit, by, data, note, was: { ...note }, said: [], changed };
 	}
 	const owner = ownerFor(audience);
 	const note = startedNote(data, edit, by, owner);
 	const readers =
 		owner === undefined ? "the family's: everyone in it reads it." : "which only this person's conversations read.";
 	const said = [`Created ${note.title} (#${note.id}), ${readers}`];
-	return { edit, by, data, note, was: note.title, said, changed };
+	return { edit, by, data, note, was: { ...note }, said, changed };
 }
 
 function changeState({ edit, by, data, note, said }: Draft) {
@@ -250,16 +250,16 @@ function changeTitle({ edit, data, note, was, said }: Draft) {
 	}
 	topicOnly(note, "cannot be renamed.");
 	const title = titleOf(edit.title);
-	if (title === was) {
+	if (title === was.title) {
 		return;
 	}
-	const other = nameTaken(data, title, note.id);
+	const other = nameTaken(data, title, was);
 	if (other !== undefined) {
 		throw new NoteError(`${title} already names ${other.title} (#${other.id}).`);
 	}
 	note.title = title;
-	note.aliases = aliasesOf(data, [...note.aliases, was], title, note.id);
-	said.push(`Renamed ${was} to ${title}, which stays another name for it.`);
+	note.aliases = aliasesOf(data, [...note.aliases, was.title], title, was);
+	said.push(`Renamed ${was.title} to ${title}, which stays another name for it.`);
 }
 
 /** The summary of a note that was there; a new one starts with its own. */
@@ -311,13 +311,13 @@ function giveToFamily({ edit, by, note, said }: Draft) {
 	said.push(`${note.title} is the family's now: everyone in it reads it.`);
 }
 
-/** The note's other names, `was` among them when the same edit renames it. */
+/** The note's other names, its old title among them when the same edit renames it. */
 function changeAliases({ edit, data, note, was, said }: Draft) {
 	if (edit.aliases === undefined) {
 		return;
 	}
 	topicOnly(note, "has no other names.");
-	note.aliases = aliasesOf(data, [...edit.aliases, was], note.title, note.id);
+	note.aliases = aliasesOf(data, [...edit.aliases, was.title], note.title, was);
 	said.push(note.aliases.length === 0 ? "It has no other names now." : `Its other names: ${note.aliases.join(", ")}.`);
 }
 
@@ -497,14 +497,14 @@ function mergeNote(draft: Draft) {
  * it says. Not for boxes ticked or unticked alone, which leave what the note holds as it was, nor ever to the person:
  * the page shows the summary beside the text.
  */
-function remindOfSummary({ edit, by, note, said }: Draft, before: string) {
+function remindOfSummary({ edit, by, note, was, said }: Draft) {
 	if (
 		by.by === "chat" &&
 		edit.create !== true &&
 		note.special === undefined &&
 		edit.mergeInto === undefined &&
 		edit.summary === undefined &&
-		unboxed(note.body) !== unboxed(before) &&
+		unboxed(note.body) !== unboxed(was.body) &&
 		note.summary !== ""
 	) {
 		said.push(
@@ -534,10 +534,8 @@ function reportOf(note: Note, said: readonly string[], conversation: number | un
  */
 export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience: Audience = FAMILY): EditResult {
 	const draft = draftOf(notes, edit, by, audience);
+	const { was } = draft;
 	let { note } = draft;
-	/** The note as it was, to tell whether the edit changed it: text already there changes nothing. */
-	const original = edit.create === true ? "" : JSON.stringify(note);
-	const before = note.body;
 
 	// A note leaves the trash before anything else changes in it; it goes there, or to the archive, last.
 	const leaving = note.state === "trashed";
@@ -556,15 +554,16 @@ export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience
 	replaceText(draft);
 	tickLines(draft);
 	appendText(draft);
-	checkLength(note, before.length);
+	checkLength(note, was.body.length);
 	mergeNote(draft);
 	// Merged, it stays archived, since it holds nothing any more, unless it goes to the trash.
 	if (!leaving && !(edit.mergeInto !== undefined && edit.state === "active")) {
 		changeState(draft);
 	}
-	remindOfSummary(draft, before);
+	remindOfSummary(draft);
 
-	if (JSON.stringify(note) !== original) {
+	// Text already there changes nothing.
+	if (edit.create === true || JSON.stringify(note) !== JSON.stringify(was)) {
 		note = touched(note, by);
 		put(draft, note);
 	}

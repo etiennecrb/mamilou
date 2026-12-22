@@ -290,10 +290,11 @@ async function restoreWhere(
 	if (version.note.body.length > limit) {
 		throw new NoteError(`That version of ${current.title} is over its ${limit} characters: it cannot be put back.`);
 	}
-	// Its names are those the audience's notes leave free, as an edit's are.
+	// Its names are those it has now, and those the audience's notes leave free, as an edit's are.
 	const seen = notesFor(before, audience);
-	const title = nameTaken(seen, version.note.title, id) === undefined ? version.note.title : current.title;
-	const aliases = version.note.aliases.filter((alias) => nameTaken(seen, alias, id) === undefined);
+	const free = (name: string) => nameTaken(seen, name, current) === undefined;
+	const title = free(version.note.title) ? version.note.title : current.title;
+	const aliases = version.note.aliases.filter(free);
 	const restored = touched({ ...current, title, summary: version.note.summary, aliases, body: version.note.body }, by);
 	history.versions.push({ by, note: current });
 	if (history.versions.length > VERSIONS_MAX) {
