@@ -16,7 +16,7 @@ import { failedCalls, firstMessage } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { WEB_TOOLS, type WebSource, webSourcesOf } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
-import { extensionOf, FileTypeIcon, fileUrl, formatBytes, PDFJS_FILES, viewAttributes } from "./files.tsx";
+import { extensionOf, FileTypeIcon, fileLink, fileUrl, formatBytes, PDFJS_FILES } from "./files.tsx";
 import {
 	ArrowLeftIcon,
 	CheckIcon,
@@ -330,21 +330,16 @@ function PanelFile({
 	library?: LibraryContext;
 	language: Language;
 }) {
-	const url = fileUrl(conversation, file);
-	const image = isInlineImage(file.type);
-	const view = viewAttributes(conversation, file);
 	const meta = [extensionOf(file.name), formatBytes(file.size, language)].filter((part) => part !== undefined);
 	return (
 		<li>
-			<a
-				class="panel-item"
-				href={url}
-				{...(image ? { "data-view-image": file.name } : { download: file.name, "data-view-file": file.name })}
-				{...view}
-				aria-label={t(language, image || view ? "viewFile" : "downloadFile", { name: file.name })}
-			>
+			<a class="panel-item" {...fileLink(conversation, file, language)}>
 				<span class="panel-item-icon">
-					{image ? <img class="panel-thumb" src={url} alt="" loading="lazy" /> : <FileTypeIcon file={file} />}
+					{isInlineImage(file.type) ? (
+						<img class="panel-thumb" src={fileUrl(conversation, file)} alt="" loading="lazy" />
+					) : (
+						<FileTypeIcon file={file} />
+					)}
 				</span>
 				<span class="panel-item-name">{file.name}</span>
 				<span class="panel-item-meta">{meta.join(" · ")}</span>
