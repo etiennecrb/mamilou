@@ -59,8 +59,8 @@ export const SUMMARY_PROMPT = [
 ].join("\n");
 
 /**
- * The instruction of the request that tidies a connector's sentence, which the owner wrote in the catalog. The dev model
- * recognizes it.
+ * The instruction of the request that tidies a connector's sentence, which the owner wrote in the catalog. The dev
+ * model recognizes it.
  */
 export const CONNECTOR_SENTENCE_PROMPT = [
 	"You tidy the one-sentence description the owner of a family's assistant wrote for a connector: a service the assistant reaches through its tools. The family reads it in their settings, and it opens what the assistant is told about the connector, so it says what the connector is for and when to use it.",

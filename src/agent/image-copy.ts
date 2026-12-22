@@ -10,11 +10,11 @@ import { fileType, isInlineImage } from "./files.ts";
 import { runPython } from "./python.ts";
 
 /**
- * Turns the image at argv[1] upright, shrinks it into a box of argv[3] by argv[4] pixels, flattens it on white and saves
- * it to argv[2] as a JPEG at the quality models are sent: within every model's limits, whatever it was. `draft` lets a
- * JPEG decode at 1/2, 1/4 or 1/8 of its size when that still covers the box. The 65,536 greys of a scanner's PNG are
- * brought down to 256 first: a conversion alone would make all but the darkest white. Prints the upright size before
- * and after.
+ * Turns the image at argv[1] upright, shrinks it into a box of argv[3] by argv[4] pixels, flattens it on white and
+ * saves it to argv[2] as a JPEG at the quality models are sent: within every model's limits, whatever it was. `draft`
+ * lets a JPEG decode at 1/2, 1/4 or 1/8 of its size when that still covers the box. The 65,536 greys of a scanner's PNG
+ * are brought down to 256 first: a conversion alone would make all but the darkest white. Prints the upright size
+ * before and after.
  */
 const SHRINK_SCRIPT = `
 import sys

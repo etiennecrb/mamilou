@@ -33,7 +33,9 @@ import { cut, oneLine, visibleLine } from "./text.ts";
 
 export const FIND_IMAGES_TOOL = "find_images";
 export const SHOW_IMAGES_TOOL = "show_images";
-/** The tool that showed one picture, before `show_images`: older conversations call it, and the page still draws them. */
+/**
+ * The tool that showed one picture, before `show_images`: older conversations call it, and the page still draws them.
+ */
 export const SHOW_IMAGE_TOOL = "show_image";
 export const SAVE_IMAGE_TOOL = "save_image";
 
@@ -104,7 +106,9 @@ export function cleanCaption(value: string): string | undefined {
 	return line === "" ? undefined : line;
 }
 
-/** A file's author, which a credit names: Commons sometimes points to the file's history instead, which names no one. */
+/**
+ * A file's author, which a credit names: Commons sometimes points to the file's history instead, which names no one.
+ */
 function authorOf(meta: Metadata | undefined, max: number): string | undefined {
 	const author = metadataText(meta?.Artist?.value, max);
 	return author === undefined || /^see (?:the )?file history\b/i.test(author) ? undefined : author;

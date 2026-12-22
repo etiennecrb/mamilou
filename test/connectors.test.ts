@@ -108,8 +108,8 @@ test("every built-in connector's tools keep the interface's copy in both languag
 });
 
 /**
- * A Harness with `installed` (by default the web's and Maps' extensions, the library's and a run's), conversations owned
- * by `owners`, and the connectors' keeper.
+ * A Harness with `installed` (by default the web's and Maps' extensions, the library's and a run's), conversations
+ * owned by `owners`, and the connectors' keeper.
  */
 async function withConnectors(
 	owners: Map<ConversationId, string>,

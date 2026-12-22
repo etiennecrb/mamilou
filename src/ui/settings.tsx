@@ -564,7 +564,9 @@ function KeyForm({
 	);
 }
 
-/** What a select posts to go back to the administrator's mode: a field missing or not a mode is refused, never read so. */
+/**
+ * What a select posts to go back to the administrator's mode: a field missing or not a mode is refused, never read so.
+ */
 export const ADMINISTRATORS = "administrator";
 
 const OWN_MODE_PROBLEMS: Record<OwnModeProblem, MessageKey> = {

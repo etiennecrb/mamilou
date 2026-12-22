@@ -15,12 +15,11 @@
 // to open it. It never runs with a real model.
 //
 // `fauxApps`, the process's own, is seeded: the family's account is `family`, with a shopping list and a draft it never
-// published. A dev instance with no CLIQUET_URL has it as the deployment's own Cliquet (`devCliquet`). Its family's own connection, with
-// no token, at `DEV_APPS_ENDPOINT`, is how the catalog's address `https://faux.invalid/apps/me/mcp` reached it before
-// embed mode.
-// `build_app` publishes an app of the same shape under any name, when its program calls `builder.publish(…)`. A tool
-// it no longer lists, after a test's `upgrade`, answers `Unknown tool`, as Cliquet's does. `calls` keeps every call,
-// and `callers` who made it, for a test to read.
+// published. A dev instance with no CLIQUET_URL has it as the deployment's own Cliquet (`devCliquet`). Its family's own
+// connection, with no token, at `DEV_APPS_ENDPOINT`, is how the catalog's address `https://faux.invalid/apps/me/mcp`
+// reached it before embed mode. `build_app` publishes an app of the same shape under any name, when its program calls
+// `builder.publish(…)`. A tool it no longer lists, after a test's `upgrade`, answers `Unknown tool`, as Cliquet's does.
+// `calls` keeps every call, and `callers` who made it, for a test to read.
 
 import { randomBytes } from "node:crypto";
 import {
@@ -477,7 +476,10 @@ type Group = { name: string; members: Map<string, string>; shares: { app: string
 /** Whom a connection acts as: a login, and the token it was opened with; none on the family's own connection. */
 type Caller = { login: string; token?: Token };
 
-/** An app as one caller reaches it: the roles they hold in it, the groups it comes through, and whether it is theirs to use. */
+/**
+ * An app as one caller reaches it: the roles they hold in it, the groups it comes through, and whether it is theirs to
+ * use.
+ */
 type Reached = { app: Kept; roles: string[]; groups: string[]; usable: boolean };
 
 /** Cliquet's own names, which no login or group may have, and the logins' rules (`identity.py`). */
@@ -503,7 +505,9 @@ function loginProblem(login: string, what = "login"): string | undefined {
 	return undefined;
 }
 
-/** The tools only a person who may build gets, and those a token limited to a group may call (`me.py`'s `GROUP_TOOLS`). */
+/**
+ * The tools only a person who may build gets, and those a token limited to a group may call (`me.py`'s `GROUP_TOOLS`).
+ */
 const BUILDER_TOOLS = new Set(["docs", "build_app", "delete_app", "share_app", "revoke_share", "create_token"]);
 const GROUP_TOOLS = new Set([
 	"list_apps",
@@ -519,7 +523,9 @@ const GROUP_TOOLS = new Set([
 	"revoke_share",
 ]);
 
-/** The tools a token's connection lists, as an embedded Cliquet's: the family's own connection's, and those it lacks. */
+/**
+ * The tools a token's connection lists, as an embedded Cliquet's: the family's own connection's, and those it lacks.
+ */
 const EMBED_TOOLS: Tool[] = [
 	...ENDPOINT_TOOLS,
 	{
@@ -680,7 +686,9 @@ const PUBLISH = /\bpublish\s*\(\s*(?:remark\s*=\s*)?(?:"([^"]*)"|'([^']*)')?/;
 /** Where Cliquet's first version kept its builder, which Cliquet no longer serves. */
 const FIRST_BUILDER = "https://faux.invalid/apps/builder/mcp";
 
-/** The tools Cliquet's first version listed, which a catalog read then still holds: its endpoint's, then its builder's. */
+/**
+ * The tools Cliquet's first version listed, which a catalog read then still holds: its endpoint's, then its builder's.
+ */
 const firstTools = (names: string[]): Tool[] =>
 	names.map((name) => ({ name, description: `The first version's ${name}.`, inputSchema: { type: "object" } }));
 const FIRST_ENDPOINT_TOOLS = firstTools(["list_my_apps", "open_app", "read", "write", "show", "accept_share"]);

@@ -3,9 +3,9 @@
 //
 // The key never leaves this module. It signs the service account's tokens, which go only to Google's token endpoint
 // and to the one calendar's events, by URLs built here from the configured calendar and an event ID checked to be one,
-// never from a URL or path the model gives. The service account sees only what is shared with it, so Google itself keeps
-// the assistant to the family calendar; and Google refuses to let a service account invite anyone, so a change cannot
-// mail what the calendar holds to an address.
+// never from a URL or path the model gives. The service account sees only what is shared with it, so Google itself
+// keeps the assistant to the family calendar; and Google refuses to let a service account invite anyone, so a change
+// cannot mail what the calendar holds to an address.
 
 import { sign } from "node:crypto";
 
@@ -89,7 +89,9 @@ type CalendarClientOptions = {
 	now?: () => number;
 };
 
-/** Google's event IDs: base32hex, and `_<date>` for an occurrence. Never `.` or `/`, which would change the URL's path. */
+/**
+ * Google's event IDs: base32hex, and `_<date>` for an occurrence. Never `.` or `/`, which would change the URL's path.
+ */
 export const EVENT_ID = /^[A-Za-z0-9_-]{1,1024}$/;
 
 /** The JWT the service account signs to ask for a token (RFC 7523). */

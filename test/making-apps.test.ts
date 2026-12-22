@@ -17,7 +17,9 @@ const OWNER = "me@localhost";
 const ZOE = "zoe@localhost";
 const LEO = "leo@localhost";
 
-/** The agent with the faux Cliquet as the deployment's own, as the development server opens it, which `fetch` reaches. */
+/**
+ * The agent with the faux Cliquet as the deployment's own, as the development server opens it, which `fetch` reaches.
+ */
 async function openApps(fetch: typeof globalThis.fetch = fauxApps.fetch) {
 	fauxApps.reset();
 	const agent = await openAgent(undefined, undefined, undefined, { ...devCliquet(), fetch });
@@ -36,7 +38,9 @@ function appAs(agent: Agent, person: string) {
 const get = (app: ReturnType<typeof createApp>, path: string, language = "en") =>
 	app.fetch(new Request(`http://localhost${path}`, { headers: { cookie: `lang=${language}` } }));
 
-/** POST `fields` to the limits' form, as htmx does: each pair in order, a name twice for a switch and its hidden off. */
+/**
+ * POST `fields` to the limits' form, as htmx does: each pair in order, a name twice for a switch and its hidden off.
+ */
 const post = (app: ReturnType<typeof createApp>, fields: [string, string][], language = "en") =>
 	app.fetch(
 		new Request("http://localhost/usage/limits", {

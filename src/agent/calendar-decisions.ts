@@ -1,4 +1,5 @@
-// What a person decides on a calendar card: the events they picked are written by the app, and their next message says so.
+// What a person decides on a calendar card: the events they picked are written by the app, and their next message says
+// so.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, Harness } from "@earendil-works/pi-durable";

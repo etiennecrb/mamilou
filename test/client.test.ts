@@ -1,5 +1,5 @@
-// The page's modules (public/app/), which no other test loads: Node's own module linker reads them as a browser does, so
-// a misspelt import, an export another module no longer has, or a syntax error fails here rather than stopping every
+// The page's modules (public/app/), which no other test loads: Node's own module linker reads them as a browser does,
+// so a misspelt import, an export another module no longer has, or a syntax error fails here rather than stopping every
 // script on the page. What one decides without the page, as whether a form is unsaved, runs here on fakes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

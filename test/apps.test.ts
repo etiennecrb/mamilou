@@ -2426,7 +2426,8 @@ test("a conversation whose call names a tool the service dropped is told the too
 			undefined,
 			"the tools were listed again before the call answered",
 		);
-		// The step after the call, in the same turn, was asked with the tools as listed again: only it can have their words.
+		// The step after the call, in the same turn, was asked with the tools as listed again: only it can have their
+		// words.
 		assert.match(
 			answered,
 			/Describe one app, with every function when asked\./,

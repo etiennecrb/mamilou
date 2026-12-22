@@ -38,7 +38,8 @@ function kindOf(system: string): Priced["kind"] {
 /**
  * The models of MODELS for `openAgent`, its `chat` entry the default, `judge` the guard and `quick` the light one,
  * each answer costing `prices` of its name; `priced`, every answer that cost something, in the order it ended; and
- * `asking`, how many requests are under way. An answer that ends in an error costs nothing, as most providers bill none.
+ * `asking`, how many requests are under way. An answer that ends in an error costs nothing, as most providers bill
+ * none.
  */
 export function costlyModels(prices: Record<keyof typeof PRICES, number> = PRICES): BuiltModels & {
 	priced: Priced[];

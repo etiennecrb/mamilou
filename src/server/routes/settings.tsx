@@ -47,8 +47,8 @@ export function settingsRoutes(app: Hono<Env>): void {
 		return profileResponse(c, my);
 	});
 
-	// Their picture, the small square app/settings.js drew from the one they picked, within MAX_BODY: any image the browser shows
-	// in the page is kept, anything else is refused.
+	// Their picture, the small square app/settings.js drew from the one they picked, within MAX_BODY: any image the
+	// browser shows in the page is kept, anything else is refused.
 	app.post("/settings/picture", async (c) => {
 		const picture = (await c.req.parseBody()).picture;
 		if (!(picture instanceof File)) {

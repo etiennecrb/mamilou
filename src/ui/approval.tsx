@@ -73,7 +73,8 @@ export function approvalLine(data: ApprovalData, language: Language, labels?: To
 
 /**
  * The card of a call held for the person's approval (`modes.ts`): the step it would take, what it would send, as text,
- * and three answers while it is open, two when auto mode asked. Closed, it keeps the call; the answer is in the bubble of who gave it.
+ * and three answers while it is open, two when auto mode asked. Closed, it keeps the call; the answer is in the bubble
+ * of who gave it.
  */
 export function ApprovalCard({
 	call,

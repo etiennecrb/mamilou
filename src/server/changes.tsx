@@ -49,9 +49,9 @@ async function contentOn(c: Context, error?: string): Promise<string | undefined
 
 /**
  * The answer to a change: the panel's note when it came from there, which closes once the note is deleted for good
- * (`note-gone`, app/panel.js); the sidebar's list, as it is, when it came from a row of it; otherwise the content of the
- * page it came from, the home page once its project is gone. With why it failed when it did, but in the list, which has
- * no place to say it.
+ * (`note-gone`, app/panel.js); the sidebar's list, as it is, when it came from a row of it; otherwise the content of
+ * the page it came from, the home page once its project is gone. With why it failed when it did, but in the list, which
+ * has no place to say it.
  */
 export async function changeResponse(c: Context, error?: string) {
 	const target = c.req.header("hx-target");

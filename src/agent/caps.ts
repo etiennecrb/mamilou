@@ -4,12 +4,12 @@
 // (`NoticeData.limit`, which the page words in the reader's language). Nothing is sent: no run, no title.
 //
 // An input is judged where it would start a run. Sent to an idle conversation, in the commit that would admit it
-// (`messaging.ts`), after the responses stored so far are counted. Sent to a busy one, it is queued and judged when that
-// run ends, so its entry and its notice come after the run's, never between its steps: by an `onYield` hook that sees
-// the answer's cost before it is stored, and withdraws it before the final boundary places it; by an `afterTools` hook
-// when the round ends the run (a card, `nothing_to_report`); and, left queued by a run that failed, before the next
-// input would place it (`withdrawLeftovers`). A capped writer's queued message is not steered into a run, and its Send
-// now says why; a steer already in one goes with it: a cap never stops a run under way.
+// (`messaging.ts`), after the responses stored so far are counted. Sent to a busy one, it is queued and judged when
+// that run ends, so its entry and its notice come after the run's, never between its steps: by an `onYield` hook that
+// sees the answer's cost before it is stored, and withdraws it before the final boundary places it; by an `afterTools`
+// hook when the round ends the run (a card, `nothing_to_report`); and, left queued by a run that failed, before the
+// next input would place it (`withdrawLeftovers`). A capped writer's queued message is not steered into a run, and its
+// Send now says why; a steer already in one goes with it: a cap never stops a run under way.
 //
 // A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
 // a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
@@ -71,8 +71,8 @@ export function isLimit(reason: string): reason is Limit {
 }
 
 /**
- * Limit `limit`'s notice, `owner` when it is addressed to the owner, `stopped` when it stopped a run: its English words,
- * which anything may read.
+ * Limit `limit`'s notice, `owner` when it is addressed to the owner, `stopped` when it stopped a run: its English
+ * words, which anything may read.
  */
 export function limitNotice(limit: Limit, owner: boolean, stopped = false): NoticeData {
 	return {
@@ -117,8 +117,8 @@ export async function withholdIn(
 }
 
 /**
- * Inside a commit, withdraw the inputs queued in conversation `id` that `judge` keeps from the model: each is written as
- * `withheldEntry`, its submission placed there and settled `unanswered` with its limit, and the notice under it; the
+ * Inside a commit, withdraw the inputs queued in conversation `id` that `judge` keeps from the model: each is written
+ * as `withheldEntry`, its submission placed there and settled `unanswered` with its limit, and the notice under it; the
  * others stay queued.
  */
 async function withdrawQueued(

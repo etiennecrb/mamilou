@@ -168,7 +168,8 @@ export function messageRoutes(app: Hono<Env>): void {
 
 	// "Send now" on a queued message: the running answer reads it at its next step rather than after it. A message no
 	// longer queued (taken up or withdrawn meanwhile) is a conflict; the stream shows where it went. One a limit keeps
-	// from the model stays queued, for the run's end to refuse it with its notice, and the page says why (`LimitReached`).
+	// from the model stays queued, for the run's end to refuse it with its notice, and the page says why
+	// (`LimitReached`).
 	app.post(
 		"/c/:id/queue/:submission/steer",
 		onConversation(async (c, conversation) => {

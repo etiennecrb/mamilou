@@ -144,7 +144,9 @@ export type Removal =
 export type Removed = {
 	/** Something under way for them had not stopped yet: it acts as them until it does. */
 	stopping: boolean;
-	/** Cliquet has not confirmed that it deleted their account, with its apps: asked now, then at each start and night. */
+	/**
+	 * Cliquet has not confirmed that it deleted their account, with its apps: asked now, then at each start and night.
+	 */
 	appsPending: boolean;
 };
 
@@ -1051,9 +1053,9 @@ export async function openAgent(
 
 	/**
 	 * Finish the removals that were interrupted, at a start those a stopped process left, once the runs it left too are
-	 * resumed, so they are stopped; and each night those that kept failing, so that none waits for weeks and then takes what a
-	 * person back since has made. One going on in this process goes on alone. An address that is the administrator's now,
-	 * or that FAMILY lets in again, loses nothing more.
+	 * resumed, so they are stopped; and each night those that kept failing, so that none waits for weeks and then takes
+	 * what a person back since has made. One going on in this process goes on alone. An address that is the
+	 * administrator's now, or that FAMILY lets in again, loses nothing more.
 	 */
 	async function finishInterrupted(): Promise<void> {
 		for (const [leaver, { at }] of Object.entries((await harness.snapshot(Removals, context))?.people ?? {})) {
@@ -1316,7 +1318,9 @@ export async function openAgent(
 			) => scheduling.decide(conversation, call, approved, family, language, person, entry),
 			/** What the chips of an answer do with the note it changed (`notebook.ts`). */
 			...theirNotes.chips,
-			/** The files of a conversation they read, one at a time, and deleting one of its own (`conversation-files.ts`). */
+			/**
+			 * The files of a conversation they read, one at a time, and deleting one of its own (`conversation-files.ts`).
+			 */
 			...filesOf(person),
 			send: (conversation: Conversation, message: OutgoingMessage, requestId: string, language: Language) =>
 				sendMessage(conversation, message, requestId, language, person),

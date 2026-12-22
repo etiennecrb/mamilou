@@ -169,7 +169,9 @@ export function pricedSeconds(provider: number | undefined, page: number | undef
 	return isSeconds(page) ? Math.min(page, RECORDING_MAX_SECONDS) : RECORDING_MAX_SECONDS;
 }
 
-/** What a voice answered a person: the result, a limit that refused it (`owner` when they are the owner), or a failure. */
+/**
+ * What a voice answered a person: the result, a limit that refused it (`owner` when they are the owner), or a failure.
+ */
 export type VoiceAnswer<T> =
 	{ status: "done"; value: T } | { status: "refused"; limit: Limit; owner: boolean } | { status: "failed" };
 

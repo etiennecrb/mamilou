@@ -803,7 +803,10 @@ function signedInServer(open: (as: string) => () => Promise<McpConnection>) {
 	return { server, call };
 }
 
-/** The first call on each connection waits for `underWay` to settle it, the second is refused with a 401 though the key holds. */
+/**
+ * The first call on each connection waits for `underWay` to settle it, the second is refused with a 401 though the key
+ * holds.
+ */
 function refusedOnceUnderWay(underWay: Map<number, Promise<CallToolResult>>) {
 	return async (connection: number, call: number): Promise<CallToolResult> => {
 		if (call === 1) {

@@ -61,8 +61,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Variable `name`'s JSON. JSON.parse's message quotes the text, so it is told only when `quoted`: a setting that names a
- * key's variable may hold the key itself, pasted there by mistake.
+ * Variable `name`'s JSON. JSON.parse's message quotes the text, so it is told only when `quoted`: a setting that names
+ * a key's variable may hold the key itself, pasted there by mistake.
  */
 function jsonOf(name: string, value: string, quoted: boolean): unknown {
 	try {
@@ -124,7 +124,9 @@ function modelsOf(value: string | undefined): ModelsSetting {
 	return { models, default: main, guard: role("guard", main), light: role("light", main) };
 }
 
-/** What TRANSCRIPTION and SPEECH share: an OpenAI-compatible endpoint's base, its model, and its key when it takes one. */
+/**
+ * What TRANSCRIPTION and SPEECH share: an OpenAI-compatible endpoint's base, its model, and its key when it takes one.
+ */
 type VoiceSetting = { baseUrl: string; model: string; keyVariable?: string; key?: string };
 
 /** TRANSCRIPTION: dictation's speech-to-text (`agent/voice.ts`), at its price per audio minute, in US dollars. */
@@ -458,8 +460,8 @@ function ownerOf(value: string | undefined, required: boolean): string | undefin
 
 /**
  * The assistant's name, which the interface, her notifications and her prompt give her (`setAssistantName` in
- * `i18n.ts`), when the family calls her something else than the software's name. Letters, digits, spaces and the marks a name has,
- * since it goes into sentences of both languages and into the prompt.
+ * `i18n.ts`), when the family calls her something else than the software's name. Letters, digits, spaces and the marks
+ * a name has, since it goes into sentences of both languages and into the prompt.
  */
 function assistantNameOf(value: string | undefined): string | undefined {
 	if (value !== undefined && !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.-]{0,39}$/u.test(value)) {
@@ -513,9 +515,9 @@ export function serviceAccountKeyOf(key: string): { clientEmail: string; private
 }
 
 /**
- * APP_URL: the address people reach the app at, where a connector's sign-in comes back to (`/settings/connectors/callback`).
- * Its origin only; https, or http on the loopback for a local instance. Never read from a request's Host, which could
- * send a sign-in elsewhere.
+ * APP_URL: the address people reach the app at, where a connector's sign-in comes back to
+ * (`/settings/connectors/callback`). Its origin only; https, or http on the loopback for a local instance. Never read
+ * from a request's Host, which could send a sign-in elsewhere.
  */
 function appUrlOf(value: string | undefined): string | undefined {
 	if (value === undefined) {
@@ -619,8 +621,8 @@ export const config = {
 	/** The family's Google Calendar, which the assistant reads and changes with the person's approval. */
 	googleCalendar: calendarOf(setting("GOOGLE_CALENDAR_KEY"), setting("GOOGLE_CALENDAR_ID")),
 	/**
-	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds only
-	 * connectors that take no key, and the built-in ones keep the deployment's.
+	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds
+	 * only connectors that take no key, and the built-in ones keep the deployment's.
 	 */
 	connectorKey,
 	/** The deployment's own Cliquet, run in embed mode beside the app, and its embed API's secret, or none. */

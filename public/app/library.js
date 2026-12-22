@@ -6,8 +6,8 @@ import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 const labelled = (label, file) => (label ?? "").replace("{name}", () => file.name);
 
 /**
- * Adds `file` to the library `input` picks files for. It is uploaded like an attachment (`POST /files`, which answers its
- * chip), then added by its hash and name; the page comes back with it, and again over the stream once Mamilou has
+ * Adds `file` to the library `input` picks files for. It is uploaded like an attachment (`POST /files`, which answers
+ * its chip), then added by its hash and name; the page comes back with it, and again over the stream once Mamilou has
  * described it. Resolves with why it was refused, or `undefined`.
  */
 async function addFile(input, file) {

@@ -375,7 +375,8 @@ test("each match carries its writer, day and time, title, link and archived mark
 		await say(harness, weather, "Pour mon anniversaire, Chez Lili", undefined, at(4));
 		const searching = await conversation(harness, PAUL);
 
-		// The day as the <context> block before each message gives it, whatever comma this Node's ICU puts after the weekday.
+		// The day as the <context> block before each message gives it, whatever comma this Node's ICU puts after the
+		// weekday.
 		const found = (await search(harness, searching, { pattern: "meteo" })).replace("Thursday, ", "Thursday ");
 		assert.equal(
 			found,

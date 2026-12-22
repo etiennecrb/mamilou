@@ -124,7 +124,8 @@ export function forkMaking(deps: ForkMakingDeps) {
 			files.files = files.files
 				.filter((file) => file.origin === "library" || named.includes(file.sha))
 				.map((file) => ({ ...file }));
-			// Set or deleted every time: the list copied with the source's files is the source's own, still to put back there.
+			// Set or deleted every time: the list copied with the source's files is the source's own, still to put back
+			// there.
 			const restore = (history?.handedOver ?? []).filter((made) => stillListed(files.files, made));
 			if (restore.length === 0) {
 				delete files.restore;

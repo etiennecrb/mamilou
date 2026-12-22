@@ -53,12 +53,12 @@ const reasonOf = (error) => error?.message ?? String(error);
 export const SCREEN_MAX_HEIGHT = 8000;
 
 /**
- * The host of one screen. `post` sends a message to its frame; `context()` is the page's look now; `input` the arguments
- * it was shown with and `result` the call's result; `call(name, args)` sends one of its buttons' calls on and resolves
- * with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web or mail address it links
- * to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went. What it
- * gives back takes the frame's messages (`receive`), a screen laid out again (`update`), what the screen read itself
- * (`known`) and a change of the page's look (`changed`).
+ * The host of one screen. `post` sends a message to its frame; `context()` is the page's look now; `input` the
+ * arguments it was shown with and `result` the call's result; `call(name, args)` sends one of its buttons' calls on and
+ * resolves with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web or mail address
+ * it links to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went.
+ * What it gives back takes the frame's messages (`receive`), a screen laid out again (`update`), what the screen read
+ * itself (`known`) and a change of the page's look (`changed`).
  */
 export function screenHost({ post, context, input, result, call, resize, open, host, message: tell }) {
 	let ready = false;

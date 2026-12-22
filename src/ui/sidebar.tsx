@@ -291,7 +291,9 @@ function projectSummary(note: Note): ProjectSummary {
 	return { id: note.id, title: note.title, family: note.owner === undefined };
 }
 
-/** When a project was last written in: its conversations' last message, or its note's last change when that is later. */
+/**
+ * When a project was last written in: its conversations' last message, or its note's last change when that is later.
+ */
 export function lastActive(note: Note, conversations: readonly ChatSummary[]): number {
 	return Math.max(
 		note.changed.at,
@@ -418,9 +420,10 @@ export function ProjectItems({
 }
 
 /**
- * A project's actions, a Basecoat dropdown: at the end of its sidebar row, like a thread's, or in the corner of its tile
- * on the Projects page (`tile`): a new chat in it, then `ProjectItems`. A row's answer is the sidebar's list; a tile's,
- * the page's content, which its buttons inherit from `#notes-main`. A touch screen opens a row's with a long press.
+ * A project's actions, a Basecoat dropdown: at the end of its sidebar row, like a thread's, or in the corner of its
+ * tile on the Projects page (`tile`): a new chat in it, then `ProjectItems`. A row's answer is the sidebar's list; a
+ * tile's, the page's content, which its buttons inherit from `#notes-main`. A touch screen opens a row's with a long
+ * press.
  */
 export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: boolean; language: Language }) {
 	const id = tile ? `project-tile-${note.id}` : `project-${note.id}`;
@@ -672,10 +675,11 @@ function keeps(conversation: ChatSummary, language: Language): string | undefine
 }
 
 /**
- * A thread's actions, a Basecoat dropdown: in each sidebar row and at the right of the header. Star and archive post at once and get the list back; rename and delete open a dialog first
- * (`public/app/sidebar.js`), which posts the same way. Starring is "pinning" in the data: the thread stays at the top. Starring,
- * archiving and renaming are anyone's who reads it; sharing it or making it private, moving it and deleting it are its
- * owner's alone, and ask first what that does.
+ * A thread's actions, a Basecoat dropdown: in each sidebar row and at the right of the header. Star and archive post at
+ * once and get the list back; rename and delete open a dialog first (`public/app/sidebar.js`), which posts the same
+ * way. Starring is "pinning" in the data: the thread stays at the top. Starring, archiving and renaming are anyone's
+ * who reads it; sharing it or making it private, moving it and deleting it are its owner's alone, and ask first what
+ * that does.
  */
 export function ThreadMenu({
 	conversation,
@@ -732,8 +736,8 @@ export function ThreadMenu({
 }
 
 /**
- * What only a thread's owner does, in its menu: share it with the family or make it private, each asking first what that
- * does; move it into a project or out of one; delete it, for everyone.
+ * What only a thread's owner does, in its menu: share it with the family or make it private, each asking first what
+ * that does; move it into a project or out of one; delete it, for everyone.
  */
 function OwnerItems({ conversation, path, language }: { conversation: ChatSummary; path: string; language: Language }) {
 	const project = conversation.project;
@@ -803,9 +807,9 @@ function OwnerItems({ conversation, path, language }: { conversation: ChatSummar
 }
 
 /**
- * The dialogs behind the menus' Rename, Add to project and Delete, one of each for the page: app/sidebar.js points them at the
- * thread or the project whose menu opened them. Delete asks first because it cannot be undone: the thread's data is
- * erased at the next start.
+ * The dialogs behind the menus' Rename, Add to project and Delete, one of each for the page: app/sidebar.js points them
+ * at the thread or the project whose menu opened them. Delete asks first because it cannot be undone: the thread's data
+ * is erased at the next start.
  */
 export function ThreadDialogs({ projects, language }: { projects: readonly ProjectSummary[]; language: Language }) {
 	return (

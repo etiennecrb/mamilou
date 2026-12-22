@@ -82,9 +82,9 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// An answer on the card of a call held for approval, anyone's who writes in the conversation: this call once, the tool
-	// for the rest of the conversation, or neither. The app records it before the answer goes, never the model. A card no
-	// longer open is a conflict, as for a question.
+	// An answer on the card of a call held for approval, anyone's who writes in the conversation: this call once, the
+	// tool for the rest of the conversation, or neither. The app records it before the answer goes, never the model. A
+	// card no longer open is a conflict, as for a question.
 	app.post(
 		"/c/:id/approvals",
 		onConversation(async (c, conversation) => {

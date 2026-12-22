@@ -2,25 +2,25 @@
 // It thinks briefly, streams a Markdown answer, and calls the current_time tool when asked about the time; asked to
 // check it twice, it thinks and calls the tool twice before answering, which makes a group of steps. Asked about a
 // skill, it loads the one the message names, or the first the skills section lists. Told to ask, it asks a question
-// with ask_user (several, told to ask questions), and reads the answer back. Told to "remember that …", it saves that in
-// Family; asked to "add … to my … list", it adds it to the note the index names, or starts one, and asked to "show my …
-// list", it shows that note in its answer with show_note. Told to "search notes for …", it searches their text with
-// note_search and reads the result back; asked "what did I say about …", it searches past conversations for it with
-// conversation_search and reads the result back. Asked to make a plan, it
-// sets a plan of three steps with update_plan and works through them, reading the clock for each. It tidies a
-// project's summary by saying it again, and describes a library file by its name. Asked to add something to the
-// calendar, when it has one, it proposes two events, a repeating one and an all-day one, and reads the decision back.
-// Told to "schedule: …", it proposes a daily task at 07:30 whose prompt is what follows; told to "change the schedule"
-// or "delete the schedule", it proposes moving the first one its index lists to 08:00, until a day, or deleting it. A
-// scheduled run told to "say nothing" ends with nothing_to_report, and one told it is "done" pauses its schedule.
-// Told to "look up …", it uses the faux MCP server's tool when a conversation has its connector: it searches for the
-// tool first with tool_search, unless it found it before, then calls it, found or not, and reads the answer back. Told
-// to "look up … without searching", it calls the tool at once, and searches only when the answer says where. With
-// the faux apps service as the family's (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a
-// program that calls the app's add_item, told to "show the <name> app", it shows the app's list screen, and told to
-// "build the <name> app", or the <owner>/<name> app, it loads the creating-apps skill, then publishes the app with
-// build_app. With that service as a connector the owner added, it searches for the tool to add or show with first.
-// Told to "fail", it ends its answer with an error before writing anything.
+// with ask_user (several, told to ask questions), and reads the answer back. Told to "remember that …", it saves that
+// in Family; asked to "add … to my … list", it adds it to the note the index names, or starts one, and asked to "show
+// my … list", it shows that note in its answer with show_note. Told to "search notes for …", it searches their text
+// with note_search and reads the result back; asked "what did I say about …", it searches past conversations for it
+// with conversation_search and reads the result back. Asked to make a plan, it sets a plan of three steps with
+// update_plan and works through them, reading the clock for each. It tidies a project's summary by saying it again, and
+// describes a library file by its name. Asked to add something to the calendar, when it has one, it proposes two
+// events, a repeating one and an all-day one, and reads the decision back. Told to "schedule: …", it proposes a daily
+// task at 07:30 whose prompt is what follows; told to "change the schedule" or "delete the schedule", it proposes
+// moving the first one its index lists to 08:00, until a day, or deleting it. A scheduled run told to "say nothing"
+// ends with nothing_to_report, and one told it is "done" pauses its schedule. Told to "look up …", it uses the faux MCP
+// server's tool when a conversation has its connector: it searches for the tool first with tool_search, unless it found
+// it before, then calls it, found or not, and reads the answer back. Told to "look up … without searching", it calls
+// the tool at once, and searches only when the answer says where. With the faux apps service as the family's
+// (`dev-apps.ts`), told to "add … to the <name> app", it adds it there with a program that calls the app's add_item,
+// told to "show the <name> app", it shows the app's list screen, and told to "build the <name> app", or the
+// <owner>/<name> app, it loads the creating-apps skill, then publishes the app with build_app. With that service as a
+// connector the owner added, it searches for the tool to add or show with first. Told to "fail", it ends its answer
+// with an error before writing anything.
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import {
 	type FauxResponseFactory,
@@ -468,7 +468,8 @@ export function devModelProvider(ids?: readonly string[]) {
 				);
 			}
 			if (last?.role === "toolResult") {
-				// What loading the skill brought, its last paragraph, says why: the skill's text itself would be long to stream.
+				// What loading the skill brought, its last paragraph, says why: the skill's text itself would be long to
+				// stream.
 				return fauxAssistantMessage(`No app made: ${contentText(last.content).split("\n\n").at(-1)}`);
 			}
 			return fauxAssistantMessage(

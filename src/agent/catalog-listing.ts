@@ -99,9 +99,9 @@ function screenOnly(tool: Pick<Tool, "_meta">): boolean {
 
 /**
  * The mode a tool starts in, from what the server says of it: read-only goes, unless it takes an address, which the
- * guard judges as Exa's page fetch; destructive asks; anything else is judged. Never for its place in the server's list:
- * a large server's tools are found by search, not sent at every request (`tool-search.ts`). That is the server's word,
- * so the owner confirms it.
+ * guard judges as Exa's page fetch; destructive asks; anything else is judged. Never for its place in the server's
+ * list: a large server's tools are found by search, not sent at every request (`tool-search.ts`). That is the server's
+ * word, so the owner confirms it.
  */
 function proposedMode(tool: Tool): Mode {
 	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call; nor is one
@@ -244,9 +244,9 @@ export function serverReader(read: ServerRead): ServerRead {
 			if (error instanceof McpOAuthAuthorizationRequiredError) {
 				throw new CatalogError("signIn" in as ? "signInRefused" : "notConnected");
 			}
-			// A key typed, or the owner's own that the server refused on a connection of its own too, forgotten now: they type
-			// it again. Their own that is kept, refused for this read only maybe: they try again later. None: they connect it
-			// in Settings first.
+			// A key typed, or the owner's own that the server refused on a connection of its own too, forgotten now: they
+			// type it again. Their own that is kept, refused for this read only maybe: they try again later. None: they
+			// connect it in Settings first.
 			if (error instanceof PersonalKeyError) {
 				const problems = { gone: "notConnected", refused: "keyRefused", held: "keyHeld" } as const;
 				throw new CatalogError(problems[error.outcome]);

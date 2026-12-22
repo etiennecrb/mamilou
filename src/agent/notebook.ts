@@ -185,8 +185,9 @@ export function notebook(deps: NotebookDeps) {
 				/** The chips under an answer, each for one note it changed. */
 				chips: {
 					/**
-					 * Undo an answer's `edit` of note `note` in conversation `id`, from its chip, or do it again (`redo`): only for a
-					 * conversation and a note they read, and an edit its transcript holds. A NoteError says why it cannot be made.
+					 * Undo an answer's `edit` of note `note` in conversation `id`, from its chip, or do it again (`redo`): only
+					 * for a conversation and a note they read, and an edit its transcript holds. A NoteError says why it cannot
+					 * be made.
 					 */
 					async undoEdit(
 						id: ConversationId,
@@ -205,8 +206,9 @@ export function notebook(deps: NotebookDeps) {
 					},
 					/**
 					 * Give note `note` to the family from its chip under an answer of conversation `id`, as the chip drew it at
-					 * revision `seen`: only for a conversation and a note they read, which its transcript started. A NoteError says why
-					 * it cannot be given: the family's already, a project, in the trash, or changed since (`shareFromChip`).
+					 * revision `seen`: only for a conversation and a note they read, which its transcript started. A NoteError
+					 * says why it cannot be given: the family's already, a project, in the trash, or changed since
+					 * (`shareFromChip`).
 					 */
 					async shareNote(id: ConversationId, note: number, seen: number): Promise<void> {
 						if (!(await chipEdits(id, note)).some((call) => call.before === undefined)) {
@@ -221,7 +223,9 @@ export function notebook(deps: NotebookDeps) {
 				 * their page; a family project is everyone's to change.
 				 */
 				projects: {
-					/** A new project of theirs: its note, with the summary they wrote, tidied in the background. Returns its id. */
+					/**
+					 * A new project of theirs: its note, with the summary they wrote, tidied in the background. Returns its id.
+					 */
 					async create(title: string, summary: string): Promise<number> {
 						const words = summary.trim() === "" ? title : summary;
 						const result = await harness.commit(
@@ -234,8 +238,8 @@ export function notebook(deps: NotebookDeps) {
 					/**
 					 * Put their conversation `id` in project `project`, or in none. In a family project it is shared, and in one
 					 * of their own it is private again: a project's conversations are read by those who read its note. With a
-					 * sandbox, the files it was given and made go into the project's library, for its other conversations, described
-					 * in `language`.
+					 * sandbox, the files it was given and made go into the project's library, for its other conversations,
+					 * described in `language`.
 					 */
 					async move(id: ConversationId, project: number | undefined, language?: Language): Promise<void> {
 						await ownThread(id, person);
@@ -286,8 +290,8 @@ export function notebook(deps: NotebookDeps) {
 					},
 					/**
 					 * Delete project `id`: its conversations stay, in no project, shared still when it was the family's, and its
-					 * library's files go, but in the conversations they were given to. Its note stays a topic note, or goes to the
-					 * trash with `trashNote`. One already deleted, from another page, is done.
+					 * library's files go, but in the conversations they were given to. Its note stays a topic note, or goes to
+					 * the trash with `trashNote`. One already deleted, from another page, is done.
 					 */
 					async remove(id: number, trashNote: boolean): Promise<void> {
 						if (projectNote(await visibleNotes(), id) === undefined) {

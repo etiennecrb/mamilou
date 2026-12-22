@@ -21,7 +21,9 @@ export const NOTICE = "app.notice";
  */
 export type NoticeData = { text: string; limit?: Limit; owner?: true; stopped?: true };
 
-/** What a limit's notice says, to the owner, who can raise it, or to anyone else; of a run it `stopped`, or an input. */
+/**
+ * What a limit's notice says, to the owner, who can raise it, or to anyone else; of a run it `stopped`, or an input.
+ */
 export function noticeKey(limit: Limit, owner: boolean, stopped = false): MessageKey {
 	if (stopped) {
 		return owner ? "noticeCeilingStoppedOwner" : "noticeCeilingStopped";
@@ -32,7 +34,9 @@ export function noticeKey(limit: Limit, owner: boolean, stopped = false): Messag
 	return owner ? "noticeCappedOwner" : "noticeCapped";
 }
 
-/** The lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then the owner. */
+/**
+ * The lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then the owner.
+ */
 const REFUSALS = {
 	retry: { cap: ["retryCapped", "retryCappedOwner"], ceiling: ["retryCeiling", "retryCeilingOwner"] },
 	steer: { cap: ["steerCapped", "steerCappedOwner"], ceiling: ["steerCeiling", "steerCeilingOwner"] },
@@ -174,9 +178,9 @@ const SHOWN_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a part shows a map or a picture, or hands over a file: a call whose result is drawn where it was made, between what the
- * assistant wrote before and after it. One that failed (`failed`, by call id) is a step like any other call, so the
- * failure shows.
+ * Whether a part shows a map or a picture, or hands over a file: a call whose result is drawn where it was made,
+ * between what the assistant wrote before and after it. One that failed (`failed`, by call id) is a step like any other
+ * call, so the failure shows.
  */
 export function isShown(part: Part, failed: ReadonlySet<string>): part is ToolCall {
 	return part.type === "toolCall" && SHOWN_TOOLS.has(part.name) && !failed.has(part.id);

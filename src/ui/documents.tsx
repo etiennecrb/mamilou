@@ -1,7 +1,7 @@
 // The Documents page (`/library`): every library the reader reads, whose files the interface calls documents. The
-// family's come first, where everyone adds theirs, then each of their projects' and the family's projects' that has any,
-// the archived projects' last. Each file opens
-// in the panel's viewer, and changes as on a project's page; a search (app/notes.js) filters them by name and description.
+// family's come first, where everyone adds theirs, then each of their projects' and the family's projects' that has
+// any, the archived projects' last. Each file opens in the panel's viewer, and changes as on a project's page; a search
+// (app/notes.js) filters them by name and description.
 
 import type { LibraryData } from "../agent/library.ts";
 import { type Language, t } from "../i18n.ts";

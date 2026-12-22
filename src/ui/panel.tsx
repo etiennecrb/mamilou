@@ -1,9 +1,9 @@
 // The panel beside a conversation, a sheet over it on a narrow screen: the assistant's plan and how far it has got, the
 // conversation's files, the notes it read or changed and the web pages its tools brought back, all read from the
 // transcript; the viewer, where a text file or a PDF opens beside the conversation rather than over it; and the note
-// pane, where a note opens to be read and corrected. The panel is closed until the reader opens it (app/panel.js), or opens
-// a file or a note. Its overview is sent again as a snapshot when an entry is added (`panel`), with the plan's count on
-// the header's button (`progress`).
+// pane, where a note opens to be read and corrected. The panel is closed until the reader opens it (app/panel.js), or
+// opens a file or a note. Its overview is sent again as a snapshot when an entry is added (`panel`), with the plan's
+// count on the header's button (`progress`).
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
@@ -586,11 +586,11 @@ function PaneHeader({ back, language, children }: { back?: boolean; language: La
 }
 
 /**
- * The panel: the overview; the viewer, which app/panel.js fills with a text file's preview (rendered by the server) or a
- * PDF's pages (drawn with PDF.js, which it loads only then, from the addresses the panel carries); and the note pane.
+ * The panel: the overview; the viewer, which app/panel.js fills with a text file's preview (rendered by the server) or
+ * a PDF's pages (drawn with PDF.js, which it loads only then, from the addresses the panel carries); and the note pane.
  * Which one shows, if any, is `data-panel` on the page's root (app/panel.js; `theme.js` reopens the overview before the
- * first paint when it was open in this tab). In the app pinned to an iPhone's home screen, a download would strand
- * the reader: the file goes to the share sheet instead, as in the image viewer.
+ * first paint when it was open in this tab). In the app pinned to an iPhone's home screen, a download would strand the
+ * reader: the file goes to the share sheet instead, as in the image viewer.
  */
 export function Panel({
 	conversation,
@@ -708,9 +708,9 @@ function pdfjsAttributes(assetVersion: string) {
 }
 
 /**
- * The note pane: a note opened from a link to it (app/panel.js), to read and correct, beside the page. app/panel.js swaps in the
- * note's region (`NoteRegion`), which follows the note over its own stream; the page can come with one already open
- * (`note`). Beside a conversation it goes back to the overview (`back`).
+ * The note pane: a note opened from a link to it (app/panel.js), to read and correct, beside the page. app/panel.js
+ * swaps in the note's region (`NoteRegion`), which follows the note over its own stream; the page can come with one
+ * already open (`note`). Beside a conversation it goes back to the overview (`back`).
  */
 function NotePane({ language, back, note }: { language: Language; back?: boolean; note?: Child }) {
 	// Nothing scrolls it sideways, like the Notes page: a pencil at the end of the summary keeps its tooltip, invisible

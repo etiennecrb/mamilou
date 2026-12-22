@@ -39,7 +39,9 @@ export type AccessDeps = {
 	fetchFor?(address: string): McpFetch | undefined;
 	/** The sign-ins of the connectors each person signs in to (`signin.ts`), made once the Harness is open. */
 	signIns(): SignIns;
-	/** The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request. */
+	/**
+	 * The key `person` typed for connector `connector`, sealed, when their connection to it is one; read at each request.
+	 */
 	personalKeyOf(person: string, connector: string): Promise<Sealed | undefined>;
 	/**
 	 * Forget `sealed`, the key `person` typed for connector `connector`, which its server refused, on a connection of its
@@ -49,7 +51,9 @@ export type AccessDeps = {
 	forgetPersonalKey(person: string, connector: string, sealed: Sealed): Promise<boolean>;
 	/** How long checking a person's key that its server refused may take; KEY_CHECK_MS without it. */
 	keyCheckMs?: number;
-	/** Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call. */
+	/**
+	 * Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call.
+	 */
 	isConnected(person: string, connector: string): Promise<boolean>;
 	/**
 	 * Whose sign-in or key a call of conversation `id` carries: its owner's while it is private; none once it is
@@ -180,11 +184,11 @@ export function connectorAccess(deps: AccessDeps & { entryOf(id: string): Catalo
 	}
 
 	/**
-	 * Whether the server at `address` refuses `value`, the key `person` keeps for connector `id`, sealed as `sealed`, with
-	 * a 401, read once on a connection of its own, as when they typed it (`readOptions`). Not when it lists its tools, nor
-	 * when it answers with a 403, which a firewall or a rate limit may, fails any other way, or takes longer than
-	 * KEY_CHECK_MS: it may well take the key later. Once this is over, or the key is not their connection any more, it
-	 * sends nothing more; in the second case `forgetPersonalKey` says whether they are still connected.
+	 * Whether the server at `address` refuses `value`, the key `person` keeps for connector `id`, sealed as `sealed`,
+	 * with a 401, read once on a connection of its own, as when they typed it (`readOptions`). Not when it lists its
+	 * tools, nor when it answers with a 403, which a firewall or a rate limit may, fails any other way, or takes longer
+	 * than KEY_CHECK_MS: it may well take the key later. Once this is over, or the key is not their connection any more,
+	 * it sends nothing more; in the second case `forgetPersonalKey` says whether they are still connected.
 	 */
 	async function refuses(
 		person: string,

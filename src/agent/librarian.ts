@@ -186,9 +186,9 @@ export function librarian(deps: LibrarianDeps) {
 		setAccess: setLibraryAccess,
 		grant,
 		/**
-		 * What `person` does with the libraries they read: the family's, which everyone fills on the Documents page and from a conversation's
-		 * files, their projects' and the family's projects', which their conversations fill. Each change throws a
-		 * LibraryError, with the reason to show, when it cannot be made, as for a library they do not read.
+		 * What `person` does with the libraries they read: the family's, which everyone fills on the Documents page and
+		 * from a conversation's files, their projects' and the family's projects', which their conversations fill. Each
+		 * change throws a LibraryError, with the reason to show, when it cannot be made, as for a library they do not read.
 		 */
 		of(person: string, visibleNotes: () => Promise<NotesData>, by: () => Source) {
 			return {

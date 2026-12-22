@@ -122,8 +122,8 @@ export function forkings(deps: ForkDeps) {
 
 	/**
 	 * The last message of `conversation`, when `person` may ask it again: it is theirs, and nothing after it changed
-	 * anything beyond the conversation (`CHANGING_TOOLS`). `undefined` otherwise, or when what comes last is not a message
-	 * of theirs (a card's answer, a scheduled run's prompt).
+	 * anything beyond the conversation (`CHANGING_TOOLS`). `undefined` otherwise, or when what comes last is not a
+	 * message of theirs (a card's answer, a scheduled run's prompt).
 	 */
 	async function retryable(conversation: Conversation, person: string): Promise<EntryId | undefined> {
 		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {

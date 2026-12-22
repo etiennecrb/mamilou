@@ -1,7 +1,7 @@
 // The global search: Ctrl K or ⌘K opens it from anywhere, as the sidebar's Search does (and "/", app/sidebar.js). The
-// input asks the server for results as it changes (htmx, `/search`) and keeps the focus: the arrows mark a result, Enter
-// opens it, a click too, and Escape closes the dialog. It remembers nothing: each opening starts empty, on the latest
-// conversations and the actions.
+// input asks the server for results as it changes (htmx, `/search`) and keeps the focus: the arrows mark a result,
+// Enter opens it, a click too, and Escape closes the dialog. It remembers nothing: each opening starts empty, on the
+// latest conversations and the actions.
 
 import { APPLE_KEYS, plainClick } from "./browser.js";
 import { closeDialog, openDialog } from "./dialogs.js";

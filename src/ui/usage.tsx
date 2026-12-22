@@ -1,9 +1,9 @@
-// The owner's usage page (`/usage`, `routes/usage.tsx`): what the family's usage costs this month, in dollars, by person
-// and by day, the budget alerts the month sent, the earlier months, and the form that sets the owner's limits, each
-// person's cap among them, and, with the deployment's own Cliquet, who may have the assistant make apps. An earlier
-// month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's. The owner sees totals by person, never
-// anyone's conversations. This month's page ends with the people who can be removed from the family, each through a
-// dialog that says what goes and what stays.
+// The owner's usage page (`/usage`, `routes/usage.tsx`): what the family's usage costs this month, in dollars, by
+// person and by day, the budget alerts the month sent, the earlier months, and the form that sets the owner's limits,
+// each person's cap among them, and, with the deployment's own Cliquet, who may have the assistant make apps. An
+// earlier month (`/usage/YYYY-MM`) shows its figures alone, since the limits are today's. The owner sees totals by
+// person, never anyone's conversations. This month's page ends with the people who can be removed from the family, each
+// through a dialog that says what goes and what stays.
 
 import type { Removal, RemovalRefusal, Removed } from "../agent/agent.ts";
 import { appName } from "../agent/apps-model.ts";
@@ -25,8 +25,9 @@ export const CAP_FIELD = "cap:";
 const capField = (email: string) => `${CAP_FIELD}${email}`;
 
 /**
- * The id of person `email`'s cap field, switch or button: their address in hex, a valid id whatever it holds, and theirs
- * alone, so a live update that lists someone ahead of them never moves it, nor what is typed there, to another person's.
+ * The id of person `email`'s cap field, switch or button: their address in hex, a valid id whatever it holds, and
+ * theirs alone, so a live update that lists someone ahead of them never moves it, nor what is typed there, to another
+ * person's.
  */
 const personId = (kind: "cap" | "build" | "remove", email: string) =>
 	`usage-${kind}-${Buffer.from(email).toString("hex")}`;
@@ -130,8 +131,8 @@ export type UsageViewProps = {
 };
 
 /**
- * The usage page's content: the month's alerts and total, who spent it, the year by day, the limits' form, and those who
- * can be removed from the family.
+ * The usage page's content: the month's alerts and total, who spent it, the year by day, the limits' form, and those
+ * who can be removed from the family.
  */
 export function UsageView(props: UsageViewProps) {
 	const { report, people, removable = [], current, months, year, language, timeZone } = props;
@@ -819,8 +820,8 @@ export function RemovalView({
 					{t(language, "usageRemoveDetail", { email })}
 				</p>
 			</header>
-			{/* Scrolls on its own, so the field and the buttons under it stay in sight on a phone: what may be cut there comes
-			    last. */}
+			{/* Scrolls on its own, so the field and the buttons under it stay in sight on a phone: what may be cut there
+			    comes last. */}
 			<section class="grid gap-3 overflow-y-auto text-sm">
 				<p class="break-words">{t(language, "usageRemoveSignIn", { name })}</p>
 				<RemovalPart

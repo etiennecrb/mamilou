@@ -10,9 +10,9 @@
 //
 // Who may build is the owner's choice, kept here first; each person's rights in Cliquet follow it. A change is marked
 // untold in the commit that keeps it, until Cliquet took it, and sent again at each reach while it is: before a call
-// as that person, and in the start-up's and each night's round (`retellRights`). So Cliquet does not go on refusing someone
-// the owner let build again while it was down. A mint, which sends the account again, sends its rights in the same
-// queue, as kept when its turn comes.
+// as that person, and in the start-up's and each night's round (`retellRights`). So Cliquet does not go on refusing
+// someone the owner let build again while it was down. A mint, which sends the account again, sends its rights in the
+// same queue, as kept when its turn comes.
 //
 // A login kept for a person the administrator removed waits here (`deleting`) until Cliquet deleted its account
 // (`cliquet-leaving.ts`). Until then nothing makes an account for their address or gives the login to another.

@@ -73,7 +73,9 @@ export function appsPages({ harness, apps, accounts, host, readThread, sendDecis
 		});
 	}
 
-	/** The apps `person` sees in the family's apps service (`apps.ts`), theirs and the family's; a screen acts as them. */
+	/**
+	 * The apps `person` sees in the family's apps service (`apps.ts`), theirs and the family's; a screen acts as them.
+	 */
 	return (person: string) => ({
 		/** What they see of the apps, as last kept, without reading the service again (`AppsView`). */
 		kept: (): Promise<AppsView> => apps.view(person),

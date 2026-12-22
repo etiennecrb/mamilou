@@ -64,7 +64,10 @@ function toDo(note: Note): number {
 	return note.body.match(/^\s*[-*+] \[ \] /gm)?.length ?? 0;
 }
 
-/** A note's icon in a list, by its kind: a project's folder, a list's checks once it has a box, ticked or not, or a note. */
+/**
+ * A note's icon in a list, by its kind: a project's folder, a list's checks once it has a box, ticked or not, or a
+ * note.
+ */
 function KindIcon({ note }: { note: Note }) {
 	if (note.project === true) {
 		return <FolderIcon />;

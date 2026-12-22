@@ -1,6 +1,6 @@
-// Screens: a box of the page (`data-screen-src`) holds one, drawn by its server's page in a frame of its own, as MCP Apps
-// says (app/mcp-apps.js). Nothing here knows any one server: the app's routes give the box what any server with screens
-// needs.
+// Screens: a box of the page (`data-screen-src`) holds one, drawn by its server's page in a frame of its own, as MCP
+// Apps says (app/mcp-apps.js). Nothing here knows any one server: the app's routes give the box what any server with
+// screens needs.
 //
 // - The box's `data-screen-src` answers JSON: the address of the page that draws the screen, which the app serves under
 //   a policy of its own, the arguments it was shown with and the result to hand it; or a line of text that says why it
@@ -164,9 +164,9 @@ function frameOf(box, renderer) {
 }
 
 /**
- * A call of the screen in `frame`, sent on. What its answer says the frame shows from now on is kept, so the next read of
- * the same screen is no news to it. `src` is the chip the frame draws, and `layout` its screen's: one it lays out once
- * the box shows another chip is that other chip's no more.
+ * A call of the screen in `frame`, sent on. What its answer says the frame shows from now on is kept, so the next read
+ * of the same screen is no news to it. `src` is the chip the frame draws, and `layout` its screen's: one it lays out
+ * once the box shows another chip is that other chip's no more.
  */
 async function relay({ box, frame, src, layout }, name, args) {
 	const answer = await callFor(box, name, args);

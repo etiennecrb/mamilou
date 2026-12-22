@@ -388,7 +388,8 @@ test("a note an answer started is given to the family from its chip by its owner
 		assert.match(await (await app.fetch(new Request(`http://localhost/c/${started}`))).text(), /Saved to Garden list/);
 		assert.equal((await give(started, garden.id, given?.revision ?? 0)).status, 409, "a click sent twice is refused");
 
-		// Its start is no longer undone from that chip, which would take it from everyone; a later answer's change still is.
+		// Its start is no longer undone from that chip, which would take it from everyone; a later answer's change still
+		// is.
 		const undoes = async (conversation: ConversationId) =>
 			(await (await app.fetch(new Request(`http://localhost/c/${conversation}`))).text()).includes(
 				`hx-post="/c/${conversation}/notes/${garden.id}/undo"`,

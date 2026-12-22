@@ -87,9 +87,10 @@ function startInstance() {
 }
 
 /**
- * A new tab at `url`, watched by `watch`, once it has loaded and its modules have run: never "networkidle", which a page
- * holding its stream open does not reach in every engine. Each page gets a tab of its own, as a reader opening a link
- * in one would, since WebKit's driver can lose the frame of a later navigation in a tab its service worker controls.
+ * A new tab at `url`, watched by `watch`, once it has loaded and its modules have run: never "networkidle", which a
+ * page holding its stream open does not reach in every engine. Each page gets a tab of its own, as a reader opening a
+ * link in one would, since WebKit's driver can lose the frame of a later navigation in a tab its service worker
+ * controls.
  */
 async function open(context, url, watch) {
 	steps.set(context, `opening ${new URL(url).pathname}`);
@@ -1195,8 +1196,8 @@ async function checkForms({ page, look, name, at, check }) {
 }
 
 /**
- * A fold a page's search opened closes with it, though the page was drawn again meanwhile: the Notes page's archive, once
- * the note open on `page` is archived.
+ * A fold a page's search opened closes with it, though the page was drawn again meanwhile: the Notes page's archive,
+ * once the note open on `page` is archived.
  */
 async function checkPageSearch({ page, base, name, at, check }) {
 	at("searching the archive on the Notes page");
@@ -1284,9 +1285,9 @@ async function checkLibrary({ context, base, name, at, check }) {
 }
 
 /**
- * A message being corrected keeps its editor and what is typed in it while an answer runs, to someone else's message say:
- * sending it, by Enter too, waits for the end. Taken by the server though its answer was lost, then sent with other
- * words, it says those.
+ * A message being corrected keeps its editor and what is typed in it while an answer runs, to someone else's message
+ * say: sending it, by Enter too, waits for the end. Taken by the server though its answer was lost, then sent with
+ * other words, it says those.
  */
 async function checkEditor({ page, name, at, check }) {
 	at("correcting a message while an answer runs");
@@ -1344,9 +1345,9 @@ async function checkEditor({ page, name, at, check }) {
 }
 
 /**
- * The draft page as the browser keeps it for Back, once its first message has opened its thread: it starts again, rather
- * than wait for an answer it had. The thread opens nowhere here, so the page stays as it was left, and is not watched
- * for that failed navigation.
+ * The draft page as the browser keeps it for Back, once its first message has opened its thread: it starts again,
+ * rather than wait for an answer it had. The thread opens nowhere here, so the page stays as it was left, and is not
+ * watched for that failed navigation.
  */
 async function checkKept({ context, base, name, at, check }) {
 	at("going back to the draft page the browser kept");
@@ -1595,8 +1596,8 @@ async function sweep(
 	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
 	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
 	// one, and so does a gateway's error meanwhile. The page's visibility, the network and the stream's events are
-	// stubbed, as app/connection.js reads them. It waits out the page's own graces, some 20 s: in a tab of its own, beside
-	// the checks that follow, and read in its place below.
+	// stubbed, as app/connection.js reads them. It waits out the page's own graces, some 20 s: in a tab of its own,
+	// beside the checks that follow, and read in its place below.
 	const narrow = options.viewport.width < 768;
 	const comingBack = async () => {
 		const resuming = await look(withFile);
@@ -2700,7 +2701,10 @@ async function sweep(
 	};
 	/** Edit in `page`'s message menu. */
 	const editItem = (page) => page.locator('.message-menu [role="menuitem"][data-message-edit]');
-	/** Opens `mine`'s editor: from its pencil under a pointer, from Edit in the menu its long press opens on a touch screen. */
+	/**
+	 * Opens `mine`'s editor: from its pencil under a pointer, from Edit in the menu its long press opens on a touch
+	 * screen.
+	 */
 	const openEditor = async (mine) => {
 		if (touch) {
 			await hold(mine);
@@ -3334,7 +3338,9 @@ async function safari(base, pages, withFile) {
 		await s("POST", "/window/rect", { width: 1280, height: 860 });
 
 		const errors = [];
-		/** Keeps what the page throws from now on, until `leave` reads it: once per page, whether loaded or navigated to. */
+		/**
+		 * Keeps what the page throws from now on, until `leave` reads it: once per page, whether loaded or navigated to.
+		 */
 		const watch = () =>
 			run(`if (window.checkErrors === undefined) {
 				window.checkErrors = [];

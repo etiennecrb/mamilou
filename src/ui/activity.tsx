@@ -136,8 +136,8 @@ function StepBody({ step, draw }: { step: StepItem; draw: StepDraw }) {
 
 /**
  * One step on an open group's line, as a row that opens in place on what it holds: its name, and for a tool call
- * whether it failed; done is how steps end, so it goes unsaid. What a step holds stays inside,
- * never on its line. The step under way shimmers. app/transcript.js keeps the rows the reader opened open for the tab's session.
+ * whether it failed; done is how steps end, so it goes unsaid. What a step holds stays inside, never on its line. The
+ * step under way shimmers. app/transcript.js keeps the rows the reader opened open for the tab's session.
  */
 function StepRow({ step, draw, working }: { step: StepItem; draw: StepDraw; working: boolean }) {
 	const status = stepStatus(step, draw);

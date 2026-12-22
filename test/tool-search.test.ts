@@ -30,7 +30,9 @@ const FAUX = { provider: "faux", modelId: "faux-1" };
 /** What the faux server says of itself, by which the faux model knows its connector. */
 const GUIDANCE = "The faux dictionary: use lookup_word for what a word means.";
 
-/** The owner adds the faux dictionary under `label`, the family's or each person's, with `modes` for its tools: its id. */
+/**
+ * The owner adds the faux dictionary under `label`, the family's or each person's, with `modes` for its tools: its id.
+ */
 async function addDictionary(
 	agent: Agent,
 	{

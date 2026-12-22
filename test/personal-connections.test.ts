@@ -25,7 +25,9 @@ async function ask(agent: Agent, person: string, text: string): Promise<string> 
 	return lastAnswer(agent, person, id);
 }
 
-/** `person` finishes the sign-in begun at `address` with the faux authorization server: the review it was for, if any. */
+/**
+ * `person` finishes the sign-in begun at `address` with the faux authorization server: the review it was for, if any.
+ */
 async function signIn(agent: Agent, person: string, address: URL): Promise<{ review?: string }> {
 	const state = address.searchParams.get("state") ?? "";
 	return agent.as(person).connectors.signedIn({ state, code: "faux-code" });

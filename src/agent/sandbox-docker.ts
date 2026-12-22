@@ -61,8 +61,8 @@ const KILL_GRACE_MS = 2000;
 const GONE_WAIT_MS = 10_000;
 
 /**
- * Run as root once per process, with the work volume at /work and the app volume at /app: the folders, the owner marker,
- * and the removal of erased conversations' folders. `$1` is this database's owner ID, and the rest the IDs of
+ * Run as root once per process, with the work volume at /work and the app volume at /app: the folders, the owner
+ * marker, and the removal of erased conversations' folders. `$1` is this database's owner ID, and the rest the IDs of
  * conversations the thread purge erased. It prints the versions of the daemon and the skills in place, so they are sent
  * only when they changed. Before the owner check it only makes sure the folders exist: a volume that belongs to another
  * database is otherwise left as it is.
@@ -376,7 +376,8 @@ const HARDENED = {
 
 /**
  * A volume, or one folder of it (Docker Engine 26 and later), mounted at `target`. Never filled from the image: Docker
- * would give an empty folder the owner and mode of the image's folder at `target`, root's, before its user could use it.
+ * would give an empty folder the owner and mode of the image's folder at `target`, root's, before its user could use
+ * it.
  */
 function volumeMount(volume: string, target: string, subpath?: string, readOnly = false) {
 	return {
@@ -450,8 +451,8 @@ function daemonProcess(engine: DockerEngine, container: ContainerProcess, killGr
 const ARCHES: Record<string, "x64" | "arm64"> = { amd64: "x64", arm64: "arm64" };
 
 /**
- * The daemon pi-env ships for an image's architecture, as Docker names it, read with `read` and hashed once: a read that
- * failed is tried again the next time.
+ * The daemon pi-env ships for an image's architecture, as Docker names it, read with `read` and hashed once: a read
+ * that failed is tried again the next time.
  */
 export function daemonLoader(
 	read: (path: string) => Promise<Buffer>,

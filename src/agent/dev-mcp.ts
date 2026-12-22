@@ -107,7 +107,9 @@ export const DEV_KEY_HEADER = { header: "Authorization", prefix: "Bearer" };
 /** The key the faux server refuses; it takes any other. */
 export const DEV_KEY_REFUSED = "refused-key";
 
-/** A request to the faux key server, as it heard it: the key it carried, when it carried one, and its JSON-RPC method. */
+/**
+ * A request to the faux key server, as it heard it: the key it carried, when it carried one, and its JSON-RPC method.
+ */
 export type DevKeyRequest = { key: string | undefined; method: string | undefined };
 
 /**

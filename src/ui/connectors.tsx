@@ -169,7 +169,9 @@ const KEY_STATES: Record<Exclude<BuiltInRow["key"], "none">, MessageKey> = {
 	deployment: "catalogKeyDeployment",
 };
 
-/** A connector's key typed again, folded: its fields, Save, and with `remove`, the words of the button that drops it. */
+/**
+ * A connector's key typed again, folded: its fields, Save, and with `remove`, the words of the button that drops it.
+ */
 function KeyFold({
 	id,
 	post,
@@ -447,7 +449,9 @@ function waysText(language: Language, personal: PersonalWays): string {
 	return t(language, personal.signIn ? "catalogSignsInOrKey" : "catalogTypesKey", { header });
 }
 
-/** Whose a connector is, on its card: the family's, with the key typed here when it has one, or each person's, and how. */
+/**
+ * Whose a connector is, on its card: the family's, with the key typed here when it has one, or each person's, and how.
+ */
 function Whose({ row, language }: { row: AddedRow; language: Language }) {
 	const { personal } = row;
 	let how: string | undefined;

@@ -152,8 +152,8 @@ async function scheduled(agent: Agent, person: string, prompt: string, family: b
 const scheduleOf = async (me: Me, id: number) => (await me.schedules.list()).find((item) => item.schedule.id === id);
 
 /**
- * Delete schedule `id`, the administrator's since its person was removed: the agent a later test opens on the same data,
- * weeks on, would run the latest time it missed.
+ * Delete schedule `id`, the administrator's since its person was removed: the agent a later test opens on the same
+ * data, weeks on, would run the latest time it missed.
  */
 const endSchedule = (agent: Agent, id: number) => agent.as(OWNER).schedules.remove(id);
 

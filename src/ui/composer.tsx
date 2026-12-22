@@ -63,12 +63,16 @@ export function Composer({
 	 */
 	model?: { picker: ModelPicker; post?: string };
 	language: Language;
-	/** Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before it raises the keyboard. */
+	/**
+	 * Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before
+	 * it raises the keyboard.
+	 */
 	autofocus?: boolean;
 	/** Whether TRANSCRIPTION is set: the mic shows, where the browser can record (app/dictation.js). */
 	dictation?: boolean;
 }) {
-	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message carries.
+	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message
+	// carries.
 	const switches: { name: string; on: boolean; post?: string; icon: Child; label: string }[] = [
 		...(library === undefined
 			? []

@@ -30,9 +30,9 @@ import { workspaceFiles } from "./placing.ts";
 import { chatSource } from "./threads.ts";
 
 /**
- * How files reach the person, and the programs `scripts/sprite.sh bootstrap` installs for any file. A section of its own,
- * beside the preamble, since it only applies with a workspace. The skills that cover a kind of file say so in their own
- * section (`skills.ts`), so this one names none.
+ * How files reach the person, and the programs `scripts/sprite.sh bootstrap` installs for any file. A section of its
+ * own, beside the preamble, since it only applies with a workspace. The skills that cover a kind of file say so in
+ * their own section (`skills.ts`), so this one names none.
  */
 const FILES_GUIDE = [
 	`Files the person attaches are in ${ATTACHMENTS_DIR}/ in your directory, and their message lists them: read an image to see it. Files your other tools bring into the conversation, such as the pictures you show, are in ${ASSETS_DIR}/, and the tool's result names them: you have no network, so they are the only files from elsewhere you can use. The person cannot see your directory: to give them a file you made or changed, save it there and call ${ARTIFACT_TOOL} with its path, and never tell them a path. Leave an attachment or an asset as it is and write the result to a new file, named for what it is (budget-2026.xlsx, not output.xlsx). When a file you made earlier is missing from your directory, the conversation was branched or a message in it was edited: the files you handed over with ${ARTIFACT_TOOL} are there, where you saved them, and any other you make again.`,

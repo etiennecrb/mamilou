@@ -209,7 +209,9 @@ const searchNote = defineTool({
 	},
 });
 
-/** What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`). */
+/**
+ * What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`).
+ */
 const NOTE_EDIT_PARAMETERS = obj({
 	note: str({
 		description: `${NOTE_REF} ${NUMBER_SEEN} With create, the new note's title, at most ${NOTE_TITLE_MAX} characters.`,

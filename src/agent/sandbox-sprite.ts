@@ -1,8 +1,8 @@
 // The sandbox in one Fly Sprite for the whole app, and in it a Unix user and a directory per conversation.
 //
 // `bash`, `read`, `write` and `edit` reach the Sprite through pi-env, the remote-environment daemon
-// `@flydotio/pi-durable-sprites` runs there over a Sprites exec WebSocket. Each conversation gets its own daemon, started
-// as its own user by the root-owned launcher below, so the kernel keeps one chat out of another's files.
+// `@flydotio/pi-durable-sprites` runs there over a Sprites exec WebSocket. Each conversation gets its own daemon,
+// started as its own user by the root-owned launcher below, so the kernel keeps one chat out of another's files.
 //
 // What one shared Sprite gives up, on purpose: a Sprite per conversation would keep a disk for every chat ever, since
 // nothing says a conversation is closed. The kernel is shared, so a kernel exploit in one conversation reaches the
@@ -120,10 +120,11 @@ exec unshare --net --mount --pid --fork --mount-proc /bin/bash -c "$inner" enter
 
 /**
  * Run as root once per process: the directories, the launcher, the owner marker, and the removal of erased
- * conversations. `$1` is the launcher in base64, `$2` this database's owner ID, and the rest the IDs of conversations the
- * thread purge erased, whose user and directory go, and whose processes are killed. It prints the version of the skills
- * in place, so they are sent only when they changed (`SKILLS_SCRIPT`). Before the owner check it only makes sure the
- * folders exist and `/home/sprite` is private: a Sprite that belongs to another database is otherwise left as it is.
+ * conversations. `$1` is the launcher in base64, `$2` this database's owner ID, and the rest the IDs of conversations
+ * the thread purge erased, whose user and directory go, and whose processes are killed. It prints the version of the
+ * skills in place, so they are sent only when they changed (`SKILLS_SCRIPT`). Before the owner check it only makes sure
+ * the folders exist and `/home/sprite` is private: a Sprite that belongs to another database is otherwise left as it
+ * is.
  */
 export const SETUP_SCRIPT = `set -euo pipefail
 install -d -o root -g root -m 0755 /opt/mamilou /opt/mamilou/bin
@@ -161,9 +162,9 @@ cat ${SANDBOX_SKILLS_DIR}/.version 2>/dev/null || true
 `;
 
 /**
- * Run as root after the setup, only when the skills in place are not this version: stdin is the skills as a tar archive,
- * unpacked beside the installed ones and swapped in. `$1` is this database's owner ID, checked again, and `$2` the
- * version, written beside them.
+ * Run as root after the setup, only when the skills in place are not this version: stdin is the skills as a tar
+ * archive, unpacked beside the installed ones and swapped in. `$1` is this database's owner ID, checked again, and `$2`
+ * the version, written beside them.
  */
 export const SKILLS_SCRIPT = `set -euo pipefail
 if [ "$(cat /opt/mamilou/owner 2>/dev/null || true)" != "$1" ]; then

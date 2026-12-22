@@ -110,8 +110,8 @@ type FilesAtStart = {
 };
 
 /**
- * Remove the stored files nothing lists: those of the threads the purge erased, and uploads never sent. Resolves once it
- * knows which those are: the start does not wait on a disk walk.
+ * Remove the stored files nothing lists: those of the threads the purge erased, and uploads never sent. Resolves once
+ * it knows which those are: the start does not wait on a disk walk.
  */
 export async function sweepFiles({ harness, store, listed, renderers }: FilesAtStart): Promise<void> {
 	const kept = new Set([...listed, ...renderers]);

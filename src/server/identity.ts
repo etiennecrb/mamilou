@@ -7,8 +7,8 @@
 // never read: on Fly the app listens on `0.0.0.0`, where another Machine on the organisation's private network can send
 // any header it likes.
 //
-// Behind a proxy that signs people in (Tailscale Serve, Authelia, Authentik, oauth2-proxy), the address in the header it
-// names them in, believed only when the connection itself comes from the proxy's address: the socket's peer, never
+// Behind a proxy that signs people in (Tailscale Serve, Authelia, Authentik, oauth2-proxy), the address in the header
+// it names them in, believed only when the connection itself comes from the proxy's address: the socket's peer, never
 // `X-Forwarded-For` or any other header, which a client writes as it likes. Someone the proxy let in who is not the
 // owner or in FAMILY is told so, since a tailnet or a proxy may let in more people than the family.
 //
@@ -34,7 +34,10 @@ export type Identify = (request: Request, peer?: string) => Promise<string | Out
 const TOKEN_HEADER = "cf-access-jwt-assertion";
 /** How long the team's keys are used before they are fetched again. Access rotates them every six weeks. */
 const KEYS_TTL_MS = 60 * 60 * 1000;
-/** How soon after fetching them a token signed by an unknown key fetches them again: a forged `kid` costs one fetch a minute. */
+/**
+ * How soon after fetching them a token signed by an unknown key fetches them again: a forged `kid` costs one fetch a
+ * minute.
+ */
 const REFETCH_MS = 60 * 1000;
 /** After a fetch of the keys failed, how long the keys kept go on being used before the next try. */
 const RETRY_MS = 10 * 1000;

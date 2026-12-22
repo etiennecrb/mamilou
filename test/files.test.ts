@@ -1,5 +1,6 @@
 // Files: what the store keeps and sweeps, what a file's bytes say it is, how uploads and assets are named in the
-// workspace, how they reach it and artifacts leave it, and a message with files sent through the agent without a sandbox.
+// workspace, how they reach it and artifacts leave it, and a message with files sent through the agent without a
+// sandbox.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";

@@ -97,9 +97,9 @@ export async function storedTitle(
 
 /**
  * How a conversation shows in the sidebar, whose it is, and its project. Read beside the title, so the list still
- * comes from the conversation records alone; a conversation without the document is the owner's, private, in no project.
- * A fork keeps its parent's owner, sharing and project. Version 3 made starring and archiving each person's and added
- * the owner and the sharing (`threadFromV2`).
+ * comes from the conversation records alone; a conversation without the document is the owner's, private, in no
+ * project. A fork keeps its parent's owner, sharing and project. Version 3 made starring and archiving each person's
+ * and added the owner and the sharing (`threadFromV2`).
  */
 export const Thread = defineDoc<ThreadState>({
 	kind: "app.thread",
@@ -477,7 +477,8 @@ const PURGE_SCHEMA_VERSION = 3;
  * forks that are deleted too). A tombstone goes the same way once no live conversation reads its history through it;
  * until then it stays, and so does any deleted conversation a live one reads through, which only an older version of
  * the app could have marked. Pi Durable has no delete, and its Session caches what it has loaded, so this runs at
- * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the file.
+ * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the
+ * file.
  *
  * A scheduled run's task, which lives in the app's own conversation (`clocks.ts`), stays, and stops naming an erased
  * conversation once it is over: a run under way still needs it. One that ended after its conversation was erased, as

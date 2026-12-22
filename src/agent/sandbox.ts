@@ -57,9 +57,9 @@ const FLUSH_DIR_ERRORS: Record<string, FileError["code"]> = {
 
 /**
  * `flushDir` for a conversation's environment. Pi Durable asks every environment to flush a directory's list of names,
- * which the daemon `@flydotio/pi-durable-sprites` 0.1.0 runs cannot do: its `fsync` opens for writing, which a directory
- * refuses. So it runs as a command, as the conversation's own user. Nothing in the app calls it today: Pi Durable
- * flushes directories only for JSONL storage, and the app's storage is SQLite, on the app's own disk.
+ * which the daemon `@flydotio/pi-durable-sprites` 0.1.0 runs cannot do: its `fsync` opens for writing, which a
+ * directory refuses. So it runs as a command, as the conversation's own user. Nothing in the app calls it today: Pi
+ * Durable flushes directories only for JSONL storage, and the app's storage is SQLite, on the app's own disk.
  */
 export async function flushDir(
 	env: Pick<ExecutionEnv, "absolutePath" | "exec">,
@@ -198,7 +198,9 @@ export type SandboxOptions = {
 	skills?: readonly SandboxFile[];
 };
 
-/** What a backend's `open` throws when what its setup made is gone, such as a volume: the next operation sets up again. */
+/**
+ * What a backend's `open` throws when what its setup made is gone, such as a volume: the next operation sets up again.
+ */
 export class SandboxLost extends Error {}
 
 /** `work`, or a failure as soon as `signal` says the call is stopped; `work` itself goes on. */

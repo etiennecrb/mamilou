@@ -5,10 +5,10 @@
 //
 // Picking only stores the name. Its next message goes out on it: in the commit that admits the message, the
 // conversation's `pi.agent` is set to the entry's model and thinking level, and when that is another entry than the
-// last message went out on, the message says so (`MessageData.model`), above it in the transcript, which the model never
-// reads. A message that waits behind a run is taken in with that run's entry, as Pi Durable reads the agent again at
-// each request: the pick waits for the next message sent while nothing runs. Between messages, at a start or a fork, a
-// conversation goes on with the entry its last message went out on, so a card answered meanwhile is answered as its
+// last message went out on, the message says so (`MessageData.model`), above it in the transcript, which the model
+// never reads. A message that waits behind a run is taken in with that run's entry, as Pi Durable reads the agent again
+// at each request: the pick waits for the next message sent while nothing runs. Between messages, at a start or a fork,
+// a conversation goes on with the entry its last message went out on, so a card answered meanwhile is answered as its
 // question was asked.
 //
 // A scheduled task keeps an entry the same way (`Schedule.entry`): each run's conversation starts on it, as if nobody
