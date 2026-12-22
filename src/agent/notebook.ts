@@ -63,11 +63,11 @@ async function endProjects(tx: Tx, ids: readonly number[]): Promise<void> {
 }
 
 /**
- * Inside the commit that removes `leaver` from the family (`removePerson` in `agent.ts`): erase their notes and
- * projects for good, in any state, with their versions and their libraries, and the versions of the notes that stay
- * saved while they were theirs (`eraseNotesOf`). The family's notes and documents and every other person's stay as
- * they are, with the leaver's address where one says who wrote or added something. No older revision of a document
- * this changes keeps what it erased; the files' bytes go at the next start's sweep.
+ * Inside the commit that removes `leaver` from the family (`leaving.ts`): erase their notes and projects for good, in
+ * any state, with their versions and their libraries, and the versions of the notes that stay saved while they were
+ * theirs (`eraseNotesOf`). The family's notes and documents and every other person's stay as they are, with the
+ * leaver's address where one says who wrote or added something. No older revision of a document this changes keeps
+ * what it erased; the files' bytes go at the next start's sweep.
  *
  * It reads and writes documents only, so it runs anywhere in that commit, after a table write too, and before or after
  * the leaver's conversations are deleted (`removeThreadsOf` in `forget.ts`). It takes no conversation out of a project

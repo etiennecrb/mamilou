@@ -1,7 +1,7 @@
 // People: whoever the sign-in lets in is family, known by the address they signed in with (`server/identity.ts`).
 // The app stores no list of them, beyond what FAMILY says: it keeps the name each gave themselves, and what is whose.
-// The administrator removes from it a person who left (`removePerson` in `agent.ts`), which closes no door: who gets in
-// is still the sign-in's to say.
+// The administrator removes from it a person who left (`removal.ts`), which closes no door: who gets in is still the
+// sign-in's to say.
 //
 // Something is a person's, by their address, or the family's. A conversation is the person's who started it until they
 // share it (`threads.ts`). A note is its owner's, or the family's when it names none: Family itself, the family's
@@ -100,10 +100,10 @@ export function ownerFor(audience: Audience): string | undefined {
 }
 
 /**
- * Inside the commit that removes `person` from the family (`removePerson` in `agent.ts`): the name they gave is kept
- * as the name of someone who left, and their picture goes, its bytes at the next start's sweep, as a replaced
- * picture's do. Someone who gave no name keeps the one from their address. Every change of the document is stored
- * whole, so no older revision keeps the picture. Run again, it changes nothing.
+ * Inside the commit that removes `person` from the family (`leaving.ts`): the name they gave is kept as the name of
+ * someone who left, and their picture goes, its bytes at the next start's sweep, as a replaced picture's do. Someone
+ * who gave no name keeps the one from their address. Every change of the document is stored whole, so no older revision
+ * keeps the picture. Run again, it changes nothing.
  */
 export async function forgetProfile(tx: Tx, person: string): Promise<void> {
 	const doc = await tx.doc(People);

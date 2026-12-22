@@ -40,7 +40,7 @@ export type AccessDeps = {
 	/**
 	 * Forget `sealed`, the key `person` typed for connector `connector`, which its server refused, on a connection of its
 	 * own too, while it is still their connection to it; returns whether they are still connected to it
-	 * (`forgetPersonalKey` in `connectors.ts`).
+	 * (`forgetPersonalKey` in `connector-model.ts`).
 	 */
 	forgetPersonalKey(person: string, connector: string, sealed: Sealed): Promise<boolean>;
 	/** How long checking a person's key that its server refused may take; KEY_CHECK_MS without it. */

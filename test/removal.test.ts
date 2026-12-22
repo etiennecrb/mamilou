@@ -1,8 +1,8 @@
-// Removing a person who left the family, as the administrator does it (`removal` in `agent.ts`): what the dialog reads
-// first; one commit, after which nothing of theirs shows, is listed or starts again, while everyone else keeps
-// everything; what was under way for them stopped, never as the administrator; what it made meanwhile taken out by the
-// passes after it, a restart included; the removals refused; and the same address, back later, as a new person. The
-// faux model, the faux Cliquet and the faux authorization server stand in for the network, and FAMILY names one person.
+// Removing a person who left the family, as the administrator does it (`removal.ts`): what the dialog reads first; one
+// commit, after which nothing of theirs shows, is listed or starts again, while everyone else keeps everything; what
+// was under way for them stopped, never as the administrator; what it made meanwhile taken out by the passes after it,
+// a restart included; the removals refused; and the same address, back later, as a new person. The faux model, the faux
+// Cliquet and the faux authorization server stand in for the network, and FAMILY names one person.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ process.env.FAMILY = LEO;
 const push = pushService();
 after(() => push.restore());
 
-const { context, openAgent, RemovalRefused, Removals } = await import("../src/agent/agent.ts");
+const { context, openAgent } = await import("../src/agent/agent.ts");
 const { AppsDoc } = await import("../src/agent/apps-model.ts");
 const { FAMILY_ACCOUNT } = await import("../src/agent/cliquet-login.ts");
 const { costlyModels } = await import("./costly-model.ts");
@@ -45,6 +45,7 @@ const { DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import("../src/agent/dev-m
 const { Notes } = await import("../src/agent/notes.ts");
 const { People } = await import("../src/agent/people.ts");
 const { Push } = await import("../src/agent/push.ts");
+const { RemovalRefused, Removals } = await import("../src/agent/removal.ts");
 const { SCHEDULED, Schedules } = await import("../src/agent/schedules.ts");
 const { forEachThread, Thread } = await import("../src/agent/threads.ts");
 const { UsageLimits } = await import("../src/agent/usage-limits.ts");

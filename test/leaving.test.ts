@@ -255,7 +255,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		Promise.all(ids.map((id) => harness.snapshot(Thread, id, context)));
 	try {
 		// What a schedule writes when it runs in the conversation she shared: hers names nobody, so its run is the
-		// conversation's owner's, and so is the family's (`turnPersonOf` in `agent.ts`).
+		// conversation's owner's, and so is the family's (`turnPersonOf` in `conversations.ts`).
 		const scheduled = (family: boolean) => ({
 			kind: SCHEDULED,
 			data: {

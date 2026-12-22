@@ -275,13 +275,13 @@ export async function forgetPersonalKey(tx: Tx, person: string, connector: strin
 }
 
 /**
- * Inside the commit that removes `person`, who left the family (`removePerson` in `agent.ts`): forget their switches,
- * the modes they set for themselves, their sign-ins and their keys, and their sign-ins under way, which can then no
- * longer be finished. Returns the connections it forgot, by connector, sealed as they were: once the commit is stored,
- * their sign-ins are revoked (`revokeForgotten` in `signin.ts`) and their connections closed (`McpServer.drop`). Both
+ * Inside the commit that removes `person`, who left the family (`leaving.ts`): forget their switches, the modes they
+ * set for themselves, their sign-ins and their keys, and their sign-ins under way, which can then no longer be
+ * finished. Returns the connections it forgot, by connector, sealed as they were: once the commit is stored, their
+ * sign-ins are revoked (`revokeForgotten` in `signin.ts`) and their connections closed (`McpServer.drop`). Both
  * documents are stored whole at every change, so no older revision keeps a token. Run again, it changes nothing and
- * returns none. The Cliquet tokens, kept by login, are `cliquet-leaving.ts`'s to forget. It reads and writes
- * documents only, so it goes anywhere in its commit.
+ * returns none. The Cliquet tokens, kept by login, are `cliquet-leaving.ts`'s to forget. It reads and writes documents
+ * only, so it goes anywhere in its commit.
  */
 export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Record<string, Connection>> {
 	const signIns = await tx.doc(SignInsDoc);

@@ -504,9 +504,9 @@ export function signIns(deps: SignInDeps) {
 		},
 
 		/**
-		 * Once the commit that forgot everything `person` connected is stored (`forgetConnectionsOf` in `connectors.ts`,
-		 * which gives `forgotten`): revoke each sign-in's token at its server, all at once, as a disconnect does. It never
-		 * throws, and takes FLOW_TIMEOUT_MS at most. `removePerson` in `agent.ts` calls it.
+		 * Once the commit that forgot everything `person` connected is stored (`forgetConnectionsOf` in
+		 * `connector-model.ts`, which gives `forgotten`): revoke each sign-in's token at its server, all at once, as a
+		 * disconnect does. It never throws, and takes FLOW_TIMEOUT_MS at most. Their removal calls it (`removal.ts`).
 		 */
 		async revokeForgotten(person: string, forgotten: Readonly<Record<string, Connection>>): Promise<void> {
 			await Promise.all(Object.entries(forgotten).map(([connector, kept]) => revoke(person, connector, kept)));

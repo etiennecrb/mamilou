@@ -161,10 +161,10 @@ export function withDevice(devices: readonly Device[], device: Device): Device[]
 }
 
 /**
- * Inside the commit that removes `person` from the family (`removePerson` in `agent.ts`): their devices take no
- * notification any more. By whose they are, never by endpoint: a device someone else turned notifications on from
- * since is theirs (`withDevice`), and stays. The devices are stored whole, so no older revision keeps an endpoint.
- * Run again, it changes nothing.
+ * Inside the commit that removes `person` from the family (`leaving.ts`): their devices take no notification any more.
+ * By whose they are, never by endpoint: a device someone else turned notifications on from since is theirs
+ * (`withDevice`), and stays. The devices are stored whole, so no older revision keeps an endpoint. Run again, it changes
+ * nothing.
  */
 export async function forgetDevices(tx: Tx, person: string): Promise<void> {
 	const doc = await tx.doc(Push);
