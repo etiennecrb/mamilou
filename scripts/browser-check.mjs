@@ -1,18 +1,18 @@
-// The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and
-// a free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, an app
-// of the person's own shared with the family from the Apps page once its dialog asked, and a list and a long
-// conversation for each context below), then in each engine named (chromium, webkit; both by default),
-// at desktop and phone width and on an emulated phone, each in a context of its own and the three at once, loads every
-// page and fails on any page error, console error or failed request, and tries what the modules do: the shortcut
-// hint, a draft kept, the settings dialog, the search, a file in the viewer, a question answered, by a tap and by
-// number keys, a note's change undone from its chip, what rises into place on a send, a message shown as it leaves on
-// a slow network and put back when it fails, a menu as a popover or, on a touch screen, a sheet, the composer's model
-// picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's
-// editor opened from its menu by a long press on a touch screen; the home composer's text at the left; and, on a
-// phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing
-// sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from
-// the family once their address was typed. What a context changes is its own, but for the faux apps service's one app,
-// which the contexts take turns with (`withApp`).
+// The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and a
+// free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, an app of
+// the person's own shared with the family from the Apps page once its dialog asked, and a list and a long conversation
+// for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
+// and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
+// error, console error or failed request, and tries what the modules do: the shortcut hint, a draft kept, the settings
+// dialog, the search, a file in the viewer, a question answered, by a tap and by number keys, a note's change undone
+// from its chip, what rises into place on a send, a message shown as it leaves on a slow network and put back when it
+// fails, a page back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch
+// screen, a sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as
+// a menu on a phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's
+// text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long
+// content that slides nothing sideways, and no toast as a page comes back to the foreground while its stream
+// reconnects; and a person removed from the family once their address was typed. What a context changes is its own, but
+// for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -828,6 +828,83 @@ async function checkRecording({ page, engine, narrow, name, at, check }) {
 	}
 }
 
+/**
+ * A page whose stream gave up loads again once the device is back online, unless the reader is writing on it: in the
+ * open question's card `page` shows, in a message's editor or in a dialog. A dialog merely open does not hold it back.
+ */
+async function checkReload({ page, name, at, check }) {
+	at("coming back online while writing");
+	/** Whether the page loads again, which it is given `within` ms to do: enough of them where it must. */
+	const reloads = async (within = 500) => {
+		// The stream's error has the page ask whether the conversation is still there: answered before the reload, which
+		// would cut it short.
+		const asked = page.waitForResponse(page.url());
+		await page.evaluate(() => {
+			window.stayed = true;
+			const detail = { source: { readyState: EventSource.CLOSED } };
+			document.body.dispatchEvent(new CustomEvent("htmx:sseError", { bubbles: true, detail }));
+		});
+		await asked;
+		await page.evaluate(() => dispatchEvent(new Event("online")));
+		const again = await page
+			.waitForFunction(() => window.stayed !== true, null, { timeout: within })
+			.then(() => true)
+			.catch(() => false);
+		await page.waitForLoadState("load");
+		return again;
+	};
+	const press = (selector) =>
+		page
+			.locator(selector)
+			.first()
+			.evaluate((button) => button.click());
+	const lost = [];
+	for (const { where, open, field, leave } of [
+		{ where: "a question's card", field: "#entries form.ask-own input[type=text]" },
+		{
+			where: "a message's editor",
+			open: "#entries [data-edit-open]",
+			field: "#entries [data-editing] textarea",
+			leave: "#entries [data-editing] [data-edit-cancel]",
+		},
+		{
+			where: "a dialog",
+			open: "[data-dialog-open=settings-dialog]",
+			field: "#settings-name",
+			leave: "#settings-dialog [data-dialog-close]",
+		},
+	]) {
+		if (open) {
+			await press(open);
+		}
+		const words = page.locator(field).first();
+		await words.fill("typed for a while");
+		if (await reloads()) {
+			lost.push(where);
+		} else if (leave) {
+			await press(leave);
+		} else {
+			await words.fill("");
+		}
+	}
+	const atRest = await reloads(10_000);
+	const held = [];
+	for (const opener of ["[data-rename]", "[data-project-pick]"]) {
+		await page.locator("header [aria-haspopup=menu]").first().click();
+		await page.locator(`[data-popover][aria-hidden=false] ${opener}`).first().click();
+		await page.locator("dialog[open]").waitFor({ state: "attached", timeout: 10_000 });
+		if (!(await reloads(10_000))) {
+			held.push(opener);
+			await page.reload();
+		}
+	}
+	check(
+		`${name}: a page back online loads again, unless the reader is writing on it`,
+		lost.length === 0 && atRest && held.length === 0,
+		JSON.stringify({ lost, atRest, held }),
+	);
+}
+
 async function sweep(
 	engine,
 	label,
@@ -1550,6 +1627,8 @@ async function sweep(
 
 	const asking = await send(context, base, "ask me", undefined, watch);
 	const option = asking.locator("#entries form[data-ask] button.ask-option").first();
+	await option.waitFor({ timeout: 15_000 });
+	await checkReload({ page: asking, name, at, check });
 	await option.waitFor({ timeout: 15_000 });
 	await option.click();
 	await idle(asking);

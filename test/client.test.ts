@@ -46,9 +46,13 @@ test("a live update waits on a form always there only while a field differs from
 	const { unsaved } = (await import(new URL("../public/app/forms.js", import.meta.url).href)) as {
 		unsaved(form: unknown): boolean;
 	};
-	/** A form of `fields`, showing a refusal when `refused`, at a field marked invalid or in an alert, as the page has it. */
+	/**
+	 * A form of `fields`, showing a refusal when `refused`, at a field marked invalid or in an alert that is not hidden, as
+	 * the page has it.
+	 */
 	const form = (fields: Field[], refused = false) => ({
-		querySelector: (selector: string) => (selector === '[aria-invalid="true"], [role="alert"]' && refused ? {} : null),
+		querySelector: (selector: string) =>
+			selector === '[aria-invalid="true"], [role="alert"]:not([hidden])' && refused ? {} : null,
 		querySelectorAll: (selector: string) => (selector === "input, textarea" ? fields : []),
 	});
 	const sent = { type: "text", value: "5.00", defaultValue: "5.00" };

@@ -13,7 +13,7 @@ export function changed(field) {
  */
 export function unsaved(form) {
 	return (
-		form.querySelector('[aria-invalid="true"], [role="alert"]') !== null ||
+		form.querySelector('[aria-invalid="true"], [role="alert"]:not([hidden])') !== null ||
 		[...form.querySelectorAll("input, textarea")].some(changed)
 	);
 }
