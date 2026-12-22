@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-roles-"));
 delete process.env.MODELS;
@@ -40,15 +41,6 @@ function kindOf(prompt: string): Kind {
 		[RECAP_PROMPT, "recap"],
 	];
 	return prompts.find(([text]) => prompt.includes(text))?.[1] ?? "conversation";
-}
-
-/** Waits until `check` holds, for at most 15 s. */
-async function until(check: () => Promise<boolean>, what: string): Promise<void> {
-	const deadline = Date.now() + 15_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 15 s`);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
 }
 
 /** The dev model under three names, recording each request it gets. */

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-apps-"));
 delete process.env.MODELS;
@@ -1803,15 +1804,6 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 		await harness.close(context);
 	}
 });
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await new Promise((resolve) => setTimeout(resolve, 25));
-	}
-}
 
 test("a shared conversation's program acts as whoever started the turn, limited to the family's group, and a scheduled run as its person", async () => {
 	fauxApps.reset();

@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-projects-"));
 delete process.env.MODELS;
@@ -35,15 +35,6 @@ const post = (path: string, values: Record<string, string>, from?: string) =>
 		headers: { "hx-request": "true", ...(from === undefined ? {} : { "hx-current-url": `http://localhost${from}` }) },
 		body: new URLSearchParams(values),
 	});
-
-/** Waits for `check` to hold, for at most 10 s. */
-async function until(check: () => Promise<boolean>, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} did not happen within 10 s`);
-		await sleep(50);
-	}
-}
 
 test("a document added to the library by a hash no longer stored is refused with the library's reason", async () => {
 	const { LibraryError } = await import("../src/agent/library.ts");

@@ -8,7 +8,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import {
 	type Conversation,
 	type ConversationId,
@@ -20,6 +19,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-caps-"));
 delete process.env.MODELS;
@@ -50,15 +50,6 @@ type NoticeData = import("../src/agent/steps.ts").NoticeData;
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string): Promise<void> {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await sleep(25);
-	}
-}
 
 /** The agent on the priced model, in the month `start` is in, with no limit set; `priced` logs every request. */
 async function open(start: string) {

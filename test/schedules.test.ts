@@ -24,6 +24,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { fakeClock } from "./fake-clock.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedules-"));
 delete process.env.MODELS;
@@ -355,15 +356,6 @@ globalThis.fetch = async (input, init) => {
 after(() => {
 	globalThis.fetch = realFetch;
 });
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await sleep(25);
-	}
-}
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

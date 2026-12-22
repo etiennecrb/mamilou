@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-apps-people-"));
 delete process.env.MODELS;
@@ -75,15 +76,6 @@ async function promptsOf(me: Me, id: Awaited<ReturnType<typeof chat>>): Promise<
 
 /** Who made each change of app `app`, newest first: the login, and the token's name. */
 const whoChanged = (app: string) => fauxApps.history(app).map((change) => [change.login, change.agent]);
-
-/** Wait until `check` holds, at most 10 s. */
-async function until(check: () => Promise<boolean> | boolean, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await new Promise((resolve) => setTimeout(resolve, 25));
-	}
-}
 
 /** The builder's tool as the model calls it. */
 const BUILD = "mcp__family_apps__build_app";
