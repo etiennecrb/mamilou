@@ -482,6 +482,7 @@ test("the model's request for a file leaves a chip whose panel uploads in parts 
 		assert.equal((await json(app, target, { text: "", sent: "message-0003" })).status, 400);
 		assert.equal((await json(app, target, { text: "x".repeat(2_001), sent: "message-0003" })).status, 400);
 		assert.equal((await json(app, target, { text })).status, 400, "a message the page did not name");
+		assert.equal((await post(app, target, "nope")).status, 400, "a body that is no JSON");
 		assert.equal((await json(stranger, target, { text, sent: "message-0003" })).status, 404);
 
 		// A view's chip sends none: only a panel says so, for now.

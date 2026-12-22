@@ -30,9 +30,18 @@ import { keptUntil, onAny, streamSnapshots } from "../stream.ts";
 /** The longest screen call a frame may post: a button's arguments are a line's worth of data. */
 const CALL_MAX = 64 * 1024;
 
+/** The object JSON `text` holds; `undefined` when it holds none. */
+function jsonObject(text: string): Record<string, unknown> | undefined {
+	try {
+		return objectOf(JSON.parse(text));
+	} catch {
+		return undefined;
+	}
+}
+
 /**
- * What a refusal of the family's apps service says on the Apps page; `notOwn`, what the change refused for an app that
- * is not the viewer's says.
+ * What a refusal of the family's apps service says on the Apps page: `notOwn` for a change to an app that is not the
+ * viewer's, and `barred` for one only a person who may build makes.
  */
 function refusalText(
 	language: Language,
@@ -225,12 +234,7 @@ export function appRoutes(app: Hono<Env>): void {
 			if (call?.panel === undefined) {
 				return c.notFound();
 			}
-			let body: Record<string, unknown> | undefined;
-			try {
-				body = objectOf(await c.req.json());
-			} catch {
-				body = undefined;
-			}
+			const body = jsonObject(await c.req.text());
 			const text = body?.text;
 			const sent = pageId(body?.sent);
 			if (typeof text !== "string" || text.trim() === "" || text.length > SCREEN_MESSAGE_MAX || sent === undefined) {
@@ -254,18 +258,13 @@ export function appRoutes(app: Hono<Env>): void {
 	async function screenResponse(c: Context, shown: ScreenCall) {
 		let call = shown;
 		const asked = c.req.query("layout");
-		let layout: Record<string, unknown> | undefined;
 		if (asked !== undefined) {
-			try {
-				layout = asked.length > CALL_MAX ? undefined : objectOf(JSON.parse(asked));
-			} catch {
-				layout = undefined;
-			}
-			const args = layout?.arguments ?? {};
-			if (typeof layout?.view !== "string" || objectOf(args) === undefined) {
+			const layout = asked.length > CALL_MAX ? undefined : jsonObject(asked);
+			const args = objectOf(layout?.arguments ?? {});
+			if (typeof layout?.view !== "string" || args === undefined) {
 				return c.text("Bad request", 400);
 			}
-			call = { ...call, view: layout.view, arguments: objectOf(args) };
+			call = { ...call, view: layout.view, arguments: args };
 			// The role the person chose inside the screen, only one they hold there.
 			if (typeof layout.role === "string" && (await me(c).apps.holds(call, layout.role))) {
 				call = { ...call, role: layout.role };
@@ -285,12 +284,7 @@ export function appRoutes(app: Hono<Env>): void {
 		if (text.length > (screen.panel === undefined ? CALL_MAX : SCREEN_CALL_BODY)) {
 			return c.text("Too large", 413);
 		}
-		let body: Record<string, unknown> | undefined;
-		try {
-			body = objectOf(JSON.parse(text));
-		} catch {
-			body = undefined;
-		}
+		const body = jsonObject(text);
 		if (body === undefined) {
 			return c.text("Bad request", 400);
 		}
