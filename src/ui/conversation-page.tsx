@@ -287,6 +287,7 @@ export function ConversationPage({
 						notes={notes}
 						context={open.panel}
 						busy={busy}
+						labels={labels}
 						language={language}
 						assetVersion={assetVersion}
 					/>

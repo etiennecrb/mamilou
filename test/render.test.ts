@@ -3710,6 +3710,19 @@ test("the panel lists the tools allowed in the conversation, each with a button 
 	assert.match(out, /hx-post="\/c\/3\/approvals\/revoke"/);
 	assert.match(out, /hx-vals="\{&quot;tool&quot;:&quot;mcp__exa__web_fetch_exa&quot;\}"/);
 	assert.match(out, /Take back/);
+	// One of a connector the owner added has the name its card asked with.
+	const added = await html(
+		PanelBody({
+			conversation: 3 as ChatSummary["id"],
+			data: panelOf([]),
+			context: { removed: [], allowed: ["mcp__todoist__create_task"] },
+			busy: false,
+			labels: { mcp__todoist__create_task: { en: "Creating a task", fr: "Création d’une tâche" } },
+			language: "fr",
+		}),
+	);
+	assert.match(added, /<span class="panel-item-name">Création d’une tâche<\/span>/);
+	assert.match(added, /aria-label="Actions pour Création d’une tâche"/);
 });
 
 test("a call held for approval shows the characters a reader cannot see, as what it would send holds them", async () => {

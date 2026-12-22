@@ -9,6 +9,7 @@ import type { Conversation } from "@earendil-works/pi-durable";
 import { type Context, Hono } from "hono";
 import { NotYours } from "../src/agent/conversations.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
+import type { ToolLabels } from "../src/agent/tool-labels.ts";
 import {
 	type ChromeSource,
 	keptUntil,
@@ -120,8 +121,8 @@ const plan = (steps: string[], done: number) => ({
 });
 
 /** Opens the conversation's stream and reads its events as they arrive. */
-function open(fixtures: ReturnType<typeof fixture>, encoding?: "br" | "gzip") {
-	return openStream((c) => streamConversation(c, fixtures.conversation, "en", {}, fixtures.chrome), encoding);
+function open(fixtures: ReturnType<typeof fixture>, encoding?: "br" | "gzip", labels: ToolLabels = {}) {
+	return openStream((c) => streamConversation(c, fixtures.conversation, "en", labels, fixtures.chrome), encoding);
 }
 
 /**
@@ -350,6 +351,20 @@ test("the panel and the plan's count go with the first snapshot, then only when 
 		await sleep(50);
 		assert.equal(stream.count("progress"), 2, "the same count is not sent again");
 		assert.equal(stream.count("panel"), 2, "nor the same overview");
+	} finally {
+		await stream.close();
+	}
+});
+
+test("the panel it sends names an allowed tool of a connector as the connector's labels do", async () => {
+	const fixtures = fixture([user("Add milk")]);
+	const tool = "mcp__todoist__create_task";
+	const chrome = { ...fixtures.chrome, panel: async () => ({ removed: [], allowed: [tool] }) };
+	const labels = { [tool]: { en: "Creating a task", fr: "Création d’une tâche" } };
+	const stream = await open({ ...fixtures, chrome }, undefined, labels);
+	try {
+		await stream.until("panel", 1);
+		assert.match(stream.text(), /<span class="panel-item-name">Creating a task<\/span>/);
 	} finally {
 		await stream.close();
 	}
