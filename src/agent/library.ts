@@ -25,8 +25,9 @@ import type { Language } from "../i18n.ts";
 import {
 	Files,
 	formatSize,
+	freeName,
+	isNumberOf,
 	type LibraryDir,
-	numbered,
 	type RemovedFile,
 	type StoredFile,
 	workspacePath,
@@ -122,26 +123,20 @@ type NewFile = { sha: string; name: string; size: number; type: string };
 export type AddMode = "version" | "separate";
 
 /**
- * Whether two file names are the same name: written alike once composed, as an accented name sent decomposed (as macOS
- * often sends it) is the same as one stored composed.
+ * A file's name as names are compared: composed, as an accented one sent decomposed (as macOS often sends it) is the
+ * same as one stored composed.
  */
-function sameName(a: string, b: string): boolean {
-	return a.normalize("NFC") === b.normalize("NFC");
-}
+const composed = (name: string) => name.normalize("NFC");
+
+/** The file of `files` named `name`. */
+const fileNamed = (files: readonly LibraryFile[], name: string) =>
+	files.find((listed) => composed(listed.name) === composed(name));
 
 /** The same bytes under `name` or a number of it: the file already listed, so a retried add lists nothing twice. */
 function sameFile(data: LibraryData, file: NewFile): LibraryFile | undefined {
-	return data.files.find((listed) => {
-		if (listed.current.sha !== file.sha) {
-			return false;
-		}
-		for (let n = 1; n <= data.files.length + 1; n++) {
-			if (sameName(listed.name, numbered(file.name, n))) {
-				return true;
-			}
-		}
-		return false;
-	});
+	return data.files.find(
+		(listed) => listed.current.sha === file.sha && isNumberOf(composed(listed.name), composed(file.name)),
+	);
 }
 
 /**
@@ -161,7 +156,7 @@ export function addToLibrary(
 	}
 	const next = plain(data);
 	const version: LibraryVersion = { sha: file.sha, size: file.size, type: file.type, at: by.at, by };
-	const named = next.files.find((listed) => sameName(listed.name, file.name));
+	const named = fileNamed(next.files, file.name);
 	if (mode === "version" && named !== undefined) {
 		// Never an explicit undefined: a document holds JSON only.
 		if (named.language === undefined && language !== undefined) {
@@ -178,13 +173,9 @@ export function addToLibrary(
 		}
 		return { data: next, file: named, changed: true };
 	}
-	let n = 1;
-	while (next.files.some((listed) => sameName(listed.name, numbered(file.name, n)))) {
-		n += 1;
-	}
 	const added: LibraryFile = {
 		id: next.next,
-		name: numbered(file.name, n),
+		name: freeName(file.name, (name) => fileNamed(next.files, name) !== undefined),
 		description: "",
 		describing: language === undefined ? {} : { language },
 		...(language === undefined ? {} : { language }),
@@ -416,7 +407,7 @@ export function resolve(
 	const name = slash === -1 ? trimmed : trimmed.slice(slash + 1);
 	const find = (dir: LibraryDir) => {
 		const library = dir === "library" ? libraries.family : libraries.project;
-		const file = library?.data.files.find((listed) => sameName(listed.name, name));
+		const file = library === undefined ? undefined : fileNamed(library.data.files, name);
 		return library === undefined || file === undefined ? undefined : { dir, note: library.note, file };
 	};
 	if (dir === "library" || dir === "project") {

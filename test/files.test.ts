@@ -177,6 +177,13 @@ test("a message's uploads get names of their own in the workspace, and a retried
 	);
 	assert.equal(list.length, 2);
 	assert.ok(list.every((file) => file.origin === "upload"));
+	// Nor does the file sent again under its first name, once the other file that had it is deleted.
+	list.shift();
+	assert.deepEqual(
+		addUploads(list, [upload("b", "facture.pdf"), upload("c", "facture.pdf")]).map((file) => file.name),
+		["facture (2).pdf", "facture.pdf"],
+	);
+	assert.equal(list.length, 2);
 });
 
 /**

@@ -401,6 +401,21 @@ export function numbered(name: string, n: number): string {
 	return dot > 0 ? `${name.slice(0, dot)} (${n})${name.slice(dot)}` : `${name} (${n})`;
 }
 
+/** `name`, or the first number of it, that is not taken. */
+export function freeName(name: string, isTaken: (candidate: string) => boolean): string {
+	let n = 1;
+	while (isTaken(numbered(name, n))) {
+		n += 1;
+	}
+	return numbered(name, n);
+}
+
+/** Whether `listed` is `name`, or a number of it. */
+export function isNumberOf(listed: string, name: string): boolean {
+	const n = / \((\d+)\)(?:\.[^.]*)?$/.exec(listed)?.[1];
+	return listed === name || (n !== undefined && listed === numbered(name, Number(n)));
+}
+
 /**
  * Add files of one origin to a conversation's files and return them as listed. Each gets a name no other file of that
  * origin has, numbered if needed, since the name is its path in the workspace. The same bytes under the same name, or
@@ -415,16 +430,12 @@ function addNamed(
 	const added: StoredFile[] = [];
 	for (const entry of files) {
 		const listed = list.filter((file) => file.origin === origin);
-		let n = 1;
-		while (listed.some((file) => file.name === numbered(entry.name, n) && file.sha !== entry.sha)) {
-			n += 1;
-		}
-		const name = numbered(entry.name, n);
-		const same = listed.find((file) => file.name === name);
+		const same = listed.find((file) => file.sha === entry.sha && isNumberOf(file.name, entry.name));
 		if (same !== undefined) {
 			added.push(same);
 			continue;
 		}
+		const name = freeName(entry.name, (candidate) => listed.some((file) => file.name === candidate));
 		const file: StoredFile = { ...entry, name, origin };
 		list.push(file);
 		added.push(file);
