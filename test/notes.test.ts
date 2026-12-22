@@ -1147,6 +1147,17 @@ test("a person sees their own notes and the family's, a shared conversation only
 	assert.doesNotMatch(notesPrompt(notesFor(data, FAMILY), FAMILY), /Gift ideas/);
 });
 
+test("a name that a person's own note and the family's both answer to is their own, whichever came first", () => {
+	let data = applyEdit(initialNotes(), films, chat(3), FAMILY).data;
+	data = applyEdit(data, { note: "Gift ideas", create: true, summary: "For Marie's birthday." }, chat(4), ME).data;
+	// The family's note takes the name in a conversation that does not see the person's own.
+	const taken = applyEdit(notesFor(data, FAMILY), { note: "#3", title: "Gift ideas" }, chat(5), FAMILY).note;
+	data = { ...data, notes: data.notes.map((note) => (note.id === taken.id ? taken : note)) };
+	assert.equal(applyEdit(notesFor(data, ME), { note: "gift ideas", append: "A scarf" }, chat(4), ME).note.owner, OWNER);
+	const theirs = applyEdit(notesFor(data, FAMILY), { note: "gift ideas", append: "A book" }, chat(5), FAMILY).note;
+	assert.equal(theirs.id, taken.id, "a shared conversation sees the family's only");
+});
+
 test("a note given to the family keeps what it said while it was private from everyone but its owner", async () => {
 	await withHarness(async (harness) => {
 		const owned = (at: number): Source => ({ ...page(at), person: OWNER });
