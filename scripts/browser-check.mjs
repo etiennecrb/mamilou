@@ -1284,7 +1284,8 @@ async function checkLibrary({ context, base, name, at, check }) {
 
 /**
  * A message being corrected keeps its editor and what is typed in it while an answer runs, to someone else's message say:
- * sending it, by Enter too, waits for the end.
+ * sending it, by Enter too, waits for the end. Taken by the server though its answer was lost, then sent with other
+ * words, it says those.
  */
 async function checkEditor({ page, name, at, check }) {
 	at("correcting a message while an answer runs");
@@ -1328,6 +1329,17 @@ async function checkEditor({ page, name, at, check }) {
 		[running, over].every(({ typed, shows }) => typed === words && shows) && running.waits && !over.waits && sent === 0,
 		JSON.stringify({ running, over, sent }),
 	);
+	at("sending an edit again with other words");
+	const original = new URL(page.url()).pathname;
+	await message.locator("form[data-edit]").evaluate(async (form) => {
+		const body = new URLSearchParams(new FormData(form));
+		await fetch(form.getAttribute("hx-post"), { method: "POST", headers: { "hx-request": "true" }, body });
+	});
+	await box.fill("other words");
+	await message.locator("form[data-edit] button[type=submit]").evaluate((button) => button.click());
+	await page.waitForURL((url) => /^\/c\/\d+$/.test(url.pathname) && url.pathname !== original, { timeout: 20_000 });
+	const said = await page.locator("#entries .bubble-own").first().textContent();
+	check(`${name}: an edit sent again with other words says them`, said.trim() === "other words", said);
 }
 
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */

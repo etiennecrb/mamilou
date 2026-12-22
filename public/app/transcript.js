@@ -639,8 +639,9 @@ document.addEventListener("click", (event) => {
 
 // --- Editing a message --------------------------------------------------------------------------------------------
 // The pencil under one of the reader's messages, or Edit in the menu a touch screen opens by holding it, opens its
-// editor in the bubble's place; Cancel or Escape closes it as it was. Sending makes a version of the thread from that message, which the page then opens. Each opening is a new
-// request, so a send retried after a network hiccup makes one version, and an edit sent again makes another.
+// editor in the bubble's place; Cancel or Escape closes it as it was. Sending makes a version of the thread from that
+// message, which the page then opens. Each opening is a new request, and so are other words: a send retried after a
+// network hiccup makes one version, and an edit sent again makes another.
 // The page stays where it is: the message being corrected is what the reader is reading, so following stops, or the
 // next update (a recap landing, a title) would carry it up to the end. Only an editor that ends past the transcript's
 // bottom moves it, by what it grew. Closed, following goes on only at the end, as after the reader's own scroll.
@@ -781,6 +782,13 @@ if (messagePopover) {
 		fromButton = false;
 	}).observe(messagePopover, { attributes: true, attributeFilter: ["aria-hidden"] });
 }
+
+document.addEventListener("input", (event) => {
+	const form = event.target.form;
+	if (form?.matches("form[data-edit]")) {
+		form.elements.requestId.value = newRequestId();
+	}
+});
 
 document.addEventListener("keydown", (event) => {
 	const box = event.target;
