@@ -18,7 +18,7 @@ const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { entriesOf } = await import("../src/agent/models.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { ScheduleCard } = await import("../src/ui/scheduled.tsx");
+const { ScheduleCard } = await import("../src/ui/schedule-card.tsx");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 const OWNER = "me@localhost";
