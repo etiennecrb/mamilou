@@ -142,6 +142,8 @@ type Draft = {
 	data: NotesData;
 	/** The note edited, a copy the steps change in place, stored in `data` once they are all made. */
 	note: Note;
+	/** The title it had before the edit, which stays another name for it. */
+	was: string;
 	said: string[];
 	/** The notes stored in `data` that were there before. */
 	changed: Set<number>;
@@ -198,13 +200,15 @@ function draftOf(notes: NotesData, edit: NoteEdit, by: Source, audience: Audienc
 	const data: NotesData = { ...notes, notes: [...notes.notes] };
 	const changed = new Set<number>();
 	if (edit.create !== true) {
-		return { edit, by, data, note: plain(noteOf(data, edit.note)), said: [], changed };
+		const note = plain(noteOf(data, edit.note));
+		return { edit, by, data, note, was: note.title, said: [], changed };
 	}
 	const owner = ownerFor(audience);
 	const note = startedNote(data, edit, by, owner);
 	const readers =
 		owner === undefined ? "the family's: everyone in it reads it." : "which only this person's conversations read.";
-	return { edit, by, data, note, said: [`Created ${note.title} (#${note.id}), ${readers}`], changed };
+	const said = [`Created ${note.title} (#${note.id}), ${readers}`];
+	return { edit, by, data, note, was: note.title, said, changed };
 }
 
 function changeState({ edit, by, data, note, said }: Draft) {
@@ -240,14 +244,13 @@ function changeState({ edit, by, data, note, said }: Draft) {
 	}
 }
 
-function changeTitle({ edit, data, note, said }: Draft) {
+function changeTitle({ edit, data, note, was, said }: Draft) {
 	if (edit.title === undefined) {
 		return;
 	}
 	topicOnly(note, "cannot be renamed.");
 	const title = titleOf(edit.title);
-	const old = note.title;
-	if (title === old) {
+	if (title === was) {
 		return;
 	}
 	const other = nameTaken(data, title, note.id);
@@ -255,8 +258,8 @@ function changeTitle({ edit, data, note, said }: Draft) {
 		throw new NoteError(`${title} already names ${other.title} (#${other.id}).`);
 	}
 	note.title = title;
-	note.aliases = aliasesOf(data, [...note.aliases, old], title, note.id);
-	said.push(`Renamed ${old} to ${title}, which stays another name for it.`);
+	note.aliases = aliasesOf(data, [...note.aliases, was], title, note.id);
+	said.push(`Renamed ${was} to ${title}, which stays another name for it.`);
 }
 
 /** The summary of a note that was there; a new one starts with its own. */
@@ -308,12 +311,13 @@ function giveToFamily({ edit, by, note, said }: Draft) {
 	said.push(`${note.title} is the family's now: everyone in it reads it.`);
 }
 
-function changeAliases({ edit, data, note, said }: Draft) {
+/** The note's other names, `was` among them when the same edit renames it. */
+function changeAliases({ edit, data, note, was, said }: Draft) {
 	if (edit.aliases === undefined) {
 		return;
 	}
 	topicOnly(note, "has no other names.");
-	note.aliases = aliasesOf(data, edit.aliases, note.title, note.id);
+	note.aliases = aliasesOf(data, [...edit.aliases, was], note.title, note.id);
 	said.push(note.aliases.length === 0 ? "It has no other names now." : `Its other names: ${note.aliases.join(", ")}.`);
 }
 
