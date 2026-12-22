@@ -568,6 +568,23 @@ function HeaderButton({ label, children, ...attributes }: { label: string; child
 	);
 }
 
+/** The header of one of the panel's panes: back to the overview (`back`), its title and own buttons, then Close. */
+function PaneHeader({ back, language, children }: { back?: boolean; language: Language; children: Child }) {
+	return (
+		<header class="panel-header">
+			{back && (
+				<HeaderButton label={t(language, "back")} data-panel-back>
+					<ArrowLeftIcon />
+				</HeaderButton>
+			)}
+			{children}
+			<HeaderButton label={t(language, "close")} data-panel-close>
+				<XIcon />
+			</HeaderButton>
+		</header>
+	);
+}
+
 /**
  * The panel: the overview; the viewer, which app/panel.js fills with a text file's preview (rendered by the server) or a
  * PDF's pages (drawn with PDF.js, which it loads only then, from the addresses the panel carries); and the note pane.
@@ -597,12 +614,9 @@ export function Panel({
 	return (
 		<aside id="panel" class="side-panel" aria-label={t(language, "details")} {...pdfjsAttributes(assetVersion)}>
 			<div class="panel-pane" data-panel-overview>
-				<header class="panel-header">
+				<PaneHeader language={language}>
 					<h2 class="panel-title">{t(language, "details")}</h2>
-					<HeaderButton label={t(language, "close")} data-panel-close>
-						<XIcon />
-					</HeaderButton>
-				</header>
+				</PaneHeader>
 				<div id="panel-body" class="panel-scroll" sse-swap="panel" hx-swap="morph:innerHTML">
 					<PanelBody
 						conversation={conversation}
@@ -630,19 +644,11 @@ export function Panel({
 function ScreenPane({ language, back }: { language: Language; back?: boolean }) {
 	return (
 		<div class="panel-pane" data-panel-screen>
-			<header class="panel-header">
-				{back && (
-					<HeaderButton label={t(language, "back")} data-panel-back>
-						<ArrowLeftIcon />
-					</HeaderButton>
-				)}
+			<PaneHeader back={back} language={language}>
 				<p class="panel-title" data-screen-pane-title>
 					{t(language, "screen")}
 				</p>
-				<HeaderButton label={t(language, "close")} data-panel-close>
-					<XIcon />
-				</HeaderButton>
-			</header>
+			</PaneHeader>
 			<div
 				class="panel-scroll overflow-x-hidden"
 				data-screen-pane
@@ -661,12 +667,7 @@ function ScreenPane({ language, back }: { language: Language; back?: boolean }) 
 function PanelViewer({ language, back }: { language: Language; back?: boolean }) {
 	return (
 		<div class="panel-pane" data-panel-viewer>
-			<header class="panel-header">
-				{back && (
-					<HeaderButton label={t(language, "back")} data-panel-back>
-						<ArrowLeftIcon />
-					</HeaderButton>
-				)}
+			<PaneHeader back={back} language={language}>
 				<p class="panel-title" data-viewer-title />
 				{/* biome-ignore lint/a11y/useValidAnchor: app/panel.js gives it the file's address before the viewer opens. */}
 				<a
@@ -685,10 +686,7 @@ function PanelViewer({ language, back }: { language: Language; back?: boolean })
 				<HeaderButton label={t(language, "shareFile")} data-viewer-share hidden>
 					<ShareIcon />
 				</HeaderButton>
-				<HeaderButton label={t(language, "close")} data-panel-close>
-					<XIcon />
-				</HeaderButton>
-			</header>
+			</PaneHeader>
 			<div
 				class="panel-scroll panel-viewer"
 				data-viewer-text
@@ -720,17 +718,9 @@ function NotePane({ language, back, note }: { language: Language; back?: boolean
 	// scrolls sideways, for a wide CSV table.
 	return (
 		<div class="panel-pane" data-panel-note>
-			<header class="panel-header">
-				{back && (
-					<HeaderButton label={t(language, "back")} data-panel-back>
-						<ArrowLeftIcon />
-					</HeaderButton>
-				)}
+			<PaneHeader back={back} language={language}>
 				<h2 class="panel-title">{t(language, "note")}</h2>
-				<HeaderButton label={t(language, "close")} data-panel-close>
-					<XIcon />
-				</HeaderButton>
-			</header>
+			</PaneHeader>
 			<div class="panel-scroll overflow-x-hidden" data-note-scroll data-failed={t(language, "noteFailed")}>
 				{note ?? <NoteRegion>{null}</NoteRegion>}
 			</div>
