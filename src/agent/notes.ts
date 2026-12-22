@@ -190,14 +190,17 @@ async function keepVersions(tx: Tx, before: NotesData, changed: readonly number[
 	}
 }
 
+/** The conversations a note links to, from its text or its summary. */
+const linksOf = (note: Note) => linkedConversations(`${note.summary}\n\n${note.body}`);
+
 /**
  * Refuse a link `after` adds to a conversation that is not there: one never made, or deleted, whose page is gone, or
  * one that lives off a deleted one (`isForgotten`). The conversation making the edit is there, unless it was deleted
  * meanwhile, and `by` no longer names it.
  */
-async function checkLinks(tx: Tx, before: string, after: string, by: Source) {
-	const known = linkedConversations(before);
-	for (const id of linkedConversations(after)) {
+async function checkLinks(tx: Tx, before: Note | undefined, after: Note, by: Source) {
+	const known = before === undefined ? new Set<number>() : linksOf(before);
+	for (const id of linksOf(after)) {
 		if (known.has(id) || id === by.conversation) {
 			continue;
 		}
@@ -219,7 +222,7 @@ export async function editNotes(tx: Tx, edit: NoteEdit, by: Source, audience: Au
 	const before = plain<NotesData>(doc);
 	const result = applyEdit(notesFor(before, audience), edit, by, audience);
 	const old = before.notes.find((note) => note.id === result.note.id);
-	await checkLinks(tx, old?.body ?? "", result.note.body, by);
+	await checkLinks(tx, old, result.note, by);
 	await keepVersions(tx, before, result.changed, by);
 	writeNotes(doc, before, result.data);
 	return result;
@@ -477,6 +480,8 @@ export function expiredTrash(data: NotesData, now: number): number[] {
 function forgetInNote(note: Note, ids: ReadonlySet<number>): Note {
 	return {
 		...note,
+		summary: unlinked(note.summary, ids),
+		...(note.summaryYours === undefined ? {} : { summaryYours: unlinked(note.summaryYours, ids) }),
 		body: unlinked(note.body, ids),
 		conversations: note.conversations.filter((id) => !ids.has(id)),
 		created: forgetSource(note.created, ids),
