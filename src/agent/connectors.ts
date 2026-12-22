@@ -243,7 +243,7 @@ export async function forgetOwnModes(tx: Tx, connector: string): Promise<void> {
  * - `pending`, the sign-ins under way, by their OAuth state: whose, for which connector, its PKCE verifier (sealed),
  *   from when, and the review it is for when the owner signs in to read a server;
  * - `cliquet`, the tokens of the accounts Mamilou keeps in the deployment's Cliquet, by login then scope, sealed with
- *   CONNECTOR_KEY, which `cliquet-accounts.ts` alone writes.
+ *   CONNECTOR_KEY, which `cliquet-tokens.ts` alone writes.
  * Apart from the switches, so a token's refresh rewrites no one's choices.
  */
 type SignInsData = {
@@ -308,7 +308,7 @@ export async function forgetPersonalKey(tx: Tx, person: string, connector: strin
  * longer be finished. Returns the connections it forgot, by connector, sealed as they were: once the commit is stored,
  * their sign-ins are revoked (`revokeForgotten` in `signin.ts`) and their connections closed (`McpServer.drop`). Both
  * documents are stored whole at every change, so no older revision keeps a token. Run again, it changes nothing and
- * returns none. The Cliquet tokens, kept by login, are `cliquet-accounts.ts`'s to forget. It reads and writes
+ * returns none. The Cliquet tokens, kept by login, are `cliquet-leaving.ts`'s to forget. It reads and writes
  * documents only, so it goes anywhere in its commit.
  */
 export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Record<string, Connection>> {

@@ -30,7 +30,7 @@ const { familyApps } = await import("../src/agent/apps.ts");
 const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } = await import("../src/agent/apps-prompt.ts");
 const { AppsError, reachedOf } = await import("../src/agent/apps-reach.ts");
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
-const { CliquetPeople, FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
+const { FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
 const { CliquetError } = await import("../src/agent/cliquet.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
@@ -39,6 +39,7 @@ const { APP_PAGE_TYPE, mcpToolName, storedMcpServer } = await import("../src/age
 const { modeIn } = await import("../src/agent/modes.ts");
 const { McpError, McpHttpError } = await import("@earendil-works/pi-mcp");
 const { FAMILY_APPS, familyAppsMode, isBuilderTool, splitGuidance } = await import("../src/agent/apps-service.ts");
+const { CliquetPeople } = await import("../src/agent/cliquet-people.ts");
 const { toolLabel } = await import("../src/ui/tool-name.ts");
 type CatalogState = import("../src/agent/catalog.ts").CatalogState;
 

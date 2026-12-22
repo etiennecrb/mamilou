@@ -9,15 +9,10 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { cliquetEmbed } from "../src/agent/cliquet.ts";
-import {
-	CliquetPeople,
-	cliquetAccounts,
-	emailLogin,
-	FAMILY_ACCOUNT,
-	FAMILY_GROUP,
-	moveCliquetPerson,
-	tokenPurpose,
-} from "../src/agent/cliquet-accounts.ts";
+import { cliquetAccounts } from "../src/agent/cliquet-accounts.ts";
+import { emailLogin, FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
+import { CliquetPeople, moveCliquetPerson } from "../src/agent/cliquet-people.ts";
+import { tokenPurpose } from "../src/agent/cliquet-tokens.ts";
 import { SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { bearerConnection } from "../src/agent/mcp.ts";

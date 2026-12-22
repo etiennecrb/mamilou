@@ -10,7 +10,7 @@
 //
 // What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `app.sign-ins`
 // (`SignInsDoc`), per person and connector, sealed with CONNECTOR_KEY (`seal.ts`): a backup alone cannot act for
-// anyone. This module writes the sign-ins there, and `cliquet-accounts.ts` the Cliquet tokens; the same slot holds
+// anyone. This module writes the sign-ins there, and `cliquet-tokens.ts` the Cliquet tokens; the same slot holds
 // instead a key a person typed for a connector that takes one (`keepPersonalKey`), which a sign-in begun replaces, and
 // which this module never reads as a sign-in. A sign-in's token goes only to the connector's host and to the
 // authorization server that host names, both public https, with redirects refused (`publicFetch`), never to the model,
