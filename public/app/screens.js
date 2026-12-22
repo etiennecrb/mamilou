@@ -244,39 +244,52 @@ function isScreenResult(answer) {
 	return typeof answer === "object" && answer !== null && answer.isError !== true && answer.structuredContent != null;
 }
 
+/** The screen `box` shows, at `asked`, read as the person left it: where they went in it, if anywhere. */
+async function screenIn(box, asked) {
+	const layout = layoutOf(box);
+	const screen = await screenOf(asked, layout);
+	if (screen.renderer || !layout) {
+		return screen;
+	}
+	// Where the screen went is gone, its view renamed say: it is read as its chip showed it, and stays there. When it
+	// cannot be drawn there either, the service away say, the next read goes back to where the person went.
+	const first = await screenOf(asked);
+	if (first.renderer && layouts.get(box) === layout) {
+		layouts.delete(box);
+	}
+	return first;
+}
+
+/** Shows `screen` in `box`: in the frame that is there when it draws the same page, else in a new one. */
+function show(box, screen) {
+	const drawn = mounted.get(box);
+	if (!drawn || !box.contains(drawn.frame)) {
+		draw(box, screen);
+		return;
+	}
+	if (!screen.layout && screen.renderer) {
+		// A panel draws what its call kept, which never changes: the frame stays, an upload under way in it too, even when
+		// the service names a newer page meanwhile.
+		return;
+	}
+	if (screen.renderer !== drawn.renderer) {
+		draw(box, screen);
+	} else if (inFrame(drawn)) {
+		// They may have gone into the frame while it was read.
+		drawn.waiting = true;
+	} else {
+		drawn.host.update(screen.result);
+	}
+}
+
 /** The screen of `box` read and drawn: once when it opens, again when it is laid out afresh. */
 export async function mountScreen(box) {
 	const asked = box.dataset.screenSrc;
 	try {
-		const layout = layoutOf(box);
-		let screen = await screenOf(asked, layout);
-		if (!screen.renderer && layout) {
-			// Where the screen went is gone, its view renamed say: it is read as its chip showed it, and stays there. When it
-			// cannot be drawn there either, the service away say, the next read goes back to where the person went.
-			screen = await screenOf(asked);
-			if (screen.renderer && layouts.get(box) === layout) {
-				layouts.delete(box);
-			}
-		}
-		// Another screen took the box meanwhile.
-		if (box.dataset.screenSrc !== asked) {
-			return;
-		}
-		const drawn = mounted.get(box);
-		if (drawn && !screen.layout && screen.renderer && box.contains(drawn.frame)) {
-			// A panel draws what its call kept, which never changes: the frame stays, an upload under way in it too, even
-			// when the service names a newer page meanwhile.
-			return;
-		}
-		if (drawn && screen.renderer === drawn.renderer && box.contains(drawn.frame)) {
-			// They may have gone into the frame while it was read.
-			if (inFrame(drawn)) {
-				drawn.waiting = true;
-			} else {
-				drawn.host.update(screen.result);
-			}
-		} else {
-			draw(box, screen);
+		const screen = await screenIn(box, asked);
+		// Another screen may have taken the box meanwhile.
+		if (box.dataset.screenSrc === asked) {
+			show(box, screen);
 		}
 	} catch (error) {
 		console.error("could not load the screen", error);
