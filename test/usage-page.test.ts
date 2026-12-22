@@ -498,7 +498,8 @@ test("what the people who left spent is one line after the people, this month an
 });
 
 test("the year's days are a grid from Monday to today, shaded in quarters of its dearest day, its months linked", async () => {
-	const { activityLevel, UsageView, yearOf } = await import("../src/ui/usage.tsx");
+	const { UsageView } = await import("../src/ui/usage.tsx");
+	const { activityLevel, yearOf } = await import("../src/ui/usage-year.tsx");
 	// Nothing spent is level 0; then each quarter of the dearest day a level, the dearest itself 4.
 	assert.deepEqual(
 		[0, 0.001, 1, 1.01, 2, 2.01, 3, 3.01, 4].map((spent) => activityLevel(spent, 4)),
