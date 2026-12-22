@@ -36,9 +36,12 @@ import {
 import { accessIdentity, headerIdentity, type Identify, localIdentity } from "./identity.ts";
 import { manifestBody } from "./manifest.ts";
 import { appRoutes } from "./routes/apps.tsx";
+import { cardRoutes } from "./routes/cards.tsx";
 import { connectorRoutes } from "./routes/connectors.tsx";
 import { conversationRoutes } from "./routes/conversations.tsx";
+import { fileRoutes } from "./routes/files.tsx";
 import { libraryRoutes } from "./routes/library.tsx";
+import { messageRoutes } from "./routes/messages.tsx";
 import { noteRoutes } from "./routes/notes.tsx";
 import { projectRoutes } from "./routes/projects.tsx";
 import { scheduledRoutes } from "./routes/scheduled.tsx";
@@ -225,6 +228,9 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	});
 
 	conversationRoutes(app);
+	messageRoutes(app);
+	cardRoutes(app);
+	fileRoutes(app);
 	noteRoutes(app);
 	libraryRoutes(app);
 	scheduledRoutes(app);
