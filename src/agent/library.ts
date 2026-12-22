@@ -261,11 +261,15 @@ export function applyDescription(data: LibraryData, basis: DescriptionBasis, wri
 	return next;
 }
 
-/** `data` without file `id`. Its bytes go at the next start's sweep, unless something else lists them. */
+/**
+ * `data` without file `id`, its name and description erased with it (`markErased`). Its bytes go at the next start's
+ * sweep, unless something else lists them.
+ */
 export function removeFromLibrary(data: LibraryData, id: number): LibraryData {
 	const next = plain(data);
 	fileOf(next, id);
 	next.files = next.files.filter((file) => file.id !== id);
+	markErased(next);
 	return next;
 }
 
@@ -518,9 +522,9 @@ export async function forgetInLibraries(tx: Tx, notes: NotesData, ids: ReadonlyS
 }
 
 /**
- * Inside a commit, erase library `note`'s files for good, as when its note goes with a person who left
- * (`removeNotesOf` in `notebook.ts`): it lists none, and it is stored whole, so no older revision lists one either, a
- * file removed earlier included. Their bytes go at the next start's sweep, unless something else lists them.
+ * Inside a commit, erase library `note`'s files for good, as its project goes (`notebook.ts`): it lists none, and it is
+ * stored whole, so no older revision lists one either, a file removed earlier included. Their bytes go at the next
+ * start's sweep, unless something else lists them.
  */
 export async function eraseLibrary(tx: Tx, note: number): Promise<void> {
 	const doc = await tx.doc(Library, String(note), null);
@@ -530,12 +534,15 @@ export async function eraseLibrary(tx: Tx, note: number): Promise<void> {
 	markErased(doc);
 }
 
-/** Store `data` as library `note` inside a commit. */
+/** Store library `note` as `change` leaves it, inside a commit. */
 export async function writeLibrary(tx: Tx, note: number, change: (data: LibraryData) => LibraryData): Promise<void> {
 	const doc = await tx.doc(Library, String(note), null);
 	const next = change(plain(doc));
 	doc.next = next.next;
 	doc.files = next.files;
+	if (next.erasures !== doc.erasures) {
+		markErased(doc);
+	}
 }
 
 /** Whether `note` has a library: Family, or a project's note. */
