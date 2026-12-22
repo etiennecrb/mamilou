@@ -350,6 +350,11 @@ test("a note in the trash takes no edit until it is restored, and leaves the tra
 	let data = notesAfter([{ ...films }]);
 	data = applyEdit(data, { note: "Films to watch", state: "trashed" }, chat(3, at)).data;
 	assert.throws(() => applyEdit(data, { note: "Films to watch", append: "- Dune" }, chat(3)), /in the trash/);
+	const mine = { ...data, notes: data.notes.map((note) => (note.special ? note : { ...note, owner: OWNER })) };
+	const owner = { ...page(), person: OWNER };
+	for (const change of [{ family: true }, { project: true }] as const) {
+		assert.throws(() => applyEdit(mine, { note: "Films to watch", ...change }, owner, ME), /in the trash/);
+	}
 	const restored = applyEdit(data, { note: "Films to watch", state: "active", append: "- Dune" }, chat(3));
 	assert.equal(restored.note.state, "active");
 	assert.equal(restored.note.trashed, undefined);

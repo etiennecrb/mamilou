@@ -112,13 +112,11 @@ export type EditResult = {
 };
 
 /** Whether an edit asks for more than a change of state. */
-function changesContent(edit: NoteEdit): boolean {
+function changesMore({ title, summary, aliases, text, append, replace, lines, mergeInto, project, family }: NoteEdit) {
 	return (
-		[edit.title, edit.summary, edit.aliases, edit.text, edit.append, edit.mergeInto].some(
-			(value) => value !== undefined,
-		) ||
-		(edit.replace?.length ?? 0) > 0 ||
-		(edit.lines?.length ?? 0) > 0
+		[title, summary, aliases, text, append, mergeInto, project, family].some((value) => value !== undefined) ||
+		(replace?.length ?? 0) > 0 ||
+		(lines?.length ?? 0) > 0
 	);
 }
 
@@ -542,7 +540,7 @@ export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience
 	if (leaving) {
 		changeState(draft);
 	}
-	if (note.state === "trashed" && changesContent(edit)) {
+	if (note.state === "trashed" && changesMore(edit)) {
 		throw new NoteError(`${note.title} is in the trash: restore it first, with state "active".`);
 	}
 	changeTitle(draft);
