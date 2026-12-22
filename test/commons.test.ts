@@ -6,7 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { setTimeout as delay } from "node:timers/promises";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import {
 	cleanCaption,
@@ -349,6 +350,24 @@ test("pictures shown together keep their order and captions, and one that fails 
 		show.execute({ images: [{ file: "File:Nowhere.jpg", caption: "Nowhere" }] }, toolApi(doc, false), context),
 		/No picture could be shown:\n1\. File:Nowhere\.jpg: Wikimedia Commons has no file named File:Nowhere\.jpg/,
 	);
+});
+
+test("a Stop ends the request under way, and no other picture is asked for", async () => {
+	const stop = new AbortController();
+	const asked: string[] = [];
+	// Commons does not answer: only what ends the request does.
+	const fetch = (input: string | URL | Request, init?: RequestInit) =>
+		new Promise<Response>((_, reject) => {
+			asked.push(new URL(String(input)).searchParams.get("titles") ?? "");
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+		});
+	const { show } = tools(fetch as typeof globalThis.fetch);
+	const images = ["File:A.jpg", "File:B.jpg", "File:C.jpg"].map((file) => ({ file, caption: "" }));
+	const shown = show.execute({ images }, toolApi({ files: [] }), withAbortSignal(stop.signal, context));
+	await delay(10);
+	stop.abort(new Error("stopped"));
+	await assert.rejects(Promise.race([shown, delay(3000, undefined, { ref: false })]), /stopped/);
+	assert.deepEqual(asked, ["File:A.jpg"]);
 });
 
 test("a caption is kept on one line, without the characters that hide text, and cut to a tile's room", () => {

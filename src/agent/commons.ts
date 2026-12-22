@@ -240,44 +240,45 @@ export function commonsExtension(
 		return next;
 	}
 
-	/** One request to the API; redirects are refused, so nothing but Commons is reached. */
-	function query(params: Record<string, string>): Promise<Page[]> {
-		const url = new URL(API_URL);
-		url.search = new URLSearchParams({ action: "query", format: "json", formatversion: "2", ...params }).toString();
+	/**
+	 * What `read` makes of the answer to one request, in its turn, which its time limit or a Stop ends. Redirects are
+	 * refused, so nothing but `url` is reached.
+	 */
+	function get<T>(url: URL, context: Context, read: (response: Response) => Promise<T>): Promise<T> {
+		const stopped = context.abortSignal;
 		return inTurn(async () => {
+			stopped?.throwIfAborted();
+			const late = AbortSignal.timeout(TIMEOUT_MS);
 			const response = await fetchFrom(url, {
 				headers: { "User-Agent": agent },
 				redirect: "error",
-				signal: AbortSignal.timeout(TIMEOUT_MS),
+				signal: stopped === undefined ? late : AbortSignal.any([late, stopped]),
 			});
 			if (!response.ok) {
 				throw refusal(response.status);
 			}
-			const answer = (await response.json()) as Answer;
-			if (answer.error !== undefined) {
-				throw new Error(`Wikimedia Commons: ${answer.error.info ?? "error"}`);
-			}
-			return answer.query?.pages ?? [];
+			return read(response);
 		});
 	}
 
+	/** The pages the API answers a query with. */
+	async function query(params: Record<string, string>, context: Context): Promise<Page[]> {
+		const url = new URL(API_URL);
+		url.search = new URLSearchParams({ action: "query", format: "json", formatversion: "2", ...params }).toString();
+		const answer = await get(url, context, (response) => response.json() as Promise<Answer>);
+		if (answer.error !== undefined) {
+			throw new Error(`Wikimedia Commons: ${answer.error.info ?? "error"}`);
+		}
+		return answer.query?.pages ?? [];
+	}
+
 	/** A picture's bytes, from Wikimedia's picture hosts only. */
-	async function picture(address: string): Promise<Uint8Array> {
+	async function picture(address: string, context: Context): Promise<Uint8Array> {
 		const url = URL.canParse(address) ? new URL(address) : undefined;
 		if (url?.protocol !== "https:" || !IMAGE_HOSTS.has(url.hostname)) {
 			throw new Error(`Wikimedia Commons gave a picture address off its own hosts: ${address}`);
 		}
-		return inTurn(async () => {
-			const response = await fetchFrom(url, {
-				headers: { "User-Agent": agent },
-				redirect: "error",
-				signal: AbortSignal.timeout(TIMEOUT_MS),
-			});
-			if (!response.ok) {
-				throw refusal(response.status);
-			}
-			return readAtMost(response, IMAGE_MAX);
-		});
+		return get(url, context, (response) => readAtMost(response, IMAGE_MAX));
 	}
 
 	const findImages = defineTool({
@@ -301,12 +302,12 @@ export function commonsExtension(
 		),
 		// A search changes nothing, so a crashed call can run again.
 		replay: "safe",
-		execute: async (args) => {
+		execute: async (args, _api, context) => {
 			const words = oneLine(args.query, 200);
 			if (words === "") {
 				throw new Error("Say what the picture shows.");
 			}
-			const pages = await query({
+			const search = {
 				generator: "search",
 				gsrnamespace: "6",
 				gsrsearch: `${words} ${PICTURES}`,
@@ -314,7 +315,8 @@ export function commonsExtension(
 				prop: "imageinfo",
 				iiprop: "size|mime|extmetadata",
 				iiextmetadatafilter: "ImageDescription|Artist|LicenseShortName",
-			});
+			};
+			const pages = await query(search, context);
 			// The pages come in no particular order; `index` is their rank in the search.
 			const found = pages
 				.toSorted((a, b) => (a.index ?? 0) - (b.index ?? 0))
@@ -334,13 +336,14 @@ export function commonsExtension(
 		context: Context,
 	): Promise<Omit<AssetDetails, "shown">> {
 		const title = fileTitle(file);
-		const [page] = await query({
+		const named = {
 			titles: title,
 			prop: "imageinfo",
 			iiprop: "url|size|mime|extmetadata",
 			iiurlwidth: String(WIDTH),
 			iiextmetadatafilter: "ObjectName|Artist|LicenseShortName",
-		});
+		};
+		const [page] = await query(named, context);
 		const info = page?.imageinfo?.[0];
 		if (page?.title === undefined || page.missing === true || page.invalid === true || info === undefined) {
 			throw new Error(`Wikimedia Commons has no file named ${title}: find one with ${FIND_IMAGES_TOOL}.`);
@@ -348,7 +351,7 @@ export function commonsExtension(
 		if (info.mime?.startsWith("image/") !== true || info.thumburl === undefined) {
 			throw new Error(`${page.title} is not a picture.`);
 		}
-		const bytes = await picture(info.thumburl);
+		const bytes = await picture(info.thumburl, context);
 		const type = fileType(bytes, "");
 		if (!isInlineImage(type)) {
 			throw new Error(`${page.title} did not come as a picture the conversation can show.`);
@@ -413,6 +416,8 @@ export function commonsExtension(
 						api.env === undefined ? "" : `, in your workspace as ${workspacePath(kept.asset)} (${sizeOf(kept)})`;
 					lines.push(`${index + 1}. Shown${where}, credited ${creditLine(kept.source)}.`);
 				} catch (error) {
+					// A Stop ends them all.
+					context.abortSignal?.throwIfAborted();
 					failed.push(`${index + 1}. ${image.file}: ${error instanceof Error ? error.message : String(error)}`);
 				}
 			}
