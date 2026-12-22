@@ -61,7 +61,7 @@ document.addEventListener("htmx:afterSwap", (event) => {
 // own events say so: an error that left the connection closed, until a connection opens again. The draft page has
 // no stream, so it is never down.
 // The page's own stream, on its body; the note pane's has its own, which says nothing of the page's.
-const pageStream = (event) => event.target === document.body;
+export const pageStream = (event) => event.target === document.body;
 
 /** Whether the page shows a conversation, at `/c/<id>`. */
 export function onConversationPage() {
