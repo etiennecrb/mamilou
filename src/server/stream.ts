@@ -330,6 +330,7 @@ export function streamConversation(
 				notes: await chrome.notes(),
 				context: await chrome.panel(),
 				busy: isBusy(value),
+				labels,
 				language,
 			});
 			await sendPart("panel", await panel.toString());

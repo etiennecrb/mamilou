@@ -13,6 +13,7 @@ import { MESSAGE, type MessageData } from "../agent/message-model.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type NoteDetails, type NotesData, notePath } from "../agent/note-model.ts";
 import { type PlanStep, planOf } from "../agent/plan.ts";
 import { failedCalls, firstMessage } from "../agent/steps.ts";
+import type { ToolLabels } from "../agent/tool-labels.ts";
 import { WEB_TOOLS, type WebSource, webSourcesOf } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
 import { extensionOf, FileTypeIcon, fileUrl, formatBytes, PDFJS_FILES, viewAttributes } from "./files.tsx";
@@ -400,10 +401,12 @@ function ProjectRow({ project, language }: { project: NonNullable<PanelContext["
 function AllowedTools({
 	conversation,
 	tools,
+	labels,
 	language,
 }: {
 	conversation: ConversationId;
 	tools: readonly string[];
+	labels?: ToolLabels;
 	language: Language;
 }) {
 	return (
@@ -411,7 +414,7 @@ function AllowedTools({
 			<h3 class="panel-heading">{t(language, "panelAllowed")}</h3>
 			<ul class="panel-list">
 				{tools.map((tool) => {
-					const name = toolLabel(language, tool);
+					const name = toolLabel(language, tool, labels);
 					const id = `panel-allowed-${tool}`;
 					return (
 						<li id={id}>
@@ -522,6 +525,7 @@ export function PanelBody({
 	notes,
 	context,
 	busy,
+	labels,
 	language,
 }: {
 	conversation: ConversationId;
@@ -531,6 +535,8 @@ export function PanelBody({
 	/** The conversation's project, and with a sandbox its library files and the family's library. */
 	context?: PanelContext;
 	busy: boolean;
+	/** What the connectors' tools are called: the allowed ones are named as their cards asked. */
+	labels?: ToolLabels;
 	language: Language;
 }) {
 	const library = context?.library;
@@ -590,7 +596,9 @@ export function PanelBody({
 			{library !== undefined && library.granted.length > 0 && (
 				<LibraryAccess conversation={conversation} library={library} language={language} />
 			)}
-			{allowed.length > 0 && <AllowedTools conversation={conversation} tools={allowed} language={language} />}
+			{allowed.length > 0 && (
+				<AllowedTools conversation={conversation} tools={allowed} labels={labels} language={language} />
+			)}
 		</div>
 	);
 }
@@ -627,6 +635,7 @@ export function Panel({
 	notes,
 	context,
 	busy,
+	labels,
 	language,
 	assetVersion,
 }: {
@@ -635,6 +644,7 @@ export function Panel({
 	notes?: NotesData;
 	context?: PanelContext;
 	busy: boolean;
+	labels: ToolLabels;
 	language: Language;
 	assetVersion: string;
 }) {
@@ -654,6 +664,7 @@ export function Panel({
 						notes={notes}
 						context={context}
 						busy={busy}
+						labels={labels}
 						language={language}
 					/>
 				</div>
