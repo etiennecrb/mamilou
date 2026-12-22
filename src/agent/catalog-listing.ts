@@ -1,20 +1,23 @@
-// What the catalog keeps of what a connector's server lists and says, for the owner's review: cut and cleaned as notes
-// are (`visible`), with a mode proposed for each tool, and, for one read again, what changed. The interface asks it
-// whether a tool takes an address, so it reaches no configuration.
+// How the catalog reads a connector's server, and what it keeps of what the server lists and says, for the owner's
+// review: cut and cleaned as notes are (`visible`), with a mode proposed for each tool, and, for one read again, what
+// changed. The interface asks it whether a tool takes an address, so it reaches no configuration.
 
 import type { JsonObject } from "@earendil-works/pi-durable";
 import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
+import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { ACCESS_TOOLS } from "./apps-service.ts";
 import {
 	type CatalogEntry,
 	CatalogError,
+	type CatalogKey,
 	type CatalogTool,
 	type Hints,
 	type Mode,
+	type PersonalKey,
 	type Review,
 	type ReviewChanges,
 } from "./catalog-model.ts";
-import { type McpListing, mcpToolName, screenPageOf } from "./mcp.ts";
+import { type McpListing, mcpToolName, PersonalKeyError, SignInHeldError, screenPageOf } from "./mcp.ts";
 import { cut, visible, visibleLine } from "./text.ts";
 
 /** How much of a server's guidance, and of each tool's description, is kept. */
@@ -201,5 +204,55 @@ export function toolOf(tool: CatalogTool): Tool {
 		inputSchema: tool.inputSchema,
 		...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
 		...(tool.resourceUri === undefined ? {} : { _meta: { ui: { resourceUri: tool.resourceUri } } }),
+	};
+}
+
+/**
+ * How a server is read: with a key of the family's or none; as a person who signed in to it, the owner reading it for
+ * its review (`review`); with a person's own key, just typed and not kept yet (`typed`); or as a person's connection to
+ * catalog connector `id` as it is kept, their sign-in or their key (`own`).
+ */
+export type ReadAs =
+	| { key?: CatalogKey }
+	| { signIn: { person: string; review?: string } }
+	| { typed: PersonalKey & { value: string } }
+	| { own: string };
+
+/**
+ * Connects to the server at `address` for connector `id`, as `as` says, once: what it lists and says. A person's own
+ * key that is gone or refused throws a PersonalKeyError; the one they keep is forgotten once the server refuses it with
+ * a 401 and on a connection of its own too.
+ */
+export type ServerRead = (address: string, as: ReadAs, id: string) => Promise<McpListing>;
+
+/** Reads a server as `read` does, with a CatalogError when it cannot be reached or listed. */
+export function serverReader(read: ServerRead): ServerRead {
+	return async (address, as, id) => {
+		try {
+			return await read(address, as, id);
+		} catch (error) {
+			if (error instanceof CatalogError) {
+				throw error;
+			}
+			// Read with a sign-in that still holds, which the server refused all the same (its renewal failed for now,
+			// say): they try again later, not connect it.
+			if (error instanceof SignInHeldError) {
+				throw new CatalogError("signInRefused");
+			}
+			// Read as the owner's own connection, a sign-in that ended, or none, or no key kept: they connect it in
+			// Settings first. Read for a review, with the sign-in they just made for it: the server refused it.
+			if (error instanceof McpOAuthAuthorizationRequiredError) {
+				throw new CatalogError("signIn" in as ? "signInRefused" : "notConnected");
+			}
+			// A key typed, or the owner's own that the server refused on a connection of its own too, forgotten now: they type
+			// it again. Their own that is kept, refused for this read only maybe: they try again later. None: they connect it
+			// in Settings first.
+			if (error instanceof PersonalKeyError) {
+				const problems = { gone: "notConnected", refused: "keyRefused", held: "keyHeld" } as const;
+				throw new CatalogError(problems[error.outcome]);
+			}
+			console.error(`reading the MCP server at ${new URL(address).host} for the catalog failed`, error);
+			throw new CatalogError("unreachable");
+		}
 	};
 }
