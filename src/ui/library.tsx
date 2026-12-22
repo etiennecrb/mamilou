@@ -476,15 +476,20 @@ export function GrantCard({
 	);
 }
 
-/** The person's answer to a request card, in their bubble: what they allowed and what they did not. */
+/**
+ * The person's answer to a request card, in their bubble: what they allowed, what they did not, and what was no longer
+ * there to allow.
+ */
 export function grantLine(data: GrantData, files: ReadonlyMap<string, LibraryFile>, language: Language): string {
-	const names = (paths: readonly string[]) => paths.map((path) => files.get(path)?.name ?? path).join(", ");
+	const line = (key: "grantAllowed" | "grantRefused" | "grantGone", paths: readonly string[] = []) =>
+		paths.length === 0
+			? []
+			: [t(language, key, { names: paths.map((path) => files.get(path)?.name ?? path).join(", ") })];
 	return [
-		data.allowed.length > 0 ? t(language, "grantAllowed", { names: names(data.allowed) }) : "",
-		data.refused.length > 0 ? t(language, "grantRefused", { names: names(data.refused) }) : "",
-	]
-		.filter((line) => line !== "")
-		.join("\n");
+		...line("grantAllowed", data.allowed),
+		...line("grantRefused", data.refused),
+		...line("grantGone", data.gone),
+	].join("\n");
 }
 
 /**

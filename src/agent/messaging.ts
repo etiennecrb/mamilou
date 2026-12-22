@@ -207,8 +207,8 @@ function quoteOf({ entry, content }: Input, language: Language): string {
 			return t(language, APPROVAL_LINES[answer], { tool: label === undefined ? tool : t(language, label) });
 		}
 		case GRANT: {
-			const { allowed, refused } = entry.data as GrantData;
-			return [...allowed, ...refused].join(", ");
+			const { allowed, refused, gone = [] } = entry.data as GrantData;
+			return [...allowed, ...refused, ...gone].join(", ");
 		}
 		case CALENDAR_ANSWER:
 			return (entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");

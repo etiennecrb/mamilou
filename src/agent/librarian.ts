@@ -24,10 +24,12 @@ import {
 	Library,
 	type LibraryData,
 	LibraryError,
+	type LibraryRequestDetails,
 	libraryNote,
 	ownsLibrary,
 	removeFromLibrary,
 	requestedFiles,
+	requestedPaths,
 	restoreLibraryVersion,
 	setDescription,
 	takesLibraryAway,
@@ -113,8 +115,8 @@ export function librarian(deps: LibrarianDeps) {
 	/**
 	 * Answer a request to read the family library's files: the files the person allowed (`paths`, of those the
 	 * request asks for, and none when they refused) are listed in the conversation's files first, so its workspace gets
-	 * them, then their answer is its next message, which the model reads as text. Only an open request takes one, once:
-	 * the request ID is the call's.
+	 * them, then their answer is its next message, which the model reads as text, with the files its card offered that
+	 * left the library meanwhile. Only an open request takes one, once: the request ID is the call's.
 	 */
 	async function grant(
 		conversation: Conversation,
@@ -138,7 +140,9 @@ export function librarian(deps: LibrarianDeps) {
 		if (await withheld(conversation, person, requestId)) {
 			return "sent";
 		}
-		const requested = requestedFiles(libraries, asked.arguments);
+		const card = (asked.details as LibraryRequestDetails | undefined) ?? { paths: requestedPaths(asked.arguments) };
+		const requested = requestedFiles(libraries, card);
+		const gone = card.paths.filter((path) => requestedFiles(libraries, { paths: [path] }).length === 0);
 		const chosen = new Set(paths);
 		const allowed = allow ? requested.filter(({ path }) => chosen.has(path)) : [];
 		const refused = requested.filter((file) => !allowed.includes(file));
@@ -155,6 +159,7 @@ export function librarian(deps: LibrarianDeps) {
 			call,
 			allowed: allowed.map(({ path }) => path),
 			refused: refused.map(({ path }) => path),
+			...(gone.length === 0 ? {} : { gone }),
 			by: person,
 		};
 		const lines: string[] = [];
@@ -165,6 +170,9 @@ export function librarian(deps: LibrarianDeps) {
 		}
 		if (data.refused.length > 0) {
 			lines.push(`I do not allow ${data.refused.join(", ")}: go on without it.`);
+		}
+		if (gone.length > 0) {
+			lines.push(`The library no longer has ${gone.join(", ")}: go on without it.`);
 		}
 		return sendDecision(conversation, person, language, {
 			requestId,
