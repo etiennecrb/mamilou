@@ -103,13 +103,12 @@ type Hints = {
 
 /** The annotations of `tool` that are what they claim to be. */
 function hintsOf(annotations: ToolAnnotations | undefined): Hints | undefined {
-	if (annotations === undefined) {
-		return undefined;
-	}
 	const hints: Hints = {};
 	for (const name of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) {
-		if (typeof annotations[name] === "boolean") {
-			hints[name] = annotations[name];
+		// A server may send `null` for what it says nothing of.
+		const hint = annotations?.[name];
+		if (typeof hint === "boolean") {
+			hints[name] = hint;
 		}
 	}
 	return Object.keys(hints).length === 0 ? undefined : hints;
@@ -388,9 +387,9 @@ function proposedMode(tool: Tool): Mode {
 	return tool.annotations?.destructiveHint === true ? "ask" : "auto";
 }
 
-/** `text`, cleaned of what a reader cannot see and cut to `max`; `undefined` when nothing is left. */
-function kept(text: string | undefined, max: number): string | undefined {
-	const cleaned = cut(visible(text ?? "").trim(), max).trim();
+/** A server's words, cleaned of what a reader cannot see and cut to `max`; `undefined` when they are none. */
+function kept(text: unknown, max: number): string | undefined {
+	const cleaned = cut(visible(typeof text === "string" ? text : "").trim(), max).trim();
 	return cleaned === "" ? undefined : cleaned;
 }
 

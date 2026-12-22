@@ -182,6 +182,20 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 	);
 });
 
+test("a server's words that are no text count as none", () => {
+	const odd = { description: 5, title: ["x"], annotations: { title: {} } } as unknown as Partial<Tool>;
+	const bare = { description: null, title: null, annotations: null } as unknown as Partial<Tool>;
+	const listed = [tool("look_up", odd), tool("add_word", bare)];
+	const { tools } = reviewed({ tools: listed, instructions: {} as unknown as string }, "x");
+	assert.deepEqual(
+		tools.map(({ name, title, description }) => ({ name, title, description })),
+		[
+			{ name: "look_up", title: undefined, description: "look_up" },
+			{ name: "add_word", title: undefined, description: "add_word" },
+		],
+	);
+});
+
 test("a review of a server that lists 40 tools proposes each one's mode from its kind, none on Never for its place", () => {
 	const kinds: Partial<Tool>[] = [
 		{ annotations: { readOnlyHint: true } },
