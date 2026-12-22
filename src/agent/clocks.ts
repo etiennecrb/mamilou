@@ -32,7 +32,6 @@ import { everyItem } from "./scan.ts";
 import {
 	LATE_MS,
 	nextDue,
-	RUNS_KEPT,
 	type Rule,
 	type RunState,
 	running,
@@ -186,11 +185,11 @@ export function clocks(host: ClockHost) {
 						return terminal;
 					}
 					const now = runtime.now();
-					// Every time it was due too long ago is skipped and recorded, as far as the runs kept go, not only the
-					// first after a long stop; then the latest, when it is not that late, runs now.
+					// Every time it was due too long ago is skipped and recorded, not only the first after a long stop; then
+					// the latest, when it is not that late, runs now.
 					let due: number | undefined = task.state.checkpoint.due;
 					const runs = await tx.doc(ScheduleRuns, String(schedule.id), null);
-					for (let skipped = 0; due !== undefined && now - due > LATE_MS && skipped < RUNS_KEPT; skipped++) {
+					while (due !== undefined && now - due > LATE_MS) {
 						runs.runs = withRun(runs.runs, { due, at: now, state: "skipped" });
 						due = nextDue(schedule.rule, due, timeZone);
 					}

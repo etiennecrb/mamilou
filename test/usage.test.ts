@@ -230,6 +230,10 @@ test("a scheduled run is paid by its task's owner, and a family task's by the fa
 		}
 		await agent.usageRecorded();
 		assert.ok(((await me.usage?.report())?.family ?? 0) >= PRICES["faux-chat"], "the family's run is the family's");
+		// Left on, they would run in the tests after this one, which open the app on later mornings.
+		for (const id of [own, family]) {
+			await me.schedules.remove(id);
+		}
 	} finally {
 		await agent.close();
 	}

@@ -1,5 +1,5 @@
-// The app's clocks on a Harness that has nothing else, closed and opened again as a deploy or a crash does: what a run
-// that breaks leaves on its schedule.
+// The app's clocks on a Harness that has nothing else, closed and opened again as a deploy or a crash does: the times
+// missed meanwhile, and what a run that breaks leaves on its schedule.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -55,7 +55,7 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 		/** What Pi Durable reported, by kind. */
 		reports,
 		close: () => harness.close(context),
-		/** Adds the test's schedule, which runs every day at 07:30, as a person's approval does; its clock is asleep then. */
+		/** Adds a schedule that runs every day at 07:30, as a person's approval does; its clock is asleep once done. */
 		async add() {
 			await harness.commit(async (tx) => {
 				const rule = ruleOf({ repeat: "daily", time: "07:30" });
@@ -74,6 +74,26 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 			),
 	};
 }
+
+test("after a long stop, the latest time due runs if it is not too late, and the times before are skipped", async () => {
+	const daily = (days: number) => new Date(Date.parse("2027-01-11T06:30:00Z") + days * 86_400_000).toISOString();
+	const line = (day: number, state: string) => `${daily(day).slice(0, 16)} ${state}`;
+	for (const missed of [1, 19, 20, 45]) {
+		const name = `long-stop-${missed}`;
+		const before = await start(name, "2027-01-11T05:00:00Z");
+		await before.add();
+		await before.close();
+		// Half an hour after the time due that day: every day since the first was missed.
+		const after = await start(name, daily(missed).replace("06:30", "07:00"));
+		try {
+			await until(async () => (await after.runs())[0]?.endsWith("answered") === true, "the latest run");
+			const skipped = Array.from({ length: Math.min(missed, 19) }, (_, back) => line(missed - 1 - back, "skipped"));
+			assert.deepEqual(await after.runs(), [line(missed, "answered"), ...skipped]);
+		} finally {
+			await after.close();
+		}
+	}
+});
 
 test("a run whose work throws has failed, and tells whom it concerns", async (t) => {
 	const logged = t.mock.method(console, "error", () => {});
