@@ -1,6 +1,6 @@
 // The libraries' sections, the Documents page's and a project's: the files picked or dropped on one join its documents.
-import { chipOf, draggingFiles, sendFile } from "./composer.js";
 import { requestFailed } from "./connection.js";
+import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 
 /** One of a section's labels, which names `file`. */
 const labelled = (label, file) => (label ?? "").replace("{name}", () => file.name);

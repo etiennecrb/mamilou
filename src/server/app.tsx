@@ -267,7 +267,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		if (error instanceof CatalogError) {
 			return c.text(problemText(languageOf(c), error.problem), 409);
 		}
-		// A limit's, said in the page's language beside the button pressed (app/transcript.js), which tells it from the
+		// A limit's, said in the page's language beside the button pressed (app/messages.js), which tells it from the
 		// other conflicts by the limit in Limit-Reached.
 		if (error instanceof LimitReached) {
 			c.header("Limit-Reached", error.limit);

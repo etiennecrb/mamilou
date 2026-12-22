@@ -6,8 +6,11 @@
 import "./morph.js";
 import "./dialogs.js";
 import "./composer.js";
+import "./composer-menus.js";
+import "./viewport.js";
 import "./dictation.js";
 import "./transcript.js";
+import "./messages.js";
 import "./cards.js";
 import "./panel.js";
 import "./viewer.js";

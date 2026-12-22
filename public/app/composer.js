@@ -1,9 +1,9 @@
-// The composer: what is typed and kept as a draft, the files a message takes and the Documents page's drop,
-// the question cards' answers, the composer's switches and its place on the page and above a phone's keyboard.
-
+// The composer: what is typed and kept as a draft, the files a message takes, a message on its way until the transcript
+// has it, and the composer's place on the page. Its menus are app/composer-menus.js.
 import { requestFailed } from "./connection.js";
-import { succeeded } from "./forms.js";
-import { enter, followFrom, questions, scroller } from "./transcript.js";
+import { isAnswerForm, succeeded } from "./forms.js";
+import { enter, followFrom, questions } from "./transcript.js";
+import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 
 export const newRequestId = () =>
 	crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -116,7 +116,6 @@ export function pruneDrafts() {
 // server answers with its chip, whose hidden input sends the file with the message, or with a chip that says why it
 // was refused. A file still uploading holds the send back, and its chip says how much has gone up: XMLHttpRequest
 // rather than fetch, which cannot tell.
-const UPLOAD_PATH = "/files";
 const fileList = () => document.getElementById("composer-files");
 const uploadPercent = new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "percent" });
 
@@ -142,42 +141,6 @@ function uploadFailed(chip) {
 		status.textContent = status.dataset.failedLabel ?? "";
 		status.classList.add("text-destructive");
 	}
-}
-
-/**
- * Sends `file` alone in the body to `POST /files`, which stores it as it arrives and answers with its chip: `ended` gets
- * the request once it is over, however it ended, `progress` the share sent so far, and `headers` go with it.
- */
-export function sendFile(file, ended, progress, headers = {}) {
-	const request = new XMLHttpRequest();
-	if (progress) {
-		request.upload.addEventListener("progress", (event) => {
-			if (event.lengthComputable) {
-				progress(event.loaded / event.total);
-			}
-		});
-	}
-	request.addEventListener("loadend", () => ended(request));
-	request.open("POST", UPLOAD_PATH);
-	request.setRequestHeader("HX-Request", "true");
-	request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-	for (const [name, value] of Object.entries(headers)) {
-		request.setRequestHeader(name, value);
-	}
-	request.send(file);
-	return request;
-}
-
-/**
- * The chip the server answered an upload with, its own `UploadChip` or `RefusedChip`, or `undefined` when the answer is
- * anything else: a proxy's error page, or none at all.
- */
-export function chipOf(request) {
-	if (!(request.getResponseHeader("content-type") ?? "").startsWith("text/html")) {
-		return undefined;
-	}
-	const chip = new DOMParser().parseFromString(request.responseText, "text/html").body.firstElementChild;
-	return chip?.matches("li.file-chip[data-upload], li.file-chip[data-refused]") ? chip : undefined;
 }
 
 /**
@@ -283,7 +246,6 @@ document.addEventListener("paste", (event) => {
 });
 
 // A file dropped anywhere on a page with a composer is attached; the browser would otherwise open it in place of the app.
-export const draggingFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
 document.addEventListener("dragover", (event) => {
 	if (!draggingFiles(event) || !composer()) {
 		return;
@@ -408,7 +370,6 @@ let questionsAtSend = 0;
 let sentMessage;
 /** `typed` after the text of the message on its way, if there is one: what the composer held before it was sent. */
 const withSent = (typed) => [sentMessage?.text ?? "", typed].filter((text) => text.trim() !== "").join("\n");
-const isAnswerForm = (elt) => elt.matches?.("form[data-ask]") === true;
 document.addEventListener("htmx:beforeRequest", (event) => {
 	const form = composer();
 	if (event.detail.elt === form || isAnswerForm(event.detail.elt)) {
@@ -561,29 +522,6 @@ export function settlePending(region) {
 	}
 }
 
-// --- Question cards -----------------------------------------------------------------------------------------
-// A card's Send waits for an answer: an option picked or words typed. The server draws it disabled, and every
-// transcript update draws it again, so it is set after each one too.
-export function syncAsk() {
-	for (const form of document.querySelectorAll("form[data-ask]")) {
-		const send = form.querySelector("[data-ask-send]");
-		if (!send) {
-			continue;
-		}
-		send.disabled = !Array.from(form.elements).some((field) =>
-			field.type === "radio" || field.type === "checkbox"
-				? field.checked
-				: field.type === "text" && field.value.trim() !== "",
-		);
-	}
-}
-
-document.addEventListener("input", (event) => {
-	if (event.target.form && isAnswerForm(event.target.form)) {
-		syncAsk();
-	}
-});
-
 // --- Empty state and composer placement ---------------------------------------------------------------------
 // An empty conversation shows the centered hero with the composer; the first message moves it to the footer.
 const welcome = document.getElementById("welcome");
@@ -617,162 +555,3 @@ export function syncEmpty() {
 	}
 	syncSend();
 }
-
-// --- The composer's switches ----------------------------------------------------------------------------------
-// The "+" menu's switches, such as the library's: a draft's sets the hidden field its first message carries, sent only
-// once flipped so an untouched one follows Settings, and a conversation's (`data-post`) posts at once. A switch is a menu
-// item, so the menu's keys reach it. Basecoat's dropdown closes the menu on any item's click or Enter: a switch flips
-// here instead, before the dropdown hears of it, so several can be flipped in one opening and focus stays where it is.
-// Attach files, Escape and a tap outside still close the menu.
-function flip(item) {
-	const name = item.dataset.composerSwitch;
-	const on = item.getAttribute("aria-checked") !== "true";
-	item.setAttribute("aria-checked", on ? "true" : "false");
-	const field = composer()?.elements[name];
-	if (field) {
-		field.value = on ? "on" : "off";
-		field.disabled = false;
-	}
-	if (item.dataset.post) {
-		// From the switch itself: htmx keeps one waiting request per element, and switches flipped quickly from one
-		// element would drop all but the first and the last.
-		htmx.ajax("POST", item.dataset.post, { source: item, values: { [name]: on ? "on" : "off" }, swap: "none" });
-	}
-}
-
-document.addEventListener(
-	"click",
-	(event) => {
-		const item = event.target.closest?.("[data-composer-switch]");
-		if (item) {
-			event.stopPropagation();
-			flip(item);
-		}
-	},
-	true,
-);
-// Enter or Space on the item the arrows reached, or on the switch a click left the focus on: flipped once, the key's own
-// click on the focused button held back too.
-document.addEventListener(
-	"keydown",
-	(event) => {
-		if (event.key !== "Enter" && event.key !== " ") {
-			return;
-		}
-		const menu = event.target.closest?.(".composer-menu");
-		if (menu?.querySelector("#composer-menu-trigger")?.getAttribute("aria-expanded") !== "true") {
-			return;
-		}
-		const item = menu.querySelector('[role="menu"] > .active') ?? event.target.closest('[role="menu"] > *');
-		if (item?.matches("[data-composer-switch]")) {
-			event.preventDefault();
-			event.stopPropagation();
-			flip(item);
-		}
-	},
-	true,
-);
-
-// --- The composer's model picker ------------------------------------------------------------------------------
-// The menu right of the "+" lists the entries of MODELS. Basecoat ticks the one picked and closes the menu; here the
-// button takes its name, then a draft's hidden field, sent only once the person picks so an untouched draft follows
-// `default`, carries it with the first message, and a conversation's pick posts at once. Picking the entry the button
-// already names changes nothing, unless it stands in for one no longer offered, whose note then goes.
-document.addEventListener("click", (event) => {
-	const item = event.target.closest?.("[data-model-option]");
-	const picker = item?.closest(".composer-model");
-	if (!picker) {
-		return;
-	}
-	const name = item.dataset.modelOption;
-	const shown = picker.querySelector("[data-model-name]");
-	const missing = picker.querySelector(".composer-model-missing");
-	if (name === shown.textContent && !missing) {
-		return;
-	}
-	shown.textContent = name;
-	picker.querySelector(":scope > button").setAttribute(
-		"aria-label",
-		picker.dataset.label.replace("{entry}", () => name),
-	);
-	if (missing) {
-		missing.remove();
-		picker.querySelector('[role="menu"]').removeAttribute("aria-describedby");
-	}
-	const field = composer()?.elements.model;
-	if (field) {
-		field.value = name;
-		field.disabled = false;
-	}
-	if (picker.dataset.post) {
-		// From the picker itself, so picks made quickly one after another reach the server in order, the last one last.
-		htmx.ajax("POST", picker.dataset.post, { source: picker, values: { model: name }, swap: "none" });
-	}
-});
-
-// --- The phone's keyboard -----------------------------------------------------------------------------------
-// Safari on iOS lays the keyboard over the page instead of resizing it, and pans the page to the focused field. The
-// page follows the visual viewport instead, the part of the screen left visible: its height and where it starts, so
-// the composer sits right above the keyboard and the header stays on top. Elsewhere those numbers are the window's
-// own. Zoomed in, the page keeps its size, or pinch-zoom would only lay it out again smaller.
-const visible = window.visualViewport;
-
-function fitViewport() {
-	const html = document.documentElement;
-	const root = html.style;
-	if (Math.abs(visible.scale - 1) > 0.01) {
-		root.removeProperty("--viewport-height");
-		root.removeProperty("--viewport-top");
-		delete html.dataset.keyboard;
-		return;
-	}
-	root.setProperty("--viewport-height", `${visible.height}px`);
-	root.setProperty("--viewport-top", `${visible.offsetTop}px`);
-	// A keyboard takes a good part of the page; a browser toolbar showing or hiding never does. The home page's
-	// composer then moves down above it (data-keyboard).
-	if (visible.height < html.clientHeight * 0.8) {
-		html.dataset.keyboard = "";
-	} else {
-		delete html.dataset.keyboard;
-	}
-}
-
-if (visible) {
-	visible.addEventListener("resize", fitViewport);
-	visible.addEventListener("scroll", fitViewport);
-	fitViewport();
-}
-
-// Scrolling back through the transcript while typing puts the keyboard away, as a messaging app does: a finger drawn
-// down the transcript blurs the composer, which keeps its draft. The drag must be mostly vertical, so a code block or
-// table swiped sideways keeps the keyboard, and the empty page, where the composer sits in the transcript, keeps it too.
-const DISMISS_DRAG = 24;
-let dragStart;
-
-scroller()?.addEventListener(
-	"touchstart",
-	(event) => {
-		const touch = event.touches.length === 1 ? event.touches[0] : undefined;
-		dragStart = touch && { x: touch.clientX, y: touch.clientY };
-	},
-	{ passive: true },
-);
-scroller()?.addEventListener(
-	"touchmove",
-	(event) => {
-		const touch = event.touches[0];
-		if (!(dragStart && touch) || event.touches.length > 1) {
-			return;
-		}
-		const down = touch.clientY - dragStart.y;
-		if (down < DISMISS_DRAG || Math.abs(touch.clientX - dragStart.x) > down) {
-			return;
-		}
-		dragStart = undefined;
-		const text = composer()?.elements.text;
-		if (text && document.activeElement === text && document.body.dataset.empty !== "true") {
-			text.blur();
-		}
-	},
-	{ passive: true },
-);

@@ -87,7 +87,7 @@ const branchFrom = (entry: number, post: string, language: Language): Action => 
  * following stops), then the answer's actions. A wide screen shows each as a button of its own, then a note of when the
  * answer was written and how long the work took; a phone, which has the room for two buttons, gathers them in a menu,
  * with that note (`workNote`) atop it (the CSS shows one or the other). The actions: Copy answer, which copies its text
- * (app/transcript.js), Read aloud, which reads it with a voice of the device in the language it is written in
+ * (app/messages.js), Read aloud, which reads it with a voice of the device in the language it is written in
  * (app/speech.js), Ask again, under the last answer, and Branch from here. The menu, and the buttons' tooltips, open
  * above their button, over the answer, so the last answer's do not run past the transcript's end, where the composer
  * cuts them; on a phone the menu is a sheet. With a pointer the toolbar shows on hover; a touch screen, which has no
@@ -241,7 +241,7 @@ const retryAttributes = (retry: Retry) => ({
 
 /**
  * Where the page says why a limit refused what a button asked (`data-refusal` names it): hidden and empty until then,
- * when app/transcript.js writes the server's words in it, and calm, in the amber of a limit's notice.
+ * when app/messages.js writes the server's words in it, and calm, in the amber of a limit's notice.
  */
 export function RefusalLine({ id }: { id: string }) {
 	return <p id={id} class="limit-refusal" hidden />;

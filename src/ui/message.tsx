@@ -132,9 +132,9 @@ export function RelayedBubble({
 
 /**
  * A message from the person reading, on the right, under the files it came with: its text, or an answer to a question
- * card (`answer`). A message of files alone has no bubble. `own-message` marks the whole of it, files included: app/transcript.js
- * follows a new one only until it reaches the top. The request ID it was sent with lets the page tell it is the one it
- * showed as pending (`PendingMessageTemplate`).
+ * card (`answer`). A message of files alone has no bubble. `own-message` marks the whole of it, files included:
+ * app/transcript.js follows a new one only until it reaches the top. The request ID it was sent with lets the page tell
+ * it is the one it showed as pending (`PendingMessageTemplate`).
  */
 export function OwnBubble({
 	text = "",
@@ -264,7 +264,7 @@ function MessageToolbar({
 }
 
 /**
- * A message's editor, in place of its bubble while it is open (`public/app/transcript.js` opens it, and
+ * A message's editor, in place of its bubble while it is open (`public/app/messages.js` opens it, and
  * `public/app/morph.js` keeps it open and what is typed in it through the transcript's updates). Sending it makes a
  * version of the thread from there.
  */
@@ -337,7 +337,7 @@ function VersionArrows({ slot, language }: { slot: VersionSlot; language: Langua
 /**
  * The page's one menu for the reader's messages, beside the transcript rather than in each message, which every
  * snapshot would morph: a touch screen opens it by holding a message, and a screen reader from the message's button.
- * app/transcript.js fills it for the message it opens on, to copy it, and to open its editor when the message has one.
+ * app/messages.js fills it for the message it opens on, to copy it, and to open its editor when the message has one.
  */
 export function MessageMenu({ language }: { language: Language }) {
 	return (

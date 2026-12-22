@@ -1,0 +1,94 @@
+// The composer's menus: the switches of its "+", and the model picker right of it.
+import { composer } from "./composer.js";
+
+// --- The composer's switches ----------------------------------------------------------------------------------
+// The "+" menu's switches, such as the library's: a draft's sets the hidden field its first message carries, sent only
+// once flipped so an untouched one follows Settings, and a conversation's (`data-post`) posts at once. A switch is a
+// menu item, so the menu's keys reach it. Basecoat's dropdown closes the menu on any item's click or Enter: a switch
+// flips here instead, before the dropdown hears of it, so several can be flipped in one opening and focus stays where
+// it is. Attach files, Escape and a tap outside still close the menu.
+function flip(item) {
+	const name = item.dataset.composerSwitch;
+	const on = item.getAttribute("aria-checked") !== "true";
+	item.setAttribute("aria-checked", on ? "true" : "false");
+	const field = composer()?.elements[name];
+	if (field) {
+		field.value = on ? "on" : "off";
+		field.disabled = false;
+	}
+	if (item.dataset.post) {
+		// From the switch itself: htmx keeps one waiting request per element, and switches flipped quickly from one
+		// element would drop all but the first and the last.
+		htmx.ajax("POST", item.dataset.post, { source: item, values: { [name]: on ? "on" : "off" }, swap: "none" });
+	}
+}
+
+document.addEventListener(
+	"click",
+	(event) => {
+		const item = event.target.closest?.("[data-composer-switch]");
+		if (item) {
+			event.stopPropagation();
+			flip(item);
+		}
+	},
+	true,
+);
+// Enter or Space on the item the arrows reached, or on the switch a click left the focus on: flipped once, the key's
+// own click on the focused button held back too.
+document.addEventListener(
+	"keydown",
+	(event) => {
+		if (event.key !== "Enter" && event.key !== " ") {
+			return;
+		}
+		const menu = event.target.closest?.(".composer-menu");
+		if (menu?.querySelector("#composer-menu-trigger")?.getAttribute("aria-expanded") !== "true") {
+			return;
+		}
+		const item = menu.querySelector('[role="menu"] > .active') ?? event.target.closest('[role="menu"] > *');
+		if (item?.matches("[data-composer-switch]")) {
+			event.preventDefault();
+			event.stopPropagation();
+			flip(item);
+		}
+	},
+	true,
+);
+
+// --- The composer's model picker ------------------------------------------------------------------------------
+// The menu right of the "+" lists the entries of MODELS. Basecoat ticks the one picked and closes the menu; here the
+// button takes its name, then a draft's hidden field, sent only once the person picks so an untouched draft follows
+// `default`, carries it with the first message, and a conversation's pick posts at once. Picking the entry the button
+// already names changes nothing, unless it stands in for one no longer offered, whose note then goes.
+document.addEventListener("click", (event) => {
+	const item = event.target.closest?.("[data-model-option]");
+	const picker = item?.closest(".composer-model");
+	if (!picker) {
+		return;
+	}
+	const name = item.dataset.modelOption;
+	const shown = picker.querySelector("[data-model-name]");
+	const missing = picker.querySelector(".composer-model-missing");
+	if (name === shown.textContent && !missing) {
+		return;
+	}
+	shown.textContent = name;
+	picker.querySelector(":scope > button").setAttribute(
+		"aria-label",
+		picker.dataset.label.replace("{entry}", () => name),
+	);
+	if (missing) {
+		missing.remove();
+		picker.querySelector('[role="menu"]').removeAttribute("aria-describedby");
+	}
+	const field = composer()?.elements.model;
+	if (field) {
+		field.value = name;
+		field.disabled = false;
+	}
+	if (picker.dataset.post) {
+		// From the picker itself, so picks made quickly one after another reach the server in order, the last one last.
+		htmx.ajax("POST", picker.dataset.post, { source: picker, values: { model: name }, swap: "none" });
+	}
+});

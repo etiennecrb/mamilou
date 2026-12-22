@@ -67,9 +67,9 @@
 	}
 
 	/* The page is the part of the screen the keyboard leaves. Safari on iOS lays the keyboard over the page and pans it
-	   to the focused field, which pushed the header off the top and left the composer floating mid-screen; app/composer.js gives
-	   the visible area here instead, so the composer sits right above the keyboard. Without those numbers, or where the
-	   browser resizes the page for the keyboard, it is the whole dynamic viewport. */
+	   to the focused field, which pushed the header off the top and left the composer floating mid-screen;
+	   app/viewport.js gives the visible area here instead, so the composer sits right above the keyboard. Without those
+	   numbers, or where the browser resizes the page for the keyboard, it is the whole dynamic viewport. */
 	body {
 		position: fixed;
 		inset-inline: 0;
@@ -559,7 +559,7 @@
 	}
 	/* Under the reader's own message: its versions' arrows, always, and its pencil, which a pointer sees while it hovers
 	   the message or a key focuses it. A touch screen, which has no hover, shows no pencil: holding the message opens
-	   the page's message menu instead (app/transcript.js), but for a message of files alone, which has no bubble to
+	   the page's message menu instead (app/messages.js), but for a message of files alone, which has no bubble to
 	   hold. Without arrows the row floats in the space before the answer, as the answer's toolbar does, so messages keep
 	   their rhythm. */
 	.message-toolbar {
@@ -620,7 +620,7 @@
 			@apply gap-3;
 		}
 	}
-	/* The page's one menu for the reader's messages (app/transcript.js), whose own button never shows. A phone's opens
+	/* The page's one menu for the reader's messages (app/messages.js), whose own button never shows. A phone's opens
 	   as a sheet; on a wider touch screen it opens at the message, under it or over it, where it fits. */
 	.dropdown-menu.message-menu {
 		position: fixed;
@@ -631,7 +631,7 @@
 	.message-menu > .btn {
 		display: none;
 	}
-	/* The editor takes the bubble's place while it is open (`data-editing`, which app/transcript.js sets). */
+	/* The editor takes the bubble's place while it is open (`data-editing`, which app/messages.js sets). */
 	.message-editor {
 		@apply flex w-full max-w-[85%] flex-col gap-2 max-sm:max-w-full;
 	}
@@ -2856,7 +2856,7 @@
 	   It rises as it opens and sinks as it closes. A pointer keeps Basecoat's popover by its button. */
 	.dropdown-menu > [data-popover]:popover-open {
 		@apply inset-x-0 top-auto m-0 w-full max-w-none min-w-0 rounded-t-xl rounded-b-none border-0 pt-2 text-base;
-		/* Pinned to the bottom of what is visible, as the page is (app/composer.js), then by what app/dialogs.js measured
+		/* Pinned to the bottom of what is visible, as the page is (app/viewport.js), then by what app/dialogs.js measured
 		   it off: the top layer is placed in the layout viewport, which WebKit on an iPhone makes taller than the visible
 		   part, and bottom: 0 would sink the last rows under the browser's toolbar. */
 		bottom: calc(100% - var(--viewport-top, 0px) - var(--viewport-height, 100%) + var(--sheet-lift, 0px));

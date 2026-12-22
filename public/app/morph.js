@@ -55,7 +55,7 @@ const keepsReading = (name, node, mutation) =>
 const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor, keepsReading];
 
 // A line the page writes in keeps what it says while it shows, since the server's HTML draws it hidden and empty: why a
-// limit refused a button (app/transcript.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
+// limit refused a button (app/messages.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
 // and the live part, where a queued message's Send now is, ten times a second while an answer streams; and how adding
 // documents goes (app/library.js), as each one added draws the page again.
 const showsWords = (node) => node.matches?.(".limit-refusal, [data-library-status]") && !node.hidden;

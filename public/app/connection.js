@@ -1,6 +1,7 @@
 // The connection to Mamilou: the stream's updates, phones that sleep, and what the page says when she cannot be
 // reached or the device is offline.
-import { composer, composing, settlePending, syncAsk, syncEmpty, syncSend } from "./composer.js";
+import { syncAsk } from "./cards.js";
+import { composer, composing, settlePending, syncEmpty, syncSend } from "./composer.js";
 import { unsaved } from "./forms.js";
 import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
