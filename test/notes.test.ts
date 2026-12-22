@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { contentText } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import {
 	type ConversationId,
@@ -690,6 +691,37 @@ test("Family and a conversation's own project, which its prompt gives, are named
 		await assert.rejects(edit(elsewhere, { note: `#${kitchen}`, append: "- [ ] Paint" }), unseen);
 		await assert.rejects(show(elsewhere, `#${kitchen}`), unseen, "another conversation's project");
 		await show(alsoInProject, `#${kitchen}`);
+	});
+});
+
+test("note_edit says what changed elsewhere in the note since the conversation read it, once", async () => {
+	await withHarness(async (harness) => {
+		const [writer, other] = await twoConversations(harness);
+		const edit = async (conversation: ConversationId, at: number, args: JsonObject) => {
+			const { output } = await noteTool(NOTE_EDIT_TOOL).execute(args, toolApi(harness, conversation, at), context);
+			return contentText(output ?? []);
+		};
+		await edit(writer, 1_000, {
+			note: "Garden",
+			create: true,
+			summary: "What we grow.",
+			append: "- [ ] Sow the beans\n- [ ] Rake",
+		});
+		const tick = {
+			note: "Garden",
+			lines: [{ op: "check", line: 0, text: "- [ ] Sow the beans", done: true }],
+		} satisfies NoteEdit;
+		await harness.commit((tx) => editNotes(tx, tick, { ...page(2_000), person: OWNER }, ME), context);
+		assert.equal(
+			(await edit(writer, 3_000, { note: "Garden", append: "- [ ] Weed" })).split("\n").slice(1).join("\n"),
+			[
+				"Notes changed since you last read them; open one again before relying on what you read of it then:",
+				'- Garden (#3), changed by Me: ticked "Sow the beans".',
+			].join("\n"),
+		);
+		// Told once; and its own changes are no news, nor are those before it first read the note.
+		assert.doesNotMatch(await edit(writer, 4_000, { note: "Garden", append: "- [ ] Mulch" }), /Notes changed/);
+		assert.doesNotMatch(await edit(other, 5_000, { note: "Garden", append: "- [ ] Water" }), /Notes changed/);
 	});
 });
 

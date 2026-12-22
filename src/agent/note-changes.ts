@@ -1,4 +1,4 @@
-// What changed in a note since a conversation last saw it, for the message that tells the model.
+// What changed in a note since a conversation last saw it, for the message or the edit's result that tells the model.
 
 import { CHECKLIST_LINE, type Note, type Source, type Version } from "./note-model.ts";
 import { quote } from "./note-names.ts";
@@ -144,8 +144,8 @@ const CHANGE_LINES_SHOWN = 8;
 const CHANGE_LINE_MAX = 80;
 
 /**
- * A note's change as the model reads it in a message's <context> block: who changed it, and the lines ticked,
- * unticked, added and removed, a few of them quoted; or, its text then not kept, only that it changed.
+ * A note's change as the model reads it: who changed it, and the lines ticked, unticked, added and removed, a few of
+ * them quoted; or, its text then not kept, only that it changed.
  */
 export function changeText(change: NoteChange, people: PeopleData | undefined): string {
 	const who = [
@@ -179,4 +179,15 @@ export function changeText(change: NoteChange, people: PeopleData | undefined): 
 		parts.push(`and ${total - CHANGE_LINES_SHOWN} more lines`);
 	}
 	return parts.length === 0 ? `${head}.` : `${head}: ${parts.join("; ")}.`;
+}
+
+/** The notes that changed, a line each, as a message's <context> block tells them, or the result of an edit of one. */
+export function changesText(changes: readonly NoteChange[], people: PeopleData | undefined): string[] {
+	if (changes.length === 0) {
+		return [];
+	}
+	return [
+		"Notes changed since you last read them; open one again before relying on what you read of it then:",
+		...changes.map((change) => changeText(change, people)),
+	];
 }

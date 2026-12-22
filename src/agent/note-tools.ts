@@ -10,10 +10,11 @@ import {
 	LiveDoc,
 	type LiveState,
 	section,
+	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
-import type { Seen } from "./note-changes.ts";
+import { changeSince, changesText, type NoteChange, type Seen } from "./note-changes.ts";
 import type { NoteEdit } from "./note-edit.ts";
 import {
 	NOTE_EDIT_TOOL,
@@ -22,6 +23,7 @@ import {
 	NOTE_STATES,
 	NOTE_SUMMARY_MAX,
 	NOTE_TITLE_MAX,
+	type Note,
 	type NoteDetails,
 	type NoteState,
 	type NotesData,
@@ -29,8 +31,9 @@ import {
 import { NoteError, noteOf, numberOf, quote } from "./note-names.ts";
 import { notesPrompt, noteText, peoplePrompt, projectPrompt } from "./note-prompt.ts";
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
-import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, seeNote } from "./notes.ts";
+import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";
 import { type Audience, People } from "./people.ts";
+import { plain } from "./text.ts";
 import { audienceOf, chatSource, Thread, threadOwner, threadState } from "./threads.ts";
 
 const NOTE_REF =
@@ -268,6 +271,31 @@ function turnOf(live: LiveState | undefined) {
 	return run === undefined ? {} : { turn: `${run.taskId}:${run.inputs.at(-1) ?? ""}` };
 }
 
+/**
+ * What others changed, since this conversation last read them (`seen`), in the notes it just wrote, each as it `was`
+ * before: its own edit is what it last saw of them now, so no message would tell it any more. Family aside, which its
+ * prompt holds whole.
+ */
+async function changedElsewhere(
+	api: ToolExecutionApi,
+	was: readonly Note[],
+	seen: Readonly<Record<string, Seen>>,
+	context: Context,
+): Promise<string[]> {
+	const changes: NoteChange[] = [];
+	for (const note of was) {
+		const last = seen[String(note.id)];
+		if (last === undefined || note.special !== undefined) {
+			continue;
+		}
+		const change = changeSince(note, await readVersions(api, note.id, context), last, api.conversationId);
+		if (change !== undefined) {
+			changes.push(change);
+		}
+	}
+	return changesText(changes, await api.snapshot(People, context));
+}
+
 const editNote = defineTool({
 	name: NOTE_EDIT_TOOL,
 	description: [
@@ -280,7 +308,7 @@ const editNote = defineTool({
 		// The schema refuses other keys, the page's own fields among them; only its own fields go on all the same.
 		const { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state } = args;
 		const edit: NoteEdit = { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state };
-		const { result, before } = await api.commit(async (tx) => {
+		const { result, was, lastSeen } = await api.commit(async (tx) => {
 			// Without the conversation once it was deleted, as when this commits just after the deletion.
 			const by = await chatSource(tx, api.conversationId, {
 				at: api.now(),
@@ -294,23 +322,25 @@ const editNote = defineTool({
 			const seen = (await tx.doc(NotesSeen, api.conversationId)).notes;
 			refuseUnseenNumber(visible, create === true ? undefined : note, seen, thread.project);
 			refuseUnseenNumber(visible, mergeInto, seen, thread.project);
-			const revisions = new Map((await tx.doc(Notes)).notes.map((note) => [note.id, note.revision]));
+			const before = { notes: plain(visible.notes), seen: plain(seen) };
 			const edited = await editNotes(tx, edit, by, audience);
 			// The note it names, and the one that was merged into.
 			const written = new Set([edited.note.id, ...edited.changed]);
 			for (const note of edited.data.notes.filter(({ id }) => written.has(id))) {
 				await seeNote(tx, api.conversationId, note, by.at);
 			}
-			return { result: edited, before: revisions.get(edited.note.id) };
+			return { result: edited, was: before.notes.filter(({ id }) => written.has(id)), lastSeen: before.seen };
 		}, context);
+		const report = [result.report, ...(await changedElsewhere(api, was, lastSeen, context))].join("\n");
 		// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
 		const undoable = state === undefined && mergeInto === undefined;
 		const details: NoteDetails = { note: { id: result.note.id, title: result.note.title } };
 		if (undoable) {
+			const before = was.find(({ id }) => id === result.note.id)?.revision;
 			details.revision =
 				before === undefined ? { after: result.note.revision } : { before, after: result.note.revision };
 		}
-		return { output: [{ type: "text", text: result.report }], details };
+		return { output: [{ type: "text", text: report }], details };
 	},
 });
 
