@@ -314,7 +314,7 @@ export function ShowAll({
 
 /**
  * A library's files, which the interface calls documents: the family's and each project's on the Documents page, and a
- * project's on its page too. Files are added by picking or dropping them (app/composer.js uploads each, then adds it here); the
+ * project's on its page too. Files are added by picking or dropping them (app/library.js uploads each, then adds it here); the
  * stream sends the page again as Mamilou describes them. Its heading is Documents, a word like its page's other
  * headings, unless the page names whose they are (`title`). On a project's page (`compact`), its heading counts them,
  * its rows are compact, and it lists the latest `SHORT_LIST` before Show all.
@@ -351,7 +351,7 @@ export function LibrarySection({
 						</span>
 					)}
 				</h2>
-				{/* A button, which the keyboard reaches, opens the hidden picker (app/composer.js), as the composer's does. */}
+				{/* A button, which the keyboard reaches, opens the hidden picker (app/library.js), as the composer's does. */}
 				<button type="button" class="btn" data-variant="outline" data-size="sm" data-library-pick>
 					<PlusIcon />
 					{t(language, "libraryUpload")}

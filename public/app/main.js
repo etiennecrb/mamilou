@@ -13,6 +13,7 @@ import "./panel.js";
 import "./screens.js";
 import "./apps.js";
 import "./notes.js";
+import "./library.js";
 import "./sidebar.js";
 import "./connection.js";
 import "./settings.js";
