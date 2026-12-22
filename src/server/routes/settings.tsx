@@ -3,15 +3,9 @@ import { CatalogError, MODES_LISTED } from "../../agent/catalog-model.ts";
 import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent/modes.ts";
 import { NAME_MAX } from "../../agent/people.ts";
 import { t } from "../../i18n.ts";
+import { ADMINISTRATORS, ConnectorRow, OwnModeLine, ownModeText } from "../../ui/connector-settings.tsx";
 import { problemText } from "../../ui/connectors.tsx";
-import {
-	ADMINISTRATORS,
-	AppsSettings,
-	ConnectorRow,
-	OwnModeLine,
-	ownModeText,
-	SettingsPicture,
-} from "../../ui/settings.tsx";
+import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { fileResponse } from "../files.tsx";
 import { ownModesOf, viewerOf } from "../frame.tsx";
