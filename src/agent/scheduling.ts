@@ -25,6 +25,7 @@ import {
 	type Schedule,
 	ScheduleError,
 	type ScheduleFields,
+	type ScheduleProposal,
 	ScheduleRuns,
 	Schedules,
 	type SchedulingData,
@@ -122,64 +123,20 @@ export function scheduler(deps: SchedulerDeps) {
 			// choice then.
 			const project = projectNote(await readNotes(harness, context), proposal.project?.id);
 			const whose = project === undefined ? (family ?? proposal.family) : project.owner === undefined;
-			let schedule = proposal.id;
-			let missed: SchedulingData["missed"];
-			let paused = false;
-			if (approved && action === "create") {
-				schedule = await harness.commit(async (tx) => {
-					const picked = await models.pickedIn(tx, conversation.id);
-					if (typeof entry === "string" && entry !== picked) {
-						models.check(entry);
-					}
-					const fields = {
-						...proposal,
-						family: whose,
-						project: proposal.project?.id,
-						entry: entry === undefined ? picked : (entry ?? undefined),
-					};
-					if (nextDue(fields.rule, now(), timeZone) === undefined) {
-						return undefined;
-					}
-					// A decision that commits just after its conversation was deleted doesn't name it (`isForgotten`).
-					const from = (await isForgotten(tx, conversation.id)) ? undefined : conversation.id;
-					const doc = await tx.doc(Schedules);
-					const made = addSchedule(doc, fields, person, now(), { from, call, language });
-					if (made.clock === undefined) {
-						await Clock.arm(tx, made);
-					}
-					return made.id;
-				}, context);
-			} else if (approved) {
-				let old: number | undefined;
-				missed = await harness.commit(async (tx) => {
-					const doc = await tx.doc(Schedules);
-					const found = doc.schedules.find((candidate) => candidate.id === proposal.id);
-					if (found === undefined || !reachable(found, person) || found.archived === true) {
-						return "gone";
-					}
-					if (found.changedAt !== proposal.version) {
-						return "stale";
-					}
-					if (action === "delete") {
-						old = await dropSchedule(tx, found.id);
-						return undefined;
-					}
-					old = rewrite(found, proposal, person, language) ? await Clock.arm(tx, found) : undefined;
-					paused = found.paused === true;
-					return undefined;
-				}, context);
-				await stopClock(old, proposal.id);
-			}
+			const making = approved && action === "create";
+			const schedule = making
+				? await makeProposed(conversation, call, proposal, { family: whose, entry }, language, person)
+				: proposal.id;
+			const changed = approved && !making ? await changeProposed(proposal, language, person) : {};
 			const data: SchedulingData = {
 				call,
 				action,
 				approved,
 				title: proposal.title,
 				by: person,
-				...(approved && action === "create" ? { family: whose } : {}),
+				...(making ? { family: whose } : {}),
 				...(schedule === undefined ? {} : { schedule }),
-				...(paused ? { paused } : {}),
-				...(missed === undefined ? {} : { missed }),
+				...changed,
 			};
 			return sendDecision(conversation, person, language, {
 				requestId,
@@ -187,6 +144,71 @@ export function scheduler(deps: SchedulerDeps) {
 				entry: { kind: SCHEDULING, data },
 			});
 		});
+	}
+
+	/**
+	 * Make the new schedule `proposal` says, inside one commit: the family's or `person`'s, on the entry of MODELS its
+	 * card posted, its clock armed. Its id; `undefined` when its time passed since the card was shown.
+	 */
+	async function makeProposed(
+		conversation: Conversation,
+		call: string,
+		proposal: ScheduleProposal,
+		{ family, entry }: { family: boolean; entry: string | null | undefined },
+		language: Language,
+		person: string,
+	): Promise<number | undefined> {
+		return harness.commit(async (tx) => {
+			const picked = await models.pickedIn(tx, conversation.id);
+			if (typeof entry === "string" && entry !== picked) {
+				models.check(entry);
+			}
+			const fields = {
+				...proposal,
+				family,
+				project: proposal.project?.id,
+				entry: entry === undefined ? picked : (entry ?? undefined),
+			};
+			if (nextDue(fields.rule, now(), timeZone) === undefined) {
+				return undefined;
+			}
+			// A decision that commits just after its conversation was deleted doesn't name it (`isForgotten`).
+			const from = (await isForgotten(tx, conversation.id)) ? undefined : conversation.id;
+			const doc = await tx.doc(Schedules);
+			const made = addSchedule(doc, fields, person, now(), { from, call, language });
+			if (made.clock === undefined) {
+				await Clock.arm(tx, made);
+			}
+			return made.id;
+		}, context);
+	}
+
+	/**
+	 * Make the change or the deletion `proposal` says, inside one commit, to the schedule as its card showed it. What the
+	 * decision tells of it: that the schedule is paused, or why nothing was done (`missed`).
+	 */
+	async function changeProposed(
+		proposal: ScheduleProposal,
+		language: Language,
+		person: string,
+	): Promise<Pick<SchedulingData, "paused" | "missed">> {
+		type Applied = Pick<SchedulingData, "paused" | "missed"> & { clock?: number };
+		const { clock, ...told } = await harness.commit(async (tx): Promise<Applied> => {
+			const found = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === proposal.id);
+			if (found === undefined || !reachable(found, person) || found.archived === true) {
+				return { missed: "gone" };
+			}
+			if (found.changedAt !== proposal.version) {
+				return { missed: "stale" };
+			}
+			if (actionOf(proposal) === "delete") {
+				return { clock: await dropSchedule(tx, found.id) };
+			}
+			const old = rewrite(found, proposal, person, language) ? await Clock.arm(tx, found) : undefined;
+			return { clock: old, ...(found.paused === true ? { paused: true } : {}) };
+		}, context);
+		await stopClock(clock, proposal.id);
+		return told;
 	}
 
 	/**
