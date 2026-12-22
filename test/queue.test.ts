@@ -97,6 +97,31 @@ test("Send now on a message that is no longer queued changes nothing", async () 
 	}
 });
 
+test("Send now on a message that a failed run left waiting sends it once", async () => {
+	const agent = await openAgent();
+	const me = agent.as(OWNER);
+	let conversation: Conversation | undefined;
+	try {
+		conversation = await me.get(await me.start({ text: "please fail", files: [] }, "queue-failed", "en"));
+		assert.ok(conversation);
+		await me.send(conversation, { text: "what did I miss", files: [] }, "queue-left", "en");
+		await conversation.waitForIdle(context);
+		const [left] = await inboxOf(conversation);
+		assert.equal(left?.mode, "followUp", "it waits, with no run to end");
+
+		assert.equal(await me.steer(conversation, left.id, "en"), "steered");
+		await conversation.waitForIdle(context);
+		const entries = (await conversation.entries({ order: "ascending" }, 100, undefined, context)).items;
+		const said = entries.filter((entry) => isMessageEntry(entry) && JSON.stringify(entry.data).includes("I miss"));
+		assert.equal(said.length, 1, "the message was placed once");
+		assert.equal(entries.at(-1)?.kind, "pi.assistant", "and answered");
+		assert.deepEqual(await inboxOf(conversation), []);
+	} finally {
+		await conversation?.abort(context);
+		await agent.close();
+	}
+});
+
 test("a card's answer that waits is quoted as the page words it when a Stop withdraws it", async () => {
 	// A round that holds a call for approval and reads the clock: the run goes on, so the card's answer waits.
 	const held = fauxToolCall("note_edit", { note: "Shopping list", append: "- [ ] milk" }, { id: "held-1" });

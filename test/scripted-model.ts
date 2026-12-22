@@ -7,17 +7,22 @@ import { devModelProvider } from "../src/agent/dev-model.ts";
 import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
 import { withoutContext } from "../src/agent/text.ts";
 
+/** An answer of the test's own; a promise holds it back until the test gives it. */
+type Scripted = AssistantMessage | Promise<AssistantMessage>;
+
 /**
- * The models for `openAgent`: a message is answered first with what `answers` holds under its text, all at once, then
- * by the dev model, which answers every other message and request.
+ * The models for `openAgent`: a message is answered first with what `answers` holds under its text (after its writer's
+ * name in a shared conversation, as the model reads it), all at once, then by the dev model, which answers every other
+ * message and request.
  */
-export function scriptedModels(answers: Readonly<Record<string, AssistantMessage>>): BuiltModels {
+export function scriptedModels(answers: Readonly<Record<string, Scripted>>): BuiltModels {
 	const dev = devModelProvider();
 	const left = new Map(Object.entries(answers));
 	const scripted: Provider = {
 		...dev,
 		streamSimple: (model, transcript, options) => {
-			const last = transcript.messages.at(-1);
+			// The app may change its instructions after a message: they follow it.
+			const last = transcript.messages.findLast((message) => message.role !== "system");
 			const asked = last?.role === "user" ? contentText(last.content) : "";
 			const said = withoutContext(asked);
 			// Only a message has a <context> block before it: the request for its conversation's title does not.
@@ -26,11 +31,18 @@ export function scriptedModels(answers: Readonly<Record<string, AssistantMessage
 				return dev.streamSimple(model, transcript, options);
 			}
 			left.delete(said);
-			const message = { ...answer, api: model.api, provider: model.provider, model: model.id };
 			const stream = createAssistantMessageEventStream();
-			stream.push({ type: "start", partial: message });
-			stream.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : "stop", message });
-			stream.end(message);
+			void (async () => {
+				const message = { ...(await answer), api: model.api, provider: model.provider, model: model.id };
+				const { stopReason } = message;
+				stream.push({ type: "start", partial: message });
+				stream.push(
+					stopReason === "error"
+						? { type: "error", reason: "error", error: message }
+						: { type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message },
+				);
+				stream.end(message);
+			})();
 			return stream;
 		},
 	};
