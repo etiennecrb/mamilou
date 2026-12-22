@@ -47,7 +47,7 @@ type AppExtensionsDeps = {
 /**
  * Install the app's extensions in a new registry. A new conversation has those of `head` and `tail`, the connectors'
  * between them, and with a connector its `extras`. No conversation starts with `scheduledRun`: a run adds it, and drops
- * it once done (`settleRun` in `scheduling.ts`).
+ * it once done (`settleRun` in `scheduled-runs.ts`).
  */
 export function appExtensions({ settings, store, now, computer, familyApps, skills, later }: AppExtensionsDeps) {
 	const { timeZone } = settings;

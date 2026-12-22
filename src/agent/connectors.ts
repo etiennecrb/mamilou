@@ -6,7 +6,7 @@
 //
 // A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
 // then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A conversation's person is its owner, a shared one's too, and
-// a scheduled run's the schedule's owner (`runConversation` in `scheduling.ts`). Before each message the conversation's
+// a scheduled run's the schedule's owner (`runConversation` in `scheduled-runs.ts`). Before each message the conversation's
 // agent is set to what that gives, so a person's later choice reaches the conversations they already started, except
 // where one has a switch of its own. A conversation that has a connector off has its extensions removed from its
 // `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's (`takesLibraryAway`): its
