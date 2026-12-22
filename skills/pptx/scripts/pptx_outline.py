@@ -20,19 +20,28 @@ def cm(value) -> str:
     return "?" if value is None else f"{Emu(value).cm:.1f}"
 
 
+def named(kind: str, read) -> str:
+    """`kind` with the type `read` gives, or alone when python-pptx has no name for it (a 3-D pie, a line drawn as a
+    shape)."""
+    try:
+        return f"{kind} {read().name.lower()}"
+    except (AttributeError, LookupError, NotImplementedError, ValueError):
+        return kind
+
+
 def kind_of(shape) -> str:
     if shape.is_placeholder:
         return f"placeholder {shape.placeholder_format.type.name.lower()}"
     if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
         return "picture"
     if shape.has_chart:
-        return f"chart {shape.chart.chart_type.name.lower()}"
+        return named("chart", lambda: shape.chart.chart_type)
     if shape.has_table:
         return "table"
     if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
         return "group"
     if shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE:
-        return f"shape {shape.auto_shape_type.name.lower()}" if shape.auto_shape_type else "shape"
+        return named("shape", lambda: shape.auto_shape_type)
     return (shape.shape_type.name.lower() if shape.shape_type else "shape").replace("_", " ")
 
 
