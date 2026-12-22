@@ -134,8 +134,8 @@ export function signIns(deps: SignInDeps) {
 	/**
 	 * The store pi-mcp's provider keeps `target`'s sign-in in: their sealed state, with the connector's registered client
 	 * when theirs has none. A state is opened once while it stays the same: pi-mcp reads it for every request. Only a
-	 * sign-in under way saves here, starting a person's record or replacing a key they typed; a call's renewal has its
-	 * own way (`renew`).
+	 * sign-in under way saves here, starting a person's record or replacing a key they typed, and only while what it is
+	 * for is still there; a call's renewal has its own way (`renew`).
 	 */
 	function storeOf(target: SignInTarget, { address: serverUrl, client }: SignInServer): McpOAuthStateStore {
 		const { sealer: seal } = ready();
@@ -159,6 +159,9 @@ export function signIns(deps: SignInDeps) {
 			},
 			async save(state) {
 				await harness.commit(async (tx) => {
+					if (serverIn(await tx.doc(Catalog), target) === undefined) {
+						throw new CatalogError("gone");
+					}
 					const doc = await tx.doc(SignInsDoc);
 					doc.people[target.person] = {
 						...doc.people[target.person],
