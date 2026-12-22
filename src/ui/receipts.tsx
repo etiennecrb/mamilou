@@ -19,7 +19,10 @@ import type { Draw, Item } from "./turn.tsx";
 /** A note an answer changed, as its chip shows it: the first call that changed it, and the revisions around its calls. */
 type Receipt = { call: string; title: string; edit?: EditRevisions };
 
-/** The notes a turn's steps changed, by note id, in the order first changed. A failed edit changed nothing. */
+/**
+ * The notes a turn's steps changed, by note id, in the order first changed. A failed edit changed nothing, nor did one
+ * that left its note at the revision it had.
+ */
 function receiptsOf(items: readonly Item[], results: Draw["results"]): Map<number, Receipt> {
 	const notes = new Map<number, Receipt>();
 	for (const item of items) {
@@ -32,6 +35,9 @@ function receiptsOf(items: readonly Item[], results: Draw["results"]): Map<numbe
 			continue;
 		}
 		const revisions = editRevisionsOf(result.details);
+		if (revisions !== undefined && revisions.before === revisions.after) {
+			continue;
+		}
 		const was = notes.get(note.id);
 		if (was === undefined) {
 			notes.set(note.id, { call: item.part.id, title: note.title, edit: revisions });

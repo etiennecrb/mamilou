@@ -3778,6 +3778,24 @@ test("an answer that saved to a note ends with a chip that opens it, one per not
 	assert.equal(out.match(/class="receipt"/g)?.length, 1);
 });
 
+test("an edit that left the note as it was makes no chip, and its answer's others keep theirs", async () => {
+	const chips = async (...revisions: { before: number; after: number }[]) => {
+		const ids = revisions.map((_, index) => `e${index + 1}`);
+		const entries = [
+			user("add milk"),
+			calls(ids.map((id) => toolCall(id, "note_edit"))),
+			...revisions.map((revision, index) =>
+				toolResult(ids[index] ?? "", "note_edit", { note: { id: 7, title: "Groceries" }, revision }),
+			),
+			assistant("It was there already."),
+		];
+		return (await html(Entries({ view: view(entries), language: "en" }))).match(/id="receipt-e\d"/g) ?? [];
+	};
+	assert.deepEqual(await chips({ before: 4, after: 4 }), [], "milk was on the list");
+	assert.deepEqual(await chips({ before: 4, after: 4 }, { before: 4, after: 5 }), ['id="receipt-e2"']);
+	assert.deepEqual(await chips({ before: 4, after: 5 }, { before: 5, after: 5 }), ['id="receipt-e1"']);
+});
+
 test("a note's chip offers Undo, asks first once the note changed since, and offers Redo once undone, in both languages", async () => {
 	const { initialNotes } = await import("../src/agent/note-model.ts");
 	type Note = import("../src/agent/note-model.ts").Note;
