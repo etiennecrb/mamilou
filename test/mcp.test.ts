@@ -12,6 +12,8 @@ import {
 } from "@earendil-works/pi-mcp";
 import {
 	bearerAuth,
+	type Callers,
+	keptScreenOf,
 	keyedFetch,
 	type McpConnection,
 	type McpServer,
@@ -384,6 +386,26 @@ test("a call goes through though its server is built again while what goes aroun
 	assert.deepEqual(result?.output, [{ type: "text", text: "result" }]);
 	assert.equal(calls.length, 1);
 	await mcp.close();
+});
+
+test("a screen kept with its call says whom the call acted as, where each caller has a connection of their own", async () => {
+	const page = "ui://exa/upload.html";
+	const panel: Tool = { name: "ask", inputSchema: { type: "object" }, _meta: { ui: { resourceUri: page } } };
+	const { connection } = fake({ result: () => ({ content: [], structuredContent: { path: "a.csv" } }) });
+	const options = { name: "exa", url: "https://example.com/mcp", screens: true, connect: async () => connection };
+	const kept = async (callers?: Callers) => {
+		const mcp = storedMcpServer(options, { tools: [panel] }, "Exa.", { keepsScreen: () => true }, undefined, callers);
+		const result = await firstTool(mcp).execute({}, { conversationId: 1 } as never, {} as never);
+		await mcp.close();
+		assert.ok(result);
+		const { panel: stored } = result.details as { panel: unknown };
+		assert.deepEqual(keptScreenOf(result.details), stored, "read back whole");
+		return stored;
+	};
+	const as = "own zoe@example.com";
+	const drawn = { page, result: { path: "a.csv" } };
+	assert.deepEqual(await kept({ of: async () => as, optionsFor: () => options }), { ...drawn, as });
+	assert.deepEqual(await kept(), drawn, "none for a server whose calls all go as one");
 });
 
 test("a request a deadline of its own ended, as one for a token, is a call that got no answer, as a lost connection is", async () => {

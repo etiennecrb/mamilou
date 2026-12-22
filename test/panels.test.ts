@@ -256,6 +256,30 @@ test("a draft's upload panel in a private conversation sends as the family's acc
 	assert.equal(calls.length, before + 3, "and the family's list is not read again");
 });
 
+test("a draft's upload panel goes on as its call went, though its conversation is shared or made private meanwhile", async () => {
+	const { apps, callers } = await panelApps();
+	const part = { app: ASKED.app, path: ASKED.path, size: 10, offset: 0, data: "aGVsbG8=" };
+	const sentAs = async (as: string, shared?: true) => {
+		await apps.click(
+			{
+				app: "compta",
+				panel: { tool: "ask_for_data_file", input: { app: "compta" }, kept: { page: PANEL, result: ASKED, as } },
+				...(shared === undefined ? {} : { shared }),
+			},
+			"upload_file",
+			part,
+			OWNER,
+		);
+		return callers.at(-1);
+	};
+	assert.equal(
+		await sentAs(`own ${OWNER}`, true),
+		`family ${OWNER}`,
+		"their own draft's, shared since: never the family's draft of that name, whatever the family's group may take",
+	);
+	assert.equal(await sentAs("family"), undefined, "the family's draft's, private since: still the family's account");
+});
+
 test("a screen given `message` says so when it starts, and its messages go there in text, the person's role only", async () => {
 	type Sent = { id?: unknown; result?: unknown; error?: { code: number } };
 	const { screenHost } = (await import(new URL("../public/app/mcp-apps.js", import.meta.url).href)) as {

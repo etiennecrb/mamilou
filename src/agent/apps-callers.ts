@@ -7,7 +7,7 @@ import type { AppsLists } from "./apps-lists.ts";
 import { type AppRow, FAMILY_LOGIN, objectOf, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";
 import { AppsError } from "./apps-reach.ts";
 import { isBuilderTool, worksOnADraft } from "./apps-service.ts";
-import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import { type AppsCaller, type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import type { Conversations } from "./conversations.ts";
 
 /** What the model reads when the person whose turn it is may not build apps. */
@@ -107,25 +107,35 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 	}
 
 	/**
+	 * Whether the call that drew `panel` went as the family's account. One made before the app kept whom it went as is
+	 * told by the conversation, shared or not now, and the app it named, since the service's answer names it alone: in a
+	 * private one, a draft's call that named one of the family's apps went so, or was refused and drew no panel.
+	 */
+	function wentAsFamily({ tool, input, kept }: NonNullable<ScreenCall["panel"]>, shared: boolean): boolean {
+		if (kept?.as !== undefined) {
+			return kept.as === callerKey(FAMILY_CALLER);
+		}
+		return shared || familyDraftNamed(tool, input) !== undefined;
+	}
+
+	/**
 	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
-	 * conversation; but a builder's panel acts as the family's account where its call did, in a shared conversation, or
-	 * for one of the family's apps it named in a private one; for a viewer who may build, and to no one else (AppsError
-	 * `barred`). The conversation's audience is read with the call (`shown` in `apps-pages.ts`), never the page's to say.
+	 * conversation; but a builder's panel as the family's account where its call went as it, for a viewer who may build,
+	 * and to no one else (AppsError `barred`). The conversation's audience is read with the call (`shown` in
+	 * `apps-pages.ts`), never the page's to say.
 	 */
 	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
 		const { panel } = call;
+		const shared = call.shared === true;
 		if (panel !== undefined && isBuilderTool(panel.tool)) {
 			if (!(await mayBuild(viewer))) {
 				throw new AppsError("barred");
 			}
-			// As its call went, by the app it named, since the service's answer names it alone: in a private conversation, a
-			// draft's call that named one of the family's apps went as the family's account, or was refused and drew no
-			// panel.
-			if (call.shared === true || familyDraftNamed(panel.tool, panel.input) !== undefined) {
+			if (wentAsFamily(panel, shared)) {
 				return FAMILY_CALLER;
 			}
 		}
-		return { person: viewer, scope: call.shared === true ? "family" : "own" };
+		return { person: viewer, scope: shared ? "family" : "own" };
 	}
 
 	return { mayBuild, callerOf, screenCaller };
