@@ -152,6 +152,37 @@ export class SignInHeldError extends McpOAuthAuthorizationRequiredError {
 	override name = "SignInHeldError";
 }
 
+/** How much of a refusal is read, in characters: pi-mcp quotes less of one. */
+const REFUSAL_MAX = 8 * 1024;
+
+/**
+ * `response` to a request that carried `keys`, the values of its headers: when it is a refusal, its words without them.
+ * Servers repeat a key they refuse (`Incorrect API key provided: …`), and the model and the log read a refusal.
+ */
+async function withoutKeys(response: Response, keys: readonly string[]): Promise<Response> {
+	if (response.ok || response.body === null) {
+		return response;
+	}
+	const decoder = new TextDecoder();
+	let said = "";
+	try {
+		for await (const chunk of response.body) {
+			said += decoder.decode(chunk, { stream: true });
+			if (said.length >= REFUSAL_MAX) {
+				break;
+			}
+		}
+	} catch {
+		// Cut off: what came of it says enough.
+	}
+	// Whole, and without the word before it, such as `Bearer`.
+	for (const secret of keys.flatMap((key) => [key, key.replace(/^\S+ /, "")])) {
+		said = secret === "" ? said : said.replaceAll(secret, "[key]");
+	}
+	// Without its reason, which a Response takes in Latin-1 alone and nothing reads, nor a status past the last it takes.
+	return new Response(said, { status: Math.min(response.status, 599), headers: response.headers });
+}
+
 /**
  * `send` with a person's own key added to each request, in header `header`: `key` gives it, read again for each
  * request, so a key changed or forgotten takes effect at the next one, the requests of a session already open included.
@@ -169,7 +200,7 @@ export function keyedFetch(send: McpFetch, header: string, key: () => Promise<Re
 		const response = await send(input, { ...init, headers });
 		const { status } = response;
 		if (status !== 401 && status !== 403) {
-			return response;
+			return withoutKeys(response, [sent.value]);
 		}
 		await response.body?.cancel().catch(() => undefined);
 		if (sent.forget === undefined) {
@@ -477,7 +508,11 @@ function keeper(options: McpServerOptions): Keeper {
 	const callTimeoutMs = options.callTimeoutMs ?? CALL_TIMEOUT_MS;
 	const server = options.name;
 	// The headers carry the server's API key: a redirect, to whatever host, must not take it along.
-	const send: McpFetch = options.fetch ?? ((input, init) => fetch(input, { ...init, redirect: "error" }));
+	const ask: McpFetch = options.fetch ?? ((input, init) => fetch(input, { ...init, redirect: "error" }));
+	const send: McpFetch = async (input, init) => {
+		const signedIn = new Headers(init?.headers).get("authorization") ?? "";
+		return withoutKeys(await ask(input, init), [...Object.values(options.headers ?? {}), signedIn]);
+	};
 
 	const connect = async (): Promise<McpConnection> => {
 		if (options.connect !== undefined) {

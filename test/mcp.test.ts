@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mock, test } from "node:test";
+import { inspect } from "node:util";
 import {
 	type CallToolResult,
 	McpConnectionClosedError,
@@ -11,6 +12,7 @@ import {
 } from "@earendil-works/pi-mcp";
 import {
 	bearerAuth,
+	keyedFetch,
 	type McpConnection,
 	type McpServer,
 	mcpToolName,
@@ -884,6 +886,57 @@ test("a call that starts as a server each person signs in to closes opens no con
 		assert.ok(
 			opened.every((connection) => connection.closed),
 			`none left open, ${wait} turns after the call began`,
+		);
+	}
+});
+
+test("a refusal that repeats the key it was sent is read without it, whoever's key it was", async () => {
+	const url = "https://mcp.example.com/mcp";
+	const repeating: typeof fetch = async (_input, init) => {
+		const headers = new Headers(init?.headers);
+		const sent = headers.get("authorization") ?? headers.get("x-api-key");
+		return Response.json({ error: `Incorrect API key provided: ${sent}` }, { status: 500 });
+	};
+	const token = { token: async () => "CANARY", refused: async () => undefined };
+	const reads = {
+		"the family's": readMcpServer({ name: "x", url, headers: { "x-api-key": "CANARY" }, fetch: repeating }),
+		"a sign-in's": readMcpServer({ name: "x", url, authProvider: bearerAuth(token), fetch: repeating }),
+		"a person's own": readMcpServer({
+			name: "x",
+			url,
+			fetch: keyedFetch(repeating, "authorization", async () => ({ value: "Bearer CANARY" })),
+		}),
+	};
+	for (const [whose, read] of Object.entries(reads)) {
+		await assert.rejects(read, (error: Error) => {
+			// As the model reads it, and as the log writes it whole.
+			assert.match(error.message, /Incorrect API key provided: /, whose);
+			assert.ok(!inspect(error).includes("CANARY"), whose);
+			return true;
+		});
+	}
+});
+
+test("a refusal under a status or a reason that a Response cannot be made with still says what it says", async () => {
+	for (const [status, reason] of [
+		[999, "Request denied"],
+		[503, "Indisponible — réessayez"],
+	] as const) {
+		// What `fetch` hands over has any of them, as the server sent it.
+		const refusing = async () =>
+			Object.defineProperties(new Response("come back later", { status: 500 }), {
+				status: { value: status },
+				statusText: { value: reason },
+			});
+		await assert.rejects(
+			readMcpServer({
+				name: "x",
+				url: "https://mcp.example/mcp",
+				headers: { "x-api-key": "CANARY" },
+				fetch: refusing,
+			}),
+			/status \d+: come back later/,
+			reason,
 		);
 	}
 });
