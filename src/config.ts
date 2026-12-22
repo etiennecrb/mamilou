@@ -11,7 +11,7 @@ const appDir = fileURLToPath(new URL("..", import.meta.url));
  * Where a single local instance keeps its state. A relative DATA_DIR is read from the current directory, like any
  * path given on a command line; the default is the app's own `data/`, whichever directory it is started from.
  */
-const dataDir = env.DATA_DIR === undefined ? join(appDir, "data") : resolve(env.DATA_DIR);
+const dataDir = resolve(setting("DATA_DIR") ?? join(appDir, "data"));
 
 /** PORT as a number; 0 lets the system pick a free port. A typo stops the start instead of becoming NaN. */
 function portOf(value: string | undefined): number {
@@ -571,16 +571,16 @@ const DATABASE_FILE = "app.sqlite";
 
 export const config = {
 	/** What the family calls the assistant, when ASSISTANT_NAME says: else the software's name, Mamilou. */
-	assistantName: assistantNameOf(env.ASSISTANT_NAME?.trim() || undefined),
+	assistantName: assistantNameOf(setting("ASSISTANT_NAME")),
 	port: portOf(env.PORT),
 	/** The interface to listen on: loopback unless HOST says otherwise (`0.0.0.0` to reach it from another device). */
-	host: env.HOST ?? "127.0.0.1",
+	host: setting("HOST") ?? "127.0.0.1",
 	dataDir,
 	databasePath: join(dataDir, DATABASE_FILE),
 	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/files.ts`). */
 	filesDir: join(dataDir, "files"),
 	/** The named models and the role of each; without MODELS, the local fake model, "faux/faux-1", is every role. */
-	models: modelsOf(env.MODELS?.trim() || undefined),
+	models: modelsOf(setting("MODELS")),
 	/**
 	 * Dictation's speech-to-text, an OpenAI-compatible endpoint, with its key and its price per audio minute. Without
 	 * it there is no mic button.
@@ -592,16 +592,16 @@ export const config = {
 	 */
 	speech: speechOf(setting("SPEECH")),
 	/** Exa API key: connects Exa's MCP server, which supplies the web tools. Without it there are none. */
-	exaApiKey: env.EXA_API_KEY?.trim() || undefined,
+	exaApiKey: setting("EXA_API_KEY"),
 	/** Google Maps Platform API key: connects Google's Maps Grounding Lite MCP server (places, weather, routes). */
-	googleMapsApiKey: env.GOOGLE_MAPS_API_KEY?.trim() || undefined,
+	googleMapsApiKey: setting("GOOGLE_MAPS_API_KEY"),
 	/**
 	 * Google Maps Platform key for the Maps Embed API: the maps the assistant shows. It is in the page, so the browser
 	 * sees it: restrict it to that API and the app's domain. Without it the assistant shows no map.
 	 */
-	googleMapsEmbedKey: env.GOOGLE_MAPS_EMBED_KEY?.trim() || undefined,
+	googleMapsEmbedKey: setting("GOOGLE_MAPS_EMBED_KEY"),
 	/** The family's Google Calendar, which the assistant reads and changes with the person's approval. */
-	googleCalendar: calendarOf(env.GOOGLE_CALENDAR_KEY?.trim() || undefined, env.GOOGLE_CALENDAR_ID?.trim() || undefined),
+	googleCalendar: calendarOf(setting("GOOGLE_CALENDAR_KEY"), setting("GOOGLE_CALENDAR_ID")),
 	/**
 	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds only
 	 * connectors that take no key, and the built-in ones keep the deployment's.
@@ -610,14 +610,14 @@ export const config = {
 	/** The deployment's own Cliquet, run in embed mode beside the app, and its embed API's secret, or none. */
 	cliquet: cliquetOf(setting("CLIQUET_URL"), setting("CLIQUET_EMBED_TOKEN")),
 	/** The app's own address, which a connector's sign-in comes back to; without it no connector takes a sign-in. */
-	appUrl: appUrlOf(env.APP_URL?.trim() || undefined),
+	appUrl: appUrlOf(setting("APP_URL")),
 	/** Where `bash`, `read`, `write` and `edit` run: a Fly Sprite, this machine's Docker, or nowhere. */
 	sandbox: sandboxOf({
-		token: env.SPRITES_TOKEN?.trim() || undefined,
-		spriteName: env.SPRITE_NAME?.trim() || undefined,
-		socket: env.DOCKER_SOCKET?.trim() || undefined,
-		image: env.SANDBOX_IMAGE?.trim() || undefined,
-		name: env.SANDBOX_NAME?.trim() || undefined,
+		token: setting("SPRITES_TOKEN"),
+		spriteName: setting("SPRITE_NAME"),
+		socket: setting("DOCKER_SOCKET"),
+		image: setting("SANDBOX_IMAGE"),
+		name: setting("SANDBOX_NAME"),
 	}),
 	/**
 	 * The contact the Commons tools give Wikimedia in their User-Agent (`agent/commons.ts`): the owner's address. Without
