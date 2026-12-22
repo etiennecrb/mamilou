@@ -132,6 +132,26 @@ function SettingsRow({
 	);
 }
 
+/** A row that leads to a page. Without an icon (`lead`), its words line up with those of the row above it. */
+function SettingsLink({ href, lead, label, hint }: { href: string; lead?: Child; label: string; hint?: string }) {
+	return (
+		<a class="settings-row settings-row-link" href={href}>
+			{lead === undefined ? (
+				<span class="settings-row-lead w-4" aria-hidden="true" />
+			) : (
+				<span class="settings-row-lead">{lead}</span>
+			)}
+			<span class="settings-row-text">
+				<span class="settings-row-label">{label}</span>
+				{hint !== undefined && <span class="settings-row-hint">{hint}</span>}
+			</span>
+			<span class="settings-row-chevron">
+				<ChevronRightIcon />
+			</span>
+		</a>
+	);
+}
+
 /**
  * Their picture, or initial, with their name and address and the buttons that change and remove it, the first row of
  * You. A picture picked goes up as the small square app/settings.js draws from it (`data-picture-input`), and the
@@ -260,35 +280,18 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 						hint={monthSpendOf(viewer.spend, language)}
 						lead={<CircleDollarSignIcon />}
 					/>
-					{viewer.owner === true && (
-						<a class="settings-row settings-row-link" href="/usage">
-							{/* Under the spend's coin, so both labels line up. */}
-							<span class="settings-row-lead w-4" aria-hidden="true" />
-							<span class="settings-row-text">
-								<span class="settings-row-label">{t(language, "usageManage")}</span>
-							</span>
-							<span class="settings-row-chevron">
-								<ChevronRightIcon />
-							</span>
-						</a>
-					)}
+					{viewer.owner === true && <SettingsLink href="/usage" label={t(language, "usageManage")} />}
 				</div>
 			)}
 			<AppsSettingsSlot />
 			{viewer.signOut !== undefined && (
 				<div class="settings-card">
-					<a class="settings-row settings-row-link" href={viewer.signOut}>
-						<span class="settings-row-lead">
-							<LogOutIcon />
-						</span>
-						<span class="settings-row-text">
-							<span class="settings-row-label">{t(language, "signOut")}</span>
-							<span class="settings-row-hint">{t(language, "signOutHint")}</span>
-						</span>
-						<span class="settings-row-chevron">
-							<ChevronRightIcon />
-						</span>
-					</a>
+					<SettingsLink
+						href={viewer.signOut}
+						lead={<LogOutIcon />}
+						label={t(language, "signOut")}
+						hint={t(language, "signOutHint")}
+					/>
 				</div>
 			)}
 		</>
@@ -693,17 +696,7 @@ function ConnectorSettings({
 			<p class="settings-note">{t(language, "connectorsHint")}</p>
 			{owner && (
 				<div class="settings-card">
-					<a class="settings-row settings-row-link" href="/connectors">
-						<span class="settings-row-lead">
-							<PlugIcon />
-						</span>
-						<span class="settings-row-text">
-							<span class="settings-row-label">{t(language, "connectorsManage")}</span>
-						</span>
-						<span class="settings-row-chevron">
-							<ChevronRightIcon />
-						</span>
-					</a>
+					<SettingsLink href="/connectors" lead={<PlugIcon />} label={t(language, "connectorsManage")} />
 				</div>
 			)}
 		</>

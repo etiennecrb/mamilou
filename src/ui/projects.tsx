@@ -17,21 +17,12 @@ import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
 import { EditFooter, ErrorAlert, InlineEdit, LineField } from "./form.tsx";
-import {
-	ArchiveIcon,
-	ArchiveRestoreIcon,
-	FolderIcon,
-	MessageSquareIcon,
-	NotebookIcon,
-	PlusIcon,
-	TrashIcon,
-	UsersIcon,
-} from "./icons.tsx";
+import { ArchiveIcon, FolderIcon, MessageSquareIcon, NotebookIcon, PlusIcon, UsersIcon } from "./icons.tsx";
 import { LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
 import { blockCut, markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
 import { type ChangedWords, type Names, type Titles, whoChanged } from "./notes.tsx";
-import { activeProjects, lastActive, ProjectRowMenu } from "./sidebar.tsx";
+import { activeProjects, lastActive, ProjectItems, ProjectRowMenu } from "./sidebar.tsx";
 
 /** The Projects page's New project, beside its title: the sidebar's + opens the same dialog (app/sidebar.js). */
 export function NewProjectButton({ language }: { language: Language }) {
@@ -430,52 +421,18 @@ export function ProjectView({
 }
 
 /**
- * The header's menu: give the project to the family, its owner only and once, archive it, or bring it back, which
- * answer with the page's content, and delete it, which asks first. The project's stream sends it again when the project
- * changes elsewhere.
+ * The header's menu, whose answer is the page's content. The project's stream sends it again when the project changes
+ * elsewhere.
  */
 export function ProjectMenu({ note, language }: { note: Note; language: Language }) {
 	const label = t(language, "projectActions");
-	const archived = note.state === "archived";
 	return (
 		<ActionsMenu id="project-menu" menu="project-menu" label={label} tooltip={label}>
-			{note.owner !== undefined && (
-				<button
-					type="button"
-					role="menuitem"
-					hx-post={`/notes/${note.id}/share`}
-					hx-target="#notes-main"
-					hx-swap="morph:innerHTML"
-					hx-confirm={t(language, "shareProjectQuestion", { title: note.title })}
-					data-confirm-label={t(language, "shareProjectConfirm")}
-					data-confirm-variant="primary"
-				>
-					<UsersIcon />
-					{t(language, "shareProject")}
-				</button>
-			)}
-			<button
-				type="button"
-				role="menuitem"
-				hx-post={`/projects/${note.id}/${archived ? "unarchive" : "archive"}`}
-				hx-target="#notes-main"
-				hx-swap="morph:innerHTML"
-			>
-				{archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-				{t(language, archived ? "unarchiveProject" : "archiveProject")}
-			</button>
-			{/* biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role. */}
-			<hr role="separator" />
-			<button
-				type="button"
-				role="menuitem"
-				data-variant="destructive"
-				data-project-delete={String(note.id)}
-				data-title={note.title}
-			>
-				<TrashIcon />
-				{t(language, "deleteProject")}
-			</button>
+			<ProjectItems
+				note={note}
+				swap={{ "hx-target": "#notes-main", "hx-swap": "morph:innerHTML" }}
+				language={language}
+			/>
 		</ActionsMenu>
 	);
 }
