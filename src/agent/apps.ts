@@ -32,6 +32,7 @@ import { AppsError, type AppsInstalled, appsReach, checkedApp, inFamily, textOf 
 import { appsScreens } from "./apps-screens.ts";
 import { APP_DELETE_TOOL } from "./apps-service.ts";
 import { appsSharing } from "./apps-sharing.ts";
+import { CliquetError } from "./cliquet.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import type { Conversations } from "./conversations.ts";
 import type { FileStore } from "./files.ts";
@@ -66,6 +67,18 @@ type AppsDeps = {
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
 	store: Pick<FileStore, "put" | "size">;
 };
+
+/**
+ * What a person who shared an app, or took it back, is told of `error`: Cliquet's refusal in its own words, or, for
+ * anything else, such as an outage, that the apps cannot be reached.
+ */
+function sharingError(error: unknown): AppsError {
+	if (error instanceof CliquetError && error.status < 500) {
+		return new AppsError("refused", error.message);
+	}
+	console.error("sharing an app with the family, or taking it back, failed", error);
+	return new AppsError("unreachable");
+}
 
 /**
  * The family's apps and each person's: their lists, read from the family's apps service, and what the app adds to the
@@ -168,7 +181,8 @@ export function familyApps(deps: AppsDeps) {
 		},
 		/**
 		 * Share person `person`'s own app `app` with the family, a person's act on the Apps page: only one of theirs, as
-		 * they reach it now, then the list read again. AppsError when it is not theirs, or Cliquet refused.
+		 * they reach it now, then the list read again. AppsError when it is not theirs, or it could not be shared
+		 * (`sharingError`).
 		 */
 		async share(person: string, app: string): Promise<void> {
 			const { row, login } = await ownApp(person, app);
@@ -176,7 +190,7 @@ export function familyApps(deps: AppsDeps) {
 			try {
 				shared = inFamily(row) || (await shareRow(row, login, { person, scope: "own" }));
 			} catch (error) {
-				throw new AppsError("refused", (error as Error).message);
+				throw sharingError(error);
 			}
 			if (!shared) {
 				throw new AppsError("unreachable");
@@ -185,14 +199,15 @@ export function familyApps(deps: AppsDeps) {
 		},
 		/**
 		 * Take person `person`'s own app `app` back from the family, a person's act on the Apps page: only one of theirs,
-		 * as they reach it now, then the list read again. AppsError when it is not theirs, or Cliquet refused.
+		 * as they reach it now, then the list read again. AppsError when it is not theirs, or it could not be taken back
+		 * (`sharingError`).
 		 */
 		async unshare(person: string, app: string): Promise<void> {
 			const { login } = await ownApp(person, app);
 			try {
 				await accounts?.unshareFromFamily(login, namePart(app));
 			} catch (error) {
-				throw new AppsError("refused", (error as Error).message);
+				throw sharingError(error);
 			}
 			await lists.refreshBoth(person);
 		},

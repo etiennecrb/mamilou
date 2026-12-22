@@ -28,9 +28,10 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { familyApps } = await import("../src/agent/apps.ts");
 const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } = await import("../src/agent/apps-prompt.ts");
-const { reachedOf } = await import("../src/agent/apps-reach.ts");
+const { AppsError, reachedOf } = await import("../src/agent/apps-reach.ts");
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
 const { CliquetPeople, FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
+const { CliquetError } = await import("../src/agent/cliquet.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
 const { Allowed, connectors } = await import("../src/agent/connectors.ts");
 const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
@@ -1372,6 +1373,35 @@ test("an app the model deleted is hidden no more, named whole or by its name alo
 			await apps.hooks().settled?.("delete_app", { app, confirm: "plan" }, { content: [] }, 1 as never);
 			assert.deepEqual((await apps.kept()).hidden[ZOE], ["leo/plan"], `${app}, of ${shared ? "the family" : "hers"}`);
 		}
+	}
+});
+
+test("sharing an app, or taking it back, says why Cliquet refused, and that the apps can't be reached for anything else", async (t) => {
+	t.mock.method(console, "error", () => {});
+	const own = { app: "zoe-a/plan", owner: "zoe-a", own: true, published: true, description: "", roles: [], groups: [] };
+	const reasonFor = async (failure: Error) => {
+		const fails = async () => {
+			throw failure;
+		};
+		const apps = appsOver({
+			service: screensOf(() => [own]).service,
+			accounts: { loginOf: async () => "zoe-a", shareWithFamily: fails, unshareFromFamily: fails } as never,
+		});
+		const told: unknown[] = [];
+		for (const change of [apps.share(ZOE, own.app), apps.unshare(ZOE, own.app)]) {
+			await change.catch((error) => told.push(error instanceof AppsError ? [error.reason, error.text] : error));
+		}
+		assert.deepEqual(told[0], told[1], "said the same both ways");
+		return told[0];
+	};
+	const refusal = new CliquetError(409, "zoe-a/plan needs a role: name one of parent and child.");
+	assert.deepEqual(await reasonFor(refusal), ["refused", refusal.message], "in Cliquet's own words");
+	for (const failure of [
+		new TypeError("fetch failed"),
+		new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+		new CliquetError(502, "Cliquet answered 502"),
+	]) {
+		assert.deepEqual(await reasonFor(failure), ["unreachable", undefined], failure.message);
 	}
 });
 
