@@ -1,6 +1,6 @@
 // The libraries in the interface, which it calls documents: a library's files on the Documents page and a project's,
 // where the person adds, describes, restores and removes them, and the card where they allow a conversation to read
-// some. The panel's file menu adds one of a conversation's files to the family's (`ui/panel.tsx`).
+// some. The panel's file menu adds one of a conversation's files to the family's (`ui/panel-overview.tsx`).
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";

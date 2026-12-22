@@ -58,7 +58,7 @@ import {
 	LibrarySection,
 	libraryPaths,
 } from "../src/ui/library.tsx";
-import { PanelBody } from "../src/ui/panel.tsx";
+import { PanelBody } from "../src/ui/panel-overview.tsx";
 
 const page = (at = 1_000): Source => ({ by: "page", at });
 const sha = (digit: string) => digit.repeat(64);
