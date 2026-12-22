@@ -1,10 +1,9 @@
 // The connectors' catalog as the app keeps it: what the owner decided about each connector, on their page
-// (`/connectors`). The built-in connectors are in the code (`connectors.ts`); here are their default, the key the owner
-// typed for one, and the modes the owner gave the tools that are not a catalog connector's. Beside them are the
-// connectors the owner added: a remote MCP server each, at a public https address (`address.ts`). Each is the
-// family's, with a key of the family's or none, or each person's (`isPersonal`), which each person connects with their
-// own sign-in (`signin.ts`), their own key, sent in the header the owner named after the word they named, or either
-// way.
+// (`/connectors`). The built-in connectors are in the code (`connector-model.ts`); here are their default, the key the
+// owner typed for one, and the modes the owner gave the tools that are not a catalog connector's. Beside them are the
+// connectors the owner added: a remote MCP server each, at a public https address (`address.ts`). Each is the family's,
+// with a key of the family's or none, or each person's (`isPersonal`), which each person connects with their own
+// sign-in (`signin.ts`), their own key, sent in the header the owner named after the word they named, or either way.
 //
 // The interface reads this module for its types and limits, so it reaches no configuration.
 
@@ -12,7 +11,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-durable";
 import type { AddressProblem } from "./address.ts";
 import { FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
-import type { ConnectorView, PersonalWays } from "./connectors.ts";
+import type { ConnectorView, PersonalWays } from "./connector-model.ts";
 import { mcpToolName } from "./mcp-names.ts";
 import type { Sealed } from "./seal.ts";
 import { visibleLine } from "./text.ts";

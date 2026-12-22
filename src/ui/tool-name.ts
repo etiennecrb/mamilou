@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 import { appCallLabel } from "../agent/apps-model.ts";
 import { namedByArguments } from "../agent/apps-service.ts";
-import { toolLabelKey } from "../agent/connectors.ts";
+import { toolLabelKey } from "../agent/connector-model.ts";
 import { humanizeToolName, type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import {

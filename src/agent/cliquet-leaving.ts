@@ -12,7 +12,7 @@ import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { CliquetEmbed } from "./cliquet.ts";
 import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
 import { CliquetPeople, type Leaving } from "./cliquet-people.ts";
-import { SignInsDoc } from "./connectors.ts";
+import { SignInsDoc } from "./connector-model.ts";
 
 /**
  * How long the deletion of a removed person's account waits for what was under way for them, an account being made or

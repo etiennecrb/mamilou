@@ -1,6 +1,6 @@
 // What the app knows of the service that keeps the family's apps, Cliquet (https://github.com/etiennecrb/cliquet): the
 // deployment's own, reached by its configuration (`CLIQUET_URL`), whose person's endpoint (`/me/mcp`) is the built-in
-// connector `family-apps` (`connectors.ts`). Here is that connector's definition, which the catalog, the connector
+// connector `family-apps` (`connector-model.ts`). Here is that connector's definition, which the catalog, the connector
 // host, the connectors, the modes and the interface read, so that none of them tells the service apart by itself: its
 // name, the modes its tools start in, the builder's tools, the companion and builder extensions, the panels, and which
 // calls are named from their arguments. The service's name is `APPS_SERVICE` (`i18n.ts`) alone, so a new one changes no

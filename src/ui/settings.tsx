@@ -2,7 +2,7 @@
 // `connector-settings.tsx`'s.
 
 import type { Child } from "hono/jsx";
-import type { ConnectorSetting } from "../agent/connectors.ts";
+import type { ConnectorSetting } from "../agent/connector-model.ts";
 import type { OwnToolMode } from "../agent/modes.ts";
 import { NAME_MAX } from "../agent/people.ts";
 import { LANGUAGES, type Language, t } from "../i18n.ts";

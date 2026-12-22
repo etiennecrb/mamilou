@@ -22,7 +22,7 @@ import {
 	readCatalog,
 } from "./catalog-model.ts";
 import { type CatalogReviewsDeps, catalogReviews } from "./catalog-reviews.ts";
-import { BUILT_IN_CONNECTORS, isPersonal, keepPersonalKey, takesKey } from "./connectors.ts";
+import { BUILT_IN_CONNECTORS, isPersonal, keepPersonalKey, takesKey } from "./connector-model.ts";
 import type { Sealed } from "./seal.ts";
 import { plain } from "./text.ts";
 

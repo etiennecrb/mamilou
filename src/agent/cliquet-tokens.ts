@@ -15,7 +15,7 @@ import type { Harness } from "@earendil-works/pi-durable";
 import type { CliquetEmbed } from "./cliquet.ts";
 import { type CliquetAccount, FAMILY_GROUP } from "./cliquet-login.ts";
 import { CliquetPeople, isLeavingLogin, stillLeaving } from "./cliquet-people.ts";
-import { SignInsDoc } from "./connectors.ts";
+import { SignInsDoc } from "./connector-model.ts";
 import type { Sealer } from "./seal.ts";
 
 /** What a token reaches: `own`, everywhere the account does; `family`, only the apps of the family's group. */

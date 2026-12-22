@@ -819,8 +819,8 @@ export function PlugIcon() {
 }
 
 /**
- * A connector's icon, by its id (`connectors.ts`): a plug for one the owner added, a grid for the family's apps, the
- * globe for the web.
+ * A connector's icon, by its id (`connector-model.ts`): a plug for one the owner added, a grid for the family's apps,
+ * the globe for the web.
  */
 export function ConnectorIcon({ id, builtIn = true }: { id: string; builtIn?: boolean }) {
 	if (!builtIn) {

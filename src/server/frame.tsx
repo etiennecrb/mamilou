@@ -2,7 +2,7 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../agent/chat-list.ts";
-import type { ConnectorSetting } from "../agent/connectors.ts";
+import type { ConnectorSetting } from "../agent/connector-model.ts";
 import { OwnModeError, type OwnToolMode } from "../agent/modes.ts";
 import { nameOf, pictureOf } from "../agent/people.ts";
 import { config } from "../config.ts";

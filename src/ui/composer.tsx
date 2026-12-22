@@ -1,5 +1,5 @@
 import type { Child } from "hono/jsx";
-import { type ConnectorSwitch, connectorCopy } from "../agent/connectors.ts";
+import { type ConnectorSwitch, connectorCopy } from "../agent/connector-model.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
 import type { ConversationCost } from "../agent/usage.ts";
 import { type Language, t } from "../i18n.ts";

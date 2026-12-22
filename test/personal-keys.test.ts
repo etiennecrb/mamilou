@@ -25,8 +25,8 @@ const { lastAnswer } = await import("./answers.ts");
 const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
 const { Catalog, CatalogError, waitsForSignIn } = await import("../src/agent/catalog-model.ts");
 const { keyPurpose, personalKeyPurpose, signInPurpose } = await import("../src/agent/catalog-keys.ts");
-const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connectors.ts");
 const { keyedFetch, PersonalKeyError } = await import("../src/agent/mcp-auth.ts");
+const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connector-model.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, devKeyFetch, devSignInFetch } =
 	await import("../src/agent/dev-mcp.ts");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");

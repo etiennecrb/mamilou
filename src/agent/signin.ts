@@ -39,7 +39,7 @@ import {
 import { assistantName } from "../i18n.ts";
 import { signInPurpose } from "./catalog-keys.ts";
 import { Catalog, CatalogError, type CatalogProblem, type CatalogState, type SignInClient } from "./catalog-model.ts";
-import { type Connection, SignInsDoc } from "./connectors.ts";
+import { type Connection, SignInsDoc } from "./connector-model.ts";
 import { SignInHeldError } from "./mcp-auth.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { plain } from "./text.ts";

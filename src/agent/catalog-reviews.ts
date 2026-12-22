@@ -25,7 +25,7 @@ import {
 	readCatalog,
 	waitsForSignIn,
 } from "./catalog-model.ts";
-import { BUILT_IN_CONNECTORS, builtInServer, isPersonal, keepPersonalKey } from "./connectors.ts";
+import { BUILT_IN_CONNECTORS, builtInServer, isPersonal, keepPersonalKey } from "./connector-model.ts";
 import type { Sealed, Sealer } from "./seal.ts";
 import { plain } from "./text.ts";
 

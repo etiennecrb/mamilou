@@ -17,7 +17,7 @@ import type { McpFetch } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { personalKeyPurpose, signInPurpose } from "../src/agent/catalog-keys.ts";
 import { Catalog, CatalogError } from "../src/agent/catalog-model.ts";
-import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connectors.ts";
+import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
 import { personalMcpServer } from "../src/agent/mcp.ts";
 import { buildModels } from "../src/agent/models.ts";

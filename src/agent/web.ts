@@ -3,7 +3,7 @@
 
 import { oneLine } from "./text.ts";
 
-/** The tools whose results list web pages, one `URL:` line each: Exa's (`connectors.ts`). */
+/** The tools whose results list web pages, one `URL:` line each: Exa's (`connector-model.ts`). */
 export const WEB_TOOLS = "mcp__exa__";
 /** Exa's tool that reads a page whole, where its search lists pages and gives a part of each. */
 export const WEB_FETCH_TOOL = "mcp__exa__web_fetch_exa";

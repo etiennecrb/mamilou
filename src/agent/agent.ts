@@ -33,18 +33,18 @@ import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
 import { CliquetPeople, isLeaving } from "./cliquet-people.ts";
 import { type ClockHost, clocks } from "./clocks.ts";
 import { connectorHost } from "./connector-host.ts";
-import { connectorPages } from "./connector-pages.ts";
 import {
 	type Connection,
 	Connections,
 	connectedIn,
-	connectors,
 	forgetConnectionsOf,
 	forgetOwnModes,
 	forgetPersonalKey,
 	personalKeyIn,
 	SignInsDoc,
-} from "./connectors.ts";
+} from "./connector-model.ts";
+import { connectorPages } from "./connector-pages.ts";
+import { connectors } from "./connectors.ts";
 import { conversationFiles } from "./conversation-files.ts";
 import { conversations } from "./conversations.ts";
 import { describer, tidyConnectorSentence } from "./describe.ts";
