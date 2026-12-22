@@ -23,6 +23,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fakeClock } from "./fake-clock.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
@@ -62,6 +63,7 @@ const { scheduler } = await import("../src/agent/scheduling.ts");
 const { buildModels } = await import("../src/agent/models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
+const { Thread } = await import("../src/agent/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
 const { isScheduleProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
@@ -586,6 +588,34 @@ test("a run whose conversation is deleted keeps its line on the Scheduled page w
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
 	assert.ok(storedRevisions(path, ["app.schedule-runs"]).length > 0);
 	assert.deepEqual(naming(path, deleted, ["app.schedule-runs"]), []);
+});
+
+test("a run whose conversation is erased before it ends is stopped, and its schedule can run again", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const agent = await openAgent(clock, scriptedModels({ "How long is a day?": new Promise(() => {}) }));
+	const id = await scheduled(agent, "How long is a day?");
+	await agent.as(OWNER).schedules.runNow(id);
+	const conversation = (await runsOf(agent, id))[0]?.conversation;
+	await agent.close();
+	// The app stopped just after a deletion's commit, before the deletion ended what ran in the conversation.
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(join(process.env.DATA_DIR ?? "", "app.sqlite")),
+		{ models: scriptedModels({}).models, registry: createRegistry() },
+		BACKGROUND_CONTEXT,
+	);
+	await harness.commit(async (tx) => {
+		(await tx.doc(Thread, conversation as ConversationId)).visibility = "deleted";
+	}, BACKGROUND_CONTEXT);
+	await harness.close(BACKGROUND_CONTEXT);
+
+	const restarted = await openAgent(clock);
+	try {
+		await until(async () => (await runsOf(restarted, id))[0]?.state === "stopped", "the run's end");
+		await restarted.as(OWNER).schedules.runNow(id);
+		await until(async () => (await runsOf(restarted, id))[0]?.state === "answered", "another run");
+	} finally {
+		await restarted.close();
+	}
 });
 
 test("a start that erases a run's conversation leaves nothing naming it: not its finished task, nor a deleted schedule", async () => {
