@@ -6,9 +6,9 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import { type CalendarAnswerData, type EventView, type Proposal, proposedEvents } from "../agent/calendar.ts";
 import { DAY } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
-import { YourTurn } from "./ask.tsx";
+import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { dateFormat, wallDay } from "./dates.ts";
-import { CheckIcon, ClockIcon, MapPinIcon } from "./icons.tsx";
+import { ClockIcon, MapPinIcon } from "./icons.tsx";
 
 /** What a calendar card needs beyond its proposal. */
 type CalendarDraw = {
@@ -204,78 +204,60 @@ export function CalendarCard({
 	const before = proposal.action === "update" ? proposal.before : undefined;
 	const heading = headingOf(proposal, language);
 	if (draw.post === undefined) {
-		return (
-			<div class="ask calendar" id={id} data-state="closed">
-				<p class="ask-title">{heading}</p>
-				<ul class="calendar-events">
-					{events.map((event, index) => {
-						const decided = draw.answer?.events[index];
-						const done = decided?.result === "done";
-						return (
-							<li data-picked={done ? "true" : undefined}>
-								<span class="ask-mark">{done && <CheckIcon />}</span>
-								<div class="calendar-record">
-									<EventSummary event={event} action={proposal.action} before={before} language={language} />
-									{done && proposal.action !== "delete" && isEventLink(decided.link) && (
-										<a class="calendar-link" href={decided.link} target="_blank" rel="noopener noreferrer">
-											{t(language, "calendarOpen")}
-										</a>
-									)}
-								</div>
-							</li>
-						);
-					})}
-				</ul>
-			</div>
-		);
+		const changes = events.map((event, index) => {
+			const decided = draw.answer?.events[index];
+			const done = decided?.result === "done";
+			return {
+				done,
+				what: (
+					<>
+						<EventSummary event={event} action={proposal.action} before={before} language={language} />
+						{done && proposal.action !== "delete" && isEventLink(decided.link) && (
+							<a class="calendar-link" href={decided.link} target="_blank" rel="noopener noreferrer">
+								{t(language, "calendarOpen")}
+							</a>
+						)}
+					</>
+				),
+			};
+		});
+		return <ChangeRecord id={id} title={heading} changes={changes} />;
 	}
 	const many = events.length > 1;
 	return (
-		<div class="ask calendar" id={id}>
-			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={draw.post} hx-swap="none">
-				<input type="hidden" name="call" value={call.id} />
-				<fieldset class="ask-question">
-					<legend class="ask-title">{heading}</legend>
-					<p class="ask-hint">{t(language, many ? "calendarHintMany" : "calendarHint")}</p>
-					{draw.web && <p class="ask-hint grant-web">{t(language, "grantWeb")}</p>}
-					{many ? (
-						<div class="ask-choices">
-							{events.map((event, index) => (
-								<label class="ask-option">
-									<input class="input" type="checkbox" name="pick" value={String(index)} checked />
-									<span class="ask-option-text">
-										<EventSummary event={event} action={proposal.action} language={language} />
-									</span>
-								</label>
-							))}
-						</div>
-					) : (
-						<div class="calendar-one">
-							<input type="hidden" name="pick" value="0" />
-							{events[0] !== undefined && (
-								<EventSummary event={events[0]} action={proposal.action} before={before} language={language} />
-							)}
-						</div>
+		<DecisionCard
+			id={id}
+			kind="calendar"
+			call={call.id}
+			post={draw.post}
+			title={heading}
+			hint={t(language, many ? "calendarHintMany" : "calendarHint")}
+			web={draw.web}
+			refuse={{ value: "refuse", label: t(language, "calendarRefuse") }}
+			approve={{ value: "approve", label: t(language, APPROVE[proposal.action]) }}
+			destructive={proposal.action === "delete"}
+			language={language}
+		>
+			{many ? (
+				<div class="ask-choices">
+					{events.map((event, index) => (
+						<label class="ask-option">
+							<input class="input" type="checkbox" name="pick" value={String(index)} checked />
+							<span class="ask-option-text">
+								<EventSummary event={event} action={proposal.action} language={language} />
+							</span>
+						</label>
+					))}
+				</div>
+			) : (
+				<div class="calendar-one">
+					<input type="hidden" name="pick" value="0" />
+					{events[0] !== undefined && (
+						<EventSummary event={events[0]} action={proposal.action} before={before} language={language} />
 					)}
-				</fieldset>
-				<footer class="ask-footer">
-					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="decision" value="refuse">
-						{t(language, "calendarRefuse")}
-					</button>
-					<button
-						class="btn"
-						data-variant={proposal.action === "delete" ? "destructive" : undefined}
-						data-size="sm"
-						type="submit"
-						name="decision"
-						value="approve"
-					>
-						{t(language, APPROVE[proposal.action])}
-					</button>
-				</footer>
-			</form>
-		</div>
+				</div>
+			)}
+		</DecisionCard>
 	);
 }
 
