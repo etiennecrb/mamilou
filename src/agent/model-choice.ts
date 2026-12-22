@@ -158,16 +158,13 @@ export function modelChoices(deps: {
 			return between(await harness.snapshot(ModelChoice, id, context));
 		},
 		/**
-		 * Inside the commit that admits message `requestId` to conversation `id`, before the admission: set its agent to
-		 * the entry it goes out on, and when the last message went out on another, say which, with who picked it when
-		 * someone did, for the message to carry. Nothing while a run is under way or a message waits, which this one
-		 * then waits behind and is taken in with, nor for a request sent before. A conversation with messages (`earlier`)
-		 * from before the entries were kept went out on `default`.
+		 * Inside the commit that admits a message to conversation `id`, before the admission: set its agent to the entry it
+		 * goes out on, and when the last message went out on another, say which, with who picked it when someone did, for
+		 * the message to carry. Nothing while a run is under way or a message waits, which this one then waits behind and
+		 * is taken in with. A conversation with messages (`earlier`) from before the entries were kept went out on
+		 * `default`.
 		 */
-		async switchIn(tx: Tx, id: ConversationId, requestId: string, earlier: boolean): Promise<ModelSwitch | undefined> {
-			if ((await tx.submissionByRequest(id, requestId)) !== undefined) {
-				return undefined;
-			}
+		async switchIn(tx: Tx, id: ConversationId, earlier: boolean): Promise<ModelSwitch | undefined> {
 			const live = await tx.doc(LiveDoc, id);
 			const inbox = await tx.doc(InboxDoc, id);
 			if (live.run !== undefined || inbox.items.some((item) => item.mode !== "write")) {
