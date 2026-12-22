@@ -1,7 +1,7 @@
 // The little client-side glue the server-rendered page needs. Everything else is htmx and HTML.
 //
 // The page loads this module, from a folder whose path carries the build's version, so every relative import
-// carries it too. Each module holds one area and runs its own setup as it loads, in the order below; this one
+// carries it too. Each module holds one area and runs its own setup as it loads, after those it imports; this one
 // starts the page once it is parsed.
 import "./dialogs.js";
 import "./composer.js";

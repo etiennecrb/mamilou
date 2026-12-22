@@ -1,4 +1,5 @@
-// A form as the server sent it: whether the person has changed it since, so a live update knows to wait (notes.js).
+// Forms: whether the person has changed one since the server sent it, so a live update or a reload knows to wait, and
+// whether what it posted succeeded.
 
 /** Whether the person changed `field` from what the server sent. */
 export function changed(field) {
@@ -17,4 +18,13 @@ export function unsaved(form) {
 		[...form.querySelectorAll("input, textarea")].some(changed) ||
 		[...form.querySelectorAll("option")].some((option) => option.selected !== option.defaultSelected)
 	);
+}
+
+/**
+ * Whether the request an `htmx:afterRequest` event ends succeeded. One answered with HX-Redirect, as the draft page's
+ * first message and a new project are, has no `successful` in htmx's response info: its status says.
+ */
+export function succeeded({ detail }) {
+	const status = detail.xhr?.status ?? 0;
+	return detail.successful ?? (status >= 200 && status < 300);
 }
