@@ -23,8 +23,6 @@ import { firstLineOf } from "./push.ts";
 import { failedCalls, firstMessage } from "./steps.ts";
 import { oneLine, visible } from "./text.ts";
 
-/** How many of a conversation's latest entries are read for its latest message's time: notes and recaps have none. */
-const RECENT_ENTRIES = 20;
 /** How many entries one turn is read in at most: far more than a turn's steps. */
 export const TURN_ENTRIES_MAX = 1_000;
 /** How much of a run's reason is kept. */
@@ -163,16 +161,15 @@ async function entriesBefore(conversation: Conversation, marker: EntryId, head: 
 	return shown;
 }
 
-/** When the model last read something of `conversation`: its latest message's time, none for a new one. */
-export async function lastMessageAt(conversation: Conversation): Promise<number | undefined> {
-	const recent = await conversation.entries({ order: "descending" }, RECENT_ENTRIES, undefined, context);
-	for (const entry of recent.items) {
+/**
+ * When the model last read something of `conversation`: its latest message's time, none for a new one. Notices, recaps
+ * and the messages a limit kept from the model have none, however many there are.
+ */
+export function lastMessageAt(conversation: Conversation): Promise<number | undefined> {
+	return lookBack(conversation, Number.POSITIVE_INFINITY, (entry) => {
 		const times = (entry.model ?? []).map((message) => message.timestamp);
-		if (times.length > 0) {
-			return Math.max(...times);
-		}
-	}
-	return undefined;
+		return times.length === 0 ? undefined : Math.max(...times);
+	});
 }
 
 /** Whether `conversation` already holds the message a request ID names: a card's decision posted again finds it. */
