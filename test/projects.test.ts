@@ -30,10 +30,14 @@ const { NoteHistory, Notes } = await import("../src/agent/notes.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { Thread } = await import("../src/agent/threads.ts");
 
-const post = (path: string, values: Record<string, string>, from?: string) =>
+const post = (path: string, values: Record<string, string>, from?: string, target?: string) =>
 	new Request(`http://localhost${path}`, {
 		method: "POST",
-		headers: { "hx-request": "true", ...(from === undefined ? {} : { "hx-current-url": `http://localhost${from}` }) },
+		headers: {
+			"hx-request": "true",
+			...(from === undefined ? {} : { "hx-current-url": `http://localhost${from}` }),
+			...(target === undefined ? {} : { "hx-target": target }),
+		},
 		body: new URLSearchParams(values),
 	});
 
@@ -359,6 +363,36 @@ test("the Projects page tiles the active projects, latest first, folds the archi
 		assert.doesNotMatch(await page("/projects/main"), new RegExp(`href="/projects/${garden}"`));
 	} finally {
 		await (await agent.as(OWNER).get(chat as never))?.abort(context);
+		await agent.close();
+	}
+});
+
+test("a change to a project deleted meanwhile from another page answers with what is left, and deleting it again is done", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const created = await app.fetch(post("/projects", { title: "Attic", summary: "" }));
+		const id = Number(/(\d+)$/.exec(created.headers.get("hx-redirect") ?? "")?.[1]);
+		await agent.as(OWNER).projects.remove(id, false);
+
+		const fromPage = await app.fetch(post(`/projects/${id}/archive`, {}, `/projects/${id}`));
+		assert.equal(fromPage.headers.get("hx-redirect"), "/", "its page is no more");
+		const fromTile = await app.fetch(post(`/projects/${id}/archive`, {}, "/projects"));
+		assert.match(await fromTile.text(), /There is no such project/);
+		const fromRow = await app.fetch(post(`/projects/${id}/archive`, {}, "/", "threads"));
+		assert.equal(fromRow.status, 200);
+		assert.match(await fromRow.text(), /^<div class="thread-list/);
+
+		const again = await app.fetch(post(`/projects/${id}/delete`, { note: "keep" }, `/projects/${id}`, "threads"));
+		assert.equal(again.headers.get("hx-redirect"), "/");
+		const elsewhere = await app.fetch(post(`/projects/${id}/delete`, { note: "trash" }, "/projects", "threads"));
+		assert.match(await elsewhere.text(), /^<div class="thread-list/);
+		assert.equal(
+			(await agent.as(OWNER).notes.read()).notes.find((note) => note.id === id)?.state,
+			"active",
+			"the note the first deletion kept stays",
+		);
+	} finally {
 		await agent.close();
 	}
 });

@@ -5,7 +5,7 @@ import { projectNote } from "../../agent/notes.ts";
 import { t } from "../../i18n.ts";
 import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";
-import { changeResponse, detailsEdit, type NoteForm, noteForm, saveForm } from "../changes.tsx";
+import { changed, detailsEdit, type NoteForm, noteForm, saveForm } from "../changes.tsx";
 import { notesChanged, projectsView, projectView, schedulesChanged } from "../contents.tsx";
 import { renderPage } from "../conversation-page.tsx";
 import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
@@ -135,16 +135,11 @@ export function projectRoutes(app: Hono<Env>): void {
 	);
 	app.post("/projects/:id{[0-9]+}/details", (c) => saveForm(c, details(), detailsEdit));
 
-	// Archiving a project, or bringing it back, from its page's menu, which answers with the page's content, or its row's,
-	// which answers with the sidebar's list.
+	// Archiving a project, or bringing it back, from its page's menu, its tile's or its row's.
 	for (const change of ["archive", "unarchive"] as const) {
-		app.post(`/projects/:id{[0-9]+}/${change}`, async (c) => {
+		app.post(`/projects/:id{[0-9]+}/${change}`, (c) => {
 			const id = numberParam(c, "id");
-			if (id === undefined) {
-				return c.notFound();
-			}
-			await me(c).projects.archive(id, change === "archive");
-			return c.req.header("hx-target") === "threads" ? threadsResponse(c) : changeResponse(c);
+			return id === undefined ? c.notFound() : changed(c, () => me(c).projects.archive(id, change === "archive"));
 		});
 	}
 	// Deleting a project keeps its note, or moves it to the trash too (`note=trash`). Its page, when that is where it
@@ -155,9 +150,6 @@ export function projectRoutes(app: Hono<Env>): void {
 			return c.notFound();
 		}
 		await me(c).projects.remove(id, field(await c.req.parseBody(), "note") === "trash");
-		if (projectOn(c) === id) {
-			return goTo(c, "/");
-		}
-		return threadsResponse(c);
+		return projectOn(c) === id ? goTo(c, "/") : threadsResponse(c);
 	});
 }

@@ -5,7 +5,7 @@ import { BodyForm, DetailsForm, NoteGone } from "../../ui/notes.tsx";
 import { NotesPage } from "../../ui/page.tsx";
 import { changed, changeResponse, detailsEdit, editNote, type NoteForm, noteForm, saveForm } from "../changes.tsx";
 import { noteRegion, notesChanged, notesIndex, noteView } from "../contents.tsx";
-import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
+import { frameOf, renderThreads } from "../frame.tsx";
 import {
 	type Context,
 	type Env,
@@ -147,16 +147,8 @@ export function noteRoutes(app: Hono<Env>): void {
 		return changed(c, () => me(c).notes.restore(id, at));
 	});
 	// Give a note to the family, from its owner's page: a topic note, or a project with everything in it.
-	// From a project's row in the sidebar, the answer is the sidebar's list, as for archiving one there.
-	app.post("/notes/:id{[0-9]+}/share", async (c) => {
+	app.post("/notes/:id{[0-9]+}/share", (c) => {
 		const id = numberParam(c, "id");
-		if (id === undefined) {
-			return c.notFound();
-		}
-		if (c.req.header("hx-target") !== "threads") {
-			return changed(c, () => me(c).notes.share(id));
-		}
-		await me(c).notes.share(id);
-		return threadsResponse(c);
+		return id === undefined ? c.notFound() : changed(c, () => me(c).notes.share(id));
 	});
 }
