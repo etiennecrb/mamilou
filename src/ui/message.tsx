@@ -17,26 +17,6 @@ import { ActionsMenu } from "./menu.tsx";
 import { PersonMark } from "./person.tsx";
 
 /**
- * The person's text as they wrote it, but for its web addresses: links that open in a new tab, as in answers, and
- * show only the site and the start of the path, since pasted addresses run to hundreds of characters of tracking.
- */
-function OwnText({ text }: { text: string }) {
-	return (
-		<div class="whitespace-pre-wrap break-words">
-			{linkParts(text).map((part) =>
-				"href" in part ? (
-					<a href={part.href} target="_blank" rel="noopener noreferrer">
-						{part.label}
-					</a>
-				) : (
-					part.text
-				),
-			)}
-		</div>
-	);
-}
-
-/**
  * Who wrote a conversation's messages, for one reader: the reader, the conversation's owner, whose are the messages
  * that name nobody, and everyone's names and pictures. A message someone else wrote shows them above it.
  */
@@ -55,6 +35,37 @@ export function authorName(authors: Authors | undefined, by: string | undefined)
 		return undefined;
 	}
 	return { name: nameOf(authors.people, email), picture: pictureOf(authors.people, email) };
+}
+
+/**
+ * The line where a conversation goes on with another entry of MODELS: the entry's name, the owner's own words, and who
+ * picked it when that is someone else than the reader, as a message of theirs names them.
+ */
+export function modelSwitchLabel(data: ModelSwitch, authors: Authors | undefined, language: Language): string {
+	const person = data.by === undefined ? undefined : authorName(authors, data.by);
+	return person === undefined
+		? t(language, "modelSwitched", { entry: data.entry })
+		: t(language, "modelSwitchedBy", { entry: data.entry, person: person.name });
+}
+
+/**
+ * The person's text as they wrote it, but for its web addresses: links that open in a new tab, as in answers, and
+ * show only the site and the start of the path, since pasted addresses run to hundreds of characters of tracking.
+ */
+function OwnText({ text }: { text: string }) {
+	return (
+		<div class="whitespace-pre-wrap break-words">
+			{linkParts(text).map((part) =>
+				"href" in part ? (
+					<a href={part.href} target="_blank" rel="noopener noreferrer">
+						{part.label}
+					</a>
+				) : (
+					part.text
+				),
+			)}
+		</div>
+	);
 }
 
 /** A note's change in a few words: its title, then its boxes ticked and unticked and its lines changed, or "changed". */
@@ -99,19 +110,16 @@ export function OwnBubble({
 	/** The files the person deleted since. */
 	removed?: ReadonlySet<string>;
 	conversation?: ConversationId;
-	/**
-	 * How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). A `pending`
-	 * one is the page's own copy of a message on its way, empty for app/composer.js to fill, and says nothing of it.
-	 */
-	queued?: "followUp" | "steer" | "pending";
+	/** How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). */
+	queued?: "followUp" | "steer";
 	/** The request ID the reader sent it with: on their own messages only. */
 	requestId?: string;
 	/** Who wrote it, when it is not the reader: someone in a conversation shared with the family. */
 	author?: Author;
 	/** The notes changed meanwhile that it told the model of, said above it: what the model was told, in counts. */
 	since?: readonly NoteChangeShown[];
-	/** Where the reader sends a version of it, when it is theirs to edit, and the entry it is. */
-	edit?: { post: string; entry: number };
+	/** Where the reader sends a version of it, when it is theirs to edit. */
+	edit?: string;
 	/** Where it stands among the versions of it, when the thread has others. */
 	slot?: VersionSlot;
 	/**
@@ -147,87 +155,68 @@ export function OwnBubble({
 			{files.length > 0 && conversation !== undefined && (
 				<MessageFiles conversation={conversation} files={files} removed={removed} language={language} />
 			)}
-			{queued === "pending" && <ul class="message-files" data-pending-files />}
 			{(said || queued) && (
 				<div class="bubble-own" data-hold={held || undefined} data-text={held ? text : undefined}>
 					{answer !== undefined && <AnswerLines data={answer} language={language} />}
 					{text !== "" && <OwnText text={text} />}
-					{queued === "pending" && <div class="whitespace-pre-wrap break-words" data-pending-text />}
-					{queued !== undefined && queued !== "pending" && (
+					{queued !== undefined && (
 						<div class={said ? "mt-1 text-xs opacity-80" : "text-xs opacity-80"}>
 							{t(language, queued === "steer" ? "queuedSteer" : "queued")}
 						</div>
 					)}
 				</div>
 			)}
-			{edit !== undefined && (
-				<MessageEditor post={edit.post} text={text} files={files.length > 0} language={language} />
-			)}
-			{(edit !== undefined || slot !== undefined || held) && (
-				<div class="message-toolbar">
-					{slot !== undefined && <VersionArrows slot={slot} language={language} />}
-					{edit !== undefined && (
-						<button
-							class="btn"
-							data-variant="ghost"
-							data-size="icon-sm"
-							type="button"
-							data-edit-open
-							aria-label={t(language, "editMessage")}
-							data-tooltip={t(language, "editMessage")}
-							data-side="bottom"
-							data-align="end"
-						>
-							<PencilIcon />
-						</button>
-					)}
-					{held && (
-						<button
-							type="button"
-							class="message-actions"
-							data-message-actions
-							aria-haspopup="menu"
-							aria-controls="message-menu"
-							aria-expanded="false"
-							aria-label={t(language, "messageActions")}
-						/>
-					)}
-				</div>
-			)}
+			{edit !== undefined && <MessageEditor post={edit} text={text} files={files.length > 0} language={language} />}
+			<MessageToolbar editable={edit !== undefined} slot={slot} held={held} language={language} />
 		</div>
 	);
 }
 
-/**
- * The page's one menu for the reader's messages, beside the transcript rather than in each message, which every
- * snapshot would morph: a touch screen opens it by holding a message, and a screen reader from the message's button.
- * app/transcript.js fills it for the message it opens on, to copy it, and to open its editor when the message has one.
- */
-export function MessageMenu({ language }: { language: Language }) {
+/** Under a message: the arrows to its other versions, its pencil, and the button a held one opens its menu from. */
+function MessageToolbar({
+	editable,
+	slot,
+	held,
+	language,
+}: {
+	editable: boolean;
+	slot?: VersionSlot;
+	held: boolean;
+	language: Language;
+}) {
+	if (!editable && slot === undefined && !held) {
+		return null;
+	}
 	return (
-		<ActionsMenu id="message-actions" menu="message-menu" label={t(language, "messageActions")} class="message-menu">
-			<button type="button" role="menuitem" data-copy="" data-copied-label={t(language, "copied")}>
-				<CopyIcon />
-				{t(language, "copyMessage")}
-			</button>
-			<button type="button" role="menuitem" data-message-edit>
-				<PencilIcon />
-				{t(language, "editMessage")}
-			</button>
-		</ActionsMenu>
-	);
-}
-
-/**
- * The reader's message as it leaves, before the transcript has it: app/composer.js fills a copy with its text and its
- * files' chips and shows it at the end of the transcript, faded like a queued message, until a snapshot brings the
- * message with the same request ID, or the send fails.
- */
-export function PendingMessageTemplate({ language }: { language: Language }) {
-	return (
-		<template id="pending-message">
-			<OwnBubble queued="pending" language={language} />
-		</template>
+		<div class="message-toolbar">
+			{slot !== undefined && <VersionArrows slot={slot} language={language} />}
+			{editable && (
+				<button
+					class="btn"
+					data-variant="ghost"
+					data-size="icon-sm"
+					type="button"
+					data-edit-open
+					aria-label={t(language, "editMessage")}
+					data-tooltip={t(language, "editMessage")}
+					data-side="bottom"
+					data-align="end"
+				>
+					<PencilIcon />
+				</button>
+			)}
+			{held && (
+				<button
+					type="button"
+					class="message-actions"
+					data-message-actions
+					aria-haspopup="menu"
+					aria-controls="message-menu"
+					aria-expanded="false"
+					aria-label={t(language, "messageActions")}
+				/>
+			)}
+		</div>
 	);
 }
 
@@ -302,12 +291,39 @@ function VersionArrows({ slot, language }: { slot: VersionSlot; language: Langua
 }
 
 /**
- * The line where a conversation goes on with another entry of MODELS: the entry's name, the owner's own words, and who
- * picked it when that is someone else than the reader, as a message of theirs names them.
+ * The page's one menu for the reader's messages, beside the transcript rather than in each message, which every
+ * snapshot would morph: a touch screen opens it by holding a message, and a screen reader from the message's button.
+ * app/transcript.js fills it for the message it opens on, to copy it, and to open its editor when the message has one.
  */
-export function modelSwitchLabel(data: ModelSwitch, authors: Authors | undefined, language: Language): string {
-	const person = data.by === undefined ? undefined : authorName(authors, data.by);
-	return person === undefined
-		? t(language, "modelSwitched", { entry: data.entry })
-		: t(language, "modelSwitchedBy", { entry: data.entry, person: person.name });
+export function MessageMenu({ language }: { language: Language }) {
+	return (
+		<ActionsMenu id="message-actions" menu="message-menu" label={t(language, "messageActions")} class="message-menu">
+			<button type="button" role="menuitem" data-copy="" data-copied-label={t(language, "copied")}>
+				<CopyIcon />
+				{t(language, "copyMessage")}
+			</button>
+			<button type="button" role="menuitem" data-message-edit>
+				<PencilIcon />
+				{t(language, "editMessage")}
+			</button>
+		</ActionsMenu>
+	);
+}
+
+/**
+ * The reader's message as it leaves, before the transcript has it: app/composer.js fills a copy with its text and its
+ * files' chips and shows it at the end of the transcript, faded like a queued message, until a snapshot brings the
+ * message with the same request ID, or the send fails.
+ */
+export function PendingMessageTemplate() {
+	return (
+		<template id="pending-message">
+			<div class="own-message flex flex-col items-end gap-2 opacity-60">
+				<ul class="message-files" data-pending-files />
+				<div class="bubble-own">
+					<div class="whitespace-pre-wrap break-words" data-pending-text />
+				</div>
+			</div>
+		</template>
+	);
 }
