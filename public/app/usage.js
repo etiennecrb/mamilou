@@ -1,8 +1,8 @@
-// The usage page (ui/usage.tsx): its year of days, and the dialog that removes a person, at the end.
+// The usage page: its year of days, and the dialog that removes a person, at the end.
 //
-// The usage page's year of days: hovering a day with a mouse or a pen shows its date and amount, the
-// words its square already gives a screen reader, in a tooltip. Basecoat's CSS tooltip would be cut off by the grid's
-// clip, which drops the oldest weeks on a narrow screen, so this is one element on top of the page, fixed to the
+// The year of days (ui/usage-year.tsx): hovering a day with a mouse or a pen shows its date and amount, the words its
+// square already gives a screen reader, in a tooltip. Basecoat's CSS tooltip would be cut off by the grid's clip,
+// which drops the oldest weeks on a narrow screen, so this is one element on top of the page, fixed to the
 // screen and placed from here: above the day and centred on it, below it when there is no room above, and never past
 // the screen's edges. Touch shows nothing, as the app's other tooltips; a mouse or a pen does on a touch screen too,
 // since each hover says which pointer it is.

@@ -5,15 +5,10 @@ import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { UsagePage } from "../../ui/page.tsx";
-import {
-	BUILD_FIELD,
-	CAP_FIELD,
-	LIMIT_FIELDS,
-	RemovalView,
-	RemovedNotice,
-	UsageView,
-	yearOf,
-} from "../../ui/usage.tsx";
+import { UsageView } from "../../ui/usage.tsx";
+import { BUILD_FIELD, CAP_FIELD, LIMIT_FIELDS } from "../../ui/usage-limits.tsx";
+import { RemovalView, RemovedNotice } from "../../ui/usage-removal.tsx";
+import { yearOf } from "../../ui/usage-year.tsx";
 import { frameOf, renderThreads } from "../frame.tsx";
 import { type Context, type Env, field, gate, languageOf, type Me, me, pageResponse } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";

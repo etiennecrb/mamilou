@@ -10,7 +10,7 @@ import { ViewerPanel } from "./panel.tsx";
 import { NewProjectButton } from "./projects.tsx";
 import { documentTitle, type Frame, Shell } from "./shell.tsx";
 import type { PageOpen } from "./sidebar.tsx";
-import { RemovalDialog } from "./usage.tsx";
+import { RemovalDialog } from "./usage-removal.tsx";
 
 /** The header of a page around a list, and of an app's: its title, which names the tab too. */
 export function NotesHeader({ title }: { title: string }) {
