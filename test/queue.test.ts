@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Conversation, InboxState } from "@earendil-works/pi-durable";
+import { t } from "../src/i18n.ts";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-queue-"));
 delete process.env.MODELS;
@@ -17,8 +20,13 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { isMessageEntry } = await import("../src/agent/message-model.ts");
+const { NOTICE } = await import("../src/agent/steps.ts");
+const { CURRENT_TIME_TOOL } = await import("../src/agent/tools.ts");
+const { scriptedModels } = await import("./scripted-model.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { Live } = await import("../src/ui/live.tsx");
+
+type NoticeData = import("../src/agent/steps.ts").NoticeData;
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -83,6 +91,38 @@ test("Send now on a message that is no longer queued changes nothing", async () 
 		// The first message was taken up at once: its request ID finds its submission, but nothing waits in the inbox.
 		const submission = await conversation.submit({ type: "input", content: "hello", requestId: "queue-gone" }, context);
 		assert.equal(await agent.as(OWNER).steer(conversation, submission.id, "en"), "gone");
+	} finally {
+		await conversation?.abort(context);
+		await agent.close();
+	}
+});
+
+test("a card's answer that waits is quoted as the page words it when a Stop withdraws it", async () => {
+	// A round that holds a call for approval and reads the clock: the run goes on, so the card's answer waits.
+	const held = fauxToolCall("note_edit", { note: "Shopping list", append: "- [ ] milk" }, { id: "held-1" });
+	const round = [held, fauxToolCall(CURRENT_TIME_TOOL, {}, { id: "clock-1" })];
+	const answers = { "add milk": fauxAssistantMessage(round, { stopReason: "toolUse" }) };
+	const agent = await openAgent(undefined, scriptedModels(answers));
+	const me = agent.as(OWNER);
+	let conversation: Conversation | undefined;
+	try {
+		await me.catalog?.setMode("note_edit", "ask");
+		const id = await me.start({ text: "add milk", files: [] }, "queue-approval", "fr");
+		conversation = await me.get(id);
+		assert.ok(conversation);
+		const ofKind = async (kind: string) =>
+			((await conversation?.entries({}, 100, undefined, context))?.items ?? []).filter((entry) => entry.kind === kind);
+		await until(async () => (await ofKind("pi.tool-result")).length === 2, "both results");
+		assert.equal(await me.approve(conversation, "held-1", "note_edit", "once", "fr"), "sent");
+		const [waiting] = await inboxOf(conversation);
+		assert.equal(waiting?.mode, "followUp", "it waits for the answer under way");
+
+		assert.equal(await me.steer(conversation, waiting.id, "fr"), "steered");
+		await conversation.abort(context);
+		await until(async () => (await ofKind(NOTICE)).length > 0, "the notice");
+		const [notice] = await ofKind(NOTICE);
+		const preview = "Autorisé une fois : Mise à jour des notes";
+		assert.equal((notice?.data as NoticeData | undefined)?.text, t("fr", "noticeAborted", { preview }));
 	} finally {
 		await conversation?.abort(context);
 		await agent.close();

@@ -23,7 +23,6 @@
 // read first, a call the clock stops leaves what it read for the next one, and the result says how many it left.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { contentText } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	type ConversationRecord,
@@ -50,7 +49,7 @@ import {
 	shownLine,
 } from "./grep.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
-import { openingTitle } from "./messaging.ts";
+import { openingTitle, textOfUserEntry } from "./messaging.ts";
 import { CONVERSATION_SEARCH_TOOL } from "./note-model.ts";
 import { nameOf, People } from "./people.ts";
 import { everyItem } from "./scan.ts";
@@ -99,14 +98,6 @@ type Read = { said: Said[]; opening?: string; after?: EntryId; complete: boolean
 /** The search ran out of time. */
 class OutOfTime extends Error {}
 
-/** The words of a plain `pi.user` entry, without the <context> block the app put before them. */
-function typed(entry: EntryRecord): string {
-	const message = firstMessage(entry, "user");
-	return message === undefined
-		? ""
-		: contentText(message.content, " ").replace(/^<context>\n[\s\S]*?\n<\/context>\n/, "");
-}
-
 /** What a person wrote in `entry`, with its files' names, on one line; `undefined` for any other entry. */
 function saidIn(entry: EntryRecord): Said | undefined {
 	if (entry.kind !== MESSAGE && entry.kind !== "pi.user") {
@@ -114,7 +105,7 @@ function saidIn(entry: EntryRecord): Said | undefined {
 	}
 	const data = entry.kind === MESSAGE ? (entry.data as MessageData) : undefined;
 	const files = data?.files.map((file) => file.name) ?? [];
-	const words = data === undefined ? typed(entry) : data.text;
+	const words = data === undefined ? textOfUserEntry(entry) : data.text;
 	const text = visibleLine([words, ...(files.length === 0 ? [] : [`(files: ${files.join(", ")})`])].join(" "));
 	if (text === "") {
 		return undefined;

@@ -67,6 +67,19 @@ export function cleanAnswer(answer: string, max: number, atWord = false): string
 }
 
 /**
+ * `content`, an input to the model, after a <context> block of `lines`: what the app tells the model and never shows,
+ * as when it was sent.
+ */
+export function withContext(lines: readonly string[], content: string): string {
+	return `<context>\n${lines.join("\n")}\n</context>\n${content}`;
+}
+
+/** An input to the model without the <context> block before it (`withContext`): what was said. */
+export function withoutContext(input: string): string {
+	return input.replace(/^<context>\n[\s\S]*?\n<\/context>\n/, "");
+}
+
+/**
  * A detached copy of a document's value, to work on outside its draft or to keep after the commit: JSON, which is what
  * a document holds.
  */

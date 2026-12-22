@@ -1,0 +1,41 @@
+// The dev model (`dev-model.ts`) with some answers of the test's own, for the rounds it never makes, such as a call held
+// for approval beside one that runs.
+import { type AssistantMessage, contentText, type Provider } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { devModelProvider } from "../src/agent/dev-model.ts";
+import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
+import { withoutContext } from "../src/agent/text.ts";
+
+/**
+ * The models for `openAgent`: a message is answered first with what `answers` holds under its text, all at once, then
+ * by the dev model, which answers every other message and request.
+ */
+export function scriptedModels(answers: Readonly<Record<string, AssistantMessage>>): BuiltModels {
+	const dev = devModelProvider();
+	const left = new Map(Object.entries(answers));
+	const scripted: Provider = {
+		...dev,
+		streamSimple: (model, transcript, options) => {
+			const last = transcript.messages.at(-1);
+			const asked = last?.role === "user" ? contentText(last.content) : "";
+			const said = withoutContext(asked);
+			// Only a message has a <context> block before it: the request for its conversation's title does not.
+			const answer = said === asked ? undefined : left.get(said);
+			if (answer === undefined) {
+				return dev.streamSimple(model, transcript, options);
+			}
+			left.delete(said);
+			const message = { ...answer, api: model.api, provider: model.provider, model: model.id };
+			const stream = createAssistantMessageEventStream();
+			stream.push({ type: "start", partial: message });
+			stream.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : "stop", message });
+			stream.end(message);
+			return stream;
+		},
+	};
+	const models = createModels();
+	models.setProvider(scripted);
+	const only = { model: "faux/faux-1", thinking: "low" } as const;
+	return { models, ...entriesOf(models, { models: { only }, default: "only", guard: "only", light: "only" }) };
+}

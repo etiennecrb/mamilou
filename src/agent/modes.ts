@@ -37,18 +37,11 @@ import {
 	type Tx,
 	wrapTool,
 } from "@earendil-works/pi-durable";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import type { Language, MessageKey } from "../i18n.ts";
 import { familyAppsMode } from "./apps-service.ts";
-import {
-	APPROVAL,
-	APPROVAL_LINES,
-	type ApprovalAnswer,
-	type ApprovalData,
-	type ApprovalDetails,
-	showCard,
-} from "./ask.ts";
+import { APPROVAL, type ApprovalAnswer, type ApprovalData, type ApprovalDetails, showCard } from "./ask.ts";
 import { Catalog, type CatalogState, catalogToolOf, MODES_LISTED, type Mode } from "./catalog.ts";
-import { type Allowance, Allowed, Connections, isPersonal, ownModeIn, toolLabelKey } from "./connectors.ts";
+import { type Allowance, Allowed, Connections, isPersonal, ownModeIn } from "./connectors.ts";
 import type { Guard } from "./guard.ts";
 import { mcpToolName } from "./mcp.ts";
 import type { Messenger } from "./messaging.ts";
@@ -473,12 +466,10 @@ export function approvals(
 					await harness.commit((tx) => allow(tx, conversation.id, call, answer, allowance), context);
 				}
 				const data: ApprovalData = { call, tool, answer, by: person };
-				const named = toolLabelKey(tool);
 				return sendDecision(conversation, person, language, {
 					requestId,
 					text: answerText(answer, tool),
 					entry: { kind: APPROVAL, data },
-					preview: t(language, APPROVAL_LINES[answer], { tool: named === undefined ? tool : t(language, named) }),
 				});
 			});
 		},

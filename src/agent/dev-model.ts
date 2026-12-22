@@ -48,6 +48,7 @@ import {
 	SCHEDULE_PROPOSE_TOOL,
 } from "./schedules.ts";
 import { SKILL_TOOL } from "./skills.ts";
+import { withoutContext } from "./text.ts";
 import { TITLE_PROMPT } from "./title.ts";
 import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";
 import { TOOL_SEARCH_TOOL } from "./tool-search.ts";
@@ -118,13 +119,13 @@ function calledSinceLastUser(messages: readonly Message[], name: string): boolea
 	return false;
 }
 
-/** The person's last message, without the <context> block the app puts before it (`messaging.ts`). */
+/** What the person's last message says. */
 function lastUserText(messages: readonly Message[]): string {
 	for (const message of messages.toReversed()) {
 		if (message.role !== "user") {
 			continue;
 		}
-		return contentText(message.content).replace(/^<context>\n[\s\S]*?\n<\/context>\n/, "");
+		return withoutContext(contentText(message.content));
 	}
 	return "";
 }
