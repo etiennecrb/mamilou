@@ -364,7 +364,7 @@ type PersonThreads = {
 
 /**
  * Inside a commit, before its first table write: what is `person`'s among the conversations, for the dialog that
- * removes them (`agent.ts`) and for the removal itself. A conversation from before people names nobody, so it is the
+ * removes them (`removal.ts`) and for the removal itself. A conversation from before people names nobody, so it is the
  * owner's and never theirs.
  */
 export async function threadsOf(tx: Tx, person: string): Promise<PersonThreads> {

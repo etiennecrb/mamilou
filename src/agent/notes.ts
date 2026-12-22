@@ -427,7 +427,7 @@ export async function purgeNotes(tx: Tx, ids: readonly number[]): Promise<number
 /**
  * What removing `person` from the family erases of the notes (`removeNotesOf` in `notebook.ts`): how many notes are
  * theirs, projects aside, and how many projects, in any state, the archive and the trash included. For the dialog
- * that removes them (`agent.ts`), from the notes as a commit or a snapshot reads them.
+ * that removes them (`removal.ts`), from the notes as a commit or a snapshot reads them.
  */
 export function notesOf(data: NotesData, person: string): { notes: number; projects: number } {
 	const theirs = data.notes.filter((note) => note.owner === person);

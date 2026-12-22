@@ -92,12 +92,12 @@ export async function handOverSpend(
 }
 
 /**
- * Inside the commit that removes `leaver` from the family (`removePerson` in `agent.ts`), and again once the requests
- * of the runs it stopped are recorded (`foldLate`): their cap goes; in each of `months`, those that have records
- * (`months`), what they spent joins what the people who left spent, so they are no longer one of the month's people
- * and its total stands; and each of `conversations`, those that stay, whose latest run they paid is `heir`'s to pay
- * until someone else writes in it. The days' records keep their address: they say who asked what, and nothing reads
- * them to act. Writes documents only. Run again, it changes nothing unless a request was charged to them since.
+ * Inside the commit that removes `leaver` from the family (`leaving.ts`), and again once the requests of the runs it
+ * stopped are recorded (`foldLate`): their cap goes; in each of `months`, those that have records (`months`), what they
+ * spent joins what the people who left spent, so they are no longer one of the month's people and its total stands; and
+ * each of `conversations`, those that stay, whose latest run they paid is `heir`'s to pay until someone else writes in
+ * it. The days' records keep their address: they say who asked what, and nothing reads them to act. Writes documents
+ * only. Run again, it changes nothing unless a request was charged to them since.
  */
 export async function foldSpend(
 	tx: Tx,

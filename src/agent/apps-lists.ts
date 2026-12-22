@@ -133,8 +133,8 @@ export async function moveAppsPerson(tx: Tx, from: string, to: string): Promise<
  * service (`removeCliquetPerson`), whose deletion takes their own apps with it, those the family had included: their
  * list and the apps they hid go, and their apps leave the family's list and everyone's hidden apps at once, so nobody
  * is offered an app that is going. The family's account's apps stay. It reads and writes documents only, so it goes
- * anywhere in the commit, needs no service, and is safe to run again. Throws for the family's account. The removal
- * (`agent.ts`) calls it, then `left` of the family's apps once the commit is stored.
+ * anywhere in the commit (`leaving.ts`), needs no service, and is safe to run again. Throws for the family's account.
+ * Once the commit is stored, the removal calls `left` of the family's apps (`removal.ts`).
  */
 export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
 	const logins = await removeCliquetPerson(tx, person);
@@ -372,7 +372,7 @@ export function appsLists(deps: AppsListsDeps) {
 		view: viewOf,
 		/**
 		 * What goes with person `person` if the administrator removes them (`LeavingApps`), as kept, with no call of the
-		 * service: for the removal's dialog (`agent.ts`), which names each app the family loses. Their list may be out of
+		 * service: for the removal's dialog (`removal.ts`), which names each app the family loses. Their list may be out of
 		 * date; reading it again (`refreshPerson`) would make them an account.
 		 */
 		async leaving(person: string): Promise<LeavingApps> {
@@ -394,7 +394,7 @@ export function appsLists(deps: AppsListsDeps) {
 		 * and each night until the service confirmed it. Their apps left the lists kept in the commit, and stay out while
 		 * the account waits; the family's list is read again last, after any read under way, which may have read their
 		 * apps before the service deleted them. Never throws, and ends within the service's timeouts. With no service
-		 * configured it sends nothing. The removal (`agent.ts`) calls it after its commit.
+		 * configured it sends nothing. The removal calls it after its commit (`removal.ts`).
 		 */
 		async left(person: string): Promise<void> {
 			reachableFor.delete(person);

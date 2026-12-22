@@ -6,13 +6,14 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { Removal, RemovalRefusal, Removed } from "../src/agent/agent.ts";
+import type { Removal, RemovalRefusal, Removed } from "../src/agent/removal.ts";
 import { fakeClock } from "./fake-clock.ts";
 
 process.env.TZ = "Europe/Paris";
 
-const { context, openAgent, RemovalRefused } = await import("../src/agent/agent.ts");
+const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels } = await import("./costly-model.ts");
+const { RemovalRefused } = await import("../src/agent/removal.ts");
 const { WARN_AT, CEILING } = await import("../src/agent/usage-limits.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { moneyOf } = await import("../src/ui/money.ts");

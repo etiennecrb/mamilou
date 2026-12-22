@@ -59,7 +59,7 @@ export async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Pro
 
 /**
  * Whose each thing going on in conversation `id` is, were `owner` the conversation's: the run under way, which is its
- * input's writer's and else the owner's, as `turnPersonOf` in `agent.ts` says whose turn it is; and each input
+ * input's writer's and else the owner's, as `turnPersonOf` in `conversations.ts` says whose turn it is; and each input
  * waiting for its turn (`payerOf`). A scheduled run and an input that names nobody fall back on the owner.
  */
 async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => string | undefined)[]> {
@@ -79,10 +79,10 @@ async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => 
 }
 
 /**
- * Inside the commit that removes `leaver` from the family (`removePerson` in `agent.ts`), before its first table
- * write: their private conversations are deleted as their owner deletes one (`deleteThreads`), quiet runs included;
- * those they shared with the family stay, with every message, and are `heir`'s from then on; and no thread, whoever's,
- * is starred or archived by them any more. A thread is stored whole, so no older revision of one that stays names them.
+ * Inside the commit that removes `leaver` from the family (`leaving.ts`), before its first table write: their private
+ * conversations are deleted as their owner deletes one (`deleteThreads`), quiet runs included; those they shared with
+ * the family stay, with every message, and are `heir`'s from then on; and no thread, whoever's, is starred or archived
+ * by them any more. A thread is stored whole, so no older revision of one that stays names them.
  *
  * Nothing under way changes whose it is. A deleted conversation keeps them as its owner, until the next start erases
  * it, or for as long as a branch that stays reads through it: a run still under way there acts as its owner until the

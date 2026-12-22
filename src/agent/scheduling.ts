@@ -286,7 +286,7 @@ export function scheduler(deps: SchedulerDeps) {
 		decide: decideSchedule,
 		/**
 		 * Stop the clocks of the schedules a commit dropped (`removeFromSchedules`), once it is stored, as deleting one
-		 * does: `removePerson` in `agent.ts` calls it. It never throws: a clock left asleep stops itself when it wakes.
+		 * does: a person's removal calls it (`removal.ts`). It never throws: a clock left asleep stops itself when it wakes.
 		 */
 		stopClocks: async (dropped: DroppedSchedules["clocks"]): Promise<void> => {
 			await Promise.all(dropped.map(({ clock, schedule }) => stopClock(clock, schedule)));
@@ -425,3 +425,5 @@ export function scheduler(deps: SchedulerDeps) {
 		},
 	};
 }
+
+export type Scheduler = ReturnType<typeof scheduler>;
