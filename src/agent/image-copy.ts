@@ -7,6 +7,7 @@ import type { ToolExecutionApi, ToolExecutionResult, ToolPark, ToolRegistration 
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { fileType, isInlineImage } from "./files.ts";
+import { runPython } from "./python.ts";
 
 /**
  * Turns the image at argv[1] upright, shrinks it into a box of argv[3] by argv[4] pixels, flattens it on white and saves
@@ -90,31 +91,20 @@ async function shrink(
 	context: Context,
 ): Promise<{ from: Size; to: Size }> {
 	const { maxWidth, maxHeight } = DEFAULT_IMAGE_LIMITS;
-	let stdout = "";
-	let stderr = "";
-	const ran = await env.exec(
-		["python3", "-I", "-c", SHRINK_SCRIPT, source, target, String(maxWidth), String(maxHeight)],
-		{
-			timeout: 60,
-			onOutput: (text, _context, info) => {
-				if (info.stream === "stdout") {
-					stdout += text;
-				} else {
-					stderr = (stderr + text).slice(-2000);
-				}
-			},
-		},
+	const ran = await runPython(
+		env,
+		{ script: SHRINK_SCRIPT, args: [source, target, String(maxWidth), String(maxHeight)], timeout: 60 },
 		context,
 	);
 	if (!ran.ok) {
 		throw ran.error;
 	}
-	const printed = /^(\d+)x(\d+) (\d+)x(\d+)$/m.exec(stdout);
-	if (ran.value.exitCode !== 0 || printed === null) {
-		const reason = stderr.trim().split("\n").at(-1) ?? "";
+	const { exitCode, printed, reason } = ran.value;
+	const sizes = /^(\d+)x(\d+) (\d+)x(\d+)$/m.exec(printed);
+	if (exitCode !== 0 || sizes === null) {
 		throw new Error(`Cannot read ${asked} as an image${reason === "" ? "" : `: ${reason}`}`);
 	}
-	const [width = 0, height = 0, toWidth = 0, toHeight = 0] = printed.slice(1).map(Number);
+	const [width = 0, height = 0, toWidth = 0, toHeight = 0] = sizes.slice(1).map(Number);
 	return { from: { width, height }, to: { width: toWidth, height: toHeight } };
 }
 

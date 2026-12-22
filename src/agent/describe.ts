@@ -18,6 +18,7 @@ import { type Charge, completeText, type RequestImage } from "./complete.ts";
 import type { FileStore } from "./files.ts";
 import { applyDescription, cleanDescription, emptyLibrary, Library } from "./library.ts";
 import { improveSummary, projectNote, readNotes } from "./notes.ts";
+import { runPython } from "./python.ts";
 import type { Sandbox } from "./sandbox.ts";
 import { unwrapped } from "./text.ts";
 
@@ -284,29 +285,23 @@ export async function excerptFile(
 		if (!written.ok) {
 			throw written.error;
 		}
-		let stdout = "";
-		let stderr = "";
-		const ran = await env.exec(
-			["python3", "-I", "-c", EXCERPT_SCRIPT, path, file.type, file.ocr ? "ocr" : "image"],
+		const ran = await runPython(
+			env,
 			{
+				script: EXCERPT_SCRIPT,
+				args: [path, file.type, file.ocr ? "ocr" : "image"],
 				timeout: EXCERPT_TIMEOUT_S,
-				onOutput: (text, _context, info) => {
-					if (info.stream === "stdout") {
-						stdout += text;
-					} else {
-						stderr = (stderr + text).slice(-2000);
-					}
-				},
 			},
 			context,
 		);
 		if (!ran.ok) {
 			throw ran.error;
 		}
-		if (ran.value.exitCode !== 0) {
-			throw new Error(`reading ${file.name} failed: ${stderr.trim().split("\n").at(-1) ?? ""}`);
+		const { exitCode, printed, reason } = ran.value;
+		if (exitCode !== 0) {
+			throw new Error(`reading ${file.name} failed: ${reason}`);
 		}
-		const parsed = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as { text?: unknown; image?: unknown };
+		const parsed = JSON.parse(printed.trim().split("\n").at(-1) ?? "{}") as { text?: unknown; image?: unknown };
 		const excerpt: Excerpt = {};
 		if (typeof parsed.text === "string" && parsed.text.trim() !== "") {
 			excerpt.text = parsed.text.slice(0, EXCERPT_TEXT_MAX);

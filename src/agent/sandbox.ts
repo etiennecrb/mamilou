@@ -13,6 +13,7 @@ import { type ConversationId, defineDoc, type EnvTarget, type Harness, type Tx }
 import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-works/pi-durable/env";
 import { RemoteError } from "@earendil-works/pi-env";
 import { DaemonConnection, type DaemonProcess } from "@flydotio/pi-durable-sprites";
+import { runPython } from "./python.ts";
 
 /** Where the setup puts the skills (`skills.ts`): root-owned, readable by every conversation. */
 export const SANDBOX_SKILLS_DIR = "/opt/mamilou/skills";
@@ -69,19 +70,7 @@ export async function flushDir(
 	if (!absolute.ok) {
 		return absolute;
 	}
-	let stderr = "";
-	const ran = await env.exec(
-		["python3", "-I", "-c", FLUSH_DIR_SCRIPT, absolute.value],
-		{
-			timeout: 60,
-			onOutput: (text, _context, info) => {
-				if (info.stream === "stderr") {
-					stderr = (stderr + text).slice(-200);
-				}
-			},
-		},
-		context,
-	);
+	const ran = await runPython(env, { script: FLUSH_DIR_SCRIPT, args: [absolute.value], timeout: 60 }, context);
 	if (!ran.ok) {
 		const code = ran.error.code === "aborted" ? "aborted" : "unknown";
 		return err(new FileError(code, `Cannot flush ${absolute.value}: ${ran.error.message}`, absolute.value, ran.error));
@@ -89,9 +78,9 @@ export async function flushDir(
 	if (ran.value.exitCode === 0) {
 		return ok(undefined);
 	}
-	const name = stderr.trim().split("\n").at(-1) ?? "";
-	const code = FLUSH_DIR_ERRORS[name] ?? "unknown";
-	return err(new FileError(code, `Cannot flush ${absolute.value}: ${name || "failed"}`, absolute.value));
+	const { reason } = ran.value;
+	const code = FLUSH_DIR_ERRORS[reason] ?? "unknown";
+	return err(new FileError(code, `Cannot flush ${absolute.value}: ${reason || "failed"}`, absolute.value));
 }
 
 /**
