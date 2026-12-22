@@ -605,7 +605,8 @@ test("a bare number names only a note this conversation opened or wrote, and a t
 	await withHarness(async (harness) => {
 		const create = () =>
 			harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
-		const [writer, stranger, reader, named, shared] = [
+		const [writer, stranger, merger, reader, named, shared] = [
+			await create(),
 			await create(),
 			await create(),
 			await create(),
@@ -639,6 +640,9 @@ test("a bare number names only a note this conversation opened or wrote, and a t
 		await edit(stranger, { note: "garden", append: "- [ ] Rake the leaves" });
 		await edit(stranger, { note: "#3", append: "- [ ] Weed" });
 		await edit(stranger, { note: "Beds", mergeInto: "#3" });
+		// Merging a note into another writes that one too.
+		await edit(merger, { note: "Pots", create: true, summary: "Pots.", append: "Clay", mergeInto: "Garden" });
+		await edit(merger, { note: "#3", append: "- [ ] Water the pots" });
 
 		await open(reader, "#3");
 		await show(reader, "#3");
@@ -647,17 +651,17 @@ test("a bare number names only a note this conversation opened or wrote, and a t
 		await edit(named, { note: "vegetables", append: "- [ ] Mulch" });
 		await show(named, "Vegetables");
 		const garden = (await readNotes(harness, context)).notes.find((note) => note.id === 3);
-		assert.equal(garden?.body.split("\n").filter((line) => line.startsWith("- [ ]")).length, 7);
+		assert.equal(garden?.body.split("\n").filter((line) => line.startsWith("- [ ]")).length, 8);
 
 		// In a conversation shared with the family, the same: by number once it wrote it, by title always.
 		await harness.commit(async (tx) => {
 			(await tx.doc(Thread, shared)).shared = true;
 			await editNotes(tx, { note: "Chores", create: true, summary: "Who does what at home." }, page(), FAMILY);
 		}, context);
-		await assert.rejects(edit(shared, { note: "#5", append: "- [ ] Dishes" }), unseen(5, "Chores"));
+		await assert.rejects(edit(shared, { note: "#6", append: "- [ ] Dishes" }), unseen(6, "Chores"));
 		await assert.rejects(show(shared, "#3"), /There is no note "#3"/, "not a note of the family's");
 		await edit(shared, { note: "Chores", append: "- [ ] Dishes" });
-		await edit(shared, { note: "#5", append: "- [ ] Laundry" });
+		await edit(shared, { note: "#6", append: "- [ ] Laundry" });
 	});
 });
 
