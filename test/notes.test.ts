@@ -309,6 +309,16 @@ test("a renamed note keeps its old title as another name, however long it is and
 	assert.deepEqual(same.note.aliases, ["Portugal"]);
 });
 
+test("a note merged into another stays archived, whatever state the same edit asks for but the trash", () => {
+	const data = notesAfter([films, { note: "Movies", create: true, summary: "Films too.", append: "- [ ] Alien" }]);
+	const merged = applyEdit(data, { note: "Movies", mergeInto: "Films to watch", state: "active" }, chat(3));
+	assert.equal(merged.note.state, "archived");
+	assert.equal(merged.note.mergedInto, 3);
+	assert.doesNotMatch(merged.report, /active again/);
+	const trashed = applyEdit(data, { note: "Movies", mergeInto: "Films to watch", state: "trashed" }, chat(3));
+	assert.equal(trashed.note.state, "trashed");
+});
+
 test("a note in the trash takes no edit until it is restored, and leaves the trash after TRASH_DAYS", () => {
 	const at = 1_000_000;
 	let data = notesAfter([{ ...films }]);
