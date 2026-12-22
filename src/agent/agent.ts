@@ -3,7 +3,6 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	type Conversation,
 	type ConversationId,
-	type ConversationRecord,
 	createRegistry,
 	defineDoc,
 	type EntryId,
@@ -118,6 +117,7 @@ import { messenger, type OutgoingMessage, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } f
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
 import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
+import { type NewChat, newChats } from "./new-chats.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
 import { editsIn, Notes, notesExtension, notesFor, notesOf, projectNote, readNotes } from "./notes.ts";
@@ -139,7 +139,6 @@ import {
 	audienceOf,
 	changeThread,
 	deletionOf,
-	Fork,
 	forEachThread,
 	markDeleted,
 	openDatabase,
@@ -147,7 +146,6 @@ import {
 	readable,
 	Thread,
 	type ThreadChange,
-	type ThreadState,
 	Title,
 	threadOwner,
 	threadsOf,
@@ -189,18 +187,6 @@ export const context = BACKGROUND_CONTEXT;
 const TIDY_TIMEOUT_MS = 20_000;
 /** When the app's own jobs run, in the family's time: at night, when nobody is about. */
 const NIGHTLY: Rule = { repeat: "daily", time: "04:00" };
-
-/**
- * What a new chat starts in: a project, whether it reads the library (it does unless the person said not to), the
- * connectors the draft's switches set, by id (those it does not name follow the person's choices), and the entry of
- * MODELS the person picked, by name (none follows `default`).
- */
-export type NewChat = {
-	project?: number;
-	library?: boolean;
-	connectors?: Readonly<Record<string, boolean>>;
-	model?: string;
-};
 
 /**
  * Why a person is not removed from the family: `owner`, they are the administrator; `appsAccount`, it is the address of
@@ -905,6 +891,15 @@ export async function openAgent(
 		select: keeper.select,
 		conversations: { threadOf, readThread, describeUpload, sendDecision, withheld },
 	});
+	// A new chat's conversation, opened with its first message (`new-chats.ts`).
+	const { start } = newChats({
+		harness,
+		threadOf,
+		models: choices,
+		connectors: keeper,
+		setAccess: libraries.setAccess,
+		sendMessage,
+	});
 	// What the app does with schedules beyond storing them: their runs, which the clocks reach, their cards' decisions
 	// and a person's changes (`scheduling.ts`). Made before `startClocks` and `resume()` can wake a clock.
 	const scheduling = scheduler({
@@ -1111,141 +1106,6 @@ export async function openAgent(
 			await keeper.select(tx, id, new Map(), owner);
 		}, context);
 		return `The builder's tools, such as ${build}, are in this conversation from your next step.`;
-	}
-
-	/** Make conversation `id` `person`'s, before anything is said in it. */
-	async function claim(id: ConversationId, person: string): Promise<void> {
-		if ((await threadOf(id)).owner === person) {
-			return;
-		}
-		await harness.commit(async (tx) => {
-			(await tx.doc(Thread, id)).owner = person;
-		}, context);
-	}
-
-	/**
-	 * Open a conversation for `person`'s new chat: the newest one while nothing has been said in it (the root on a first
-	 * run) and no one else's draft took it, otherwise a new ownerless one; either way it is theirs now. A chat that never
-	 * receives a message therefore leaves no record but its owner. The app's own conversation, made after the root, is
-	 * passed over.
-	 */
-	async function freshConversation(person: string): Promise<Conversation> {
-		const newest = (await harness.commit((tx) => tx.scanConversations({ order: "descending" }, 2), context)).items;
-		let latest: ConversationRecord | undefined;
-		let thread: ThreadState | undefined;
-		for (const record of newest) {
-			thread = await threadOf(record.id);
-			if (thread.visibility !== "app") {
-				latest = record;
-				break;
-			}
-		}
-		// A deleted conversation waits for its purge: it is never a new chat again, even with nothing in it. Nor is one
-		// another person's draft took, whose message may be on its way, or a scheduled run's, whose message is.
-		if (
-			latest !== undefined &&
-			thread?.visibility === "visible" &&
-			thread.schedule === undefined &&
-			(thread.owner === undefined || thread.owner === person) &&
-			// Nor is a version of a thread whose message never went: a retried edit finds it again.
-			(await harness.snapshot(Fork, latest.id, context))?.kind === undefined
-		) {
-			const conversation = await harness.conversation(latest.id, context);
-			if (conversation !== undefined) {
-				const entries = await conversation.entries({}, 1, undefined, context);
-				// A conversation with no entries has no message, no title and no run: it is still the new chat.
-				if (entries.items.length === 0) {
-					await claim(conversation.id, person);
-					return conversation;
-				}
-			}
-		}
-		const conversation = await harness.createConversation(
-			{ ownership: { kind: "ownerless" }, agent: choices.agentFor() },
-			context,
-		);
-		await claim(conversation.id, person);
-		return conversation;
-	}
-
-	/**
-	 * A new chat's conversation (`freshConversation()`) given to `use`, one at a time, until `use` has sent its first
-	 * message: two requests, from two tabs of one person, cannot both take the empty conversation, both create one, or
-	 * both send into one while it still looks empty.
-	 */
-	let creating: Promise<void> = Promise.resolve();
-	function inFreshConversation<T>(person: string, use: (conversation: Conversation) => Promise<T>): Promise<T> {
-		const next = creating.then(async () => use(await freshConversation(person)));
-		// A failed request still releases the next one.
-		creating = next.then(
-			() => undefined,
-			() => undefined,
-		);
-		return next;
-	}
-
-	/**
-	 * The first message of a new chat: the conversation is opened only now, with the message on its way. The draft page
-	 * has no conversation to be idempotent in, so a retried POST is matched by its request ID here; retries arrive
-	 * within seconds, and the map only remembers the recent ones.
-	 */
-	const starting = new Map<string, Promise<ConversationId>>();
-	async function start(
-		message: OutgoingMessage,
-		requestId: string,
-		language: Language,
-		options: NewChat,
-		person: string,
-	): Promise<ConversationId> {
-		// By person too: a request ID someone else sent never answers with their conversation.
-		const key = `${person} ${requestId}`;
-		const begun = starting.get(key);
-		if (begun !== undefined) {
-			return begun;
-		}
-		if (options.model !== undefined) {
-			choices.check(options.model);
-		}
-		const opened = inFreshConversation(person, async (conversation) => {
-			// Before the message, so its first turn is already in the project, with or without the library, and shared in
-			// a family project. The empty conversation taken up may have been opened for another draft: all are set either
-			// way.
-			const project = projectNote(notesFor(await readNotes(harness, context), { person }), options.project);
-			const shared = project !== undefined && project.owner === undefined;
-			const thread = await threadOf(conversation.id);
-			if (thread.project !== project?.id || (thread.shared === true) !== shared) {
-				await harness.commit(async (tx) => {
-					const doc = await tx.doc(Thread, conversation.id);
-					if (project === undefined) {
-						delete doc.project;
-					} else {
-						doc.project = project.id;
-					}
-					if (shared) {
-						doc.shared = true;
-					} else {
-						delete doc.shared;
-					}
-				}, context);
-			}
-			await libraries.setAccess(conversation, options.library ?? true);
-			// Its connectors as the draft's switches left them, and its entry of MODELS; the message then sets its agent
-			// to what they give.
-			await keeper.of(person).start(conversation.id, options.connectors ?? {});
-			await choices.start(conversation.id, options.model, person);
-			await sendMessage(conversation, message, requestId, language, person);
-			return conversation.id;
-		});
-		starting.set(key, opened);
-		// A failed start must be retryable.
-		void opened.catch(() => starting.delete(key));
-		if (starting.size > 100) {
-			const oldest = starting.keys().next().value;
-			if (oldest !== undefined) {
-				starting.delete(oldest);
-			}
-		}
-		return opened;
 	}
 
 	/** A calendar card's decision, one at a time. */
