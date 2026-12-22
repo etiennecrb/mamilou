@@ -8,7 +8,7 @@ import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE, type MessageKey } from "../i18n.ts";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
-import { stringArgument } from "./apps-model.ts";
+import { FAMILY_LOGIN, ownerPart, stringArgument } from "./apps-model.ts";
 import { type AppsReach, type ReachedApp, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
@@ -81,11 +81,11 @@ function unreachableText(failure: McpFailure): string {
 }
 
 type AppsCallsDeps = {
-	lists: Pick<AppsLists, "refresh" | "refreshBoth">;
+	lists: Pick<AppsLists, "refresh" | "refreshBoth" | "forget">;
 	reach: AppsReach;
 	sharing: Pick<AppsSharing, "noteMade">;
-	/** Who shares what the assistant makes for them, in the deployment's Cliquet; none without one. */
-	accounts: Pick<CliquetAccounts, "sharesMade"> | undefined;
+	/** The accounts in the deployment's Cliquet, and who shares what the assistant makes for them; none without one. */
+	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade"> | undefined;
 	/** Whom a call acts as, or why nobody may make it. */
 	callerOf: AppsCallers["callerOf"];
 	/** The Harness clock. */
@@ -99,7 +99,7 @@ type AppsCallsDeps = {
 
 export function appsCalls(deps: AppsCallsDeps) {
 	const { lists, reach, sharing, accounts, callerOf } = deps;
-	const { refresh, refreshBoth } = lists;
+	const { refresh, refreshBoth, forget } = lists;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
 	const readAgain = remembered(deps.now, TOOLS_READ_AGAIN_MS, async () => {
@@ -179,14 +179,31 @@ export function appsCalls(deps: AppsCallsDeps) {
 		}
 	}
 
+	/**
+	 * The app a `delete_app` with `args` deleted, as person `person` or as the family's account when there is none, gone
+	 * from the lists and from every person's hidden apps (`forget`): one named alone is the account's own. Never throws.
+	 */
+	async function forgetDeleted(args: unknown, person: string | undefined): Promise<void> {
+		const app = stringArgument(args, "app");
+		if (app === undefined) {
+			return;
+		}
+		try {
+			const login = person === undefined ? FAMILY_LOGIN : await accounts?.loginOf(person);
+			await forget(ownerPart(app) === undefined ? `${login}/${app}` : app);
+		} catch (error) {
+			console.error("forgetting an app the assistant deleted failed; it may still be hidden from Mamilou", error);
+		}
+	}
+
 	return {
 		/**
 		 * What the app adds around the model's calls of the family's apps service: a `build_app` that published, and a
 		 * deletion, read the family's list again once they went, and the list of the person the call was for, so a new
 		 * app is in the next request's prompt, and is shared with the family when the family's account made it, or its
-		 * person said so (`apps-sharing.ts`). A call that names a tool the service no longer has reads its tools and the
-		 * apps again, waiting a few seconds at most so the model's next step has them, and tells the model so; one that got
-		 * no answer says the service could not be reached.
+		 * person said so (`apps-sharing.ts`), and a deleted one is forgotten. A call that names a tool the service no
+		 * longer has reads its tools and the apps again, waiting a few seconds at most so the model's next step has them,
+		 * and tells the model so; one that got no answer says the service could not be reached.
 		 */
 		hooks(): McpHooks {
 			return {
@@ -201,10 +218,16 @@ export function appsCalls(deps: AppsCallsDeps) {
 					if (first !== undefined) {
 						sharing.noteMade(first.person, first.app);
 					}
-					if (result !== undefined && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
-						const caller = await callerOf(id, tool, args);
-						await refreshBoth("person" in caller ? caller.person : undefined);
+					const deleted = tool === APP_DELETE_TOOL;
+					if (result === undefined || !(deleted || (tool === APP_BUILD_TOOL && publishes(args)))) {
+						return;
 					}
+					const caller = await callerOf(id, tool, args);
+					const person = "person" in caller ? caller.person : undefined;
+					if (deleted) {
+						await forgetDeleted(args, person);
+					}
+					await refreshBoth(person);
 				},
 				failed: async (tool, failure) => {
 					if (!failure.answered) {
