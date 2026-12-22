@@ -159,6 +159,38 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		return item === undefined || item.mode === "write" ? { content: "" } : inputOf(item);
 	}
 
+	/** Why a message got no answer, in the person's language; `undefined` when the conversation shows it already. */
+	async function noticeOf(
+		conversation: Conversation,
+		settled: Extract<SettledSubmissionRecord, { status: "unanswered" }>,
+		text: string,
+		language: Language,
+	): Promise<string | undefined> {
+		if (settled.reason === "aborted") {
+			// The stopped run itself shows "Stopped". Messages still queued behind it were withdrawn: say so.
+			if (settled.entry !== undefined) {
+				return undefined;
+			}
+			// A follow-up sent again as a steer was withdrawn on purpose: its message is still on its way.
+			const steered = await harness.commit(
+				(tx) => tx.submissionByRequest(conversation.id, steerRequest(settled.id)),
+				context,
+			);
+			return steered === undefined ? t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) }) : undefined;
+		}
+		if (settled.reason === "model_error") {
+			// Usually the failed answer is already in the transcript with its error; don't repeat it.
+			const last = await firstEntry(conversation, {}, context);
+			const answer = last?.kind === "pi.assistant" ? firstMessage(last, "assistant") : undefined;
+			if (answer?.stopReason === "error") {
+				return undefined;
+			}
+		}
+		console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
+		const reason = UNANSWERED[settled.reason];
+		return t(language, "noticeNoAnswer", { reason: reason === undefined ? settled.reason : t(language, reason) });
+	}
+
 	/**
 	 * A message that got no answer leaves nothing in the transcript by itself: say why, so nobody waits for nothing.
 	 * The notice is a write with its own request ID, so it is added once even if this runs twice.
@@ -173,35 +205,9 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (settled.status !== "unanswered" || isLimit(settled.reason)) {
 			return;
 		}
-		let notice: string;
-		if (settled.reason === "aborted") {
-			// The stopped run itself shows "Stopped". Messages still queued behind it were withdrawn: say so.
-			if (settled.entry !== undefined) {
-				return;
-			}
-			// A follow-up sent again as a steer was withdrawn on purpose: its message is still on its way.
-			const steered = await harness.commit(
-				(tx) => tx.submissionByRequest(conversation.id, steerRequest(settled.id)),
-				context,
-			);
-			if (steered !== undefined) {
-				return;
-			}
-			notice = t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) });
-		} else {
-			if (settled.reason === "model_error") {
-				// Usually the failed answer is already in the transcript with its error; don't repeat it.
-				const last = await firstEntry(conversation, {}, context);
-				const answer = last?.kind === "pi.assistant" ? last.model?.find((m) => m.role === "assistant") : undefined;
-				if (answer?.role === "assistant" && answer.stopReason === "error") {
-					return;
-				}
-			}
-			const reason = UNANSWERED[settled.reason];
-			notice = t(language, "noticeNoAnswer", {
-				reason: reason === undefined ? settled.reason : t(language, reason),
-			});
-			console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
+		const notice = await noticeOf(conversation, settled, text, language);
+		if (notice === undefined) {
+			return;
 		}
 		await conversation.submit(
 			{
