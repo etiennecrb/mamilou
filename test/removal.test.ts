@@ -58,7 +58,8 @@ const { People } = await import("../src/agent/people.ts");
 const { Push } = await import("../src/agent/push.ts");
 const { SCHEDULED, Schedules } = await import("../src/agent/schedules.ts");
 const { forEachThread, Thread } = await import("../src/agent/threads.ts");
-const { UsageLimits, UsageMonth } = await import("../src/agent/usage.ts");
+const { UsageLimits } = await import("../src/agent/usage-limits.ts");
+const { UsageMonth } = await import("../src/agent/usage-model.ts");
 const { TRANSCRIPTION_TIMEOUT_MS } = await import("../src/agent/voice.ts");
 
 const DATABASE = join(process.env.DATA_DIR ?? "", "app.sqlite");

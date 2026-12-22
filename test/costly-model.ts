@@ -13,7 +13,7 @@ import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
 import { RECAP_PROMPT } from "../src/agent/recap.ts";
 import { TITLE_PROMPT } from "../src/agent/title.ts";
 import { TOOL_LABEL_PROMPT } from "../src/agent/tool-labels.ts";
-import type { OneShotKind } from "../src/agent/usage.ts";
+import type { OneShotKind } from "../src/agent/usage-model.ts";
 
 /** What each answer costs, in dollars, by the dev model's name: sums of these are exact in binary. */
 export const PRICES = { "faux-chat": 0.25, "faux-judge": 0.0625, "faux-quick": 0.03125 } as const;

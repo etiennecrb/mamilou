@@ -24,7 +24,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { buildModels } = await import("../src/agent/models.ts");
-const { UsageDay } = await import("../src/agent/usage.ts");
+const { UsageDay } = await import("../src/agent/usage-model.ts");
 const { audioType, pricedSeconds, speak, transcribe, VoiceFailed } = await import("../src/agent/voice.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { t } = await import("../src/i18n.ts");

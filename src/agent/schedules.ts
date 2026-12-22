@@ -24,7 +24,7 @@ import {
 	wholeOnErasure,
 	withContext,
 } from "./text.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
 export const SCHEDULE_PROPOSE_TOOL = "schedule_propose";

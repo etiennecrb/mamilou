@@ -11,7 +11,8 @@ import { Push } from "./push.ts";
 import { Schedules } from "./schedules.ts";
 import { plain } from "./text.ts";
 import { forEachThread } from "./threads.ts";
-import { handOverSpend, monthOf } from "./usage.ts";
+import { handOverSpend } from "./usage.ts";
+import { monthOf } from "./usage-model.ts";
 
 const context = BACKGROUND_CONTEXT;
 

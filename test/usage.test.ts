@@ -34,11 +34,11 @@ const { NotYours } = await import("../src/agent/conversations.ts");
 const { handOver } = await import("../src/agent/hand-over.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
 const { RECAP } = await import("../src/agent/recap.ts");
-const { ConversationSpend, capReached, LimitsError, UsageDay, UsageLimits, UsageMonth, WARN_AT, CEILING } =
-	await import("../src/agent/usage.ts");
+const { capReached, LimitsError, UsageLimits, WARN_AT, CEILING } = await import("../src/agent/usage-limits.ts");
+const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
-type LimitsChange = import("../src/agent/usage.ts").LimitsChange;
+type LimitsChange = import("../src/agent/usage-limits.ts").LimitsChange;
 type Priced = ReturnType<typeof costlyModels>["priced"][number];
 
 const OWNER = "me@localhost";

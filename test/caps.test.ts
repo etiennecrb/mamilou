@@ -45,7 +45,7 @@ const { NOTICE } = await import("../src/agent/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { ScheduleList } = await import("../src/ui/scheduled.tsx");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
-const { UsageMonth } = await import("../src/agent/usage.ts");
+const { UsageMonth } = await import("../src/agent/usage-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;

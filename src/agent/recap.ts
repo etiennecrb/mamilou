@@ -4,6 +4,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
 import type { Conversation, EntryId } from "@earendil-works/pi-durable";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
+import type { Charger } from "./charging.ts";
 import { type Charge, completeText } from "./complete.ts";
 import { isMessageEntry } from "./message-model.ts";
 import {
@@ -23,7 +24,6 @@ import {
 import { cleanAnswer, oneLine } from "./text.ts";
 import { CURRENT_TIME_TOOL } from "./tools.ts";
 import { turnEntries } from "./transcript.ts";
-import type { Charger } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
 

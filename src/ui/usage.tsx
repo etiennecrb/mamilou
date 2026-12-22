@@ -7,7 +7,8 @@
 
 import type { Removal, RemovalRefusal, Removed } from "../agent/agent.ts";
 import { appName } from "../agent/apps-model.ts";
-import type { LimitName, PersonSpend, UsageReport } from "../agent/usage.ts";
+import type { PersonSpend, UsageReport } from "../agent/usage.ts";
+import type { LimitName } from "../agent/usage-limits.ts";
 import { type Language, type MessageKey, monthName, t } from "../i18n.ts";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { ErrorAlert, Field, Switch } from "./form.tsx";

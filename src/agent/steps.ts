@@ -10,7 +10,7 @@ import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { MAP_TOOL } from "./map.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
-import type { Limit } from "./usage.ts";
+import type { Limit } from "./usage-limits.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
 export const NOTICE = "app.notice";

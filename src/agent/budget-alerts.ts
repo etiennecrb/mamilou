@@ -8,7 +8,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { monthName, t } from "../i18n.ts";
 import { type notifier, Push } from "./push.ts";
-import type { BudgetAlert, Ledger } from "./usage.ts";
+import type { Ledger } from "./usage.ts";
+import type { BudgetAlert } from "./usage-model.ts";
 
 const context = BACKGROUND_CONTEXT;
 

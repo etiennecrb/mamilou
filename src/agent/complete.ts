@@ -9,8 +9,9 @@ import {
 } from "@earendil-works/pi-ai";
 
 /**
- * Where a one-shot request's answer goes to be counted, its usage and model in it (`usage.ts`). Called once per answer,
- * failed and aborted ones too; it returns at once and never throws, so counting never holds up or fails the request.
+ * Where a one-shot request's answer goes to be counted, its usage and model in it (`charging.ts`). Called once per
+ * answer, failed and aborted ones too; it returns at once and never throws, so counting never holds up or fails the
+ * request.
  */
 export type Charge = (message: AssistantMessage) => void;
 

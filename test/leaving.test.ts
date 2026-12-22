@@ -43,7 +43,8 @@ const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await
 const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
 const { SCHEDULED } = await import("../src/agent/schedules.ts");
 const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/agent/threads.ts");
-const { ConversationSpend, foldSpend, ledger, UsageDay, UsageMonth } = await import("../src/agent/usage.ts");
+const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
+const { foldSpend, ledger } = await import("../src/agent/usage.ts");
 const { naming, storedRevisions } = await import("./revisions.ts");
 type Me = ReturnType<Awaited<ReturnType<typeof openAgent>>["as"]>;
 
