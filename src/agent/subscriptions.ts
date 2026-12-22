@@ -1,5 +1,6 @@
 // What the open pages watch. Each subscription calls its listener inside the commit that stored something the page
-// shows, until the function it returns is called: the listener must return at once and call no Session API.
+// shows, until the function it returns is called: the listener must return at once and call no Session API. The
+// connectors' calls it again once their servers are connected, which the page shows too.
 
 import {
 	AgentDoc,
@@ -12,6 +13,7 @@ import {
 import { AppsDoc } from "./apps-model.ts";
 import { Asking } from "./ask.ts";
 import { Catalog } from "./catalog.ts";
+import type { ConnectorHost } from "./connector-host.ts";
 import { Allowed } from "./connectors.ts";
 import { Files } from "./files.ts";
 import { Library } from "./library.ts";
@@ -36,7 +38,7 @@ const CHROME_KINDS: ReadonlySet<string> = new Set([
 	People.definition.kind,
 ]);
 
-export function subscriptions(harness: Harness) {
+export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subscribe">) {
 	/** Call `listener` with each commit once it is stored, inside its publication. */
 	function onCommit(listener: (publication: CommitPublication) => void): () => void {
 		const observation = harness.observeCommits({ advance: listener, end: () => {} });
@@ -108,8 +110,15 @@ export function subscriptions(harness: Harness) {
 				subscribeDocuments([Files.definition.kind, Allowed.definition.kind], listener, id),
 			/** Call `listener` when the family's apps' list is stored. */
 			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
-			/** Call `listener` when the connectors' catalog is stored. */
-			subscribeCatalog: (listener: () => void) => subscribeDocuments([Catalog.definition.kind], listener),
+			/** Call `listener` when the connectors' catalog is stored, and again once what it says is in use. */
+			subscribeCatalog(listener: () => void): () => void {
+				const stopStored = subscribeDocuments([Catalog.definition.kind], listener);
+				const stopInUse = host.subscribe(listener);
+				return () => {
+					stopStored();
+					stopInUse();
+				};
+			},
 			/** Call `listener` when a schedule or its runs are stored. */
 			subscribeSchedules: (listener: () => void) =>
 				subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),

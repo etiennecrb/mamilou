@@ -159,11 +159,14 @@ export const onAny =
 		};
 	};
 
-/** `render`, run again only once `changed` said so, for a part that costs more than those beside it. */
+/**
+ * `render`, run again only once `changed` said so, for a part that costs more than those beside it. A change that comes
+ * while it renders counts too: what it draws may have been read before.
+ */
 export function keptUntil(changed: Subscribe, render: () => Promise<string>) {
-	let kept: string | undefined;
-	const read = async () => {
-		kept ??= await render();
+	let kept: Promise<string> | undefined;
+	const read = () => {
+		kept ??= render();
 		return kept;
 	};
 	const subscribe: Subscribe = (listener) =>

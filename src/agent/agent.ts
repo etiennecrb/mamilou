@@ -530,7 +530,7 @@ export async function openAgent(
 		context,
 	);
 	// What commits store, for the pages and the times each conversation was last written in (`subscriptions.ts`).
-	const watched = subscriptions(harness);
+	const watched = subscriptions(harness, host);
 	// Whose each conversation is, who reads it, what it is called and when it was last written in (`conversations.ts`).
 	const reads = conversations({ harness, now, onCommit: watched.onCommit });
 	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
