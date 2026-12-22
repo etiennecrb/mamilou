@@ -4,7 +4,6 @@
 import { NOTE_STATES, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData } from "./note-model.ts";
 import { visibleLine } from "./text.ts";
 
-const ALIAS_MAX = 60;
 export const ALIASES_MAX = 6;
 
 /** An edit that cannot be made, and why, in words shown as they are: to the model, or on the page. */
@@ -93,8 +92,11 @@ export function aliasesOf(data: NotesData, values: readonly string[], title: str
 		if (alias === "" || lower === title.toLowerCase() || aliases.some((known) => known.toLowerCase() === lower)) {
 			continue;
 		}
-		if (alias.length > ALIAS_MAX || numberOf(alias) !== undefined) {
-			throw new NoteError(`${quote(alias)} cannot be a name: a name is ${ALIAS_MAX} characters at most, not a number.`);
+		// As long as a title may be: a note renamed keeps its old one here.
+		if (alias.length > NOTE_TITLE_MAX || numberOf(alias) !== undefined) {
+			throw new NoteError(
+				`${quote(alias)} cannot be a name: a name is ${NOTE_TITLE_MAX} characters at most, not a number.`,
+			);
 		}
 		const other = nameTaken(data, alias, self);
 		if (other !== undefined) {

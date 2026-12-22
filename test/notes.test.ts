@@ -41,6 +41,7 @@ import {
 	NOTE_EDIT_TOOL,
 	NOTE_OPEN_TOOL,
 	NOTE_SEARCH_TOOL,
+	NOTE_TITLE_MAX,
 	type Note,
 	type NoteDetails,
 	type NotesData,
@@ -295,6 +296,17 @@ test("a rename keeps the old title as another name, and a merged note's text and
 		() => applyEdit(crowded, { note: "Movies", mergeInto: "Watchlist" }, chat(3)),
 		/more than 6 other names/,
 	);
+});
+
+test("a renamed note keeps its old title as another name, however long it is and whatever names are given with the new one", () => {
+	const long = "What the four of us would like to do together during the summer holidays in Lisbon";
+	const data = notesAfter([{ note: long.slice(0, NOTE_TITLE_MAX), create: true, summary: "Ideas." }]);
+	const renamed = applyEdit(data, { note: "#3", title: "Lisbon", aliases: ["Holidays", "Portugal"] }, chat(3));
+	assert.deepEqual(renamed.note.aliases, ["Holidays", "Portugal", long.slice(0, NOTE_TITLE_MAX)]);
+	assert.match(renamed.report, /which stays another name for it\. Its other names: Holidays, Portugal, What the four/);
+	// A name given for the title it already has is not one more.
+	const same = applyEdit(renamed.data, { note: "Lisbon", title: "Lisbon", aliases: ["lisbon", "Portugal"] }, chat(3));
+	assert.deepEqual(same.note.aliases, ["Portugal"]);
 });
 
 test("a note in the trash takes no edit until it is restored, and leaves the trash after TRASH_DAYS", () => {
