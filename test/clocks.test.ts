@@ -1,5 +1,5 @@
 // The app's clocks on a Harness that has nothing else, closed and opened again as a deploy or a crash does: the times
-// missed meanwhile, and what a run that breaks leaves on its schedule.
+// missed meanwhile, a change of time zone, and what a run that breaks leaves on its schedule.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { fakeClock } from "./fake-clock.ts";
@@ -50,23 +51,32 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 	);
 	await Clock.startClocks(harness, context);
 	harness.resume();
+	/** Waits until the schedule's own clock sleeps until a time to come, and returns that time. */
+	async function asleep(): Promise<number> {
+		let due = 0;
+		await until(async () => {
+			const own = (await harness.snapshot(Schedules, context))?.schedules[0]?.clock;
+			const { items } = await harness.commit((tx) => tx.scanTasks({ status: "sleeping" }, 10), context);
+			const task = items.find((candidate) => candidate.id === own);
+			due = (task?.state.status === "sleeping" ? task.state.until : undefined) ?? 0;
+			return due > now();
+		}, "the schedule's clock asleep");
+		return due;
+	}
 	return {
 		clock,
 		/** What Pi Durable reported, by kind. */
 		reports,
 		close: () => harness.close(context),
-		/** Adds a schedule that runs every day at 07:30, as a person's approval does; its clock is asleep once done. */
-		async add() {
+		/** Adds a schedule, every day at 07:30 unless said, as a person's approval does; its clock is asleep once done. */
+		async add(rule = ruleOf({ repeat: "daily", time: "07:30" })) {
 			await harness.commit(async (tx) => {
-				const rule = ruleOf({ repeat: "daily", time: "07:30" });
 				const fields = { title: "Morning", prompt: "What is on today?", rule, family: false };
 				await Clock.arm(tx, addSchedule(await tx.doc(Schedules), fields, "me@localhost", now()));
 			}, context);
-			await until(async () => {
-				const { items } = await harness.commit((tx) => tx.scanTasks({ status: "sleeping" }, 1), context);
-				return items.length === 1;
-			}, "the clock asleep");
+			await asleep();
 		},
+		asleep,
 		/** Its runs, latest first: when each was due, and how it went. */
 		runs: async () =>
 			((await harness.snapshot(ScheduleRuns, "1", context))?.runs ?? []).map(
@@ -92,6 +102,72 @@ test("after a long stop, the latest time due runs if it is not too late, and the
 		} finally {
 			await after.close();
 		}
+	}
+});
+
+test("a schedule keeps its hour in the family's new time zone after a change of TZ", async () => {
+	const before = await start("moved", "2027-01-11T10:00:00Z");
+	await before.add();
+	await before.close();
+	const after = await start("moved", "2027-01-11T10:01:00Z", { timeZone: "America/New_York" });
+	try {
+		// 07:30 in Paris is no time of the schedule's any more, 07:30 in New York is: its new clock, beside the old one.
+		assert.equal(await after.asleep(), Date.parse("2027-01-11T12:30:00Z"));
+		after.clock.advance(Date.parse("2027-01-11T12:30:00Z"));
+		await until(async () => (await after.runs()).length > 0, "the first run");
+		after.clock.advance(Date.parse("2027-01-12T06:30:00Z"));
+		await sleep(100);
+		after.clock.advance(Date.parse("2027-01-12T12:30:00Z"));
+		await until(async () => (await after.runs())[0]?.startsWith("2027-01-12T12:30") === true, "the next run");
+		await until(async () => (await after.runs())[0]?.endsWith("answered") === true, "its end");
+		assert.deepEqual(await after.runs(), ["2027-01-12T12:30 answered", "2027-01-11T12:30 answered"]);
+	} finally {
+		await after.close();
+	}
+});
+
+test("a run whose time is past in the new time zone is not lost to a change of TZ: it runs when it would have, or late", async () => {
+	// Every day at 07:30, 06:30 UTC in Paris. The app stops at 06:00 UTC, then starts again in the new zone.
+	const starts = [
+		// 07:30 was 05:30 UTC in Helsinki: today's run is still to come, or a quarter of an hour late, or far too late.
+		["Europe/Helsinki", "06:01", ["2027-01-13T05:30 answered", "2027-01-12T06:30 answered"]],
+		["Europe/Helsinki", "06:45", ["2027-01-13T05:30 answered", "2027-01-12T06:30 answered"]],
+		["Europe/Helsinki", "13:00", ["2027-01-13T05:30 answered", "2027-01-12T06:30 skipped"]],
+		// It is 07:30 UTC in London: today's run waits for it, once.
+		["Europe/London", "06:45", ["2027-01-13T07:30 answered", "2027-01-12T07:30 answered"]],
+	] as const;
+	for (const [index, [timeZone, at, runs]] of starts.entries()) {
+		const before = await start(`moved-late-${index}`, "2027-01-12T06:00:00Z");
+		await before.add();
+		await before.close();
+		const after = await start(`moved-late-${index}`, `2027-01-12T${at}:00Z`, { timeZone });
+		try {
+			// Its clock goes from one run to the next, until today's and tomorrow's are there.
+			let due = await after.asleep();
+			while ((await after.runs()).length < 2) {
+				after.clock.advance(due);
+				due = await after.asleep();
+			}
+			await until(async () => (await after.runs()).every((run) => !run.endsWith("running")), "their end");
+			assert.deepEqual(await after.runs(), runs, `${timeZone} at ${at}`);
+		} finally {
+			await after.close();
+		}
+	}
+});
+
+test("a schedule for once whose time a change of TZ leaves behind still runs, when it would have", async () => {
+	const before = await start("once", "2027-01-11T10:00:00Z");
+	await before.add(ruleOf({ repeat: "once", date: "2027-01-12", time: "08:00" }));
+	await before.close();
+	// 08:00 on the 12th was an hour ago in Auckland, and is eleven hours away in Paris.
+	const after = await start("once", "2027-01-11T20:00:00Z", { timeZone: "Pacific/Auckland" });
+	try {
+		after.clock.advance(Date.parse("2027-01-12T07:00:00Z"));
+		await until(async () => (await after.runs())[0]?.endsWith("answered") === true, "the run");
+		assert.deepEqual(await after.runs(), ["2027-01-12T07:00 answered"]);
+	} finally {
+		await after.close();
 	}
 });
 
