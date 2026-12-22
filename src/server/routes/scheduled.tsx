@@ -4,7 +4,7 @@ import { PROMPT_MAX, ruleOf, type ScheduleFields, TITLE_MAX, WEEKDAYS } from "..
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
 import { ScheduledPage } from "../../ui/page.tsx";
-import { ScheduleForm } from "../../ui/scheduled.tsx";
+import { ScheduleForm } from "../../ui/schedule-form.tsx";
 import { changed, changeResponse, refusalOf } from "../changes.tsx";
 import { projectOptions, scheduledView, schedulesChanged } from "../contents.tsx";
 import { frameOf, renderThreads } from "../frame.tsx";

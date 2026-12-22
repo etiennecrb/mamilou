@@ -17,7 +17,7 @@ import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";
 import { type GrantDraw, grantLine } from "./library.tsx";
 import { type Authors, authorName, OwnBubble, type Waiting } from "./message.tsx";
-import { ScheduledBubble, schedulingLine } from "./scheduled.tsx";
+import { ScheduledBubble, schedulingLine } from "./schedule-card.tsx";
 import { textOf } from "./turn.tsx";
 
 export type SentDraw = {

@@ -17,7 +17,7 @@ import { ApprovalCard } from "./approval.tsx";
 import { QuestionCard } from "./ask.tsx";
 import { CalendarCard } from "./calendar.tsx";
 import { GrantCard, type GrantDraw } from "./library.tsx";
-import { ScheduleCard } from "./scheduled.tsx";
+import { ScheduleCard } from "./schedule-card.tsx";
 
 /**
  * What the cards of the transcript are drawn with, by the id of their call. Only the transcript has it: a card the live

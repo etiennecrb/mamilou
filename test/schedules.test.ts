@@ -59,9 +59,9 @@ const { Thread } = await import("../src/agent/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
 const { isScheduleProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { ruleWords, ScheduleCard, ScheduledBubble, ScheduledView, schedulingLine } = await import(
-	"../src/ui/scheduled.tsx"
-);
+const { ScheduleCard, ScheduledBubble, schedulingLine } = await import("../src/ui/schedule-card.tsx");
+const { ruleWords } = await import("../src/ui/schedule-words.ts");
+const { ScheduledView } = await import("../src/ui/scheduled.tsx");
 const { Sidebar } = await import("../src/ui/sidebar.tsx");
 
 const OWNER = "me@localhost";
