@@ -126,12 +126,26 @@ const REMOVAL_RETRIES_MS = [60_000, 5 * 60_000, 15 * 60_000];
  */
 const REMOVAL_PASSES = 10;
 
+/** What goes on for a person once a commit took them out (`stopLeft`), with what that commit says of it. */
+type Stopping = Pick<LeftToDo, "going" | "kept"> & {
+	/** Settles once what was under way for them stopped and their connections are closed; it never rejects. */
+	stopped: Promise<void>;
+	/** Settles once their sign-ins are revoked; it never rejects. */
+	revoked: Promise<void>;
+};
+
+/** `setTimeout`, called off as a test's clock is. */
+const timeout: SetTimer = (wake, ms) => {
+	const timer = setTimeout(wake, ms);
+	return () => clearTimeout(timer);
+};
+
 /** What removing a person works with. */
 type RemovalDeps = {
 	harness: Harness;
 	context: Context;
 	now: () => number;
-	/** How a test's clock waits; `setTimeout` without it. */
+	/** How a test's clock waits, in the place of `setTimeout`. */
 	setTimer?: SetTimer;
 	/** Aborted when the app closes: a removal going on stops where it is, and the next start finishes it. */
 	closing: AbortSignal;
@@ -151,40 +165,28 @@ type RemovalDeps = {
 };
 
 export function removals(deps: RemovalDeps) {
-	const { harness, context, now, setTimer, closing, owner, known } = deps;
+	const { harness, context, now, setTimer = timeout, closing, owner, known } = deps;
 	const { peopleNow, costs, apps, cliquet, scheduling, host, signIns } = deps;
 	const { threadOf, turnPersonOf } = deps.conversations;
 
 	/** Whether `work` settled before the app closes, and within `ms` when given; it goes on either way. */
-	async function settles(work: Promise<unknown>, ms?: number): Promise<boolean> {
-		const over = new AbortController();
-		try {
-			return await Promise.race([work.then(() => true), pause(ms, over.signal).then(() => false)]);
-		} finally {
-			over.abort();
+	function settles(work: Promise<unknown>, ms?: number): Promise<boolean> {
+		const { promise, resolve, reject } = Promise.withResolvers<boolean>();
+		const giveUp = () => resolve(false);
+		const disarm = ms === undefined ? undefined : setTimer(giveUp, ms, { background: false });
+		closing.addEventListener("abort", giveUp, { once: true });
+		work.then(() => resolve(true), reject);
+		if (closing.aborted) {
+			giveUp();
 		}
-	}
-
-	/** Settles once the app closes or `over` is aborted, or after `ms` on the app's clock when given. */
-	function pause(ms: number | undefined, over?: AbortSignal): Promise<void> {
-		const signal = over === undefined ? closing : AbortSignal.any([closing, over]);
-		return new Promise((resolve) => {
-			let cancel = () => {};
-			const done = () => {
-				cancel();
-				resolve();
-			};
-			if (signal.aborted) {
-				done();
-				return;
-			}
-			signal.addEventListener("abort", done, { once: true });
-			if (ms !== undefined) {
-				const timer = setTimer === undefined ? setTimeout(done, ms) : undefined;
-				cancel = setTimer?.(done, ms, { background: false }) ?? (() => clearTimeout(timer));
-			}
+		return promise.finally(() => {
+			disarm?.();
+			closing.removeEventListener("abort", giveUp);
 		});
 	}
+
+	/** Settles after `ms`, or as the app closes. */
+	const pause = (ms: number) => settles(new Promise(() => {}), ms);
 
 	/** Why the person at `email` is not removed; `undefined` when they can be. */
 	async function removalRefusal(email: string): Promise<RemovalRefusal | undefined> {
@@ -249,10 +251,9 @@ export function removals(deps: RemovalDeps) {
 
 	/**
 	 * Once the commit that took `leaver` out is stored, do what it `left`: stop what was under way for them, close their
-	 * connections and revoke their sign-ins, all at once. `stopped` settles once the first two are over, `revoked` once
-	 * the last is, and neither rejects.
+	 * connections and revoke their sign-ins, all at once.
 	 */
-	function stopLeft(leaver: string, left: LeftToDo) {
+	function stopLeft(leaver: string, left: LeftToDo): Stopping {
 		const stopped = Promise.allSettled([
 			scheduling.stopClocks(left.clocks),
 			...left.deleted.map(async (id) => (await harness.conversation(id, context))?.abort(context)),
@@ -322,7 +323,7 @@ export function removals(deps: RemovalDeps) {
 	 * Finish the removal of `leaver` begun at `begun` in the background, `first` being what its commit left to do; for
 	 * one that was interrupted there is none. It is waited for as the app closes.
 	 */
-	function finishLater(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): void {
+	function finishLater(leaver: string, begun: number, first?: Stopping): void {
 		const finishing = (underWay.get(leaver) ?? Promise.resolve())
 			.then(() => tryToFinish(leaver, begun, first))
 			.finally(() => {
@@ -338,7 +339,7 @@ export function removals(deps: RemovalDeps) {
 	 * person back under that address makes would go too, so it does not wait for the night at the first failure. It
 	 * never rejects, and a close stops it.
 	 */
-	async function tryToFinish(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): Promise<void> {
+	async function tryToFinish(leaver: string, begun: number, first?: Stopping): Promise<void> {
 		for (const wait of [...REMOVAL_RETRIES_MS, undefined]) {
 			try {
 				await finishRemoval(leaver, begun, first);
@@ -387,6 +388,30 @@ export function removals(deps: RemovalDeps) {
 		doc?.people[leaver]?.at === begun;
 
 	/**
+	 * Take `leaver` out again, with what was made as them since, while their removal begun at `begun` is not over; and
+	 * end it in the same commit when `ends` says so of what that left. Returns what it left, or `undefined` when the
+	 * removal was over.
+	 */
+	async function takeOutAgain(
+		leaver: string,
+		begun: number,
+		ends: (left: LeftToDo) => boolean,
+	): Promise<LeftToDo | undefined> {
+		const months = await costs.months();
+		return harness.commit(async (tx) => {
+			const doc = await tx.doc(Removals);
+			if (!goesOn(doc, leaver, begun)) {
+				return undefined;
+			}
+			const left = await removePerson(tx, leaver, owner, months);
+			if (ends(left)) {
+				delete doc.people[leaver];
+			}
+			return left;
+		}, context);
+	}
+
+	/**
 	 * What a removal does after its commit. Once what was under way for `leaver` stopped, what it was charged is folded,
 	 * before a conversation it held is handed on, which the charge would follow (`foldLate`); then they are taken out
 	 * again, with what it made as them meanwhile, until nothing of theirs goes on, and once more LATE_MS later. Until
@@ -395,7 +420,7 @@ export function removals(deps: RemovalDeps) {
 	 * So each time it first reads that this removal is not over (`goesOn`), and stops if it is. When the app closes it
 	 * stops where it is, and the next start finishes it.
 	 */
-	async function finishRemoval(leaver: string, begun: number, first?: ReturnType<typeof stopLeft>): Promise<void> {
+	async function finishRemoval(leaver: string, begun: number, first?: Stopping): Promise<void> {
 		const revoking: Promise<void>[] = [];
 		// Raced with the close at once, so a failure is never left unhandled when a pass throws first.
 		const deleting = settles(apps.left(leaver)).catch((error) => {
@@ -414,18 +439,8 @@ export function removals(deps: RemovalDeps) {
 					}
 					await costs.foldLate(leaver, owner, out.kept);
 				}
-				const months = await costs.months();
-				const left = await harness.commit(async (tx) => {
-					const doc = await tx.doc(Removals);
-					if (!goesOn(doc, leaver, begun)) {
-						return undefined;
-					}
-					const left = await removePerson(tx, leaver, owner, months);
-					if (pass === REMOVAL_PASSES || (waited && !left.going)) {
-						delete doc.people[leaver];
-					}
-					return left;
-				}, context);
+				const last = (left: LeftToDo) => pass === REMOVAL_PASSES || (waited && !left.going);
+				const left = await takeOutAgain(leaver, begun, last);
 				if (left === undefined) {
 					return;
 				}
