@@ -223,6 +223,13 @@ test("a message tells the model the notes it read that changed elsewhere, once, 
 		await send(second, "And now?", "since-now");
 		assert.match((await said(second)).text, /changed by Me: added "- \[ \] Heat"/);
 
+		// A note it never opened, only showed, for the person to tick there: that they did reaches it, as it was told.
+		const third = await me.start({ text: "Show me my films list", files: [] }, "since-shown", "en");
+		await (await me.get(third))?.waitForIdle(context);
+		await me.notes.edit({ note: `#${films.id}`, lines: [{ op: "check", line: 2, text: "- [ ] Alien", done: true }] });
+		await send(third, "What is left now?", "since-shown-left");
+		assert.match((await said(third)).text, /- Films list \(#\d+\), changed by Me/);
+
 		// The transcript says, above the message, what the model was told.
 		const conversation = await me.get(first);
 		assert.ok(conversation);
