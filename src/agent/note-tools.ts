@@ -332,13 +332,14 @@ const editNote = defineTool({
 			return { result: edited, was: before.notes.filter(({ id }) => written.has(id)), lastSeen: before.seen };
 		}, context);
 		const report = [result.report, ...(await changedElsewhere(api, was, lastSeen, context))].join("\n");
-		// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
-		const undoable = state === undefined && mergeInto === undefined;
 		const details: NoteDetails = { note: { id: result.note.id, title: result.note.title } };
-		if (undoable) {
-			const before = was.find(({ id }) => id === result.note.id)?.revision;
-			details.revision =
-				before === undefined ? { after: result.note.revision } : { before, after: result.note.revision };
+		const before = was.find(({ id }) => id === result.note.id);
+		// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
+		if (mergeInto === undefined && result.note.state === (before?.state ?? "active")) {
+			details.revision = {
+				...(before === undefined ? {} : { before: before.revision }),
+				after: result.note.revision,
+			};
 		}
 		return { output: [{ type: "text", text: report }], details };
 	},
