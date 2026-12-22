@@ -1,14 +1,16 @@
-// What a change to a note, a library or a project answers with: what it came from, drawn again, saying why when it
-// could not be made.
+// What a change to a note, a library, a project or a schedule answers with: what it came from, drawn again, saying why
+// when it could not be made.
 
 import { LibraryError } from "../agent/library.ts";
 import type { NoteEdit } from "../agent/note-edit.ts";
 import type { Note } from "../agent/note-model.ts";
 import { NoteError } from "../agent/note-names.ts";
+import { ScheduleError } from "../agent/schedules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/notes.tsx";
-import { documentsView, notesIndex, noteView, projectsView, projectView } from "./contents.tsx";
+import { documentsView, notesIndex, noteView, projectsView, projectView, scheduledView } from "./contents.tsx";
+import { threadsResponse } from "./frame.tsx";
 import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";
 
 /**
@@ -24,6 +26,7 @@ export type NoteForm = {
 const REFUSALS: readonly [new (...args: never[]) => Error, MessageKey][] = [
 	[NoteError, "noteSaveFailed"],
 	[LibraryError, "librarySaveFailed"],
+	[ScheduleError, "scheduleFailed"],
 ];
 
 /** The content of the page a request comes from, the Notes page's by default; `undefined` once its project is gone. */
@@ -37,6 +40,8 @@ async function contentOn(c: Context, error?: string): Promise<string | undefined
 			return (await documentsView(c, error)).main;
 		case "/projects":
 			return (await projectsView(c, await me(c).list(languageOf(c)), error)).main;
+		case "/scheduled":
+			return (await scheduledView(c, error)).main;
 		default:
 			return (await notesIndex(c, error)).main;
 	}
@@ -44,11 +49,16 @@ async function contentOn(c: Context, error?: string): Promise<string | undefined
 
 /**
  * The answer to a change: the panel's note when it came from there, which closes once the note is deleted for good
- * (`note-gone`, app/panel.js); otherwise the content of the page it came from, the home page once its project is gone.
- * With why it failed when it did.
+ * (`note-gone`, app/panel.js); the sidebar's list, as it is, when it came from a row of it; otherwise the content of the
+ * page it came from, the home page once its project is gone. With why it failed when it did, but in the list, which has
+ * no place to say it.
  */
 export async function changeResponse(c: Context, error?: string) {
-	if (c.req.header("hx-target") === "note-panel") {
+	const target = c.req.header("hx-target");
+	if (target === "threads") {
+		return threadsResponse(c);
+	}
+	if (target === "note-panel") {
 		const view = await noteView(c, numberParam(c, "id"), error);
 		if (view === undefined) {
 			c.header("HX-Trigger", "note-gone");
@@ -61,7 +71,7 @@ export async function changeResponse(c: Context, error?: string) {
 }
 
 /** Why a change was refused, as its page says it; an error that is no refusal is thrown on. */
-function refusalOf(c: Context, error: unknown): string {
+export function refusalOf(c: Context, error: unknown): string {
 	const key = REFUSALS.find(([kind]) => error instanceof kind)?.[1];
 	if (key === undefined) {
 		throw error;

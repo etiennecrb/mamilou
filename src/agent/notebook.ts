@@ -290,11 +290,11 @@ export function notebook(deps: NotebookDeps) {
 					/**
 					 * Delete project `id`: its conversations stay, in no project, shared still when it was the family's, and its
 					 * library's files go, but in the conversations they were given to. Its note stays a topic note, or goes to the
-					 * trash with `trashNote`.
+					 * trash with `trashNote`. One already deleted, from another page, is done.
 					 */
 					async remove(id: number, trashNote: boolean): Promise<void> {
 						if (projectNote(await visibleNotes(), id) === undefined) {
-							throw new NoteError("There is no such project.");
+							return;
 						}
 						await harness.commit(async (tx) => {
 							await editNotes(

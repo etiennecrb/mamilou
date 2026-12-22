@@ -1032,6 +1032,13 @@ test("the card's decision and the page's changes go through their routes, a refu
 		assert.equal((await app.fetch(post(`/scheduled/${id}/delete`))).status, 200);
 		assert.equal(await itemOf(agent, id ?? 0), undefined);
 		assert.match(await (await app.fetch(post("/scheduled/9999/pause"))).text(), /There is no such schedule/);
+		// Deleted from another page while its form was open, a save has no form to come back to: the page says why.
+		const late = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: ["sat"] }));
+		assert.equal(late.headers.get("hx-retarget"), "#notes-main");
+		assert.match(await late.text(), /There is no such schedule/);
+		// On the page of a project deleted meanwhile, there is no page left to answer with.
+		const homeless = await app.fetch(post(`/scheduled/${id}/pause`, {}, "/projects/9999"));
+		assert.equal(homeless.headers.get("hx-redirect"), "/");
 	} finally {
 		await agent.close();
 	}
