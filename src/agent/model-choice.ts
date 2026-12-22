@@ -153,7 +153,7 @@ export function modelChoices(deps: {
 			}
 			choice.sent = entry.entry;
 		},
-		/** The agent conversation `id` goes on with at a start, as `configureIn` gives it. */
+		/** The agent conversation `id` goes on with at a start: the one it has between its messages. */
 		async atStart(id: ConversationId) {
 			return between(await harness.snapshot(ModelChoice, id, context));
 		},
