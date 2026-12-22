@@ -79,7 +79,7 @@ export function cliquetTokens({ harness, context, embed, sealer, putAccount, joi
 		}
 		await putAccount(account);
 		await joinFamily(login);
-		const { secret } = await embed.mintToken(login, {
+		const secret = await embed.mintToken(login, {
 			name: TOKEN_NAMES[scope],
 			...(scope === "family" ? { group: FAMILY_GROUP } : {}),
 		});
