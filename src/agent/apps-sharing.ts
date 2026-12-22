@@ -21,8 +21,6 @@ type AppsSharingDeps = {
 };
 
 export function appsSharing({ reach, accounts }: AppsSharingDeps) {
-	const { direct, endpointNow } = reach;
-
 	/**
 	 * The role a person's own app `row` is shared with the family's group as, read as its owner `caller`: none when it
 	 * has one role or none; `member` when it declares it, the role Cliquet's apps give everyone; else the one with the
@@ -39,7 +37,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		try {
 			const sizes = await Promise.all(
 				row.roles.map(async (role) => {
-					const described = await direct(endpointNow(), APP_DESCRIBE_TOOL, { app: row.app, role }, caller);
+					const described = await reach.call(APP_DESCRIBE_TOOL, { app: row.app, role }, caller);
 					const data = objectOf(described.structuredContent);
 					if (described.isError === true || data === undefined) {
 						throw new Error(`describe_app answered no description of ${row.app} as ${role}`);
@@ -116,9 +114,8 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 	async function ownApp(person: string, app: string): Promise<{ row: ReachedApp; login: string }> {
 		checkedApp(app);
 		const login = await loginOf(person);
-		const caller: AppsCaller = { person, scope: "own" };
-		const listed = reachedOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller));
-		const row = listed?.apps.find((one) => one.app === app && one.own === true && one.owner === login);
+		const listed = reachedOf(await reach.call(APPS_LIST_TOOL, {}, { person, scope: "own" }));
+		const row = listed?.find((one) => one.app === app && one.own === true && one.owner === login);
 		if (row === undefined || ownerPart(app) !== login) {
 			throw new AppsError("notOwn");
 		}

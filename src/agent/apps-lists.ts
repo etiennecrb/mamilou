@@ -16,7 +16,7 @@ import {
 	stringArgument,
 	viewFor,
 } from "./apps-model.ts";
-import { type AppsReach, checkedApp, inFamily, keyAs, type ReachedApp, reachedOf, remembered } from "./apps-reach.ts";
+import { type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, remembered } from "./apps-reach.ts";
 import { APPS_LIST_TOOL, worksOnADraft } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import {
@@ -59,10 +59,10 @@ function familyOf(reached: ReachedApp[]): AppRow[] {
 	return reached.filter((row) => inFamily(row) || (row.own === true && row.owner === FAMILY_LOGIN)).map(rowOnly);
 }
 
-/** Person `login`'s apps apart (`ReachedApps`), from their own answer of `list_apps` (`reachedOf`). */
-function apart(login: string, listed: { apps: ReachedApp[] }): ReachedApps {
-	const own = listed.apps.filter((row) => row.own === true && row.owner === login);
-	return { own, family: listed.apps.filter((row) => !own.includes(row) && inFamily(row)) };
+/** The apps person `login` reaches, apart (`ReachedApps`). */
+function apart(login: string, reached: ReachedApp[]): ReachedApps {
+	const own = reached.filter((row) => row.own === true && row.owner === login);
+	return { own, family: reached.filter((row) => !own.includes(row) && inFamily(row)) };
 }
 
 /** What is kept of a person's apps (`PersonApps`), from those they reach apart: their own, marked once shared. */
@@ -175,8 +175,7 @@ type AppsListsDeps = {
 };
 
 export function appsLists(deps: AppsListsDeps) {
-	const { harness, context, reach, keepShared } = deps;
-	const { direct, endpointNow } = reach;
+	const { harness, context, reach, keepShared, accounts } = deps;
 
 	const reads = queuedReads();
 	/** Whether the last read of the family's list worked, which the Apps page says when it shows the list as kept. */
@@ -201,23 +200,21 @@ export function appsLists(deps: AppsListsDeps) {
 	 */
 	async function refresh(): Promise<AppRow[] | undefined> {
 		return reads("family", async () => {
-			// As installed when the read's turn comes: the one from before may be closed since.
-			const endpoint = reach.endpoint();
-			if (endpoint === undefined) {
+			if (reach.service() === undefined) {
 				reachable = false;
 				return undefined;
 			}
 			try {
-				const listed = reachedOf(await endpoint.direct.call(APPS_LIST_TOOL, {}));
+				const listed = await reach.reached();
 				reachable = listed !== undefined;
 				if (listed === undefined) {
 					console.error("the family's apps service answered list_apps with no list; the apps kept stay as they were");
 					return undefined;
 				}
-				await keepShared(listed.apps);
+				await keepShared(listed);
 				// But the apps of a person removed, which go with their account once the service deleted it.
 				const people = await harness.snapshot(CliquetPeople, context);
-				const family = familyOf(listed.apps).filter((row) => !isLeavingLogin(people, ownerPart(row.app) ?? ""));
+				const family = familyOf(listed).filter((row) => !isLeavingLogin(people, ownerPart(row.app) ?? ""));
 				if (!same((await kept()).family, family)) {
 					await changeKept((doc) => {
 						doc.family = family;
@@ -256,20 +253,17 @@ export function appsLists(deps: AppsListsDeps) {
 	 * which leaves their list kept as it was. Their account is made at this first need.
 	 */
 	async function refreshPerson(person: string): Promise<ReachedApps | undefined> {
-		const { accounts } = deps;
 		if (accounts === undefined) {
 			return undefined;
 		}
 		return reads(`person ${person}`, async () => {
-			const endpoint = reach.endpoint();
-			if (endpoint === undefined) {
+			if (reach.service() === undefined) {
 				reachableFor.set(person, false);
 				return undefined;
 			}
 			try {
 				const login = await accounts.loginOf(person);
-				const caller: AppsCaller = { person, scope: "own" };
-				const listed = reachedOf(await endpoint.direct.call(APPS_LIST_TOOL, {}, keyAs(caller)));
+				const listed = await reach.reached({ person, scope: "own" });
 				reachableFor.set(person, listed !== undefined);
 				if (listed === undefined) {
 					console.error("the family's apps service answered a person's list_apps with no list; theirs stays as it was");
@@ -301,8 +295,7 @@ export function appsLists(deps: AppsListsDeps) {
 	 * be read stays as it was.
 	 */
 	async function refreshPeople(): Promise<void> {
-		const { accounts } = deps;
-		if (reach.endpoint() === undefined || accounts === undefined) {
+		if (reach.service() === undefined || accounts === undefined) {
 			return;
 		}
 		let people: string[];
@@ -344,7 +337,7 @@ export function appsLists(deps: AppsListsDeps) {
 	}
 
 	/** The apps each caller reaches, by `callerKey`, read once a minute at most, for a screen's roles. */
-	const reachedBy = new Map<string, ReturnType<typeof remembered<ReachedApp[]>>>();
+	const reachedBy = new Map<string, () => Promise<ReachedApp[]>>();
 
 	/** The apps `caller` reaches (`reachedBy`): none when the service cannot say. */
 	async function reachedAs(caller: AppsCaller): Promise<ReachedApp[]> {
@@ -352,11 +345,11 @@ export function appsLists(deps: AppsListsDeps) {
 		let reached = reachedBy.get(key);
 		if (reached === undefined) {
 			reached = remembered(deps.now, REACHED_TTL_MS, async () => {
-				return reachedOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller))?.apps ?? [];
+				return reachedOf(await reach.call(APPS_LIST_TOOL, {}, caller)) ?? [];
 			});
 			reachedBy.set(key, reached);
 		}
-		return reached.get().catch(() => []);
+		return reached().catch(() => []);
 	}
 
 	/** The roles read for the screens forgotten, as once an app was shared or taken back (`reachedBy`). */
@@ -404,7 +397,7 @@ export function appsLists(deps: AppsListsDeps) {
 		 */
 		async left(person: string): Promise<void> {
 			reachableFor.delete(person);
-			await deps.accounts?.deleteLeft(person);
+			await accounts?.deleteLeft(person);
 			// What they reached, and what others reached of the apps that went.
 			reachedBy.clear();
 			await refresh();

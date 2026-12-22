@@ -27,7 +27,7 @@ import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { appsCalls } from "./apps-calls.ts";
 import { appsLists, type ReachedApps } from "./apps-lists.ts";
 import { FAMILY_LOGIN, namePart, ownerPart } from "./apps-model.ts";
-import { AppsError, type AppsServerInstalled, appsReach, checkedApp, inFamily, textOf } from "./apps-reach.ts";
+import { AppsError, type AppsInstalled, appsReach, checkedApp, inFamily, textOf } from "./apps-reach.ts";
 import { appsScreens } from "./apps-screens.ts";
 import { APP_DELETE_TOOL } from "./apps-service.ts";
 import { appsSharing } from "./apps-sharing.ts";
@@ -38,8 +38,8 @@ import type { FileStore } from "./files.ts";
 type AppsDeps = {
 	harness: Harness;
 	context: Context;
-	/** The family's apps service as installed now: its endpoint. */
-	service(): { endpoint: AppsServerInstalled } | undefined;
+	/** The family's apps service as installed now. */
+	service(): AppsInstalled | undefined;
 	/**
 	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
 	 * why nobody may make it. Without it, every call is the family's account's.
@@ -153,12 +153,7 @@ export function familyApps(deps: AppsDeps) {
 				await ownApp(person, app);
 				caller = { person, scope: "own" };
 			}
-			const result = await reach.direct(
-				reach.endpointNow(),
-				APP_DELETE_TOOL,
-				{ app, confirm: namePart(confirm.trim()) },
-				caller,
-			);
+			const result = await reach.call(APP_DELETE_TOOL, { app, confirm: namePart(confirm.trim()) }, caller);
 			if (result.isError === true) {
 				throw new AppsError("refused", textOf(result));
 			}
