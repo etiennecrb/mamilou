@@ -8,12 +8,14 @@
 //
 // The interface reads this module for its types and limits, so it reaches no configuration.
 
-import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import { defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-durable";
 import type { AddressProblem } from "./address.ts";
 import { FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
 import type { ConnectorView, PersonalWays } from "./connectors.ts";
 import { mcpToolName } from "./mcp.ts";
 import type { Sealed } from "./seal.ts";
+import { visibleLine } from "./text.ts";
 
 /** Who allows a tool's call (`modes.ts`): never offered, asked on a card, judged by the guard, or always allowed. */
 export type Mode = "never" | "ask" | "auto" | "always";
@@ -217,6 +219,11 @@ export const Catalog = defineDoc<CatalogState>({
 	checkpointWhen: () => true,
 });
 
+/** The catalog as it is now, outside any commit. */
+export async function readCatalog(read: Pick<Harness, "snapshot">, context: Context): Promise<CatalogState> {
+	return (await read.snapshot(Catalog, context)) ?? Catalog.definition.initial();
+}
+
 /** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none (CLOSED_TOOLS). */
 export type ToolRow = { name: string; mode: Mode; closed: boolean };
 
@@ -305,4 +312,22 @@ export function catalogToolOf(
 /** Whether review `review` waits for the owner to sign in to its server before it can be read and confirmed. */
 export function waitsForSignIn(review: Review): boolean {
 	return review.signIn !== undefined && review.tools.length === 0;
+}
+
+/** A label as the owner typed it, cleaned, or a CatalogError when it is empty or too long. */
+export function checkedLabel(text: string): string {
+	const label = visibleLine(text).trim();
+	if (label === "" || label.length > CONNECTOR_LABEL_MAX) {
+		throw new CatalogError("noLabel");
+	}
+	return label;
+}
+
+/** A sentence as the owner typed it, cleaned, or a CatalogError when it is empty or too long. */
+export function checkedSentence(text: string): string {
+	const sentence = visibleLine(text).trim();
+	if (sentence === "" || sentence.length > CONNECTOR_SENTENCE_MAX) {
+		throw new CatalogError("noSentence");
+	}
+	return sentence;
 }

@@ -25,7 +25,7 @@ import type { Extension, Harness, Registry } from "@earendil-works/pi-durable";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { appsListing, type FamilyAppsReach } from "./apps-listing.ts";
 import { FAMILY_APPS } from "./apps-service.ts";
-import type { ReadAs } from "./catalog.ts";
+import type { ReadAs } from "./catalog-listing.ts";
 import { toolOf } from "./catalog-listing.ts";
 import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
 import { type AccessDeps, connectorAccess } from "./connector-access.ts";
