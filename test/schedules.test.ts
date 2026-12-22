@@ -49,6 +49,7 @@ const {
 	NOTHING_TO_REPORT_TOOL,
 	removeFromSchedules,
 	ruleOf,
+	SCHEDULE_OPEN_TOOL,
 	SCHEDULED,
 	ScheduleError,
 	Schedules,
@@ -504,6 +505,35 @@ test("a run someone writes in while it goes on stays in the list, though it ends
 		await until(async () => (await runsOf(agent, id))[0]?.state === "quiet", "the quiet run");
 		assert.ok(await listed(), "with their message in it");
 		await until(async () => (await listed())?.running === false, "the answer to their message");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a run that asked says so on its line until its question is answered, on the page and to the model", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const looking = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(clock, scriptedModels({ "How did it go?": looking.promise }));
+	try {
+		const me = agent.as(OWNER);
+		const id = await scheduled(agent, "ask me which room");
+		await me.schedules.runNow(id);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "waiting", "the question");
+		const [asking] = await runsOf(agent, id);
+		assert.match(asking?.text ?? "", /Which room/);
+		const conversation = await me.get(asking?.conversation as ConversationId);
+		assert.ok(conversation);
+		await me.send(conversation, { text: "The kitchen", files: [] }, "which-room", "en");
+		const [answered] = await runsOf(agent, id);
+		assert.deepEqual({ state: answered?.state, text: answered?.text }, { state: "answered", text: undefined });
+
+		const chat = await me.get(await me.start({ text: "How did it go?", files: [] }, "how-did-it-go", "en"));
+		assert.ok(chat);
+		const call = fauxToolCall(SCHEDULE_OPEN_TOOL, { schedule: id }, { id: "open-1" });
+		looking.resolve(fauxAssistantMessage([call], { stopReason: "toolUse" }));
+		await chat.waitForIdle(BACKGROUND_CONTEXT);
+		const read = JSON.stringify((await chat.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items);
+		assert.match(read, /Latest runs:\\n- Tuesday 2027-01-12 06:00 answered, run now by me@localhost/);
 	} finally {
 		await agent.close();
 	}

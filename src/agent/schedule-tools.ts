@@ -4,6 +4,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import {
+	type ConversationId,
 	defineExtension,
 	defineTool,
 	type Extension,
@@ -18,6 +19,7 @@ import { type Audience, reaches } from "./people.ts";
 import {
 	cleanPrompt,
 	cleanScheduleTitle,
+	currentRuns,
 	NOTHING_TO_REPORT_TOOL,
 	nextDue,
 	REPEATS,
@@ -109,10 +111,16 @@ async function projectOf(tx: Tx, id: number | undefined, audience: Audience): Pr
 	return note === undefined ? undefined : { id: note.id, title: note.title, family: note.owner === undefined };
 }
 
+type SchedulesOptions = {
+	timeZone: string;
+	/** The Harness clock. */
+	now(): number;
+	/** Whether a conversation, a run's, waits on the person's answer to a card. */
+	waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
+};
+
 /** `schedule_propose`, `schedule_delete`, their rules and the index of schedules: every conversation has them. */
-export function schedulesExtension(options: { timeZone: string; now?: () => number }): Extension {
-	const { timeZone } = options;
-	const now = options.now ?? Date.now;
+export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOptions): Extension {
 	const proposeSchedule = defineTool({
 		name: SCHEDULE_PROPOSE_TOOL,
 		description: [
@@ -260,14 +268,14 @@ export function schedulesExtension(options: { timeZone: string; now?: () => numb
 		// Reading changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args, api, context) => {
-			const text = await api.commit(async (tx) => {
-				const thread = await tx.doc(Thread, api.conversationId);
-				const audience = audienceOf(thread);
+			const { schedule, runs, project } = await api.commit(async (tx) => {
+				const audience = audienceOf(await tx.doc(Thread, api.conversationId));
 				const schedule = await reachedSchedule(tx, args.schedule, audience);
-				const runs = (await tx.doc(ScheduleRuns, String(schedule.id), null)).runs;
-				const project = (await projectOf(tx, schedule.project, audience))?.title;
-				return scheduleText(plain(schedule), plain(runs), project, now(), timeZone);
+				const { runs } = await tx.doc(ScheduleRuns, String(schedule.id), null);
+				const project = await projectOf(tx, schedule.project, audience);
+				return { schedule: plain(schedule), runs: plain(runs), project: project?.title };
 			}, context);
+			const text = scheduleText(schedule, await currentRuns(runs, waitsOnAnswer), project, now(), timeZone);
 			return { output: [{ type: "text" as const, text }] };
 		},
 	});

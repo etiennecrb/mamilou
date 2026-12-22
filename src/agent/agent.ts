@@ -367,6 +367,7 @@ export async function openAgent(
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
+			waitsOnAnswer: (id) => waitsOnAnswer(id),
 			brings: (skill, api) => callers.brings(skill.name, api),
 			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
 		},

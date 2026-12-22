@@ -141,6 +141,25 @@ export type Run = {
 	limit?: Limit;
 };
 
+/**
+ * `runs` as they stand now: one that ended on a question waits only while its conversation does (`waits`), and is
+ * answered since, without what it asked.
+ */
+export function currentRuns(
+	runs: readonly Run[],
+	waits: (conversation: ConversationId) => Promise<boolean>,
+): Promise<Run[]> {
+	return Promise.all(
+		runs.map(async (run) => {
+			if (run.state !== "waiting" || (run.conversation !== undefined && (await waits(run.conversation)))) {
+				return run;
+			}
+			const { text: _question, ...rest } = run;
+			return { ...rest, state: "answered" };
+		}),
+	);
+}
+
 /** The kind of a run's task (`clocks.ts`), which the purge reads too (`purgeDeleted` in `threads.ts`). */
 export const SCHEDULE_RUN_TASK = "app.schedule-run";
 
