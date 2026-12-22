@@ -78,19 +78,39 @@ def widgets(page):
             yield annotation
 
 
-def states_of(annotation) -> list:
-    """The looks a widget has, by name (/Yes, /Off...): the keys of its normal appearance, references resolved."""
+def look_of(annotation):
+    """A widget's normal appearance: the drawing itself, or one for each state of a button. None without one."""
     appearance = annotation.get("/AP")
     normal = appearance.get_object().get("/N") if appearance is not None else None
-    normal = normal.get_object() if normal is not None else None
-    return list(normal.keys()) if hasattr(normal, "keys") else []
+    return normal.get_object() if normal is not None else None
+
+
+def states_of(annotation) -> list:
+    """The looks a widget has, by name (/Yes, /Off...)."""
+    look = look_of(annotation)
+    return list(look.keys()) if hasattr(look, "keys") else []
+
+
+def turn_of(page) -> int:
+    """How far the page is turned to be shown, in degrees: not at all when /Rotate is empty, or no quarter turn."""
+    turn = page.rotation
+    return turn % 360 if isinstance(turn, (int, float)) and turn % 90 == 0 else 0
+
+
+def shown_at(page, x: float, y: float) -> tuple[float, float]:
+    """Where a point of the page's own space shows, in points from the page's top-left corner. That space starts at the
+    bottom-left of its box, wherever the box is, and /Rotate turns it."""
+    box = page.mediabox
+    right, up = x - float(box.left), y - float(box.bottom)
+    width, height = float(box.width), float(box.height)
+    turned = {0: (right, height - up), 90: (up, right), 180: (width - right, up), 270: (height - up, width - right)}
+    return turned[turn_of(page)]
 
 
 def list_fields(path: str) -> list:
     reader = PdfReader(path)
     fields = {}
     for number, page in enumerate(reader.pages, start=1):
-        height = float(page.mediabox.height)
         for annotation in widgets(page):
             name = field_name(annotation)
             kind = inherited(annotation, "/FT")
@@ -105,13 +125,14 @@ def list_fields(path: str) -> list:
             )
             value = field_of(annotation).get("/V")
             entry["value"] = None if value is None else str(value)
+            sides, heights = zip(shown_at(page, x0, y0), shown_at(page, x1, y1), strict=True)
             entry["boxes"].append(
                 {
                     "page": number,
-                    "x0": round(x0, 1),
-                    "top": round(height - y1, 1),
-                    "x1": round(x1, 1),
-                    "bottom": round(height - y0, 1),
+                    "x0": round(min(sides), 1),
+                    "top": round(min(heights), 1),
+                    "x1": round(max(sides), 1),
+                    "bottom": round(max(heights), 1),
                 }
             )
             if kind == "/Btn":
@@ -139,11 +160,11 @@ def field_of(annotation):
     return annotation["/Parent"].get_object()
 
 
-def latin_encoding(acroform) -> None:
-    """Give the form's standard Latin fonts the WinAnsi encoding unless they have it or MacRoman. With none they read as
-    Standard encoding, which has no accented letters, and qpdf cannot draw with a custom one (/Differences): either way
-    it would draw "Élodie" as "?lodie". qpdf then redraws every text field from its value, so they all agree."""
-    resources = acroform.get("/DR")
+def latin_encoding(resources) -> None:
+    """Give the standard Latin fonts of the form, or of one field's look, the WinAnsi encoding unless they have it or
+    MacRoman. With none they read as Standard encoding, which has no accented letters, and qpdf cannot draw with a
+    custom one (/Differences): either way it would draw "Élodie" as "?lodie". qpdf then redraws every text field from
+    its value, so they all agree."""
     fonts = resources.get_object().get("/Font") if resources is not None else None
     if fonts is None:
         return
@@ -184,7 +205,7 @@ def fill(path: str, values: dict, target: str, flatten: bool) -> None:
         acroform = acroform.get_object()
         if "/XFA" in acroform:
             del acroform["/XFA"]
-        latin_encoding(acroform)
+        latin_encoding(acroform.get("/DR"))
     # Each value goes on its field, found by its full name: the field holds /V, and a button widget shows on (/AS) only
     # for its own state. Text and choice fields get their look drawn by qpdf below.
     for page in writer.pages:
@@ -196,6 +217,9 @@ def fill(path: str, values: dict, target: str, flatten: bool) -> None:
                 field[NameObject("/V")] = state
                 annotation[NameObject("/AS")] = state if state in states_of(annotation) else NameObject("/Off")
             elif name in texts:
+                look = look_of(annotation)
+                if look is not None:
+                    latin_encoding(look.get("/Resources"))
                 value = texts[name]
                 field[NameObject("/V")] = (
                     ArrayObject(TextStringObject(str(v)) for v in value)
@@ -228,12 +252,14 @@ def words(path: str, page_number: int, find: str | None) -> None:
     with pdfplumber.open(path) as pdf:
         page = pdf.pages[page_number - 1]
         print(f"page {page_number}: {float(page.width):.0f} x {float(page.height):.0f} points")
+        # The page's top-left corner, which pdfplumber counts from only when the page's box starts at 0, 0.
+        left, above = page.bbox[:2]
         for word in page.extract_words(keep_blank_chars=False, use_text_flow=True):
             if find and find.lower() not in word["text"].lower():
                 continue
             print(
-                f"x0={word['x0']:.1f} x1={word['x1']:.1f} top={word['top']:.1f} bottom={word['bottom']:.1f}  "
-                f"{word['text']}"
+                f"x0={word['x0'] - left:.1f} x1={word['x1'] - left:.1f} "
+                f"top={word['top'] - above:.1f} bottom={word['bottom'] - above:.1f}  {word['text']}"
             )
 
 
@@ -253,6 +279,12 @@ def write(path: str, texts: list, target: str) -> None:
         width, height = float(box.width), float(box.height)
         layer = BytesIO()
         sheet = canvas.Canvas(layer, pagesize=(width, height))
+        # Drawn as the page is shown (`shown_at`): from the corner that is at its bottom left, turned as it is.
+        turn = turn_of(page)
+        corner = {0: (0, 0), 90: (width, 0), 180: (width, height), 270: (0, height)}[turn]
+        sheet.translate(float(box.left) + corner[0], float(box.bottom) + corner[1])
+        sheet.rotate(turn)
+        shown_height = width if turn in (90, 270) else height
         for item in items:
             font = item.get("font", "Helvetica")
             if font not in FONTS:
@@ -262,13 +294,14 @@ def write(path: str, texts: list, target: str) -> None:
             sheet.setFillColorRGB(*(int(color[i : i + 2], 16) / 255 for i in (0, 2, 4)))
             sheet.setFont(font, size)
             # `top` is the top of the text; its baseline sits about 0.8 of the size lower.
-            baseline = height - float(item["top"]) - 0.8 * size
+            baseline = shown_height - float(item["top"]) - 0.8 * size
             for offset, line in enumerate(str(item["text"]).split("\n")):
-                sheet.drawString(
-                    float(item["x"]) + float(box.left), baseline - offset * size * 1.2 + float(box.bottom), line
-                )
+                sheet.drawString(float(item["x"]), baseline - offset * size * 1.2, line)
         sheet.save()
-        page.merge_page(PdfReader(layer).pages[0])
+        # Merging keeps only what is inside the layer's own box, which starts at 0,0 wherever the page's is.
+        over = PdfReader(layer).pages[0]
+        over.mediabox = over.cropbox = box
+        page.merge_page(over)
     with open(target, "wb") as out:
         writer.write(out)
     print(f"{len(texts)} text(s) written: {target}")
