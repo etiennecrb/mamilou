@@ -46,7 +46,6 @@ import { searchRoutes } from "./routes/search.tsx";
 import { settingsRoutes } from "./routes/settings.tsx";
 import { usageRoutes } from "./routes/usage.tsx";
 import { voiceRoutes } from "./routes/voice.tsx";
-import { createViews } from "./views.tsx";
 
 /** Where a language change goes back to: one of the app's own pages, the home page otherwise. */
 function nextPath(value: string | undefined): string {
@@ -96,6 +95,10 @@ function identityOf(signIn: typeof config.signIn): Identify {
 export function createApp(agent: Agent, options: { identify?: Identify } = {}): Hono<Env> {
 	const app = new Hono<Env>();
 	const identify = options.identify ?? identityOf(config.signIn);
+	app.use("*", async (c, next) => {
+		c.set("agent", agent);
+		await next();
+	});
 
 	// The page references its assets and icons with `?v=<content hash>`: those URLs are cached for a year, while
 	// an unversioned request (an old page, or someone opening the file directly) revalidates instead.
@@ -120,22 +123,16 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	// script compiling it hands over.
 	// And the screens of the family's apps, drawn by a page the app serves itself, in a frame with no origin
 	// (`routes/apps.tsx`): the only frame of the app's own.
-	const frames =
-		config.googleMapsEmbedKey === undefined ? "frame-src 'self'; " : "frame-src 'self' https://www.google.com; ";
+	const policy =
+		"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; " +
+		`connect-src 'self'; frame-src 'self'${config.googleMapsEmbedKey === undefined ? "" : " https://www.google.com"}; ` +
+		"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 	app.use("*", async (c, next) => {
 		await next();
 		// A download sets a stricter one of its own.
-		if (c.res.headers.has("Content-Security-Policy")) {
-			c.header("X-Content-Type-Options", "nosniff");
-			c.header("Referrer-Policy", "no-referrer");
-			return;
+		if (!c.res.headers.has("Content-Security-Policy")) {
+			c.header("Content-Security-Policy", policy);
 		}
-		c.header(
-			"Content-Security-Policy",
-			"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; " +
-				"connect-src 'self'; " +
-				`${frames}base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`,
-		);
 		c.header("X-Content-Type-Options", "nosniff");
 		c.header("Referrer-Policy", "no-referrer");
 	});
@@ -227,18 +224,17 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		return c.redirect(nextPath(c.req.query("next")));
 	});
 
-	const views = createViews(agent);
-	conversationRoutes(app, views, agent);
-	noteRoutes(app, views);
-	libraryRoutes(app, views, agent);
-	scheduledRoutes(app, views);
-	searchRoutes(app, views);
-	projectRoutes(app, views);
-	settingsRoutes(app, views, agent);
-	connectorRoutes(app, views, agent);
-	usageRoutes(app, views, agent);
-	appRoutes(app, views, agent);
-	voiceRoutes(app, views);
+	conversationRoutes(app);
+	noteRoutes(app);
+	libraryRoutes(app);
+	scheduledRoutes(app);
+	searchRoutes(app);
+	projectRoutes(app);
+	settingsRoutes(app);
+	connectorRoutes(app);
+	usageRoutes(app);
+	appRoutes(app);
+	voiceRoutes(app);
 
 	// Sharing, moving or deleting someone else's conversation: the page offers it only to its owner, so this is a forged or
 	// stale request. Anything else is a failure, logged as Hono logs it.

@@ -5,11 +5,17 @@ import { projectNote } from "../../agent/notes.ts";
 import { t } from "../../i18n.ts";
 import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";
+import { changeResponse, editNote, noteForm } from "../changes.tsx";
+import { notesChanged, projectsView, projectView, schedulesChanged } from "../contents.tsx";
+import { renderPage } from "../conversation-page.tsx";
+import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
 import {
 	type Context,
 	type Env,
 	field,
+	goTo,
 	languageOf,
+	me,
 	numberParam,
 	openOn,
 	pageResponse,
@@ -17,58 +23,34 @@ import {
 	projectOn,
 } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
 
 /**
  * The Projects page and a project's page (`ui/projects.tsx`), the layer over its note. They behave like the Notes
  * page: every change answers with the content, which htmx morphs into `#notes-main`, and the stream sends it again as
  * the projects change.
  */
-export function projectRoutes(app: Hono<Env>, views: Views): void {
-	const {
-		editNote,
-		frameOf,
-		me,
-		noteForm,
-		notesChanged,
-		notesResponse,
-		projectsView,
-		projectView,
-		renderPage,
-		renderThreads,
-		schedulesChanged,
-		threadsResponse,
-	} = views;
+export function projectRoutes(app: Hono<Env>): void {
+	const listOf = (c: Context) => me(c).list(languageOf(c));
 
 	app.get("/projects", async (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		const conversations = await my.list(language);
-		const [view, frame] = await Promise.all([projectsView(my, language, conversations), frameOf(c, my, conversations)]);
-		const html = await (
-			<ProjectsPage {...frame} notes={view.data} title={t(language, "projects")} main={raw(view.main)} />
-		).toString();
-		return pageResponse(c, html);
+		const conversations = await listOf(c);
+		const [view, frame] = await Promise.all([projectsView(c, conversations), frameOf(c, conversations)]);
+		const title = t(languageOf(c), "projects");
+		return pageResponse(c, <ProjectsPage {...frame} notes={view.data} title={title} main={raw(view.main)} />);
 	});
-	app.get("/projects/main", async (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		return c.html((await projectsView(my, language, await my.list(language))).main);
-	});
-	app.get("/projects/stream", (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		return streamSnapshots(c, "the projects", {
+	app.get("/projects/main", async (c) => c.html((await projectsView(c, await listOf(c))).main));
+	app.get("/projects/stream", (c) =>
+		streamSnapshots(c, "the projects", {
 			render: async () => {
-				const conversations = await my.list(language);
+				const conversations = await listOf(c);
 				return {
-					sidebar: await renderThreads(my, conversations, undefined, language, "all"),
-					notes: (await projectsView(my, language, conversations)).main,
+					sidebar: await renderThreads(c, { project: "all" }, conversations),
+					notes: (await projectsView(c, conversations)).main,
 				};
 			},
-			subscribe: notesChanged,
-		});
-	});
+			subscribe: notesChanged(c),
+		}),
+	);
 
 	// A new project, from the sidebar's dialog: its note, then its page.
 	app.post("/projects", async (c) => {
@@ -84,61 +66,52 @@ export function projectRoutes(app: Hono<Env>, views: Views): void {
 		if (moved !== undefined) {
 			await my.projects.move(moved.id, id, languageOf(c));
 		}
-		c.header("HX-Redirect", moved !== undefined && openOn(c) === moved.id ? `/c/${moved.id}` : `/projects/${id}`);
-		return c.body(null, 204);
+		return goTo(c, moved !== undefined && openOn(c) === moved.id ? `/c/${moved.id}` : `/projects/${id}`);
 	});
 
-	async function renderProjectPage(c: Context, id: number | undefined) {
-		const language = languageOf(c);
-		const my = me(c);
-		const conversations = await my.list(language);
-		const view = await projectView(my, language, id, conversations);
+	app.get("/projects/:id{[0-9]+}", async (c) => {
+		const conversations = await listOf(c);
+		const view = await projectView(c, numberParam(c, "id"), conversations);
 		if (view === undefined) {
 			return c.notFound();
 		}
-		const frame = await frameOf(c, my, conversations);
-		const html = await (
+		return pageResponse(
+			c,
 			<ProjectPage
-				{...frame}
+				{...(await frameOf(c, conversations))}
 				notes={view.data}
 				project={view.note.id}
 				title={view.title}
 				main={raw(view.main)}
-				menu={<ProjectMenu note={view.note} language={language} />}
-			/>
-		).toString();
-		return pageResponse(c, html);
-	}
-
-	app.get("/projects/:id{[0-9]+}", (c) => renderProjectPage(c, numberParam(c, "id")));
+				menu={<ProjectMenu note={view.note} language={languageOf(c)} />}
+			/>,
+		);
+	});
 	app.get("/projects/:id{[0-9]+}/main", async (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		const view = await projectView(my, language, numberParam(c, "id"), await my.list(language));
+		const view = await projectView(c, numberParam(c, "id"), await listOf(c));
 		return view === undefined ? c.notFound() : c.html(view.main);
 	});
 	app.get("/projects/:id{[0-9]+}/stream", (c) => {
 		const id = numberParam(c, "id");
-		const language = languageOf(c);
 		if (id === undefined) {
 			return c.notFound();
 		}
-		const my = me(c);
 		return streamSnapshots(c, `project ${id}`, {
-			render: async () => {
-				const conversations = await my.list(language);
-				const parts: Record<string, string> = {
-					sidebar: await renderThreads(my, conversations, undefined, language, id),
-				};
-				const view = await projectView(my, language, id, conversations);
-				if (view !== undefined) {
-					parts.notes = view.main;
-					parts.title = (await (<NotesHeader title={view.title} />).toString()) ?? "";
-					parts["thread-actions"] = (await (<ProjectMenu note={view.note} language={language} />).toString()) ?? "";
+			render: async (): Promise<Record<string, string>> => {
+				const conversations = await listOf(c);
+				const sidebar = await renderThreads(c, { project: id }, conversations);
+				const view = await projectView(c, id, conversations);
+				if (view === undefined) {
+					return { sidebar };
 				}
-				return parts;
+				return {
+					sidebar,
+					notes: view.main,
+					title: await (<NotesHeader title={view.title} />).toString(),
+					"thread-actions": await (<ProjectMenu note={view.note} language={languageOf(c)} />).toString(),
+				};
 			},
-			subscribe: schedulesChanged,
+			subscribe: schedulesChanged(c),
 		});
 	});
 	// A new chat in a project: the draft page, whose first message starts the conversation there.
@@ -173,7 +146,7 @@ export function projectRoutes(app: Hono<Env>, views: Views): void {
 				return c.notFound();
 			}
 			await me(c).projects.archive(id, change === "archive");
-			return c.req.header("hx-target") === "threads" ? threadsResponse(c) : notesResponse(c);
+			return c.req.header("hx-target") === "threads" ? threadsResponse(c) : changeResponse(c);
 		});
 	}
 	// Deleting a project keeps its note, or moves it to the trash too (`note=trash`). Its page, when that is where it
@@ -185,8 +158,7 @@ export function projectRoutes(app: Hono<Env>, views: Views): void {
 		}
 		await me(c).projects.remove(id, field(await c.req.parseBody(), "note") === "trash");
 		if (projectOn(c) === id) {
-			c.header("HX-Redirect", "/");
-			return c.body(null, 204);
+			return goTo(c, "/");
 		}
 		return threadsResponse(c);
 	});

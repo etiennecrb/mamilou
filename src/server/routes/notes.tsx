@@ -3,18 +3,21 @@ import { raw } from "hono/html";
 import { t } from "../../i18n.ts";
 import { BodyForm, DetailsForm, NoteGone } from "../../ui/notes.tsx";
 import { NotesPage } from "../../ui/page.tsx";
+import { changed, changeResponse, editNote, noteForm } from "../changes.tsx";
+import { noteRegion, notesChanged, notesIndex, noteView } from "../contents.tsx";
+import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
 import {
 	type Context,
 	type Env,
 	field,
 	languageOf,
 	MAX_MESSAGE,
+	me,
 	numberParam,
 	pageResponse,
 	wholeNumber,
 } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
-import type { Views } from "../views.tsx";
 
 /**
  * What the assistant keeps between conversations, for the person to read and change (`ui/notes.tsx`): the Notes page
@@ -22,82 +25,56 @@ import type { Views } from "../views.tsx";
  * what it came from: the panel's note when its region is htmx's target (`HX-Target`), or else the page's content,
  * morphed into `#notes-main`. The streams send the same as the notes change meanwhile.
  */
-export function noteRoutes(app: Hono<Env>, views: Views): void {
-	const {
-		editNote,
-		frameOf,
-		me,
-		noteChange,
-		noteForm,
-		noteRegion,
-		notesChanged,
-		notesIndex,
-		notesResponse,
-		noteView,
-		renderThreads,
-		threadsResponse,
-	} = views;
-
+export function noteRoutes(app: Hono<Env>): void {
 	/** The Notes page, with note `id` open in the panel when the address names one. */
 	async function renderNotesPage(c: Context, id?: number) {
-		const language = languageOf(c);
-		const my = me(c);
-		const index = await notesIndex(my, language);
+		const index = await notesIndex(c);
 		if (id !== undefined && !index.data.notes.some((note) => note.id === id)) {
 			return c.notFound();
 		}
-		const title = t(language, "notes");
-		const frame = await frameOf(c, my);
-		const html = await (
+		return pageResponse(
+			c,
 			<NotesPage
-				{...frame}
+				{...(await frameOf(c))}
 				notes={index.data}
-				title={title}
+				title={t(languageOf(c), "notes")}
 				main={raw(index.main)}
-				note={id === undefined ? undefined : raw(await noteRegion(my, language, id))}
-			/>
-		).toString();
-		return pageResponse(c, html);
+				note={id === undefined ? undefined : raw(await noteRegion(c, id))}
+			/>,
+		);
 	}
 
 	app.get("/notes", (c) => renderNotesPage(c));
-	app.get("/notes/main", async (c) => c.html((await notesIndex(me(c), languageOf(c))).main));
-	app.get("/notes/stream", (c) => {
-		const language = languageOf(c);
-		const my = me(c);
-		return streamSnapshots(c, "the notes", {
-			render: async () => ({
-				sidebar: await renderThreads(my, await my.list(language), undefined, language),
-				notes: (await notesIndex(my, language)).main,
-			}),
-			subscribe: notesChanged,
-		});
-	});
+	app.get("/notes/main", async (c) => c.html((await notesIndex(c)).main));
+	app.get("/notes/stream", (c) =>
+		streamSnapshots(c, "the notes", {
+			render: async () => ({ sidebar: await renderThreads(c), notes: (await notesIndex(c)).main }),
+			subscribe: notesChanged(c),
+		}),
+	);
 	// The Notes page with the note open in the panel: the address a link to a note names, which opens in the panel of
 	// the page it is on instead (app/panel.js).
 	app.get("/notes/:id{[0-9]+}", (c) => renderNotesPage(c, numberParam(c, "id")));
 	// The note's region, which the panel swaps in when a link to it is followed.
 	app.get("/notes/:id{[0-9]+}/panel", async (c) => {
 		c.header("Cache-Control", "no-store");
-		return c.html(await noteRegion(me(c), languageOf(c), numberParam(c, "id")));
+		return c.html(await noteRegion(c, numberParam(c, "id")));
 	});
 	// The region's content again: after an edit is cancelled, or once the reader stops editing.
 	app.get("/notes/:id{[0-9]+}/main", async (c) => {
-		const view = await noteView(me(c), languageOf(c), numberParam(c, "id"));
+		const view = await noteView(c, numberParam(c, "id"));
 		return view === undefined ? c.notFound() : c.html(view);
 	});
 	app.get("/notes/:id{[0-9]+}/stream", (c) => {
 		const id = numberParam(c, "id");
-		const language = languageOf(c);
 		if (id === undefined) {
 			return c.notFound();
 		}
-		const my = me(c);
 		return streamSnapshots(c, `note ${id}`, {
 			render: async () => ({
-				note: (await noteView(my, language, id)) ?? (await (<NoteGone language={language} />).toString()) ?? "",
+				note: (await noteView(c, id)) ?? (await (<NoteGone language={languageOf(c)} />).toString()),
 			}),
-			subscribe: notesChanged,
+			subscribe: notesChanged(c),
 		});
 	});
 	app.get("/notes/:id{[0-9]+}/edit/body", (c) =>
@@ -111,7 +88,7 @@ export function noteRoutes(app: Hono<Env>, views: Views): void {
 		),
 	);
 	app.post("/notes/trash/empty", (c) =>
-		noteChange(c, async () => {
+		changed(c, async () => {
 			const my = me(c);
 			const trashed = (await my.notes.read()).notes.filter((note) => note.state === "trashed");
 			await my.notes.purge(trashed.map((note) => note.id));
@@ -159,7 +136,7 @@ export function noteRoutes(app: Hono<Env>, views: Views): void {
 			return c.notFound();
 		}
 		await me(c).notes.purge([id]);
-		return notesResponse(c);
+		return changeResponse(c);
 	});
 	// A version is named by when it was saved, which no other change moves.
 	app.post("/notes/:id{[0-9]+}/versions/:at{[0-9]+}/restore", (c) => {
@@ -168,7 +145,7 @@ export function noteRoutes(app: Hono<Env>, views: Views): void {
 		if (id === undefined || at === undefined) {
 			return c.notFound();
 		}
-		return noteChange(c, () => me(c).notes.restore(id, at));
+		return changed(c, () => me(c).notes.restore(id, at));
 	});
 	// Give a note to the family, from its owner's page: a topic note, or a project with everything in it.
 	// From a project's row in the sidebar, the answer is the sidebar's list, as for archiving one there.
@@ -178,7 +155,7 @@ export function noteRoutes(app: Hono<Env>, views: Views): void {
 			return c.notFound();
 		}
 		if (c.req.header("hx-target") !== "threads") {
-			return noteChange(c, () => me(c).notes.share(id));
+			return changed(c, () => me(c).notes.share(id));
 		}
 		await me(c).notes.share(id);
 		return threadsResponse(c);

@@ -1,5 +1,4 @@
 import type { Hono } from "hono";
-import type { Agent } from "../../agent/agent.ts";
 import { CatalogError, MODES_LISTED } from "../../agent/catalog.ts";
 import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent/modes.ts";
 import { NAME_MAX } from "../../agent/people.ts";
@@ -14,16 +13,15 @@ import {
 	SettingsPicture,
 } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
-import { type Context, type Env, field, languageOf, type Me } from "../http.ts";
-import type { Views } from "../views.tsx";
+import { fileResponse } from "../files.tsx";
+import { ownModesOf, viewerOf } from "../frame.tsx";
+import { type Context, type Env, field, goTo, languageOf, type Me, me } from "../http.ts";
 
 /**
  * The person's own settings: their name and picture, what the assistant makes for them, their connectors, the devices
  * their notifications go to, and everyone's pictures.
  */
-export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void {
-	const { fileResponse, me, ownModesOf, viewerOf } = views;
-
+export function settingsRoutes(app: Hono<Env>): void {
 	/** What a change in Settings answers: its picture, with the initial of the name, and the sidebar's foot. */
 	async function profileResponse(c: Context, my: Me) {
 		const viewer = await viewerOf(my);
@@ -74,13 +72,13 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 	 * Whether they have the card of what the assistant makes for them: with the deployment's own Cliquet, when they may
 	 * have it make apps. Both are what Mamilou keeps, read without asking Cliquet.
 	 */
-	const makesApps = async (my: Me) => agent.appsOn() && (await my.apps.mayBuild());
+	const makesApps = async (c: Context) => c.get("agent").appsOn() && (await me(c).apps.mayBuild());
 
 	// The card, which You fetches the first time it is seen: nothing for someone who does not have it, which takes its
 	// slot away.
 	app.get("/settings/apps", async (c) => {
 		const my = me(c);
-		if (!(await makesApps(my))) {
+		if (!(await makesApps(c))) {
 			return c.html("");
 		}
 		const sharesMade = await my.apps.sharesMade();
@@ -92,7 +90,7 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 	app.post("/settings/apps/shares-made", async (c) => {
 		const on = field(await c.req.parseBody(), "on") === "on";
 		const my = me(c);
-		if (!(await makesApps(my))) {
+		if (!(await makesApps(c))) {
 			return c.notFound();
 		}
 		await my.apps.setSharesMade(on);
@@ -110,8 +108,7 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 	// back to /settings/connectors/callback. A refusal (no such connector, no APP_URL) is onError's 409.
 	app.post("/settings/connectors/:id/connect", async (c) => {
 		const address = await me(c).connectors.connect(c.req.param("id"));
-		c.header("HX-Redirect", address.href);
-		return c.body(null, 204);
+		return goTo(c, address.href);
 	});
 
 	// Where their browser comes back from a server's sign-in, the redirect APP_URL names: what it gave is kept, and the
@@ -260,7 +257,7 @@ export function settingsRoutes(app: Hono<Env>, views: Views, agent: Agent): void
 	// A person's picture, for everyone in the family, as their name is. Only a picture: no other stored file is
 	// reached by its hash here.
 	app.get("/pictures/:sha", async (c) => {
-		const picture = await agent.picture(c.req.param("sha"));
+		const picture = await c.get("agent").picture(c.req.param("sha"));
 		return picture === undefined ? c.notFound() : fileResponse(c, picture);
 	});
 }

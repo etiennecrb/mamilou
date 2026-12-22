@@ -2,8 +2,7 @@ import type { Hono } from "hono";
 import { noticeKey } from "../../agent/steps.ts";
 import { audioType, type VoiceAnswer } from "../../agent/voice.ts";
 import { type MessageKey, t } from "../../i18n.ts";
-import { type Context, type Env, languageOf, openOn, TRANSCRIBE_PATH } from "../http.ts";
-import type { Views } from "../views.tsx";
+import { type Context, type Env, languageOf, me, openOn, TRANSCRIBE_PATH } from "../http.ts";
 
 /**
  * Longest text the cloud voice reads in one request, in characters (code points): the page sends an answer in pieces
@@ -42,9 +41,7 @@ function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, don
  * Dictation and read aloud's cloud voice (`agent/voice.ts`), for the conversation open on the page, or none. Each is
  * not found while its setting is not. Nothing here keeps or logs the audio or the text.
  */
-export function voiceRoutes(app: Hono<Env>, views: Views): void {
-	const { me } = views;
-
+export function voiceRoutes(app: Hono<Env>): void {
 	// A recording, as the body, of an audio type; its length as the page measured it in `X-Recording-Seconds`. Answers
 	// its text, which the page puts in the composer for the person to check.
 	app.post(TRANSCRIBE_PATH, async (c) => {

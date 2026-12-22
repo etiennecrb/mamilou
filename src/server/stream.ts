@@ -143,6 +143,50 @@ function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, fra
 	return compressed(response, encoding);
 }
 
+/** Calls its listener when something may have changed; returns what stops it. */
+export type Subscribe = (listener: () => void) => () => void;
+
+/** Says when any of `sources` does. */
+export const onAny =
+	(...sources: Subscribe[]): Subscribe =>
+	(listener) => {
+		const undo = sources.map((subscribe) => subscribe(listener));
+		return () => {
+			for (const step of undo) {
+				step();
+			}
+		};
+	};
+
+/** `render`, run again only once `changed` said so, for a part that costs more than those beside it. */
+export function keptUntil(changed: Subscribe, render: () => Promise<string>) {
+	let kept: string | undefined;
+	const read = async () => {
+		kept ??= await render();
+		return kept;
+	};
+	const subscribe: Subscribe = (listener) =>
+		changed(() => {
+			kept = undefined;
+			listener();
+		});
+	return { read, subscribe };
+}
+
+/**
+ * Sends a part of a page as its event, when it differs from what was sent last. The first time it is sent whatever it
+ * holds, nothing too: a page that reconnects may show an older one.
+ */
+function partSender(stream: SSEStreamingApi) {
+	const last = new Map<string, string>();
+	return async (event: string, data: string) => {
+		if (last.get(event) !== data) {
+			last.set(event, data);
+			await stream.writeSSE({ event, data });
+		}
+	};
+}
+
 /**
  * The page chrome outside the transcript: the conversation list in the sidebar and the open conversation's title in
  * the header, and how the stream hears that they changed. A title is stored as a document, not as an entry, so it
@@ -176,7 +220,7 @@ export type ChromeSource = {
 	/** Whether the reader still reads the conversation: one made private or deleted meanwhile ends the stream. */
 	allowed(): Promise<boolean>;
 	/** Calls `listener` when the list may have changed; returns an unsubscribe function. */
-	subscribe(listener: () => void): () => void;
+	subscribe: Subscribe;
 };
 
 /**
@@ -224,21 +268,13 @@ export function streamConversation(
 		if (stream.aborted) {
 			return;
 		}
+		const sendPart = partSender(stream);
 		let lastEntries = "";
-		let lastThreads = "";
-		let lastTitle = "";
-		let lastActions: string | undefined;
-		// Sent first whatever it holds, nothing too: a page that reconnects may show an older one.
-		let lastSpend: string | undefined;
-		let lastLive = "";
 		// The files the person deleted, which the transcript draws as gone: when they change, it is sent again.
 		let lastRemoved: string | undefined;
 		// The notes the transcript shows excerpts of, as they are: when one changes, a box ticked anywhere, it is sent
 		// again.
 		let lastShown: string | undefined;
-		// Sent first whatever they hold, an empty count too: a page that reconnects may show an older one.
-		let lastPanel: string | undefined;
-		let lastProgress: string | undefined;
 		let hadEntries: boolean | undefined;
 		// What the reader may fork, which the transcript's buttons and arrows draw. It changes only with what the chrome
 		// hears of (a message anywhere, a run starting or ending), so it is read with the chrome, never per entry; when
@@ -273,23 +309,16 @@ export function streamConversation(
 
 		const sendPanel = async (value: ConversationView) => {
 			const data = panelOf(value.entries);
-			const panel = await PanelBody({
+			const panel = PanelBody({
 				conversation: conversation.id,
 				data,
 				notes: await chrome.notes(),
 				context: await chrome.panel(),
 				busy: isBusy(value),
 				language,
-			}).toString();
-			if (panel !== lastPanel) {
-				lastPanel = panel;
-				await stream.writeSSE({ event: "panel", data: panel });
-			}
-			const progress = (await PanelCount({ plan: data.plan, language })?.toString()) ?? "";
-			if (progress !== lastProgress) {
-				lastProgress = progress;
-				await stream.writeSSE({ event: "progress", data: progress });
-			}
+			});
+			await sendPart("panel", await panel.toString());
+			await sendPart("progress", (await PanelCount({ plan: data.plan, language })?.toString()) ?? "");
 		};
 
 		// The list and the title come from the same listing, so one render answers both snapshots. A thread's state
@@ -300,23 +329,10 @@ export function streamConversation(
 				return;
 			}
 			const { threads, title, actions } = await chrome.render();
-			if (threads !== lastThreads) {
-				lastThreads = threads;
-				await stream.writeSSE({ event: "sidebar", data: threads });
-			}
-			if (title !== lastTitle) {
-				lastTitle = title;
-				await stream.writeSSE({ event: "title", data: title });
-			}
-			if (actions !== lastActions) {
-				lastActions = actions;
-				await stream.writeSSE({ event: "thread-actions", data: actions });
-			}
-			const spend = await chrome.spend();
-			if (spend !== lastSpend) {
-				lastSpend = spend;
-				await stream.writeSSE({ event: "spend", data: spend });
-			}
+			await sendPart("sidebar", threads);
+			await sendPart("title", title);
+			await sendPart("thread-actions", actions);
+			await sendPart("spend", await chrome.spend());
 			const value = await wholeView(conversation, view.value);
 			const removed = (await chrome.panel()).removed.join("\n");
 			const shown = shownKey(value, await chrome.notes());
@@ -376,11 +392,8 @@ export function streamConversation(
 				}
 				hadEntries = hasEntries;
 			}
-			const live = await Live({ view: value, language, labels, requests: await requestsNow(value, false) }).toString();
-			if (live !== lastLive) {
-				lastLive = live;
-				await stream.writeSSE({ event: "live", data: live });
-			}
+			const live = Live({ view: value, language, labels, requests: await requestsNow(value, false) });
+			await sendPart("live", await live.toString());
 		};
 		const sendWhole = async () => send(await wholeView(conversation, view.value));
 		frames.cleanup(view.subscribe(frames.coalesce(sendWhole)));
@@ -399,16 +412,13 @@ export function streamConversation(
 export function streamSnapshots(
 	c: Context,
 	what: string,
-	source: { render(): Promise<Record<string, string>>; subscribe(listener: () => void): () => void },
+	source: { render(): Promise<Record<string, string>>; subscribe: Subscribe },
 ) {
 	return runStream(c, what, async (stream, frames) => {
-		const last = new Map<string, string>();
+		const sendPart = partSender(stream);
 		const send = async () => {
 			for (const [event, data] of Object.entries(await source.render())) {
-				if (last.get(event) !== data) {
-					last.set(event, data);
-					await stream.writeSSE({ event, data });
-				}
+				await sendPart(event, data);
 			}
 		};
 		frames.cleanup(source.subscribe(frames.coalesce(send)));

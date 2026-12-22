@@ -1,18 +1,25 @@
 // What every route reads from a request, and the limits it holds requests to.
-import type { ConversationId, SubmissionId } from "@earendil-works/pi-durable";
-import type { Context as HonoContext } from "hono";
+import type { Conversation, ConversationId, EntryId, SubmissionId } from "@earendil-works/pi-durable";
+import type { Hono, Context as HonoContext } from "hono";
 import { getCookie } from "hono/cookie";
+import type { JSX } from "hono/jsx/jsx-runtime";
 import type { Agent } from "../agent/agent.ts";
-import { BadFile, isSha } from "../agent/files.ts";
+import { isSha } from "../agent/files.ts";
 import { isLanguage, type Language, preferredLanguage } from "../i18n.ts";
 import { isTheme, type Theme } from "../ui/theme.ts";
 
-/** The person a request is from, by address: set before any route runs, as SIGN_IN says (`identity.ts`). */
-export type Env = { Variables: { person: string } };
+/**
+ * What every request carries, set before any route runs (`app.tsx`): the agent, and the person it is from, by address,
+ * as SIGN_IN says (`identity.ts`).
+ */
+export type Env = { Variables: { agent: Agent; person: string } };
 export type Context = HonoContext<Env>;
 
 /** What one person sees and does (`agent.as`). */
 export type Me = ReturnType<Agent["as"]>;
+
+/** The agent of the person a request is from. */
+export const me = (c: Context): Me => c.get("agent").as(c.get("person"));
 
 export function languageOf(c: Context): Language {
 	const stored = getCookie(c, "lang");
@@ -50,29 +57,14 @@ export const SCREEN_CALL_BODY = 3 * 1024 * 1024;
 export const TRANSCRIBE_PATH = "/transcribe";
 export const TRANSCRIBE_BODY = 10 * 1024 * 1024;
 
-/**
- * `Content-Disposition` for a download under `name`: `filename*` carries it whole, and `filename` an ASCII stand-in for
- * the clients that only read that one.
- */
-export function disposition(kind: "inline" | "attachment", stored: string): string {
-	// A name stored before `cleanName` made it well formed could hold a lone surrogate, which encodeURIComponent throws on.
-	const name = stored.toWellFormed();
-	const encoded = encodeURIComponent(name).replace(
-		/['()*]/g,
-		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-	);
-	const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-	return `${kind}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
-}
-
 /** A form field as text: absent, or sent twice, is empty. */
 export function field(form: Record<string, unknown>, name: string): string {
 	const value = form[name];
 	return typeof value === "string" ? value : "";
 }
 
-/** A conversation's or a submission's id as a URL names it, or `undefined` when it is not one. */
-export function parseId<T extends ConversationId | SubmissionId>(value: string): T | undefined {
+/** A conversation's, an entry's or a submission's id as a URL or a form names it, or `undefined` when it is not one. */
+export function parseId<T extends ConversationId | EntryId | SubmissionId>(value: string): T | undefined {
 	if (!/^\d+$/.test(value)) {
 		return undefined;
 	}
@@ -89,10 +81,46 @@ export function openOn(c: Context): ConversationId | undefined {
 	return match?.[1] === undefined ? undefined : parseId<ConversationId>(match[1]);
 }
 
-/** A whole page, rendered as `html`: never cached, since pages are live snapshots. */
-export function pageResponse(c: Context, html: string | undefined) {
+/**
+ * An id the page made for what it asks, so that asking again is the same request, or for itself; `undefined` when
+ * `value` is none.
+ */
+export function pageId(value: unknown): string | undefined {
+	return typeof value === "string" && /^[\w-]{8,64}$/.test(value) ? value : undefined;
+}
+
+/**
+ * The conversation a `/c/:id` route names, or `undefined` when the id is malformed or unknown, or names one the
+ * person does not read: the route 404s, as for one that does not exist.
+ */
+async function conversationOf(c: Context): Promise<Conversation | undefined> {
+	const id = parseId<ConversationId>(c.req.param("id") ?? "");
+	return id === undefined ? undefined : me(c).get(id);
+}
+
+/** A route on the conversation its `/c/:id` names: one the person does not read is a 404, as one that is not there. */
+export function onConversation(handler: (c: Context, conversation: Conversation) => Response | Promise<Response>) {
+	return async (c: Context) => {
+		const conversation = await conversationOf(c);
+		return conversation === undefined ? c.notFound() : handler(c, conversation);
+	};
+}
+
+/** Every route `path` fits, `/x/*` with `/x` itself, is not found unless `open`. */
+export function gate(app: Hono<Env>, path: string, open: (c: Context) => boolean): void {
+	app.use(path, async (c, next) => (open(c) ? next() : c.notFound()));
+}
+
+/** Tells htmx to open `path`: it cannot follow a normal redirect from a fetch. */
+export function goTo(c: Context, path: string) {
+	c.header("HX-Redirect", path);
+	return c.body(null, 204);
+}
+
+/** A whole `page`: never cached, since pages are live snapshots. */
+export async function pageResponse(c: Context, page: JSX.Element) {
 	c.header("Cache-Control", "no-store");
-	return c.html(`<!doctype html>${html ?? ""}`);
+	return c.html(`<!doctype html>${await page.toString()}`);
 }
 
 /**
@@ -110,18 +138,6 @@ export function readFileField(value: unknown): { sha: string; name: string } | u
 	const sha = value.slice(0, slash);
 	const name = value.slice(slash + 1);
 	return slash > 0 && isSha(sha) && name !== "" && name.length <= FILE_NAME_FIELD_MAX ? { sha, name } : undefined;
-}
-
-/** Send a message; one naming a file it cannot carry is a bad request, like any other malformed message. */
-export async function badFile<T>(sending: Promise<T>): Promise<T | undefined> {
-	try {
-		return await sending;
-	} catch (error) {
-		if (error instanceof BadFile) {
-			return undefined;
-		}
-		throw error;
-	}
 }
 
 /** A whole number as a form or a route writes it, an id or a revision, or `undefined` when it is not one. */
