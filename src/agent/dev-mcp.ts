@@ -6,7 +6,7 @@
 // text. It never runs with a real model.
 
 import type { CallToolResult, McpFetch, Tool } from "@earendil-works/pi-mcp";
-import type { McpConnection } from "./mcp.ts";
+import type { McpConnection } from "./mcp-connection.ts";
 
 /** The address the faux server answers at. */
 export const DEV_MCP_ADDRESS = "https://faux.invalid/mcp";

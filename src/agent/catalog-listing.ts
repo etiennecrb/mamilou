@@ -17,7 +17,10 @@ import {
 	type Review,
 	type ReviewChanges,
 } from "./catalog-model.ts";
-import { type McpListing, mcpToolName, PersonalKeyError, SignInHeldError, screenPageOf } from "./mcp.ts";
+import type { McpListing } from "./mcp.ts";
+import { PersonalKeyError, SignInHeldError } from "./mcp-auth.ts";
+import { mcpToolName } from "./mcp-names.ts";
+import { screenPageOf } from "./mcp-screens.ts";
 import { cut, visible, visibleLine } from "./text.ts";
 
 /** How much of a server's guidance, and of each tool's description, is kept. */

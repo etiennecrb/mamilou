@@ -9,7 +9,7 @@ import { APP_BUILD_TOOL, APPS_BUILDER_EXTENSION, FAMILY_APPS } from "./apps-serv
 import type { ConnectorHost } from "./connector-host.ts";
 import { Allowed, type Connectors } from "./connectors.ts";
 import type { Conversations } from "./conversations.ts";
-import { mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import { modeIn } from "./modes.ts";
 import type { SkillBrings } from "./skills.ts";
 import { threadOwner } from "./threads.ts";

@@ -13,7 +13,7 @@ import { cliquetLeaving } from "./cliquet-leaving.ts";
 import { type CliquetAccount, FAMILY_ACCOUNT, FAMILY_GROUP } from "./cliquet-login.ts";
 import { cliquetPeople } from "./cliquet-people.ts";
 import { cliquetTokens, type TokenScope } from "./cliquet-tokens.ts";
-import type { Bearer } from "./mcp.ts";
+import type { Bearer } from "./mcp-auth.ts";
 import type { Sealer } from "./seal.ts";
 
 /**

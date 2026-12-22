@@ -13,16 +13,9 @@ import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGu
 import { reviewed, toolOf } from "./catalog-listing.ts";
 import type { CatalogEntry } from "./catalog-model.ts";
 import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
-import {
-	bearerAuth,
-	bearerConnection,
-	type McpConnection,
-	type McpHooks,
-	type McpServer,
-	type McpServerOptions,
-	readMcpServer,
-	storedMcpServer,
-} from "./mcp.ts";
+import { type McpHooks, type McpServer, readMcpServer, storedMcpServer } from "./mcp.ts";
+import { bearerAuth, bearerConnection } from "./mcp-auth.ts";
+import type { McpConnection, McpServerOptions } from "./mcp-connection.ts";
 
 /** How the family's apps service is reached. */
 export type FamilyAppsReach = {

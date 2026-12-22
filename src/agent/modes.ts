@@ -43,7 +43,7 @@ import { APPROVAL, type ApprovalAnswer, type ApprovalData, type ApprovalDetails,
 import { Catalog, type CatalogState, catalogToolOf, MODES_LISTED, type Mode } from "./catalog-model.ts";
 import { type Allowance, Allowed, Connections, isPersonal, ownModeIn } from "./connectors.ts";
 import type { Guard } from "./guard.ts";
-import { mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import type { Messenger } from "./messaging.ts";
 import { oneDecisionAtATime, openCall, sentBefore } from "./transcript.ts";
 

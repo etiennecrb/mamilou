@@ -9,15 +9,9 @@ import { publicFetch } from "./address.ts";
 import { keyPurpose, personalKeyPurpose, personalKeyValue } from "./catalog-keys.ts";
 import type { ReadAs } from "./catalog-listing.ts";
 import { type CatalogEntry, CatalogError, type CatalogKey, type PersonalKey } from "./catalog-model.ts";
-import {
-	keyedFetch,
-	type McpConnection,
-	type McpServerOptions,
-	PersonalKeyError,
-	type RequestKey,
-	readMcpServer,
-	within,
-} from "./mcp.ts";
+import { readMcpServer } from "./mcp.ts";
+import { keyedFetch, PersonalKeyError, type RequestKey } from "./mcp-auth.ts";
+import { type McpConnection, type McpServerOptions, within } from "./mcp-connection.ts";
 import { type Sealed, type Sealer, sameSealed } from "./seal.ts";
 import type { SignIns } from "./signin.ts";
 

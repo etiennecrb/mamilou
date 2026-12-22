@@ -16,7 +16,8 @@ import { APP_SHOW_TOOL, FAMILY_APPS, LEGACY_SHOW_TOOL, PANELS } from "./apps-ser
 import type { CliquetAccounts } from "./cliquet-accounts.ts";
 import type { ConnectorHost } from "./connector-host.ts";
 import type { Conversations } from "./conversations.ts";
-import { keptScreenOf, mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
+import { keptScreenOf } from "./mcp-screens.ts";
 import type { Messenger } from "./messaging.ts";
 import { sentBefore, toolCallIn, toolResultIn } from "./transcript.ts";
 

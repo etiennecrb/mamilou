@@ -13,7 +13,7 @@ import { defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-dur
 import type { AddressProblem } from "./address.ts";
 import { FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
 import type { ConnectorView, PersonalWays } from "./connectors.ts";
-import { mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import type { Sealed } from "./seal.ts";
 import { visibleLine } from "./text.ts";
 

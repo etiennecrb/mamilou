@@ -24,13 +24,13 @@ import {
 	connectorExtensions,
 	connectorOn,
 	connectors,
-	mcpExtensionName,
 	reselect,
 	SignInsDoc,
 	toolLabelKey,
 } from "../src/agent/connectors.ts";
 import { NotYours } from "../src/agent/conversations.ts";
 import { mapExtension } from "../src/agent/map.ts";
+import { mcpExtensionName } from "../src/agent/mcp-names.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
 import { assistantExtension } from "../src/agent/tools.ts";

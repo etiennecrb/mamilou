@@ -37,7 +37,7 @@ import { CALENDAR_CREATE_TOOL } from "./calendar.ts";
 import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "./describe.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { GUARD_PROMPT } from "./guard.ts";
-import { mcpToolName } from "./mcp.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import { CONVERSATION_SEARCH_TOOL, NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "./note-model.ts";
 import { PLAN_TOOL, type PlanStep } from "./plan.ts";
 import { RECAP_PROMPT } from "./recap.ts";

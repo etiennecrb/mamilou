@@ -20,7 +20,7 @@ import { catalog } from "../src/agent/catalog.ts";
 import { Catalog, type CatalogEntry, CatalogError } from "../src/agent/catalog-model.ts";
 import { connectorHost } from "../src/agent/connector-host.ts";
 import { connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } from "../src/agent/connectors.ts";
-import { mcpToolName } from "../src/agent/mcp.ts";
+import { mcpToolName } from "../src/agent/mcp-names.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
 import { sealer } from "../src/agent/seal.ts";

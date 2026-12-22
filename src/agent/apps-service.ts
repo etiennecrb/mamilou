@@ -16,7 +16,7 @@ import type { Mode } from "./catalog-model.ts";
  * and the transcripts carry it. No catalog connector can take it: their ids have no hyphen.
  */
 export const FAMILY_APPS = "family-apps";
-/** The start of its tools' model-facing names: `mcpToolName` (`mcp.ts`) turns the server's `-` into `_`. */
+/** The start of its tools' model-facing names: `mcpToolName` (`mcp-names.ts`) turns the server's `-` into `_`. */
 const TOOLS_PREFIX = "mcp__family_apps__";
 /**
  * The prompt's section on the family's apps (`appsExtension` in `apps-prompt.ts`), which goes with the connector's

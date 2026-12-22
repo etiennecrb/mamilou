@@ -3,7 +3,7 @@
 // runs in embed mode beside the app, and takes CLIQUET_EMBED_TOKEN, which acts as anyone on it, so the token and the
 // secrets it mints are never logged, and go nowhere but Cliquet's address.
 
-import type { McpConnection } from "./mcp.ts";
+import type { McpConnection } from "./mcp-connection.ts";
 
 /** How long one call may take: an app of a token that is starting answers 503 rather than wait. */
 const CALL_TIMEOUT_MS = 15_000;

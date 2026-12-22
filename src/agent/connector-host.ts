@@ -35,13 +35,13 @@ import {
 	type McpHooks,
 	type McpListing,
 	type McpServer,
-	type McpServerOptions,
-	mcpToolName,
 	openMcpServer,
 	personalMcpServer,
 	readMcpServer,
 	storedMcpServer,
 } from "./mcp.ts";
+import type { McpServerOptions } from "./mcp-connection.ts";
+import { mcpToolName } from "./mcp-names.ts";
 import { type AskWhen, approvalExtension, modeIn } from "./modes.ts";
 import type { ToolLabels } from "./tool-labels.ts";
 
