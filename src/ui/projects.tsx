@@ -5,7 +5,7 @@
 // chat in it, then the top of its note, which Mamilou keeps as the work goes and the person reads whole and corrects in
 // the panel, then its conversations beside its library (with a sandbox), and its schedules when it has any. The
 // header's menu archives it, or deletes it, keeping its note or moving it to the trash with it (the page's dialog,
-// `ProjectDeleteDialog` in `ui/sidebar.tsx`, which the sidebar's project menus open too).
+// `ProjectDeleteDialog` in `ui/thread-dialogs.tsx`, which the sidebar's project menus open too).
 
 import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/chat-list.ts";
@@ -13,6 +13,7 @@ import { excerptOf, excerptText, withoutTitle } from "../agent/excerpt.ts";
 import type { LibraryData } from "../agent/library.ts";
 import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath } from "../agent/note-model.ts";
 import { type Language, t } from "../i18n.ts";
+import { activeProjects, lastActive } from "./active-projects.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
@@ -22,7 +23,7 @@ import { LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
 import { blockCut, markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
 import { type ChangedWords, type Names, type Titles, whoChanged } from "./notes.tsx";
-import { activeProjects, lastActive, ProjectItems, ProjectRowMenu } from "./sidebar.tsx";
+import { ProjectItems, ProjectRowMenu } from "./project-menu.tsx";
 
 /** The Projects page's New project, beside its title, which opens the project dialog on it (app/sidebar.js). */
 export function NewProjectButton({ language }: { language: Language }) {

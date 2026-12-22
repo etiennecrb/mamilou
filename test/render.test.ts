@@ -27,7 +27,8 @@ import { FilePreview, PREVIEW_ROWS, parseDelimited } from "../src/ui/preview.tsx
 import { ProjectView } from "../src/ui/projects.tsx";
 import { SearchDialog, SearchResultsList } from "../src/ui/search.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
-import { Sidebar, ThreadDialogs, ThreadList } from "../src/ui/sidebar.tsx";
+import { Sidebar, ThreadList } from "../src/ui/sidebar.tsx";
+import { ThreadDialogs } from "../src/ui/thread-dialogs.tsx";
 
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };

@@ -19,7 +19,7 @@ import { type Authors, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle, panelOf } from "./panel.tsx";
 import { PersonMark } from "./person.tsx";
 import { documentTitle, type Frame, Shell } from "./shell.tsx";
-import { ThreadMenu } from "./sidebar.tsx";
+import { ThreadMenu } from "./thread-menu.tsx";
 
 /**
  * The header's title, sent again when a conversation's title changes: its name, or the app's for a conversation the
