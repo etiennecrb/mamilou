@@ -19,6 +19,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 W_P = qn("w:p")
+W_TABS = qn("w:tabs")
 
 
 def text_of(p) -> str:
@@ -26,12 +27,19 @@ def text_of(p) -> str:
     parts = []
     for node in p.iter(qn("w:t"), qn("w:delText"), qn("w:tab"), qn("w:br"), qn("w:cr")):
         owner = next(node.iterancestors(W_P), None)
-        if owner is not p:
+        # A w:tab in w:tabs is one of the paragraph's tab stops.
+        if owner is not p or node.getparent().tag == W_TABS:
             continue
         tag = node.tag
         if tag == qn("w:t"):
-            inserted = any(a.tag == qn("w:ins") for a in node.iterancestors())
-            parts.append(f"{{+{node.text or ''}+}}" if inserted else node.text or "")
+            within = {ancestor.tag for ancestor in node.iterancestors()}
+            text = node.text or ""
+            if qn("w:moveFrom") in within:
+                parts.append(f"{{-{text}-}}")
+            elif within & {qn("w:ins"), qn("w:moveTo")}:
+                parts.append(f"{{+{text}+}}")
+            else:
+                parts.append(text)
         elif tag == qn("w:delText"):
             parts.append(f"{{-{node.text or ''}-}}")
         elif tag == qn("w:tab"):

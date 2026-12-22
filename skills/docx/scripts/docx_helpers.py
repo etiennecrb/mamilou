@@ -64,26 +64,27 @@ def use_a4(section, margin_cm: float = 2.0, landscape: bool = False) -> None:
         setattr(section, side, Cm(margin_cm))
 
 
+def _use_font(style, name: str) -> None:
+    """The style's font for every script, East-Asian and complex ones too, and no theme font: Word would take the
+    theme's before the one named."""
+    fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+    for slot in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+        fonts.set(qn(slot), name)
+    for theme in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        fonts.attrib.pop(qn(theme), None)
+
+
 def set_fonts(
     doc, body: str = "Calibri", headings: str | None = None, size: float = 11, heading_color: str | None = None
 ) -> None:
     """One body font for the whole document, and one for headings (the body's by default). `heading_color` is a hex
     color such as "1F3864"; None keeps the template's."""
     normal = doc.styles["Normal"]
-    normal.font.name = body
+    _use_font(normal, body)
     normal.font.size = Pt(size)
-    # East-Asian and complex-script slots too, or Word may fall back to the theme's font for some characters.
-    fonts = normal.element.get_or_add_rPr().get_or_add_rFonts()
-    for slot in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
-        fonts.set(qn(slot), body)
     for style in doc.styles:
         if style.name.startswith("Heading") or style.name == "Title":
-            style.font.name = headings or body
-            heading_fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
-            for slot in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
-                heading_fonts.set(qn(slot), headings or body)
-            for theme in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
-                heading_fonts.attrib.pop(qn(theme), None)
+            _use_font(style, headings or body)
             if heading_color is not None:
                 style.font.color.rgb = RGBColor.from_string(heading_color)
 
@@ -219,8 +220,13 @@ def set_column_widths(table, widths_cm) -> None:
     for column, width in zip(grid.findall(qn("w:gridCol")), widths_cm, strict=False):
         column.set(qn("w:w"), str(int(Cm(width).twips)))
     for row in table.rows:
-        for cell, width in zip(row.cells, widths_cm, strict=False):
-            cell.width = Cm(width)
+        # The row's own cells: `row.cells` gives a merged one once for each column, and the one above for a cell merged
+        # with it.
+        column = row.grid_cols_before
+        for cell in row._tr.tc_lst:
+            if spanned := widths_cm[column : column + cell.grid_span]:
+                cell.width = Cm(sum(spanned))
+            column += cell.grid_span
 
 
 def repeat_header_row(row) -> None:
