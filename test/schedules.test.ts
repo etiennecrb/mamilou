@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -109,25 +109,25 @@ test("a rule runs on its days: some days of the week, a day of the month or its 
 const html = async (node: { toString(): string | Promise<string> }) => String(await node.toString());
 
 test("a rule reads in the person's language, the days of the week named and listed", () => {
-	assert.equal(ruleWords(ruleOf({ repeat: "daily", time: "07:30" }), "en"), "Every day at 07:30");
+	assert.equal(ruleWords(ruleOf({ repeat: "daily", time: "07:30" }), "en", TZ), "Every day at 07:30");
 	assert.equal(
-		ruleWords(ruleOf({ repeat: "weekly", days: ["mon", "tue", "wed", "thu", "fri"], time: "07:30" }), "fr"),
+		ruleWords(ruleOf({ repeat: "weekly", days: ["mon", "tue", "wed", "thu", "fri"], time: "07:30" }), "fr", TZ),
 		"Du lundi au vendredi à 07:30",
 	);
 	assert.equal(
-		ruleWords(ruleOf({ repeat: "weekly", days: ["sun", "wed"], time: "19:00" }), "en"),
+		ruleWords(ruleOf({ repeat: "weekly", days: ["sun", "wed"], time: "19:00" }), "en", TZ),
 		"Every Wednesday and Sunday at 19:00",
 	);
 	assert.equal(
-		ruleWords(ruleOf({ repeat: "weekly", days: ["sun", "wed"], time: "19:00" }), "fr"),
+		ruleWords(ruleOf({ repeat: "weekly", days: ["sun", "wed"], time: "19:00" }), "fr", TZ),
 		"Chaque mercredi et dimanche à 19:00",
 	);
 	assert.equal(
-		ruleWords(ruleOf({ repeat: "monthly", day: "last", time: "09:00" }), "en"),
+		ruleWords(ruleOf({ repeat: "monthly", day: "last", time: "09:00" }), "en", TZ),
 		"On the last day of every month at 09:00",
 	);
 	assert.equal(
-		ruleWords(ruleOf({ repeat: "once", date: "2027-01-12", time: "18:00" }), "fr"),
+		ruleWords(ruleOf({ repeat: "once", date: "2027-01-12", time: "18:00" }), "fr", TZ),
 		"Une fois, le mar. 12 janv. 2027 à 18:00",
 	);
 });
@@ -1053,11 +1053,32 @@ test("a repeating rule runs between its first and last days, both included, and 
 		ScheduleError,
 	);
 	assert.throws(() => ruleOf({ repeat: "daily", time: "09:00", from: "15/11/2026" }), ScheduleError);
-	assert.match(ruleWords(span, "fr"), /^Tous les jours à 09:00, du dim\. 15 nov\.( 2026)? au dim\. 13 déc\.( 2026)?$/);
 	assert.match(
-		ruleWords(ruleOf({ repeat: "monthly", day: 1, time: "08:00", until: "2027-06-01" }), "en"),
+		ruleWords(span, "fr", TZ),
+		/^Tous les jours à 09:00, du dim\. 15 nov\.( 2026)? au dim\. 13 déc\.( 2026)?$/,
+	);
+	assert.match(
+		ruleWords(ruleOf({ repeat: "monthly", day: 1, time: "08:00", until: "2027-06-01" }), "en", TZ),
 		/^On day 1 of every month at 08:00, until Tue,? 1 Jun( 2027)?$/,
 	);
+});
+
+test("the first of the month reads as French writes it, and a span's day has its year only when it is not the family's own", () => {
+	const monthly = ruleOf({ repeat: "monthly", day: 1, time: "08:00" });
+	assert.equal(ruleWords(monthly, "fr", TZ), "Le 1er de chaque mois à 08:00");
+	assert.equal(
+		ruleWords(ruleOf({ repeat: "monthly", day: 2, time: "08:00" }), "fr", TZ),
+		"Le 2 de chaque mois à 08:00",
+	);
+	const january = ruleOf({ repeat: "daily", time: "08:00", from: "2027-01-05" });
+	mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-31T23:30:00Z") });
+	try {
+		assert.match(ruleWords(january, "en", "Europe/Paris"), /, from Tue,? 5 Jan$/, "2027 already began in Paris");
+		mock.timers.setTime(Date.parse("2027-01-01T01:00:00Z"));
+		assert.match(ruleWords(january, "en", "America/Los_Angeles"), /, from Tue,? 5 Jan 2027$/, "and not there yet");
+	} finally {
+		mock.timers.reset();
+	}
 });
 
 test("Mamilou's index lists the schedules her conversation's readers reach, by id, without the archived ones", () => {

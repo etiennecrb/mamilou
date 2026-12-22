@@ -2350,7 +2350,7 @@ test("a conversation's page has the panel, closed, with its button in the header
 	assert.ok(page.includes(t("fr", "panelEmpty")), "an empty overview says what will show there");
 	assert.match(
 		page,
-		/data-failed="Impossible d&#39;afficher ce fichier." data-locked="Ce PDF est protégé par un mot de passe : télécharge-le pour l&#39;ouvrir." data-page="Page \{page\} sur \{count\}"/,
+		/data-failed="Impossible d’afficher ce fichier." data-locked="Ce PDF est protégé par un mot de passe : télécharge-le pour l’ouvrir." data-page="Page \{page\} sur \{count\}"/,
 	);
 	assert.ok(page.indexOf('id="panel"') > page.indexOf('id="composer-footer"'), "beside the conversation, after it");
 
