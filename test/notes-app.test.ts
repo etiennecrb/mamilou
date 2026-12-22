@@ -503,7 +503,7 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 		};
 
 		// The text, once the note changed: what was typed, still from the revision it was opened at, so saving it again
-		// cannot undo that change either.
+		// cannot undo that change either, though its form marked no text, as one opened before the forms did.
 		await me.notes.edit({ note: `#${id}`, append: "- [ ] Persuasion" });
 		const text = await save(
 			`/notes/${id}/body`,
@@ -513,7 +513,7 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 		);
 		assert.match(text, /^<div id="note-body" class="note-body"><form class="grid gap-2" data-note-form/);
 		assert.match(text, /role="alert"><section>Couldn&#39;t save this change: Books changed since revision 1/);
-		assert.deepEqual(fieldsOf(text), { revision: "1", body: "- [x] Emma, <twice>" });
+		assert.deepEqual(fieldsOf(text), { revision: "1", "was-body": "", body: "- [x] Emma, <twice>" });
 
 		// The details, with what they were opened with too.
 		const opened = { "was-title": "Books", "was-summary": "To read.", "was-aliases": "" };
@@ -535,6 +535,38 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 		const trashed = await app.fetch(htmx(`/notes/${id}/details`, "/notes", { ...opened, ...typed, title: "Novels" }));
 		assert.equal(trashed.headers.get("hx-retarget"), null);
 		assert.match(await trashed.text(), /^<div class="notes"><div class="alert"[^>]*><section>Couldn&#39;t save this/);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a note's text is saved from a form opened before its title changed, and refused once its text did", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const { notes } = agent.as(OWNER);
+		await notes.edit({ note: "Plants", create: true, summary: "To water.", text: "- [ ] Fern\n- [ ] Élodée" });
+		const plants = async () => (await notes.read()).notes.find((note) => note.summary === "To water.");
+		const id = (await plants())?.id;
+		assert.ok(id !== undefined);
+		const opened = async () =>
+			fieldsOf(await (await app.fetch(new Request(`http://localhost/notes/${id}/edit/body`))).text());
+		const save = async (fields: Record<string, string>) =>
+			(await app.fetch(htmx(`/notes/${id}/body`, "/notes", fields))).text();
+
+		const form = await opened();
+		await notes.edit({ note: `#${id}`, title: "House plants" });
+		assert.match(await save({ ...form, body: "- [ ] Fern\n- [ ] Ivy" }), /<span>Ivy<\/span>/);
+		assert.equal((await plants())?.body, "- [ ] Fern\n- [ ] Ivy");
+		assert.equal((await plants())?.title, "House plants");
+
+		// Its text changed too, however little: refused, and again from the form as it was typed.
+		const late = await opened();
+		await notes.edit({ note: `#${id}`, title: "Plants", replace: [{ old: "Ivy", new: "ivy" }] });
+		const refused = await save({ ...late, body: "- [ ] Cactus" });
+		assert.match(refused, /Couldn&#39;t save this change: Plants changed since revision/);
+		assert.match(await save(fieldsOf(refused)), /Couldn&#39;t save this change: Plants changed since revision/);
+		assert.equal((await plants())?.body, "- [ ] Fern\n- [ ] ivy");
 	} finally {
 		await agent.close();
 	}

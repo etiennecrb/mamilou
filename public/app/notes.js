@@ -19,7 +19,9 @@ document.addEventListener("htmx:afterRequest", (event) => {
 // The Notes page's content, a project's, and the note in the panel are morphed in from their streams, as a transcript
 // is. While the reader edits something in one (a form the server sent in place of what it edits, a form always there
 // that they changed or that shows a refusal, or words typed in an empty field) a snapshot would take it away: it
-// waits, and once they are done that part is fetched again.
+// waits, and once they are done that part is fetched again. Such a read landing once they edit something again, or what
+// another change of theirs answers with, a document added or the note's title saved, goes around the forms instead, by
+// the rules of app/morph.js.
 const LIVE_NOTES = ["notes-main", "note-panel"];
 const staleNotes = new Set();
 

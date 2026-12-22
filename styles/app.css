@@ -2634,7 +2634,10 @@
 	   class, not a utility, which would outrank the rule hiding it. It has a row's padding but not its time column: its
 	   fields go one under the other, each the form's width. */
 	.schedule-form {
-		@apply grid-cols-1 gap-4;
+		@apply grid-cols-1;
+	}
+	.schedule-form > form {
+		@apply grid grid-cols-1 gap-4;
 	}
 	.schedule-field {
 		@apply grid gap-2;

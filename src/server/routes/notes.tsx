@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { t } from "../../i18n.ts";
+import { WAS } from "../../ui/form.tsx";
 import { BodyForm, DetailsForm, NoteGone } from "../../ui/notes.tsx";
 import { NotesPage } from "../../ui/page.tsx";
 import { changed, changeResponse, detailsEdit, editNote, type NoteForm, noteForm, saveForm } from "../changes.tsx";
@@ -83,9 +84,14 @@ export function noteRoutes(app: Hono<Env>): void {
 		draw: (note, language, refused) => <BodyForm note={note} refused={refused} language={language} />,
 	};
 	app.get("/notes/:id{[0-9]+}/edit/body", (c) => noteForm(c, body));
-	// The text names the revision its form was opened at: a note Mamilou changed meanwhile refuses it, saying why.
+	// The text names the revision its form was opened at, and marks the text there: a note whose text Mamilou changed
+	// meanwhile refuses it, saying why.
 	app.post("/notes/:id{[0-9]+}/body", (c) =>
-		saveForm(c, body, (typed) => ({ text: field(typed, "body"), revision: wholeNumber(field(typed, "revision")) })),
+		saveForm(c, body, (typed) => ({
+			text: field(typed, "body"),
+			revision: wholeNumber(field(typed, "revision")),
+			textWas: field(typed, `${WAS}body`),
+		})),
 	);
 
 	const details = (focus?: "summary"): NoteForm => ({
