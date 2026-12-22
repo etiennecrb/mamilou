@@ -37,8 +37,9 @@ function lastAnswer() {
 }
 
 // --- Busy state ---------------------------------------------------------------------------------------------
-// The live part says whether a run is going (data-busy); the Stop button in the composer follows it. The moment it
-// stops being busy is when the answer is complete, and the only moment it is announced.
+// The live part says whether a run is going (data-busy); the Stop button in the composer follows it, and so does the Send
+// of an editor left open, since a version is made only of a thread at rest. The moment it stops being busy is when the
+// answer is complete, and the only moment it is announced.
 let wasBusy;
 export function syncBusy() {
 	const live = document.querySelector("#live > [data-busy]");
@@ -47,6 +48,10 @@ export function syncBusy() {
 	}
 	const busy = live.dataset.busy === "true";
 	document.body.dataset.busy = live.dataset.busy;
+	const send = document.querySelector("#entries [data-editing] > form[data-edit] button[type=submit]");
+	if (send) {
+		send.disabled = busy;
+	}
 	if (wasBusy && !busy) {
 		const answer = lastAnswer();
 		if (answer !== "") {
@@ -792,7 +797,8 @@ document.addEventListener("keydown", (event) => {
 		return;
 	}
 	event.preventDefault();
-	if (box.value.trim() !== "") {
+	// As a click on Send would, which does nothing while the button waits.
+	if (box.value.trim() !== "" && !form.querySelector("button[type=submit]").disabled) {
 		form.requestSubmit();
 	}
 });

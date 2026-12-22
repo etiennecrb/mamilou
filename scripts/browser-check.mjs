@@ -11,11 +11,11 @@
 // rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page back
 // online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the
 // composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone,
-// and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at the left;
-// and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content that
-// slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
-// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
-// service's one app, which the contexts take turns with (`withApp`).
+// and a message's editor, opened from its menu by a long press on a touch screen, and kept while an answer runs; the
+// home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a
+// conversation with long content that slides nothing sideways, and no toast as a page comes back to the foreground
+// while its stream reconnects; and a person removed from the family once their address was typed. What a context
+// changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1282,6 +1282,54 @@ async function checkLibrary({ context, base, name, at, check }) {
 	await page.close();
 }
 
+/**
+ * A message being corrected keeps its editor and what is typed in it while an answer runs, to someone else's message say:
+ * sending it, by Enter too, waits for the end.
+ */
+async function checkEditor({ page, name, at, check }) {
+	at("correcting a message while an answer runs");
+	const message = page.locator("#entries .own-message").first();
+	await message.locator("[data-edit-open]").evaluate((pencil) => pencil.click());
+	const box = message.locator("form[data-edit] textarea");
+	const words = "typed for a while";
+	await box.fill(words);
+	let sent = 0;
+	page.on("request", (request) => {
+		sent += request.url().endsWith("/edit") ? 1 : 0;
+	});
+	const editor = () =>
+		message.evaluate((node) => {
+			const form = node.querySelector("form[data-edit]");
+			return {
+				typed: form?.elements.text.value,
+				shows: form?.checkVisibility() === true,
+				waits: form?.querySelector("button[type=submit]").disabled,
+			};
+		});
+	const busy = (state) =>
+		page.waitForFunction((wanted) => document.body.dataset.busy === wanted, state, { timeout: 20_000 });
+	// One that takes the faux model a few seconds to answer.
+	const theirs = "Someone else wrote this while the first message was being corrected. ".repeat(3);
+	await page.evaluate(async (text) => {
+		const body = new URLSearchParams({ text, requestId: crypto.randomUUID() });
+		await fetch(`${location.pathname}/messages`, { method: "POST", headers: { "hx-request": "true" }, body });
+	}, theirs);
+	await busy("true");
+	await page.waitForTimeout(300);
+	const running = await editor();
+	if (running.shows && (await page.evaluate(() => matchMedia("(pointer: fine)").matches))) {
+		await box.press("Enter");
+	}
+	await busy("false");
+	await page.waitForTimeout(500);
+	const over = await editor();
+	check(
+		`${name}: a message being corrected keeps its editor while an answer runs`,
+		[running, over].every(({ typed, shows }) => typed === words && shows) && running.waits && !over.waits && sent === 0,
+		JSON.stringify({ running, over, sent }),
+	);
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -2145,8 +2193,12 @@ async function sweep(
 	const proposing = await send(context, base, "schedule: water the plants", undefined, watch);
 	await checkCard({ page: proposing, name, at, check });
 	await checkQueue({ page: proposing, name, at, check });
+	// The run that answers the refusal starts a moment after the press, and takes the message's pencil away till its end:
+	// it is over once that answer, the second one here, is drawn and nothing runs.
 	await proposing.locator("#entries button[value=refuse]").click();
+	await proposing.locator("#entries [data-copy-answer]").nth(1).waitFor({ state: "attached", timeout: 20_000 });
 	await idle(proposing);
+	await checkEditor({ page: proposing, name, at, check });
 	await proposing.close();
 
 	const asking = await send(context, base, "ask me", undefined, watch);
