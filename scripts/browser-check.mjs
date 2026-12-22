@@ -22,7 +22,7 @@
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1531,6 +1531,8 @@ async function sweep(
 	const name = `${engine} ${label}`;
 	const errors = [];
 	const modules = new Set();
+	// An error's place, and what the check was doing when it came.
+	const fault = (what) => errors.push(`${what}, ${steps.get(context)}`);
 	const watch = (page) => {
 		page.on("pageerror", (error) => {
 			// With service workers blocked, Playwright's own script reads navigator.serviceWorker in every frame, which
@@ -1538,7 +1540,7 @@ async function sweep(
 			if (!workers && /^Service Worker is disabled because the context is sandboxed/.test(error.message)) {
 				return;
 			}
-			errors.push(`${page.url()}: ${error.message}`);
+			fault(`${page.url()}: ${error.message}`);
 		});
 		page.on("console", (message) => {
 			const said = message.text();
@@ -1547,7 +1549,7 @@ async function sweep(
 			const harmless =
 				/"interactive-widget" not recognized/.test(said) || (engine === "webkit" && said === "[object Event]");
 			if (message.type() === "error" && !harmless) {
-				errors.push(`${page.url()} console: ${said}`);
+				fault(`${page.url()} console: ${said}`);
 			}
 		});
 		// Closing a tab ends its stream and aborts a conversation's reading beacon. A request the server had answered, such
@@ -1558,7 +1560,7 @@ async function sweep(
 				return;
 			}
 			if ((await request.response().catch(() => null)) === null) {
-				errors.push(`${request.url()} failed: ${request.failure()?.errorText}`);
+				fault(`${request.url()} failed: ${request.failure()?.errorText}`);
 			}
 		});
 		page.on("response", (response) => {
@@ -1566,7 +1568,7 @@ async function sweep(
 			if (module) {
 				modules.add(module[1]);
 				if (response.status() >= 400) {
-					errors.push(`${response.url()} answered ${response.status()}`);
+					fault(`${response.url()} answered ${response.status()}`);
 				}
 			}
 		});
@@ -1577,7 +1579,7 @@ async function sweep(
 		const tab = await open(context, `${base}${path}`, watch);
 		steps.set(context, `checking ${path} is not the offline page`);
 		if ((await tab.locator("[data-retry]").count()) > 0) {
-			errors.push(`${path}: the offline page shows in its place`);
+			fault(`${path}: the offline page shows in its place`);
 		}
 		return tab;
 	};
@@ -1587,7 +1589,8 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the twenty-one modules load`, modules.size === 21, [...modules].join(", "));
+	const missing = readdirSync("public/app").filter((file) => !modules.has(file));
+	check(`${name}: every module of the page loads`, missing.length === 0, missing.join(", "));
 
 	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
 	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
@@ -3523,7 +3526,7 @@ try {
 					),
 				);
 			} catch (error) {
-				check(`${engine} ${label}: the checks run`, false, error.message.split("\n")[0]);
+				check(`${engine} ${label}: the checks run`, false, `${error.message.split("\n")[0]} ${steps.get(context)}`);
 			}
 			await context
 				?.close()
