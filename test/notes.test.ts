@@ -660,7 +660,7 @@ test("Family and a conversation's own project, which its prompt gives, are named
 	await withHarness(async (harness) => {
 		const create = () =>
 			harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
-		const [inProject, elsewhere] = [await create(), await create()];
+		const [inProject, alsoInProject, elsewhere] = [await create(), await create(), await create()];
 		const edit = (conversation: number, args: JsonObject) =>
 			noteTool(NOTE_EDIT_TOOL).execute(args, toolApi(harness, conversation, 1_000), context);
 		const show = (conversation: number, note: string) =>
@@ -669,17 +669,34 @@ test("Family and a conversation's own project, which its prompt gives, are named
 			const project = { note: "Kitchen", create: true, summary: "Redoing the kitchen.", project: true } as const;
 			const { note } = await editNotes(tx, project, { ...page(), person: OWNER }, ME);
 			(await tx.doc(Thread, inProject)).project = note.id;
+			(await tx.doc(Thread, alsoInProject)).project = note.id;
 			return note.id;
 		}, context);
 
 		await show(inProject, "#2");
-		await show(inProject, `#${kitchen}`);
 		assert.equal(await harness.snapshot(NotesSeen, inProject, context), undefined, "nothing recorded as opened");
 		await edit(inProject, { note: `#${kitchen}`, append: "- [ ] Choose the tiles" });
 		await edit(elsewhere, { note: "#2", append: "- Likes tea" });
 		const unseen = new RegExp(`#${kitchen} is "Kitchen", which this conversation has not opened or written`);
 		await assert.rejects(edit(elsewhere, { note: `#${kitchen}`, append: "- [ ] Paint" }), unseen);
 		await assert.rejects(show(elsewhere, `#${kitchen}`), unseen, "another conversation's project");
+		await show(alsoInProject, `#${kitchen}`);
+	});
+});
+
+test("show_note records the note as seen, at the revision the conversation first read of it", async () => {
+	await withHarness(async (harness) => {
+		const [writer, reader] = await twoConversations(harness);
+		const use = (tool: string, conversation: ConversationId, args: JsonObject) =>
+			noteTool(tool).execute(args, toolApi(harness, conversation, 1_000), context);
+		const seen = async () => (await harness.snapshot(NotesSeen, reader, context))?.notes;
+		await use(NOTE_EDIT_TOOL, writer, { note: "Garden", create: true, summary: "What we grow." });
+		await use(SHOW_NOTE_TOOL, reader, { note: "Garden" });
+		assert.deepEqual(await seen(), { "3": { revision: 1, at: 1_000 } });
+		// Changed since, and shown again: the next message still tells what changed, elsewhere in the note too.
+		await use(NOTE_EDIT_TOOL, writer, { note: "Garden", append: "- [ ] Sow the beans" });
+		await use(SHOW_NOTE_TOOL, reader, { note: "Garden" });
+		assert.deepEqual(await seen(), { "3": { revision: 1, at: 1_000 } });
 	});
 });
 

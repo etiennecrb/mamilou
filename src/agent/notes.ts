@@ -116,9 +116,9 @@ export const NoteHistory = defineDocFamily<History, null>({
 });
 
 /**
- * The notes a conversation read or changed, by id, as it last saw each, so that the next message can tell its model
- * what changed meanwhile elsewhere (`changeSince`). A revision of -1 is a note seen before this was kept, whose text
- * then is not known.
+ * The notes a conversation read, showed or changed, by id, as it last saw each, so that the next message can tell its
+ * model what changed meanwhile elsewhere (`changeSince`). A revision of -1 is a note seen before this was kept, whose
+ * text then is not known.
  */
 export const NotesSeen = defineDoc<{ notes: Record<string, Seen> }>({
 	kind: "app.notes-seen",

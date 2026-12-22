@@ -41,9 +41,9 @@ const NUMBER_SEEN =
 	"Its #number alone names only Family, this conversation's project, or a note you opened or wrote in this conversation.";
 
 /**
- * Refuse the note of `data` that `ref` names by its number alone when the conversation has not read it: it neither
- * opened nor wrote it (`seen`, its NotesSeen), and its prompt does not give it, as it gives Family whole and the note
- * of the project it belongs to (`project`) by its number. A number copied wrong reaches another note, as one did,
+ * Refuse the note of `data` that `ref` names by its number alone when the conversation has not read it: it did not
+ * open, show or write it (`seen`, its NotesSeen), and its prompt does not give it, as it gives Family whole and the
+ * note of the project it belongs to (`project`) by its number. A number copied wrong reaches another note, as one did,
  * which only the result's title told. A note named by its title or another of its names is never refused, nor one
  * note_open opens, nor a number that names no note, which the edit then refuses as such.
  */
@@ -87,7 +87,7 @@ const openNote = defineTool({
 	parameters: obj({
 		note: opt(str({ description: NOTE_REF })),
 	}),
-	// It only reads: running it again returns the note as it is then.
+	// It changes no note: running it again returns the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
 		const audience = await conversationAudience(api, api.conversationId, context);
@@ -145,7 +145,7 @@ const showNote = defineTool({
 		),
 		to: opt(str({ description: "With from, the last line to show: a whole line too." })),
 	}),
-	// It only reads: running it again shows the note as it is then.
+	// It changes no note: running it again shows the note as it is then.
 	replay: "safe",
 	execute: async (args, api, context) => {
 		const thread = await threadState(api, api.conversationId, context);
@@ -164,6 +164,11 @@ const showNote = defineTool({
 		const range = locateExcerpt(note.body, anchors);
 		if ("anchor" in range) {
 			throw new NoteError(missedAnchor(note.title, anchors, range));
+		}
+		// What they tick there reaches the model with their next message, as the result says: the changes to a note the
+		// conversation never read before count from here (`changeSince`), and to Family are in the prompt.
+		if (note.special === undefined && seen[String(note.id)] === undefined) {
+			await api.commit((tx) => seeNote(tx, api.conversationId, note, api.now()), context);
 		}
 		const part = anchors.section === undefined ? note.title : `${note.title} › ${anchors.section}`;
 		const shown = excerptText(note.body, range);
