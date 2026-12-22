@@ -65,7 +65,7 @@ export type BuiltInConnector = {
 	mcp?: McpAddress;
 	/**
 	 * Its MCP server's name, for one the app reaches by its own configuration, with no key: the family's apps service,
-	 * which the connector host builds (`connector-host.ts`).
+	 * which is built from what it lists (`apps-listing.ts`).
 	 */
 	server?: string;
 	/** Its extensions beside its MCP server's, by name: the app's own tools that go with it. */
@@ -130,7 +130,7 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 		},
 	},
 	{
-		// There only when the deployment has a Cliquet of its own (`connector-host.ts`); its tools follow what the service
+		// There only when the deployment has a Cliquet of its own (`apps-listing.ts`); its tools follow what the service
 		// lists, and are named by the model or from their arguments.
 		id: FAMILY_APPS,
 		label: "connectorApps",

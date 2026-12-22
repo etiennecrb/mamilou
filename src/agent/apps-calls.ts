@@ -92,7 +92,7 @@ type AppsCallsDeps = {
 	/** The Harness clock. */
 	now(): number;
 	/**
-	 * List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never
+	 * List the service's tools again, as the connector host follows them (`relist` in `apps-listing.ts`). Never
 	 * throws.
 	 */
 	follow(): Promise<void>;
