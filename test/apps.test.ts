@@ -1354,6 +1354,27 @@ test("a screen opens as the roles its app has since the publish or the deletion 
 	assert.equal(await roleOpened(), undefined);
 });
 
+test("an app the model deleted is hidden no more, named whole or by its name alone, so a new one of its name shows", async () => {
+	const { service } = screensOf(() => []);
+	for (const [shared, deleted] of [
+		[true, "family/plan"],
+		[false, "zoe-a/plan"],
+	] as const) {
+		for (const app of ["plan", deleted]) {
+			const apps = appsOver({
+				service,
+				conversations: conversationsOf(ZOE, shared),
+				accounts: { mayBuild: async () => true, loginOf: async () => "zoe-a" } as never,
+			});
+			for (const hidden of [deleted, "leo/plan"]) {
+				await apps.hide(ZOE, hidden, true);
+			}
+			await apps.hooks().settled?.("delete_app", { app, confirm: "plan" }, { content: [] }, 1 as never);
+			assert.deepEqual((await apps.kept()).hidden[ZOE], ["leo/plan"], `${app}, of ${shared ? "the family" : "hers"}`);
+		}
+	}
+});
+
 test("an error the service answered for the apps someone reaches is not kept as having none", async () => {
 	let listed: ReturnType<typeof listedApp>[] | undefined;
 	const { service, shown } = screensOf(() => listed);
