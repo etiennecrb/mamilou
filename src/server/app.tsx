@@ -248,7 +248,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		if (error instanceof NotYours) {
 			return c.text("Not yours", 403);
 		}
-		// A model the composer's picker or a new chat names that is no entry of MODELS: a stale page or a forged request.
+		// A model a picker or a new chat names that is no entry of MODELS: a stale page or a forged request.
 		if (error instanceof UnknownEntry) {
 			return c.text("Unknown model", 400);
 		}
