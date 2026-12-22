@@ -1281,19 +1281,22 @@ test("the Apps page lists its viewer's apps and the family's; they share their o
 		fauxApps.add(diary, { description: "My days.", roles: [], items: [] });
 		const mine = await get("/apps");
 		assert.match(mine, /<h2 id="apps-mine" class="text-sm font-medium">Mine<\/h2>/);
-		assert.match(mine, new RegExp(`id="app-${diary.replace("/", "-")}">.*?Only you</span>`, "s"));
+		assert.match(mine, new RegExp(`id="app-${diary.replace("/", "--")}">.*?Only you</span>`, "s"));
 		assert.match(mine, /hx-post="\/apps\/share"[^>]*hx-confirm="Share Diary with the family\?"/);
 		// One of several roles goes to the family, and its dialog says which.
 		fauxApps.add(diary.replace("diary", "budget"), { description: "", roles: ["owner", "member"], items: [] });
 		assert.match(await get("/apps"), /can use it and its data as “member”, one of its roles\./);
 		const shared = await post("/apps/share", { app: diary });
-		assert.match(shared, new RegExp(`id="app-${diary.replace("/", "-")}">.*?</svg>Shared with the family</span>`, "s"));
+		assert.match(
+			shared,
+			new RegExp(`id="app-${diary.replace("/", "--")}">.*?</svg>Shared with the family</span>`, "s"),
+		);
 		assert.ok(
 			(await agent.as(ZOE).apps.list())?.view.family.some((row) => row.app === diary),
 			"the family has it",
 		);
 		const unshared = await post("/apps/unshare", { app: diary });
-		assert.match(unshared, new RegExp(`id="app-${diary.replace("/", "-")}">.*?Only you</span>`, "s"));
+		assert.match(unshared, new RegExp(`id="app-${diary.replace("/", "--")}">.*?Only you</span>`, "s"));
 		assert.match(
 			await post("/apps/share", { app: "family/shopping" }),
 			/Only your own apps can be shared with the family here\./,
