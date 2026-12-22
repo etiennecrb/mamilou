@@ -36,9 +36,11 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { isApprovalRequest } = await import("../src/agent/ask.ts");
-const { Catalog, catalog, keyPurpose } = await import("../src/agent/catalog.ts");
-type CatalogEntry = import("../src/agent/catalog.ts").CatalogEntry;
-type Mode = import("../src/agent/catalog.ts").Mode;
+const { Catalog } = await import("../src/agent/catalog-model.ts");
+const { catalog } = await import("../src/agent/catalog.ts");
+const { keyPurpose } = await import("../src/agent/catalog-keys.ts");
+type CatalogEntry = import("../src/agent/catalog-model.ts").CatalogEntry;
+type Mode = import("../src/agent/catalog-model.ts").Mode;
 const { connectorHost } = await import("../src/agent/connector-host.ts");
 const { Connections, connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } = await import(
 	"../src/agent/connectors.ts"

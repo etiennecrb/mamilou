@@ -9,7 +9,7 @@
 //
 // The interface reads this module, so it reaches no configuration.
 
-import type { Mode } from "./catalog.ts";
+import type { Mode } from "./catalog-model.ts";
 
 /**
  * The family's apps' built-in connector: its id, which is its MCP server's name too, permanent since its tools' names
@@ -60,7 +60,7 @@ export const APP_BUILD_TOOL = "build_app";
 export const APP_DELETE_TOOL = "delete_app";
 /**
  * The tools that hand out access to an account: sharing an app, making a token or a webhook. They are never the
- * model's, here or on any server the owner adds that lists them (`proposedMode` in `catalog.ts`).
+ * model's, here or on any server the owner adds that lists them (`proposedMode` in `catalog-listing.ts`).
  */
 export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 	"share_app",

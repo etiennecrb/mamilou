@@ -6,6 +6,7 @@
 
 import type { Child } from "hono/jsx";
 import { ADDRESS_MAX } from "../agent/address.ts";
+import { takesAddress } from "../agent/catalog-listing.ts";
 import {
 	type AddedRow,
 	type BuiltInRow,
@@ -23,9 +24,8 @@ import {
 	type Review,
 	type ReviewChanges,
 	type ToolRow,
-	takesAddress,
 	waitsForSignIn,
-} from "../agent/catalog.ts";
+} from "../agent/catalog-model.ts";
 import { connectorCopy, type PersonalWays, personalOf } from "../agent/connectors.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";

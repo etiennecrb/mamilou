@@ -1,471 +1,47 @@
-// The connectors' catalog: what the owner decided about each connector, on their page (`/connectors`). The built-in
-// connectors are in the code (`connectors.ts`); here are their default, the key the owner typed for one, and the modes
-// the owner gave the tools that are not a catalog connector's. Beside them are the connectors the owner added: a
-// remote MCP server each, at a public https address (`address.ts`). Each is the family's, with a key of the family's or
-// none, or each person's (`isPersonal`), which each person connects with their own sign-in (`signin.ts`), their own
-// key, sent in the header the owner named after the word they named, or either way.
+// The connectors' catalog, as the owner changes it: what they add, review, change and remove (`catalog-model.ts`).
 //
-// Adding one goes through a review. The app connects once and keeps what the server lists and says, cut and cleaned
-// as notes are (`visible`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is
-// what is offered: the stored tools build the connector's extension (`storedMcpServer` in `mcp.ts`), and the server is
+// Adding a connector goes through a review. The app connects once and keeps what the server lists and says
+// (`catalog-listing.ts`); the owner reads it, with a mode proposed for each tool, and confirms. What they saw is what
+// is offered: the stored tools build the connector's extension (`storedMcpServer` in `mcp.ts`), and the server is
 // never listed again until the owner reads it again, which shows what changed and is confirmed the same way. The
 // family's apps are a built-in connector, whose tools follow the service (`apps-listing.ts`), never an entry here.
 //
 // A typed key is sealed with CONNECTOR_KEY (`seal.ts`) here, and only `connector-access.ts` opens it, to read a server
 // for a review as to install it. A person's own key is sealed for them here too, once the server listed its tools with
 // it (`saveKey`), and kept as their connection (`keepPersonalKey`); the owner's own, typed when they add a connector,
-// is kept the same way, and goes with its review when it is never confirmed. The interface reads this module for its
-// types and limits, so it reaches no configuration: the sealer and the server come in as deps.
+// is kept the same way, and goes with its review when it is never confirmed. The sealer and the server come in as deps.
 
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness, type JsonObject, type Tx } from "@earendil-works/pi-durable";
-import type { Tool, ToolAnnotations } from "@earendil-works/pi-mcp";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
-import { type AddressProblem, publicAddress } from "./address.ts";
-import { ACCESS_TOOLS, FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "./apps-service.ts";
+import { publicAddress } from "./address.ts";
+import { HEADER, HEADER_VALUE, keyPurpose, personalKeyOf, personalKeyPurpose, signInPurpose } from "./catalog-keys.ts";
+import { changesOf, reviewed } from "./catalog-listing.ts";
 import {
-	BUILT_IN_CONNECTORS,
-	builtInServer,
-	type ConnectorView,
-	isPersonal,
-	keepPersonalKey,
-	type PersonalWays,
-	takesKey,
-} from "./connectors.ts";
-import { type McpListing, mcpToolName, PersonalKeyError, SignInHeldError, screenPageOf } from "./mcp.ts";
+	CALENDAR_ID_MAX,
+	Catalog,
+	CatalogError,
+	type CatalogKey,
+	type CatalogProblem,
+	type CatalogState,
+	CLIENT_MAX,
+	CONNECTOR_LABEL_MAX,
+	CONNECTOR_SENTENCE_MAX,
+	entryOf,
+	KEY_MAX,
+	type Mode,
+	type PersonalKey,
+	type Review,
+	type SignInClient,
+	waitsForSignIn,
+} from "./catalog-model.ts";
+import { BUILT_IN_CONNECTORS, builtInServer, isPersonal, keepPersonalKey, takesKey } from "./connectors.ts";
+import { type McpListing, PersonalKeyError, SignInHeldError } from "./mcp.ts";
 import type { Sealed, Sealer } from "./seal.ts";
-import { cut, plain, visible, visibleLine } from "./text.ts";
+import { plain, visibleLine } from "./text.ts";
 
-/** Who allows a tool's call (`modes.ts`): never offered, asked on a card, judged by the guard, or always allowed. */
-export type Mode = "never" | "ask" | "auto" | "always";
-
-/** The modes, in the order the page offers them. */
-export const MODES_LISTED: readonly Mode[] = ["always", "auto", "ask", "never"];
-
-/** Longest name of a connector. */
-export const CONNECTOR_LABEL_MAX = 40;
-/** Longest sentence of a connector: what it is for, in Settings and the prompt. */
-export const CONNECTOR_SENTENCE_MAX = 200;
-/** Longest header name a key goes in. */
-export const KEY_HEADER_MAX = 64;
-/** Longest word before each person's key in its header, such as `Bearer`. */
-export const KEY_PREFIX_MAX = 32;
-/** Longest key: a service account's JSON key, the family calendar's, is the longest kind. */
-export const KEY_MAX = 8_000;
-/** Longest calendar ID. */
-export const CALENDAR_ID_MAX = 300;
-/** How much of a server's guidance, and of each tool's description, is kept. */
-const GUIDANCE_MAX = 4_000;
-const TOOL_DESCRIPTION_MAX = 1_000;
-const TOOL_TITLE_MAX = 80;
-/** The tools a listing may hold, and the size of a tool's schema, beyond which the server is refused. */
-const LISTED_MAX = 200;
-const SCHEMA_MAX = 20_000;
 /** How long a review waits for the owner's answer before it is let go. */
 const REVIEW_TTL_MS = 60 * 60_000;
-/** A connector's id: the namespace of its tools' names, fixed once it is made. */
-const CONNECTOR_ID = /^[a-z0-9]{1,20}$/;
-
-/** Whether `id` can be a connector's, built in or added. */
-export function isConnectorId(id: string): boolean {
-	return CONNECTOR_ID.test(id);
-}
-
-/** A tool as the owner reviewed it, and its mode. */
-type CatalogTool = {
-	/** Its name on the server, which the model's name is made from (`mcpToolName`). */
-	name: string;
-	title?: string;
-	description: string;
-	inputSchema: JsonObject;
-	annotations?: Hints;
-	/** The `ui://` page that draws the tool's screens, when it shows one (MCP Apps' `_meta.ui.resourceUri`). */
-	resourceUri?: string;
-	mode: Mode;
-};
-
-/** Longest `ui://` address of a tool's screens kept. */
-const RESOURCE_URI_MAX = 300;
-
-/** The `ui://` page tool `tool` names for its screens, when it names one that is short and has nothing hidden. */
-export function resourceUriOf(tool: Tool): string | undefined {
-	const uri = screenPageOf(tool);
-	return uri !== undefined && uri.length <= RESOURCE_URI_MAX && visibleLine(uri) === uri ? uri : undefined;
-}
-
-/** What the server says of a tool (MCP's annotations), as stored. */
-type Hints = {
-	readOnlyHint?: boolean;
-	destructiveHint?: boolean;
-	idempotentHint?: boolean;
-	openWorldHint?: boolean;
-};
-
-/** The annotations of `tool` that are what they claim to be. */
-function hintsOf(annotations: ToolAnnotations | undefined): Hints | undefined {
-	const hints: Hints = {};
-	for (const name of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) {
-		// A server may send `null` for what it says nothing of.
-		const hint = annotations?.[name];
-		if (typeof hint === "boolean") {
-			hints[name] = hint;
-		}
-	}
-	return Object.keys(hints).length === 0 ? undefined : hints;
-}
-
-/** A key of the family's, sent in one header, sealed. */
-export type CatalogKey = { header: string; sealed: Sealed };
-
-/**
- * How a connector that takes each person's sign-in identifies itself to its server: the client ID the owner typed, with
- * its secret, for a server that does not let a client register itself, else the registration made at the review.
- * Each is sealed (`signInPurpose`).
- */
-export type SignInClient = { clientId?: string; clientSecret?: Sealed; registered?: Sealed };
-
-/**
- * The header each person's own key goes in, for a connector each person connects with a key of their own, and the word
- * before the key in it, such as `Bearer`: the owner's, fixed once the connector is added.
- */
-export type PersonalKey = { header: string; prefix?: string };
-
-/** A connector the owner added. */
-export type CatalogEntry = {
-	/** The namespace of its tools (`mcp__<id>__…`) and its extension (`mcp-<id>`): fixed, transcripts name it. */
-	id: string;
-	label: string;
-	/** What it is for: Settings shows it, and it opens the connector's section of the prompt. */
-	sentence: string;
-	/** The owner's own sentence, when the one kept is Mamilou's tidying of it. */
-	sentenceYours?: string;
-	address: string;
-	key?: CatalogKey;
-	/**
-	 * Present when each person signs in. With it or `personalKey`, the connector is each person's (`isPersonal`): it
-	 * has no key of the family's, and is in their private conversations only.
-	 */
-	signIn?: SignInClient;
-	/** Present when each person types a key of their own, beside a sign-in or alone. */
-	personalKey?: PersonalKey;
-	/** What a person who never chose has. */
-	on: boolean;
-	tools: CatalogTool[];
-	guidance?: string;
-	by: string;
-	at: number;
-};
-
-/** What changed since the last review, for a connector read again. */
-export type ReviewChanges = { added: string[]; removed: string[]; changed: string[]; guidance: boolean };
-
-/** A server read for the owner's review, waiting for their answer. */
-export type Review = {
-	id: string;
-	/** The id the connector has, or takes once confirmed: its key is sealed for it. */
-	connector: string;
-	/** Whether it is one already there, read again. */
-	again?: boolean;
-	label: string;
-	sentence: string;
-	/** The sentence as Mamilou tidied it, when she did. */
-	tidied?: string;
-	address: string;
-	key?: CatalogKey;
-	/**
-	 * For a server each person signs in to, its client. It is read as the owner once they signed in to it
-	 * (`readSignedIn`): until then it has no tools (`waitsForSignIn`), and its page sends the owner to sign in.
-	 */
-	signIn?: SignInClient;
-	/** For a server each person types a key of their own for: the header it goes in, and the word before it. */
-	personalKey?: PersonalKey;
-	tools: CatalogTool[];
-	guidance?: string;
-	changes?: ReviewChanges;
-	by: string;
-	at: number;
-};
-
-/** What the owner chose for a built-in connector. */
-type BuiltInChoice = {
-	on?: boolean;
-	/** A key typed in place of the deployment's, sealed. */
-	key?: Sealed;
-	/** The family calendar's ID, typed with its key. */
-	calendarId?: string;
-};
-
-/** The catalog as stored. */
-export type CatalogState = {
-	entries: Record<string, CatalogEntry>;
-	builtIn: Record<string, BuiltInChoice>;
-	/** The modes the owner gave the tools that are not a catalog connector's, by the name the model calls them by. */
-	modes: Record<string, Mode>;
-	reviews: Record<string, Review>;
-	/**
-	 * The ids of the connectors removed, never given again: what a conversation allowed of one, its switches and its
-	 * transcripts name it, and must not reach another server.
-	 */
-	retired?: string[];
-};
-
-/**
- * A catalog as version 1 stored it, when the owner marked an entry as the family's apps service, `appsService`, whose
- * tools followed what the service listed (`followed`), keeping the modes of those it dropped (`modesKept`).
- */
-type CatalogV1 = Omit<CatalogState, "entries"> & {
-	entries: Record<string, CatalogEntry & { followed?: unknown; modesKept?: Record<string, Mode> }>;
-	appsService?: string;
-};
-
-/**
- * A tool of the entry that was marked as the family's apps service, as the plain connector it becomes keeps it: the
- * builder's, deleting an app, and the panels' uploads go Never. Marked, the builder's came only to a conversation
- * making an app, and a publish over an app's data asked first; a plain connector's tools go to every conversation, and
- * only the built-in connector's publish asks. The owner may set them again on their page.
- */
-function unmarkedTool(tool: CatalogTool): CatalogTool {
-	const uploads = Object.values(PANELS).some((panel) => panel.calls === tool.name);
-	return isBuilderTool(tool.name) || uploads ? { ...tool, mode: "never" } : tool;
-}
-
-/**
- * A version 1 catalog as version 2: the entry marked as the family's apps service is a plain connector, with its id,
- * its builder's tools Never (`unmarkedTool`); and the modes the owner gave its tools, but those the service's table
- * gives them, go with the built-in connector's tools of the same name (`family-apps`), unless the owner set one of
- * those already.
- */
-function catalogToV2(value: JsonObject): CatalogState {
-	const { appsService, ...old } = value as unknown as CatalogV1;
-	const entries = Object.fromEntries(
-		Object.entries(old.entries).map(([id, { followed: _followed, modesKept: _kept, ...entry }]) => [
-			id,
-			id === appsService ? { ...entry, tools: entry.tools.map(unmarkedTool) } : entry,
-		]),
-	);
-	const marked = appsService === undefined ? undefined : old.entries[appsService];
-	const modes = { ...old.modes };
-	const owners: [string, Mode][] = [
-		...(marked?.tools ?? []).map((tool): [string, Mode] => [tool.name, tool.mode]),
-		...Object.entries(marked?.modesKept ?? {}),
-	];
-	for (const [tool, mode] of owners) {
-		const name = mcpToolName(FAMILY_APPS, tool);
-		if (mode !== familyAppsMode(name) && !Object.hasOwn(modes, name)) {
-			modes[name] = mode;
-		}
-	}
-	return { ...old, entries, modes };
-}
-
-/** Changed only on the owner's page: every change is stored whole. Version 2 ended marking an entry (`catalogToV2`). */
-export const Catalog = defineDoc<CatalogState>({
-	kind: "app.connectors",
-	version: 2,
-	scope: "session",
-	initial: () => ({ entries: {}, builtIn: {}, modes: {}, reviews: {} }),
-	migrate: (value, fromVersion) => (fromVersion >= 2 ? (value as unknown as CatalogState) : catalogToV2(value)),
-	checkpointWhen: () => true,
-});
-
-/** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none (CLOSED_TOOLS). */
-export type ToolRow = { name: string; mode: Mode; closed: boolean };
-
-/** A built-in connector as the owner's page shows it, with where its key comes from when it takes one. */
-export type BuiltInRow = {
-	connector: ConnectorView;
-	available: boolean;
-	on: boolean;
-	/** Whether the owner may type a key for it: none for the family's apps, which the deployment's Cliquet sets up. */
-	keyed: boolean;
-	key: "typed" | "deployment" | "none";
-	/** Whether its key is a service account's JSON key, with a calendar ID beside it. */
-	calendar: boolean;
-	calendarId?: string;
-	tools: ToolRow[];
-};
-
-/** A connector the owner added, as their page shows it: never its key, only the header it goes in. */
-export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "personalKey"> & {
-	/** The header the family's key goes in, when it has one. */
-	header?: string;
-	/** For a connector each person's: how each connects it. Absent for the family's. */
-	personal?: PersonalWays;
-	tools: ToolRow[];
-};
-
-/** The owner's page: whether keys can be typed, the built-in connectors, the ones added, the app's own tools. */
-export type CatalogPage = { sealing: boolean; builtIn: BuiltInRow[]; added: AddedRow[]; own: ToolRow[] };
-
-/** Why the catalog refused something, as the owner's page says it (`catalog…` copy in `i18n.ts`). */
-export type CatalogProblem =
-	| AddressProblem
-	| "noLabel"
-	| "noSentence"
-	| "badKey"
-	| "noConnectorKey"
-	| "noAppUrl"
-	| "notConnected"
-	| "notSignedIn"
-	| "signInRefused"
-	| "keyRefused"
-	| "keyHeld"
-	| "unreachable"
-	| "tooLarge"
-	| "noTools"
-	| "gone";
-
-/** A refusal of the catalog's, with the reason the page shows. */
-export class CatalogError extends Error {
-	constructor(readonly problem: CatalogProblem) {
-		super(`catalog: ${problem}`);
-	}
-}
-
-/**
- * Whether a tool takes an address, by its schema's property names: Always would give up the guard's judgment of where
- * it goes.
- */
-export function takesAddress(schema: unknown): boolean {
-	if (Array.isArray(schema)) {
-		return schema.some(takesAddress);
-	}
-	if (typeof schema !== "object" || schema === null) {
-		return false;
-	}
-	const { properties } = schema as { properties?: unknown };
-	const named =
-		typeof properties === "object" &&
-		properties !== null &&
-		Object.keys(properties).some((name) => /url|uri|link|address|href/i.test(name));
-	// However deep: an object or a list of them inside the arguments.
-	return named || Object.values(schema).some(takesAddress);
-}
-
-/**
- * A server's schema as stored and sent to the model: JSON, each string cleaned of what a reader cannot see and cut, so
- * a property's description cannot hide what the owner did not read.
- */
-function cleanSchema(value: unknown): JsonObject[string] {
-	if (Array.isArray(value)) {
-		return value.map(cleanSchema);
-	}
-	if (typeof value === "string") {
-		return cut(visible(value), TOOL_DESCRIPTION_MAX);
-	}
-	if (typeof value === "object" && value !== null) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanSchema(item)]));
-	}
-	return typeof value === "number" || typeof value === "boolean" ? value : null;
-}
-
-/**
- * Whether tool `tool` is for a screen alone (MCP Apps' `_meta.ui.visibility` lists no `"model"`), as an outside
- * Cliquet's `screen_call` is: a visibility missing or not a list says nothing.
- */
-function screenOnly(tool: Pick<Tool, "_meta">): boolean {
-	const ui = tool._meta?.ui;
-	const visibility = typeof ui === "object" && ui !== null ? (ui as { visibility?: unknown }).visibility : undefined;
-	return Array.isArray(visibility) && !visibility.includes("model");
-}
-
-/**
- * The mode a tool starts in, from what the server says of it: read-only goes, unless it takes an address, which the
- * guard judges as Exa's page fetch; destructive asks; anything else is judged. Never for its place in the server's list:
- * a large server's tools are found by search, not sent at every request (`tool-search.ts`). That is the server's word,
- * so the owner confirms it.
- */
-function proposedMode(tool: Tool): Mode {
-	// A tool that hands out access to an account, as an added Cliquet's do, is never the model's to call; nor is one
-	// only a screen may call, and an added connector's screens are never drawn.
-	if (ACCESS_TOOLS.has(tool.name) || screenOnly(tool)) {
-		return "never";
-	}
-	if (tool.annotations?.readOnlyHint === true && !takesAddress(tool.inputSchema)) {
-		return "always";
-	}
-	return tool.annotations?.destructiveHint === true ? "ask" : "auto";
-}
-
-/** A server's words, cleaned of what a reader cannot see and cut to `max`; `undefined` when they are none. */
-function kept(text: unknown, max: number): string | undefined {
-	const cleaned = cut(visible(typeof text === "string" ? text : "").trim(), max).trim();
-	return cleaned === "" ? undefined : cleaned;
-}
-
-/**
- * A server's listing as the review keeps it: each tool's words cleaned and cut, a name listed twice kept once, and the
- * modes `before` gave the tools a connector already had, a mode proposed for the others. Throws a CatalogError for a
- * listing too large to review, or one with no tool.
- */
-export function reviewed(
-	listing: McpListing,
-	id: string,
-	before?: readonly Pick<CatalogTool, "name" | "mode">[],
-): Pick<Review, "tools" | "guidance"> {
-	if (listing.tools.length > LISTED_MAX) {
-		throw new CatalogError("tooLarge");
-	}
-	// By the name the model calls a tool, which turns `.`, `-` and `/` into `_`: two names it makes one keep the first.
-	const seen = new Set<string>();
-	const tools: CatalogTool[] = [];
-	for (const tool of listing.tools) {
-		const called = mcpToolName(id, tool.name);
-		if (seen.has(called) || !/^[A-Za-z0-9_.\-/]{1,128}$/.test(tool.name)) {
-			continue;
-		}
-		seen.add(called);
-		if (JSON.stringify(tool.inputSchema ?? {}).length > SCHEMA_MAX) {
-			throw new CatalogError("tooLarge");
-		}
-		const title = kept(tool.title ?? tool.annotations?.title, TOOL_TITLE_MAX);
-		const hints = hintsOf(tool.annotations);
-		const mode = before?.find((listed) => listed.name === tool.name)?.mode ?? proposedMode(tool);
-		const resourceUri = resourceUriOf(tool);
-		tools.push({
-			name: tool.name,
-			...(title === undefined ? {} : { title: visibleLine(title) }),
-			description: kept(tool.description, TOOL_DESCRIPTION_MAX) ?? title ?? tool.name,
-			// Only JSON comes from the server, which is what a schema is.
-			inputSchema: cleanSchema(tool.inputSchema ?? { type: "object" }) as JsonObject,
-			...(hints === undefined ? {} : { annotations: hints }),
-			...(resourceUri === undefined ? {} : { resourceUri }),
-			mode,
-		});
-	}
-	if (tools.length === 0) {
-		throw new CatalogError("noTools");
-	}
-	const guidance = kept(listing.instructions, GUIDANCE_MAX);
-	return { tools, ...(guidance === undefined ? {} : { guidance }) };
-}
-
-/** What differs between a connector's stored tools and guidance and a new reading. */
-function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">): ReviewChanges {
-	const names = (tools: readonly CatalogTool[]) => new Set(tools.map((tool) => tool.name));
-	const before = names(entry.tools);
-	const after = names(next.tools);
-	const same = (a: CatalogTool, b: CatalogTool) =>
-		a.description === b.description &&
-		a.title === b.title &&
-		// Whether a tool draws screens, not with which page: the service names a page by its content, and the app reads
-		// the one it names now (`rendererUri` in `apps-screens.ts`), so a new version of it is no change to review.
-		(a.resourceUri === undefined) === (b.resourceUri === undefined) &&
-		JSON.stringify(a.inputSchema) === JSON.stringify(b.inputSchema) &&
-		// What the server says a call does, which its mode was proposed from.
-		JSON.stringify(a.annotations ?? {}) === JSON.stringify(b.annotations ?? {});
-	return {
-		added: next.tools.filter((tool) => !before.has(tool.name)).map((tool) => tool.name),
-		removed: entry.tools.filter((tool) => !after.has(tool.name)).map((tool) => tool.name),
-		changed: next.tools
-			.filter((tool) => {
-				const old = entry.tools.find((listed) => listed.name === tool.name);
-				return old !== undefined && !same(old, tool);
-			})
-			.map((tool) => tool.name),
-		guidance: (entry.guidance ?? "") !== (next.guidance ?? ""),
-	};
-}
 
 /**
  * The ids a catalog connector cannot take: the built-in connectors' and their servers', the words that the owner's page
@@ -479,11 +55,6 @@ const RESERVED_IDS = new Set([
 	"add",
 	"constructor",
 ]);
-
-/** The connector `id` names, an id a request may make up: never a name that every object has. */
-function entryOf(state: Pick<CatalogState, "entries">, id: string): CatalogEntry | undefined {
-	return Object.hasOwn(state.entries, id) ? state.entries[id] : undefined;
-}
 
 /** A new connector's id, from its label: lower-case letters and digits, unique among `taken`. */
 function connectorId(label: string, taken: ReadonlySet<string>): string {
@@ -500,32 +71,6 @@ function connectorId(label: string, taken: ReadonlySet<string>): string {
 			return id;
 		}
 	}
-}
-
-/**
- * The purpose a sign-in is sealed for: a person's for one connector, or the connector's client (`person` absent), so
- * neither opens anywhere else.
- */
-export function signInPurpose(connector: string, person?: string): string {
-	return person === undefined ? `sign-in-client:${connector}` : `sign-in:${connector}:${person}`;
-}
-
-/** The purpose a key is sealed for: which connector, so a sealed key moved to another does not open there. */
-export function keyPurpose(id: string): string {
-	return `connector-key:${id}`;
-}
-
-/**
- * The purpose a person's own key is sealed for: whose, for which connector, so it opens for no one else, nowhere else,
- * and never as a sign-in.
- */
-export function personalKeyPurpose(connector: string, person: string): string {
-	return `person-key:${connector}:${person}`;
-}
-
-/** What the header of each person's key carries: the word the owner named, a space, then the key. */
-export function personalKeyValue(personalKey: PersonalKey, key: string): string {
-	return personalKey.prefix === undefined ? key : `${personalKey.prefix} ${key}`;
 }
 
 /**
@@ -551,9 +96,6 @@ type ConnectorForm = {
 	personalKey?: boolean;
 	prefix?: string;
 };
-
-/** Longest client ID or secret the owner types for a server that lets no client register itself. */
-export const CLIENT_MAX = 500;
 
 /**
  * How a server is read: with a key of the family's or none; as a person who signed in to it, the owner reading it for
@@ -606,23 +148,6 @@ function sentenceOf(text: string): string {
 		throw new CatalogError("noSentence");
 	}
 	return sentence;
-}
-
-/** A header name a key may go in. */
-const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
-/** What a header can carry: Latin-1, with no control character but the tab. */
-const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
-/** A word that may come before each person's key in its header. */
-const PREFIX = new RegExp(`^[A-Za-z0-9._-]{1,${KEY_PREFIX_MAX}}$`);
-
-/** The header and the word before the key the owner named for each person's key, checked; a CatalogError otherwise. */
-function personalKeyOf(header: string | undefined, prefix: string | undefined): PersonalKey {
-	const name = header?.trim() ?? "";
-	const word = prefix?.trim() ?? "";
-	if (!HEADER.test(name) || (word !== "" && !PREFIX.test(word))) {
-		throw new CatalogError("badKey");
-	}
-	return { header: name, ...(word === "" ? {} : { prefix: word }) };
 }
 
 /** The owner's catalog: what they add, review, change and remove. Only the owner reaches it (`agent.as`). */
@@ -1164,43 +689,3 @@ export function catalog(deps: CatalogDeps) {
 }
 
 export type OwnersCatalog = ReturnType<typeof catalog>;
-
-/** Each catalog connector's tool by the name the model calls it, for each catalog state, made once per state. */
-const toolsByName = new WeakMap<CatalogState, ReadonlyMap<string, { entry: CatalogEntry; tool: CatalogTool }>>();
-
-/** The catalog connector's tool the model calls `name`, with its connector, or `undefined` for any other tool. */
-export function catalogToolOf(
-	state: CatalogState | undefined,
-	name: string,
-): { entry: CatalogEntry; tool: CatalogTool } | undefined {
-	if (state === undefined) {
-		return undefined;
-	}
-	let byName = toolsByName.get(state);
-	if (byName === undefined) {
-		byName = new Map(
-			Object.values(state.entries).flatMap((entry) =>
-				entry.tools.map((tool) => [mcpToolName(entry.id, tool.name), { entry, tool }] as const),
-			),
-		);
-		toolsByName.set(state, byName);
-	}
-	return byName.get(name);
-}
-
-/** Whether review `review` waits for the owner to sign in to its server before it can be read and confirmed. */
-export function waitsForSignIn(review: Review): boolean {
-	return review.signIn !== undefined && review.tools.length === 0;
-}
-
-/** A stored tool as the MCP bridge takes it. */
-export function toolOf(tool: CatalogTool): Tool {
-	return {
-		name: tool.name,
-		...(tool.title === undefined ? {} : { title: tool.title }),
-		description: tool.description,
-		inputSchema: tool.inputSchema,
-		...(tool.annotations === undefined ? {} : { annotations: tool.annotations }),
-		...(tool.resourceUri === undefined ? {} : { _meta: { ui: { resourceUri: tool.resourceUri } } }),
-	};
-}

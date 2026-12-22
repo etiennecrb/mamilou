@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { setCookie } from "hono/cookie";
 import type { Agent } from "../agent/agent.ts";
 import { LimitReached } from "../agent/caps.ts";
-import { CatalogError } from "../agent/catalog.ts";
+import { CatalogError } from "../agent/catalog-model.ts";
 import { NotYours } from "../agent/conversations.ts";
 import { ForkError } from "../agent/fork-model.ts";
 import { LibraryError } from "../agent/library.ts";

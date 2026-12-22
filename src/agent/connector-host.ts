@@ -1,5 +1,5 @@
-// What is installed for the connectors, as the catalog says, while the app runs (`catalog.ts`). At the start and after
-// every change on the owner's page:
+// What is installed for the connectors, as the catalog says (`catalog-model.ts`), while the app runs. At the start and
+// after every change on the owner's page:
 // - a built-in MCP connector is connected with the key the owner typed, else the deployment's, and listed again; a new
 //   key reconnects it, and none leaves it out;
 // - the family calendar is built with the key and calendar the owner typed, else the deployment's;
@@ -25,7 +25,9 @@ import type { Extension, Harness, Registry } from "@earendil-works/pi-durable";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { appsListing, type FamilyAppsReach } from "./apps-listing.ts";
 import { FAMILY_APPS } from "./apps-service.ts";
-import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf, type ReadAs, toolOf } from "./catalog.ts";
+import type { ReadAs } from "./catalog.ts";
+import { toolOf } from "./catalog-listing.ts";
+import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
 import { type AccessDeps, connectorAccess } from "./connector-access.ts";
 import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connectors.ts";
 import type { CalendarClient } from "./google-calendar.ts";

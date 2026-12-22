@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Agent } from "../src/agent/agent.ts";
-import type { CatalogState } from "../src/agent/catalog.ts";
+import type { CatalogState } from "../src/agent/catalog-model.ts";
 import {
 	Allowed,
 	BUILT_IN_CONNECTORS,

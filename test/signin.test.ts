@@ -3,6 +3,7 @@
 // have, a call that carries nobody's sign-in in a shared conversation, and what is left of a person who left: nothing,
 // their sign-ins revoked. The authorization server is the faux one, with a revocation endpoint added where a test
 // says so.
+
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,7 +15,8 @@ import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durabl
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
-import { Catalog, CatalogError, personalKeyPurpose, signInPurpose } from "../src/agent/catalog.ts";
+import { personalKeyPurpose, signInPurpose } from "../src/agent/catalog-keys.ts";
+import { Catalog, CatalogError } from "../src/agent/catalog-model.ts";
 import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connectors.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
 import { personalMcpServer } from "../src/agent/mcp.ts";

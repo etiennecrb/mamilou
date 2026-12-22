@@ -37,7 +37,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../i18n.ts";
 import { APPS_BUILDER_EXTENSION, APPS_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
-import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog.ts";
+import type { CatalogEntry, CatalogState, Mode, PersonalKey } from "./catalog-model.ts";
 import { type Sealed, sameSealed } from "./seal.ts";
 import { plain } from "./text.ts";
 

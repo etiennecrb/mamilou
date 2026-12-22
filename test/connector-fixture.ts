@@ -16,7 +16,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
-import { Catalog, type CatalogEntry, CatalogError, catalog } from "../src/agent/catalog.ts";
+import { catalog } from "../src/agent/catalog.ts";
+import { Catalog, type CatalogEntry, CatalogError } from "../src/agent/catalog-model.ts";
 import { connectorHost } from "../src/agent/connector-host.ts";
 import { connectedIn, connectors, forgetPersonalKey, personalKeyIn, SignInsDoc } from "../src/agent/connectors.ts";
 import { mcpToolName } from "../src/agent/mcp.ts";

@@ -5,7 +5,7 @@
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { type AppRow, namePart, objectOf, ownerPart } from "./apps-model.ts";
 import { APPS_LIST_TOOL } from "./apps-service.ts";
-import type { CatalogEntry } from "./catalog.ts";
+import type { CatalogEntry } from "./catalog-model.ts";
 import { type AppsCaller, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import { FAMILY_GROUP } from "./cliquet-login.ts";
 import type { McpDirect } from "./mcp.ts";

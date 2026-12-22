@@ -24,7 +24,8 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { Catalog, keyPurpose } = await import("../src/agent/catalog.ts");
+const { Catalog } = await import("../src/agent/catalog-model.ts");
+const { keyPurpose } = await import("../src/agent/catalog-keys.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import(
 	"../src/agent/dev-mcp.ts"
 );
@@ -35,8 +36,8 @@ const { SettingsDialog } = await import("../src/ui/settings.tsx");
 const { t } = await import("../src/i18n.ts");
 type ConnectorSetting = import("../src/agent/connectors.ts").ConnectorSetting;
 type OwnToolMode = import("../src/agent/modes.ts").OwnToolMode;
-type AddedRow = import("../src/agent/catalog.ts").AddedRow;
-type Review = import("../src/agent/catalog.ts").Review;
+type AddedRow = import("../src/agent/catalog-model.ts").AddedRow;
+type Review = import("../src/agent/catalog-model.ts").Review;
 type Language = import("../src/i18n.ts").Language;
 
 const OWNER = "me@localhost";
