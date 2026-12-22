@@ -17,23 +17,31 @@ export function numberOf(ref: string): number | undefined {
 	return match?.[1] === undefined ? undefined : Number(match[1]);
 }
 
+type Names = Pick<Note, "title" | "aliases">;
+
+const sameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+
+/** Whether `name` is a note's title or another of its names, in any case. */
+const answersTo = ({ title, aliases }: Names, name: string) =>
+	[title, ...aliases].some((known) => sameName(known, name));
+
 /**
  * The note `ref` names: its number, or its title or another of its names, in any case. An active note answers first,
- * then an archived one, then one in the trash; and among those, a person's own before the family's, so what they keep
- * to themselves is never written where the family reads it because both have the name.
+ * then an archived one, then one in the trash; among those, a person's own before the family's, so what they keep to
+ * themselves is never written where the family reads it because both have the name; and among those, the one titled so.
  */
 export function findNote(data: NotesData, ref: string): Note | undefined {
 	const id = numberOf(ref);
 	if (id !== undefined) {
 		return data.notes.find((note) => note.id === id);
 	}
-	const wanted = visibleLine(ref).toLowerCase();
-	const named = (note: Note) =>
-		note.title.toLowerCase() === wanted || note.aliases.some((alias) => alias.toLowerCase() === wanted);
+	const wanted = visibleLine(ref);
 	for (const state of NOTE_STATES) {
-		const found = data.notes.filter((note) => note.state === state && named(note));
-		if (found.length > 0) {
-			return found.find((note) => note.owner !== undefined) ?? found[0];
+		const found = data.notes.filter((note) => note.state === state && answersTo(note, wanted));
+		const own = found.filter((note) => note.owner !== undefined);
+		const first = own.length > 0 ? own : found;
+		if (first.length > 0) {
+			return first.find((note) => sameName(note.title, wanted)) ?? first[0];
 		}
 	}
 	return undefined;
@@ -79,18 +87,29 @@ export function summaryOf(value: string): string {
 	return summary;
 }
 
-/** Whether another note than `self` already answers to `name`. */
-export function nameTaken(data: NotesData, name: string, self?: number): Note | undefined {
-	const other = findNote(data, name);
-	return other !== undefined && other.id !== self && other.state !== "trashed" ? other : undefined;
+/**
+ * The note that keeps `name` from the one whose names were `had`, or from a new one: another that answers to it, not in
+ * the trash, nor merged into another, which has its names. A name the note had is its own though another has it too: two
+ * come to share one when a note leaves the trash, or when a conversation that does not see a person's own note gives its
+ * name to the family's. To take it away then would send what is written under it to the other.
+ */
+export function nameTaken(data: NotesData, name: string, had?: Names): Note | undefined {
+	if (had !== undefined && answersTo(had, name)) {
+		return undefined;
+	}
+	const others = data.notes.filter((note) => note.state !== "trashed" && note.mergedInto === undefined);
+	return findNote({ ...data, notes: others }, name);
 }
 
-export function aliasesOf(data: NotesData, values: readonly string[], title: string, self?: number): string[] {
+/**
+ * The other names that a note called `title`, whose names were `had`, takes of `values`: each once, and none its title.
+ * One that another note has is refused (`nameTaken`), and so are more than a note has.
+ */
+export function aliasesOf(data: NotesData, values: readonly string[], title: string, had: Names): string[] {
 	const aliases: string[] = [];
 	for (const value of values) {
 		const alias = visibleLine(value);
-		const lower = alias.toLowerCase();
-		if (alias === "" || lower === title.toLowerCase() || aliases.some((known) => known.toLowerCase() === lower)) {
+		if (alias === "" || answersTo({ title, aliases }, alias)) {
 			continue;
 		}
 		// As long as a title may be: a note renamed keeps its old one here.
@@ -99,14 +118,15 @@ export function aliasesOf(data: NotesData, values: readonly string[], title: str
 				`${quote(alias)} cannot be a name: a name is ${NOTE_TITLE_MAX} characters at most, not a number.`,
 			);
 		}
-		const other = nameTaken(data, alias, self);
+		const other = nameTaken(data, alias, had);
 		if (other !== undefined) {
 			throw new NoteError(`${quote(alias)} already names ${other.title} (#${other.id}).`);
 		}
 		aliases.push(alias);
 	}
 	if (aliases.length > ALIASES_MAX) {
-		throw new NoteError(`A note has ${ALIASES_MAX} other names at most.`);
+		const counted = aliases.includes(had.title) ? `, counting its old title, ${quote(had.title)}` : "";
+		throw new NoteError(`A note has ${ALIASES_MAX} other names at most${counted}.`);
 	}
 	return aliases;
 }
