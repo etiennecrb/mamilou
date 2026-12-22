@@ -1,6 +1,7 @@
-// What the interface calls a tool. The tools the app ships with have their own copy in `i18n.ts`; a tool an MCP
-// server adds is named by the model once at startup, the way a conversation is titled, and shows its id until then.
-// This is display naming only: the model keeps seeing the `mcp__<server>__<tool>` names.
+// What the interface calls a tool. The tools the app ships with have their own copy in `i18n.ts`; one a built-in
+// connector's server adds is named by the model once that server is listed, the way a conversation is titled, and shows
+// its id until then. A tool of a connector the owner added goes by its own title there (`connector-host.ts`). This is
+// display naming only: the model keeps seeing the `mcp__<server>__<tool>` names.
 
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Language } from "../i18n.ts";

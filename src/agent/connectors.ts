@@ -179,7 +179,7 @@ export function connectorExtensions(id: string): string[] {
 
 /**
  * The interface's copy for tool `name`: the app's own (`TOOL_LABEL_KEYS`), or a connector's. `undefined` for a tool
- * neither names, which the model names at startup (`tool-labels.ts`).
+ * neither names: the model names a built-in connector's (`tool-labels.ts`), and one the owner added brings its names.
  */
 export function toolLabelKey(name: string): MessageKey | undefined {
 	if (Object.hasOwn(TOOL_LABEL_KEYS, name)) {
@@ -713,7 +713,10 @@ export function connectors(deps: ConnectorDeps) {
 		/** What `person` sees and does with the connectors. */
 		of(person: string) {
 			return {
-				/** Every built-in connector, set up or not, with their choice, for Settings. */
+				/**
+				 * The connectors with their choice, for Settings: the built-in ones, not set up included unless only the
+				 * deployment can set one up, then the ones the owner added.
+				 */
 				async settings(): Promise<ConnectorSetting[]> {
 					const [choices, signIns] = await Promise.all([
 						harness.snapshot(Connections, context),
