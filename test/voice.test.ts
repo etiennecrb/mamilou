@@ -6,8 +6,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, type TestContext, test } from "node:test";
-import { type ConversationId, createRegistry, Harness, type SetTimer } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { fakeClock } from "./fake-clock.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-voice-"));
 delete process.env.MODELS;
@@ -76,17 +77,6 @@ function answerOf(transcript: Record<string, unknown> = { text: ` ${SPOKEN} ` })
 		new URL(request.url).pathname.endsWith("/audio/speech")
 			? new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x44]), { headers: { "Content-Type": "audio/mpeg" } })
 			: Response.json(transcript);
-}
-
-/** A clock that starts at `start` and moves on with real time, its timers too. */
-function fakeClock(start: number) {
-	const offset = start - Date.now();
-	const setTimer: SetTimer = (callback, delayMs) => {
-		const timer = setTimeout(callback, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-		timer.unref();
-		return () => clearTimeout(timer);
-	};
-	return { now: () => Date.now() + offset, setTimer };
 }
 
 /**

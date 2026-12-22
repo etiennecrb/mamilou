@@ -16,9 +16,9 @@ import {
 	type EntryId,
 	type EntryRecord,
 	Harness,
-	type SetTimer,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-caps-"));
@@ -51,17 +51,6 @@ type NoticeData = import("../src/agent/steps.ts").NoticeData;
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
 
-/** A clock that starts at `start` and moves on with real time. */
-function clockAt(start: number) {
-	const offset = start - Date.now();
-	const setTimer: SetTimer = (callback, delayMs) => {
-		const timer = setTimeout(callback, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-		timer.unref();
-		return () => clearTimeout(timer);
-	};
-	return { now: () => Date.now() + offset, setTimer };
-}
-
 /** Waits up to ten seconds for `check` to hold. */
 async function until(check: () => Promise<boolean> | boolean, what: string): Promise<void> {
 	const deadline = Date.now() + 10_000;
@@ -74,7 +63,7 @@ async function until(check: () => Promise<boolean> | boolean, what: string): Pro
 /** The agent on the priced model, in the month `start` is in, with no limit set; `priced` logs every request. */
 async function open(start: string) {
 	const built = costlyModels();
-	const agent = await openAgent(clockAt(Date.parse(start)), built);
+	const agent = await openAgent(fakeClock(Date.parse(start)), built);
 	// Named, the other is listed, so they can be capped before they spend.
 	await agent.as(OTHER).setName("You");
 	await agent

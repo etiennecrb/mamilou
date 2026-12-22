@@ -14,10 +14,10 @@ import {
 	createRegistry,
 	type EntryId,
 	Harness,
-	type SetTimer,
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { fakeClock } from "./fake-clock.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-"));
 delete process.env.MODELS;
@@ -44,37 +44,6 @@ type Priced = ReturnType<typeof costlyModels>["priced"][number];
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
 const PATH = join(process.env.DATA_DIR ?? "", "app.sqlite");
-
-/** A clock that starts at `start` and moves on with real time; `advance` jumps it, firing the timers now due. */
-function fakeClock(start: number) {
-	let offset = start - Date.now();
-	const timers = new Set<{ at: number; fire: () => void }>();
-	const now = () => Date.now() + offset;
-	const setTimer: SetTimer = (callback, delayMs) => {
-		const timer = {
-			at: now() + delayMs,
-			fire: () => {
-				timers.delete(timer);
-				clearTimeout(real);
-				callback();
-			},
-		};
-		const real = setTimeout(timer.fire, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-		real.unref();
-		timers.add(timer);
-		return () => {
-			timers.delete(timer);
-			clearTimeout(real);
-		};
-	};
-	const advance = (to: number) => {
-		offset = to - Date.now();
-		for (const timer of [...timers].filter((candidate) => candidate.at <= now())) {
-			timer.fire();
-		}
-	};
-	return { now, setTimer, advance };
-}
 
 /** Waits up to ten seconds for `check` to hold. */
 async function until(check: () => Promise<boolean> | boolean, what: string): Promise<void> {

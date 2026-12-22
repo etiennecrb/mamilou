@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Removal, RemovalRefusal, Removed } from "../src/agent/agent.ts";
+import { fakeClock } from "./fake-clock.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-page-"));
 delete process.env.MODELS;
@@ -29,22 +30,6 @@ type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
-
-/** A clock that starts at `start` and moves on with real time, its timers too; `advance` jumps it. */
-function fakeClock(start: number) {
-	let offset = start - Date.now();
-	return {
-		now: () => Date.now() + offset,
-		setTimer: (callback: () => void, delayMs: number) => {
-			const timer = setTimeout(callback, Math.min(Math.max(0, delayMs), 2 ** 31 - 1));
-			timer.unref();
-			return () => clearTimeout(timer);
-		},
-		advance: (to: number) => {
-			offset = to - Date.now();
-		},
-	};
-}
 
 /** The agent on the priced model, on a clock that starts at `start`, with no limit set. */
 async function open(start: string) {
