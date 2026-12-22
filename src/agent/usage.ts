@@ -384,7 +384,7 @@ export async function startSpend(tx: Tx, id: ConversationId): Promise<void> {
 }
 
 /**
- * Inside the commit that makes conversation `to` a version of `from` without forking it (`copyOf` in `forks.ts`): it
+ * Inside the commit that makes conversation `to` a version of `from` without forking it (`copyOf` in `fork-making.ts`): it
  * carries what `from` cost, as a fork does.
  */
 export async function carrySpend(tx: Tx, from: ConversationId, to: ConversationId): Promise<void> {

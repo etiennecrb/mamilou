@@ -574,7 +574,7 @@ export async function openAgent(
 		},
 		isShared: async (tx, id) => !("person" in audienceOf(await tx.doc(Thread, id))),
 	});
-	// The forks of conversations: a branch made from an answer (`forks.ts`).
+	// The forks of conversations: branches, and the versions of a thread (`forks.ts`).
 	const forks = forkings({
 		harness,
 		context,

@@ -339,7 +339,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 	const { NotesSeen } = await import("../src/agent/notes.ts");
 	const { Thread } = await import("../src/agent/threads.ts");
 	const { NotYours } = await import("../src/agent/conversations.ts");
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -724,7 +724,7 @@ function said(entries: readonly { kind: string; data?: unknown }[]): string[] {
 }
 
 test("editing a message makes a version of the thread from it, one row with arrows to the others, and one thread to delete", async () => {
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const { textOfUserEntry } = await import("../src/agent/said.ts");
 	const agent = await openAgent();
 	try {
@@ -902,7 +902,7 @@ test("an edit whose message could not go is found again by its retry, and is no 
 let askedAgain: ConversationId[] = [];
 
 test("the last message is asked again in a new version, unless what answered it changed something beyond it", async () => {
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
@@ -965,7 +965,7 @@ test("the purge of the version before forks erases a thread whose first message 
 });
 
 test("a last message whose answer failed may be asked again by its writer, in a new version that answers it", async () => {
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const agent = await openAgent();
 	try {
 		const my = agent.as(OWNER);
