@@ -853,9 +853,13 @@ async function sweep(
 			errors.push(`${page.url()}: ${error.message}`);
 		});
 		page.on("console", (message) => {
-			// WebKit, as Safari does, says it ignores the viewport's key for Chrome on Android.
-			if (message.type() === "error" && !/"interactive-widget" not recognized/.test(message.text())) {
-				errors.push(`${page.url()} console: ${message.text()}`);
+			const said = message.text();
+			// WebKit, as Safari does, says it ignores the viewport's key for Chrome on Android. There too, a page left while
+			// a stream of its opens gets an error for it, which htmx writes in the console as it is: an event.
+			const harmless =
+				/"interactive-widget" not recognized/.test(said) || (engine === "webkit" && said === "[object Event]");
+			if (message.type() === "error" && !harmless) {
+				errors.push(`${page.url()} console: ${said}`);
 			}
 		});
 		// Closing a tab ends its stream and aborts a conversation's reading beacon. A request the server had answered, such
@@ -1408,6 +1412,27 @@ async function sweep(
 	check(
 		`${name}: a note's menu opens after a box was ticked`,
 		(await noting.locator(`#note-${note}-menu-popover`).getAttribute("aria-hidden")) === "false",
+	);
+
+	// The language switch comes back to the note open in the panel, one opened by a click too. The row is pressed in the
+	// page: the note changed last comes first, so the other widths' changes move the rows under a pointer.
+	at("switching the language with a note open");
+	await noting.goto(`${base}/notes`);
+	await noting.evaluate((id) => document.querySelector(`#notes-main [data-note-row="${id}"] a`).click(), note);
+	await noting.waitForURL(`${base}/notes/${note}`);
+	await noting.locator(`#note-panel[data-note-id="${note}"]`).waitFor({ timeout: 10_000 });
+	const returned = [];
+	for (const code of ["fr", "en"]) {
+		await Promise.all([
+			noting.waitForEvent("load"),
+			noting.evaluate((to) => document.querySelector(`a[href^="/lang/${to}"]`).click(), code),
+		]);
+		returned.push([await noting.locator("html").getAttribute("lang"), new URL(noting.url()).pathname].join(" "));
+	}
+	check(
+		`${name}: the language switch comes back to the note open in the panel`,
+		returned.join() === `fr /notes/${note},en /notes/${note}`,
+		returned.join(),
 	);
 	await noting.close();
 

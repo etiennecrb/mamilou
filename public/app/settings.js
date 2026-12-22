@@ -153,6 +153,16 @@ for (const button of themeButtons) {
 	});
 }
 
+// --- Language ------------------------------------------------------------------------------------------------
+// The language is a link the server answers by coming back to `next`, the address the page was opened at. Where the
+// page is now may differ: the Notes page's address follows the note open in its panel (panel.js).
+document.addEventListener("click", (event) => {
+	const link = event.target.closest?.('a[href^="/lang/"]');
+	if (link) {
+		link.search = new URLSearchParams({ next: location.pathname }).toString();
+	}
+});
+
 // --- Notifications -------------------------------------------------------------------------------------------
 // A device turns them on in Settings (src/agent/push.ts): the browser subscribes at its push service with the app's
 // key, and hands the subscription to the app, which sends there. Every page hands it over again, which changes nothing

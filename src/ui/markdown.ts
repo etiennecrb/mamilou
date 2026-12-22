@@ -16,11 +16,11 @@ md.linkify.set({ fuzzyLink: true });
  * A page of the app itself, such as a note the assistant links after saving it: it opens in place, which in the app
  * installed on a phone keeps it inside the app, and the language switch returns to it. Only these exact paths, every
  * page the sidebar and Settings open: a conversation, the notes and a note, the documents, the scheduled tasks, the
- * projects and a project, the apps and an app, by its owner's login and its name as Cliquet writes them, the usage
- * page and a month of it, the connectors and a review of one. Any other link opens in a new tab.
+ * projects, a project and a new chat in it, the apps and an app, by its owner's login and its name as Cliquet writes
+ * them, the usage page and a month of it, the connectors and a review of one. Any other link opens in a new tab.
  */
 export const APP_PAGE =
-	/^\/(?:c\/\d{1,15}|notes(?:\/\d{1,15})?|library|scheduled|projects(?:\/\d{1,15})?|apps(?:\/[a-z0-9][a-z0-9-]{0,38}\/[a-z][a-z0-9_-]{0,63})?|usage(?:\/\d{4}-\d{2})?|connectors(?:\/reviews\/[\da-f-]{36})?)$/;
+	/^\/(?:c\/\d{1,15}|notes(?:\/\d{1,15})?|library|scheduled|projects(?:\/\d{1,15}(?:\/new)?)?|apps(?:\/[a-z0-9][a-z0-9-]{0,38}\/[a-z][a-z0-9_-]{0,63})?|usage(?:\/\d{4}-\d{2})?|connectors(?:\/reviews\/[\da-f-]{36})?)$/;
 
 const defaultLinkOpen =
 	md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
