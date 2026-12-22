@@ -255,12 +255,18 @@ export type McpServerOptions = {
 };
 
 /**
- * What the app adds around the model's calls of a server's tools, without the model choosing it: `prepare` gives the
- * arguments a call of `tool` in conversation `id` goes with, and `settled` hears how a call went, outside any commit.
+ * What the app adds around the model's calls of a server's tools, without the model choosing it: a call of `tool` with
+ * `args` in conversation `id` waits for `prepare` before it goes, and `settled` hears how it went, outside any commit:
+ * no `result` for one that got none, whatever came of it.
  */
 export type McpHooks = {
-	prepare?(tool: string, args: Record<string, unknown>, id: ConversationId): Promise<Record<string, unknown>>;
-	settled?(tool: string, args: Record<string, unknown>, result: CallToolResult, id: ConversationId): Promise<void>;
+	prepare?(tool: string, args: Record<string, unknown>, id: ConversationId): Promise<void>;
+	settled?(
+		tool: string,
+		args: Record<string, unknown>,
+		result: CallToolResult | undefined,
+		id: ConversationId,
+	): Promise<void>;
 	/**
 	 * Whether the screen a call of `tool` showed is kept with the call, its page and its result, to draw as it was: a
 	 * panel such as an upload's, which no later call lays out again. Otherwise the page draws it again when opened.
@@ -760,14 +766,14 @@ function mcpExtension(
 			...(listing.deferred === true ? { deferred: true as const } : {}),
 			execute: async (args, api) => {
 				// Its connection is chosen last: the server may be built again while `prepare` waits, its old ones closed.
-				const sent = hooks?.prepare === undefined ? args : await hooks.prepare(tool.name, args, api.conversationId);
+				await hooks?.prepare?.(tool.name, args, api.conversationId);
 				const through = await keeperOf(api.conversationId, tool.name, args);
 				if ("refused" in through) {
 					return { output: [{ type: "text" as const, text: through.refused }], isError: true };
 				}
 				let result: CallToolResult;
 				try {
-					result = await through.keep.call(tool.name, sent, safe);
+					result = await through.keep.call(tool.name, args, safe);
 				} catch (error) {
 					if (error instanceof McpOAuthAuthorizationRequiredError) {
 						const text = error instanceof SignInHeldError ? SIGN_IN_HELD : SIGN_IN_ENDED;
@@ -777,11 +783,12 @@ function mcpExtension(
 						const text = { gone: KEY_MISSING, refused: KEY_REFUSED, held: KEY_HELD }[error.outcome];
 						return { output: [{ type: "text" as const, text }], isError: true };
 					}
+					await hooks?.settled?.(tool.name, args, undefined, api.conversationId);
 					const failure = failureOf(error);
 					const instead = failure === undefined ? undefined : await hooks?.failed?.(tool.name, failure);
 					throw instead === undefined ? error : new Error(instead, { cause: error });
 				}
-				await hooks?.settled?.(tool.name, sent, result, api.conversationId);
+				await hooks?.settled?.(tool.name, args, result, api.conversationId);
 				const instead =
 					result.isError === true
 						? await hooks?.failed?.(tool.name, { answered: true, text: textOf(result) })

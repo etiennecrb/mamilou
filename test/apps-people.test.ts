@@ -507,6 +507,141 @@ test("a person shares their own app with the family and takes it back, and only 
 	}
 });
 
+test("an app the assistant made is shared from the start though Cliquet could not share it, or the answer was lost, at its publish", async () => {
+	fauxApps.reset();
+	const setup = devCliquet();
+	/** While on: Cliquet's embed API shares nothing with a group. */
+	let sharesNothing = false;
+	/** While on: a build goes, and its answer never comes. */
+	let losesAnswers = false;
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		fetch: async (input, init) =>
+			sharesNothing && init?.method === "PUT" && /\/groups\/[^/]+\/apps\//.test(String(input))
+				? new Response("starting", { status: 503 })
+				: fauxApps.fetch(input, init),
+		connect: async (url, headers) => {
+			const connection = await setup.connect?.(url, headers);
+			assert.ok(connection);
+			return {
+				...connection,
+				callTool: async (name, args) => {
+					const result = await connection.callTool(name, args);
+					if (losesAnswers && name === "build_app") {
+						throw new Error("the connection was lost");
+					}
+					return result;
+				},
+			};
+		},
+	});
+	try {
+		const zoe = agent.as(ZOE);
+		const zoeLogin = await loginOf(agent, ZOE);
+		const shared = async () =>
+			((await familyGroup())?.apps ?? []).map(({ app }) => app).filter((app) => /^zoe/.test(app));
+		await zoe.apps.setSharesMade(true);
+
+		sharesNothing = true;
+		await chat(zoe, "build the diary app", "late-diary");
+		assert.equal(whoChanged(`${zoeLogin}/diary`).length, 1, "published");
+		assert.deepEqual(await shared(), []);
+		sharesNothing = false;
+		await zoe.apps.list();
+		assert.deepEqual(await shared(), [`${zoeLogin}/diary`], "the next read of her apps shares it");
+		const kept = await zoe.apps.kept();
+		assert.ok(
+			kept.own.some((row) => row.app === `${zoeLogin}/diary` && row.shared === true),
+			"which her page says at once",
+		);
+		assert.ok(
+			(await agent.as(LEO).apps.kept()).family.some((row) => row.app === `${zoeLogin}/diary`),
+			"and the family's list has it",
+		);
+
+		losesAnswers = true;
+		await chat(zoe, "build the garden app", "late-garden");
+		losesAnswers = false;
+		assert.equal(whoChanged(`${zoeLogin}/garden`).length, 1, "published, though nothing said so");
+		await zoe.apps.list();
+		assert.deepEqual((await shared()).sort(), [`${zoeLogin}/diary`, `${zoeLogin}/garden`]);
+
+		// She changed her mind before it could be shared: it stays hers.
+		sharesNothing = true;
+		await chat(zoe, "build the recipes app", "late-recipes");
+		await zoe.apps.setSharesMade(false);
+		sharesNothing = false;
+		await zoe.apps.list();
+		await zoe.apps.setSharesMade(true);
+		await zoe.apps.list();
+		assert.equal(whoChanged(`${zoeLogin}/recipes`).length, 1, "published");
+		assert.equal((await shared()).includes(`${zoeLogin}/recipes`), false);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("no app is shared for its person when the assistant published none: a build of someone else's app, refused, that only checked its draft, or lost on its way", async () => {
+	fauxApps.reset();
+	const setup = devCliquet();
+	/** What becomes of a build: as Cliquet answers it, or nothing published, whatever is said of it. */
+	let build: "as asked" | "refused" | "only checked" | "lost" = "as asked";
+	const answer = (text: string, isError: boolean) => ({ content: [{ type: "text" as const, text }], isError });
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		connect: async (url, headers) => {
+			const connection = await setup.connect?.(url, headers);
+			assert.ok(connection);
+			return {
+				...connection,
+				callTool: async (name, args) => {
+					if (name !== "build_app" || build === "as asked") {
+						return connection.callTool(name, args);
+					}
+					if (build === "lost") {
+						throw new Error("the connection was lost");
+					}
+					return answer("The draft has 2 problems: nothing was published.", build === "refused");
+				},
+			};
+		},
+	});
+	try {
+		const zoe = agent.as(ZOE);
+		const [zoeLogin, leoLogin] = [await loginOf(agent, ZOE), await loginOf(agent, LEO)];
+		const shared = async () =>
+			((await familyGroup())?.apps ?? []).map(({ app }) => app).filter((app) => /^zoe/.test(app));
+		/** Zoe publishes an app outside Mamilou, for herself, and opens the Apps page. */
+		const publishes = async (name: string) => {
+			fauxApps.add(`${zoeLogin}/${name}`, { description: "Hers alone.", roles: [], items: [] });
+			await zoe.apps.list();
+		};
+		await zoe.apps.setSharesMade(true);
+
+		await publishes("diary");
+		await chat(zoe, `build the ${leoLogin}/diary app`, "none-diary");
+		await zoe.apps.list();
+		assert.deepEqual(await shared(), [], "nor is hers of the same name as someone else's");
+
+		for (const [how, name] of [
+			["refused", "garden"],
+			["only checked", "recipes"],
+			["lost", "chores"],
+		] as const) {
+			build = how;
+			await chat(zoe, `build the ${name} app`, `none-${name}`);
+			if (how === "lost") {
+				// Nothing said whether it was published: the next read of her apps does.
+				await zoe.apps.list();
+			}
+			await publishes(name);
+			assert.deepEqual(await shared(), [], how);
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
 test("an app of the family's account is shared with the family's group under each of its roles, a person's own under one", async () => {
 	fauxApps.reset();
 	const agent = await openApps();

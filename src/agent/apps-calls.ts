@@ -8,9 +8,9 @@ import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE, type MessageKey } from "../i18n.ts";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
-import { namePart, stringArgument } from "./apps-model.ts";
-import { type AppsReach, inFamily, type ReachedApp, reachedOf, remembered, sameApp } from "./apps-reach.ts";
-import { APP_BUILD_TOOL, APP_DELETE_TOOL, APPS_LIST_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
+import { stringArgument } from "./apps-model.ts";
+import { type AppsReach, type ReachedApp, remembered, sameApp } from "./apps-reach.ts";
+import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import { type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import { type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
@@ -83,7 +83,7 @@ function unreachableText(failure: McpFailure): string {
 type AppsCallsDeps = {
 	lists: Pick<AppsLists, "refresh" | "refreshBoth">;
 	reach: AppsReach;
-	sharing: Pick<AppsSharing, "loginOf" | "ownApp" | "shareRow">;
+	sharing: Pick<AppsSharing, "noteMade">;
 	/** Who shares what the assistant makes for them, in the deployment's Cliquet; none without one. */
 	accounts: Pick<CliquetAccounts, "sharesMade"> | undefined;
 	/** Whom a call acts as, or why nobody may make it. */
@@ -100,7 +100,6 @@ type AppsCallsDeps = {
 export function appsCalls(deps: AppsCallsDeps) {
 	const { lists, reach, sharing, accounts, callerOf } = deps;
 	const { refresh, refreshBoth } = lists;
-	const { loginOf, ownApp, shareRow } = sharing;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
 	const readAgain = remembered(deps.now, TOOLS_READ_AGAIN_MS, async () => {
@@ -148,59 +147,35 @@ export function appsCalls(deps: AppsCallsDeps) {
 	}
 
 	/**
-	 * The `build_app` calls of a person's own token that publish an app they had not published, by the arguments sent,
-	 * for a person who shares what the assistant makes for them from the start: once published, it is shared.
+	 * The calls under way that publish an app first for person `person`, who shares what the assistant makes for them, by
+	 * their arguments: `app` as the call names it.
 	 */
 	const firstPublishes = new WeakMap<object, { person: string; app: string }>();
 
 	/**
-	 * Note the call of `tool` in conversation `id` that is about to go with `args`, when it is a first publish to share
-	 * once it went (`firstPublishes`); the arguments to send, a copy then.
+	 * Before a call of `tool` with `args` in conversation `id` goes: a `build_app` of a person's own token that publishes
+	 * an app they had not published is kept when they share what the assistant makes for them (`firstPublishes`), to be
+	 * shared once it went.
 	 */
-	async function noteFirstPublish(
-		tool: string,
-		args: Record<string, unknown>,
-		id: ConversationId,
-	): Promise<Record<string, unknown>> {
+	async function noteFirstPublish(tool: string, args: Record<string, unknown>, id: ConversationId): Promise<void> {
 		const app = stringArgument(args, "app");
 		if (tool !== APP_BUILD_TOOL || !publishes(args) || app === undefined || accounts === undefined) {
-			return args;
+			return;
 		}
 		const caller = await callerOf(id, tool, args);
 		if (!("person" in caller) || caller.scope !== "own") {
-			return args;
-		}
-		try {
-			if (!(await accounts.sharesMade(caller.person))) {
-				return args;
-			}
-			const listed = reachedOf(await reach.call(APPS_LIST_TOOL, {}, caller));
-			if (listed === undefined || listed.some((row) => row.own === true && sameApp(row.app, app))) {
-				return args;
-			}
-		} catch (error) {
-			console.error("reading whether an app is published already failed; it is not shared from the start", error);
-			return args;
-		}
-		const sent = { ...args };
-		firstPublishes.set(sent, { person: caller.person, app });
-		return sent;
-	}
-
-	/** Share the app a first publish (`firstPublishes`) sent with `sent` made, once it went. Never throws. */
-	async function shareFirstPublish(sent: Record<string, unknown>): Promise<void> {
-		const first = firstPublishes.get(sent);
-		if (first === undefined) {
 			return;
 		}
 		try {
-			const login = await loginOf(first.person);
-			const { row } = await ownApp(first.person, `${login}/${namePart(first.app)}`);
-			if (!inFamily(row)) {
-				await shareRow(row, login, { person: first.person, scope: "own" });
+			if (!(await accounts.sharesMade(caller.person))) {
+				return;
+			}
+			const listed = await reach.reached(caller);
+			if (listed !== undefined && !listed.some((row) => row.own === true && sameApp(row.app, app))) {
+				firstPublishes.set(args, { person: caller.person, app });
 			}
 		} catch (error) {
-			console.error("sharing an app the assistant made with the family from the start failed", error);
+			console.error("reading whether an app is published already failed; it is not shared from the start", error);
 		}
 	}
 
@@ -208,18 +183,25 @@ export function appsCalls(deps: AppsCallsDeps) {
 		/**
 		 * What the app adds around the model's calls of the family's apps service: a `build_app` that published, and a
 		 * deletion, read the family's list again once they went, and the list of the person the call was for, so a new
-		 * app is in the next request's prompt and one the family's account made is shared with the family; a person's
-		 * first publish of an app is shared with the family when they said so. A call that names a tool the service no
-		 * longer has reads its tools and the apps again, waiting a few seconds at most so the model's next step has them,
-		 * and tells the model so; one that got no answer says the service could not be reached.
+		 * app is in the next request's prompt, and is shared with the family when the family's account made it, or its
+		 * person said so (`apps-sharing.ts`). A call that names a tool the service no longer has reads its tools and the
+		 * apps again, waiting a few seconds at most so the model's next step has them, and tells the model so; one that got
+		 * no answer says the service could not be reached.
 		 */
 		hooks(): McpHooks {
 			return {
 				keepsScreen: isPanelTool,
 				prepare: noteFirstPublish,
 				settled: async (tool, args, result, id) => {
-					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
-						await shareFirstPublish(args);
+					if (result?.isError === true) {
+						return;
+					}
+					// One that got no answer may have published its app all the same: the next read of their apps says.
+					const first = firstPublishes.get(args);
+					if (first !== undefined) {
+						sharing.noteMade(first.person, first.app);
+					}
+					if (result !== undefined && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
 						const caller = await callerOf(id, tool, args);
 						await refreshBoth("person" in caller ? caller.person : undefined);
 					}

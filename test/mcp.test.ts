@@ -374,9 +374,8 @@ test("a call goes through though its server is built again while what goes aroun
 		"Exa: the web.",
 		{
 			// Its tools are listed anew meanwhile: the server they made before is retired once its calls settle.
-			prepare: async (_tool, args) => {
+			prepare: async () => {
 				await mcp.retire?.();
-				return args;
 			},
 		},
 		undefined,

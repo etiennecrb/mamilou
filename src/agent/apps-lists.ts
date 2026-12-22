@@ -167,8 +167,8 @@ type AppsListsDeps = {
 	harness: Harness;
 	context: Context;
 	reach: AppsReach;
-	/** Shares the family's account's apps with the family's group, as its list names them (`apps-sharing.ts`). */
-	keepShared: AppsSharing["keepShared"];
+	/** Shares with the family's group what each list read says is still to share with it. */
+	sharing: Pick<AppsSharing, "keepShared" | "madeFor" | "shareMade">;
 	/** The accounts in the deployment's Cliquet; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "logins" | "deleteLeft"> | undefined;
 	/** The Harness clock. */
@@ -176,7 +176,7 @@ type AppsListsDeps = {
 };
 
 export function appsLists(deps: AppsListsDeps) {
-	const { harness, context, reach, keepShared, accounts } = deps;
+	const { harness, context, reach, sharing, accounts } = deps;
 
 	const reads = queuedReads();
 	/** Whether the last read of the family's list worked, which the Apps page says when it shows the list as kept. */
@@ -212,7 +212,7 @@ export function appsLists(deps: AppsListsDeps) {
 					console.error("the family's apps service answered list_apps with no list; the apps kept stay as they were");
 					return undefined;
 				}
-				await keepShared(listed);
+				await sharing.keepShared(listed);
 				// But the apps of a person removed, which go with their account once the service deleted it.
 				const people = await harness.snapshot(CliquetPeople, context);
 				const family = familyOf(listed).filter((row) => !isLeavingLogin(people, ownerPart(row.app) ?? ""));
@@ -232,8 +232,9 @@ export function appsLists(deps: AppsListsDeps) {
 
 	/**
 	 * Read person `person`'s list again, as them, with their token for everywhere, and keep it when it changed: the apps
-	 * they reach, apart (`ReachedApps`). `undefined` when there is no family's apps service or it could not be read,
-	 * which leaves their list kept as it was. Their account is made at this first need.
+	 * they reach, apart (`ReachedApps`). One the assistant made for them that is shared only now is in the family's list
+	 * too, read again after it. `undefined` when there is no family's apps service or it could not be read, which leaves
+	 * their list kept as it was. Their account is made at this first need.
 	 */
 	async function refreshPerson(person: string): Promise<ReachedApps | undefined> {
 		if (accounts === undefined) {
@@ -246,6 +247,8 @@ export function appsLists(deps: AppsListsDeps) {
 			}
 			try {
 				const login = await accounts.loginOf(person);
+				// Told before the list is asked, which says nothing of an app published after it.
+				const made = sharing.madeFor(person);
 				const listed = await reach.reached({ person, scope: "own" });
 				reachableFor.set(person, listed !== undefined);
 				if (listed === undefined) {
@@ -253,6 +256,7 @@ export function appsLists(deps: AppsListsDeps) {
 					return undefined;
 				}
 				const reached = apart(login, listed);
+				const newlyShared = await sharing.shareMade(person, login, reached.own, made);
 				const theirs = personOf(reached);
 				if (!same((await kept()).people[person], theirs)) {
 					await harness.commit(async (tx) => {
@@ -262,6 +266,9 @@ export function appsLists(deps: AppsListsDeps) {
 							doc.people = { ...doc.people, [person]: theirs };
 						}
 					}, context);
+				}
+				if (newlyShared) {
+					await refresh();
 				}
 				return reached;
 			} catch (error) {
