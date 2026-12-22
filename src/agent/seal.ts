@@ -20,6 +20,8 @@ export function sameSealed(a: Sealed, b: Sealed): boolean {
 
 /** Length of CONNECTOR_KEY, in bytes. */
 export const SEAL_KEY_BYTES = 32;
+/** Length of an authentication tag, in bytes: a shorter one, easier to guess, opens nothing. */
+const TAG_BYTES = 16;
 
 /** A sealer with `key`, SEAL_KEY_BYTES long. */
 export function sealer(key: Uint8Array): Sealer {
@@ -29,14 +31,16 @@ export function sealer(key: Uint8Array): Sealer {
 	return {
 		seal(value, purpose) {
 			const iv = randomBytes(12);
-			const cipher = createCipheriv("aes-256-gcm", key, iv);
+			const cipher = createCipheriv("aes-256-gcm", key, iv, { authTagLength: TAG_BYTES });
 			cipher.setAAD(Buffer.from(purpose, "utf8"));
 			const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
 			return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") };
 		},
 		open(sealed, purpose) {
 			try {
-				const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(sealed.iv, "base64"));
+				const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(sealed.iv, "base64"), {
+					authTagLength: TAG_BYTES,
+				});
 				decipher.setAAD(Buffer.from(purpose, "utf8"));
 				decipher.setAuthTag(Buffer.from(sealed.tag, "base64"));
 				return Buffer.concat([decipher.update(Buffer.from(sealed.data, "base64")), decipher.final()]).toString("utf8");
