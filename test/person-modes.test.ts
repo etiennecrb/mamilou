@@ -315,7 +315,7 @@ test("a person's Auto asks the guard about their calls only", async () => {
 		fixture.verdict.now = { decision: "allow" };
 		assert.equal((await fixture.call("ann")).isError, false);
 		assert.deepEqual(fixture.judged, [
-			{ conversationId: fixture.conversations.ann, tool: LOOKUP, arguments: { word: "cat" } },
+			{ conversationId: fixture.conversations.ann, tool: LOOKUP, arguments: { word: "cat" }, declared: [] },
 		]);
 		fixture.verdict.now = { decision: "block", reason: "It names the lease" };
 		assert.match((await fixture.call("ann")).text, /Auto mode blocked this call: It names the lease/);
