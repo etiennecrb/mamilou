@@ -396,6 +396,43 @@ test("a page's stream sends every part first, then only the parts that changed, 
 	}
 });
 
+for (const next of ["reads again", "goes"] as const) {
+	test(`a browser that stopped reading and then ${next} has not cost a render per change`, async () => {
+		let version = 1;
+		let renders = 0;
+		let change = () => {};
+		const stream = await openStream((c) =>
+			streamSnapshots(c, "the test page", {
+				render: async () => {
+					renders += 1;
+					return { part: `<p>${version}</p>` };
+				},
+				subscribe(listener) {
+					change = listener;
+					return () => {};
+				},
+			}),
+		);
+		await stream.until("part", 1);
+		// Nothing is read from here on: a phone in a tunnel, while an answer is written.
+		while (version < 8) {
+			version += 1;
+			change();
+			await sleep(110);
+		}
+		const before = renders;
+		if (next === "reads again") {
+			await stream.until("part", before + 1);
+			assert.match(stream.text(), /<p>8<\/p>/, "the newest snapshot");
+		} else {
+			await stream.close();
+		}
+		await sleep(50);
+		assert.equal(renders - before, next === "reads again" ? 1 : 0);
+		await stream.close();
+	});
+}
+
 test("a part kept until its source changes is rendered again after a change that came while it rendered", async () => {
 	let change = () => {};
 	let content = "one";

@@ -29,11 +29,12 @@ const KEEPALIVE_MS = 20_000;
 
 /** What a stream's body sets up with: its one chain of sends, and what to undo when the stream ends. */
 type Frames = {
-	/** Runs `send` after every send before it; a failure ends the stream. */
+	/** Runs `send` after every send before it, unless the browser went meanwhile; a failure ends the stream. */
 	run(send: () => Promise<void>): Promise<void>;
 	/**
 	 * A listener that runs `send` on the same chain at most once per FRAME_MS, so a burst of commits costs one frame and
-	 * the last one sent is always the newest.
+	 * the last one sent is always the newest. One `send` waits its turn at most: a browser that stopped reading holds
+	 * the chain, and gets the newest snapshot when it reads again, not one per change it missed.
 	 */
 	coalesce(send: () => Promise<void>): () => void;
 	/** Called when the stream ends, the last registered first. */
@@ -107,7 +108,7 @@ function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, fra
 		const undo: (() => void)[] = [];
 		let sending = Promise.resolve();
 		const run = (send: () => Promise<void>) => {
-			sending = sending.then(send).catch(fail);
+			sending = sending.then(() => (stream.aborted ? undefined : send())).catch(fail);
 			return sending;
 		};
 		const coalesce = (send: () => Promise<void>) => {
@@ -119,8 +120,10 @@ function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, fra
 				pending = true;
 				const timer = setTimeout(() => {
 					timers.delete(timer);
-					pending = false;
-					void run(send);
+					void run(() => {
+						pending = false;
+						return send();
+					});
 				}, FRAME_MS);
 				timers.add(timer);
 			};
