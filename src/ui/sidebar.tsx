@@ -1,37 +1,34 @@
+// The sidebar: the way to a new chat and into the search, the pages' rows, then the projects and the conversations,
+// sent again over the stream as they change, and at its foot who is signed in. What a row's menu offers is in
+// `thread-menu.tsx` and `project-menu.tsx`, and the dialogs behind those menus in `thread-dialogs.tsx`.
+
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../agent/chat-list.ts";
-import { initialNotes, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData } from "../agent/note-model.ts";
+import { initialNotes, type Note, type NotesData } from "../agent/note-model.ts";
 import { dayNumber } from "../agent/zone.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
+import { activeProjects } from "./active-projects.ts";
 import { dateFormat } from "./dates.ts";
-import { Dialog, DialogCancel } from "./dialog.tsx";
 import {
-	ArchiveIcon,
-	ArchiveRestoreIcon,
 	ChevronDownIcon,
 	ClockIcon,
 	FileTextIcon,
 	FolderIcon,
-	FolderMinusIcon,
-	FolderPlusIcon,
 	FoldersIcon,
 	GitBranchIcon,
 	LayoutGridIcon,
 	LoaderIcon,
 	NotebookIcon,
 	PanelLeftIcon,
-	PencilIcon,
 	PlusIcon,
 	SearchIcon,
 	SettingsIcon,
-	StarIcon,
-	StarOffIcon,
-	TrashIcon,
 	UsersIcon,
 } from "./icons.tsx";
-import { ActionsMenu } from "./menu.tsx";
 import { PersonMark } from "./person.tsx";
+import { ProjectRowMenu } from "./project-menu.tsx";
 import type { Viewer } from "./settings.tsx";
+import { ThreadMenu } from "./thread-menu.tsx";
 
 /**
  * Who is signed in, at the sidebar's foot, where a family sharing a laptop or a tablet looks first: their picture or
@@ -284,35 +281,6 @@ function groupThreads(
 	return [...groups.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
 }
 
-/** A project the project dialog offers: its note's id and title, and whether it is the family's. */
-type ProjectSummary = { id: number; title: string; family: boolean };
-
-function projectSummary(note: Note): ProjectSummary {
-	return { id: note.id, title: note.title, family: note.owner === undefined };
-}
-
-/**
- * When a project was last written in: its conversations' last message, or its note's last change when that is later.
- */
-export function lastActive(note: Note, conversations: readonly ChatSummary[]): number {
-	return Math.max(
-		note.changed.at,
-		...conversations.filter((chat) => chat.project?.id === note.id).map((chat) => chat.lastMessageAt),
-	);
-}
-
-/** The active projects' notes, the one written in most recently first. Archived ones are on the Projects page only. */
-export function activeProjects(notes: NotesData | undefined, conversations: readonly ChatSummary[]): Note[] {
-	return (notes?.notes ?? [])
-		.filter((note) => note.project === true && note.state === "active")
-		.sort((a, b) => lastActive(b, conversations) - lastActive(a, conversations));
-}
-
-/** The active projects, as the sidebar lists them and the project dialog offers them. */
-export function projectsOf(notes: NotesData | undefined, conversations: readonly ChatSummary[]): ProjectSummary[] {
-	return activeProjects(notes, conversations).map(projectSummary);
-}
-
 /** How many conversations the list shows before Show more, after the starred ones, which always show. */
 const THREADS_SHOWN = 10;
 
@@ -361,89 +329,6 @@ function limited(
 		}
 	}
 	return { hidden, more: rows.some((row) => hidden.has(row.id) && !row.archived) };
-}
-
-/**
- * What a project's menus offer: give it to the family, its owner only and once, archive it or bring it back, and delete
- * it, which asks first (`ProjectDeleteDialog`, app/sidebar.js). The first two get what `swap` names again; without it,
- * what the menu is in.
- */
-export function ProjectItems({
-	note,
-	swap = {},
-	language,
-}: {
-	note: Note;
-	swap?: { "hx-target"?: string; "hx-swap"?: string };
-	language: Language;
-}) {
-	const archived = note.state === "archived";
-	return (
-		<>
-			{note.owner !== undefined && (
-				<button
-					type="button"
-					role="menuitem"
-					hx-post={`/notes/${note.id}/share`}
-					{...swap}
-					hx-confirm={t(language, "shareProjectQuestion", { title: note.title })}
-					data-confirm-label={t(language, "shareProjectConfirm")}
-					data-confirm-variant="primary"
-				>
-					<UsersIcon />
-					{t(language, "shareProject")}
-				</button>
-			)}
-			<button
-				type="button"
-				role="menuitem"
-				hx-post={`/projects/${note.id}/${archived ? "unarchive" : "archive"}`}
-				{...swap}
-			>
-				{archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-				{t(language, archived ? "unarchiveProject" : "archiveProject")}
-			</button>
-			{/* biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role. */}
-			<hr role="separator" />
-			<button
-				type="button"
-				role="menuitem"
-				data-variant="destructive"
-				data-project-delete={String(note.id)}
-				data-title={note.title}
-			>
-				<TrashIcon />
-				{t(language, "deleteProject")}
-			</button>
-		</>
-	);
-}
-
-/**
- * A project's actions, a Basecoat dropdown: at the end of its sidebar row, like a thread's, or in the corner of its
- * tile on the Projects page (`tile`): a new chat in it, then `ProjectItems`. A row's answer is the sidebar's list; a
- * tile's, the page's content, which its buttons inherit from `#notes-main`. A touch screen opens a row's with a long
- * press.
- */
-export function ProjectRowMenu({ note, tile, language }: { note: Note; tile?: boolean; language: Language }) {
-	const id = tile ? `project-tile-${note.id}` : `project-${note.id}`;
-	return (
-		<ActionsMenu
-			id={id}
-			menu={`${id}-menu`}
-			label={t(language, "threadActionsFor", { title: note.title })}
-			class={tile ? "app-tile-menu" : "thread-menu"}
-			keepSidebar={tile ? undefined : true}
-		>
-			{note.state !== "archived" && (
-				<a role="menuitem" href={`/projects/${note.id}/new`}>
-					<PlusIcon />
-					{t(language, "newConversation")}
-				</a>
-			)}
-			<ProjectItems note={note} swap={tile ? undefined : { "hx-target": "#threads" }} language={language} />
-		</ActionsMenu>
-	);
 }
 
 /**
@@ -638,396 +523,11 @@ function WhoseMark({ conversation, language }: { conversation: ChatSummary; lang
 	return null;
 }
 
-/** What deleting a thread says of the `count` branches made from it. */
-function branchesLine(count: number | undefined, language: Language): string {
-	if (count === undefined) {
-		return "";
-	}
-	return count === 1
-		? t(language, "deleteThreadKeepsBranchOne")
-		: t(language, "deleteThreadKeepsBranchMany", { count });
-}
-
 /** A branch's row starts with the branch's mark, as its header's chip does. */
 function BranchMark({ conversation, language }: { conversation: ChatSummary; language: Language }) {
 	return conversation.branch === undefined ? null : (
 		<span class="thread-branch" role="img" aria-label={t(language, "branchedShort")}>
 			<GitBranchIcon />
 		</span>
-	);
-}
-
-/**
- * What deleting a thread leaves: the notes it changed, as they are, the files it brought to its project, and the
- * branches made from it. Its dialog
- * names them, when there are any.
- */
-function keeps(conversation: ChatSummary, language: Language): string | undefined {
-	const notes = conversation.notes ?? [];
-	const lines = [
-		notes.length === 0 ? "" : t(language, "deleteThreadKeepsNotes", { names: notes.join(", ") }),
-		conversation.project === undefined
-			? ""
-			: t(language, "deleteThreadKeepsFiles", { project: conversation.project.title }),
-		branchesLine(conversation.branches, language),
-	].filter((line) => line !== "");
-	return lines.length === 0 ? undefined : lines.join(" ");
-}
-
-/**
- * A thread's actions, a Basecoat dropdown: in each sidebar row and at the right of the header. Star and archive post at
- * once and get the list back; rename and delete open a dialog first (`public/app/sidebar.js`), which posts the same
- * way. Starring is "pinning" in the data: the thread stays at the top. Starring, archiving and renaming are anyone's
- * who reads it; sharing it or making it private, moving it and deleting it are its owner's alone, and ask first what
- * that does.
- */
-export function ThreadMenu({
-	conversation,
-	language,
-	id,
-	header,
-}: {
-	conversation: ChatSummary;
-	language: Language;
-	/** Unique on the page: the header's menu and the row's can name the same thread. */
-	id: string;
-	/** The header's menu is labelled by the title beside it; a row's names its thread. */
-	header?: boolean;
-}) {
-	const path = `/c/${conversation.id}`;
-	const label = header ? t(language, "threadActions") : t(language, "threadActionsFor", { title: conversation.title });
-	// A phone's sidebar closes on any button inside it; the menu, and the dialogs it opens, keep it open.
-	return (
-		<ActionsMenu
-			id={id}
-			menu={`${id}-menu`}
-			label={label}
-			tooltip={header ? label : undefined}
-			class={header ? undefined : "thread-menu"}
-			keepSidebar={!header}
-		>
-			{!conversation.archived && (
-				<button
-					type="button"
-					role="menuitem"
-					hx-post={`${path}/${conversation.pinned ? "unpin" : "pin"}`}
-					hx-target="#threads"
-				>
-					{conversation.pinned ? <StarOffIcon /> : <StarIcon />}
-					{t(language, conversation.pinned ? "unstar" : "star")}
-				</button>
-			)}
-			<button type="button" role="menuitem" data-rename={`${path}/rename`} data-title={conversation.title}>
-				<PencilIcon />
-				{t(language, "rename")}
-			</button>
-			<button
-				type="button"
-				role="menuitem"
-				hx-post={`${path}/${conversation.archived ? "unarchive" : "archive"}`}
-				hx-target="#threads"
-			>
-				{conversation.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-				{t(language, conversation.archived ? "unarchive" : "archive")}
-			</button>
-			{conversation.mine && <OwnerItems conversation={conversation} path={path} language={language} />}
-		</ActionsMenu>
-	);
-}
-
-/**
- * What only a thread's owner does, in its menu: share it with the family or make it private, each asking first what
- * that does; move it into a project or out of one; delete it, for everyone.
- */
-function OwnerItems({ conversation, path, language }: { conversation: ChatSummary; path: string; language: Language }) {
-	const project = conversation.project;
-	let question: string;
-	if (conversation.shared) {
-		question = t(language, project?.family === true ? "unshareQuestionProject" : "unshareQuestion", {
-			title: conversation.title,
-		});
-	} else {
-		question = t(language, project === undefined ? "shareQuestion" : "shareQuestionProject", {
-			title: conversation.title,
-		});
-	}
-	return (
-		<>
-			{/* biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role. */}
-			<hr role="separator" />
-			<button
-				type="button"
-				role="menuitem"
-				hx-post={`${path}/${conversation.shared ? "unshare" : "share"}`}
-				hx-target="#threads"
-				hx-confirm={question}
-				data-confirm-label={t(language, conversation.shared ? "unshareConfirm" : "shareConfirm")}
-				data-confirm-variant="primary"
-			>
-				<UsersIcon />
-				{t(language, conversation.shared ? "unshare" : "share")}
-			</button>
-			{/* The project dialog (app/sidebar.js) picks one, or makes one, for this conversation. */}
-			<button
-				type="button"
-				role="menuitem"
-				data-project-pick={String(conversation.id)}
-				data-project-current={project === undefined ? undefined : String(project.id)}
-			>
-				<FolderPlusIcon />
-				{t(language, project === undefined ? "addToProject" : "changeProject")}
-			</button>
-			{project !== undefined && (
-				<button
-					type="button"
-					role="menuitem"
-					hx-post={`${path}/project`}
-					hx-vals={JSON.stringify({ project: "" })}
-					hx-target="#threads"
-				>
-					<FolderMinusIcon />
-					{t(language, "removeFromProject")}
-				</button>
-			)}
-			{/* biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role. */}
-			<hr role="separator" />
-			<button
-				type="button"
-				role="menuitem"
-				data-variant="destructive"
-				data-delete={`${path}/delete`}
-				data-title={conversation.title}
-				data-keeps={keeps(conversation, language)}
-			>
-				<TrashIcon />
-				{t(language, "delete")}
-			</button>
-		</>
-	);
-}
-
-/**
- * The dialogs behind the menus' Rename, Add to project and Delete, one of each for the page: app/sidebar.js points them
- * at the thread or the project whose menu opened them. Delete asks first because it cannot be undone: the thread's data
- * is erased at the next start.
- */
-export function ThreadDialogs({ projects, language }: { projects: readonly ProjectSummary[]; language: Language }) {
-	return (
-		<>
-			<Dialog
-				id="rename-dialog"
-				labelledBy="rename-dialog-title"
-				close={t(language, "close")}
-				header={<h2 id="rename-dialog-title">{t(language, "renameThread")}</h2>}
-			>
-				<section>
-					<form id="rename-form" class="form">
-						<input
-							class="input"
-							type="text"
-							name="title"
-							aria-label={t(language, "threadTitle")}
-							autocomplete="off"
-							required
-						/>
-					</form>
-				</section>
-				<footer>
-					<DialogCancel language={language} />
-					<button class="btn" type="submit" form="rename-form">
-						{t(language, "save")}
-					</button>
-				</footer>
-			</Dialog>
-
-			{/* Add to a project, from a thread's menu: pick one in the combobox, or make one (New project, which the
-			    Projects page opens directly). app/sidebar.js shows one mode or the other and posts the pick. */}
-			<Dialog
-				id="project-dialog"
-				labelledBy="project-dialog-title"
-				close={t(language, "close")}
-				header={
-					<h2 id="project-dialog-title">
-						<span data-project-mode="pick">{t(language, "pickProject")}</span>
-						<span data-project-mode="create">{t(language, "newProject")}</span>
-					</h2>
-				}
-			>
-				<section class="project-dialog-body">
-					<form id="project-pick-form" class="form grid gap-4" data-project-mode="pick">
-						<input type="hidden" name="conversation" />
-						<div class="grid gap-2">
-							<label class="label" for="project-pick-input">
-								{t(language, "projectToPick")}
-							</label>
-							<div id="project-pick" class="combobox w-full">
-								<input
-									class="input"
-									id="project-pick-input"
-									type="text"
-									role="combobox"
-									placeholder={t(language, "searchProjects")}
-									autocomplete="off"
-									autocorrect="off"
-									spellcheck={false}
-									aria-autocomplete="list"
-									aria-expanded="false"
-									aria-controls="project-pick-listbox"
-								/>
-								<span class="combobox-trigger-icon">
-									<ChevronDownIcon />
-								</span>
-								<div id="project-pick-popover" data-popover aria-hidden="true">
-									<div
-										role="listbox"
-										id="project-pick-listbox"
-										aria-orientation="vertical"
-										data-empty={t(language, "noProjectMatch")}
-									>
-										{projects.map((project) => (
-											// biome-ignore lint/a11y/useFocusableInteractive: Basecoat's combobox keeps the focus in its input and marks the option it highlights with aria-activedescendant.
-											<div role="option" data-value={String(project.id)}>
-												{project.family ? <UsersIcon /> : <FolderIcon />}
-												<span class="truncate">{project.title}</span>
-											</div>
-										))}
-									</div>
-								</div>
-								<input type="hidden" name="project" value="" />
-							</div>
-						</div>
-						<p class="text-sm text-muted-foreground">{t(language, "familyProjectHint")}</p>
-						<p class="text-sm text-destructive" role="alert" data-project-error hidden>
-							{t(language, "pickProjectFirst")}
-						</p>
-						<button
-							class="btn justify-self-start"
-							data-variant="ghost"
-							data-size="sm"
-							type="button"
-							data-project-create
-						>
-							<PlusIcon />
-							{t(language, "newProject")}
-						</button>
-					</form>
-					{/* The conversation whose menu opened it goes into the new project (app/sidebar.js); from the Projects page,
-					    none does. */}
-					<form id="project-form" class="form grid gap-4" hx-post="/projects" hx-swap="none" data-project-mode="create">
-						<input type="hidden" name="conversation" />
-						<div class="grid gap-2">
-							<label class="label" for="project-title-field">
-								{t(language, "projectName")}
-							</label>
-							<input
-								class="input"
-								id="project-title-field"
-								type="text"
-								name="title"
-								maxlength={NOTE_TITLE_MAX}
-								autocomplete="off"
-								required
-							/>
-						</div>
-						<div class="grid gap-2">
-							<label class="label" for="project-summary-field">
-								{t(language, "projectSummary")}
-							</label>
-							<input
-								class="input"
-								id="project-summary-field"
-								type="text"
-								name="summary"
-								maxlength={NOTE_SUMMARY_MAX}
-								autocomplete="off"
-							/>
-							<p class="text-sm text-muted-foreground">{t(language, "projectSummaryHint")}</p>
-						</div>
-						<p class="text-sm text-destructive" role="alert" data-project-error hidden />
-					</form>
-				</section>
-				<footer>
-					<DialogCancel language={language} />
-					<button class="btn" type="submit" form="project-pick-form" data-project-mode="pick">
-						{t(language, "addToProjectDone")}
-					</button>
-					<button class="btn" type="submit" form="project-form" data-project-mode="create">
-						{t(language, "createProject")}
-					</button>
-				</footer>
-			</Dialog>
-
-			<Dialog
-				id="delete-dialog"
-				labelledBy="delete-dialog-title"
-				describedBy="delete-dialog-detail"
-				alert
-				header={
-					<>
-						<h2 id="delete-dialog-title">{t(language, "deleteThread")}</h2>
-						<p id="delete-dialog-detail">{t(language, "deleteThreadDetail")}</p>
-					</>
-				}
-			>
-				<section>
-					<p class="truncate font-medium" data-delete-name />
-					<p class="mt-2 text-sm text-muted-foreground" data-delete-keeps hidden />
-				</section>
-				<footer>
-					<DialogCancel language={language} />
-					<button class="btn" data-variant="destructive" type="button" data-delete-confirm>
-						{t(language, "delete")}
-					</button>
-				</footer>
-			</Dialog>
-
-			<ProjectDeleteDialog language={language} />
-		</>
-	);
-}
-
-/**
- * A project's Delete, asked first, from its page's menu or its row's: the conversations stay, out of any project, and
- * the library's files go but in the conversations they were given to. The person keeps the note, the default, or
- * moves it to the trash too. app/sidebar.js names the project and posts the choice.
- */
-function ProjectDeleteDialog({ language }: { language: Language }) {
-	return (
-		<Dialog
-			id="project-delete-dialog"
-			labelledBy="project-delete-title"
-			describedBy="project-delete-detail"
-			alert
-			close={t(language, "close")}
-			header={
-				<>
-					<h2 id="project-delete-title">{t(language, "deleteProjectQuestion")}</h2>
-					<p id="project-delete-detail">{t(language, "deleteProjectDetail")}</p>
-				</>
-			}
-		>
-			<section>
-				<p class="mb-3 truncate font-medium" data-project-delete-name />
-				<form id="project-delete-form" class="form grid gap-3">
-					<fieldset class="grid gap-3">
-						<legend class="sr-only">{t(language, "projectNote")}</legend>
-						<label class="label gap-3 font-normal">
-							<input class="input" type="radio" name="note" value="keep" checked />
-							{t(language, "keepProjectNote")}
-						</label>
-						<label class="label gap-3 font-normal">
-							<input class="input" type="radio" name="note" value="trash" />
-							{t(language, "trashProjectNote")}
-						</label>
-					</fieldset>
-				</form>
-			</section>
-			<footer>
-				<DialogCancel language={language} />
-				<button class="btn" data-variant="destructive" type="submit" form="project-delete-form">
-					{t(language, "deleteProject")}
-				</button>
-			</footer>
-		</Dialog>
 	);
 }

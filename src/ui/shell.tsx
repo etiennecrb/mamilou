@@ -6,13 +6,15 @@ import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/chat-list.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
+import { projectsOf } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
 import { PanelLeftIcon } from "./icons.tsx";
 import { SearchDialog } from "./search.tsx";
 import { SettingsDialog, type Viewer } from "./settings.tsx";
-import { type PageOpen, projectsOf, Sidebar, ThreadDialogs } from "./sidebar.tsx";
+import { type PageOpen, Sidebar } from "./sidebar.tsx";
 import type { Theme } from "./theme.ts";
+import { ThreadDialogs } from "./thread-dialogs.tsx";
 
 /** Where the page's modules are served (`public/app/`), under the asset version: `/app/<version>/main.js`. */
 export const APP_MODULES = "/app/";
