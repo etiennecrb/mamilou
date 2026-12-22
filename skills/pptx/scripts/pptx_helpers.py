@@ -8,8 +8,10 @@ Positions and sizes are python-pptx lengths (Inches(1), Cm(2), Pt(12)); colors a
 """
 
 import copy
+from contextlib import suppress
+from io import BytesIO
 
-from PIL import Image
+from PIL import Image, ImageOps, JpegImagePlugin
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -31,6 +33,8 @@ __all__ = [
     "widescreen",
 ]
 
+ORIENTATION = 0x0112  # the EXIF tag of how a photo is to be turned
+RELATIONSHIPS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT, "justify": PP_ALIGN.JUSTIFY}
 ANCHOR = {"top": MSO_ANCHOR.TOP, "middle": MSO_ANCHOR.MIDDLE, "bottom": MSO_ANCHOR.BOTTOM}
 
@@ -207,19 +211,38 @@ def add_box(slide, left, top, width, height, fill="F2F2F2", line=None, rounded=F
     return shape
 
 
+def _upright(path):
+    """What to put in the deck for the picture at `path`, and its size: the file itself or, for one stored on its side
+    or that holds a second picture, a copy upright and alone, of the same quality and colours. A file cut short has no
+    copy: PowerPoint shows what there is of it."""
+    with Image.open(path) as image:
+        photo = image.format in ("JPEG", "MPO")
+        if image.format == "MPO" or image.getexif().get(ORIENTATION, 1) != 1:
+            kept = {"icc_profile": image.info.get("icc_profile")}
+            if photo:
+                kept |= {"qtables": image.quantization, "subsampling": JpegImagePlugin.get_sampling(image)}
+            with suppress(OSError):
+                upright = ImageOps.exif_transpose(image)
+                copied = BytesIO()
+                upright.save(copied, "JPEG" if photo else image.format, **kept)
+                return copied, upright.size
+        return str(path), image.size
+
+
 def add_picture_fit(slide, path, left, top, width, height, mode="contain"):
     """A picture fitted to a box without stretching it: "contain" shows all of it, centred in the box; "cover" fills
-    the box and crops what overflows, centred."""
-    with Image.open(path) as image:
-        ratio = image.width / image.height
+    the box and crops what overflows, centred. A photo its phone stored on its side is turned upright, since PowerPoint
+    shows it as stored, and one that holds a second picture (MPO) goes in without it, since python-pptx refuses it."""
+    source, size = _upright(path)
+    ratio = size[0] / size[1]
     box_ratio = width / height
     if mode == "contain":
         if ratio > box_ratio:
             w, h = width, int(width / ratio)
         else:
             w, h = int(height * ratio), height
-        return slide.shapes.add_picture(str(path), left + (width - w) // 2, top + (height - h) // 2, w, h)
-    picture = slide.shapes.add_picture(str(path), left, top, width, height)
+        return slide.shapes.add_picture(source, left + (width - w) // 2, top + (height - h) // 2, w, h)
+    picture = slide.shapes.add_picture(source, left, top, width, height)
     if ratio > box_ratio:
         excess = 1 - box_ratio / ratio
         picture.crop_left = picture.crop_right = excess / 2
@@ -276,17 +299,20 @@ def duplicate_slide(deck, index: int):
             renamed[key] = copy_slide.part.relate_to(rel.target_ref, rel.reltype, is_external=True)
         else:
             renamed[key] = copy_slide.part.relate_to(rel.target_part, rel.reltype)
-    tree = copy_slide.shapes._spTree
-    for element in source.shapes._spTree.iterchildren():
-        if element.tag in (qn("p:nvGrpSpPr"), qn("p:grpSpPr")):
-            continue
+
+    def copied(element):
+        """A copy of `element` whose links (a picture's r:embed, a diagram's r:dm...) go by the new slide's names."""
         clone = copy.deepcopy(element)
         for node in clone.iter():
-            for attribute in (qn("r:embed"), qn("r:link"), qn("r:id")):
-                if node.get(attribute) in renamed:
-                    node.set(attribute, renamed[node.get(attribute)])
-        tree.append(clone)
+            for name, value in node.attrib.items():
+                if name.startswith(RELATIONSHIPS) and value in renamed:
+                    node.set(name, renamed[value])
+        return clone
+
+    for element in source.shapes._spTree.iterchildren():
+        if element.tag not in (qn("p:nvGrpSpPr"), qn("p:grpSpPr")):
+            copy_slide.shapes._spTree.append(copied(element))
     background = source._element.cSld.bg
     if background is not None:
-        copy_slide._element.cSld.insert(0, copy.deepcopy(background))
+        copy_slide._element.cSld.insert(0, copied(background))
     return copy_slide

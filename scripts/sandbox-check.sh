@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks the local sandbox's image (docker/sandbox.Dockerfile) in a container shut in as the app makes one: a numeric
 # user with no passwd entry, no network, a read-only root, no capability, /tmp a small tmpfs and HOME the only folder it
-# writes in, with the skills mounted read-only. The programs the skills call each do real work there. CI runs it.
+# writes in, with the skills mounted read-only. The programs the skills call each do real work there, and the skills'
+# scripts pass scripts/skills-check.py. CI runs it.
 #
 #   scripts/sandbox-check.sh [image]          # mamilou-sandbox by default
 set -Eeuo pipefail
@@ -19,7 +20,7 @@ shut_in=(
 	--network none --read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=256m" --cap-drop ALL
 	--security-opt no-new-privileges
 	--memory 1g --memory-swap 1g --cpus 2 --pids-limit 1024 --user 100001:100001 -e HOME=/work/1 -w /work/1
-	-v "${home}/1:/work/1" -v "${root}/skills:/opt/mamilou/skills:ro"
+	-v "${home}/1:/work/1" -v "${root}/skills:/opt/mamilou/skills:ro" -v "${root}/scripts:/opt/mamilou/scripts:ro"
 )
 status=0
 docker run --rm -i "${shut_in[@]}" "${image}" bash -s >"${log}" 2>&1 <<'EOF' || status=$?
@@ -98,6 +99,7 @@ file -b hello.pdf >/dev/null && zip -q notes.zip notes.md && unzip -tq notes.zip
 	git --version >/dev/null && ps -o pid= -p $$ >/dev/null && killall --version 2>/dev/null ||
 	{ echo "an everyday tool is missing or fails"; exit 1; }
 echo "file, zip, unzip, xz, sqlite3, less, bc, git, ps and killall run"
+python3 /opt/mamilou/scripts/skills-check.py
 # The fonts Office documents expect, each found under its own name rather than a fallback.
 for font in "Liberation Sans" "Carlito" "Caladea"; do
 	fc-match "${font}" | grep -q "\"${font}\""
