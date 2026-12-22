@@ -50,11 +50,6 @@ function roomInIndex(data: NotesData) {
 	}
 }
 
-function withoutKey<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
-	const { [key]: _, ...rest } = value;
-	return rest;
-}
-
 /** The lines of `before` that `after` no longer holds, as a rewrite's report quotes them. */
 function droppedLines(before: string, after: string): string[] {
 	const kept = new Set(after.split("\n").map((line) => line.trim()));
@@ -137,196 +132,228 @@ export function touched(note: Note, by: Source): Note {
 }
 
 /**
- * `data` after `edit`, made by `by` for `audience`: `data` holds the notes `audience` sees (`notesFor`), and a note it
- * starts is its person's, or the family's. Everything it asks applies, or nothing does: the first part that cannot be
- * made throws a NoteError saying why. The notes it does not change keep their identity, so the caller writes only the
- * others.
+ * An edit under way: each step below makes one part of what `edit` asks and says what it did, and throws a NoteError
+ * saying why when that part cannot be made.
  */
-export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience: Audience = FAMILY): EditResult {
-	const next: NotesData = { ...data, notes: [...data.notes] };
-	const changed = new Set<number>();
-	const said: string[] = [];
-	/** Store a note's new value in `next`, in its place, or at the end for a new one. */
-	const put = (note: Note) => {
-		const index = next.notes.findIndex((candidate) => candidate.id === note.id);
-		if (index === -1) {
-			next.notes.push(note);
-		} else {
-			next.notes[index] = note;
-			changed.add(note.id);
-		}
-	};
+type Draft = {
+	edit: NoteEdit;
+	by: Source;
+	/** The notes, with a note merged into as the merge leaves it. */
+	data: NotesData;
+	/** The note edited, a copy the steps change in place, stored in `data` once they are all made. */
+	note: Note;
+	said: string[];
+	/** The notes stored in `data` that were there before. */
+	changed: Set<number>;
+};
 
-	let note: Note;
-	/** The note as it was, to tell whether the edit changed it: text already there changes nothing. */
-	let original = "";
-	const created = edit.create === true;
-	if (created) {
-		const title = titleOf(edit.note);
-		const other = nameTaken(next, title);
-		if (other !== undefined) {
-			throw new NoteError(`${title} already names ${other.title} (#${other.id}): edit that note instead.`);
-		}
-		const summary = summaryOf(edit.summary ?? "");
-		if (summary === "") {
-			throw new NoteError(
-				"Give the new note a summary: its line in the index, saying what it holds and when it helps.",
-			);
-		}
-		roomInIndex(next);
-		const id = next.next;
-		next.next += 1;
-		const owner = ownerFor(audience);
-		note = {
-			id,
-			...(owner === undefined ? {} : { owner }),
-			title,
-			summary,
-			aliases: [],
-			body: "",
-			revision: 0,
-			conversations: [],
-			state: "active",
-			created: by,
-			changed: by,
-		};
-		said.push(
-			owner === undefined
-				? `Created ${title} (#${note.id}), the family's: everyone in it reads it.`
-				: `Created ${title} (#${note.id}), which only this person's conversations read.`,
-		);
+/** Store `note` in the draft's notes: in its place, or at the end for a new one. */
+function put({ data, changed }: Draft, note: Note) {
+	const index = data.notes.findIndex((candidate) => candidate.id === note.id);
+	if (index === -1) {
+		data.notes.push(note);
 	} else {
-		note = plain(noteOf(next, edit.note));
-		original = JSON.stringify(note);
+		data.notes[index] = note;
+		changed.add(note.id);
 	}
-	const special = note.special;
-	const fixed = (what: string) => {
-		if (special !== undefined) {
-			throw new NoteError(`${note.title} ${what}`);
-		}
-	};
+}
 
-	const changeState = () => {
-		if (edit.state === undefined || edit.state === note.state) {
-			return;
-		}
-		fixed("is always active: it can be neither archived nor moved to the trash.");
-		// The project goes first, from its page, where the person keeps its note or moves it to the trash with it. Only
-		// they archive a project, or bring it back, there too, with an edit that names the project (`project: true`):
-		// its note's state is the project's.
-		if (note.project === true && edit.state === "trashed") {
-			throw new NoteError(
-				`${note.title} is a project's note: it stays while the project does. Only the person deletes the project, on its page.`,
-			);
-		}
-		if (note.project === true && (by.by !== "page" || edit.project !== true)) {
-			throw new NoteError(
-				`${note.title} is a project's note: only the person archives the project, or brings it back, on its page.`,
-			);
-		}
-		if (edit.state === "active") {
-			roomInIndex(next);
-		}
-		note = { ...withoutKey(withoutKey(note, "trashed"), "mergedInto"), state: edit.state };
-		if (edit.state === "trashed") {
-			note.trashed = by.at;
-			said.push(`Moved ${note.title} to the trash, where the person can restore it for ${TRASH_DAYS} days.`);
-		} else {
-			said.push(edit.state === "archived" ? `Archived ${note.title}.` : `${note.title} is active again.`);
-		}
-	};
-	// A note leaves the trash before anything else changes in it; it goes there, or to the archive, last.
-	const leaving = note.state === "trashed";
-	if (leaving) {
-		changeState();
+/** Refuse for the special note what only a topic note takes; `why` ends the sentence its title starts. */
+function topicOnly(note: Note, why: string) {
+	if (note.special !== undefined) {
+		throw new NoteError(`${note.title} ${why}`);
 	}
-	if (note.state === "trashed" && changesContent(edit)) {
-		throw new NoteError(`${note.title} is in the trash: restore it first, with state "active".`);
-	}
+}
 
-	if (edit.title !== undefined) {
-		fixed("cannot be renamed.");
-		const title = titleOf(edit.title);
-		if (title !== note.title) {
-			const other = nameTaken(next, title, note.id);
-			if (other !== undefined) {
-				throw new NoteError(`${title} already names ${other.title} (#${other.id}).`);
-			}
-			const old = note.title;
-			note.title = title;
-			note.aliases = aliasesOf(next, [...note.aliases, old], title, note.id);
-			said.push(`Renamed ${old} to ${title}, which stays another name for it.`);
-		}
+/** The note `edit` starts, `owner`'s or the family's, with the next id of `data`. */
+function startedNote(data: NotesData, edit: NoteEdit, by: Source, owner: string | undefined): Note {
+	const title = titleOf(edit.note);
+	const other = nameTaken(data, title);
+	if (other !== undefined) {
+		throw new NoteError(`${title} already names ${other.title} (#${other.id}): edit that note instead.`);
 	}
-	if (edit.summary !== undefined && !created) {
-		fixed("has no summary: the prompt holds it whole.");
-		const summary = summaryOf(edit.summary);
-		if (summary === "") {
-			throw new NoteError("A note's summary cannot be empty.");
-		}
-		if (summary !== note.summary) {
-			note.summary = summary;
-			// A summary written again is the writer's own: nothing of theirs was improved.
-			note = withoutKey(note, "summaryYours");
-			said.push("Changed its summary.");
-		}
+	const summary = summaryOf(edit.summary ?? "");
+	if (summary === "") {
+		throw new NoteError("Give the new note a summary: its line in the index, saying what it holds and when it helps.");
 	}
-	if (edit.project !== undefined && edit.project !== (note.project === true)) {
-		if (by.by !== "page") {
-			throw new NoteError("Only the person makes a project, or deletes one, on its page.");
-		}
-		fixed("cannot be a project.");
-		note = edit.project ? { ...note, project: true } : withoutKey(withoutKey(note, "project"), "summaryYours");
-		said.push(edit.project ? `${note.title} is a project.` : `${note.title} is no longer a project.`);
+	roomInIndex(data);
+	const id = data.next;
+	data.next += 1;
+	return {
+		id,
+		...(owner === undefined ? {} : { owner }),
+		title,
+		summary,
+		aliases: [],
+		body: "",
+		revision: 0,
+		conversations: [],
+		state: "active",
+		created: by,
+		changed: by,
+	};
+}
+
+function draftOf(notes: NotesData, edit: NoteEdit, by: Source, audience: Audience): Draft {
+	const data: NotesData = { ...notes, notes: [...notes.notes] };
+	const changed = new Set<number>();
+	if (edit.create !== true) {
+		return { edit, by, data, note: plain(noteOf(data, edit.note)), said: [], changed };
 	}
-	if (edit.family === true && note.owner !== undefined) {
-		if (by.by !== "page" || by.person !== note.owner) {
-			throw new NoteError(
-				`Only the person whose note ${note.title} is gives it to the family, on its page or from its chip under the answer that started it.`,
-			);
-		}
-		note = withoutKey(note, "owner");
-		said.push(`${note.title} is the family's now: everyone in it reads it.`);
+	const owner = ownerFor(audience);
+	const note = startedNote(data, edit, by, owner);
+	const readers =
+		owner === undefined ? "the family's: everyone in it reads it." : "which only this person's conversations read.";
+	return { edit, by, data, note, said: [`Created ${note.title} (#${note.id}), ${readers}`], changed };
+}
+
+function changeState({ edit, by, data, note, said }: Draft) {
+	const { state } = edit;
+	if (state === undefined || state === note.state) {
+		return;
 	}
-	if (edit.aliases !== undefined) {
-		fixed("has no other names.");
-		note.aliases = aliasesOf(next, edit.aliases, note.title, note.id);
-		said.push(
-			note.aliases.length === 0 ? "It has no other names now." : `Its other names: ${note.aliases.join(", ")}.`,
+	topicOnly(note, "is always active: it can be neither archived nor moved to the trash.");
+	// The project goes first, from its page, where the person keeps its note or moves it to the trash with it. Only
+	// they archive a project, or bring it back, there too, with an edit that names the project (`project: true`):
+	// its note's state is the project's.
+	if (note.project === true && state === "trashed") {
+		throw new NoteError(
+			`${note.title} is a project's note: it stays while the project does. Only the person deletes the project, on its page.`,
 		);
 	}
-
-	/** Its text before this edit changes it. */
-	const before = note.body;
-	if (edit.text !== undefined) {
-		if (!created && edit.revision === undefined) {
-			throw new NoteError(
-				`A whole new text names the revision it was written from: open ${note.title} and give its revision.`,
-			);
-		}
-		if (!created && edit.revision !== note.revision) {
-			throw new NoteError(
-				`${note.title} changed since revision ${edit.revision}: it is at revision ${note.revision}. Open it again and redo your change on what it holds now.`,
-			);
-		}
-		// note_open's heading lines describe the note and are not in it: a rewrite that starts with them would keep them
-		// as its text, as one did.
-		if (/^#[^\n]*\(#\d+\)\s*\n+Page: \/notes\/\d+/.test(edit.text.trim())) {
-			throw new NoteError(
-				"Give the note's text alone, without the title, page, revision and summary lines note_open shows above it.",
-			);
-		}
-		note.body = visible(edit.text).trim();
-		if (note.body !== before) {
-			const dropped = droppedLines(before, note.body);
-			const quoted = dropped.slice(0, DROPPED_SHOWN).map((line) => quote(cut(line, DROPPED_LINE_MAX)));
-			said.push(
-				dropped.length === 0
-					? "Rewrote its text, dropping no line."
-					: `Rewrote its text, dropping ${dropped.length} line(s): ${quoted.join(", ")}${dropped.length > DROPPED_SHOWN ? ", …" : ""}.`,
-			);
-		}
+	if (note.project === true && (by.by !== "page" || edit.project !== true)) {
+		throw new NoteError(
+			`${note.title} is a project's note: only the person archives the project, or brings it back, on its page.`,
+		);
 	}
+	if (state === "active") {
+		roomInIndex(data);
+	}
+	delete note.trashed;
+	delete note.mergedInto;
+	note.state = state;
+	if (state === "trashed") {
+		note.trashed = by.at;
+		said.push(`Moved ${note.title} to the trash, where the person can restore it for ${TRASH_DAYS} days.`);
+	} else {
+		said.push(state === "archived" ? `Archived ${note.title}.` : `${note.title} is active again.`);
+	}
+}
+
+function changeTitle({ edit, data, note, said }: Draft) {
+	if (edit.title === undefined) {
+		return;
+	}
+	topicOnly(note, "cannot be renamed.");
+	const title = titleOf(edit.title);
+	const old = note.title;
+	if (title === old) {
+		return;
+	}
+	const other = nameTaken(data, title, note.id);
+	if (other !== undefined) {
+		throw new NoteError(`${title} already names ${other.title} (#${other.id}).`);
+	}
+	note.title = title;
+	note.aliases = aliasesOf(data, [...note.aliases, old], title, note.id);
+	said.push(`Renamed ${old} to ${title}, which stays another name for it.`);
+}
+
+/** The summary of a note that was there; a new one starts with its own. */
+function changeSummary({ edit, note, said }: Draft) {
+	if (edit.summary === undefined || edit.create === true) {
+		return;
+	}
+	topicOnly(note, "has no summary: the prompt holds it whole.");
+	const summary = summaryOf(edit.summary);
+	if (summary === "") {
+		throw new NoteError("A note's summary cannot be empty.");
+	}
+	if (summary !== note.summary) {
+		note.summary = summary;
+		// A summary written again is the writer's own: nothing of theirs was improved.
+		delete note.summaryYours;
+		said.push("Changed its summary.");
+	}
+}
+
+function changeProject({ edit, by, note, said }: Draft) {
+	if (edit.project === undefined || edit.project === (note.project === true)) {
+		return;
+	}
+	if (by.by !== "page") {
+		throw new NoteError("Only the person makes a project, or deletes one, on its page.");
+	}
+	topicOnly(note, "cannot be a project.");
+	if (edit.project) {
+		note.project = true;
+		said.push(`${note.title} is a project.`);
+	} else {
+		delete note.project;
+		delete note.summaryYours;
+		said.push(`${note.title} is no longer a project.`);
+	}
+}
+
+function giveToFamily({ edit, by, note, said }: Draft) {
+	if (edit.family !== true || note.owner === undefined) {
+		return;
+	}
+	if (by.by !== "page" || by.person !== note.owner) {
+		throw new NoteError(
+			`Only the person whose note ${note.title} is gives it to the family, on its page or from its chip under the answer that started it.`,
+		);
+	}
+	delete note.owner;
+	said.push(`${note.title} is the family's now: everyone in it reads it.`);
+}
+
+function changeAliases({ edit, data, note, said }: Draft) {
+	if (edit.aliases === undefined) {
+		return;
+	}
+	topicOnly(note, "has no other names.");
+	note.aliases = aliasesOf(data, edit.aliases, note.title, note.id);
+	said.push(note.aliases.length === 0 ? "It has no other names now." : `Its other names: ${note.aliases.join(", ")}.`);
+}
+
+/** The whole text at once, written from the revision it names. */
+function rewriteText({ edit, note, said }: Draft) {
+	if (edit.text === undefined) {
+		return;
+	}
+	if (edit.create !== true && edit.revision === undefined) {
+		throw new NoteError(
+			`A whole new text names the revision it was written from: open ${note.title} and give its revision.`,
+		);
+	}
+	if (edit.create !== true && edit.revision !== note.revision) {
+		throw new NoteError(
+			`${note.title} changed since revision ${edit.revision}: it is at revision ${note.revision}. Open it again and redo your change on what it holds now.`,
+		);
+	}
+	// note_open's heading lines describe the note and are not in it: a rewrite that starts with them would keep them as
+	// its text, as one did.
+	if (/^#[^\n]*\(#\d+\)\s*\n+Page: \/notes\/\d+/.test(edit.text.trim())) {
+		throw new NoteError(
+			"Give the note's text alone, without the title, page, revision and summary lines note_open shows above it.",
+		);
+	}
+	const text = visible(edit.text).trim();
+	if (text === note.body) {
+		return;
+	}
+	const dropped = droppedLines(note.body, text);
+	const quoted = dropped.slice(0, DROPPED_SHOWN).map((line) => quote(cut(line, DROPPED_LINE_MAX)));
+	note.body = text;
+	said.push(
+		dropped.length === 0
+			? "Rewrote its text, dropping no line."
+			: `Rewrote its text, dropping ${dropped.length} line(s): ${quoted.join(", ")}${dropped.length > DROPPED_SHOWN ? ", …" : ""}.`,
+	);
+}
+
+function replaceText({ edit, note, said }: Draft) {
 	for (const change of edit.replace ?? []) {
 		const old = change.old;
 		if (old === "") {
@@ -347,6 +374,9 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 		note.body = note.body.replace(old, () => replacement).trim();
 		said.push("Changed its text.");
 	}
+}
+
+function tickLines({ edit, note, said }: Draft) {
 	for (const change of edit.lines ?? []) {
 		const lines = note.body.split("\n");
 		const at = lineAt(lines, change.line, change.text, note.title);
@@ -361,94 +391,113 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 			said.push(change.done ? "Ticked a line." : "Unticked a line.");
 		}
 	}
-	if (edit.append !== undefined) {
-		const text = visible(edit.append).trim();
-		if (text !== "") {
-			note.body = note.body === "" ? text : `${note.body}\n\n${text}`;
-			said.push("Added to its text.");
-		}
+}
+
+function appendText({ edit, note, said }: Draft) {
+	const text = visible(edit.append ?? "").trim();
+	if (text !== "") {
+		note.body = note.body === "" ? text : `${note.body}\n\n${text}`;
+		said.push("Added to its text.");
 	}
-	if (note.body.length > NOTE_BODY_MAX) {
+}
+
+/** Refuse a text over what the note may hold; it was `before` characters long. */
+function checkLength({ special, title, body }: Note, before: number) {
+	if (body.length > NOTE_BODY_MAX) {
 		throw new NoteError(
-			`${note.title} would hold ${note.body.length} characters, over a note's ${NOTE_BODY_MAX}: it holds ${before.length} now. Split it, or move part of it to another note.`,
+			`${title} would hold ${body.length} characters, over a note's ${NOTE_BODY_MAX}: it holds ${before} now. Split it, or move part of it to another note.`,
 		);
 	}
-	if (special !== undefined && note.body.length > SPECIAL_LIMITS[special]) {
+	if (special !== undefined && body.length > SPECIAL_LIMITS[special]) {
 		throw new NoteError(
-			`${note.title} would hold ${note.body.length} characters, over its ${SPECIAL_LIMITS[special]}. Rewrite it shorter with text and its revision, merging or dropping lines, or keep in a topic's note what only matters there.`,
+			`${title} would hold ${body.length} characters, over its ${SPECIAL_LIMITS[special]}. Rewrite it shorter with text and its revision, merging or dropping lines, or keep in a topic's note what only matters there.`,
 		);
 	}
+}
 
-	if (edit.mergeInto !== undefined) {
-		fixed("cannot be merged into another note.");
-		const target = plain(noteOf(next, edit.mergeInto));
-		if (target.id === note.id) {
-			throw new NoteError("A note cannot be merged into itself.");
-		}
-		if (target.special !== undefined) {
-			throw new NoteError(
-				`Nothing is merged into ${target.title}: add what belongs there with append, then archive this note.`,
-			);
-		}
-		if (target.state === "trashed") {
-			throw new NoteError(`${target.title} is in the trash: restore it before merging into it.`);
-		}
-		if (target.state === "archived") {
-			throw new NoteError(`${target.title} is archived: make it active again before merging into it.`);
-		}
-		if (note.project === true || target.project === true) {
-			throw new NoteError(
-				"A project is never merged: its conversations and files belong to it. Add what belongs there with append, then archive the other note.",
-			);
-		}
-		// What one person keeps never goes where the family reads it, or the other way round, by a merge.
-		if (note.owner !== target.owner) {
-			throw new NoteError(
-				`${note.title} and ${target.title} are not read by the same people: move with append only what belongs in ${target.title}.`,
-			);
-		}
-		if (note.body !== "") {
-			target.body = target.body === "" ? note.body : `${target.body}\n\n## ${note.title}\n\n${note.body}`;
-		}
-		if (target.body.length > NOTE_BODY_MAX) {
-			throw new NoteError(`${target.title} cannot take all of ${note.title}: it would be over a note's size.`);
-		}
-		// The merged note's names answer for the note it went into, which is active and so found first; the archived
-		// note keeps its title, for the page.
-		const names: string[] = [];
-		for (const name of [...target.aliases, note.title, ...note.aliases]) {
-			const lower = name.toLowerCase();
-			if (lower !== target.title.toLowerCase() && !names.some((known) => known.toLowerCase() === lower)) {
-				names.push(name);
-			}
-		}
-		// Every name must come along, or one would find the empty archived note instead.
-		if (names.length > ALIASES_MAX) {
-			throw new NoteError(
-				`${target.title} cannot take the names of ${note.title}: it would have more than ${ALIASES_MAX} other names. Give either fewer aliases first.`,
-			);
-		}
-		put(touched({ ...target, aliases: names }, by));
-		note = {
-			...withoutKey(note, "trashed"),
-			body: "",
-			aliases: [],
-			state: "archived",
-			mergedInto: target.id,
-		};
-		said.push(`Merged it into ${target.title} (#${target.id}), and archived it.`);
+/** Refuse to merge `note` into `target`, for what either is. */
+function checkMerge(note: Note, target: Note) {
+	if (target.id === note.id) {
+		throw new NoteError("A note cannot be merged into itself.");
 	}
+	if (target.special !== undefined) {
+		throw new NoteError(
+			`Nothing is merged into ${target.title}: add what belongs there with append, then archive this note.`,
+		);
+	}
+	if (target.state === "trashed") {
+		throw new NoteError(`${target.title} is in the trash: restore it before merging into it.`);
+	}
+	if (target.state === "archived") {
+		throw new NoteError(`${target.title} is archived: make it active again before merging into it.`);
+	}
+	if (note.project === true || target.project === true) {
+		throw new NoteError(
+			"A project is never merged: its conversations and files belong to it. Add what belongs there with append, then archive the other note.",
+		);
+	}
+	// What one person keeps never goes where the family reads it, or the other way round, by a merge.
+	if (note.owner !== target.owner) {
+		throw new NoteError(
+			`${note.title} and ${target.title} are not read by the same people: move with append only what belongs in ${target.title}.`,
+		);
+	}
+}
 
-	if (!leaving) {
-		changeState();
+/**
+ * The other names of `target` once `note` is merged into it: its own and all of the note's, which answer for it from
+ * then on. Every name must come along, or one would find the empty archived note instead.
+ */
+function mergedNames(note: Note, target: Note): string[] {
+	const names: string[] = [];
+	for (const name of [...target.aliases, note.title, ...note.aliases]) {
+		const lower = name.toLowerCase();
+		if (lower !== target.title.toLowerCase() && !names.some((known) => known.toLowerCase() === lower)) {
+			names.push(name);
+		}
 	}
-	// A summary left as it was while the text changed went on announcing what a note no longer held: the model is told
-	// what it says. Not for boxes ticked or unticked alone, which leave what the note holds as it was, nor ever to the
-	// person: the page shows the summary beside the text.
+	if (names.length > ALIASES_MAX) {
+		throw new NoteError(
+			`${target.title} cannot take the names of ${note.title}: it would have more than ${ALIASES_MAX} other names. Give either fewer aliases first.`,
+		);
+	}
+	return names;
+}
+
+/** Move the note's text and names to another, and archive it: it keeps its title, for the page. */
+function mergeNote(draft: Draft) {
+	const { edit, by, data, note, said } = draft;
+	if (edit.mergeInto === undefined) {
+		return;
+	}
+	topicOnly(note, "cannot be merged into another note.");
+	const target = plain(noteOf(data, edit.mergeInto));
+	checkMerge(note, target);
+	if (note.body !== "") {
+		target.body = target.body === "" ? note.body : `${target.body}\n\n## ${note.title}\n\n${note.body}`;
+	}
+	if (target.body.length > NOTE_BODY_MAX) {
+		throw new NoteError(`${target.title} cannot take all of ${note.title}: it would be over a note's size.`);
+	}
+	target.aliases = mergedNames(note, target);
+	put(draft, touched(target, by));
+	note.body = "";
+	note.aliases = [];
+	note.state = "archived";
+	note.mergedInto = target.id;
+	said.push(`Merged it into ${target.title} (#${target.id}), and archived it.`);
+}
+
+/**
+ * A summary left as it was while the text changed went on announcing what a note no longer held: the model is told what
+ * it says. Not for boxes ticked or unticked alone, which leave what the note holds as it was, nor ever to the person:
+ * the page shows the summary beside the text.
+ */
+function remindOfSummary({ edit, by, note, said }: Draft, before: string) {
 	if (
 		by.by === "chat" &&
-		!created &&
-		special === undefined &&
+		edit.create !== true &&
+		note.special === undefined &&
 		edit.mergeInto === undefined &&
 		edit.summary === undefined &&
 		unboxed(note.body) !== unboxed(before) &&
@@ -458,20 +507,62 @@ export function applyEdit(data: NotesData, edit: NoteEdit, by: Source, audience:
 			`Its summary still says ${quote(note.summary)}: change it with summary only if that no longer says what the note holds.`,
 		);
 	}
+}
 
-	if (said.length === 0) {
-		said.push("Nothing to change.");
+/** What an edit that did `said` to `note` says of it, for the model. */
+function reportOf(note: Note, said: readonly string[], conversation: number | undefined): string {
+	const did = said.length === 0 ? "Nothing to change." : said.join(" ");
+	const sentences = [`${note.title} (#${note.id}, page ${notePath(note.id)}, revision ${note.revision}): ${did}`];
+	if (note.special !== undefined) {
+		sentences.push(`It holds ${note.body.length} of its ${SPECIAL_LIMITS[note.special]} characters.`);
 	}
+	if (conversation !== undefined) {
+		sentences.push(`This conversation's page: /c/${conversation}.`);
+	}
+	return sentences.join(" ");
+}
+
+/**
+ * `notes` after `edit`, made by `by` for `audience`: `notes` holds the notes `audience` sees (`notesFor`), and a note
+ * it starts is its person's, or the family's. Everything it asks applies, or nothing does: the first part that cannot
+ * be made throws a NoteError saying why. The notes it does not change keep their identity, so the caller writes only
+ * the others.
+ */
+export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience: Audience = FAMILY): EditResult {
+	const draft = draftOf(notes, edit, by, audience);
+	let { note } = draft;
+	/** The note as it was, to tell whether the edit changed it: text already there changes nothing. */
+	const original = edit.create === true ? "" : JSON.stringify(note);
+	const before = note.body;
+
+	// A note leaves the trash before anything else changes in it; it goes there, or to the archive, last.
+	const leaving = note.state === "trashed";
+	if (leaving) {
+		changeState(draft);
+	}
+	if (note.state === "trashed" && changesContent(edit)) {
+		throw new NoteError(`${note.title} is in the trash: restore it first, with state "active".`);
+	}
+	changeTitle(draft);
+	changeSummary(draft);
+	changeProject(draft);
+	giveToFamily(draft);
+	changeAliases(draft);
+	rewriteText(draft);
+	replaceText(draft);
+	tickLines(draft);
+	appendText(draft);
+	checkLength(note, before.length);
+	mergeNote(draft);
+	if (!leaving) {
+		changeState(draft);
+	}
+	remindOfSummary(draft, before);
+
 	if (JSON.stringify(note) !== original) {
 		note = touched(note, by);
-		put(note);
+		put(draft, note);
 	}
-	let report = `${note.title} (#${note.id}, page ${notePath(note.id)}, revision ${note.revision}): ${said.join(" ")}`;
-	if (special !== undefined) {
-		report += ` It holds ${note.body.length} of its ${SPECIAL_LIMITS[special]} characters.`;
-	}
-	if (by.conversation !== undefined) {
-		report += ` This conversation's page: /c/${by.conversation}.`;
-	}
-	return { data: next, note, report, changed: [...changed] };
+	const { data, said, changed } = draft;
+	return { data, note, report: reportOf(note, said, by.conversation), changed: [...changed] };
 }
