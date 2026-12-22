@@ -7,7 +7,7 @@ import type { Agent } from "../agent/agent.ts";
 import { LimitReached } from "../agent/caps.ts";
 import { CatalogError } from "../agent/catalog.ts";
 import { NotYours } from "../agent/conversations.ts";
-import { ForkError } from "../agent/forks.ts";
+import { ForkError } from "../agent/fork-model.ts";
 import { LibraryError } from "../agent/library.ts";
 import { UnknownEntry } from "../agent/model-choice.ts";
 import { NoteError } from "../agent/note-names.ts";

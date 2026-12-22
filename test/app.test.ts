@@ -232,7 +232,7 @@ test("Send now steers a queued message by its id, and one no longer queued, or k
 });
 
 test("an edited message goes to the version it makes, with no text when its files go, and a bad edit or one refused is answered so", async () => {
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const asked: [number, string, string][] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -271,7 +271,7 @@ test("an edited message goes to the version it makes, with no text when its file
 });
 
 test("Ask again goes to the version it makes, and is refused for a message that is no longer the last, or at a limit", async () => {
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const { LimitReached } = await import("../src/agent/caps.ts");
 	const asked: number[] = [];
 	const agent = fake({
@@ -327,7 +327,7 @@ test("Ask again goes to the version it makes, and is refused for a message that 
 
 test("Branch goes to the branch an answer makes, and is refused to a reader who is not the owner or while a run goes on", async () => {
 	const { NotYours } = await import("../src/agent/conversations.ts");
-	const { ForkError } = await import("../src/agent/forks.ts");
+	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const asked: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),

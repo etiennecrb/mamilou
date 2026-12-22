@@ -106,7 +106,7 @@ type ConversationFiles = { files: StoredFile[]; removed?: RemovedFile[]; restore
 
 /**
  * The files a conversation lists, those the person deleted from it, and those to put back in its workspace
- * (`restore`), which only a fork has (`forkIn` in `forks.ts`), until each is put back or let go (`placing.ts`).
+ * (`restore`), which only a fork has (`forkIn` in `fork-making.ts`), until each is put back or let go (`placing.ts`).
  * Version 2 added `removed`, which a version 1 list has none of; `restore` came with no version of its own, and a list
  * without it has nothing to put back.
  */

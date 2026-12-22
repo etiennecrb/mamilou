@@ -1,5 +1,5 @@
 // What the page shows of a conversation's forks, which the interface reads: the view it draws, with what the reader
-// may fork there. No configuration is reached from here.
+// may fork there, and why a fork was refused. No configuration is reached from here.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 
@@ -23,3 +23,6 @@ export type ForkMarks = {
 
 /** A conversation's view as its page draws it: the whole transcript (`wholeView`), and what the reader may fork. */
 export type PageView = ConversationView & { forks?: ForkMarks };
+
+/** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
+export class ForkError extends Error {}
