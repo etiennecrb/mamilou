@@ -342,6 +342,18 @@ test("a connector's name never gives it an id that the pages' addresses or every
 	});
 });
 
+test("two servers proposed at once under one name are two connectors", async () => {
+	await withCatalog(async (owned) => {
+		const form = { label: "Dictionary", sentence: "words", address: "https://dict.example/mcp" };
+		const reviews = await Promise.all([owned.propose("me@localhost", form), owned.propose("me@localhost", form)]);
+		const made = [];
+		for (const id of reviews) {
+			made.push(await owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" }));
+		}
+		assert.deepEqual(made.sort(), ["dictionary", "dictionary2"]);
+	});
+});
+
 test("the owner's form is refused with its reason: no name, an address that is not public, a server that lists nothing", async () => {
 	await withCatalog(
 		async (owned) => {

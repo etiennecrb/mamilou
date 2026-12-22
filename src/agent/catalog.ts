@@ -627,6 +627,9 @@ function personalKeyOf(header: string | undefined, prefix: string | undefined): 
 export function catalog(deps: CatalogDeps) {
 	const { harness, context, sealer, now } = deps;
 
+	/** The ids of the connectors being proposed, whose servers are read before their reviews are stored. */
+	const proposing = new Set<string>();
+
 	/** Reads the server, as a CatalogError when it cannot be reached or listed. */
 	async function readServer(address: string, as: ReadAs, id: string) {
 		try {
@@ -803,33 +806,39 @@ export function catalog(deps: CatalogDeps) {
 				throw new CatalogError(address);
 			}
 			const state = await this.state();
-			// Not one an entry, a review waiting or a connector removed has.
+			// Not one an entry, a review waiting or being made, or a connector removed has.
 			const taken = [
 				...Object.keys(state.entries),
 				...Object.values(state.reviews).map((listed) => listed.connector),
 				...(state.retired ?? []),
+				...proposing,
 			];
 			const id = connectorId(label, new Set(taken));
-			// Tidied while the server is read: the two wait on nothing of each other.
-			const tidying = deps.tidy(label, sentence).catch(() => undefined);
-			const { read, ownKey } =
-				form.personalKey === true
-					? await personalKeyRead(id, address.href, by, form)
-					: { read: form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form) };
-			const tidied = await tidying;
-			const review: Review = {
-				id: crypto.randomUUID(),
-				connector: id,
-				label,
-				sentence,
-				...(tidied === undefined || tidied === sentence ? {} : { tidied }),
-				address: address.href,
-				...read,
-				by,
-				at: now(),
-			};
-			await keep(review, ownKey);
-			return review.id;
+			proposing.add(id);
+			try {
+				// Tidied while the server is read: the two wait on nothing of each other.
+				const tidying = deps.tidy(label, sentence).catch(() => undefined);
+				const { read, ownKey } =
+					form.personalKey === true
+						? await personalKeyRead(id, address.href, by, form)
+						: { read: form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form) };
+				const tidied = await tidying;
+				const review: Review = {
+					id: crypto.randomUUID(),
+					connector: id,
+					label,
+					sentence,
+					...(tidied === undefined || tidied === sentence ? {} : { tidied }),
+					address: address.href,
+					...read,
+					by,
+					at: now(),
+				};
+				await keep(review, ownKey);
+				return review.id;
+			} finally {
+				proposing.delete(id);
+			}
 		},
 
 		/**
