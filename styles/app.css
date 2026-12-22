@@ -123,15 +123,17 @@
 		padding: calc(var(--header-height) + env(safe-area-inset-top)) env(safe-area-inset-right) 0
 			env(safe-area-inset-left);
 	}
-	/* What a press and hold opens a menu on, on a touch screen (app/dialogs.js): the press selects no text and raises no
-	   system menu, which would cover ours, or on an iPhone open a link in Safari too. A link inside keeps its own. */
+	/* What a press and hold opens a menu on, on a touch screen (app/dialogs.js), the sidebar's rows included
+	   (app/sidebar.js): the press selects no text and raises no system menu, which would cover ours, or on an iPhone open
+	   a link in Safari too. A link inside keeps its own. */
 	@media (hover: none) {
-		[data-hold] {
-			@apply select-none;
-			-webkit-touch-callout: none;
-		}
 		[data-hold] a {
 			-webkit-touch-callout: default;
+		}
+		[data-hold],
+		#threads li > a {
+			@apply select-none;
+			-webkit-touch-callout: none;
 		}
 	}
 	/* An alert quotes an error as the provider words it, often JSON or a URL with no space to wrap at: it breaks
@@ -710,9 +712,6 @@
 	.image-viewer-file {
 		@apply flex w-80 max-w-full flex-col items-center gap-3 px-6 text-center text-base font-medium break-all;
 	}
-	.image-viewer [hidden] {
-		display: none;
-	}
 
 	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer or the note pane, as
 	   the page's root says (`data-panel`, app/panel.js). On a wide screen it sits right of the transcript, narrow for the
@@ -1101,16 +1100,16 @@
 
 	/* A question the assistant asks, as a card in its turn: each question over its options, then room for words of one's
 	   own. An option is a row to tap, which sends a lone question with one answer at once, or to tick. Once answered, or
-	   once the person wrote something else, the card stays as a record of what it offered, the picked options ticked. */
-	/* What a card quotes comes from the model (a place, an option, an address) and can hold a word longer than a phone
-	   is wide: it breaks anywhere, which also lets the card's rows of icon and text shrink to the card. */
+	   once the person wrote something else, the card stays as a record of what it offered, the picked options ticked.
+	   What it quotes comes from the model (a place, an option, an address) and can hold a word longer than a phone is
+	   wide: it breaks anywhere, which also lets the card's rows of icon and text shrink to the card. */
 	.ask {
-		@apply space-y-5 rounded-xl border bg-card p-4 wrap-anywhere;
+		@apply space-y-4 rounded-xl border bg-card p-4 wrap-anywhere;
 	}
 	/* Open, it waits on the person: lifted off the page, an amber edge and "Your turn" atop it (YourTurn). The edge is
 	   an inset shadow rather than a border, so it follows the corners and nothing inside is clipped. */
 	.ask:not([data-state="closed"]) {
-		@apply space-y-4 ps-5;
+		@apply ps-5;
 		box-shadow:
 			inset 3px 0 0 var(--attention),
 			0 8px 24px -10px color-mix(in oklab, var(--foreground) 18%, transparent),
@@ -1119,11 +1118,14 @@
 	.ask-turn {
 		@apply flex items-center gap-2 text-xs font-semibold text-attention-foreground;
 	}
-	.ask-turn-dot {
+	/* The amber dot of what waits for the person: a card, and a conversation, on its project's page and in the sidebar. */
+	.ask-turn-dot,
+	.project-chat-dot,
+	.thread-waiting::before {
 		@apply size-2 shrink-0 rounded-full bg-attention ring-[3px] ring-attention-soft;
 	}
 	.ask[data-state="closed"] {
-		@apply space-y-4 bg-transparent;
+		@apply bg-transparent;
 	}
 	.ask-form {
 		@apply space-y-5;
@@ -1403,9 +1405,9 @@
 		}
 		/* Basecoat's menus and dialogs fade and scale as they open: without motion, they are there at once. */
 		[data-popover],
-		:is(.dialog, .alert-dialog),
-		:is(.dialog, .alert-dialog) > *,
-		:is(.dialog, .alert-dialog)::backdrop {
+		.dialog,
+		.dialog > *,
+		.dialog::backdrop {
 			transition: none;
 		}
 	}
@@ -2098,7 +2100,7 @@
 		@apply text-muted-foreground [&>svg]:size-3.5 [&>svg]:animate-spin;
 	}
 	.thread-waiting::before {
-		@apply size-2 rounded-full bg-attention ring-[3px] ring-attention-soft content-[""];
+		@apply content-[""];
 	}
 	#threads li:has(:focus-visible) :is(.thread-spinner, .thread-waiting),
 	#threads li:has(.thread-menu > [aria-expanded="true"]) :is(.thread-spinner, .thread-waiting) {
@@ -2130,13 +2132,9 @@
 	#threads li:has(> .thread-menu > [aria-expanded="true"]) > a {
 		@apply bg-sidebar-accent text-sidebar-accent-foreground;
 	}
-	/* A touch screen has no hover: a long press on the row opens its menu (app/sidebar.js), so the title gets the whole row and
-	   the button shows only while the menu is open. The press selects no text and brings up no system link menu. */
+	/* A touch screen has no hover: a long press on the row opens its menu (app/sidebar.js), so the title gets the whole
+	   row and the button shows only while the menu is open. */
 	@media (hover: none) {
-		#threads li > a {
-			@apply select-none;
-			-webkit-touch-callout: none;
-		}
 		#threads li:not(:has(:focus-visible)) .thread-menu:not(:has(> [aria-expanded="true"])) {
 			@apply pointer-events-none opacity-0;
 		}
@@ -2229,11 +2227,11 @@
 	.library-file-description {
 		@apply line-clamp-2 text-sm break-words text-muted-foreground;
 	}
-	.library-file-description > .spinner {
-		@apply me-1 inline-flex align-[-2px];
-	}
 	.library-file-meta {
 		@apply text-xs text-muted-foreground;
+	}
+	:is(.library-file-description, .library-file-meta) > .spinner {
+		@apply me-1 inline-flex align-[-2px];
 	}
 	/* A description being edited takes the whole row. */
 	.library-file-editing {
@@ -2274,20 +2272,6 @@
 	.panel-list > li:has(> .panel-item-action) > .panel-item {
 		@apply min-w-0 flex-1;
 	}
-	/* The projects under it, a step in, with no line beside them, one row under the other as the conversations are.
-	   Open, it fades in rather than growing as Basecoat animates details, so its content need not be clipped to its
-	   height: a project's menu hangs past it, over the list below. Not moved as Basecoat moves a nested list, which
-	   would make it a layer the rows after it paint over, menu included. */
-	#projects-fold::details-content {
-		@apply px-0;
-		transition-property: opacity;
-	}
-	#projects-fold[open]::details-content {
-		@apply overflow-visible;
-	}
-	#projects-fold > ul {
-		@apply translate-none gap-0 border-s-0 ps-3 pe-0;
-	}
 	/* The sidebar's Projects row is a fold: its name is a link to the Projects page, and the rest of its line, the
 	   folders and Basecoat's chevron, unfolds the projects. */
 	.project-fold > summary {
@@ -2302,13 +2286,25 @@
 	.project-fold-name[aria-current="page"] {
 		@apply font-medium;
 	}
+	/* The projects under it, a step in, with no line beside them, one row under the other as the conversations are.
+	   Open, it fades in rather than growing as Basecoat animates details, so its content need not be clipped to its
+	   height: a project's menu hangs past it, over the list below. Not moved as Basecoat moves a nested list, which
+	   would make it a layer the rows after it paint over, menu included. */
+	#projects-fold::details-content {
+		@apply px-0;
+		transition-property: opacity;
+	}
+	#projects-fold[open]::details-content {
+		@apply overflow-visible;
+	}
+	#projects-fold > ul {
+		@apply translate-none gap-0 border-s-0 ps-3 pe-0;
+	}
 	/* A project's row while one of its conversations is open: its name only is marked, and that conversation's row
 	   stays the lit one. */
 	#threads li > a[aria-current="true"] {
 		@apply font-medium;
 	}
-	/* The conversation's project before its title in the header, a link to its page: both truncate, the title last. A
-	   narrow screen leaves the title the whole header: the project is in the panel and the sidebar there too. */
 	/* A page's title, large, over the line that says what the page is for (a project's, over its summary): the header's
 	   small title gives way, so the page is named once. */
 	.page-head {
@@ -2324,6 +2320,8 @@
 	body:has(.page-title) #thread-title {
 		@apply invisible;
 	}
+	/* The conversation's project before its title in the header, a link to its page: both truncate, the title last. A
+	   narrow screen leaves the title the whole header: the project is in the panel and the sidebar there too. */
 	.thread-heading {
 		@apply flex min-w-0 items-center gap-2 font-display text-base font-semibold tracking-tight;
 	}
@@ -2434,18 +2432,12 @@
 	.project-chat-waiting {
 		@apply flex items-center gap-2 font-medium text-attention-foreground;
 	}
-	.project-chat-dot {
-		@apply size-2 shrink-0 rounded-full bg-attention ring-[3px] ring-attention-soft;
-	}
 	/* Its documents, compact: a row's name on one line, over its type, size and date. */
 	.library-files-compact .library-file-link {
 		@apply py-2;
 	}
 	.library-files-compact .library-file-name {
 		@apply truncate;
-	}
-	.library-file-meta > .spinner {
-		@apply me-1 inline-flex align-[-2px];
 	}
 	/* Show all, the last row of either list (`ShowAll`): closed, the rows past the first few hide; open, it says Show
 	   fewer, its chevron turned. */
