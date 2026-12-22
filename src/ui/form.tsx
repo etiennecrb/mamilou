@@ -20,7 +20,10 @@ export function ErrorAlert({ error }: { error?: string }) {
 /** A save that was refused: what each field of its form read, by name, and why it was. */
 export type RefusedSave = { typed: Readonly<Record<string, string>>; error: string };
 
-/** What starts the name of the hidden field that keeps what a details form's field read when the form was opened. */
+/**
+ * What starts the name of the hidden field that keeps what a field of a note's form read when the form was opened, or,
+ * for its long text, a mark of it.
+ */
 export const WAS = "was-";
 
 /** One control of a form, with its label and an optional hint under it. */

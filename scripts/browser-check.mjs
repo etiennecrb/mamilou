@@ -5,16 +5,16 @@
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
-// search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a card's
-// answers kept as the transcript is drawn again, a note's change undone from its chip, what rises into place on a send,
-// a message shown as it leaves on a slow network and put back when it fails, a page back online that loads again unless
-// the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an
-// answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened
-// from its menu by a long press on a touch screen; the home composer's text at the left; and, on a phone, the
-// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
-// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
-// once their address was typed. What a context changes is its own, but for the faux apps service's one app, which the
-// contexts take turns with (`withApp`).
+// search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, forms kept as
+// the page is drawn around them, a card's answers kept as the transcript is drawn again, a note's change undone from
+// its chip, what rises into place on a send, a message shown as it leaves on a slow network and put back when it fails,
+// a page back online that loads again unless the reader is writing on it, a menu as a popover or, on a touch screen, a
+// sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on
+// a phone, and a message's editor opened from its menu by a long press on a touch screen; the home composer's text at
+// the left; and, on a phone, the composer's pill on one line beside an answer's Stop, a conversation with long content
+// that slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
+// person removed from the family once their address was typed. What a context changes is its own, but for the faux apps
+// service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1031,6 +1031,93 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 	);
 }
 
+/**
+ * A form being filled in keeps its words, whatever is drawn around it, until it is closed: a note's text, on the note's
+ * page `page` shows, as its title is changed from the form beside it, and a schedule's prompt as its page is read
+ * again. That text is then saved, under the new title. A form nothing was typed in stays open as the note is read
+ * again, and gives way to an earlier version put back.
+ */
+async function checkForms({ page, look, name, at, check }) {
+	at("filling in two of a note's forms at once");
+	const words = "typed for a while";
+	const kept = async (field) => {
+		await field.page().waitForTimeout(500);
+		return (await field.count()) === 1 && (await field.inputValue()) === words;
+	};
+	/** Presses a button once htmx has bound it, 20 ms after an answer drew it: a press before that does nothing. */
+	const press = (within, selector) =>
+		within
+			.locator(selector)
+			.first()
+			.evaluate(async (button) => {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+				button.click();
+			});
+	/** Reads a part of a page again, as the page does once nothing holds back what changed (public/app/notes.js). */
+	const readAgain = (region) =>
+		region.evaluate(({ id, dataset }) =>
+			htmx.ajax("GET", dataset.refresh ?? `/notes/${dataset.noteId}/main`, {
+				target: `#${id}`,
+				swap: "morph:innerHTML",
+			}),
+		);
+	const panel = page.locator("#note-panel");
+	const title = panel.locator("#note-title-field");
+	const text = panel.locator("#note-body textarea");
+	/** Whether the note shows its text again, no form in its place, and whether that text is the words typed. */
+	const shown = async () => {
+		const closed = await text
+			.waitFor({ state: "detached", timeout: 5_000 })
+			.then(() => true)
+			.catch(() => false);
+		return { closed, typed: closed && (await panel.locator("#note-body").textContent()).includes(words) };
+	};
+	await press(panel, "#note-details [hx-get*='/edit/details']");
+	await press(panel, "#note-body [hx-get$='/edit/body']");
+	await text.fill(words);
+	await title.waitFor({ timeout: 10_000 });
+	await title.fill(`${await title.inputValue()}, renamed`);
+	await press(panel, "#note-details button[type=submit]");
+	await title.waitFor({ state: "detached", timeout: 10_000 });
+	const besideTitle = await kept(text);
+	if (besideTitle) {
+		await press(panel, "#note-body button[type=submit]");
+	}
+	const saved = await shown();
+	if (!saved.closed) {
+		await press(panel, "#note-body [hx-get$='/main']");
+	}
+	await press(panel, "#note-body [hx-get$='/edit/body']");
+	await text.waitFor({ timeout: 10_000 });
+	await readAgain(panel);
+	const justOpened = (await text.count()) === 1;
+	await press(panel, "[hx-post*='/versions/'][hx-post$='/restore']");
+	const restored = await shown();
+
+	at("filling in a schedule's form");
+	const scheduled = await look("/scheduled");
+	const schedule = scheduled.locator("#notes-main .schedule").first();
+	await press(schedule, ".dropdown-menu > button");
+	await press(schedule, "[hx-get$='/edit']");
+	const prompt = scheduled.locator("#notes-main .schedule-form textarea[name=prompt]");
+	await prompt.fill(words);
+	await readAgain(scheduled.locator("#notes-main"));
+	const besideRead = await kept(prompt);
+	await scheduled.close();
+	check(
+		`${name}: a form being filled in keeps its words, whatever is drawn around it`,
+		besideTitle && besideRead,
+		JSON.stringify({ besideTitle, besideRead }),
+	);
+	check(`${name}: a form just opened stays open when the page is read again`, justOpened, "it closed by itself");
+	check(`${name}: a note's text typed before its title changed is saved`, saved.typed, JSON.stringify(saved));
+	check(
+		`${name}: an earlier version put back takes the place of a form nothing was typed in`,
+		restored.closed && !restored.typed,
+		JSON.stringify(restored),
+	);
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -1768,6 +1855,7 @@ async function sweep(
 		returned.join() === `fr /notes/${note},en /notes/${note}`,
 		returned.join(),
 	);
+	await checkForms({ page: noting, look, name, at, check });
 	await noting.close();
 
 	if (resume) {

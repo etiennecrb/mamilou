@@ -26,7 +26,7 @@ import {
 	titleOf,
 } from "./note-names.ts";
 import { type Audience, FAMILY, ownerFor } from "./people.ts";
-import { cut, plain, visible } from "./text.ts";
+import { cut, markOf, plain, visible } from "./text.ts";
 
 /** Topic notes the index lists at most: past it, another waits for one to be archived or merged. */
 const INDEX_MAX = 60;
@@ -90,6 +90,8 @@ export type NoteEdit = {
 	/** The whole text at once, written from `revision`. */
 	text?: string;
 	revision?: number;
+	/** With `text`, from a form: the mark of the text it was opened on (`markOf`), which the note may still hold. */
+	textWas?: string;
 	append?: string;
 	replace?: { old: string; new: string }[];
 	lines?: LineEdit[];
@@ -319,7 +321,7 @@ function changeAliases({ edit, data, note, was, said }: Draft) {
 	said.push(note.aliases.length === 0 ? "It has no other names now." : `Its other names: ${note.aliases.join(", ")}.`);
 }
 
-/** The whole text at once, written from the revision it names. */
+/** The whole text at once, written from the revision it names, or from a text the note still holds (`textWas`). */
 function rewriteText({ edit, note, said }: Draft) {
 	if (edit.text === undefined) {
 		return;
@@ -329,7 +331,7 @@ function rewriteText({ edit, note, said }: Draft) {
 			`A whole new text names the revision it was written from: open ${note.title} and give its revision.`,
 		);
 	}
-	if (edit.create !== true && edit.revision !== note.revision) {
+	if (edit.create !== true && edit.revision !== note.revision && edit.textWas !== markOf(note.body)) {
 		throw new NoteError(
 			`${note.title} changed since revision ${edit.revision}: it is at revision ${note.revision}. Open it again and redo your change on what it holds now.`,
 		);

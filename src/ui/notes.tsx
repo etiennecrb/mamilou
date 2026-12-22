@@ -19,12 +19,13 @@ import {
 	TRASH_DAYS,
 	type Version,
 } from "../agent/note-model.ts";
+import { markOf } from "../agent/text.ts";
 import { DAY_MS } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { EditFooter, ErrorAlert, InlineEdit, LineField, type RefusedSave } from "./form.tsx";
+import { EditFooter, ErrorAlert, InlineEdit, LineField, type RefusedSave, WAS } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -295,16 +296,19 @@ function NoteBody({ note, language }: { note: Note; language: Language }) {
 }
 
 /**
- * The text being edited, as Markdown, in place of the rendered text. It names the revision it was opened at, so a save
- * after Mamilou changed the note meanwhile is refused rather than losing that change: the form then shows what was
- * typed, still from that revision (`refused`), for the person to do again on what the note holds now.
+ * The text being edited, as Markdown, in place of the rendered text. It names the revision it was opened at, and marks
+ * the text it was opened on: a save after Mamilou changed that text meanwhile is refused rather than losing that
+ * change, but one after the title alone changed is not. Once `refused`, it shows what was typed, still from there, for
+ * the person to do again on what the note holds now.
  */
 export function BodyForm({ note, refused, language }: { note: Note; refused?: RefusedSave; language: Language }) {
+	const was = `${WAS}body`;
 	return (
 		<div id="note-body" class="note-body">
 			<form class="grid gap-2" data-note-form hx-post={`/notes/${note.id}/body`}>
 				<ErrorAlert error={refused?.error} />
 				<input type="hidden" name="revision" value={refused?.typed.revision ?? String(note.revision)} />
+				<input type="hidden" name={was} value={refused === undefined ? markOf(note.body) : refused.typed[was]} />
 				<textarea
 					class="textarea note-textarea"
 					name="body"

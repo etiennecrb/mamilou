@@ -1,5 +1,6 @@
 // What a morph leaves as it is. The server draws a part of the page again knowing nothing of what the reader opened,
 // picked or typed in it: Idiomorph asks these rules before it changes an attribute or a node, and each keeps one thing.
+import { unsaved } from "./forms.js";
 
 // A <details> the reader opened stays open: the server's HTML does not say which are.
 const keepsOpen = (name, node, mutation) => name === "open" && mutation === "remove" && node.tagName === "DETAILS";
@@ -47,6 +48,23 @@ const KEEPS = [keepsOpen, keepsAnswer, keepsSetUp, keepsMenu, keepsEntering, kee
 // part, where a queued message's Send now is, is morphed ten times a second while an answer streams.
 const showsRefusal = (node) => node.classList?.contains("limit-refusal") && !node.hidden;
 
+// A form being filled in stays as it is, whatever is drawn around it, until its own answer takes its place: one open in
+// place of what it edits (`data-note-form`), with what holds it, and one always there (`data-live-form`) that the
+// person changed. Another change of theirs takes the place of an open one they typed nothing in: an earlier version of
+// the note put back shows, not the text it replaced.
+let answered;
+let refreshing = false;
+document.addEventListener("htmx:beforeSwap", (event) => {
+	const { elt, verb } = event.detail.requestConfig ?? {};
+	answered = elt?.closest?.("[data-note-form], [data-live-form]");
+	refreshing = verb === "get";
+});
+function holdsForm(node) {
+	const open = node.firstElementChild?.matches("[data-note-form]") ? node.firstElementChild : undefined;
+	const form = open ?? (node.matches?.("[data-live-form]") ? node : undefined);
+	return form !== undefined && form !== answered && ((refreshing && open !== undefined) || unsaved(form));
+}
+
 // A snapshot can morph one menu item into another: an answer's menu loses Ask again and Branch from here while a run
 // goes on, and the ids Basecoat gave its items when it opened throw the matching off, so Copy answer can be drawn from
 // what was Ask again. htmx bound that item's request to the node, and a click would send it: htmx looks at the node
@@ -62,7 +80,7 @@ if (window.Idiomorph) {
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
 	callbacks.beforeNodeMorphed = (node, next) => {
-		if (showsRefusal(node)) {
+		if (showsRefusal(node) || holdsForm(node)) {
 			return false;
 		}
 		dropRequest(node, next);

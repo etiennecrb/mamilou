@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /** The characters a reader cannot see: format and control ones, and those Unicode says to show as nothing. */
 const HIDDEN = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu;
 /** What `visible` keeps of them. */
@@ -152,4 +154,9 @@ export const PREVIEW_MAX = 80;
 /** `text` without its accents, in any case, so "meteo" finds "Météo": a regular expression keeps its meaning. */
 export function unaccented(text: string): string {
 	return text.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/** A short mark of `text` that no other text has, for a form to say which one it was opened on. */
+export function markOf(text: string): string {
+	return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
