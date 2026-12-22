@@ -449,7 +449,7 @@ function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">
 		a.description === b.description &&
 		a.title === b.title &&
 		// Whether a tool draws screens, not with which page: the service names a page by its content, and the app reads
-		// the one it names now (`rendererUri` in `apps.ts`), so a new version of it is no change to review.
+		// the one it names now (`rendererUri` in `apps-screens.ts`), so a new version of it is no change to review.
 		(a.resourceUri === undefined) === (b.resourceUri === undefined) &&
 		JSON.stringify(a.inputSchema) === JSON.stringify(b.inputSchema) &&
 		// What the server says a call does, which its mode was proposed from.

@@ -18,7 +18,10 @@ import type { Mode } from "./catalog.ts";
 export const FAMILY_APPS = "family-apps";
 /** The start of its tools' model-facing names: `mcpToolName` (`mcp.ts`) turns the server's `-` into `_`. */
 const TOOLS_PREFIX = "mcp__family_apps__";
-/** The prompt's section on the family's apps (`appsExtension` in `apps.ts`), which goes with the connector's switch. */
+/**
+ * The prompt's section on the family's apps (`appsExtension` in `apps-prompt.ts`), which goes with the connector's
+ * switch.
+ */
 export const APPS_EXTENSION = "apps";
 /**
  * The extension of the builder's tools, apart from the endpoint's (`McpPart`), which only a conversation that is
@@ -74,8 +77,8 @@ export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The builder's tools that work on one app's draft, named by their `app`: from a private conversation, one of the
- * family's apps goes as the family's account (`familyDraft` in `apps.ts`). Not `docs` or `preview_call`, which name no
- * app, nor deleting or handing out access.
+ * family's apps goes as the family's account (`familyDraft` in `apps-lists.ts`). Not `docs` or `preview_call`, which
+ * name no app, nor deleting or handing out access.
  */
 const DRAFT_TOOLS = new Set([APP_BUILD_TOOL, "preview_app", "ask_for_data_file", "upload_file"]);
 
@@ -123,7 +126,7 @@ export function buildsApps(tools: readonly { name: string }[]): boolean {
  *   every change against the app's rules and keeps every version, and the model uses an app to the end without a
  *   card. `execute` moves to the guard's auto mode once the guard judges such calls.
  * - the builder's that read its docs and write, check and publish a draft go: a new version of an app that holds data
- *   asks first all the same (`apps.ts`).
+ *   asks first all the same (`apps-calls.ts`).
  *
  * Every other tool is Never: deleting an app is a person's, on the Apps page, and no share waits for anyone here; a
  * screen's and a panel's relays are for those only; `preview_app` would tell the model the person sees a draft's view,

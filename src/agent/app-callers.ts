@@ -39,7 +39,7 @@ type AppCallersDeps = {
 	host: Pick<ConnectorHost, "appsService" | "state">;
 	/** Sets the extensions of a conversation's agent, inside a commit (`connectors.ts`). */
 	select: Connectors["select"];
-	/** Whether a call works on one of the family's account's apps (`apps.ts`). */
+	/** Whether a call works on one of the family's account's apps (`apps-lists.ts`). */
 	familyDraft: FamilyApps["familyDraft"];
 	/** Whether the owner lets a person build apps. */
 	mayBuild(person: string): Promise<boolean>;

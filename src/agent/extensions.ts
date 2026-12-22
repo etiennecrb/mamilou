@@ -4,7 +4,7 @@
 import { type ConversationId, createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
-import { appsExtension } from "./apps.ts";
+import { appsExtension } from "./apps-prompt.ts";
 import { FAMILY_APPS } from "./apps-service.ts";
 import { limitsExtension } from "./caps.ts";
 import { commonsExtension } from "./commons.ts";

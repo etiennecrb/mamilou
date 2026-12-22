@@ -4,13 +4,15 @@
 // nothing of the leaver stays in the documents; while Cliquet has not confirmed, nothing is made for them or acts as
 // them, and the deletion is tried again; back later, they get another login. The faux Cliquet (`dev-apps.ts`) stands
 // in for the network.
+
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { familyApps, removeAppsPerson } from "../src/agent/apps.ts";
+import { familyApps } from "../src/agent/apps.ts";
+import { removeAppsPerson } from "../src/agent/apps-lists.ts";
 import { AppsDoc } from "../src/agent/apps-model.ts";
 import { cliquetEmbed } from "../src/agent/cliquet.ts";
 import {

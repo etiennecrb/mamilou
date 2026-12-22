@@ -26,9 +26,9 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt, familyApps, listingOf } = await import(
-	"../src/agent/apps.ts"
-);
+const { familyApps } = await import("../src/agent/apps.ts");
+const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } = await import("../src/agent/apps-prompt.ts");
+const { listingOf } = await import("../src/agent/apps-reach.ts");
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
 const { CliquetPeople, FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");

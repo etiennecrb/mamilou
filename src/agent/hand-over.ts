@@ -3,7 +3,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { config } from "../config.ts";
-import { moveAppsPerson } from "./apps.ts";
+import { moveAppsPerson } from "./apps-lists.ts";
 import { moveCliquetPerson } from "./cliquet-accounts.ts";
 import { Notes } from "./notes.ts";
 import { People } from "./people.ts";
