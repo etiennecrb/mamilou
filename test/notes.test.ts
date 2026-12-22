@@ -52,6 +52,7 @@ import {
 import { NoteError } from "../src/agent/note-names.ts";
 import { notesPrompt, noteText, peoplePrompt } from "../src/agent/note-prompt.ts";
 import { notesExtension } from "../src/agent/note-tools.ts";
+import { emptyTrash } from "../src/agent/notebook.ts";
 import {
 	editNotes,
 	expiredTrash,
@@ -1023,11 +1024,32 @@ test("deleting a conversation drops every stored revision that named it, and a n
 	});
 });
 
+test("a document deleted from a library, or with its project's note, leaves its name in no stored revision", async () => {
+	await withDatabase(async (harness, { path }) => {
+		const edit = (change: NoteEdit, at: number) => harness.commit((tx) => editNotes(tx, change, page(at), ME), context);
+		const kitchen = (await edit({ note: "Kitchen", create: true, summary: "The kitchen.", project: true }, 1_000)).note;
+		const change = (by: Parameters<typeof writeLibrary>[2]) =>
+			harness.commit((tx) => writeLibrary(tx, kitchen.id, by), context);
+		const kept = (name: string) => storedRevisions(path, ["app.library"]).some(({ content }) => content.includes(name));
+		await change((data) => addToLibrary(data, { ...PLAN, name: "Quote.pdf" }, page(2_000), "version").data);
+		await change((data) => addToLibrary(data, { ...PHOTO, name: "Tiles.jpg" }, page(3_000), "version").data);
+		assert.ok(kept("Quote.pdf") && kept("Tiles.jpg"));
+
+		await change((data) => removeFromLibrary(data, 1));
+		assert.equal(kept("Quote.pdf"), false);
+		assert.ok(kept("Tiles.jpg"));
+
+		await edit({ note: "Kitchen", project: false, state: "trashed" }, 4_000);
+		await harness.commit((tx) => emptyTrash(tx, 4_000 + TRASH_DAYS * DAY_MS), context);
+		assert.equal(kept("Tiles.jpg"), false);
+	});
+});
+
 test("a start that erased a conversation stores every note, library and schedule whole, dropping what still named it", async () => {
 	await withDatabase(async (harness, { path, storage }) => {
 		const [kept, gone] = await twoConversations(harness);
-		// What it wrote, each gone from the current value before it was deleted: a file removed from the library, the
-		// runs of a schedule deleted since, and that schedule, which it proposed.
+		// What it wrote, each gone from the current value before it was deleted, by a change that was not marked as one
+		// that erases: a file of the library, the runs of a schedule, and that schedule, which it proposed.
 		await harness.commit(
 			(tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, PHOTO, chat(kept), "separate").data),
 			context,
@@ -1047,7 +1069,8 @@ test("a start that erased a conversation stores every note, library and schedule
 			];
 		}, context);
 		await harness.commit(async (tx) => {
-			await writeLibrary(tx, 2, (data) => removeFromLibrary(data, 2));
+			const library = await tx.doc(Library, "2", null);
+			library.files = plain(library.files).filter((file) => file.name !== PLAN.name);
 			(await tx.doc(Schedules)).schedules = [];
 			(await tx.doc(ScheduleRuns, "1", null)).runs = [];
 		}, context);

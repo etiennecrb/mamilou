@@ -11,7 +11,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { forgetConversations } from "../src/agent/forget.ts";
-import { addToLibrary, Library, removeFromLibrary, setDescription, writeLibrary } from "../src/agent/library.ts";
+import { addToLibrary, Library, setDescription, writeLibrary } from "../src/agent/library.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { applyEdit, type NoteEdit } from "../src/agent/note-edit.ts";
 import { initialNotes, type Source } from "../src/agent/note-model.ts";
@@ -286,7 +286,8 @@ test("a document a person who left had removed from their project is in no store
 			shed,
 			(data) => addToLibrary(data, pdf("marie-bank-letter.pdf", "d"), page(MARIE, 2), "separate").data,
 		);
-		await library(harness, shed, (data) => removeFromLibrary(data, 1));
+		// As earlier versions of the app removed one, its name left in the older revisions.
+		await library(harness, shed, (data) => ({ ...data, files: [] }));
 		assert.deepEqual((await harness.snapshot(Library, String(shed), context))?.files, []);
 		assert.ok(holding(path, "marie-bank-letter.pdf").length > 0);
 

@@ -6,7 +6,7 @@ import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { type Conversations, NotYours } from "./conversations.ts";
 import { Files } from "./files.ts";
-import { dropOtherProjects, eraseLibrary, Library } from "./library.ts";
+import { dropOtherProjects, eraseLibrary } from "./library.ts";
 import { collectIntoProject } from "./library-tools.ts";
 import type { NoteEdit } from "./note-edit.ts";
 import type { EditRevisions, NotesData, Source } from "./note-model.ts";
@@ -52,10 +52,7 @@ async function purgeWhole(tx: Tx, ids: readonly number[]): Promise<number[]> {
 async function endProjects(tx: Tx, ids: readonly number[]): Promise<void> {
 	const gone = new Set(ids);
 	for (const id of ids) {
-		const library = await tx.doc(Library, String(id), null);
-		if (library.files.length > 0) {
-			library.files = [];
-		}
+		await eraseLibrary(tx, id);
 	}
 	await forEachThread(tx, async (thread, id) => {
 		if (thread.project !== undefined && gone.has(thread.project)) {
