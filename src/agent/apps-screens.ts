@@ -3,12 +3,13 @@
 // panels, drawn as their call kept them (`PANELS`). `public/app/screens.js` draws what is answered here in its frame.
 
 import type { CallToolResult } from "@earendil-works/pi-mcp";
-import { type AppsLists, familyDraftNamed } from "./apps-lists.ts";
+import type { AppsCallers } from "./apps-callers.ts";
+import type { AppsLists } from "./apps-lists.ts";
 import { objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
 import { AppsError, type AppsReach, remembered, sameApp, textOf } from "./apps-reach.ts";
-import { APP_SHOW_TOOL, isBuilderTool, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
+import { APP_SHOW_TOOL, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
 import { resourceUriOf } from "./catalog.ts";
-import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { AppsCaller } from "./cliquet-accounts.ts";
 import type { FileStore } from "./files.ts";
 import { loadsFromElsewhere } from "./screens.ts";
 
@@ -81,15 +82,15 @@ function screenResult(result: CallToolResult): CallToolResult {
 type AppsScreensDeps = {
 	lists: Pick<AppsLists, "kept" | "change" | "reachedAs">;
 	reach: AppsReach;
-	/** Whether the owner lets a person build, in the deployment's Cliquet; none without one. */
-	accounts: Pick<CliquetAccounts, "mayBuild"> | undefined;
+	/** Whom a screen acts as, for who looks at it. */
+	screenCaller: AppsCallers["screenCaller"];
 	/** Where the page that draws the screens is kept, by its hash. */
-	store: Pick<FileStore, "put" | "size"> | undefined;
+	store: Pick<FileStore, "put" | "size">;
 	/** The Harness clock. */
 	now(): number;
 };
 
-export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensDeps) {
+export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScreensDeps) {
 	const { kept, reachedAs } = lists;
 
 	/** The pages being read, by kind and `ui://` address, which a second screen waits for. */
@@ -107,7 +108,7 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 		const { contents } = await reach.installed().direct.read(uri);
 		const html = contents.flatMap((content) => ("text" in content ? [content.text] : []))[0];
 		const bytes = html === undefined ? undefined : new TextEncoder().encode(html);
-		if (html === undefined || bytes === undefined || bytes.byteLength > RENDERER_MAX || store === undefined) {
+		if (html === undefined || bytes === undefined || bytes.byteLength > RENDERER_MAX) {
 			return { fallback: "unreachable" };
 		}
 		if (loadsFromElsewhere(html)) {
@@ -129,7 +130,7 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 		if (known !== undefined && "refused" in known) {
 			return { fallback: "outside" };
 		}
-		if (known !== undefined && (await store?.size(known.sha)) !== undefined) {
+		if (known !== undefined && (await store.size(known.sha)) !== undefined) {
 			return { sha: known.sha };
 		}
 		const key = `${kind} ${uri}`;
@@ -238,28 +239,6 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 	async function roleFor(app: string, role: string | undefined, caller: AppsCaller): Promise<string | undefined> {
 		const held = (await reachedAs(caller)).find((row) => sameApp(row.app, app))?.roles ?? [];
 		return role ?? (held.length > 1 ? held[0] : undefined);
-	}
-
-	/**
-	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
-	 * conversation; but a builder's panel acts as the family's account where its call did, in a shared conversation, or
-	 * for one of the family's apps it named in a private one; for a viewer who may build, and to no one else (AppsError
-	 * `barred`). The conversation's audience is read with the call (`shown` in `app-pages.ts`), never the page's to say.
-	 */
-	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
-		const { panel } = call;
-		if (panel !== undefined && isBuilderTool(panel.tool)) {
-			if ((await accounts?.mayBuild(viewer)) === false) {
-				throw new AppsError("barred");
-			}
-			// As its call went, by the app it named, since the service's answer names it alone: in a private conversation, a
-			// draft's call that named one of the family's apps went as the family's account, or was refused and drew no
-			// panel.
-			if (call.shared === true || familyDraftNamed(panel.tool, panel.input) !== undefined) {
-				return FAMILY_CALLER;
-			}
-		}
-		return { person: viewer, scope: call.shared === true ? "family" : "own" };
 	}
 
 	/** The hashes of the screens' pages kept, which the start's sweep keeps. */

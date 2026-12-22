@@ -13,11 +13,10 @@ import {
 	type KeptApps,
 	ownerPart,
 	type PersonApps,
-	stringArgument,
 	viewFor,
 } from "./apps-model.ts";
 import { type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, remembered } from "./apps-reach.ts";
-import { APPS_LIST_TOOL, worksOnADraft } from "./apps-service.ts";
+import { APPS_LIST_TOOL } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import {
 	type AppsCaller,
@@ -156,12 +155,6 @@ export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
  */
 export type LeavingApps = { login?: string; own: string[]; shared: string[] };
 
-/** The family's app, `family/<name>`, whose draft builder call `tool` with `args` works on, if it names one. */
-export function familyDraftNamed(tool: string, args: unknown): string | undefined {
-	const app = worksOnADraft(tool) ? stringArgument(args, "app") : undefined;
-	return app !== undefined && ownerPart(app) === FAMILY_LOGIN ? app : undefined;
-}
-
 type AppsListsDeps = {
 	harness: Harness;
 	context: Context;
@@ -227,24 +220,6 @@ export function appsLists(deps: AppsListsDeps) {
 				return undefined;
 			}
 		});
-	}
-
-	/**
-	 * Whether builder call `tool` with `args` works on the draft of one of the family's account's own published apps:
-	 * `undefined` when it names no `family/<name>`; else whether the family has that app, as its list kept says, or,
-	 * when that says not, as its list read again now says: `null` when that read failed, so it cannot be told now.
-	 */
-	async function familyDraft(tool: string, args: unknown): Promise<boolean | undefined | null> {
-		const app = familyDraftNamed(tool, args);
-		if (app === undefined) {
-			return undefined;
-		}
-		const owns = (rows: readonly AppRow[] = []) => rows.some((row) => row.app === app && row.own === true);
-		if (owns((await kept()).family)) {
-			return true;
-		}
-		const read = await refresh();
-		return read === undefined ? null : owns(read);
 	}
 
 	/**
@@ -363,7 +338,6 @@ export function appsLists(deps: AppsListsDeps) {
 		refresh,
 		refreshPerson,
 		refreshPeople,
-		familyDraft,
 		forget,
 		reachedAs,
 		forgetReached,

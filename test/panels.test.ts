@@ -75,7 +75,9 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 		harness,
 		context,
 		service: () => endpoint,
+		conversations: {} as never,
 		now: () => 0,
+		follow: async () => {},
 		store: {
 			put: async (chunks: Uint8Array[]) => {
 				const text = new TextDecoder().decode(chunks[0]);

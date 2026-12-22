@@ -49,6 +49,30 @@ const LEO = "leo@localhost";
 /** The agent with the faux Cliquet as the deployment's own, as the development server opens it. */
 const openApps = () => openAgent(undefined, undefined, undefined, devCliquet());
 
+type AppsDeps = Parameters<typeof familyApps>[0];
+
+/** Conversations that are all alike, for the family's apps: `person`'s turn, in a shared one unless told otherwise. */
+const conversationsOf = (person: string, shared = true) =>
+	({
+		threadOf: async () => ({ owner: person, shared }),
+		turnPersonOf: async () => person,
+	}) as unknown as AppsDeps["conversations"];
+
+/**
+ * The family's apps over the service `given` stands in for, alone: nothing kept yet, in a shared conversation of the
+ * owner's, and no page of a screen stored, unless `given` says otherwise.
+ */
+const appsOver = (given: Partial<AppsDeps> & Pick<AppsDeps, "service">) =>
+	familyApps({
+		harness: { snapshot: async () => undefined } as never,
+		context,
+		conversations: conversationsOf(OWNER),
+		now: () => 0,
+		follow: async () => {},
+		store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },
+		...given,
+	});
+
 /** Person `email`'s login in Cliquet, their account made now if it was not. */
 async function loginOf(agent: Awaited<ReturnType<typeof openApps>>, email: string): Promise<string> {
 	const me = agent.as(email);
@@ -371,12 +395,7 @@ test("a publish the family's account signs names who asked in its remark, in a s
 
 test("a program goes with the remark the model gave, and the app adds no name: Cliquet names who made each change", async () => {
 	const sent: { name: string; args: Record<string, unknown> }[] = [];
-	const apps = familyApps({
-		harness: {} as never,
-		context,
-		service: () => undefined,
-		now: () => 0,
-	});
+	const apps = appsOver({ service: () => undefined });
 	const server = storedMcpServer(
 		{
 			name: "cliquet",
@@ -419,9 +438,7 @@ test("a call naming a tool the service no longer has reads its tools again once 
 	let follows = 0;
 	/** What a reading of the tools waits on, when a test holds it. */
 	let reading: Promise<void> | undefined;
-	const apps = familyApps({
-		harness: {} as never,
-		context,
+	const apps = appsOver({
 		service: () => undefined,
 		now: () => clock,
 		follow: async () => {
@@ -706,12 +723,7 @@ test("a build that publishes a new version of an app that holds data asks first;
 			list: async () => [],
 		},
 	};
-	const apps = familyApps({
-		harness: {} as never,
-		context,
-		service: () => endpoint,
-		now: () => 0,
-	});
+	const apps = appsOver({ service: () => endpoint });
 	const conversation = 1 as never;
 	assert.equal(apps.asksWhen("mcp__family_apps__execute"), undefined, "a program over an app goes as its mode says");
 	assert.equal(apps.asksWhen("mcp__other__build_app"), undefined, "another server's is not the family's");
@@ -785,25 +797,11 @@ test("publishing a family app from a private conversation asks first, listed as 
 				list: async () => [],
 			},
 		};
-		const asked: unknown[] = [];
-		const apps = familyApps({
+		const apps = appsOver({
 			harness,
-			context,
 			service: () => endpoint,
-			// As the agent decides in a private conversation: the family's account for one of its apps named with its owner,
-			// and a refusal for one it does not have or cannot tell, and for a person who may not build.
-			callerOf: async (_id, tool, args) => {
-				asked.push(args);
-				if (barred) {
-					return { refused: "never", why: "barred" };
-				}
-				const family = await apps.familyDraft(tool, args);
-				if (family === undefined) {
-					return { person: ZOE, scope: "own" };
-				}
-				return family === true ? FAMILY_CALLER : { refused: "not now", why: family === null ? "unread" : "noApp" };
-			},
-			now: () => 0,
+			conversations: conversationsOf(ZOE, false),
+			accounts: { mayBuild: async () => !barred } as never,
 		});
 		const build = apps.asksWhen("mcp__family_apps__build_app");
 		const publish = 'builder.publish("Renames the app, asked by Zoé")';
@@ -811,11 +809,6 @@ test("publishing a family app from a private conversation asks first, listed as 
 			await build?.({ app: "family/shopping", code: publish }, 1 as never, context),
 			"approvalBecauseNewVersion",
 			"a new version of the family's app that holds data waits on a card",
-		);
-		assert.deepEqual(
-			asked.at(-1),
-			{ app: "family/shopping", code: publish },
-			"the caller was chosen with the call's own",
 		);
 		assert.equal(
 			await build?.({ app: "shopping", code: publish }, 1 as never, context),
@@ -826,18 +819,24 @@ test("publishing a family app from a private conversation asks first, listed as 
 
 		// Every builder's tool that works on a draft follows the family's app it names; the other tools, a name alone and a
 		// family name that is no app do not.
+		const actsAs = (tool: string, app: string) => apps.callerOf(1 as never, tool, { app });
+		const why = async (app: string) => {
+			const caller = await actsAs("build_app", app);
+			return "why" in caller ? caller.why : caller;
+		};
+		const own = { person: ZOE, scope: "own" };
 		for (const tool of ["build_app", "preview_app", "ask_for_data_file", "upload_file"]) {
-			assert.equal(await apps.familyDraft(tool, { app: "family/shopping" }), true, tool);
+			assert.deepEqual(await actsAs(tool, "family/shopping"), FAMILY_CALLER, tool);
 		}
-		assert.equal(await apps.familyDraft("build_app", { app: "family/nothing" }), false);
-		assert.equal(await apps.familyDraft("build_app", { app: "shopping" }), undefined);
+		assert.equal(await why("family/nothing"), "noApp");
+		assert.deepEqual(await actsAs("build_app", "shopping"), own);
 		for (const tool of ["preview_call", "execute", "delete_app", "share_app"]) {
-			assert.equal(await apps.familyDraft(tool, { app: "family/shopping" }), undefined, tool);
+			assert.deepEqual(await actsAs(tool, "family/shopping"), own, tool);
 		}
 		// When the family's list cannot be read again, an app it does not keep cannot be told apart from none.
 		down = true;
-		assert.equal(await apps.familyDraft("build_app", { app: "family/nothing" }), null);
-		assert.equal(await apps.familyDraft("build_app", { app: "family/shopping" }), true, "the list kept still says");
+		assert.equal(await why("family/nothing"), "unread");
+		assert.deepEqual(await actsAs("build_app", "family/shopping"), FAMILY_CALLER, "the list kept still says");
 		// Refused only for now, a publish asks first all the same: it may go as the family's account once the list reads.
 		assert.equal(
 			await build?.({ app: "family/later", code: publish }, 1 as never, context),
@@ -1519,12 +1518,7 @@ test("the list kept says it may be out of date for as long as the last read of i
 			list: async () => [],
 		},
 	};
-	const apps = familyApps({
-		harness: { snapshot: async () => undefined } as never,
-		context,
-		service: () => endpoint,
-		now: () => 0,
-	});
+	const apps = appsOver({ service: () => endpoint });
 	assert.equal(apps.reachable(), true, "until a read fails, nothing says otherwise");
 	assert.equal(await apps.refresh(), undefined);
 	assert.equal(apps.reachable(), false, "so a page drawn from the kept list says so, its stream too");
@@ -1534,13 +1528,7 @@ test("the list kept says it may be out of date for as long as the last read of i
 });
 
 test("while the service is not installed, as one that could not be listed since the start, the lists kept say they may be out of date", async () => {
-	const apps = familyApps({
-		harness: { snapshot: async () => undefined } as never,
-		context,
-		service: () => undefined,
-		accounts: { loginOf: async () => "zoe" } as never,
-		now: () => 0,
-	});
+	const apps = appsOver({ service: () => undefined, accounts: { loginOf: async () => "zoe" } as never });
 	assert.equal(await apps.refresh(), undefined);
 	assert.equal(apps.reachable(), false, "the family's list was not read");
 	assert.equal(await apps.refreshPerson(ZOE), undefined);
@@ -1571,12 +1559,7 @@ test("a read of the list that waited for another goes to the service as installe
 	const before = installed();
 	const after = installed();
 	let endpoint = before.endpoint;
-	const apps = familyApps({
-		harness: { snapshot: async () => undefined } as never,
-		context,
-		service: () => endpoint,
-		now: () => 0,
-	});
+	const apps = appsOver({ service: () => endpoint });
 	const first = apps.refresh();
 	const second = apps.refresh();
 	// Its tools are listed anew meanwhile: the one before is closed once its calls are done.
@@ -1616,11 +1599,9 @@ test("each person's list is kept apart, and when a read of it fails they still s
 		},
 	};
 	try {
-		const apps = familyApps({
+		const apps = appsOver({
 			harness,
-			context,
 			service: () => endpoint,
-			now: () => 0,
 			accounts: { loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1") } as never,
 		});
 		// Her account as kept once the service made it: a list is kept only for the account it was read as.
@@ -1727,9 +1708,8 @@ test("a screen is drawn with the page the service names now, not the one its too
 	};
 	let installed = endpoint;
 	try {
-		const apps = familyApps({
+		const apps = appsOver({
 			harness,
-			context,
 			service: () => installed,
 			now: () => now,
 			store: {
@@ -1848,13 +1828,7 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 		},
 	};
 	try {
-		const apps = familyApps({
-			harness,
-			context,
-			service: () => endpoint,
-			now: () => 0,
-			store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },
-		});
+		const apps = appsOver({ harness, service: () => endpoint });
 		await apps.refresh();
 		const call = { app: "family/shopping", view: "list" };
 		assert.deepEqual(
@@ -1982,12 +1956,7 @@ test("a read of the list asked while another runs waits for the next one, which 
 		},
 	};
 	try {
-		const family = familyApps({
-			harness,
-			context,
-			service: () => endpoint,
-			now: () => 0,
-		});
+		const family = appsOver({ harness, service: () => endpoint });
 		const first = family.refresh();
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		// The app is deleted while the first read runs: a read asked now must not answer the list from before.

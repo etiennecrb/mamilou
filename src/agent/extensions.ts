@@ -37,7 +37,7 @@ type AppExtensionsDeps = {
 		appsInstalled(): boolean;
 		/** Whether a conversation waits on the person's answer to a card (`messaging.ts`). */
 		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
-		/** What loading a skill brings to its conversation (`app-callers.ts`). */
+		/** What loading a skill brings to its conversation (`apps-making.ts`). */
 		brings: SkillBrings;
 		/** What the search of past conversations reads. */
 		search: Parameters<typeof conversationSearchExtension>[0];

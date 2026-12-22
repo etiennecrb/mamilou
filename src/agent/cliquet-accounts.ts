@@ -89,10 +89,16 @@ export function callerKey(caller: AppsCaller): string {
 	return "family" in caller ? "family" : `${caller.scope} ${caller.person}`;
 }
 
-/** The caller a key names (`callerKey`). */
+/** The caller a key names (`callerKey`); it throws for one that names none, never taken for the family's account. */
 export function callerOfKey(key: string): AppsCaller {
 	const [scope, person] = key.split(" ");
-	return (scope === "own" || scope === "family") && person !== undefined ? { person, scope } : FAMILY_CALLER;
+	if (key === callerKey(FAMILY_CALLER)) {
+		return FAMILY_CALLER;
+	}
+	if ((scope !== "own" && scope !== "family") || person === undefined) {
+		throw new Error(`no caller of the family's apps has the key ${JSON.stringify(key)}`);
+	}
+	return { person, scope };
 }
 
 /** How the family's apps service is reached as an account: its endpoint's address, and the bearer its requests carry. */

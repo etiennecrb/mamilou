@@ -25,7 +25,7 @@ const TOOLS_PREFIX = "mcp__family_apps__";
 export const APPS_EXTENSION = "apps";
 /**
  * The extension of the builder's tools, apart from the endpoint's (`McpPart`), which only a conversation that is
- * making an app has: the connector brings it there (`app-callers.ts`).
+ * making an app has: the connector brings it there (`apps-making.ts`).
  */
 export const APPS_BUILDER_EXTENSION = `mcp-${FAMILY_APPS}-builder`;
 
@@ -77,13 +77,13 @@ export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The builder's tools that work on one app's draft, named by their `app`: from a private conversation, one of the
- * family's apps goes as the family's account (`familyDraft` in `apps-lists.ts`). Not `docs` or `preview_call`, which
+ * family's apps goes as the family's account (`callerOf` in `apps-callers.ts`). Not `docs` or `preview_call`, which
  * name no app, nor deleting or handing out access.
  */
 const DRAFT_TOOLS = new Set([APP_BUILD_TOOL, "preview_app", "ask_for_data_file", "upload_file"]);
 
 /**
- * The tools that are the builder's, offered only in a conversation that is making an app (`app-callers.ts`), with
+ * The tools that are the builder's, offered only in a conversation that is making an app (`apps-making.ts`), with
  * those that hand out access to the account, which are never offered at all.
  */
 const BUILDER_TOOLS = new Set(["docs", ...DRAFT_TOOLS, "preview_call", APP_DELETE_TOOL, ...ACCESS_TOOLS]);

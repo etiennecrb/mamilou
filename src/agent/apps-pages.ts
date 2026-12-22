@@ -25,7 +25,7 @@ const context = BACKGROUND_CONTEXT;
 /** How many entries back a screen's call is looked for. */
 const CALL_ENTRIES = 2_000;
 
-type AppPagesDeps = {
+type AppsPagesDeps = {
 	harness: Harness;
 	apps: FamilyApps;
 	/** The accounts in the deployment's own Cliquet; `undefined` without one. */
@@ -36,7 +36,7 @@ type AppPagesDeps = {
 	withheld: Messenger["withheld"];
 };
 
-export function appPages({ harness, apps, accounts, host, readThread, sendDecision, withheld }: AppPagesDeps) {
+export function appsPages({ harness, apps, accounts, host, readThread, sendDecision, withheld }: AppsPagesDeps) {
 	/**
 	 * A screen's message for the person, from chip `call` of `app`: their next input, which the model reads as the
 	 * app's, not their words, and the transcript shows as the app's. The page names each message (`sent`): retried, it

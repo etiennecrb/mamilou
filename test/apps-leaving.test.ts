@@ -35,6 +35,9 @@ const ZOE = "zoe@example.org";
 const LEO = "leo@example.org";
 const MIA = "mia@example.org";
 
+/** What the family's apps work with that nothing here reaches: no conversation calls one, and no screen is drawn. */
+const UNREACHED = { conversations: {} as never, follow: async () => {}, store: {} as never };
+
 /** Why nothing is made for a person removed, or acts as them, while their account waits to be deleted. */
 const REMOVED = /a person was removed, and their account in Cliquet is still to be deleted/;
 
@@ -101,7 +104,7 @@ async function setUp() {
 		return { reached: () => reached(), until, handle: { reached: reaching, release: () => release() } };
 	};
 	const service = { direct: { call, read: async () => ({ contents: [] }), list: async () => [] }, tools: [] };
-	const apps = familyApps({ harness, context, service: () => service, accounts, now: () => Date.now() });
+	const apps = familyApps({ harness, context, service: () => service, accounts, now: Date.now, ...UNREACHED });
 	const own = (person: string): AppsCaller => ({ person, scope: "own" });
 	return {
 		faux,
@@ -597,7 +600,7 @@ test("with the apps off the documents are cleaned all the same, and the account 
 	try {
 		await withZoe(family);
 		// The family's apps as an instance with no Cliquet has them: no service, no accounts.
-		const off = familyApps({ harness, context, service: () => undefined, now: () => Date.now() });
+		const off = familyApps({ harness, context, service: () => undefined, now: Date.now, ...UNREACHED });
 		sent.length = 0;
 		await remove(ZOE, off);
 		assert.deepEqual(sent, [], "nothing is sent");

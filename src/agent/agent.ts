@@ -15,11 +15,11 @@ import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { type Language, t } from "../i18n.ts";
 import { publicFetch } from "./address.ts";
-import { appCallers } from "./app-callers.ts";
-import { appPages } from "./app-pages.ts";
 import { type FamilyApps, familyApps } from "./apps.ts";
 import { removeAppsPerson } from "./apps-lists.ts";
+import { makingApps } from "./apps-making.ts";
 import { AppsDoc, flatView } from "./apps-model.ts";
+import { appsPages } from "./apps-pages.ts";
 import type { ApprovalAnswer, Reply } from "./ask.ts";
 import { budgetAlerts } from "./budget-alerts.ts";
 import { calendarExtension } from "./calendar.ts";
@@ -369,7 +369,7 @@ export async function openAgent(
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
 			waitsOnAnswer: (id) => waitsOnAnswer(id),
-			brings: (skill, api) => callers.brings(skill.name, api),
+			brings: (skill, api) => brings(skill, api),
 			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
 		},
 	});
@@ -438,7 +438,7 @@ export async function openAgent(
 							}
 							return accounts.connection(caller);
 						},
-						callerOf: (id, tool, args) => callers.callerOf(id, tool, args),
+						callerOf: (id, tool, args) => apps.callerOf(id, tool, args),
 						...(cliquet.connect === undefined ? {} : { connect: cliquet.connect }),
 						// Listed at last after the start could not: the family's apps, and who may build, which failed then.
 						listed: () => void appsAgain(),
@@ -602,26 +602,20 @@ export async function openAgent(
 			...(seal === undefined ? {} : { sealer: seal }),
 		});
 	}
-	// Whom each call to them acts as, and what a conversation that makes one is given (`app-callers.ts`).
-	const callers = appCallers({
-		conversations: reads,
-		host,
-		select: keeper.select,
-		familyDraft: (tool, args) => apps.familyDraft(tool, args),
-		mayBuild: async (person) => accounts === undefined || accounts.mayBuild(person),
-	});
 	// The family's apps, in the family's apps service (`apps.ts`): their list, kept for the prompt and the Apps page,
 	// and whom each call acts as.
 	apps = familyApps({
 		harness,
 		context,
 		service: () => host.appsService(),
-		callerOf: callers.callerOf,
+		conversations: reads,
 		...(accounts === undefined ? {} : { accounts }),
 		now,
 		follow: () => host.relist(),
 		store,
 	});
+	// What a conversation that makes one is given (`apps-making.ts`).
+	const brings = makingApps({ conversations: reads, host, select: keeper.select, mayBuild: apps.mayBuild });
 	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
 	// sign-in goes to the faux authorization server (`dev-mcp.ts`), never the network.
 	const devSignIn = faux && config.appUrl !== undefined ? (signInServer ?? devSignInFetch(config.appUrl)) : undefined;
@@ -809,8 +803,8 @@ export async function openAgent(
 	/** What each conversation says, read once for the search (`search.ts`). */
 	const conversationText = conversationTexts(harness);
 
-	// What a person does with the family's apps, on their page and through their screens (`app-pages.ts`).
-	const appsOf = appPages({ harness, apps, accounts, host, readThread, sendDecision, withheld });
+	// What a person does with the family's apps, on their page and through their screens (`apps-pages.ts`).
+	const appsOf = appsPages({ harness, apps, accounts, host, readThread, sendDecision, withheld });
 	// What a person does to a thread (`thread-actions.ts`).
 	const actionsOf = threadActions({
 		harness,
@@ -1270,7 +1264,7 @@ export async function openAgent(
 					await choices.choose(id, name, person);
 				},
 			},
-			/** The family's apps they see, their screens and what they do with them (`app-pages.ts`). */
+			/** The family's apps they see, their screens and what they do with them (`apps-pages.ts`). */
 			apps: appsOf(person),
 			/** The connectors' catalog, for the owner alone (`catalog.ts`): `undefined` for anyone else. */
 			catalog: person === config.ownerEmail ? connectorsPages.owners(person) : undefined,

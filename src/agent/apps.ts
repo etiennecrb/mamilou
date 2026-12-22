@@ -6,7 +6,7 @@
 // shares theirs with it on the Apps page, under one role.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
-// - Each call acts as someone (`app-callers.ts`): a private conversation's person, a shared conversation's person
+// - Each call acts as someone (`apps-callers.ts`): a private conversation's person, a shared conversation's person
 //   limited to the family's group, or the family's account for building in a shared conversation, and for changing one
 //   of its apps, named `family/<name>`, from a private one. So Cliquet's history names who made each change, and the
 //   app adds no name to a program's remark.
@@ -18,13 +18,13 @@
 // - A screen acts as whoever looks at it, limited as the conversation it is in is.
 //
 // Each part has its module: the prompt's section (`apps-prompt.ts`), asking the service as the app itself
-// (`apps-reach.ts`), what the family has (`apps-sharing.ts`), the lists kept (`apps-lists.ts`), the screens
-// (`apps-screens.ts`) and what goes around the model's calls (`apps-calls.ts`). Here they are put together, with what a
-// person does with their apps on the Apps page.
+// (`apps-reach.ts`), what the family has (`apps-sharing.ts`), the lists kept (`apps-lists.ts`), whom each call acts as
+// (`apps-callers.ts`), the screens (`apps-screens.ts`) and what goes around the model's calls (`apps-calls.ts`). Here
+// they are put together, with what a person does with their apps on the Apps page.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, Harness } from "@earendil-works/pi-durable";
-import type { AppsRefusal } from "./app-callers.ts";
+import type { Harness } from "@earendil-works/pi-durable";
+import { appsCallers } from "./apps-callers.ts";
 import { appsCalls } from "./apps-calls.ts";
 import { appsLists, type ReachedApps } from "./apps-lists.ts";
 import { FAMILY_LOGIN, namePart, ownerPart } from "./apps-model.ts";
@@ -33,6 +33,7 @@ import { appsScreens } from "./apps-screens.ts";
 import { APP_DELETE_TOOL } from "./apps-service.ts";
 import { appsSharing } from "./apps-sharing.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { Conversations } from "./conversations.ts";
 import type { FileStore } from "./files.ts";
 
 /** What the family's apps work with. */
@@ -41,11 +42,8 @@ type AppsDeps = {
 	context: Context;
 	/** The family's apps service as installed now. */
 	service(): AppsInstalled | undefined;
-	/**
-	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
-	 * why nobody may make it. Without it, every call is the family's account's.
-	 */
-	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal>;
+	/** Whose a conversation is, whether it is shared, and whose turn it answers. */
+	conversations: Pick<Conversations, "threadOf" | "turnPersonOf">;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
 	accounts?: Pick<
 		CliquetAccounts,
@@ -64,9 +62,9 @@ type AppsDeps = {
 	 * List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never
 	 * throws.
 	 */
-	follow?(): Promise<void>;
+	follow(): Promise<void>;
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
-	store?: Pick<FileStore, "put" | "size">;
+	store: Pick<FileStore, "put" | "size">;
 };
 
 /**
@@ -78,23 +76,15 @@ export function familyApps(deps: AppsDeps) {
 	const reach = appsReach(() => deps.service());
 	const sharing = appsSharing({ reach, accounts });
 	const lists = appsLists({ harness, context, reach, keepShared: sharing.keepShared, accounts, now });
-	const screens = appsScreens({ lists, reach, accounts, store: deps.store, now });
-	const calls = appsCalls({
-		lists,
-		reach,
-		sharing,
-		accounts,
-		...(deps.callerOf === undefined ? {} : { callerOf: deps.callerOf }),
-		now,
-		...(deps.follow === undefined ? {} : { follow: deps.follow }),
-	});
+	const { mayBuild, callerOf, screenCaller } = appsCallers({ conversations: deps.conversations, lists, accounts });
+	const screens = appsScreens({ lists, reach, screenCaller, store: deps.store, now });
+	const calls = appsCalls({ lists, reach, sharing, accounts, callerOf, now, follow: deps.follow });
 	const { refresh, refreshPerson } = lists;
 	const { groupRole, ownApp, shareRow } = sharing;
 
 	return {
 		kept: lists.kept,
 		refresh,
-		familyDraft: lists.familyDraft,
 		refreshPerson,
 		refreshPeople: lists.refreshPeople,
 		view: lists.view,
@@ -102,6 +92,8 @@ export function familyApps(deps: AppsDeps) {
 		leaving: lists.leaving,
 		left: lists.left,
 		hide: lists.hide,
+		mayBuild,
+		callerOf,
 		...screens,
 		...calls,
 		/**
@@ -121,7 +113,7 @@ export function familyApps(deps: AppsDeps) {
 		 * with the family or with them, is its owner's to delete: they can only hide it.
 		 */
 		async deletable(person: string): Promise<Set<string>> {
-			if ((await accounts?.mayBuild(person)) === false) {
+			if (!(await mayBuild(person))) {
 				return new Set();
 			}
 			const view = await lists.view(person);
@@ -137,7 +129,7 @@ export function familyApps(deps: AppsDeps) {
 		 */
 		async remove(person: string, app: string, confirm: string): Promise<string> {
 			checkedApp(app);
-			if ((await accounts?.mayBuild(person)) === false) {
+			if (!(await mayBuild(person))) {
 				throw new AppsError("barred");
 			}
 			let caller: AppsCaller;
