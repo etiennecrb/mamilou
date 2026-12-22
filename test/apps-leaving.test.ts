@@ -100,11 +100,8 @@ async function setUp() {
 		});
 		return { reached: () => reached(), until, handle: { reached: reaching, release: () => release() } };
 	};
-	const endpoint = {
-		entry: { id: "apps" },
-		direct: { call, read: async () => ({ contents: [] }), list: async () => [] },
-	};
-	const apps = familyApps({ harness, context, service: () => ({ endpoint }), accounts, now: () => Date.now() });
+	const service = { direct: { call, read: async () => ({ contents: [] }), list: async () => [] }, tools: [] };
+	const apps = familyApps({ harness, context, service: () => service, accounts, now: () => Date.now() });
 	const own = (person: string): AppsCaller => ({ person, scope: "own" });
 	return {
 		faux,

@@ -8,8 +8,8 @@ import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { namePart, stringArgument } from "./apps-model.ts";
-import { type AppsReach, inFamily, keyAs, type Listing, listingOf, remembered, sameApp } from "./apps-reach.ts";
-import { APP_BUILD_TOOL, APP_DELETE_TOOL, APPS_LIST_TOOL, isPanelTool } from "./apps-service.ts";
+import { type AppsReach, inFamily, type ReachedApp, reachedOf, remembered, sameApp } from "./apps-reach.ts";
+import { APP_BUILD_TOOL, APP_DELETE_TOOL, APPS_LIST_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import { type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
@@ -102,7 +102,6 @@ type AppsCallsDeps = {
 export function appsCalls(deps: AppsCallsDeps) {
 	const { lists, reach, sharing, accounts } = deps;
 	const { refresh, refreshPerson, familyDraft } = lists;
-	const { direct, endpointNow } = reach;
 	const { loginOf, ownApp, shareRow } = sharing;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
@@ -122,8 +121,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 		if (app === undefined) {
 			return "approvalBecauseNewVersion";
 		}
-		const endpoint = reach.endpoint();
-		let listed: Listing | undefined;
+		let listed: ReachedApp[] | undefined;
 		try {
 			// As the account that builds it, the family's for one of its apps named from a private conversation: its own
 			// apps are the ones a publish gives a new version. A call nobody may make runs nothing, so it asks nobody: it is
@@ -133,8 +131,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 			if ("refused" in caller) {
 				return (await familyDraft(APP_BUILD_TOOL, args)) === null ? "approvalBecauseNewVersion" : undefined;
 			}
-			listed =
-				endpoint === undefined ? undefined : listingOf(await endpoint.direct.call(APPS_LIST_TOOL, {}, keyAs(caller)));
+			listed = await reach.reached(caller);
 		} catch (error) {
 			console.error("asking the family's apps service which apps are published failed; the publish asks first", error);
 		}
@@ -142,7 +139,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 			return "approvalBecauseNewVersion";
 		}
 		// A name alone is the account's own app of that name.
-		const own = listed.apps.find((row) => row.own === true && sameApp(row.app, app));
+		const own = listed.find((row) => row.own === true && sameApp(row.app, app));
 		return own === undefined ? undefined : "approvalBecauseNewVersion";
 	};
 
@@ -173,8 +170,8 @@ export function appsCalls(deps: AppsCallsDeps) {
 			if (!(await accounts.sharesMade(caller.person))) {
 				return args;
 			}
-			const listed = listingOf(await direct(endpointNow(), APPS_LIST_TOOL, {}, caller));
-			if (listed === undefined || listed.apps.some((row) => row.own === true && sameApp(row.app, app))) {
+			const listed = reachedOf(await reach.call(APPS_LIST_TOOL, {}, caller));
+			if (listed === undefined || listed.some((row) => row.own === true && sameApp(row.app, app))) {
 				return args;
 			}
 		} catch (error) {
@@ -233,7 +230,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 					if (!toolGone(tool, failure)) {
 						return undefined;
 					}
-					return toolGoneText(tool, await settlesWithin(readAgain.get(), TOOLS_READ_WAIT_MS));
+					return toolGoneText(tool, await settlesWithin(readAgain(), TOOLS_READ_WAIT_MS));
 				},
 			};
 		},
@@ -242,8 +239,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 		 * of an app that holds data.
 		 */
 		asksWhen(name: string): AskWhen | undefined {
-			const endpoint = reach.endpoint();
-			return endpoint !== undefined && name === mcpToolName(endpoint.entry.id, APP_BUILD_TOOL) ? newVersion : undefined;
+			return name === mcpToolName(FAMILY_APPS, APP_BUILD_TOOL) ? newVersion : undefined;
 		},
 	};
 }

@@ -47,7 +47,7 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 	const read: string[] = [];
 	const stored = new Map<string, string>();
 	const endpoint = {
-		entry: { id: "cliquet" },
+		tools: [],
 		direct: {
 			call: async (name: string, args: Record<string, unknown>, as?: string) => {
 				calls.push({ name, args });
@@ -74,7 +74,7 @@ async function panelApps(listed: Record<string, string> = {}, gone: readonly str
 	const apps = familyApps({
 		harness,
 		context,
-		service: () => ({ endpoint }),
+		service: () => endpoint,
 		now: () => 0,
 		store: {
 			put: async (chunks: Uint8Array[]) => {

@@ -4,8 +4,8 @@
 
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { type AppsLists, familyDraftNamed } from "./apps-lists.ts";
-import { type KeptApps, objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
-import { AppsError, type AppsReach, type AppsServerInstalled, remembered, sameApp, textOf } from "./apps-reach.ts";
+import { objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
+import { AppsError, type AppsReach, remembered, sameApp, textOf } from "./apps-reach.ts";
 import { APP_SHOW_TOOL, isBuilderTool, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
 import { resourceUriOf } from "./catalog.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
@@ -38,10 +38,10 @@ const LAYOUT: ScreenLayout = { tool: SCREEN_CALL_TOOL, match: { kind: "view" }, 
 const RENDERER_MAX = 16_000_000;
 
 /**
- * How long the endpoint's own word on the page that draws its screens is trusted. The service names that page by its
- * content, so a new version of it is a new address, which the next screen after this reads.
+ * How long the service's own word on the pages that draw its screens is trusted. It names each page by its content, so
+ * a new version of one is a new address, which the next screen after this reads.
  */
-const RENDERER_URI_TTL_MS = 60_000;
+const PAGES_TTL_MS = 60_000;
 
 /**
  * The screens' pages kept once page `uri` is read as `page`: it, and the one read before it, which a screen drawn
@@ -59,8 +59,11 @@ function latestPages<T>(pages: Record<string, T> | undefined, uri: string, page:
  */
 const PANEL_PAGES_KEPT = 3;
 
-/** A screens' page as the app has it: kept, by its hash; refused for loading code from elsewhere; or unreadable now. */
-type Renderer = { sha: string } | "outside" | "unreadable";
+/**
+ * The page that draws a screen, kept by its hash; or why nothing draws it here: the page loads code from `outside`, or
+ * is `unreachable` now.
+ */
+type Renderer = { sha: string } | { fallback: "outside" | "unreachable" };
 
 /**
  * A result of the service as a screen takes it: its content, its structured content, and its `_meta`, where the
@@ -88,114 +91,93 @@ type AppsScreensDeps = {
 
 export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensDeps) {
 	const { kept, reachedAs } = lists;
-	const { direct, endpointNow } = reach;
 
-	/** The screens' pages being read, by their `ui://` address, which a second screen waits for. */
+	/** The pages being read, by kind and `ui://` address, which a second screen waits for. */
 	const rendering = new Map<string, Promise<Renderer>>();
 
 	/**
-	 * The screens' page at `uri`, read once from the family's endpoint and kept by its address: its hash in the file
-	 * store, or "outside" when it loads code from elsewhere, which is kept too. One that could not be read is tried again
-	 * at the next screen. A panel's page (`kind` "panels") is held to the same rules, and kept apart.
+	 * Read the page at `uri` from the service and keep it among the pages of `kind`, by its address: its hash in the
+	 * file store, or its refusal when it loads code from elsewhere. One that cannot be read is not kept.
 	 */
-	async function rendererOf(uri: string, kind: "renderers" | "panels" = "renderers"): Promise<Renderer> {
-		const keep = (pages: KeptApps["renderers"], page: { sha: string } | { refused: "outside" }) =>
-			kind === "panels" ? latestPages(pages, uri, page, PANEL_PAGES_KEPT) : latestPages(pages, uri, page);
+	async function readRenderer(uri: string, kind: "renderers" | "panels"): Promise<Renderer> {
+		const keep = (page: { sha: string } | { refused: "outside" }) =>
+			lists.change((doc) => {
+				doc[kind] = latestPages(doc[kind], uri, page, kind === "panels" ? PANEL_PAGES_KEPT : 1);
+			});
+		const { contents } = await reach.installed().direct.read(uri);
+		const html = contents.flatMap((content) => ("text" in content ? [content.text] : []))[0];
+		const bytes = html === undefined ? undefined : new TextEncoder().encode(html);
+		if (html === undefined || bytes === undefined || bytes.byteLength > RENDERER_MAX || store === undefined) {
+			return { fallback: "unreachable" };
+		}
+		if (loadsFromElsewhere(html)) {
+			console.error(`the screens' page ${uri} loads code from elsewhere: its screens are not drawn`);
+			await keep({ refused: "outside" });
+			return { fallback: "outside" };
+		}
+		const { sha } = await store.put([bytes], RENDERER_MAX);
+		await keep({ sha });
+		return { sha };
+	}
+
+	/**
+	 * The page at `uri`, as kept, or read once now (`readRenderer`): one that cannot be read is tried again at the next
+	 * screen. A panel's page (`panels`) is held to the same rules as the screens' (`renderers`), and kept apart.
+	 */
+	async function rendererOf(uri: string, kind: "renderers" | "panels"): Promise<Renderer> {
 		const known = (await kept())[kind]?.[uri];
 		if (known !== undefined && "refused" in known) {
-			return "outside";
+			return { fallback: "outside" };
 		}
-		if (known !== undefined && "sha" in known && (await store?.size(known.sha)) !== undefined) {
+		if (known !== undefined && (await store?.size(known.sha)) !== undefined) {
 			return { sha: known.sha };
 		}
-		if (store === undefined) {
-			return "unreadable";
-		}
-		let pending = rendering.get(`${kind} ${uri}`);
+		const key = `${kind} ${uri}`;
+		let pending = rendering.get(key);
 		if (pending === undefined) {
-			pending = (async () => {
-				const read = await endpointNow().direct.read(uri);
-				const page = read.contents.find((content) => "text" in content && typeof content.text === "string");
-				const html = page !== undefined && "text" in page ? page.text : undefined;
-				if (html === undefined) {
-					return "unreadable" as const;
-				}
-				const bytes = new TextEncoder().encode(html);
-				if (bytes.byteLength > RENDERER_MAX) {
-					return "unreadable" as const;
-				}
-				if (loadsFromElsewhere(html)) {
-					console.error(`the screens' page ${uri} loads code from elsewhere: its screens are not drawn`);
-					await lists.change((doc) => {
-						doc[kind] = keep(doc[kind], { refused: "outside" });
-					});
-					return "outside" as const;
-				}
-				const { sha } = await store.put([bytes], RENDERER_MAX);
-				await lists.change((doc) => {
-					doc[kind] = keep(doc[kind], { sha });
-				});
-				return { sha };
-			})()
-				.catch((error) => {
+			pending = readRenderer(uri, kind)
+				.catch((error): Renderer => {
 					console.error(`reading the screens' page ${uri} failed; the next screen tries again`, error);
-					return "unreadable" as const;
+					return { fallback: "unreachable" };
 				})
-				.finally(() => rendering.delete(`${kind} ${uri}`));
-			rendering.set(`${kind} ${uri}`, pending);
+				.finally(() => rendering.delete(key));
+			rendering.set(key, pending);
 		}
 		return pending;
 	}
 
 	/**
-	 * The `ui://` pages each endpoint's tools name now, by tool, by its catalog entry, asked once a minute at most;
-	 * `undefined` when it cannot be listed, which is kept as long, so a service that is down is not listed again at
-	 * every screen.
+	 * The `ui://` pages the service's tools name now, by tool, asked once a minute at most; `undefined` when it cannot be
+	 * asked, which is kept as long, so a service that is down is not asked again at every screen.
 	 */
-	const listedUris = new Map<string, ReturnType<typeof remembered<Map<string, string> | undefined>>>();
-
-	/** The `ui://` page tool `tool` of the family's `endpoint` names now (`listedUris`); `undefined` when unknown. */
-	async function pageNow(endpoint: AppsServerInstalled, tool: string): Promise<string | undefined> {
-		const id = endpoint.entry.id;
-		let listed = listedUris.get(id);
-		if (listed === undefined) {
-			listed = remembered(now, RENDERER_URI_TTL_MS, async () => {
-				try {
-					// The endpoint as installed when it is asked: one built again since, its tools followed or its key
-					// changed, has a connection of its own, and the one before is closed.
-					const installed = reach.endpoint();
-					const current = installed?.entry.id === id ? installed : endpoint;
-					const pages = new Map<string, string>();
-					for (const listedTool of await current.direct.list()) {
-						const uri = resourceUriOf(listedTool);
-						if (uri !== undefined) {
-							pages.set(listedTool.name, uri);
-						}
-					}
-					return pages;
-				} catch (error) {
-					console.error("listing the family's endpoint for its screens' pages failed; the last ones draw", error);
-					return undefined;
+	const pagesNow = remembered(now, PAGES_TTL_MS, async () => {
+		try {
+			const pages = new Map<string, string>();
+			for (const tool of await reach.installed().direct.list()) {
+				const uri = resourceUriOf(tool);
+				if (uri !== undefined) {
+					pages.set(tool.name, uri);
 				}
-			});
-			listedUris.clear();
-			listedUris.set(id, listed);
+			}
+			return pages;
+		} catch (error) {
+			console.error("listing the family's apps service for its screens' pages failed; the last ones draw", error);
+			return undefined;
 		}
-		return (await listed.get())?.get(tool);
-	}
+	});
 
 	/**
-	 * The `ui://` page the family's `endpoint` draws its screens with: the one its `show` names now, not the one the
-	 * owner's review kept, since the service changes that page with its versions and the screens it sends follow the
-	 * new one. The page is held to the same rules whichever it is: it loads nothing from elsewhere, and it runs with no
-	 * origin and no network. When the endpoint cannot be listed, the page last read, else the reviewed one.
+	 * The `ui://` page that draws the screens: the one `show_app` names now, since the service changes it with its
+	 * versions and the screens it sends follow the new one. When it cannot be asked, the page last read, else the one
+	 * its tools named as last listed. Whichever it is, it is held to the same rules: it loads nothing from elsewhere,
+	 * and runs with no origin and no network.
 	 */
-	async function rendererUri(endpoint: AppsServerInstalled): Promise<string | undefined> {
+	async function screensPage(): Promise<string | undefined> {
 		const last = Object.keys((await kept()).renderers ?? {}).at(-1);
 		return (
-			(await pageNow(endpoint, APP_SHOW_TOOL)) ??
+			(await pagesNow())?.get(APP_SHOW_TOOL) ??
 			last ??
-			endpoint.entry.tools?.find((tool) => tool.name === APP_SHOW_TOOL)?.resourceUri
+			reach.service()?.tools.find((tool) => tool.name === APP_SHOW_TOOL)?.resourceUri
 		);
 	}
 
@@ -208,21 +190,17 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 		if (panel.kept === undefined) {
 			return { fallback: "gone" };
 		}
-		let endpoint: AppsServerInstalled;
-		try {
-			endpoint = endpointNow();
-		} catch {
+		if (reach.service() === undefined) {
 			return { fallback: "unreachable" };
 		}
-		// The page its tool names now, as for the screens: the service names a panel's page by its content, and serves
-		// only its latest. The one its call named when the endpoint cannot be listed.
-		const page = (await pageNow(endpoint, panel.tool)) ?? panel.kept.page;
-		const renderer = await rendererOf(page, "panels");
-		if (renderer === "outside" || renderer === "unreadable") {
-			return { fallback: renderer === "outside" ? "outside" : "unreachable" };
+		// The service names a panel's page by its content too, and serves only its latest. The one its call named when the
+		// service cannot be asked.
+		const page = await rendererOf((await pagesNow())?.get(panel.tool) ?? panel.kept.page, "panels");
+		if ("fallback" in page) {
+			return page;
 		}
 		return {
-			renderer: renderer.sha,
+			renderer: page.sha,
 			input: panel.input,
 			result: { content: [], structuredContent: { ...panel.kept.result } },
 		};
@@ -249,7 +227,7 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 				throw new AppsError("refused", `This panel sends only what its request named: ${field}.`);
 			}
 		}
-		return screenResult(await direct(endpointNow(), rule.calls, given, caller));
+		return screenResult(await reach.call(rule.calls, given, caller));
 	}
 
 	/**
@@ -307,27 +285,20 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 			if (call.panel !== undefined) {
 				return panelScreen(call.panel);
 			}
-			let endpoint: AppsServerInstalled;
-			try {
-				endpoint = endpointNow();
-			} catch {
+			if (reach.service() === undefined) {
 				return { fallback: "unreachable" };
 			}
-			const uri = await rendererUri(endpoint);
-			const renderer = uri === undefined ? "outside" : await rendererOf(uri);
-			if (renderer === "outside") {
-				return { fallback: "outside" };
-			}
-			if (renderer === "unreadable") {
-				return { fallback: "unreachable" };
+			const uri = await screensPage();
+			const page: Renderer = uri === undefined ? { fallback: "outside" } : await rendererOf(uri, "renderers");
+			if ("fallback" in page) {
+				return page;
 			}
 			const args = call.arguments ?? {};
 			let result: CallToolResult;
 			try {
 				const caller = await screenCaller(call, viewer);
 				const role = await roleFor(call.app, call.role, caller);
-				result = await direct(
-					endpoint,
+				result = await reach.call(
 					APP_SHOW_TOOL,
 					{
 						app: call.app,
@@ -343,12 +314,7 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 			if (result.isError === true || objectOf(result.structuredContent) === undefined) {
 				return { fallback: "refused", text: textOf(result) };
 			}
-			return {
-				renderer: renderer.sha,
-				input: args,
-				result: screenResult(result),
-				layout: LAYOUT,
-			};
+			return { renderer: page.sha, input: args, result: screenResult(result), layout: LAYOUT };
 		},
 		/**
 		 * A tap of `viewer` on screen `screen`: its call of the endpoint's `screen_call`, made now as them
@@ -375,7 +341,7 @@ export function appsScreens({ lists, reach, accounts, store, now }: AppsScreensD
 			// The screen's own app, by its owner and name when the screen names both: a name alone in a call reaches no
 			// other app the service holds under that name.
 			const pinned = ownerPart(screen.app) === undefined ? given : { ...given, app: screen.app };
-			return screenResult(await direct(endpointNow(), SCREEN_CALL_TOOL, pinned, caller));
+			return screenResult(await reach.call(SCREEN_CALL_TOOL, pinned, caller));
 		},
 		renderers,
 		/** Whether `sha` is a screens' page kept, the only stored file the screens' route serves. */

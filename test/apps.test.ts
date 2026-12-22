@@ -28,7 +28,7 @@ const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
 const { familyApps } = await import("../src/agent/apps.ts");
 const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } = await import("../src/agent/apps-prompt.ts");
-const { listingOf } = await import("../src/agent/apps-reach.ts");
+const { reachedOf } = await import("../src/agent/apps-reach.ts");
 const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
 const { CliquetPeople, FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
 const { reviewed } = await import("../src/agent/catalog.ts");
@@ -149,6 +149,7 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 					roles: ["member"],
 					published: true,
 					changed: false,
+					groups: ["family-group"],
 					page: "https://cliquet.example/family/shopping",
 				},
 				{ app: "not an app", owner: "x", description: "dropped" },
@@ -164,21 +165,26 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 			waiting: [{ app: "marie/recipes", owner: "marie", role: "reader" }],
 		},
 	};
-	const listing = listingOf(result);
+	const listed = reachedOf(result);
 	assert.deepEqual(
-		listing?.apps.map((row) => row.app),
+		listed?.map((row) => row.app),
 		["family/shopping", "family/chores"],
+		"nor is a share that waits read: nothing here makes one",
 	);
-	assert.equal(listing?.apps[0]?.description, "What to buy. Ticked once bought.");
-	assert.match(listing?.apps[1]?.description ?? "", /^x{300}…$/);
+	assert.equal(listed?.[0]?.description, "What to buy. Ticked once bought.");
+	assert.match(listed?.[1]?.description ?? "", /^x{300}…$/);
 	assert.ok(
-		listing?.apps.every((row) => !("page" in row)),
+		listed?.every((row) => !("page" in row)),
 		"no web page is kept: there is nothing to open in the service",
 	);
-	assert.equal(listing?.apps[0]?.own, true, "the service says whether an app is published only of the account's own");
-	assert.equal(listing?.apps[1]?.own, undefined);
-	assert.deepEqual(Object.keys(listing ?? {}), ["apps"], "a share that waits is not read: nothing here makes one");
-	assert.equal(listingOf({ ...result, isError: true }), undefined);
+	assert.equal(listed?.[0]?.own, true, "the service says whether an app is published only of the account's own");
+	assert.equal(listed?.[1]?.own, undefined);
+	assert.deepEqual(
+		listed?.map((row) => row.groups),
+		[["family-group"], []],
+		"each app comes with the groups it is reached through",
+	);
+	assert.equal(reachedOf({ ...result, isError: true }), undefined);
 });
 
 test("the apps section names what its conversation reaches but those its person hid, says their words are data, and changes only with them", () => {
@@ -693,7 +699,7 @@ test("a build that publishes a new version of an app that holds data asks first;
 		waiting: [],
 	};
 	const endpoint = {
-		entry: { id: "cliquet" },
+		tools: [],
 		direct: {
 			call: async () => ({ content: [], structuredContent: listed }),
 			read: async () => ({ contents: [] }),
@@ -703,13 +709,13 @@ test("a build that publishes a new version of an app that holds data asks first;
 	const apps = familyApps({
 		harness: {} as never,
 		context,
-		service: () => ({ endpoint }),
+		service: () => endpoint,
 		now: () => 0,
 	});
 	const conversation = 1 as never;
-	assert.equal(apps.asksWhen("mcp__cliquet__execute"), undefined, "a program over an app goes as its mode says");
+	assert.equal(apps.asksWhen("mcp__family_apps__execute"), undefined, "a program over an app goes as its mode says");
 	assert.equal(apps.asksWhen("mcp__other__build_app"), undefined, "another server's is not the family's");
-	const build = apps.asksWhen("mcp__cliquet__build_app");
+	const build = apps.asksWhen("mcp__family_apps__build_app");
 	const publish = 'builder.check()\nbuilder.publish("first version")';
 	assert.equal(
 		await build?.({ app: "shopping", code: "builder.check()" }, conversation, context),
@@ -766,7 +772,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 		};
 		let down = false;
 		const endpoint = {
-			entry: { id: "cliquet" },
+			tools: [],
 			direct: {
 				call: async (_name: string, _args: unknown, as?: string) => {
 					if (down) {
@@ -782,7 +788,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 		const apps = familyApps({
 			harness,
 			context,
-			service: () => ({ endpoint }),
+			service: () => endpoint,
 			// As the agent decides in a private conversation: the family's account for one of its apps named with its owner,
 			// and a refusal for one it does not have or cannot tell.
 			callerOf: async (_id, tool, args) => {
@@ -795,7 +801,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 			},
 			now: () => 0,
 		});
-		const build = apps.asksWhen("mcp__cliquet__build_app");
+		const build = apps.asksWhen("mcp__family_apps__build_app");
 		const publish = 'builder.publish("Renames the app, asked by Zoé")';
 		assert.equal(
 			await build?.({ app: "family/shopping", code: publish }, 1 as never, context),
@@ -1490,7 +1496,7 @@ test("a screen opens from its chip with the stand-in renderer, and its button's 
 test("the list kept says it may be out of date for as long as the last read of it failed", async () => {
 	let down = true;
 	const endpoint = {
-		entry: { id: "apps" },
+		tools: [],
 		direct: {
 			call: async () => {
 				if (down) {
@@ -1505,7 +1511,7 @@ test("the list kept says it may be out of date for as long as the last read of i
 	const apps = familyApps({
 		harness: { snapshot: async () => undefined } as never,
 		context,
-		service: () => ({ endpoint }),
+		service: () => endpoint,
 		now: () => 0,
 	});
 	assert.equal(apps.reachable(), true, "until a read fails, nothing says otherwise");
@@ -1535,7 +1541,7 @@ test("a read of the list that waited for another goes to the service as installe
 	const installed = () => {
 		const one = { closed: false, reads: 0 };
 		const endpoint = {
-			entry: { id: "apps" },
+			tools: [],
 			direct: {
 				call: async () => {
 					if (one.closed) {
@@ -1557,7 +1563,7 @@ test("a read of the list that waited for another goes to the service as installe
 	const apps = familyApps({
 		harness: { snapshot: async () => undefined } as never,
 		context,
-		service: () => ({ endpoint }),
+		service: () => endpoint,
 		now: () => 0,
 	});
 	const first = apps.refresh();
@@ -1584,7 +1590,7 @@ test("each person's list is kept apart, and when a read of it fails they still s
 	const shopping = { app: "family/shopping", owner: "family", published: true, groups: ["family-group"] };
 	const diary = { app: "zoe-1/diary", owner: "zoe-1", description: "Her days.", published: true };
 	const endpoint = {
-		entry: { id: "apps" },
+		tools: [],
 		direct: {
 			// The family's account's own connection has no key; a person's has theirs.
 			call: async (_name: string, _args: unknown, key?: unknown) => {
@@ -1602,7 +1608,7 @@ test("each person's list is kept apart, and when a read of it fails they still s
 		const apps = familyApps({
 			harness,
 			context,
-			service: () => ({ endpoint }),
+			service: () => endpoint,
 			now: () => 0,
 			accounts: { loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1") } as never,
 		});
@@ -1663,7 +1669,7 @@ test("a screen laid out again gets its result only when its data changed elsewhe
 	assert.equal(host.update(shown("milk", "figs")), true, "a change made elsewhere is handed over");
 	assert.deepEqual(results(), [shown("bread", "milk"), shown("milk", "figs")]);
 });
-test("a screen is drawn with the page the endpoint names now, not the one the owner reviewed, and only that page and the one before are kept", async () => {
+test("a screen is drawn with the page the service names now, not the one its tools named when last listed, and only that page and the one before are kept", async () => {
 	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
 	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
 	const { buildModels } = await import("../src/agent/models.ts");
@@ -1684,18 +1690,15 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 	const read: string[] = [];
 	const stored = new Set<string>();
 	const endpoint = {
-		entry: {
-			id: "cliquet",
-			tools: [
-				{
-					name: "show_app",
-					description: "s",
-					inputSchema: {},
-					mode: "always" as const,
-					resourceUri: "ui://s/screen-old.html",
-				},
-			],
-		},
+		tools: [
+			{
+				name: "show_app",
+				description: "s",
+				inputSchema: {},
+				mode: "always" as const,
+				resourceUri: "ui://s/screen-old.html",
+			},
+		],
 		direct: {
 			call: async () => ({ content: [], structuredContent: { screen: 1, view: "list", body: [] } }),
 			read: async (uri: string) => {
@@ -1716,7 +1719,7 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 		const apps = familyApps({
 			harness,
 			context,
-			service: () => ({ endpoint: installed }),
+			service: () => installed,
 			now: () => now,
 			store: {
 				put: async (chunks: Uint8Array[]) => {
@@ -1733,7 +1736,7 @@ test("a screen is drawn with the page the endpoint names now, not the one the ow
 		assert.deepEqual(
 			read,
 			["ui://s/screen-new.html"],
-			"the page the endpoint names now, though the review kept another",
+			"the page the service names now, not the one kept from the last listing",
 		);
 		await apps.screen(call, OWNER);
 		assert.equal(lists, 1, "the endpoint is asked once a minute at most");
@@ -1797,12 +1800,9 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 	let reads = 0;
 	let shows = 0;
 	const endpoint = {
-		entry: {
-			id: "cliquet",
-			tools: [
-				{ name: "show_app", description: "s", inputSchema: {}, mode: "always" as const, resourceUri: "ui://x/r.html" },
-			],
-		},
+		tools: [
+			{ name: "show_app", description: "s", inputSchema: {}, mode: "always" as const, resourceUri: "ui://x/r.html" },
+		],
 		direct: {
 			call: async (name: string) => {
 				if (name === "show_app") {
@@ -1840,7 +1840,7 @@ test("a screens' page that loads its code from elsewhere is refused once, and it
 		const apps = familyApps({
 			harness,
 			context,
-			service: () => ({ endpoint }),
+			service: () => endpoint,
 			now: () => 0,
 			store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },
 		});
@@ -1954,7 +1954,7 @@ test("a read of the list asked while another runs waits for the next one, which 
 	let release: () => void = () => undefined;
 	let reads = 0;
 	const endpoint = {
-		entry: { id: "cliquet" },
+		tools: [],
 		direct: {
 			call: async () => {
 				reads += 1;
@@ -1974,7 +1974,7 @@ test("a read of the list asked while another runs waits for the next one, which 
 		const family = familyApps({
 			harness,
 			context,
-			service: () => ({ endpoint }),
+			service: () => endpoint,
 			now: () => 0,
 		});
 		const first = family.refresh();

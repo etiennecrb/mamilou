@@ -30,7 +30,7 @@ import type { ConversationId, Extension, Harness, Registry } from "@earendil-wor
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
 import { publicFetch } from "./address.ts";
-import type { AppsServerInstalled } from "./apps-reach.ts";
+import type { AppsInstalled } from "./apps-reach.ts";
 import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
 import {
 	Catalog,
@@ -782,11 +782,11 @@ export function connectorHost(deps: HostDeps) {
 		/** The catalog as last applied, which the connectors and the modes read. */
 		state: () => state,
 		/**
-		 * The family's apps service as installed now: its endpoint, and whether it lists the builder's tools, which it
-		 * does only for an account that may build; `undefined` while it is not. One there could not be listed is listed
-		 * again, once a minute at most, besides on its own (`retryFamily`).
+		 * The family's apps service as installed now, and whether it lists the builder's tools, which it does only for an
+		 * account that may build; `undefined` while it is not. One that could not be listed is listed again, once a
+		 * minute at most, besides on its own (`retryFamily`).
 		 */
-		appsService(): { endpoint: AppsServerInstalled; builds: boolean } | undefined {
+		appsService(): (AppsInstalled & { builds: boolean }) | undefined {
 			const direct = builtIn.get(FAMILY_APPS)?.server.direct;
 			if (direct === undefined) {
 				if (relistedAt !== undefined && relistedAt <= Date.now() - FAMILY_RETRY_MS) {
@@ -794,7 +794,7 @@ export function connectorHost(deps: HostDeps) {
 				}
 				return undefined;
 			}
-			return { endpoint: { entry: { id: FAMILY_APPS, tools: familyTools }, direct }, builds: buildsApps(familyTools) };
+			return { direct, tools: familyTools, builds: buildsApps(familyTools) };
 		},
 		/** Whether the deployment has a Cliquet of its own, which the family's apps come from, reachable or not. */
 		appsOn: () => deps.familyApps !== undefined,
