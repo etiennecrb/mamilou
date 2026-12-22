@@ -17,9 +17,9 @@ import { config } from "../config.ts";
 import { isLanguage, t } from "../i18n.ts";
 import { problemText } from "../ui/connector-words.ts";
 import { ErrorPage } from "../ui/error-page.tsx";
-import { PDFJS_FILES } from "../ui/files.tsx";
 import { APP_PAGE } from "../ui/markdown.ts";
 import { OfflinePage } from "../ui/offline.tsx";
+import { PDFJS_FILES } from "../ui/panel.tsx";
 import { APP_MODULES } from "../ui/shell.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
 import {

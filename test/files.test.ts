@@ -20,7 +20,7 @@ import { ARTIFACT_TOOL, BadFile, type HandedOver, type RemovedFile, type StoredF
 import { MESSAGE, type MessageData } from "../src/agent/message-model.ts";
 import { workspaceExtension } from "../src/agent/workspace.ts";
 import { createApp } from "../src/server/app.tsx";
-import { formatBytes } from "../src/ui/files.tsx";
+import { formatBytes } from "../src/ui/file-link.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";

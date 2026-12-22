@@ -17,7 +17,7 @@ import { type Language, t } from "../i18n.ts";
 import { DecisionCard, OfferedList } from "./card.tsx";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
-import { extensionOf, FileTypeIcon, formatBytes } from "./files.tsx";
+import { extensionOf, FileTypeIcon, formatBytes } from "./file-link.tsx";
 import { EditFooter } from "./form.tsx";
 import {
 	ChevronDownIcon,
@@ -39,9 +39,10 @@ function libraryFileUrl(note: number, file: Pick<LibraryFile, "id" | "name">, sh
 }
 
 /**
- * What a link to a version of a library's file carries, as a conversation's files do (`ui/files.tsx`): an image opens
- * in the image viewer, a text file or a PDF in the panel's viewer with its contents, and any other file downloads, in
- * the image viewer by its name when the app is pinned to an iPhone's home screen, where a download would strand it.
+ * What a link to a version of a library's file carries, as a conversation's files do (`ui/file-link.tsx`): an image
+ * opens in the image viewer, a text file or a PDF in the panel's viewer with its contents, and any other file
+ * downloads, in the image viewer by its name when the app is pinned to an iPhone's home screen, where a download would
+ * strand it.
  */
 function viewLink(note: number, file: LibraryFile, version: LibraryVersion) {
 	const href = libraryFileUrl(note, file, version.sha);

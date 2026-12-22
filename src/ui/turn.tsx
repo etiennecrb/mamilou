@@ -29,11 +29,12 @@ import { Activity, type StepDraw, type StepItem, type ToolResult } from "./activ
 import type { Answer } from "./answer-toolbar.tsx";
 import { ScreenChip } from "./apps.tsx";
 import { type Cards, drawCard } from "./cards.tsx";
-import { ArtifactCard, Gallery, type GalleryPicture } from "./files.tsx";
+import { ArtifactCard } from "./files.tsx";
 import { CircleDollarSignIcon } from "./icons.tsx";
 import { MapEmbed } from "./map.tsx";
 import { type Marks, markdown } from "./markdown.ts";
 import { NoteExcerpt } from "./note-excerpt.tsx";
+import { Gallery, type GalleryPicture } from "./pictures.tsx";
 import { type TurnPages, turnPages } from "./sources.tsx";
 
 /**

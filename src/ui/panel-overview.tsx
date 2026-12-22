@@ -14,7 +14,7 @@ import { failedCalls, firstMessage } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { WEB_TOOLS, type WebSource, webSourcesOf } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
-import { extensionOf, FileTypeIcon, fileLink, fileUrl, formatBytes } from "./files.tsx";
+import { extensionOf, FileTypeIcon, fileLink, fileUrl, formatBytes } from "./file-link.tsx";
 import {
 	CheckIcon,
 	CircleCheckIcon,
