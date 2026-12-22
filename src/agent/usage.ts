@@ -60,8 +60,9 @@ export type UsageReport = {
 export type ConversationCost = { spent: number; warnAt: number; ceiling: number };
 
 /**
- * Inside `handOver`'s commit (`hand-over.ts`), when the owner's address `from` becomes `to`: their cap, their part of month
- * `month`'s totals, and the conversations they pay the latest run of follow. Earlier months keep the address they had.
+ * Inside `handOver`'s commit (`hand-over.ts`), when the owner's address `from` becomes `to`: their cap, their part of
+ * month `month`'s totals, and the conversations they pay the latest run of follow. Earlier months keep the address they
+ * had.
  */
 export async function handOverSpend(
 	tx: Tx,

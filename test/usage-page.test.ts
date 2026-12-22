@@ -360,7 +360,8 @@ test("a person's cap field is named by their address, so its id stays theirs whe
 			before.find(([email]) => email === OWNER),
 			[OWNER, `usage-cap-${Buffer.from(OWNER).toString("hex")}`],
 		);
-		// Someone sorted ahead is listed first, with a cap of theirs: the owner's field keeps its id, and theirs has its own.
+		// Someone sorted ahead is listed first, with a cap of theirs: the owner's field keeps its id, and theirs has its
+		// own.
 		const ahead = "aaron@example.org";
 		await agent.as(ahead).setName("Aaron");
 		await post(owner, { [`cap:${ahead}`]: "1" });

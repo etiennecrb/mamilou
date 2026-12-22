@@ -19,8 +19,8 @@
 //   available, and the assistant makes such calls: a server's guidance names its tools, and so does an older
 //   conversation. A tool no search here would find keeps that plain answer: one on Never, the owner's or its person's.
 //
-// A conversation has the extension only while it has such a connector on (`select` in `connectors.ts`): it is not in the
-// host's default list, and its tool is on Always, since it reads the app's own list and sends nothing out.
+// A conversation has the extension only while it has such a connector on (`select` in `connectors.ts`): it is not in
+// the host's default list, and its tool is on Always, since it reads the app's own list and sends nothing out.
 
 import {
 	type Agent,
@@ -94,9 +94,9 @@ function searchGuide(entries: readonly CatalogEntry[]): string | undefined {
 }
 
 /**
- * What the model reads when it calls tool `name` before a search found it: where to search. The tool's whole name as the
- * query finds it alone. A search made in the same step loads its tools only once the step ends, so its call is refused
- * like any other: it is told to call again.
+ * What the model reads when it calls tool `name` before a search found it: where to search. The tool's whole name as
+ * the query finds it alone. A search made in the same step loads its tools only once the step ends, so its call is
+ * refused like any other: it is told to call again.
  */
 function notFoundYet(name: string): string {
 	return `You do not have ${name} yet: it is a tool of a service the administrator added, found by search. If a search you made in this same step found it, call it again now. Otherwise, call ${TOOL_SEARCH_TOOL} with the query "${name}", then call it again.`;

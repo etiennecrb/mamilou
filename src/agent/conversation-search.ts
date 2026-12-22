@@ -4,8 +4,8 @@
 //
 // It reads only what people typed: their messages and the names of their files (`app.message`, and the older plain
 // `pi.user`). Never the assistant's answers or the tools' results, which may carry what a card allowed, a person's own
-// connector or a hostile page; never a panel's message, a scheduled run's prompt or an answer on a card, which are not a
-// person's own words or mean nothing without their card; and never a message a limit kept from the model.
+// connector or a hostile page; never a panel's message, a scheduled run's prompt or an answer on a card, which are not
+// a person's own words or mean nothing without their card; and never a message a limit kept from the model.
 //
 // Which conversations: those all of the searching conversation's readers may see, read when the call runs, so one
 // shared since searches only the family's. A private conversation sees its owner's and the shared ones, a shared one
@@ -204,7 +204,9 @@ type ConversationSearchDeps = {
 	timeZone: string;
 };
 
-/** A thread the search may read: the version its row shows, its thread and first version, and when it was written in. */
+/**
+ * A thread the search may read: the version its row shows, its thread and first version, and when it was written in.
+ */
 type Row = { record: ConversationRecord; thread: ThreadState; root: ConversationId; last: number };
 
 /** What `conversation_search` takes: a pattern, how many matches to show, and the messages around each. */
@@ -237,7 +239,9 @@ const CONVERSATION_SEARCH_PARAMETERS = obj({
 
 type SearchArgs = Static<typeof CONVERSATION_SEARCH_PARAMETERS>;
 
-/** What one call reads of the conversations' threads, each once: its thread, and the conversation its thread started as. */
+/**
+ * What one call reads of the conversations' threads, each once: its thread, and the conversation its thread started as.
+ */
 function threadsOf(harness: Harness) {
 	const context = BACKGROUND_CONTEXT;
 	const threads = new Map<ConversationId, Promise<ThreadState>>();
@@ -422,7 +426,10 @@ async function matchedLines(
 	return lines;
 }
 
-/** What `said` says as the search shows it: cut when long, around its match when `pattern` is given, else from its start. */
+/**
+ * What `said` says as the search shows it: cut when long, around its match when `pattern` is given, else from its
+ * start.
+ */
 function shownText(said: Said, pattern?: RE2JS): string {
 	let start = 0;
 	if (pattern !== undefined && said.text.length > SEARCH_LINE_MAX) {

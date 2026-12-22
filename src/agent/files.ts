@@ -5,7 +5,8 @@
 // the libraries that list it.
 //
 // Uploads, assets and granted files go into the conversation's workspace, in `attachments/`, `assets/`, `library/` and
-// `project/`: the sandbox has no network, so a file from elsewhere reaches it only through the app, which lists it first.
+// `project/`: the sandbox has no network, so a file from elsewhere reaches it only through the app, which lists it
+// first.
 //
 // The bytes are under DATA_DIR/files, one file per content, named by its SHA-256: outside SQLite, which Pi Durable
 // owns, and stored once however often they are attached. Which files a conversation has is its `app.files` document,
@@ -20,8 +21,8 @@ import { defineDoc, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { visible } from "./text.ts";
 
 /**
- * A message or a library names a file it cannot carry: one not stored (an upload swept away while its page stayed open) or one its
- * upload refused, which only a forged form sends.
+ * A message or a library names a file it cannot carry: one not stored (an upload swept away while its page stayed open)
+ * or one its upload refused, which only a forged form sends.
  */
 export class BadFile extends Error {}
 
@@ -53,8 +54,8 @@ export type LibraryDir = "library" | "project";
 /**
  * A file as a conversation lists it. `type` comes from the file's own bytes (`fileType()`), never from the browser
  * that uploaded it or the site it came from. An upload's name is unique among the conversation's uploads, and an
- * asset's among its assets: it is the file's path in `attachments/` or `assets/`. A library's file names the library (its
- * note) and its file there, whose current version it lists; its name is unique in that library.
+ * asset's among its assets: it is the file's path in `attachments/` or `assets/`. A library's file names the library
+ * (its note) and its file there, whose current version it lists; its name is unique in that library.
  */
 export type StoredFile = {
 	sha: string;

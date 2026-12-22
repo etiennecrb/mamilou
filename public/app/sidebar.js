@@ -537,8 +537,8 @@ function swipedLeft() {
 	}
 }
 
-// Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then the parent loads; without
-// motion it loads at once. A page the browser keeps and shows again on its own back comes back as it was.
+// Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then the parent loads;
+// without motion it loads at once. A page the browser keeps and shows again on its own back comes back as it was.
 const LEAVE_MS = 150;
 
 function goBack(path) {

@@ -1,7 +1,8 @@
 // Notifications on this device. A device turns them on in Settings (src/agent/push.ts): the browser subscribes at its
 // push service with the app's key, and hands the subscription to the app, which sends there. Every page hands it over
 // again, which changes nothing unless the push service changed it, the language changed, or a device the family shares
-// changed hands. An iPhone or iPad offers them only in the app on the Home Screen, and asks for permission only on a tap.
+// changed hands. An iPhone or iPad offers them only in the app on the Home Screen, and asks for permission only on a
+// tap.
 import { standalone } from "./browser.js";
 import { newRequestId } from "./composer.js";
 import { answered, fetchFailed, onConversationPage, pageStream, serviceWorker } from "./connection.js";

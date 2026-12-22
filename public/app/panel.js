@@ -1,5 +1,5 @@
-// The panel beside a page: its overview, its viewer of text files and PDFs, the note pane, the screen pane, and links in
-// the app installed on a phone.
+// The panel beside a page: its overview, its viewer of text files and PDFs, the note pane, the screen pane, and links
+// in the app installed on a phone.
 import { plainClick, remember, standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
 import { showPdf, stopPdf } from "./pdf.js";
@@ -8,10 +8,10 @@ import { enter } from "./transcript.js";
 import { offerFile, openImageViewer } from "./viewer.js";
 
 // --- Panel ---------------------------------------------------------------------------------------------------
-// Closed, or its overview, its viewer, its note pane or its screen pane, as the page's root says (`data-panel`), which the
-// CSS reads. On a wide screen it sits beside the transcript and stays open from one page to the next in this tab
-// (theme.js reopens it before the first paint); on a narrower one it is a sheet over the page, which keeps the rest
-// out of reach (`inert`) while it is open, and always starts closed.
+// Closed, or its overview, its viewer, its note pane or its screen pane, as the page's root says (`data-panel`), which
+// the CSS reads. On a wide screen it sits beside the transcript and stays open from one page to the next in this tab
+// (theme.js reopens it before the first paint); on a narrower one it is a sheet over the page, which keeps the rest out
+// of reach (`inert`) while it is open, and always starts closed.
 export const panel = () => document.getElementById("panel");
 export const root = document.documentElement;
 /** What the tab remembers it open under. */
@@ -168,8 +168,8 @@ const markupAt = (path) =>
 
 // --- Files in the panel ----------------------------------------------------------------------------------------
 // A text file or a PDF opens in the panel's viewer: a text file with its contents (rendered by the server at
-// `data-preview`), a PDF with its pages (`data-pdf`, app/pdf.js). An image, and in the pinned app any other file, opens in
-// the image viewer (app/viewer.js). The links live in snapshots the stream replaces, so one listener on the document
+// `data-preview`), a PDF with its pages (`data-pdf`, app/pdf.js). An image, and in the pinned app any other file, opens
+// in the image viewer (app/viewer.js). The links live in snapshots the stream replaces, so one listener on the document
 // serves them all. A modified click still opens the file the browser's way.
 /** The preview being loaded, so a late answer for the previous file changes nothing. */
 let previewing;

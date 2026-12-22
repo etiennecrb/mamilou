@@ -124,8 +124,8 @@ export function bearerConnection(
  *   or a stream taken up again, which nothing checks; with a 401 the server does not repeat on a connection of its own,
  *   or not in time; once a key or a sign-in was made meanwhile; or when it could not be forgotten (`KEY_HELD`).
  *
- * `status` is the refusal's, 401 or 403: after a 401, the person's next call begins a new session (`personalMcpServer`),
- * since the server may have lost theirs.
+ * `status` is the refusal's, 401 or 403: after a 401, the person's next call begins a new session
+ * (`personalMcpServer`), since the server may have lost theirs.
  */
 export class PersonalKeyError extends Error {
 	override name = "PersonalKeyError";
@@ -383,7 +383,10 @@ export type McpDirect = {
 export type McpServer = {
 	/** The extension to install, carrying the server's tools and its instructions. */
 	extension: Extension;
-	/** The model-facing names with the descriptions the server gives them, for naming a tool the interface has no copy for. */
+	/**
+	 * The model-facing names with the descriptions the server gives them, for naming a tool the interface has no copy
+	 * for.
+	 */
 	tools: readonly { name: string; description: string }[];
 	/** For the startup log. */
 	label: string;
@@ -695,8 +698,9 @@ type KeeperOf = (
 ) => Promise<{ keep: Pick<Keeper, "call">; as?: string } | { refused: string }>;
 
 /**
- * What the model reads when a person's sign-in ends during a call, its token refused: it cannot be renewed without them,
- * so the call failed and they connect again in Settings. One that had ended already is refused before (`personOf`).
+ * What the model reads when a person's sign-in ends during a call, its token refused: it cannot be renewed without
+ * them, so the call failed and they connect again in Settings. One that had ended already is refused before
+ * (`personOf`).
  */
 const SIGN_IN_ENDED =
 	"This connector's sign-in has ended, so the call was not made. Tell the person to connect it again in Settings, Connectors, then try again.";
@@ -894,11 +898,11 @@ export type Callers = {
 
 /**
  * An MCP server built from the tools and guidance the catalog stored, which it never lists again; it connects at its
- * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the app
- * gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension of
- * their own, `part`, over the same connections. With `callers`, each call goes through its caller's connection, opened
- * at their first call and closed when idle (IDLE_MS), or when that caller is gone (`drop`); the app's own calls too
- * when they name one, else `options`'.
+ * first call. Its section opens with `opening`, what the connector is for. `hooks` add to the model's calls what the
+ * app gives them; the app's own calls (`direct`) go as the app sends them. The tools `part` picks are in an extension
+ * of their own, `part`, over the same connections. With `callers`, each call goes through its caller's connection,
+ * opened at their first call and closed when idle (IDLE_MS), or when that caller is gone (`drop`); the app's own calls
+ * too when they name one, else `options`'.
  */
 export function storedMcpServer(
 	options: McpServerOptions,

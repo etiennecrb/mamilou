@@ -1,5 +1,5 @@
-// What every page shares, around a view's own content: the head, the sidebar, the header with its title, the dialogs and
-// the toasts.
+// What every page shares, around a view's own content: the head, the sidebar, the header with its title, the dialogs
+// and the toasts.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
@@ -41,9 +41,9 @@ export function documentTitle(title: string): string {
 }
 
 /**
- * What a button with `hx-confirm` asks before its request goes, in place of the browser's own prompt: app/dialogs.js fills in
- * the question, the button's `data-confirm-detail` when it has one, and its `data-confirm-label`, and sends the request
- * once it is confirmed.
+ * What a button with `hx-confirm` asks before its request goes, in place of the browser's own prompt: app/dialogs.js
+ * fills in the question, the button's `data-confirm-detail` when it has one, and its `data-confirm-label`, and sends
+ * the request once it is confirmed.
  */
 function ConfirmDialog({ language }: { language: Language }) {
 	return (
@@ -259,8 +259,8 @@ export function Shell({
 				<ConfirmDialog language={language} />
 				{dialogs}
 				<ImageViewer language={language} />
-				{/* Where app/connection.js says that Mamilou cannot be reached, or that a request failed: Basecoat's toaster, with the
-				    words it uses. */}
+				{/* Where app/connection.js says that Mamilou cannot be reached, or that a request failed: Basecoat's toaster,
+				    with the words it uses. */}
 				<div
 					id="toaster"
 					class="toaster"
@@ -271,7 +271,8 @@ export function Shell({
 					data-failed-title={t(language, "toastFailedTitle")}
 					data-failed-detail={t(language, "toastFailedDetail")}
 				/>
-				{/* The one live region: app/transcript.js says here, once, that an answer finished, rather than on every snapshot. */}
+				{/* The one live region: app/transcript.js says here, once, that an answer finished, rather than on every
+				    snapshot. */}
 				<div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true" />
 			</body>
 		</html>

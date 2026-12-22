@@ -243,8 +243,8 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	appRoutes(app);
 	voiceRoutes(app);
 
-	// Sharing, moving or deleting someone else's conversation: the page offers it only to its owner, so this is a forged or
-	// stale request. Anything else is a failure, logged as Hono logs it.
+	// Sharing, moving or deleting someone else's conversation: the page offers it only to its owner, so this is a forged
+	// or stale request. Anything else is a failure, logged as Hono logs it.
 	app.onError((error, c) => {
 		if (error instanceof NotYours) {
 			return c.text("Not yours", 403);

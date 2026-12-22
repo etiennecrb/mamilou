@@ -1,7 +1,7 @@
-// The PDF in the panel's viewer: its pages are drawn by PDF.js, loaded the first time a PDF opens, from the addresses the
-// viewer carries. Each page is a canvas as wide as the viewer, shaped like the first page until it is drawn; only the
-// pages in or near sight hold their pixels, so a long file never runs a phone out of canvas memory. A page is a picture:
-// its text cannot be selected and its links do not open, and the download gives the file itself.
+// The PDF in the panel's viewer: its pages are drawn by PDF.js, loaded the first time a PDF opens, from the addresses
+// the viewer carries. Each page is a canvas as wide as the viewer, shaped like the first page until it is drawn; only
+// the pages in or near sight hold their pixels, so a long file never runs a phone out of canvas memory. A page is a
+// picture: its text cannot be selected and its links do not open, and the download gives the file itself.
 import { requestFailed } from "./connection.js";
 
 const PDF_MAX_PIXELS = 5_000_000;

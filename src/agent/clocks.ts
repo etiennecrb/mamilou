@@ -82,7 +82,9 @@ export type ClockHost = {
 	/** The Harness clock. */
 	now(): number;
 	jobs: readonly Job[];
-	/** Inside the commit that opens a run: its conversation, made for a run of `schedule` that `by` started, if anyone. */
+	/**
+	 * Inside the commit that opens a run: its conversation, made for a run of `schedule` that `by` started, if anyone.
+	 */
 	conversationFor(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId>;
 	/** A run's work, outside any commit: its message sent, which a retry finds, and its answer waited for. */
 	run(input: RunInput, context: Context): Promise<RunOutcome>;

@@ -86,7 +86,9 @@ type Keys = Omit<Connectors, "call"> & {
 	fresh(): (string | undefined)[];
 };
 
-/** How the faux server answers a request of JSON-RPC method `method` with a token `refusing` names, if it refuses it. */
+/**
+ * How the faux server answers a request of JSON-RPC method `method` with a token `refusing` names, if it refuses it.
+ */
 function refusalOf(
 	refused: Refusal | undefined,
 	method: string | undefined,

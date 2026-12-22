@@ -1,8 +1,8 @@
-// The image viewer: an image of the transcript or of the panel opens in it, over the whole screen, with the others of its
-// gallery. In the app pinned to an iPhone's home screen a file with no preview opens in it too, by its name: there the page
-// has no back button, and iOS keeps the page's own links, downloads included, inside it. Pinned, a file goes to the share
-// sheet instead of a download, which iOS opens only right after a tap: the file is fetched as the viewer opens, and its
-// button turns on once it is ready. The panel's own viewer offers its file the same way (`offerFile`).
+// The image viewer: an image of the transcript or of the panel opens in it, over the whole screen, with the others of
+// its gallery. In the app pinned to an iPhone's home screen a file with no preview opens in it too, by its name: there
+// the page has no back button, and iOS keeps the page's own links, downloads included, inside it. Pinned, a file goes
+// to the share sheet instead of a download, which iOS opens only right after a tap: the file is fetched as the viewer
+// opens, and its button turns on once it is ready. The panel's own viewer offers its file the same way (`offerFile`).
 import { standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
 import { closeDialog, openDialog } from "./dialogs.js";
@@ -111,8 +111,8 @@ function showInViewer(link, image) {
 }
 
 /**
- * Opens `link`'s picture in the viewer, or its file in the pinned app; says whether it did. Outside that app, a file with
- * no preview downloads the browser's way.
+ * Opens `link`'s picture in the viewer, or its file in the pinned app; says whether it did. Outside that app, a file
+ * with no preview downloads the browser's way.
  */
 export function openImageViewer(link, image) {
 	if (!imageViewer() || !(image || shareFiles)) {

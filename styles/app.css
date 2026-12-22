@@ -77,7 +77,8 @@
 		height: var(--viewport-height, 100dvh);
 	}
 
-	/* The header's row, under the notch on a phone. The transcript scrolls under the header, so it starts this far down. */
+	/* The header's row, under the notch on a phone. The transcript scrolls under the header, so it starts this far
+	   down. */
 	:root {
 		--header-height: 3.5rem;
 	}
@@ -1118,7 +1119,8 @@
 	.ask-turn {
 		@apply flex items-center gap-2 text-xs font-semibold text-attention-foreground;
 	}
-	/* The amber dot of what waits for the person: a card, and a conversation, on its project's page and in the sidebar. */
+	/* The amber dot of what waits for the person: a card, and a conversation, on its project's page and in the
+	   sidebar. */
 	.ask-turn-dot,
 	.project-chat-dot,
 	.thread-waiting::before {
@@ -1783,12 +1785,12 @@
 	.usage-heading [role="menuitem"][aria-current] {
 		@apply font-medium;
 	}
-	/* The year's days as GitHub's activity grid: a column per week, a row per weekday, 10px square cells 3px apart as GitHub's (53 weeks then fit the page's column),
-	   shaded in one hue by `activityLevel`, the theme's green mixed into the page in 4 steps (checked light to dark,
-	   one hue, the lightest clear of the page), on the muted empty cell. Dark mode steps from its own green and page.
-	   Today is ringed, and a day under a mouse or a pen ringed thicker. The weeks sit at the end of a box that clips,
-	   with room for a ring below the last row: on a narrow screen the oldest are cut off on the left, the weekdays'
-	   names staying outside it. A month's name overhangs its week to the right. */
+	/* The year's days as GitHub's activity grid: a column per week, a row per weekday, 10px square cells 3px apart as
+	   GitHub's (53 weeks then fit the page's column), shaded in one hue by `activityLevel`, the theme's green mixed into
+	   the page in 4 steps (checked light to dark, one hue, the lightest clear of the page), on the muted empty cell. Dark
+	   mode steps from its own green and page. Today is ringed, and a day under a mouse or a pen ringed thicker. The weeks
+	   sit at the end of a box that clips, with room for a ring below the last row: on a narrow screen the oldest are cut
+	   off on the left, the weekdays' names staying outside it. A month's name overhangs its week to the right. */
 	.usage-days {
 		--usage-1: color-mix(in srgb, var(--success) 50%, var(--background));
 		--usage-2: color-mix(in srgb, var(--success) 67%, var(--background));
@@ -1818,8 +1820,8 @@
 	.usage-month {
 		@apply h-4 text-[10px] leading-4 whitespace-nowrap text-muted-foreground [&>a]:hover:text-foreground [&>a]:hover:underline [&>a[aria-current]]:font-semibold [&>a[aria-current]]:text-foreground [&>a[aria-current]]:underline;
 	}
-	/* A name whose week the clip cuts (app/usage.js): hidden but kept, as its row tops the week's column. Its link, out of
-	   sight, leaves the tab order and what a screen reader reads too: the heading's menu lists every month. */
+	/* A name whose week the clip cuts (app/usage.js): hidden but kept, as its row tops the week's column. Its link, out
+	   of sight, leaves the tab order and what a screen reader reads too: the heading's menu lists every month. */
 	.usage-month[data-cut] {
 		@apply invisible;
 	}
@@ -2028,7 +2030,8 @@
 	.person-gear {
 		@apply ms-auto flex shrink-0 p-1 text-muted-foreground [.person:hover_&]:text-sidebar-accent-foreground [&>svg]:size-4;
 	}
-	/* A person's picture, or their initial while they have none: 32px at the sidebar's foot, other sizes where they say. */
+	/* A person's picture, or their initial while they have none: 32px at the sidebar's foot, other sizes where they
+	   say. */
 	.person-mark {
 		@apply flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground;
 	}

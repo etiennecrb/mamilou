@@ -15,8 +15,8 @@ import { SCHEDULED, SCHEDULING } from "./schedules.ts";
 export const MESSAGE = "app.message";
 /**
  * A message from a person: its text, its files, who wrote it (`by`, an address), the notes changed meanwhile that it
- * told the model of (`since`), and the entry of MODELS it went out on when that changed (`model`). One without `by`, from before there were people, or a plain `pi.user` entry, is the
- * conversation's owner's.
+ * told the model of (`since`), and the entry of MODELS it went out on when that changed (`model`). One without `by`,
+ * from before there were people, or a plain `pi.user` entry, is the conversation's owner's.
  */
 export type MessageData = {
 	text: string;
@@ -35,8 +35,8 @@ export type ModelSwitch = { entry: string; by?: string };
 
 /**
  * A note that changed elsewhere since the conversation last read it, as the message that told the model of it shows
- * above it (`shownChange` in `messaging.ts`): the boxes ticked and unticked, and the other lines added or removed, -1 when only the change
- * is known.
+ * above it (`shownChange` in `messaging.ts`): the boxes ticked and unticked, and the other lines added or removed, -1
+ * when only the change is known.
  */
 export type NoteChangeShown = { id: number; title: string; ticked: number; unticked: number; lines: number };
 

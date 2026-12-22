@@ -42,10 +42,14 @@ export function callerOfKey(key: string): AppsCaller {
 	return { person, scope };
 }
 
-/** How the family's apps service is reached as an account: its endpoint's address, and the bearer its requests carry. */
+/**
+ * How the family's apps service is reached as an account: its endpoint's address, and the bearer its requests carry.
+ */
 export type AppsConnection = Bearer & { url: string };
 
-/** What the accounts work with: the open Harness, the deployment's Cliquet, and the sealer when CONNECTOR_KEY is set. */
+/**
+ * What the accounts work with: the open Harness, the deployment's Cliquet, and the sealer when CONNECTOR_KEY is set.
+ */
 type AccountsDeps = {
 	harness: Harness;
 	context: Context;

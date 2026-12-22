@@ -4,7 +4,9 @@ import { type Language, t } from "../i18n.ts";
 import { OfferedList, OpenCard, YourTurn } from "./card.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 
-/** The person's own words for question `index`, beside its options: an answer of its own, or added to what they pick. */
+/**
+ * The person's own words for question `index`, beside its options: an answer of its own, or added to what they pick.
+ */
 function OwnAnswer({ index, language }: { index: number; language: Language }) {
 	return (
 		<input
@@ -202,7 +204,10 @@ export function QuestionCard({
 	);
 }
 
-/** The person's answer to a card, in their bubble: what they picked and typed, under each question when there were several. */
+/**
+ * The person's answer to a card, in their bubble: what they picked and typed, under each question when there were
+ * several.
+ */
 export function AnswerLines({ data, language }: { data: AnswerData; language: Language }) {
 	const several = data.answers.length > 1;
 	return (

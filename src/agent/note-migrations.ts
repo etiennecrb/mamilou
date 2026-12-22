@@ -50,7 +50,9 @@ function wasYou(note: Note): boolean {
 	return (note.special as string | undefined) === "you";
 }
 
-/** One note as version 5 keeps it: a topic note or a project is the owner's, as is what You was. Family is as it was. */
+/**
+ * One note as version 5 keeps it: a topic note or a project is the owner's, as is what You was. Family is as it was.
+ */
 export function noteToV5(note: Note): Note {
 	if (wasYou(note)) {
 		const { special: _, ...rest } = note;

@@ -68,7 +68,9 @@ function OwnText({ text }: { text: string }) {
 	);
 }
 
-/** A note's change in a few words: its title, then its boxes ticked and unticked and its lines changed, or "changed". */
+/**
+ * A note's change in a few words: its title, then its boxes ticked and unticked and its lines changed, or "changed".
+ */
 function changeLabel(change: NoteChangeShown, language: Language): string {
 	const counted = (count: number, one: MessageKey, many: MessageKey) =>
 		count === 0 ? [] : [t(language, count === 1 ? one : many, { count })];

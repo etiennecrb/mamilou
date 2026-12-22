@@ -253,7 +253,8 @@ function ProjectNoteCard({
 				<a id="project-note-title" href={notePath(note.id)}>
 					{t(language, "projectNoteCard")}
 				</a>
-				{/* A note that never changed (at 0, as Family starts out), or has no text past its name, says nothing of it. */}
+				{/* A note that never changed (at 0, as Family starts out), or has no text past its name, says nothing of
+				    it. */}
 				{note.changed.at !== 0 && whole.trim() !== "" && (
 					<span class="project-note-changed">
 						{whoChanged(note.changed, UPDATED_WORDS, titles, names, language)}

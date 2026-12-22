@@ -1,11 +1,11 @@
 // What the app knows of the service that keeps the family's apps, Cliquet (https://github.com/etiennecrb/cliquet): the
 // deployment's own, reached by its configuration (`CLIQUET_URL`), whose person's endpoint (`/me/mcp`) is the built-in
-// connector `family-apps` (`connectors.ts`). Here is that connector's definition, which the catalog, the connector host,
-// the connectors, the modes and the interface read, so that none of them tells the service apart by itself: its name,
-// the modes its tools start in, the builder's tools, the companion and builder extensions, the panels, and which calls
-// are named from their arguments. The service's name is `APPS_SERVICE` (`i18n.ts`) alone, so a new one changes no code.
-// The MCP bridge (`mcp.ts`) and the frame's module (`public/app/screens.js`) know nothing of it: they are what any MCP
-// server with screens needs. Who the service's calls act as, and with which token, is `cliquet-accounts.ts`'s.
+// connector `family-apps` (`connectors.ts`). Here is that connector's definition, which the catalog, the connector
+// host, the connectors, the modes and the interface read, so that none of them tells the service apart by itself: its
+// name, the modes its tools start in, the builder's tools, the companion and builder extensions, the panels, and which
+// calls are named from their arguments. The service's name is `APPS_SERVICE` (`i18n.ts`) alone, so a new one changes no
+// code. The MCP bridge (`mcp.ts`) and the frame's module (`public/app/screens.js`) know nothing of it: they are what
+// any MCP server with screens needs. Who the service's calls act as, and with which token, is `cliquet-accounts.ts`'s.
 //
 // The interface reads this module, so it reaches no configuration.
 

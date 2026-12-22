@@ -61,7 +61,9 @@ export type Connectors = {
 	seal: ReturnType<typeof sealer>;
 	/** The three conversations: Ann's, Bob's and the shared one. */
 	conversations: Record<Whose, ConversationId>;
-	/** Call tool `tool` of connector `id` with `args` in `whose` conversation: its text, whether it failed, its details. */
+	/**
+	 * Call tool `tool` of connector `id` with `args` in `whose` conversation: its text, whether it failed, its details.
+	 */
 	call(
 		id: string,
 		tool: string,

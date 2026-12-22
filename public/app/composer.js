@@ -245,7 +245,8 @@ document.addEventListener("paste", (event) => {
 	uploadFiles(files);
 });
 
-// A file dropped anywhere on a page with a composer is attached; the browser would otherwise open it in place of the app.
+// A file dropped anywhere on a page with a composer is attached; the browser would otherwise open it in place of the
+// app.
 document.addEventListener("dragover", (event) => {
 	if (!draggingFiles(event) || !composer()) {
 		return;
@@ -297,11 +298,11 @@ export function focusComposer() {
 	composer()?.elements.text.focus({ preventScroll: true });
 }
 
-// The composer opens into its two rows on a phone (app.css) once its text is focused, and folds back into its pill, when
-// empty, only once the focus goes nowhere: a tap on the transcript, a swipe down it, another app. Focus that moves on
-// to a button, the +, or a message's editor keeps it open, so the transcript's end never moves for a moment. Safari on
-// iOS focuses no button on a tap, so the blur a press inside the composer causes, as on the +, keeps it open too, until
-// a press elsewhere finds the focus nowhere. The press counts until its click, or the blur it caused.
+// The composer opens into its two rows on a phone (app.css) once its text is focused, and folds back into its pill,
+// when empty, only once the focus goes nowhere: a tap on the transcript, a swipe down it, another app. Focus that moves
+// on to a button, the +, or a message's editor keeps it open, so the transcript's end never moves for a moment. Safari
+// on iOS focuses no button on a tap, so the blur a press inside the composer causes, as on the +, keeps it open too,
+// until a press elsewhere finds the focus nowhere. The press counts until its click, or the blur it caused.
 let pressedInside = false;
 document.addEventListener(
 	"click",
@@ -366,7 +367,8 @@ document.addEventListener("keydown", (event) => {
 // a question card is a message too.
 let questionsAtSend = 0;
 // What the composer's message carried, its text, its files' chips and its request ID. It leaves the composer as it is
-// sent, for a pending copy at the end of the transcript, so what the reader types or attaches meanwhile is a new message.
+// sent, for a pending copy at the end of the transcript, so what the reader types or attaches meanwhile is a new
+// message.
 let sentMessage;
 /** `typed` after the text of the message on its way, if there is one: what the composer held before it was sent. */
 const withSent = (typed) => [sentMessage?.text ?? "", typed].filter((text) => text.trim() !== "").join("\n");
@@ -445,7 +447,8 @@ document.addEventListener("htmx:afterRequest", (event) => {
 // --- Pending messages -----------------------------------------------------------------------------------------
 // A message shows at the end of the transcript as it leaves, faded like a queued one, from the server's template. It
 // stays through every snapshot until one holds a message with its request ID, so an answer streaming meanwhile does not
-// make it flicker; a failed send takes it away. On the draft page, which has no stream, it stays until the thread opens.
+// make it flicker; a failed send takes it away. On the draft page, which has no stream, it stays until the thread
+// opens.
 const pendingList = () => document.getElementById("pending-messages");
 
 function showPending({ text, chips, requestId }) {

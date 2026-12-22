@@ -12,7 +12,8 @@ import { type Context, languageOf } from "./http.ts";
  * the clients that only read that one.
  */
 function disposition(kind: "inline" | "attachment", stored: string): string {
-	// A name stored before `cleanName` made it well formed could hold a lone surrogate, which encodeURIComponent throws on.
+	// A name stored before `cleanName` made it well formed could hold a lone surrogate, which encodeURIComponent throws
+	// on.
 	const name = stored.toWellFormed();
 	const encoded = encodeURIComponent(name).replace(
 		/['()*]/g,

@@ -76,7 +76,10 @@ export async function librariesOf(read: Reader, id: ConversationId, context: Con
 const PATHS_DESCRIPTION =
 	"Paths of the library's files, as the index or library_open gives them: library/<name> for the family's, project/<name> for the project's.";
 
-/** What the model reads of the libraries it can open: the family's files, which `has` says it was given, then its project's. */
+/**
+ * What the model reads of the libraries it can open: the family's files, which `has` says it was given, then its
+ * project's.
+ */
 function listing(libraries: Libraries, has: (note: number, file: LibraryFile) => boolean): string {
 	const { family, project } = libraries;
 	const lines = [
@@ -233,8 +236,8 @@ export function libraryExtension(): Extension {
 }
 
 /**
- * Add conversation `id`'s `files` to its project's library inside a commit, when it is in a project: uploads as files of
- * their own, a file the assistant handed over under a name the library has as a new version of it. Returns how many
+ * Add conversation `id`'s `files` to its project's library inside a commit, when it is in a project: uploads as files
+ * of their own, a file the assistant handed over under a name the library has as a new version of it. Returns how many
  * were added. Nothing for a conversation in no project.
  */
 export async function collectIntoProject(

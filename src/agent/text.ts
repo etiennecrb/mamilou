@@ -109,9 +109,9 @@ export function plain<T>(value: T): T {
 }
 
 /**
- * Whether a document's change bumps its `erasures` counter, which marks a change that erased something: such a change is
- * stored whole (`checkpointWhen`), and Pi Durable then drops the older revisions of a session document that still held
- * what it erased.
+ * Whether a document's change bumps its `erasures` counter, which marks a change that erased something: such a change
+ * is stored whole (`checkpointWhen`), and Pi Durable then drops the older revisions of a session document that still
+ * held what it erased.
  */
 function erases(ops: readonly unknown[]): boolean {
 	return ops.some((op) => Array.isArray(op) && op[0] === "s" && Array.isArray(op[1]) && op[1][0] === "erasures");

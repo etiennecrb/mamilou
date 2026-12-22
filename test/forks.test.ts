@@ -372,8 +372,8 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 			(await tx.doc(NotesSeen, id)).notes = { "1": { revision: 1 } as never };
 		}, context);
 
-		// Only its owner branches it, and not while a scheduled run in it has not ended; anyone who reads it edits their own
-		// messages, but not then either.
+		// Only its owner branches it, and not while a scheduled run in it has not ended; anyone who reads it edits their
+		// own messages, but not then either.
 		assert.deepEqual(await agent.as("other@localhost").forkMarks(id), { branch: false, edit: true });
 		await assert.rejects(agent.as("other@localhost").branch(source, first.id), NotYours);
 		const extensions = await read(source, async (tx) => plain((await tx.doc(AgentDoc, id)).extensions));

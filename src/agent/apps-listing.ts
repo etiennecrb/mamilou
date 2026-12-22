@@ -137,7 +137,9 @@ export function appsListing({ reach, hooks, installed, install }: AppsListingDep
 	let relisting: Promise<void> | undefined;
 	let relistedAt: number | undefined;
 
-	/** The next listing on its own while the family's apps service was never listed, and the wait before the one after. */
+	/**
+	 * The next listing on its own while the family's apps service was never listed, and the wait before the one after.
+	 */
 	let retrying: ReturnType<typeof setTimeout> | undefined;
 	let retryWait: number | undefined;
 	let closed = false;

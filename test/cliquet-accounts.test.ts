@@ -21,8 +21,9 @@ import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
 
 /**
- * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the accounts' PUTs so far
- * by path, a switch that makes Cliquet unreachable to the accounts, as when it is down, and one that loses an answer.
+ * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the accounts' PUTs so
+ * far by path, a switch that makes Cliquet unreachable to the accounts, as when it is down, and one that loses an
+ * answer.
  */
 async function setUp(sealed = true) {
 	const faux = fauxCliquet({ seeded: true });

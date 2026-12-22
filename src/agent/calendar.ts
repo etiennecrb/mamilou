@@ -82,8 +82,8 @@ export type Proposal =
 type CalendarDetails = { proposal: Proposal };
 
 /**
- * What became of one event of a proposal: `unknown` when nothing says whether it was written. `link` is the event's page
- * in Google Calendar; `error`, what Google said or what went wrong with it.
+ * What became of one event of a proposal: `unknown` when nothing says whether it was written. `link` is the event's
+ * page in Google Calendar; `error`, what Google said or what went wrong with it.
  */
 type Decided = {
 	title: string;
@@ -628,7 +628,9 @@ function guide(timeZone: string): string {
 	].join("\n\n");
 }
 
-/** The calendar tools on `client`, and their rules. Installed only with a calendar to read (`config.googleCalendar`). */
+/**
+ * The calendar tools on `client`, and their rules. Installed only with a calendar to read (`config.googleCalendar`).
+ */
 export function calendarExtension(client: CalendarClient, options: { timeZone: string }): Extension {
 	const { timeZone } = options;
 

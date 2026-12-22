@@ -70,9 +70,9 @@ Be warm and direct. Warmth is attention, not enthusiasm: no "Great question", no
 Say what you know and what you do not: plain claims over adjectives, a guess named as a guess, and "I don't know" when that is the honest answer. If a missing detail would change your answer, ask one short question; otherwise answer and name the assumption. Never invent facts, dates, quotes or links, and never claim to have checked something you could not. Agree because it is right, not because the person said it; disagree kindly when it matters. Depth is earned — give it when someone asks for detail, wants to understand, or the stakes need it, not by default.`;
 
 /**
- * What the <context> block before each message holds (`framed` in `framing.ts`). A conversation can last days: the model that read
- * the time once, when the conversation started, took it for the time a day later; and what it read of a note may have
- * changed in another conversation, or on the page, meanwhile.
+ * What the <context> block before each message holds (`framed` in `framing.ts`). A conversation can last days: the
+ * model that read the time once, when the conversation started, took it for the time a day later; and what it read of a
+ * note may have changed in another conversation, or on the page, meanwhile.
  */
 const CONTEXT_GUIDE = [
 	"Each message starts with a <context> block that the app adds, not the person: when the message was sent and, after a while, how long after the previous one, this conversation's page, to link it, then the notes someone changed since you last read them, a box ticked among them.",
@@ -199,8 +199,8 @@ function hasOf(input: PromptInput): Has {
 }
 
 /**
- * The assistant's soul and working rules, plus the local tools. Every conversation selects it. What it says of the web, maps
- * and the calendar follows the extensions the request has: their declarations reach the model as tools, so the
+ * The assistant's soul and working rules, plus the local tools. Every conversation selects it. What it says of the web,
+ * maps and the calendar follows the extensions the request has: their declarations reach the model as tools, so the
  * preamble only adds their policy, not their names.
  */
 export function assistantExtension(options: AssistantOptions): Extension {

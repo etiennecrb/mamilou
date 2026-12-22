@@ -8,9 +8,13 @@ import { announce } from "./transcript.js";
 const TRANSCRIBE_PATH = "/transcribe";
 /** The longest recording, which the server prices at most (`RECORDING_MAX_SECONDS`). */
 const MAX_MS = 5 * 60 * 1000;
-/** The formats the server takes, the browser's first it can record: WebM/Opus on Chrome and Firefox, MP4/AAC on Safari. */
+/**
+ * The formats the server takes, the browser's first it can record: WebM/Opus on Chrome and Firefox, MP4/AAC on Safari.
+ */
 const TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
-/** Plenty for a voice, and 5 minutes of it stay far below the 10 MB the server takes, whatever the browser's default. */
+/**
+ * Plenty for a voice, and 5 minutes of it stay far below the 10 MB the server takes, whatever the browser's default.
+ */
 const BITS_PER_SECOND = 64_000;
 
 // The server draws the mic whenever TRANSCRIPTION is set; app.css shows it only where the browser can record, marked

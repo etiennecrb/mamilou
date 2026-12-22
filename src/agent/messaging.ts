@@ -354,8 +354,8 @@ export function messenger(deps: MessengerDeps) {
 	 * Have the running answer read a queued message at its next step rather than after it: in one commit, the follow-up
 	 * leaves the queue and goes in again as a steer, which Pi Durable places after the current tool round. With no tool
 	 * round left, the steer waits for the answer and starts the next one, as the follow-up would have; where a failed run
-	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when the
-	 * message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
+	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when
+	 * the message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
 	 * `person`, who pressed) while a limit keeps its writer's from the model: it stays queued, for the run's end to judge
 	 * (`caps.ts`).
 	 */

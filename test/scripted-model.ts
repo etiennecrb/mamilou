@@ -1,5 +1,5 @@
-// The dev model (`dev-model.ts`) with some answers of the test's own, for the rounds it never makes, such as a call held
-// for approval beside one that runs.
+// The dev model (`dev-model.ts`) with some answers of the test's own, for the rounds it never makes, such as a call
+// held for approval beside one that runs.
 import { type AssistantMessage, contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";

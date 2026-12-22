@@ -28,15 +28,15 @@ const keepsMenu = (name, node) =>
 	(name === "aria-expanded" || name === "aria-hidden" || name === "popover") &&
 	node.parentElement?.matches?.("[data-dropdown-menu-initialized]");
 
-// What the page itself marks keeps its mark, of which the server's HTML has none: what rises into place until it is there
-// (`data-enter`), as the live part's snapshots land ten times a second, and a fold the page's search opened, which it
-// closes in the end (`data-search-opened`).
+// What the page itself marks keeps its mark, of which the server's HTML has none: what rises into place until it is
+// there (`data-enter`), as the live part's snapshots land ten times a second, and a fold the page's search opened,
+// which it closes in the end (`data-search-opened`).
 const MARKS = new Set(["data-enter", "data-search-opened"]);
 const keepsMark = (name, _node, mutation) => mutation === "remove" && MARKS.has(name);
 
 // A message's editor stays open, with what was typed and the request it sends, through every update: the server's
-// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected. While an answer
-// runs, to someone else's message say, that HTML has no editor at all: the open one is not taken away.
+// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected. While an
+// answer runs, to someone else's message say, that HTML has no editor at all: the open one is not taken away.
 const keepsEditor = (name, node) =>
 	(name === "data-editing" && node.classList?.contains("own-message")) ||
 	(name === "value" && node.closest?.("form[data-edit]"));

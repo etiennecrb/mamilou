@@ -275,7 +275,9 @@ export function payloadOf(message: PushMessage, device: Pick<Device, "language" 
  */
 type Sent = "sent" | "gone" | "failed";
 
-/** Send `message` to `device`, signed with `key`. Only the push service's host goes to the log: an endpoint is a secret. */
+/**
+ * Send `message` to `device`, signed with `key`. Only the push service's host goes to the log: an endpoint is a secret.
+ */
 export async function sendPush(
 	key: PushKey,
 	contact: string,

@@ -18,8 +18,8 @@ import { upTo, visibleLine } from "./text.ts";
 export const NAME_MAX = 40;
 
 /**
- * Largest profile picture kept. The page sends a small square it drew from the one picked (`public/app/settings.js`), a few tens
- * of KB: this is room for that, not for a photo as a phone takes it.
+ * Largest profile picture kept. The page sends a small square it drew from the one picked (`public/app/settings.js`), a
+ * few tens of KB: this is room for that, not for a photo as a phone takes it.
  */
 const PICTURE_MAX = 200_000;
 

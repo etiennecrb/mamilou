@@ -1,4 +1,5 @@
-// The files a conversation lists, as the people who read it reach them: one to serve or show, and one of its own deleted.
+// The files a conversation lists, as the people who read it reach them: one to serve or show, and one of its own
+// deleted.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";

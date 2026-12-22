@@ -1,10 +1,11 @@
 // Scheduled tasks: prompts that run at a set time with nobody watching, a person's or, without `owner`, the family's,
 // as a note is. The model only proposes one, or a change to one (`schedule_propose`), or deleting one
 // (`schedule_delete`): a card shows the person the whole prompt, the rule in words and the first run, and their
-// approval makes the app write it (`decideSchedule` in `scheduling.ts`), as for the calendar. The model sees the schedules
-// its conversation's readers reach in its prompt, by id. Each schedule's clock is a Pi Durable task that sleeps until it
-// is due (`clocks.ts`); each run is a new conversation, whose first message is an `app.scheduled` entry, and which alone
-// offers `nothing_to_report` and `schedule_pause`, which pauses its own schedule once its job is done.
+// approval makes the app write it (`decideSchedule` in `scheduling.ts`), as for the calendar. The model sees the
+// schedules its conversation's readers reach in its prompt, by id. Each schedule's clock is a Pi Durable task that
+// sleeps until it is due (`clocks.ts`); each run is a new conversation, whose first message is an `app.scheduled`
+// entry, and which alone offers `nothing_to_report` and `schedule_pause`, which pauses its own schedule once its job is
+// done.
 //
 // Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
 // one that exists after it; a time they repeat runs once, at its first occurrence.

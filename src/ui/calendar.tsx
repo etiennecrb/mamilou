@@ -273,7 +273,9 @@ const DONE: Record<Proposal["action"], MessageKey> = {
 	delete: "calendarDeleted",
 };
 
-/** The person's decision on a card, in their bubble: what was written, refused, refused by Google or maybe not saved. */
+/**
+ * The person's decision on a card, in their bubble: what was written, refused, refused by Google or maybe not saved.
+ */
 export function calendarLine(data: CalendarAnswerData, language: Language): string {
 	const titles = (result: CalendarAnswerData["events"][number]["result"]) =>
 		data.events

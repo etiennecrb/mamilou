@@ -426,7 +426,8 @@ test("the header title is its own snapshot, so a stored title lands without a re
 	);
 	assert.match(actions, /hx-post="\/c\/1\/pin"/);
 	// A conversation the list does not have (a deleted thread) keeps the app name and offers nothing to do.
-	// A shared conversation says so after its title: the family's mark on the reader's own, its owner's face on another's.
+	// A shared conversation says so after its title: the family's mark on the reader's own, its owner's face on
+	// another's.
 	assert.doesNotMatch(snapshot, /thread-heading-shared/, "a private one says nothing");
 	const mineShared = await html(
 		ThreadHeader({ conversation: { ...groceries, shared: true, mine: true }, language: "fr" }),
@@ -2602,7 +2603,8 @@ test("the composer picks files through its own button and template, shows their 
 		/<textarea[^>]*><\/textarea><div class="composer-controls"><div class="composer-lead">.*?data-attach/s,
 	);
 
-	// While a file uploads, its chip spins and app/composer.js fills in how much has gone up; Send spins while the message posts.
+	// While a file uploads, its chip spins and app/composer.js fills in how much has gone up; Send spins while the
+	// message posts.
 	assert.match(
 		composer,
 		/<li class="file-chip" data-uploading="true"><svg.*?<\/svg><span class="upload-spinner"><svg/s,

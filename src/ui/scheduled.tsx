@@ -488,7 +488,9 @@ export type ScheduleListProps = {
 	/** A person's name from their address. */
 	names: (email: string) => string;
 	projects: readonly ProjectOption[];
-	/** The entries of MODELS, as a new chat's menu has them: with several, each row names the one its runs answer with. */
+	/**
+	 * The entries of MODELS, as a new chat's menu has them: with several, each row names the one its runs answer with.
+	 */
 	models?: ModelPicker;
 	language: Language;
 	timeZone: string;

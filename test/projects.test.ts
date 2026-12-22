@@ -2,8 +2,8 @@
 // its summary is tidied in the background, a chat started in it belongs to it and shows it, a conversation moves out of
 // it, its note is never merged or trashed while it lasts, only its page archives it and brings it back, and deleting
 // it keeps the note or trashes it.
-// Without a sandbox there is no library, and a request card that is not open takes no answer. Household, renamed Family,
-// is read as Family from what an earlier version stored.
+// Without a sandbox there is no library, and a request card that is not open takes no answer. Household, renamed
+// Family, is read as Family from what an earlier version stored.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";

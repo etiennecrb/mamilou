@@ -86,7 +86,9 @@ function textOf(bytes: Uint8Array): string | undefined {
 	}
 }
 
-/** Every file below `dir`, by its path from `root`. Dotfiles and Python caches are skipped; a link refuses the skill. */
+/**
+ * Every file below `dir`, by its path from `root`. Dotfiles and Python caches are skipped; a link refuses the skill.
+ */
 async function walk(root: string, dir = ""): Promise<SkillFile[]> {
 	const files: SkillFile[] = [];
 	for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
@@ -194,8 +196,8 @@ async function loadSkill(dir: string, folder: string): Promise<Skill> {
 }
 
 /**
- * Every skill in `dir`, sorted by name. A folder that is not a valid skill is logged and left out, and so are the skills
- * past `budget` bytes in all; a missing `dir` is no skills at all. Names are unique, since each is its folder's.
+ * Every skill in `dir`, sorted by name. A folder that is not a valid skill is logged and left out, and so are the
+ * skills past `budget` bytes in all; a missing `dir` is no skills at all. Names are unique, since each is its folder's.
  */
 export async function loadSkills(
 	dir: string,
@@ -277,7 +279,9 @@ function guide(computer: boolean): string {
 	].join(" ");
 }
 
-/** What loading a skill brings into conversation `api.conversationId`, as a line the model reads after its instructions. */
+/**
+ * What loading a skill brings into conversation `api.conversationId`, as a line the model reads after its instructions.
+ */
 export type SkillBrings = (skill: Skill, api: ToolExecutionApi) => Promise<string | undefined>;
 
 /** Whether an agent has the family's apps, which a skill about them needs. */
@@ -285,9 +289,9 @@ const hasApps = (agent: Pick<PromptInput["agent"], "extensions">) =>
 	agent.extensions.some((extension) => extension.name === APPS_EXTENSION);
 
 /**
- * The `skills` section and the `skill` tool, for the skills a conversation is offered (`offeredSkills()`). The section's
- * text depends only on the skills and whether the conversation has the family's apps, so it stays the same from one
- * request to the next. `brings` adds what loading a skill brings to the conversation.
+ * The `skills` section and the `skill` tool, for the skills a conversation is offered (`offeredSkills()`). The
+ * section's text depends only on the skills and whether the conversation has the family's apps, so it stays the same
+ * from one request to the next. `brings` adds what loading a skill brings to the conversation.
  */
 export function skillsExtension(
 	skills: readonly Skill[],

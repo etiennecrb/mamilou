@@ -36,9 +36,9 @@ function lastAnswer() {
 }
 
 // --- Busy state ---------------------------------------------------------------------------------------------
-// The live part says whether a run is going (data-busy); the Stop button in the composer follows it, and so does the Send
-// of an editor left open, since a version is made only of a thread at rest. The moment it stops being busy is when the
-// answer is complete, and the only moment it is announced.
+// The live part says whether a run is going (data-busy); the Stop button in the composer follows it, and so does the
+// Send of an editor left open, since a version is made only of a thread at rest. The moment it stops being busy is when
+// the answer is complete, and the only moment it is announced.
 let wasBusy;
 export function syncBusy() {
 	const live = document.querySelector("#live > [data-busy]");
@@ -171,7 +171,8 @@ let questionCount = 0;
 // transcript was then.
 let lastTop = 0;
 let lastHeight = 0;
-// A finger on the transcript: following waits for it to lift, so a drag is never pulled back to where the page wants it.
+// A finger on the transcript: following waits for it to lift, so a drag is never pulled back to where the page wants
+// it.
 let touching = false;
 
 function scrollTranscript(el, top) {

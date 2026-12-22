@@ -5,20 +5,21 @@
 // (`catalog.ts`).
 //
 // A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
-// then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A conversation's person is its owner, a shared one's too, and
-// a scheduled run's the schedule's owner (`runConversation` in `scheduled-runs.ts`). Before each message the conversation's
-// agent is set to what that gives, so a person's later choice reaches the conversations they already started, except
-// where one has a switch of its own. A conversation that has a connector off has its extensions removed from its
-// `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's (`takesLibraryAway`): its
-// tools leave the next request, and the prompt's sections that speak of them with them (`tools.ts`), while the
-// transcript keeps the calls already made. A tool of a connector each person's that its person turned off for
-// themselves (`modes.ts`) leaves only the tools offered to the model (`modelTools: { remove }`).
+// then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A
+// conversation's person is its owner, a shared one's too, and a scheduled run's the schedule's owner (`runConversation`
+// in `scheduled-runs.ts`). Before each message the conversation's agent is set to what that gives, so a person's later
+// choice reaches the conversations they already started, except where one has a switch of its own. A conversation that
+// has a connector off has its extensions removed from its `pi.agent` (`extensions: { add, remove }`), as one without
+// the library has the library's (`takesLibraryAway`): its tools leave the next request, and the prompt's sections that
+// speak of them with them (`tools.ts`), while the transcript keeps the calls already made. A tool of a connector each
+// person's that its person turned off for themselves (`modes.ts`) leaves only the tools offered to the model
+// (`modelTools: { remove }`).
 //
 // The tools of a connector the owner added are deferred (`mcp.ts`): no request holds them until the conversation's
-// search found them (`tool-search.ts`), which Pi Durable records in the same filter (`modelTools: { add }`). The search's
-// extension is in a conversation while it has such a connector on with a tool the search may find: one neither on the
-// owner's Never nor turned off by its person. A found tool stays found while its connector is off, so switching it back
-// on offers it again.
+// search found them (`tool-search.ts`), which Pi Durable records in the same filter (`modelTools: { add }`). The
+// search's extension is in a conversation while it has such a connector on with a tool the search may find: one neither
+// on the owner's Never nor turned off by its person. A found tool stays found while its connector is off, so switching
+// it back on offers it again.
 //
 // The interface reads this module, so it reaches no configuration: the keys come in through `ConnectorKeys`.
 
@@ -158,7 +159,10 @@ export function builtInServer(connector: BuiltInConnector): string | undefined {
 	return connector.mcp?.server ?? connector.server;
 }
 
-/** Whether built-in connector `connector` is set up with a key, which the owner may type: an MCP server's, or the calendar's. */
+/**
+ * Whether built-in connector `connector` is set up with a key, which the owner may type: an MCP server's, or the
+ * calendar's.
+ */
 export function takesKey(connector: BuiltInConnector): boolean {
 	return connector.mcp !== undefined || connector.id === "calendar";
 }
@@ -266,7 +270,10 @@ export const SignInsDoc = defineDoc<SignInsData>({
 	checkpointWhen: () => true,
 });
 
-/** The key `person` typed for `connector`, sealed, when their connection to it is one: `undefined` for a sign-in or none. */
+/**
+ * The key `person` typed for `connector`, sealed, when their connection to it is one: `undefined` for a sign-in or
+ * none.
+ */
 export function personalKeyIn(doc: SignInsData | undefined, person: string, connector: string): Sealed | undefined {
 	const kept = doc?.people[person]?.[connector];
 	return kept?.key === true ? kept.sealed : undefined;
@@ -287,9 +294,9 @@ export async function keepPersonalKey(tx: Tx, person: string, connector: string,
 }
 
 /**
- * Inside `tx`, forget `sealed`, the key `person` typed for `connector`, which its server refused, on a connection of its
- * own too, while it is still their connection to it: a key typed or a sign-in made since stays. Returns whether they
- * are still connected to it.
+ * Inside `tx`, forget `sealed`, the key `person` typed for `connector`, which its server refused, on a connection of
+ * its own too, while it is still their connection to it: a key typed or a sign-in made since stays. Returns whether
+ * they are still connected to it.
  */
 export async function forgetPersonalKey(tx: Tx, person: string, connector: string, sealed: Sealed): Promise<boolean> {
 	const theirs = (await tx.doc(SignInsDoc)).people[person];
@@ -404,7 +411,9 @@ export type ConnectorView =
  */
 export type PersonalWays = { signIn: boolean; key?: PersonalKey };
 
-/** Whether catalog connector `entry`, or a review of one, is each person's: they sign in, or type a key of their own. */
+/**
+ * Whether catalog connector `entry`, or a review of one, is each person's: they sign in, or type a key of their own.
+ */
 export function isPersonal(entry: Pick<CatalogEntry, "signIn" | "personalKey">): boolean {
 	return entry.signIn !== undefined || entry.personalKey !== undefined;
 }

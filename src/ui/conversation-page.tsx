@@ -1,5 +1,5 @@
-// A conversation's page (`/c/:id`), and the draft's, a chat that has no message yet (`/`): its header, its transcript and
-// the composer, with its panel beside them.
+// A conversation's page (`/c/:id`), and the draft's, a chat that has no message yet (`/`): its header, its transcript
+// and the composer, with its panel beside them.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../agent/chat-list.ts";

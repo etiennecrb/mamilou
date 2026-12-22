@@ -393,7 +393,9 @@ export function projectNote(data: NotesData, id: number | undefined): Note | und
 	return note?.project === true && note.state !== "trashed" ? note : undefined;
 }
 
-/** Inside a commit, erase note `id`'s versions for good: its history is stored whole, so no older revision keeps one. */
+/**
+ * Inside a commit, erase note `id`'s versions for good: its history is stored whole, so no older revision keeps one.
+ */
 async function eraseVersions(tx: Tx, id: number): Promise<void> {
 	const history = await tx.doc(NoteHistory, String(id), null);
 	if (history.versions.length > 0) {

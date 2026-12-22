@@ -6,9 +6,9 @@
 //
 // Where a tool starts, so only the exceptions are written down: a query to a fixed service, a note, the clock, the
 // sandbox (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
-// A catalog connector's tool starts as the owner confirmed it at the review, and one of the family's apps service as its
-// table says, Never for a tool it does not know (`apps-service.ts`). What is closed by construction has no
-// mode (CLOSED_TOOLS): a calendar change, asking for a document and a schedule already wait on their own cards.
+// A catalog connector's tool starts as the owner confirmed it at the review, and one of the family's apps service as
+// its table says, Never for a tool it does not know (`apps-service.ts`). What is closed by construction has no mode
+// (CLOSED_TOOLS): a calendar change, asking for a document and a schedule already wait on their own cards.
 //
 // A connector each person's (`isPersonal`) is the exception: each person may make each of its tools stricter for
 // themselves (`ownModes`), kept in `app.connections` (`connectors.ts`), and the stricter of the owner's mode and theirs
@@ -17,8 +17,8 @@
 // The `approvals` extension wraps every tool whose mode is not Always, and every tool of a connector each person's, and
 // is installed again whenever the owner changes a mode or the catalog changes. A person's own mode is read at each
 // call, with the person the conversation acts as (its owner while private, as in their own scheduled run): their Ask
-// shows the card as the owner's does, their Auto asks the guard, and their Never refuses the call, the tool besides left
-// out of what their conversations offer the model from their next message (`select` in `connectors.ts`).
+// shows the card as the owner's does, their Auto asks the guard, and their Never refuses the call, the tool besides
+// left out of what their conversations offer the model from their next message (`select` in `connectors.ts`).
 //
 // A call held for an answer is recorded in the conversation's `app.allowed` (`connectors.ts`), with its arguments as
 // the tool received them, then shows the card and ends the turn, as a question does. The person's answer goes there
@@ -255,7 +255,8 @@ type OwnModes = {
 /**
  * Tool `tool` as its mode says: never offered to the model, or holding the model's calls until allowed. A call `when`
  * gives a reason for asks first, on whatever mode but Never. A tool of a connector each person's (`own`) goes by the
- * stricter of `mode`, the owner's, and the one the person its call acts as set for themselves; theirs on Never refuses it.
+ * stricter of `mode`, the owner's, and the one the person its call acts as set for themselves; theirs on Never refuses
+ * it.
  */
 function inMode(
 	tool: ToolRegistration,
@@ -321,8 +322,8 @@ function inMode(
 }
 
 /**
- * The extension that applies each tool's mode, as `mode` gives it (the code's, unless the catalog says otherwise): every
- * tool of `tools` whose mode is not Always is wrapped, a tool on auto mode judged by `guard`, and every tool of a
+ * The extension that applies each tool's mode, as `mode` gives it (the code's, unless the catalog says otherwise):
+ * every tool of `tools` whose mode is not Always is wrapped, a tool on auto mode judged by `guard`, and every tool of a
  * connector each person's (`own`) but one the owner set on Never, since the mode its person set is read at each call.
  * Installed after the tools' own extensions, in the host's default list, and again whenever the owner changes a mode.
  */
@@ -362,8 +363,8 @@ export type OwnToolMode = {
 };
 
 /**
- * Why a person's own mode was refused: no such connector (`gone`), one that is the family's, whose modes are the owner's
- * alone (`family`), no such tool of it (`noTool`), or a mode looser than the owner's, or none (`looser`).
+ * Why a person's own mode was refused: no such connector (`gone`), one that is the family's, whose modes are the
+ * owner's alone (`family`), no such tool of it (`noTool`), or a mode looser than the owner's, or none (`looser`).
  */
 export type OwnModeProblem = "gone" | "family" | "noTool" | "looser";
 

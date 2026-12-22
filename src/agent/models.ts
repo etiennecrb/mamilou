@@ -75,7 +75,9 @@ export function entryOf(built: Resolved, name?: string): ModelEntry {
 	return (name === undefined ? undefined : built.entries.get(name)) ?? built.roles.default;
 }
 
-/** What `pi.agent` stores of `entry`: its model, and its thinking level, which pi-ai clamps to what the model offers. */
+/**
+ * What `pi.agent` stores of `entry`: its model, and its thinking level, which pi-ai clamps to what the model offers.
+ */
 export function agentOf(entry: ModelEntry): Required<Pick<AgentState, "model" | "thinkingLevel">> {
 	return { model: { provider: entry.model.provider, modelId: entry.model.id }, thinkingLevel: entry.thinking };
 }

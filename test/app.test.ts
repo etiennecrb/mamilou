@@ -22,8 +22,8 @@ import { assetVersion, PUBLIC_DIR } from "../src/server/assets.ts";
 import { PREVIEW_BYTES } from "../src/ui/preview.tsx";
 
 /**
- * A fake agent from `parts`, which stand for the agent and for every person's (`agent.as`) at once: these tests have one
- * person, the owner, as without Cloudflare Access.
+ * A fake agent from `parts`, which stand for the agent and for every person's (`agent.as`) at once: these tests have
+ * one person, the owner, as without Cloudflare Access.
  */
 function fake(parts: Record<string, unknown>): Agent {
 	const agent = {
@@ -544,8 +544,8 @@ test("deleting another thread answers with the list; deleting the open one opens
 });
 
 /**
- * An agent with one conversation, 5, on the entry Deep, listing an image and an HTML page, that records the uploads, with
- * the entry each is checked against, and the messages it gets.
+ * An agent with one conversation, 5, on the entry Deep, listing an image and an HTML page, that records the uploads,
+ * with the entry each is checked against, and the messages it gets.
  */
 function fileAgent() {
 	const dir = mkdtempSync(join(tmpdir(), "mamilou-downloads-"));

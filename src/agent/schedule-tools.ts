@@ -70,7 +70,10 @@ const RUN_GUIDE = [
 	`When the task's job is done, such as what it watched for having happened, call ${SCHEDULE_PAUSE_TOOL} with the reason, then answer as usual: its schedule pauses once this run ends, and the person resumes it if they want.`,
 ].join("\n\n");
 
-/** The schedule `id` as a conversation with `audience` reaches it, inside a commit; throws what the model can do instead. */
+/**
+ * The schedule `id` as a conversation with `audience` reaches it, inside a commit; throws what the model can do
+ * instead.
+ */
 async function reachedSchedule(tx: Tx, id: number, audience: Audience): Promise<Schedule> {
 	const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === id);
 	if (schedule === undefined || !reaches(audience, schedule.owner)) {
@@ -330,8 +333,8 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOp
 
 /**
  * `nothing_to_report`, `schedule_pause` and the rules of a run: only a run's conversation selects this extension, from
- * its first message until the run ends (`settleRun` in `scheduled-runs.ts`). Neither does anything by itself: the app reads their calls once
- * the run's answer is in, and acts on the run's own schedule only.
+ * its first message until the run ends (`settleRun` in `scheduled-runs.ts`). Neither does anything by itself: the app
+ * reads their calls once the run's answer is in, and acts on the run's own schedule only.
  */
 export function scheduledRunExtension(): Extension {
 	const nothingToReport = defineTool({

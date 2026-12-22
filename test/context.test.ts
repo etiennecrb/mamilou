@@ -1,7 +1,7 @@
-// The <context> block before each message: when it was sent, and how long after the conversation's previous message, and its page,
-// so a conversation that lasts days reasons from the time of its latest message; and the notes it read that changed
-// elsewhere meanwhile, a box ticked on the page or a line added in another conversation. The dev model stands in for a
-// real one.
+// The <context> block before each message: when it was sent, and how long after the conversation's previous message,
+// and its page, so a conversation that lasts days reasons from the time of its latest message; and the notes it read
+// that changed elsewhere meanwhile, a box ticked on the page or a line added in another conversation. The dev model
+// stands in for a real one.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -81,8 +81,8 @@ function stampOf(files: string[]): string {
 
 /**
  * A short build id for `?v=` on the page's assets. Stat-only on the common path; the content hash is recomputed
- * only when a file's mtime or size changes, so editing a module in `public/app/` busts its cache without a server restart.
- * Because the URL changes, those assets can be cached immutably while the HTML itself stays `no-store`.
+ * only when a file's mtime or size changes, so editing a module in `public/app/` busts its cache without a server
+ * restart. Because the URL changes, those assets can be cached immutably while the HTML itself stays `no-store`.
  */
 export function assetVersion(): string {
 	const files = assetFiles();

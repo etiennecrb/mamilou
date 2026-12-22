@@ -187,7 +187,9 @@ function speakOnDevice(chunks, language, done) {
 	return utterances;
 }
 
-/** One request's audio from the cloud voice, decoded; a refusal keeps the server's words when they are for the person. */
+/**
+ * One request's audio from the cloud voice, decoded; a refusal keeps the server's words when they are for the person.
+ */
 async function cloudAudio(lines, signal) {
 	const response = await fetch("/speech", {
 		method: "POST",
@@ -310,7 +312,9 @@ const cloudVoice = () => {
 	return dataset.cloudVoice !== undefined && dataset.webAudio !== undefined;
 };
 
-/** Reads `item`'s answer aloud, after stopping any other: with the cloud voice where there is one, else the device's. */
+/**
+ * Reads `item`'s answer aloud, after stopping any other: with the cloud voice where there is one, else the device's.
+ */
 function start(item) {
 	stop();
 	const language = item.dataset.lang ?? "";

@@ -231,8 +231,8 @@ function AppsSection({
 }
 
 /**
- * The Apps page's content: the viewer's own apps, then the family's, and those hidden from Mamilou, folded. A section with nothing in it is left out. There is no New app:
- * Mamilou makes them. `error` says why a change was refused.
+ * The Apps page's content: the viewer's own apps, then the family's, and those hidden from Mamilou, folded. A section
+ * with nothing in it is left out. There is no New app: Mamilou makes them. `error` says why a change was refused.
  */
 export function AppsView({ page, language, error }: { page: AppsPageData; language: Language; error?: string }) {
 	const { view } = page;
@@ -357,8 +357,8 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 }
 
 /**
- * The box a screen is drawn in: app/screens.js reads the screen at `src`, then draws it in a frame with no origin and no
- * network, and sends its buttons' calls to `call`. Until then, and when it cannot be drawn, it holds a line of text.
+ * The box a screen is drawn in: app/screens.js reads the screen at `src`, then draws it in a frame with no origin and
+ * no network, and sends its buttons' calls to `call`. Until then, and when it cannot be drawn, it holds a line of text.
  */
 function ScreenBox({
 	id,

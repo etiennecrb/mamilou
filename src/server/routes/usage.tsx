@@ -77,8 +77,8 @@ function amountIn(text: string): number | null {
 }
 
 /**
- * What a change of the limits form says on the content it answers with: the limit refused, whose cap for a person's, and
- * what was typed; or that Cliquet was not told.
+ * What a change of the limits form says on the content it answers with: the limit refused, whose cap for a person's,
+ * and what was typed; or that Cliquet was not told.
  */
 type Said = {
 	refused?: { limit: LimitName; person?: string; typed: Record<string, string> };
@@ -87,12 +87,12 @@ type Said = {
 };
 
 /**
- * The owner's usage page (`ui/usage.tsx`): this month's at `/usage`, with the form that sets the limits, and each earlier
- * month's at `/usage/YYYY-MM`. Only the owner reaches them: for anyone else they are not found. A change answers with
- * the page's content, which htmx morphs into `#notes-main`; a refusal answers with the content, what was typed and why.
- * The stream sends the content again as conversations run, once their requests are recorded. With the deployment's own
- * Cliquet, the form also says who may have the assistant make apps. This month's page also removes a person from the
- * family: a dialog says what that would do, and asks for their address again.
+ * The owner's usage page (`ui/usage.tsx`): this month's at `/usage`, with the form that sets the limits, and each
+ * earlier month's at `/usage/YYYY-MM`. Only the owner reaches them: for anyone else they are not found. A change
+ * answers with the page's content, which htmx morphs into `#notes-main`; a refusal answers with the content, what was
+ * typed and why. The stream sends the content again as conversations run, once their requests are recorded. With the
+ * deployment's own Cliquet, the form also says who may have the assistant make apps. This month's page also removes a
+ * person from the family: a dialog says what that would do, and asks for their address again.
  */
 export function usageRoutes(app: Hono<Env>): void {
 	gate(app, "/usage/*", (c) => me(c).usage !== undefined);

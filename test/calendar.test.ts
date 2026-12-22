@@ -1,6 +1,6 @@
 // The family calendar: the service account signs its own tokens and reaches only the configured calendar's events, a
-// listing gives the model local times with their weekday, a proposal is checked and shown as a card that writes nothing,
-// and the person's Approve makes the app write the events they picked, once, which the model then reads.
+// listing gives the model local times with their weekday, a proposal is checked and shown as a card that writes
+// nothing, and the person's Approve makes the app write the events they picked, once, which the model then reads.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";

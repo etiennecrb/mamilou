@@ -1,5 +1,6 @@
-// The app's own extensions, installed once at the start as the deployment is set up: with a sandbox or without one, with
-// a key to draw maps, with a Cliquet of its own. The connectors' come and go while the app runs (`connector-host.ts`).
+// The app's own extensions, installed once at the start as the deployment is set up: with a sandbox or without one,
+// with a key to draw maps, with a Cliquet of its own. The connectors' come and go while the app runs
+// (`connector-host.ts`).
 
 import { type ConversationId, createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
