@@ -1,12 +1,10 @@
 // The family calendar: the service account signs its own tokens and reaches only the configured calendar's events, a
 // listing gives the model local times with their weekday, a proposal is checked and shown as a card that writes nothing,
 // and the person's Approve makes the app write the events they picked, once, which the model then reads.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import {
@@ -72,8 +70,6 @@ const google = fakeGoogle((sent) => {
 	}
 	return undefined;
 });
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-calendar-"));
-delete process.env.MODELS;
 process.env.TZ = ZONE;
 process.env.GOOGLE_CALENDAR_KEY = JSON.stringify({
 	type: "service_account",
@@ -81,11 +77,6 @@ process.env.GOOGLE_CALENDAR_KEY = JSON.stringify({
 	private_key: privateKey,
 });
 process.env.GOOGLE_CALENDAR_ID = CALENDAR_ID;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

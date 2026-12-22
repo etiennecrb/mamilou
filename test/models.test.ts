@@ -1,4 +1,5 @@
 // Model selection: the catalog of every built-in provider, MODELS's entries in it, and the keys their providers need.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AuthContext } from "@earendil-works/pi-ai";

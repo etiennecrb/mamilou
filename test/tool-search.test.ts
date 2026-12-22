@@ -2,26 +2,16 @@
 // them, found tools stay found, a tool on Never, the owner's or its person's, is found by no search, and a call to a
 // tool not found yet is answered with where to search. Through the app, with the faux model, which searches before it
 // uses the faux MCP server's tools (`dev-mcp.ts`), and on a fresh Harness for what Pi Durable alone would do.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import { AgentDoc, CompactionEntry, type Conversation, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-tool-search-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
-delete process.env.APP_URL;
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");

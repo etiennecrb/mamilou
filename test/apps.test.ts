@@ -3,26 +3,14 @@
 // name in the transcript, the builder's tools a conversation has only once it makes an app, its tools listed again as
 // the service changes, and a conversation that uses an app end to end. The faux Cliquet (`dev-apps.ts`) stands in for
 // the network.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { until } from "./until.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-apps-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.GOOGLE_CALENDAR_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.CLIQUET_URL;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

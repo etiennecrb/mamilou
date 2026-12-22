@@ -8,24 +8,14 @@
 // connection of its own or that check cannot tell, then begun again on a new session, one refused with a 403 or at a
 // session's close, or one replaced meanwhile; and the family's key still reaches everyone. The faux server that takes
 // a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request's key.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, mock, test } from "node:test";
+import { mock, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: a key needs no sign-in's address.
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-personal-keys-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 9).toString("base64");
-delete process.env.APP_URL;
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");

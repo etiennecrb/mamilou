@@ -1,25 +1,14 @@
 // The entry of MODELS each conversation answers with: picked in the composer, kept by name, applied from the next
 // message with a line the model never reads, kept across restarts, branches and versions, and `default` while MODELS
 // lacks it. Two names of the dev model stand in for two models. One scenario on one database, in order.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import type { ModelsSetting } from "../src/config.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-model-choice-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-delete process.env.ACCESS_TEAM;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { NotYours } = await import("../src/agent/conversations.ts");

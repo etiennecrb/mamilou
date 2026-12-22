@@ -1,9 +1,7 @@
 // Titles: the model request that names a conversation, the line shown until it lands, and the stored document.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Models } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
@@ -11,11 +9,6 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 
 // The settings are read once, by the first module that needs them, which the dev model's imports reach: the last test
 // opens the agent in a directory of its own, so it is set before anything is imported.
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-title-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { cleanTitle, generateTitle, TITLE_MAX, titleFrom } = await import("../src/agent/title.ts");

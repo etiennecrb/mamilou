@@ -1,12 +1,11 @@
 // What a person who left the family keeps in the app, once the administrator removes them: the name they gave, on
 // what they shared, and nothing else of them. Each part is what the removal's one commit runs for it, here on a
 // database of its own.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import {
 	type Conversation,
 	type ConversationId,
@@ -19,18 +18,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-leaving-"));
-delete process.env.MODELS;
 process.env.TZ = "Europe/Paris";
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-delete process.env.OWNER_EMAIL;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { payerOf } = await import("../src/agent/caps.ts");

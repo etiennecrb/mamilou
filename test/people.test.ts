@@ -2,28 +2,16 @@
 // Cloudflare Access. What one keeps is theirs until they share it, a shared conversation is everyone's to read and
 // write in, every message says who wrote it, and a project given to the family is the family's with all it holds. The
 // dev model stands in for a real one.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-people-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-delete process.env.OWNER_EMAIL;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { NotYours } = await import("../src/agent/conversations.ts");

@@ -1,6 +1,7 @@
 // Modes: a tool on Ask holds the model's call on a card until the person allows it, once (that very call, used up by
 // the next try) or for the rest of the conversation; a tool on Never is not offered; the card's routes reach the
 // person's agent.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";

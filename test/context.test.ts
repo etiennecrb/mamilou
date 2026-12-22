@@ -2,23 +2,10 @@
 // so a conversation that lasts days reasons from the time of its latest message; and the notes it read that changed
 // elsewhere meanwhile, a box ticked on the page or a line added in another conversation. The dev model stands in for a
 // real one.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-context-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { lastMessageAt, viewState } = await import("../src/agent/transcript.ts");

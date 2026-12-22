@@ -1,6 +1,7 @@
 // Connectors: a conversation has a connector by its own switch, else its person's choice, else on; its agent follows
 // that before each message, keeping the library's switch and a scheduled run's extension; Settings and the composer
 // show a switch for each connector that is set up, and say when one is not.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";

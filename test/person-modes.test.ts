@@ -4,12 +4,10 @@
 // model; another person, a shared conversation and a family connector are unchanged. Through the app, the card shows
 // in their private conversation and in their own scheduled run, their modes outlast a Disconnect, and go with the
 // connector. The faux server that takes a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
@@ -23,15 +21,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { until } from "./until.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-person-modes-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
-delete process.env.APP_URL;
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");

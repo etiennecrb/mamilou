@@ -1,21 +1,13 @@
 // Queued messages: "Send now" turns a follow-up waiting for the answer into a steer the running answer reads at its
 // next step, once, and the follow-up it replaces leaves no notice behind.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Conversation, InboxState } from "@earendil-works/pi-durable";
 import { t } from "../src/i18n.ts";
 import { until } from "./until.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-queue-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

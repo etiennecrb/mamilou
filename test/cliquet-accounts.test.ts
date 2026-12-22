@@ -2,6 +2,7 @@
 // made at the first need with a login from the address, kept, in the family's group; their tokens of each scope minted
 // once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet refuses one; and who may
 // build. The faux Cliquet (`dev-apps.ts`) stands in for the network.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";

@@ -1,6 +1,7 @@
 // Who a request is from: Cloudflare Access's signed token, checked against the team's keys; the header a trusted proxy
 // names them in, from its own address only; or, locally, the owner, and a person of their own on `<name>.localhost`. A
 // request that names nobody is refused, but the health check, and someone outside the family is told so.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { BlockList } from "node:net";

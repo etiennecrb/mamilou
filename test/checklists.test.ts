@@ -1,21 +1,8 @@
 // Checklists: a note's `- [ ]` lines drawn as real boxes, ticked in the note's view through one line-level edit, which
 // finds its line again when the note changed meanwhile, and drawn the same but not tickable in an answer.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-checklists-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
+import { test } from "node:test";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { applyEdit } = await import("../src/agent/note-edit.ts");

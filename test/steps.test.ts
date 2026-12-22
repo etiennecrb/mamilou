@@ -1,18 +1,10 @@
 // Steps: consecutive thinking and tool calls fold into one block, named by its latest step until the model's recap
 // lands; while a run goes on, the running turn's trailing steps are drawn by the live part, as one block that says
 // what is under way.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-steps-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

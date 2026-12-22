@@ -4,23 +4,14 @@
 // and refused in place otherwise. No key typed is ever drawn back. Once connected, a person makes its tools stricter
 // for themselves in Settings, never looser than the administrator's. The faux servers (`dev-mcp.ts`) answer: the one
 // at DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-connector-pages-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.APP_URL = "http://127.0.0.1:8765";
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");

@@ -1,4 +1,5 @@
 // The maps the assistant shows: what a `show_map` call may name, and the one frame the page then allows.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -2,6 +2,7 @@
 // under its limit, the prompt changes only with what it shows, version 1 notes become Markdown, links to conversations
 // are checked, the documents keep versions, empty the trash and forget a deleted chat, and a search finds only the
 // notes a conversation may see, quickly and within a bounded result.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

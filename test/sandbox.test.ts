@@ -3,6 +3,7 @@
 // container. A fake Sprite stands in for the Sprites API, and a fake Docker Engine API on a unix socket
 // (`fake-docker.ts`) for Docker. The real-Sprite checks are `scripts/sprite.sh check`; the real-Docker ones,
 // `sandbox-docker-real.test.ts`.
+import "./instance.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";

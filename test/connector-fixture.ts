@@ -1,8 +1,8 @@
 // The connectors' catalog, its host and the connectors' switches on a fresh Harness, as the tests of a connector each
 // person's build them: three conversations, Ann's, Bob's and one shared with the family, whose calls carry nobody's
 // sign-in or key; a call of a catalog connector's tool in one of them; and what a catalog's refusal names. It imports
-// the app's modules, which read the environment as they load: a test imports it with `await import`, once its
-// environment is set.
+// the app's modules, which read their settings as they load: a test that sets some imports it after, with `await
+// import`.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";

@@ -1,18 +1,11 @@
 // Questions to the person: an ask_user call shows as a card, open until the person answers or writes something else,
 // and the answer is their next message, which the model reads as text.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Conversation } from "@earendil-works/pi-durable";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-ask-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");

@@ -2,11 +2,9 @@
 // conversation's readers may see as they are when it runs, each message once, with who wrote it, when and where, and
 // keeps its result and its time bounded as note_search does. Then end to end: the dev model searches when asked what
 // someone said, and the step says so.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import {
@@ -21,14 +19,6 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-conversation-search-"));
-delete process.env.MODELS;
-delete process.env.EXA_API_KEY;
-delete process.env.GOOGLE_MAPS_API_KEY;
-delete process.env.SPRITES_TOKEN;
-delete process.env.DOCKER_SOCKET;
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { BACKGROUND_CONTEXT: context } = await import("@earendil-works/chord/context");
 const { conversationSearchExtension } = await import("../src/agent/conversation-search.ts");

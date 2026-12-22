@@ -3,20 +3,11 @@
 // uses the family's apps as whoever started the turn and builds as the family's account, a screen acts as whoever
 // taps it, a person shares their own app with the family, the owner turns building off for someone, and a restart
 // of Cliquet that forgot everything is recovered from.
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { until } from "./until.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-apps-people-"));
-delete process.env.MODELS;
-delete process.env.CLIQUET_URL;
-for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "TRUSTED_PROXIES", "FAMILY"]) {
-	delete process.env[name];
-}
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");

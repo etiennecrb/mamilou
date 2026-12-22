@@ -1,20 +1,16 @@
 // The app's clocks on a Harness that has nothing else, closed and opened again as a deploy or a crash does: the times
 // missed meanwhile, a change of time zone, and what a run that breaks leaves on its schedule.
 
+import "./instance.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
-
-process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-clocks-"));
-after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { clocks } = await import("../src/agent/clocks.ts");
 const { buildModels } = await import("../src/agent/models.ts");
