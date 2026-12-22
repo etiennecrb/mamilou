@@ -121,10 +121,10 @@ async function openPage(url) {
 	return focused.url === url ? focused : focused.navigate(url).catch(() => self.clients.openWindow(url));
 }
 
-// A tap opens the notification's conversation, only ever a page of the app's own.
+// A tap opens the notification's conversation, only ever a page of the app's own, and the app when it names none.
 self.addEventListener("notificationclick", (event) => {
 	event.notification.close();
-	const wanted = event.notification.navigate ?? event.notification.data?.navigate;
-	const url = URL.canParse(wanted ?? "", location.origin) ? new URL(wanted, location.origin) : undefined;
+	const wanted = event.notification.navigate ?? event.notification.data?.navigate ?? "/";
+	const url = URL.canParse(wanted, location.origin) ? new URL(wanted, location.origin) : undefined;
 	event.waitUntil(openPage(url?.origin === location.origin ? url.href : `${location.origin}/`));
 });
