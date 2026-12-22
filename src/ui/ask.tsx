@@ -1,7 +1,8 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { type AnswerData, answerLine, type Question, questionsOf } from "../agent/ask.ts";
 import { type Language, t } from "../i18n.ts";
-import { ArrowUpIcon, CheckIcon } from "./icons.tsx";
+import { OfferedList, OpenCard, YourTurn } from "./card.tsx";
+import { ArrowUpIcon } from "./icons.tsx";
 
 /** The person's own words for question `index`, beside its options: an answer of its own, or added to what they pick. */
 function OwnAnswer({ index, language }: { index: number; language: Language }) {
@@ -96,46 +97,42 @@ function QuickQuestion({ id, call, question, post, language }: Open & { question
  */
 function FormQuestions({ id, call, questions, post, language }: Open & { questions: readonly Question[] }) {
 	return (
-		<div class="ask" id={id}>
-			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={post} hx-swap="none">
-				<input type="hidden" name="call" value={call} />
-				{questions.map((question, index) => (
-					<fieldset class="ask-question">
-						<legend class="ask-title">
-							{questions.length > 1 && (
-								<span class="ask-progress">
-									{t(language, "askProgress", { index: index + 1, count: questions.length })}
-								</span>
-							)}
-							{question.question}
-						</legend>
-						{question.multiSelect && <p class="ask-hint">{t(language, "askPickAny")}</p>}
-						<div class="ask-choices">
-							{question.options.map((option, position) => (
-								<label class="ask-option">
-									<input
-										class="input"
-										type={question.multiSelect ? "checkbox" : "radio"}
-										name={`q${index}`}
-										value={String(position)}
-										aria-keyshortcuts={keyOf(position)}
-									/>
-									<OptionText {...option} />
-									<OptionKey position={position} />
-								</label>
-							))}
-						</div>
-						<OwnAnswer index={index} language={language} />
-					</fieldset>
-				))}
-				<footer class="ask-footer">
-					<button class="btn" data-size="sm" type="submit" data-ask-send disabled>
-						{t(language, "send")}
-					</button>
-				</footer>
-			</form>
-		</div>
+		<OpenCard id={id} call={call} post={post} language={language}>
+			{questions.map((question, index) => (
+				<fieldset class="ask-question">
+					<legend class="ask-title">
+						{questions.length > 1 && (
+							<span class="ask-progress">
+								{t(language, "askProgress", { index: index + 1, count: questions.length })}
+							</span>
+						)}
+						{question.question}
+					</legend>
+					{question.multiSelect && <p class="ask-hint">{t(language, "askPickAny")}</p>}
+					<div class="ask-choices">
+						{question.options.map((option, position) => (
+							<label class="ask-option">
+								<input
+									class="input"
+									type={question.multiSelect ? "checkbox" : "radio"}
+									name={`q${index}`}
+									value={String(position)}
+									aria-keyshortcuts={keyOf(position)}
+								/>
+								<OptionText {...option} />
+								<OptionKey position={position} />
+							</label>
+						))}
+					</div>
+					<OwnAnswer index={index} language={language} />
+				</fieldset>
+			))}
+			<footer class="ask-footer">
+				<button class="btn" data-size="sm" type="submit" data-ask-send disabled>
+					{t(language, "send")}
+				</button>
+			</footer>
+		</OpenCard>
 	);
 }
 
@@ -158,20 +155,10 @@ function AskedQuestion({
 	return (
 		<div class="ask-question">
 			<p class="ask-title">{question.question}</p>
-			<ul class="ask-asked">
-				{question.options.map((option) => {
-					const chosen = picked.includes(option.label);
-					return (
-						<li data-picked={chosen ? "true" : undefined}>
-							<span class="ask-mark">{chosen && <CheckIcon />}</span>
-							<span>
-								{option.label}
-								{chosen && <span class="sr-only">{` (${t(language, "askPicked")})`}</span>}
-							</span>
-						</li>
-					);
-				})}
-			</ul>
+			<OfferedList
+				offered={question.options.map(({ label }) => ({ label, picked: picked.includes(label) }))}
+				language={language}
+			/>
 		</div>
 	);
 }
@@ -227,18 +214,5 @@ export function AnswerLines({ data, language }: { data: AnswerData; language: La
 				</div>
 			))}
 		</div>
-	);
-}
-
-/**
- * The line atop a card that waits on the person: an amber dot and "Your turn", the attention every open card shares.
- * An answered card drops it and keeps only its record.
- */
-export function YourTurn({ language }: { language: Language }) {
-	return (
-		<p class="ask-turn">
-			<span class="ask-turn-dot" aria-hidden="true" />
-			{t(language, "yourTurn")}
-		</p>
 	);
 }

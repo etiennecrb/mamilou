@@ -23,7 +23,7 @@ import {
 import type { ScheduleItem } from "../agent/scheduling.ts";
 import { localDay } from "../agent/zone.ts";
 import { type Language, locale, type MessageKey, t } from "../i18n.ts";
-import { YourTurn } from "./ask.tsx";
+import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { dateFormat, wallDay, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import {
@@ -31,7 +31,6 @@ import {
 	ArchiveRestoreIcon,
 	BellIcon,
 	BellOffIcon,
-	CheckIcon,
 	ClockIcon,
 	FolderIcon,
 	PauseIcon,
@@ -361,69 +360,50 @@ export function ScheduleCard({
 	const heading = t(language, HEADINGS[action]);
 	if (draw.post === undefined) {
 		const done = draw.answer !== undefined && schedulingDone(draw.answer);
-		return (
-			<div class="ask calendar" id={id} data-state="closed">
-				<p class="ask-title">{heading}</p>
-				<ul class="calendar-events">
-					<li data-picked={done ? "true" : undefined}>
-						<span class="ask-mark">{done && <CheckIcon />}</span>
-						<div class="calendar-record">
-							<ProposalFields proposal={proposal} language={language} timeZone={timeZone} />
-							{done && action !== "delete" && (
-								<a class="calendar-link" href="/scheduled">
-									{t(language, "scheduleOpen")}
-								</a>
-							)}
-						</div>
-					</li>
-				</ul>
-			</div>
+		const what = (
+			<>
+				<ProposalFields proposal={proposal} language={language} timeZone={timeZone} />
+				{done && action !== "delete" && (
+					<a class="calendar-link" href="/scheduled">
+						{t(language, "scheduleOpen")}
+					</a>
+				)}
+			</>
 		);
+		return <ChangeRecord id={id} title={heading} changes={[{ done, what }]} />;
 	}
 	return (
-		<div class="ask calendar" id={id}>
-			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={draw.post} hx-swap="none">
-				<input type="hidden" name="call" value={call.id} />
-				<fieldset class="ask-question">
-					<legend class="ask-title">{heading}</legend>
-					<p class="ask-hint">{t(language, action === "create" ? "scheduleHint" : "scheduleChangeHint")}</p>
-					{draw.web && <p class="ask-hint grant-web">{t(language, "grantWeb")}</p>}
-					<div class="calendar-one space-y-3">
-						<ProposalFields
-							proposal={proposal}
-							runs={
-								action === "delete" || proposal.rule.repeat === "once"
-									? undefined
-									: nextRuns(proposal.rule, draw.now ?? Date.now(), timeZone)
-							}
-							language={language}
-							timeZone={timeZone}
-						/>
-						<ProposalPrompt proposal={proposal} />
-					</div>
-					{action === "create" && <ProposalWhose proposal={proposal} language={language} />}
-					{action === "create" && several(draw.models) && (
-						<ProposalModel id={`${id}-entry`} models={draw.models} language={language} />
-					)}
-				</fieldset>
-				<footer class="ask-footer">
-					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="decision" value="refuse">
-						{t(language, action === "create" ? "scheduleRefuse" : "scheduleKeep")}
-					</button>
-					<button
-						class="btn"
-						data-variant={action === "delete" ? "destructive" : undefined}
-						data-size="sm"
-						type="submit"
-						name="decision"
-						value="approve"
-					>
-						{t(language, APPROVE[action])}
-					</button>
-				</footer>
-			</form>
-		</div>
+		<DecisionCard
+			id={id}
+			kind="calendar"
+			call={call.id}
+			post={draw.post}
+			title={heading}
+			hint={t(language, action === "create" ? "scheduleHint" : "scheduleChangeHint")}
+			web={draw.web}
+			refuse={{ value: "refuse", label: t(language, action === "create" ? "scheduleRefuse" : "scheduleKeep") }}
+			approve={{ value: "approve", label: t(language, APPROVE[action]) }}
+			destructive={action === "delete"}
+			language={language}
+		>
+			<div class="calendar-one space-y-3">
+				<ProposalFields
+					proposal={proposal}
+					runs={
+						action === "delete" || proposal.rule.repeat === "once"
+							? undefined
+							: nextRuns(proposal.rule, draw.now ?? Date.now(), timeZone)
+					}
+					language={language}
+					timeZone={timeZone}
+				/>
+				<ProposalPrompt proposal={proposal} />
+			</div>
+			{action === "create" && <ProposalWhose proposal={proposal} language={language} />}
+			{action === "create" && several(draw.models) && (
+				<ProposalModel id={`${id}-entry`} models={draw.models} language={language} />
+			)}
+		</DecisionCard>
 	);
 }
 

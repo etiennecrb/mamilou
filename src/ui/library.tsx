@@ -14,12 +14,11 @@ import {
 	requestedPaths,
 } from "../agent/library.ts";
 import { type Language, t } from "../i18n.ts";
-import { YourTurn } from "./ask.tsx";
+import { DecisionCard, OfferedList } from "./card.tsx";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { extensionOf, FileTypeIcon, formatBytes } from "./files.tsx";
 import {
-	CheckIcon,
 	ChevronDownIcon,
 	DownloadIcon,
 	FileTextIcon,
@@ -465,60 +464,44 @@ export function GrantCard({
 			<div class="ask grant" id={id} data-state="closed">
 				<div class="ask-question">
 					<p class="ask-title">{t(language, "grantTitle")}</p>
-					<ul class="ask-asked">
-						{asked.map((path) => {
-							const chosen = allowed.has(path);
-							return (
-								<li data-picked={chosen ? "true" : undefined}>
-									<span class="ask-mark">{chosen && <CheckIcon />}</span>
-									<span>
-										{nameOf(path)}
-										{chosen && <span class="sr-only">{` (${t(language, "askPicked")})`}</span>}
-									</span>
-								</li>
-							);
-						})}
-					</ul>
+					<OfferedList
+						offered={asked.map((path) => ({ label: nameOf(path), picked: allowed.has(path) }))}
+						language={language}
+					/>
 				</div>
 			</div>
 		);
 	}
 	return (
-		<div class="ask grant" id={id}>
-			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={draw.post} hx-swap="none">
-				<input type="hidden" name="call" value={call.id} />
-				<fieldset class="ask-question">
-					<legend class="ask-title">{t(language, "grantTitle")}</legend>
-					<p class="ask-hint">{t(language, asked.length > 1 ? "grantHint" : "grantHintOne")}</p>
-					{draw.web && <p class="ask-hint grant-web">{t(language, "grantWeb")}</p>}
-					<div class="ask-choices">
-						{asked.map((path) => {
-							const file = draw.files.get(path);
-							return (
-								<label class="ask-option">
-									<input class="input" type="checkbox" name="path" value={path} checked />
-									<span class="ask-option-text">
-										<span class="ask-label">{nameOf(path)}</span>
-										{file !== undefined && file.description !== "" && (
-											<span class="ask-description">{file.description}</span>
-										)}
-									</span>
-								</label>
-							);
-						})}
-					</div>
-				</fieldset>
-				<footer class="ask-footer">
-					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="decision" value="deny">
-						{t(language, "grantDeny")}
-					</button>
-					<button class="btn" data-size="sm" type="submit" name="decision" value="allow">
-						{t(language, "grantAllow")}
-					</button>
-				</footer>
-			</form>
-		</div>
+		<DecisionCard
+			id={id}
+			kind="grant"
+			call={call.id}
+			post={draw.post}
+			title={t(language, "grantTitle")}
+			hint={t(language, asked.length > 1 ? "grantHint" : "grantHintOne")}
+			web={draw.web}
+			refuse={{ value: "deny", label: t(language, "grantDeny") }}
+			approve={{ value: "allow", label: t(language, "grantAllow") }}
+			language={language}
+		>
+			<div class="ask-choices">
+				{asked.map((path) => {
+					const file = draw.files.get(path);
+					return (
+						<label class="ask-option">
+							<input class="input" type="checkbox" name="path" value={path} checked />
+							<span class="ask-option-text">
+								<span class="ask-label">{nameOf(path)}</span>
+								{file !== undefined && file.description !== "" && (
+									<span class="ask-description">{file.description}</span>
+								)}
+							</span>
+						</label>
+					);
+				})}
+			</div>
+		</DecisionCard>
 	);
 }
 

@@ -3,7 +3,7 @@ import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../agent/ask.
 import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
-import { YourTurn } from "./ask.tsx";
+import { OpenCard } from "./card.tsx";
 import { Fold } from "./notes.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";
 
@@ -110,39 +110,35 @@ export function ApprovalCard({
 		);
 	}
 	return (
-		<div class="ask approval" id={id}>
-			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={post} hx-swap="none">
-				<input type="hidden" name="call" value={call.id} />
-				<input type="hidden" name="tool" value={call.name} />
-				<fieldset class="ask-question">
-					<legend class="ask-title">{t(language, "approvalTitle")}</legend>
-					<ToolLine call={call} label={label} class="ask-label" />
-					<p class="ask-hint">{t(language, "approvalHint")}</p>
-					{auto !== undefined && (
-						<p class="ask-hint">
-							{auto.reason === undefined
-								? t(language, "approvalAutoUnjudged")
-								: t(language, "approvalAuto", { reason: auto.reason })}
-						</p>
-					)}
-					{because !== undefined && <p class="ask-hint">{t(language, because)}</p>}
-					{sent}
-				</fieldset>
-				<footer class="ask-footer flex-wrap">
-					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="answer" value="refuse">
-						{t(language, "approvalRefuse")}
+		<OpenCard id={id} kind="approval" call={call.id} post={post} language={language}>
+			<input type="hidden" name="tool" value={call.name} />
+			<fieldset class="ask-question">
+				<legend class="ask-title">{t(language, "approvalTitle")}</legend>
+				<ToolLine call={call} label={label} class="ask-label" />
+				<p class="ask-hint">{t(language, "approvalHint")}</p>
+				{auto !== undefined && (
+					<p class="ask-hint">
+						{auto.reason === undefined
+							? t(language, "approvalAutoUnjudged")
+							: t(language, "approvalAuto", { reason: auto.reason })}
+					</p>
+				)}
+				{because !== undefined && <p class="ask-hint">{t(language, because)}</p>}
+				{sent}
+			</fieldset>
+			<footer class="ask-footer flex-wrap">
+				<button class="btn" data-variant="outline" data-size="sm" type="submit" name="answer" value="refuse">
+					{t(language, "approvalRefuse")}
+				</button>
+				{auto === undefined && because === undefined && (
+					<button class="btn" data-variant="outline" data-size="sm" type="submit" name="answer" value="always">
+						{t(language, "approvalAlways")}
 					</button>
-					{auto === undefined && because === undefined && (
-						<button class="btn" data-variant="outline" data-size="sm" type="submit" name="answer" value="always">
-							{t(language, "approvalAlways")}
-						</button>
-					)}
-					<button class="btn" data-size="sm" type="submit" name="answer" value="once">
-						{t(language, "approvalOnce")}
-					</button>
-				</footer>
-			</form>
-		</div>
+				)}
+				<button class="btn" data-size="sm" type="submit" name="answer" value="once">
+					{t(language, "approvalOnce")}
+				</button>
+			</footer>
+		</OpenCard>
 	);
 }
