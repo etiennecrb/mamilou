@@ -7,7 +7,7 @@ import { KEY_MAX, MODES_LISTED } from "../agent/catalog-model.ts";
 import { type ConnectorSetting, connectorCopy } from "../agent/connectors.ts";
 import type { OwnModeProblem, OwnToolMode } from "../agent/modes.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
-import { modeText } from "./connectors.tsx";
+import { modeText } from "./connector-words.ts";
 import { Fold } from "./fold.tsx";
 import { Switch } from "./form.tsx";
 import { ConnectorIcon, PlugIcon } from "./icons.tsx";

@@ -15,7 +15,7 @@ import { ScheduleError } from "../agent/schedules.ts";
 import { refusalKey } from "../agent/steps.ts";
 import { config } from "../config.ts";
 import { isLanguage, t } from "../i18n.ts";
-import { problemText } from "../ui/connectors.tsx";
+import { problemText } from "../ui/connector-words.ts";
 import { ErrorPage } from "../ui/error-page.tsx";
 import { PDFJS_FILES } from "../ui/files.tsx";
 import { APP_PAGE } from "../ui/markdown.ts";

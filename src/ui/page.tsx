@@ -243,7 +243,7 @@ export function AppPage({
 	);
 }
 
-/** The owner's connectors page, or a server's review, at `path` (`ui/connectors.tsx`): no list of the sidebar's. */
+/** The owner's connectors page (`ui/connectors.tsx`), or a server's review, at `path`: no list of the sidebar's. */
 export function ConnectorsPage({ path, ...props }: ListPageProps & { path: string }) {
 	return (
 		<ListPage

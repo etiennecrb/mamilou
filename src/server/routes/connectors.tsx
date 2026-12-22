@@ -2,7 +2,10 @@ import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { CatalogError, MODES_LISTED, type Mode, type Review, waitsForSignIn } from "../../agent/catalog-model.ts";
 import { t } from "../../i18n.ts";
-import { type AddValues, ConnectorsView, problemText, ReviewView } from "../../ui/connectors.tsx";
+import type { AddValues } from "../../ui/connector-form.tsx";
+import { ReviewView } from "../../ui/connector-review.tsx";
+import { problemText } from "../../ui/connector-words.ts";
+import { ConnectorsView } from "../../ui/connectors.tsx";
 import { ConnectorsPage } from "../../ui/page.tsx";
 import { frameOf, renderThreads } from "../frame.tsx";
 import { type Context, type Env, field, gate, goTo, languageOf, type Me, me, pageResponse } from "../http.ts";
@@ -17,10 +20,10 @@ function isMode(value: string): value is Mode {
 }
 
 /**
- * The owner's connectors page (`ui/connectors.tsx`) and a server's review. Only the owner reaches them: for anyone
- * else they are not found. A change answers with the page's content, which htmx morphs into `#notes-main`, and the
- * page's stream sends it again as the catalog changes; a refusal answers with the content and why. A switch or a
- * select answers nothing, and a refusal of theirs is `onError`'s 409.
+ * The owner's connectors page (`ui/connectors.tsx`) and a server's review (`ui/connector-review.tsx`). Only the owner
+ * reaches them: for anyone else they are not found. A change answers with the page's content, which htmx morphs into
+ * `#notes-main`, and the page's stream sends it again as the catalog changes; a refusal answers with the content and
+ * why. A switch or a select answers nothing, and a refusal of theirs is `onError`'s 409.
  */
 export function connectorRoutes(app: Hono<Env>): void {
 	gate(app, "/connectors/*", (c) => me(c).catalog !== undefined);
