@@ -9,7 +9,13 @@ import type { Conversation } from "@earendil-works/pi-durable";
 import { type Context, Hono } from "hono";
 import { NotYours } from "../src/agent/conversations.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
-import { type ChromeSource, streamConversation, streamEncoding, streamSnapshots } from "../src/server/stream.ts";
+import {
+	type ChromeSource,
+	keptUntil,
+	streamConversation,
+	streamEncoding,
+	streamSnapshots,
+} from "../src/server/stream.ts";
 
 let nextId = 1;
 const user = (text: string) => ({
@@ -388,6 +394,34 @@ test("a page's stream sends every part first, then only the parts that changed, 
 		assert.ok(Date.now() < deadline, "the stream stopped listening when the browser went");
 		await sleep(10);
 	}
+});
+
+test("a part kept until its source changes is rendered again after a change that came while it rendered", async () => {
+	let change = () => {};
+	let content = "one";
+	const waiting: (() => void)[] = [];
+	const part = keptUntil(
+		(listener) => {
+			change = listener;
+			return () => {};
+		},
+		async () => {
+			const read = content;
+			await new Promise<void>((resolve) => waiting.push(resolve));
+			return read;
+		},
+	);
+	part.subscribe(() => {});
+	const first = part.read();
+	content = "two";
+	change();
+	waiting.shift()?.();
+	assert.equal(await first, "one");
+	const second = part.read();
+	waiting.shift()?.();
+	assert.equal(await second, "two");
+	assert.equal(await part.read(), "two", "kept until the next change");
+	assert.equal(waiting.length, 0);
 });
 
 test("the queued messages' request IDs are read once each, not at every frame, and never for an entry the inbox writes", async () => {

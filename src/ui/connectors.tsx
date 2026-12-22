@@ -185,7 +185,7 @@ function KeyFold({
 }) {
 	return (
 		<Fold id={`${id}-key`} label={t(language, "catalogKeyChange")}>
-			<form class="form grid gap-3" data-note-form hx-post={`${post}/key`}>
+			<form class="form grid gap-3" data-live-form hx-post={`${post}/key`}>
 				{children}
 				<div class="flex flex-wrap gap-2">
 					<button class="btn" data-size="sm" type="submit">
@@ -329,7 +329,7 @@ function AddedCard({
 			<Whose row={row} language={language} />
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
 			<Fold id={`${id}-words`} label={t(language, "catalogChange")}>
-				<form class="form grid gap-3" data-note-form hx-post={post}>
+				<form class="form grid gap-3" data-live-form hx-post={post}>
 					<WordsFields id={id} label={row.label} sentence={row.sentence} language={language} />
 					<div>
 						<button class="btn" data-size="sm" type="submit">
@@ -631,7 +631,7 @@ function AddForm({
 		<form
 			class="form connector-add grid gap-3"
 			id={id}
-			data-note-form
+			data-live-form
 			hx-post="/connectors"
 			hx-disabled-elt="find button"
 		>

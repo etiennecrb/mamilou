@@ -661,7 +661,16 @@ export function connectorHost(deps: HostDeps) {
 		builtIn.set(FAMILY_APPS, { server, fingerprint });
 		deps.name(server.tools);
 		reinstallApprovals();
+		tell();
 	}
+
+	/** Who hears that what is installed changed (`subscribe`). */
+	const listeners = new Set<() => void>();
+	const tell = () => {
+		for (const listener of listeners) {
+			listener();
+		}
+	};
 
 	/**
 	 * The listing of the family's apps service under way, which a second asker shares, and when the last began: never
@@ -808,8 +817,17 @@ export function connectorHost(deps: HostDeps) {
 				.then(async () => apply(await harness.snapshot(Catalog, context)))
 				.catch((error) => {
 					console.error("applying the connectors' catalog failed", error);
-				});
+				})
+				.then(tell);
 			return queue;
+		},
+		/**
+		 * Call `listener` when what is installed changed: the catalog applied, or the family's apps service listed anew. It
+		 * must return at once. Returns how to stop.
+		 */
+		subscribe(listener: () => void): () => void {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
 		},
 		/** Read the server at `address` once, for the owner's review, or to check a person's key before it is kept. */
 		async read(address: string, as: ReadAs, id: string): Promise<McpListing> {

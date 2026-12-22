@@ -253,6 +253,35 @@ test("a key typed for a built-in connector that no longer opens is not said to b
 	});
 });
 
+test("an open connectors page is told of a change once it is kept, and again once it is in use", async () => {
+	const catalog = agent.as(OWNER).catalog;
+	let told = 0;
+	const stop = agent.subscribeCatalog(() => {
+		told += 1;
+	});
+	await catalog?.builtIn("maps", { on: false });
+	assert.equal(told, 2);
+	stop();
+	await catalog?.builtIn("maps", { on: true });
+	assert.equal(told, 2);
+});
+
+test("the connectors page's forms are always there, so a live update waits only while one holds something unsaved", async () => {
+	const answer = await post(OWNER, "/connectors", words("Dictionary", DEV_MCP_ADDRESS));
+	const review = await reviewOf(answer);
+	const page = async (path: string) => (await createApp(agent).fetch(new Request(`http://localhost${path}`))).text();
+	assert.match(await page(`/connectors/reviews/${review.id}`), /id="connector-review"[^>]* data-note-form/);
+	assert.equal((await post(OWNER, `/connectors/reviews/${review.id}`, { sentence: "yours" })).status, 204);
+	const main = await page("/connectors/main");
+	assert.match(main, /Dictionary/);
+	const forms = [...main.matchAll(/<form[^>]*>/g)].map(([form]) => form);
+	assert.ok(forms.length >= 3, "a key, a connector's words and the add form at least");
+	for (const form of forms) {
+		assert.match(form, / data-live-form/);
+		assert.doesNotMatch(form, /data-note-form/);
+	}
+});
+
 test("the add form asks whose it is, the family's by default, once keys can be typed", async () => {
 	const page = { sealing: true, builtIn: [], added: [], own: [] };
 	const form = /<form[^>]*id="connector-add"[\s\S]*?<\/form>/.exec(
