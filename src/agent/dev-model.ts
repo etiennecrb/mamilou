@@ -33,7 +33,7 @@ import {
 import { APPS_SERVICE } from "../i18n.ts";
 import { CREATING_APPS_SKILL } from "./apps-model.ts";
 import { ASK_TOOL } from "./ask.ts";
-import { CALENDAR_CREATE_TOOL } from "./calendar.ts";
+import { CALENDAR_CREATE_TOOL } from "./calendar-model.ts";
 import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "./describe.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { GUARD_PROMPT } from "./guard.ts";

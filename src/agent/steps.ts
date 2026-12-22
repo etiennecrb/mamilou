@@ -2,7 +2,7 @@ import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@eare
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { MessageKey } from "../i18n.ts";
 import { ASK_TOOL, isApprovalRequest } from "./ask.ts";
-import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
+import { CALENDAR_PROPOSAL_TOOLS } from "./calendar-model.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "./commons.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { ARTIFACT_TOOL } from "./files.ts";

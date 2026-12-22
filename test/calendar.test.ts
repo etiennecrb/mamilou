@@ -16,7 +16,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Proposal } from "../src/agent/calendar.ts";
+import type { Proposal } from "../src/agent/calendar-model.ts";
 import type { CalendarClient, GoogleEvent } from "../src/agent/google-calendar.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -87,20 +87,11 @@ const { viewState } = await import("../src/agent/transcript.ts");
 const OWNER = "me@localhost";
 
 const { Asking } = await import("../src/agent/ask.ts");
-const {
-	CALENDAR_ANSWER,
-	CALENDAR_CREATE_TOOL,
-	CALENDAR_DELETE_TOOL,
-	CALENDAR_LIST_TOOL,
-	CALENDAR_UPDATE_TOOL,
-	CalendarInputError,
-	calendarExtension,
-	changesOf,
-	decisionText,
-	instantOf,
-	writeOf,
-	writeProposal,
-} = await import("../src/agent/calendar.ts");
+const { CALENDAR_ANSWER, CALENDAR_CREATE_TOOL, CALENDAR_DELETE_TOOL, CALENDAR_LIST_TOOL, CALENDAR_UPDATE_TOOL } =
+	await import("../src/agent/calendar-model.ts");
+const { CalendarInputError, changesOf, instantOf, writeOf } = await import("../src/agent/calendar-events.ts");
+const { calendarExtension } = await import("../src/agent/calendar.ts");
+const { decisionText, writeProposal } = await import("../src/agent/calendar-decisions.ts");
 const { CalendarError, googleCalendar } = await import("../src/agent/google-calendar.ts");
 const { isCalendarProposal, isStep } = await import("../src/agent/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");

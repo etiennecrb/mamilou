@@ -7,7 +7,7 @@
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
 import { t } from "../i18n.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
-import { CALENDAR_ANSWER } from "./calendar.ts";
+import { CALENDAR_ANSWER } from "./calendar-model.ts";
 import { toolLabelKey } from "./connector-model.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
