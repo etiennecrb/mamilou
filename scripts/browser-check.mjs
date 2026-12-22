@@ -5,16 +5,16 @@
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
 // error, console error or failed request, and tries what the modules do: the shortcut hint, what Escape closes and
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
-// search, a file in the viewer, a question answered, by a tap and by number keys, a card's answers kept as the
-// transcript is drawn again, a note's change undone from its chip, what rises into place on a send, a message shown as
-// it leaves on a slow network and put back when it fails, a page back online that loads again unless the reader is
-// writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions
-// with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened from its menu by
-// a long press on a touch screen; the home composer's text at the left; and, on a phone, the composer's pill on one
-// line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast as a page
-// comes back to the foreground while its stream reconnects; and a person removed from the family once their address was
-// typed. What a context changes is its own, but for the faux apps service's one app, which the contexts take turns with
-// (`withApp`).
+// search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a card's
+// answers kept as the transcript is drawn again, a note's change undone from its chip, what rises into place on a send,
+// a message shown as it leaves on a slow network and put back when it fails, a page back online that loads again unless
+// the reader is writing on it, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an
+// answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a message's editor opened
+// from its menu by a long press on a touch screen; the home composer's text at the left; and, on a phone, the
+// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
+// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
+// once their address was typed. What a context changes is its own, but for the faux apps service's one app, which the
+// contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1031,6 +1031,35 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 	);
 }
 
+/** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
+async function checkQueue({ page, name, at, check }) {
+	at("renaming a conversation three times at once");
+	const sent = [];
+	page.on("request", (request) => {
+		if (request.method() === "POST" && request.url().endsWith("/rename")) {
+			sent.push(new URLSearchParams(request.postData() ?? "").get("title"));
+		}
+	});
+	const titles = ["Un", "Deux", "Trois"];
+	await page.evaluate((each) => {
+		const form = document.getElementById("rename-form");
+		form.dataset.action = `${location.pathname}/rename`;
+		for (const title of each) {
+			form.elements.title.value = title;
+			form.requestSubmit();
+		}
+	}, titles);
+	const renamed = await page
+		.waitForFunction((title) => document.title.includes(title), titles.at(-1), { timeout: 10_000 })
+		.then(() => true)
+		.catch(() => false);
+	check(
+		`${name}: what a dialog posts all leaves, in order`,
+		renamed && sent.join() === titles.join(),
+		JSON.stringify({ renamed, sent }),
+	);
+}
+
 /**
  * Presses that mean one thing only, on a conversation's page. With a mouse, a row's menu opened by a right click takes
  * its keys at once, and a dialog closes on a press of the page behind it, not on one that selects a field's words and
@@ -1855,6 +1884,7 @@ async function sweep(
 
 	const proposing = await send(context, base, "schedule: water the plants", undefined, watch);
 	await checkCard({ page: proposing, name, at, check });
+	await checkQueue({ page: proposing, name, at, check });
 	await proposing.locator("#entries button[value=refuse]").click();
 	await idle(proposing);
 	await proposing.close();

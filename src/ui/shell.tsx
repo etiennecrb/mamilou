@@ -193,10 +193,14 @@ export function Shell({
 				    modules it imports carry it too. */}
 				<script type="module" src={`${APP_MODULES}${assetVersion}/main.js`} />
 			</head>
+			{/* What a dialog posts leaves from the body (`htmx.ajax` with no source), since the menu item that opened it may
+			    be gone: each in its turn, where htmx would drop all but the first and the last. Only from there. */}
 			<body
 				class="flex bg-background text-foreground antialiased"
 				data-busy={busy === undefined ? undefined : String(busy)}
 				data-empty={empty === undefined ? undefined : String(empty)}
+				hx-sync="this:queue all"
+				hx-disinherit="hx-sync"
 				hx-ext={stream === undefined ? undefined : "sse,morph"}
 				sse-connect={stream}
 				data-service-worker={`/sw.js?v=${assetVersion}`}
