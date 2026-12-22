@@ -20,7 +20,7 @@ import { ErrorPage } from "../ui/error-page.tsx";
 import { PDFJS_FILES } from "../ui/files.tsx";
 import { APP_PAGE } from "../ui/markdown.ts";
 import { OfflinePage } from "../ui/offline.tsx";
-import { APP_MODULES } from "../ui/page.tsx";
+import { APP_MODULES } from "../ui/shell.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
 import {
 	type Env,

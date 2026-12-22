@@ -5,8 +5,8 @@ import type { PageView } from "../agent/fork-model.ts";
 import type { NoteVersions } from "../agent/note-model.ts";
 import { editsIn, projectNote } from "../agent/notes.ts";
 import { config } from "../config.ts";
+import { Page, ThreadActions, ThreadHeader } from "../ui/conversation-page.tsx";
 import type { Authors } from "../ui/message.tsx";
-import { Page, ThreadActions, ThreadHeader } from "../ui/page.tsx";
 import { frameOf, renderThreads } from "./frame.tsx";
 import { type Context, languageOf, type Me, me, pageResponse } from "./http.ts";
 
