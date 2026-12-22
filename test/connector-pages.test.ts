@@ -5,10 +5,12 @@
 // for themselves in Settings, never looser than the administrator's. The faux servers (`dev-mcp.ts`) answer: the one
 // at DEV_KEY_ADDRESS takes any key but DEV_KEY_REFUSED.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-connector-pages-"));
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
@@ -22,9 +24,12 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS } = await import(
+const { Catalog, keyPurpose } = await import("../src/agent/catalog.ts");
+const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import(
 	"../src/agent/dev-mcp.ts"
 );
+const { sealer } = await import("../src/agent/seal.ts");
+const { APP, withConnectors } = await import("./connector-fixture.ts");
 const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 const { t } = await import("../src/i18n.ts");
@@ -233,6 +238,19 @@ test("the connectors page says whose each connector is, and how each person conn
 	const fr = await html(ConnectorsView({ page, language: "fr" }));
 	assert.match(card(fr, "keyed"), /À la famille\.<\/span> Utilise la clé saisie ici\./);
 	assert.match(card(fr, "types"), /À chacun\.<\/span> Chacun saisit sa propre clé \(x-api-key: …\)\./);
+});
+
+test("a key typed for a built-in connector that no longer opens is not said to be the one in use", async () => {
+	const reach = { fetchFor: () => undefined, signInFetch: devSignInFetch(APP), now: Date.now };
+	await withConnectors(reach, async ({ harness, host }) => {
+		// Typed before CONNECTOR_KEY changed: the deployment's key would be used, and there is none here.
+		const key = sealer(randomBytes(32)).seal("typed-key", keyPurpose("web"));
+		await harness.commit(async (tx) => {
+			(await tx.doc(Catalog)).builtIn.web = { key };
+		}, context);
+		await host.refresh(harness, context);
+		assert.equal(host.keyOf("web"), "none");
+	});
 });
 
 test("the add form asks whose it is, the family's by default, once keys can be typed", async () => {

@@ -753,13 +753,17 @@ export function connectorHost(deps: HostDeps) {
 			builtIn: Object.fromEntries(BUILT_IN_CONNECTORS.map((connector) => [connector.id, builtInTools(connector)])),
 			own: [...deps.head, ...deps.tail].flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)),
 		}),
-		/** Where built-in connector `id`'s key comes from: typed in the catalog, the deployment's, or none. */
+		/**
+		 * Where the key built-in connector `id` goes with comes from: typed in the catalog, the deployment's, or none. One
+		 * typed that no longer opens is left out (`opened`), as if none was.
+		 */
 		keyOf(id: string): "typed" | "deployment" | "none" {
 			const connector = BUILT_IN_CONNECTORS.find((listed) => listed.id === id);
 			if (connector === undefined || !takesKey(connector)) {
 				return "none";
 			}
-			if (state?.builtIn[id]?.key !== undefined) {
+			const typed = state?.builtIn[id]?.key;
+			if (typed !== undefined && deps.sealer?.open(typed, keyPurpose(id)) !== undefined) {
 				return "typed";
 			}
 			const mcp = connector.mcp;
