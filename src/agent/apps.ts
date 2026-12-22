@@ -6,10 +6,10 @@
 // shares theirs with it on the Apps page, under one role.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
-// - Each call acts as whom the agent says (`appsCallerOf` in `agent.ts`): a private conversation's person, a shared
-//   conversation's person limited to the family's group, or the family's account for building in a shared
-//   conversation, and for changing one of its apps, named `family/<name>`, from a private one. So Cliquet's history
-//   names who made each change, and the app adds no name to a program's remark.
+// - Each call acts as someone (`app-callers.ts`): a private conversation's person, a shared conversation's person
+//   limited to the family's group, or the family's account for building in a shared conversation, and for changing one
+//   of its apps, named `family/<name>`, from a private one. So Cliquet's history names who made each change, and the
+//   app adds no name to a program's remark.
 // - The prompt's `apps` section names the apps the conversation reaches, as Mamilou last read the service's lists
 //   (`app.apps`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own apps and
 //   the family's; in a shared one, the family's alone, never anyone's own. Mamilou reads the family's list as the
@@ -317,9 +317,9 @@ export const APPS_UNREACHABLE_PROMPT = [
 
 /**
  * The extension of the `apps` section, which reads the lists as Mamilou last kept them, for the conversation's
- * audience, as its calls act (`appsCallerOf` in `agent.ts`): a private conversation's person, with their setting to
- * share what the assistant makes for them; the family in a shared one, a scheduled run's included. While the service's
- * tools are not installed (`installed`), it says only that the apps can't be reached. It calls nothing.
+ * audience, as its calls act (`app-callers.ts`): a private conversation's person, with their setting to share what the
+ * assistant makes for them; the family in a shared one, a scheduled run's included. While the service's tools are not
+ * installed (`installed`), it says only that the apps can't be reached. It calls nothing.
  */
 export function appsExtension(installed: () => boolean = () => true): Extension {
 	return defineExtension({
@@ -588,8 +588,8 @@ type AppsDeps = {
 	/** The family's apps service as installed now: its endpoint. */
 	service(): { endpoint: AppsServerInstalled } | undefined;
 	/**
-	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`appsCallerOf` in
-	 * `agent.ts`), or why nobody may make it. Without it, every call is the family's account's.
+	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
+	 * why nobody may make it. Without it, every call is the family's account's.
 	 */
 	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
@@ -1106,8 +1106,7 @@ export function familyApps(deps: AppsDeps) {
 	 * Whom screen `call` acts as, for `viewer`, who looks at it: themselves, limited to the family's group in a shared
 	 * conversation; but a builder's panel acts as the family's account where its call did, in a shared conversation, or
 	 * for one of the family's apps it named in a private one; for a viewer who may build, and to no one else (AppsError
-	 * `barred`). The conversation's audience is the agent's to say (`shown` in `agent.ts`), never the
-	 * page's.
+	 * `barred`). The conversation's audience is read with the call (`shown` in `app-pages.ts`), never the page's to say.
 	 */
 	async function screenCaller(call: Pick<ScreenCall, "panel" | "shared">, viewer: string): Promise<AppsCaller> {
 		const { panel } = call;
