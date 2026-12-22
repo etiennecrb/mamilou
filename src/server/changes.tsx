@@ -8,7 +8,7 @@ import { NoteError } from "../agent/note-names.ts";
 import { ScheduleError } from "../agent/schedules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
-import type { BodyForm } from "../ui/notes.tsx";
+import type { BodyForm } from "../ui/note.tsx";
 import { documentsView, notesIndex, noteView, projectsView, projectView, scheduledView } from "./contents.tsx";
 import { threadsResponse } from "./frame.tsx";
 import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";

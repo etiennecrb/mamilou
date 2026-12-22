@@ -12,7 +12,7 @@ import { initialNotes } from "../src/agent/note-model.ts";
 import { viewState } from "../src/agent/transcript.ts";
 import { createApp } from "../src/server/app.tsx";
 import { Entries } from "../src/ui/chat.tsx";
-import { NoteExcerpt } from "../src/ui/notes.tsx";
+import { NoteExcerpt } from "../src/ui/note-excerpt.tsx";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

@@ -22,7 +22,7 @@ import { ArchiveIcon, FolderIcon, MessageSquareIcon, NotebookIcon, PlusIcon, Use
 import { LibrarySection, SHORT_LIST, ShowAll } from "./library.tsx";
 import { blockCut, markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
-import { type ChangedWords, type Names, type Titles, whoChanged } from "./notes.tsx";
+import { type ChangedWords, type Names, type Titles, whoChanged } from "./note.tsx";
 import { ProjectItems, ProjectRowMenu } from "./project-menu.tsx";
 
 /** The Projects page's New project, beside its title, which opens the project dialog on it (app/sidebar.js). */
