@@ -278,6 +278,41 @@ test("an address whose account another address keeps, as the owner's old one aft
 	}
 });
 
+test("an account follows its person's new address though settings are kept for that address already, which stay as set", async () => {
+	for (const choose of [
+		(accounts: ReturnType<typeof cliquetAccounts>) => accounts.setSharesMade("ana@new.example", true),
+		async (accounts: ReturnType<typeof cliquetAccounts>) => {
+			await accounts.setMayBuild("ana@new.example", false);
+			await accounts.setMayBuild("ana@new.example", true);
+		},
+	]) {
+		const { harness, open } = await setUp();
+		try {
+			const accounts = open();
+			const login = await accounts.loginOf("ana@example.com");
+			await accounts.setSharesMade("ana@example.com", true);
+			await choose(accounts);
+			await harness.commit((tx) => moveCliquetPerson(tx, "ana@example.com", "ana@new.example"), context);
+			assert.deepEqual(await accounts.logins(), { [login]: "ana@new.example" });
+			assert.equal(await accounts.loginOf("ana@new.example"), login, "the same account, never a new one");
+			assert.equal(await accounts.mayBuild("ana@new.example"), true);
+			assert.equal(await accounts.sharesMade("ana@new.example"), true);
+		} finally {
+			await harness.close(context);
+		}
+	}
+	// One who has an account under the new address already keeps it.
+	const { harness, open } = await setUp();
+	try {
+		const accounts = open();
+		const [before, after] = [await accounts.loginOf("ana@example.com"), await accounts.loginOf("ana@new.example")];
+		await harness.commit((tx) => moveCliquetPerson(tx, "ana@example.com", "ana@new.example"), context);
+		assert.deepEqual(await accounts.logins(), { [before]: "ana@example.com", [after]: "ana@new.example" });
+	} finally {
+		await harness.close(context);
+	}
+});
+
 test("a person's token for everywhere and their token limited to the family's group never revoke each other", async () => {
 	const { faux, harness, open, mints } = await setUp();
 	try {
