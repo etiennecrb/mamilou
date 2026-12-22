@@ -5,8 +5,7 @@
 // host sends on; and its links ask the host to open them. What it tells the model of itself is taken and dropped: the
 // model learns of a screen from the call that showed it; but where the page gives `message`, a message the screen sends
 // for the person, a panel's "the file is in" say, goes to the conversation as the app's. Anything else it asks is
-// refused. No DOM: app/screens.js gives
-// it the frame and the page.
+// refused. No DOM: app/screens.js gives it the frame and the page.
 //
 // From the result on, the screen keeps what it shows in its own state, what the person is typing included, and reads
 // its app again itself after a button's call. A result handed to it again starts that state over, so the host hands one
@@ -48,6 +47,8 @@ const OPENABLE = new Set(["https:", "http:", "mailto:"]);
 const NOT_OFFERED = -32601;
 const REFUSED = -32000;
 
+const reasonOf = (error) => error?.message ?? String(error);
+
 /** The tallest a screen grows, in pixels: past it, its page scrolls inside its frame. */
 export const SCREEN_MAX_HEIGHT = 8000;
 
@@ -55,83 +56,102 @@ export const SCREEN_MAX_HEIGHT = 8000;
  * The host of one screen. `post` sends a message to its frame; `context()` is the page's look now; `input` the arguments
  * it was shown with and `result` the call's result; `call(name, args)` sends one of its buttons' calls on and resolves
  * with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web or mail address it links
- * to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went. Its
- * answer takes the frame's messages
- * (`receive`), a screen laid out again (`update`), what the screen read itself (`known`) and a change of the page's
- * look (`changed`).
+ * to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went. What it
+ * gives back takes the frame's messages (`receive`), a screen laid out again (`update`), what the screen read itself
+ * (`known`) and a change of the page's look (`changed`).
  */
 export function screenHost({ post, context, input, result, call, resize, open, host, message: tell }) {
 	let ready = false;
 	/** The result the screen shows, as JSON: handed to it, or read again by the screen itself. */
 	let shown = JSON.stringify(result ?? null);
 	let handed = result;
-	const reply = (id, answer) => post({ jsonrpc: "2.0", id, result: answer });
 	const refuse = (id, code, message) => post({ jsonrpc: "2.0", id, error: { code, message } });
 	const notify = (method, params) => post({ jsonrpc: "2.0", method, params });
 	const deliver = () => {
 		notify("ui/notifications/tool-input", { arguments: input ?? {} });
 		notify("ui/notifications/tool-result", handed);
 	};
+
+	/** What the frame says in passing, which gets no answer. */
+	const notifications = {
+		"ui/notifications/initialized": () => {
+			ready = true;
+			deliver();
+		},
+		"ui/notifications/size-changed": (params) => {
+			const height = Number(params?.height);
+			if (Number.isFinite(height) && height >= 0) {
+				resize(Math.min(Math.ceil(height), SCREEN_MAX_HEIGHT));
+			}
+		},
+	};
+
+	/** What the frame may ask: each gives the answer, at once or later, or fails with why it is refused. */
+	const requests = {
+		"ui/initialize": (params) => ({
+			protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0],
+			hostInfo: host,
+			hostCapabilities: { serverTools: {}, ...(tell ? { message: { text: {} } } : {}) },
+			hostContext: context(),
+		}),
+		ping: () => ({}),
+		"ui/update-model-context": () => ({}),
+		"ui/open-link": (params) => {
+			const url = openable(params?.url);
+			if (url === undefined) {
+				throw new Error("Only a web or mail address opens, in a new tab.");
+			}
+			open(url);
+			return {};
+		},
+		"tools/call": (params) => {
+			if (typeof params?.name !== "string") {
+				throw new Error("A tool call names its tool.");
+			}
+			return call(params.name, params.arguments ?? {});
+		},
+	};
+	if (tell) {
+		requests["ui/message"] = async (params) => {
+			const text = messageText(params);
+			if (text === undefined) {
+				throw new Error("A message is the person's, in text.");
+			}
+			try {
+				await tell(text);
+				return {};
+			} catch (error) {
+				// One that could not go is an answer, which the screen shows.
+				return { isError: true, content: [{ type: "text", text: reasonOf(error) }] };
+			}
+		};
+	}
+
+	/** Answers the frame's request `id`. */
+	async function answer(id, method, params) {
+		if (!Object.hasOwn(requests, method)) {
+			refuse(id, NOT_OFFERED, `${method} is not offered here.`);
+			return;
+		}
+		try {
+			post({ jsonrpc: "2.0", id, result: await requests[method](params) });
+		} catch (error) {
+			refuse(id, REFUSED, reasonOf(error));
+		}
+	}
+
 	return {
 		/** One message from the frame: a request, which is answered, or a notification. */
 		receive(message) {
-			if (typeof message !== "object" || message === null || message.jsonrpc !== "2.0") {
+			// One with no method answers a request of the host's: it sends none it waits on.
+			if (message?.jsonrpc !== "2.0" || typeof message.method !== "string") {
 				return;
 			}
 			const { id, method, params } = message;
-			if (typeof method !== "string") {
-				// An answer to a request of the host's: it sends none it waits on.
-				return;
-			}
-			const request = typeof id === "string" || typeof id === "number";
-			if (method === "ui/initialize" && request) {
-				const asked = params?.protocolVersion;
-				reply(id, {
-					protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
-					hostInfo: host,
-					hostCapabilities: { serverTools: {}, ...(tell ? { message: { text: {} } } : {}) },
-					hostContext: context(),
-				});
-			} else if (method === "ui/notifications/initialized") {
-				ready = true;
-				deliver();
-			} else if (method === "ui/notifications/size-changed") {
-				const height = Number(params?.height);
-				if (Number.isFinite(height) && height >= 0) {
-					resize(Math.min(Math.ceil(height), SCREEN_MAX_HEIGHT));
-				}
-			} else if ((method === "ping" || method === "ui/update-model-context") && request) {
-				reply(id, {});
-			} else if (method === "ui/open-link" && request) {
-				const url = openable(params?.url);
-				if (url === undefined) {
-					refuse(id, REFUSED, "Only a web or mail address opens, in a new tab.");
-				} else {
-					open(url);
-					reply(id, {});
-				}
-			} else if (method === "ui/message" && request && tell) {
-				const text = messageText(params);
-				if (text === undefined) {
-					refuse(id, REFUSED, "A message is the person's, in text.");
-					return;
-				}
-				tell(text).then(
-					() => reply(id, {}),
-					(error) => reply(id, { isError: true, content: [{ type: "text", text: error?.message ?? String(error) }] }),
-				);
-			} else if (method === "tools/call" && request) {
-				const name = params?.name;
-				if (typeof name !== "string") {
-					refuse(id, REFUSED, "A tool call names its tool.");
-					return;
-				}
-				call(name, params?.arguments ?? {}).then(
-					(answer) => reply(id, answer),
-					(error) => refuse(id, REFUSED, error?.message ?? String(error)),
-				);
-			} else if (request) {
-				refuse(id, NOT_OFFERED, `${method} is not offered here.`);
+			if (Object.hasOwn(notifications, method)) {
+				notifications[method](params);
+			} else if (typeof id === "string" || typeof id === "number") {
+				answer(id, method, params);
 			}
 		},
 		/**
