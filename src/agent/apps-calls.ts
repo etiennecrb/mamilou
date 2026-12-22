@@ -6,6 +6,7 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
+import type { AppsRefusal } from "./app-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { namePart, stringArgument } from "./apps-model.ts";
 import { type AppsReach, inFamily, type ReachedApp, reachedOf, remembered, sameApp } from "./apps-reach.ts";
@@ -80,7 +81,7 @@ function unreachableText(failure: McpFailure): string {
 }
 
 type AppsCallsDeps = {
-	lists: Pick<AppsLists, "refresh" | "refreshPerson" | "familyDraft">;
+	lists: Pick<AppsLists, "refresh" | "refreshPerson">;
 	reach: AppsReach;
 	sharing: Pick<AppsSharing, "loginOf" | "ownApp" | "shareRow">;
 	/** Who shares what the assistant makes for them, in the deployment's Cliquet; none without one. */
@@ -89,7 +90,7 @@ type AppsCallsDeps = {
 	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
 	 * why nobody may make it. Without it, every call is the family's account's.
 	 */
-	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | { refused: string }>;
+	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal>;
 	/** The Harness clock. */
 	now(): number;
 	/**
@@ -101,7 +102,7 @@ type AppsCallsDeps = {
 
 export function appsCalls(deps: AppsCallsDeps) {
 	const { lists, reach, sharing, accounts } = deps;
-	const { refresh, refreshPerson, familyDraft } = lists;
+	const { refresh, refreshPerson } = lists;
 	const { loginOf, ownApp, shareRow } = sharing;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
@@ -129,7 +130,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 			// family's apps may go as the family's account once the list reads, so it asks first.
 			const caller = (await deps.callerOf?.(id, APP_BUILD_TOOL, args)) ?? FAMILY_CALLER;
 			if ("refused" in caller) {
-				return (await familyDraft(APP_BUILD_TOOL, args)) === null ? "approvalBecauseNewVersion" : undefined;
+				return caller.why === "unread" ? "approvalBecauseNewVersion" : undefined;
 			}
 			listed = await reach.reached(caller);
 		} catch (error) {

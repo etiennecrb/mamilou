@@ -771,6 +771,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 			},
 		};
 		let down = false;
+		let barred = false;
 		const endpoint = {
 			tools: [],
 			direct: {
@@ -790,14 +791,17 @@ test("publishing a family app from a private conversation asks first, listed as 
 			context,
 			service: () => endpoint,
 			// As the agent decides in a private conversation: the family's account for one of its apps named with its owner,
-			// and a refusal for one it does not have or cannot tell.
+			// and a refusal for one it does not have or cannot tell, and for a person who may not build.
 			callerOf: async (_id, tool, args) => {
 				asked.push(args);
+				if (barred) {
+					return { refused: "never", why: "barred" };
+				}
 				const family = await apps.familyDraft(tool, args);
 				if (family === undefined) {
 					return { person: ZOE, scope: "own" };
 				}
-				return family === true ? FAMILY_CALLER : { refused: "not now" };
+				return family === true ? FAMILY_CALLER : { refused: "not now", why: family === null ? "unread" : "noApp" };
 			},
 			now: () => 0,
 		});
@@ -839,6 +843,13 @@ test("publishing a family app from a private conversation asks first, listed as 
 			await build?.({ app: "family/later", code: publish }, 1 as never, context),
 			"approvalBecauseNewVersion",
 		);
+		barred = true;
+		assert.equal(
+			await build?.({ app: "family/later", code: publish }, 1 as never, context),
+			undefined,
+			"but one refused because its person may not build is refused whatever the list says, so it asks nobody",
+		);
+		barred = false;
 		down = false;
 		assert.equal(
 			await build?.({ app: "family/nothing", code: publish }, 1 as never, context),
