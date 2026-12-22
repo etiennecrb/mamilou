@@ -36,46 +36,52 @@ function target() {
 	return { card: active.closest(OPEN_CARD) ?? undefined, question: active.closest(".ask-question") ?? undefined };
 }
 
+const questionsOf = (card) => [...card.querySelectorAll(".ask-question")];
+
+/** The option a digit names in `card`: of the question that has focus, else of the first with no answer yet. */
+function optionAt(card, question, digit) {
+	const questions = questionsOf(card);
+	const asked = question ?? questions.find((candidate) => !answered(candidate)) ?? questions[0];
+	return asked?.querySelectorAll(".ask-option")[digit - 1];
+}
+
+/** Picks `option`. A lone question's sends as it is pressed: a key picks it only, and Enter or a tap sends it. */
+function pick(option) {
+	const input = option.querySelector("input");
+	if (input) {
+		input.checked = input.type === "checkbox" ? !input.checked : true;
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	}
+	(input ?? option).focus();
+}
+
 document.addEventListener("keydown", (event) => {
 	if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
 		return;
 	}
-	if (document.querySelector("dialog[open]")) {
-		return;
-	}
-	const { card, question } = target();
+	const { card, question } = document.querySelector("dialog[open]") ? {} : target();
 	if (!card) {
 		return;
 	}
-	const questions = [...card.querySelectorAll(".ask-question")];
 	const digit = digitOf(event);
 	if (digit > 0) {
-		const asked = question ?? questions.find((candidate) => !answered(candidate)) ?? questions[0];
-		const option = asked?.querySelectorAll(".ask-option")[digit - 1];
-		if (!option) {
-			return;
+		const option = optionAt(card, question, digit);
+		if (option) {
+			event.preventDefault();
+			pick(option);
 		}
-		event.preventDefault();
-		// A lone question's option sends as it is pressed: the key picks it, and Enter or a tap sends it.
-		const input = option.querySelector("input");
-		if (input) {
-			input.checked = input.type === "checkbox" ? !input.checked : true;
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-			input.dispatchEvent(new Event("change", { bubbles: true }));
-		}
-		(input ?? option).focus();
 		return;
 	}
+	// Enter on a button, a link or a fold is its own press.
 	if (event.key !== "Enter" || event.shiftKey || event.target.matches?.("button, a, summary")) {
 		return;
 	}
-	const form = card.querySelector("form.ask-form[data-ask]");
-	const send = form?.querySelector("[data-ask-send]");
-	if (!form || !send) {
-		return;
-	}
-	event.preventDefault();
-	if (!send.disabled && questions.every(answered)) {
-		form.requestSubmit(send);
+	const send = card.querySelector("form.ask-form[data-ask] [data-ask-send]");
+	if (send) {
+		event.preventDefault();
+		if (!send.disabled && questionsOf(card).every(answered)) {
+			send.form.requestSubmit(send);
+		}
 	}
 });
