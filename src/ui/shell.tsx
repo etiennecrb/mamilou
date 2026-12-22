@@ -6,7 +6,7 @@ import type { Child } from "hono/jsx";
 import type { ChatSummary } from "../agent/chat-list.ts";
 import type { NotesData } from "../agent/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
-import { Dialog } from "./dialog.tsx";
+import { Dialog, DialogCancel } from "./dialog.tsx";
 import { ImageViewer } from "./files.tsx";
 import { PanelLeftIcon } from "./icons.tsx";
 import { SearchDialog } from "./search.tsx";
@@ -61,9 +61,7 @@ function ConfirmDialog({ language }: { language: Language }) {
 			}
 		>
 			<footer>
-				<button class="btn" data-variant="outline" type="button" data-dialog-close>
-					{t(language, "cancel")}
-				</button>
+				<DialogCancel language={language} />
 				{/* Each asking button names its own answer (`data-confirm-label`); this one is for one that does not. */}
 				<button
 					class="btn"

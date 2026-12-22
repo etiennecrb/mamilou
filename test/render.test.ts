@@ -1743,6 +1743,33 @@ test("a closed tool step shows whether it failed, and its output only once open"
 	assert.match(lines, /<\/summary><div class="activity-steps"><div class="tool-body">[\s\S]*?First line/);
 });
 
+test("every dialog that asks before it does something has a Cancel that closes it", async () => {
+	const page = await html(
+		ConversationPage({
+			conversations: [chat(1, "Hi")],
+			open: { id: 1 as ChatSummary["id"], view: view([user("hi"), assistant("Hello!")]) },
+			language: "en",
+			theme: "system",
+			labels: {},
+			timeZone: "UTC",
+			assetVersion: "test-build",
+		}),
+	);
+	const asking = [...page.matchAll(/<dialog id="([\w-]+)"[\s\S]*?<\/dialog>/g)].filter(([dialog]) =>
+		dialog.includes("<footer>"),
+	);
+	assert.deepEqual(asking.map(([, id]) => id).sort(), [
+		"confirm-dialog",
+		"delete-dialog",
+		"project-delete-dialog",
+		"project-dialog",
+		"rename-dialog",
+	]);
+	for (const [dialog, id] of asking) {
+		assert.match(dialog, /<footer>.*<button class="btn"[^>]* type="button" data-dialog-close="[^"]*">Cancel</, id);
+	}
+});
+
 test("the page has one polite live region and a jump-to-latest pill, hidden until the reader scrolls up", async () => {
 	const page = await html(
 		ConversationPage({
