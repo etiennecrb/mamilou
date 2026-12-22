@@ -214,7 +214,8 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 
 	app.get("/lang/:code", (c) => {
 		const code = c.req.param("code");
-		if (!isLanguage(code)) {
+		// This read changes something, so a picture in an answer that points here is refused: it switched the language.
+		if (!isLanguage(code) || c.req.header("Sec-Fetch-Dest") === "image") {
 			return c.notFound();
 		}
 		setCookie(c, "lang", code, {
