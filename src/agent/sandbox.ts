@@ -239,29 +239,32 @@ export class StoppableConnection extends DaemonConnection {
 /**
  * A sandbox from its backend's three parts: `prepare` sets it up (and removes the `forget` conversations, named in
  * `where` in the log), `open` starts a conversation's daemon, and `env` makes a conversation's environment on its
- * connection. The setup runs once per process and is shared by every daemon that starts meanwhile; a failure is retried
- * by the next operation rather than remembered. Every daemon waits for it, so an erased conversation's directory is gone
- * before a conversation with its ID (a new root) can run anything.
+ * connection. The setup runs once per process, or again when `open` finds what it made gone, and is shared by every
+ * daemon that starts meanwhile; a failure is retried by the next operation rather than remembered. Every daemon waits
+ * for it, so an erased conversation's directory is gone before a conversation with its ID (a new root) can run
+ * anything.
  */
 export function conversationSandbox(
 	options: SandboxOptions,
 	backend: {
 		where: string;
-		prepare: () => Promise<void>;
+		prepare: (forget: readonly ConversationId[]) => Promise<void>;
 		open: (id: ConversationId, token: string) => Promise<DaemonProcess>;
 		env: (id: ConversationId, connection: StoppableConnection) => ExecutionEnv;
 		idleMs?: number;
 	},
 ): Sandbox {
-	const forget = options.forget ?? [];
+	// Until they are removed: a setup that runs again must not take the directory of a conversation with one's ID.
+	let forget = options.forget ?? [];
 	const conversations = new Map<ConversationId, { connection: StoppableConnection; env: ExecutionEnv }>();
 	let ready: Promise<void> | undefined;
 	function setUp(): Promise<void> {
-		ready ??= backend.prepare().then(
+		ready ??= backend.prepare(forget).then(
 			() => {
 				if (forget.length > 0) {
 					console.log(`sandbox: removed ${forget.length} erased conversation(s) from ${backend.where}`);
 					options.onForgotten?.(forget);
+					forget = [];
 				}
 			},
 			(error: unknown) => {
@@ -279,11 +282,13 @@ export function conversationSandbox(
 				// The conversation's first operation, and the first after an idle stop: the sandbox is set up if this
 				// process has not done it yet, then the daemon starts. A failure fails that operation only.
 				open: async (token) => {
-					await setUp();
+					const setup = setUp();
+					await setup;
 					try {
 						return await backend.open(id, token);
 					} catch (error) {
-						if (error instanceof SandboxLost) {
+						// Unless another daemon found it lost too, and the setup is already running again.
+						if (error instanceof SandboxLost && ready === setup) {
 							ready = undefined;
 						}
 						throw error;

@@ -179,6 +179,8 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 	const folders = new Set<ConversationId>();
 	/** Each conversation's last container, settled once it is gone, so the next one can take its name. */
 	const gone = new Map<ConversationId, Promise<unknown>>();
+	/** Whether the containers an earlier process left are removed: later, they are this one's. */
+	let swept = false;
 
 	/** An image Docker does not have says how to make it, as Docker is never asked to pull. */
 	function withImage<T>(call: Promise<T>): Promise<T> {
@@ -250,18 +252,21 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 
 	/**
 	 * Make the volumes, run the setup, remove the containers an earlier process left (no container of this one runs
-	 * before the setup ends, and another database's are left alone), and send the daemon and the skills if the volume
-	 * does not have these.
+	 * before the first setup ends, and another database's are left alone), and send the daemon and the skills if the
+	 * volume does not have these.
 	 */
-	async function prepare(): Promise<void> {
+	async function prepare(forget: readonly ConversationId[]): Promise<void> {
 		// The image's architecture rather than the host's: an emulated image runs the daemon built for its own.
 		const daemon = await daemonFor(await withImage(engine.imageArch(image)));
 		for (const volume of Object.values(volumes)) {
 			await engine.createVolume(volume, labels);
 		}
-		const setup = await runAsRoot("setting up", DOCKER_SETUP_SCRIPT, [owner, ...(options.forget ?? []).map(String)]);
-		for (const container of await engine.containers(labels)) {
-			await engine.remove(container);
+		const setup = await runAsRoot("setting up", DOCKER_SETUP_SCRIPT, [owner, ...forget.map(String)]);
+		if (!swept) {
+			for (const container of await engine.containers(labels)) {
+				await engine.remove(container);
+			}
+			swept = true;
 		}
 		const installed = new Map(
 			setup.stdout.split("\n").map((line) => {
