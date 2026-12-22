@@ -40,7 +40,7 @@ export function personalKeyValue(personalKey: PersonalKey, key: string): string 
 }
 
 /** A header name a key may go in. */
-export const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
+const HEADER = new RegExp(`^[A-Za-z0-9-]{1,${KEY_HEADER_MAX}}$`);
 /** What a header can carry: Latin-1, with no control character but the tab. */
 export const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
 /** A word that may come before each person's key in its header. */

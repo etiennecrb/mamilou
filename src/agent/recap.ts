@@ -91,7 +91,7 @@ export function recapRequest(steps: readonly StepSummary[], language: Language):
  * transcript, not a durable task. Throws when the model returns an error, and returns `undefined` when it returns
  * nothing usable; the header then keeps naming the group's latest step.
  */
-export async function generateRecap(
+async function generateRecap(
 	models: Models,
 	model: Model<Api>,
 	steps: readonly StepSummary[],
