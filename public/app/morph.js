@@ -35,10 +35,13 @@ const MARKS = new Set(["data-enter", "data-search-opened"]);
 const keepsMark = (name, _node, mutation) => mutation === "remove" && MARKS.has(name);
 
 // A message's editor stays open, with what was typed and the request it sends, through every update: the server's
-// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected.
+// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected. While an answer
+// runs, to someone else's message say, that HTML has no editor at all: the open one is not taken away.
 const keepsEditor = (name, node) =>
 	(name === "data-editing" && node.classList?.contains("own-message")) ||
 	(name === "value" && node.closest?.("form[data-edit]"));
+const isOpenEditor = (node) =>
+	node.matches?.("form[data-edit]") && node.parentElement?.matches(".own-message[data-editing]");
 
 // The answer being read aloud keeps its controls' mark, which makes them say Stop reading (app/speech.js): the
 // server's HTML has none, and the next answer's snapshots morph the turn it is in. Only those controls: <body> names
@@ -98,6 +101,7 @@ function noteDrawn(node, next) {
 if (window.Idiomorph) {
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
+	callbacks.beforeNodeRemoved = (node) => !isOpenEditor(node);
 	callbacks.beforeNodeMorphed = (node, next) => {
 		if (showsWords(node) || holdsForm(node)) {
 			return false;
