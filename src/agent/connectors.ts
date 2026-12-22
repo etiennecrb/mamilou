@@ -72,7 +72,7 @@ export type BuiltInConnector = {
 	extensions?: readonly string[];
 	/**
 	 * The extensions a skill brings into a conversation, which it has only while the connector is on there: the family
-	 * apps' builder, once the conversation makes an app (`app-callers.ts`).
+	 * apps' builder, once the conversation makes an app (`apps-making.ts`).
 	 */
 	brings?: readonly string[];
 	/** The interface's names for its tools, by the name the model calls them by. */
@@ -344,7 +344,7 @@ export type Allowance = { by: string; at: number };
  *   which only the app writes, so a card's answer can only allow a call that was really held.
  * - `calls`, the held calls a person allowed once, by call id, until the model makes the same call again.
  * - `brought`, the extensions a skill brought into it, by name, which it has while their connector is on: the family's
- *   builder, once it makes an app (`app-callers.ts`).
+ *   builder, once it makes an app (`apps-making.ts`).
  */
 type AllowedData = {
 	connectors: Record<string, boolean>;

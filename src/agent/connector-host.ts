@@ -15,7 +15,7 @@
 //
 // The family's apps service, the built-in `family-apps`, is there when the deployment has a Cliquet of its own
 // (`cliquet-accounts.ts`), at its private address, with plain `fetch`, each call through the connection of the account
-// it acts as (`app-callers.ts`). Its tools follow what the service lists to the family's account, which may build
+// it acts as (`apps-callers.ts`). Its tools follow what the service lists to the family's account, which may build
 // (`relist`): at the start, at night, when the Apps page opens and when a call names a tool it no longer has
 // (`apps.ts`), and again while it could not be listed, on its own too until its first listing works, as when Cliquet
 // was not listening yet at the start (`retryFamily`). A new listing builds it again, as `apps-service.ts` defines it:

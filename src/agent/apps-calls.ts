@@ -6,13 +6,13 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE } from "../i18n.ts";
-import type { AppsRefusal } from "./app-callers.ts";
+import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { namePart, stringArgument } from "./apps-model.ts";
 import { type AppsReach, inFamily, type ReachedApp, reachedOf, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, APPS_LIST_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
-import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { CliquetAccounts } from "./cliquet-accounts.ts";
 import { type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
 import type { AskWhen } from "./modes.ts";
 
@@ -86,28 +86,25 @@ type AppsCallsDeps = {
 	sharing: Pick<AppsSharing, "loginOf" | "ownApp" | "shareRow">;
 	/** Who shares what the assistant makes for them, in the deployment's Cliquet; none without one. */
 	accounts: Pick<CliquetAccounts, "sharesMade"> | undefined;
-	/**
-	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as (`app-callers.ts`), or
-	 * why nobody may make it. Without it, every call is the family's account's.
-	 */
-	callerOf?(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal>;
+	/** Whom a call acts as, or why nobody may make it. */
+	callerOf: AppsCallers["callerOf"];
 	/** The Harness clock. */
 	now(): number;
 	/**
 	 * List the service's tools again, as the connector host follows them (`relist` in `connector-host.ts`). Never
 	 * throws.
 	 */
-	follow?(): Promise<void>;
+	follow(): Promise<void>;
 };
 
 export function appsCalls(deps: AppsCallsDeps) {
-	const { lists, reach, sharing, accounts } = deps;
+	const { lists, reach, sharing, accounts, callerOf } = deps;
 	const { refresh, refreshPerson } = lists;
 	const { loginOf, ownApp, shareRow } = sharing;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
 	const readAgain = remembered(deps.now, TOOLS_READ_AGAIN_MS, async () => {
-		await Promise.all([deps.follow?.(), refresh()]);
+		await Promise.all([deps.follow(), refresh()]);
 	});
 
 	/**
@@ -128,7 +125,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 			// apps are the ones a publish gives a new version. A call nobody may make runs nothing, so it asks nobody: it is
 			// refused when it goes. But one refused because the family's list cannot tell now whether it names one of the
 			// family's apps may go as the family's account once the list reads, so it asks first.
-			const caller = (await deps.callerOf?.(id, APP_BUILD_TOOL, args)) ?? FAMILY_CALLER;
+			const caller = await callerOf(id, APP_BUILD_TOOL, args);
 			if ("refused" in caller) {
 				return caller.why === "unread" ? "approvalBecauseNewVersion" : undefined;
 			}
@@ -163,8 +160,8 @@ export function appsCalls(deps: AppsCallsDeps) {
 		if (tool !== APP_BUILD_TOOL || !publishes(args) || app === undefined || accounts === undefined) {
 			return args;
 		}
-		const caller = await deps.callerOf?.(id, tool, args);
-		if (caller === undefined || !("person" in caller) || caller.scope !== "own") {
+		const caller = await callerOf(id, tool, args);
+		if (!("person" in caller) || caller.scope !== "own") {
 			return args;
 		}
 		try {
@@ -217,11 +214,8 @@ export function appsCalls(deps: AppsCallsDeps) {
 				settled: async (tool, args, result, id) => {
 					if (result.isError !== true && ((tool === APP_BUILD_TOOL && publishes(args)) || tool === APP_DELETE_TOOL)) {
 						await shareFirstPublish(args);
-						const caller = await deps.callerOf?.(id, tool, args);
-						await Promise.all([
-							refresh(),
-							caller !== undefined && "person" in caller ? refreshPerson(caller.person) : undefined,
-						]);
+						const caller = await callerOf(id, tool, args);
+						await Promise.all([refresh(), "person" in caller ? refreshPerson(caller.person) : undefined]);
 					}
 				},
 				failed: async (tool, failure) => {
