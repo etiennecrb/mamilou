@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, defineDoc, type EnvTarget, type Harness } from "@earendil-works/pi-durable";
 import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-works/pi-durable/env";
+import { RemoteError } from "@earendil-works/pi-env";
 import { DaemonConnection, type DaemonProcess } from "@flydotio/pi-durable-sprites";
 
 /** Where the setup puts the skills (`skills.ts`): root-owned, readable by every conversation. */
@@ -202,6 +203,39 @@ export type SandboxOptions = {
 /** What a backend's `open` throws when what its setup made is gone, such as a volume: the next operation sets up again. */
 export class SandboxLost extends Error {}
 
+/** `work`, or a failure as soon as `signal` says the call is stopped; `work` itself goes on. */
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+	if (signal === undefined) {
+		return work;
+	}
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(new RemoteError({ code: "aborted", message: "aborted" }));
+		signal.addEventListener("abort", stop, { once: true });
+		work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+		if (signal.aborted) {
+			stop();
+		}
+	});
+}
+
+/**
+ * A conversation's connection to its daemon. A Stop ends the wait for a daemon that is still starting, as it does in
+ * pi-env's own newer `Connection`; the start goes on, for the next operation.
+ */
+export class StoppableConnection extends DaemonConnection {
+	override info(signal?: AbortSignal) {
+		return untilStopped(super.info(), signal);
+	}
+
+	override async request(...[op, json, options]: Parameters<DaemonConnection["request"]>) {
+		// What a session under way asks for next (a write's next piece, a handle) waits for no start.
+		if (options?.session === undefined) {
+			await this.info(options?.signal);
+		}
+		return super.request(op, json, options);
+	}
+}
+
 /**
  * A sandbox from its backend's three parts: `prepare` sets it up (and removes the `forget` conversations, named in
  * `where` in the log), `open` starts a conversation's daemon, and `env` makes a conversation's environment on its
@@ -215,12 +249,12 @@ export function conversationSandbox(
 		where: string;
 		prepare: () => Promise<void>;
 		open: (id: ConversationId, token: string) => Promise<DaemonProcess>;
-		env: (id: ConversationId, connection: DaemonConnection) => ExecutionEnv;
+		env: (id: ConversationId, connection: StoppableConnection) => ExecutionEnv;
 		idleMs?: number;
 	},
 ): Sandbox {
 	const forget = options.forget ?? [];
-	const conversations = new Map<ConversationId, { connection: DaemonConnection; env: ExecutionEnv }>();
+	const conversations = new Map<ConversationId, { connection: StoppableConnection; env: ExecutionEnv }>();
 	let ready: Promise<void> | undefined;
 	function setUp(): Promise<void> {
 		ready ??= backend.prepare().then(
@@ -241,7 +275,7 @@ export function conversationSandbox(
 	function envOf(id: ConversationId): ExecutionEnv {
 		let conversation = conversations.get(id);
 		if (conversation === undefined) {
-			const connection = new DaemonConnection({
+			const connection = new StoppableConnection({
 				// The conversation's first operation, and the first after an idle stop: the sandbox is set up if this
 				// process has not done it yet, then the daemon starts. A failure fails that operation only.
 				open: async (token) => {

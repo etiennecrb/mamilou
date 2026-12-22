@@ -19,7 +19,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { FileError, Result } from "@earendil-works/pi-durable/env";
 import { type Connection, packagedDaemon, RemoteError, RemoteExecutionEnv } from "@earendil-works/pi-env";
-import type { DaemonConnection, DaemonProcess } from "@flydotio/pi-durable-sprites";
+import type { DaemonProcess } from "@flydotio/pi-durable-sprites";
 import { type ContainerConfig, type ContainerProcess, DockerEngine, DockerError } from "./docker.ts";
 import {
 	conversationDir,
@@ -32,6 +32,7 @@ import {
 	type Sandbox,
 	SandboxLost,
 	type SandboxOptions,
+	type StoppableConnection,
 	skillsArchive,
 } from "./sandbox.ts";
 
@@ -388,7 +389,7 @@ function volumeMount(volume: string, target: string, subpath?: string, readOnly 
  * this one, where `RemoteExecutionEnv` would not find what the daemon said: a missing file, a command past its time
  * and a lost connection would all be unknown failures. So each failure leaves here as this copy's, with its fields.
  */
-function ownConnection(connection: DaemonConnection): Connection {
+function ownConnection(connection: StoppableConnection): Connection {
 	const own = async <T>(run: () => Promise<T>): Promise<T> => {
 		try {
 			return await run();
@@ -396,8 +397,8 @@ function ownConnection(connection: DaemonConnection): Connection {
 			throw ownError(error);
 		}
 	};
-	const translated: Pick<DaemonConnection, "info" | "session" | "request" | "close" | "kill"> = {
-		info: () => own(() => connection.info()),
+	const translated: Pick<StoppableConnection, "info" | "session" | "request" | "close" | "kill"> = {
+		info: (signal) => own(() => connection.info(signal)),
 		session: () => own(() => connection.session()),
 		request: (op, json, options) => own(() => connection.request(op, json, options)),
 		close: () => connection.close(),
