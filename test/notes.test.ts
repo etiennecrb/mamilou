@@ -846,10 +846,12 @@ test("a link to a conversation that is not there is refused, and forgetting one 
 		for (const link of ['[why](/c/998 "Why")', "[why](</c/998>)", "[why](../c/998#end)", "[why][d]\n\n[d]: /c/998"]) {
 			await assert.rejects(edit({ note: "Family", append: `- ${link}` }, chat(kept)), /no conversation \/c\/998/, link);
 		}
+		await assert.rejects(edit({ ...films, summary: "Films, [why](/c/998)." }, chat(kept)), /no conversation \/c\/998/);
 		await edit({ note: "Family", append: `- Likes tea ([why](/c/${gone}))` }, chat(kept, 1_000));
 		await edit(
 			{
 				...films,
+				summary: `Films to watch, as [we said](/c/${gone}).`,
 				append: `- [ ] Dune, [said here](/c/${gone} "there") and [here](/c/${kept}), [see][g]\n\n[g]: /c/${gone}`,
 			},
 			chat(gone, 2_000),
@@ -877,6 +879,7 @@ test("a link to a conversation that is not there is refused, and forgetting one 
 		assert.deepEqual(family?.conversations, [kept]);
 		assert.deepEqual(family?.changed, { by: "chat", at: 3_000 }, "no longer named as the last writer");
 		assert.equal(filmsOf(data)?.body, `- [ ] Dune, said here and [here](/c/${kept}), [see][g]\n\n`);
+		assert.equal(filmsOf(data)?.summary, "Films to watch, as we said.");
 		assert.equal(notesChangedBy(data).get(gone), undefined);
 		const versions = await readVersions(harness, family?.id ?? 0, context);
 		assert.ok(versions.length > 0);
