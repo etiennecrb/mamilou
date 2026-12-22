@@ -21,6 +21,7 @@ import {
 	emptyLibrary,
 	familyNote,
 	fileLine,
+	fromOtherProject,
 	grantedIn,
 	grantFiles,
 	grantOf,
@@ -123,7 +124,7 @@ const openFiles = defineTool({
 		if (paths.length === 0) {
 			return { output: [{ type: "text", text: listing(libraries, has) }] };
 		}
-		const opened: StoredFile[] = [];
+		const readable: StoredFile[] = [];
 		const ask: string[] = [];
 		const missing: string[] = [];
 		for (const path of paths) {
@@ -131,17 +132,24 @@ const openFiles = defineTool({
 			if (found === undefined) {
 				missing.push(path);
 			} else if (found.dir === "project" || has(found.note, found.file)) {
-				opened.push(grantOf(found.file, found.note, found.dir));
+				readable.push(grantOf(found.file, found.note, found.dir));
 			} else {
 				ask.push(`library/${found.file.name}`);
 			}
 		}
+		const opened = await api.commit(async (tx) => {
+			// Shared or moved since its libraries were read, it left its project, whose files must not follow it.
+			const { project } = await tx.doc(Thread, api.conversationId);
+			const still = readable.filter((file) => !fromOtherProject(file, project));
+			await grantFiles(tx, api.conversationId, still);
+			return still;
+		}, context);
+		missing.push(...readable.filter((file) => !opened.includes(file)).map((file) => `project/${file.name}`));
 		if (opened.length === 0 && ask.length === 0) {
 			throw new LibraryError(
 				`The library has no ${missing.join(", ")}: ${LIBRARY_OPEN_TOOL} without paths lists what it has.`,
 			);
 		}
-		await api.commit((tx) => grantFiles(tx, api.conversationId, opened), context);
 		const said: string[] = [];
 		if (opened.length > 0) {
 			said.push(
