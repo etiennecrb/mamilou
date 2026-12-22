@@ -1,12 +1,12 @@
 // The apps the family has: those shared with the group `family-group` of the family's apps service
 // (`cliquet-accounts.ts`). Every app the family's account owns is shared with it as soon as Mamilou reads it, under
-// each of its roles; a person's own, under one role, once they ask on the Apps page, or from its first publish when
-// they share what the assistant makes for them (`apps-calls.ts`).
+// each of its roles; a person's own, under one role, once they ask on the Apps page, or as soon as it is read after its
+// first publish (`apps-calls.ts`) when they share what the assistant makes for them.
 
 import { type AppRow, FAMILY_LOGIN, namePart, objectOf, ownerPart } from "./apps-model.ts";
-import { AppsError, type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf } from "./apps-reach.ts";
+import { AppsError, type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, sameApp } from "./apps-reach.ts";
 import { APP_DESCRIBE_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
-import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
+import { type AppsCaller, type CliquetAccounts, FAMILY_GROUP } from "./cliquet-accounts.ts";
 
 /**
  * The role a person's own app is shared with the family's group as when it has several: the one Cliquet's apps give
@@ -17,7 +17,7 @@ const MEMBER_ROLE = "member";
 type AppsSharingDeps = {
 	reach: AppsReach;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group; none without one. */
-	accounts: Pick<CliquetAccounts, "loginOf" | "shareWithFamily" | "familyShares"> | undefined;
+	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade" | "shareWithFamily" | "familyShares"> | undefined;
 };
 
 export function appsSharing({ reach, accounts }: AppsSharingDeps) {
@@ -110,6 +110,58 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		}
 	}
 
+	/**
+	 * The apps the assistant's calls published first for each person who shares what it makes for them, as they named
+	 * them, until each is shared (`shareMade`). In memory alone: one a restart comes before stays its person's, to share
+	 * on the Apps page.
+	 */
+	const made = new Map<string, Set<string>>();
+
+	/** Note that a call published person `person`'s app `app` first, or may have: it is to be shared (`shareMade`). */
+	function noteMade(person: string, app: string): void {
+		made.set(person, (made.get(person) ?? new Set()).add(app));
+	}
+
+	/** The apps made for person `person` still to share (`noteMade`), for a read of their apps that is about to start. */
+	function madeFor(person: string): string[] {
+		return [...(made.get(person) ?? [])];
+	}
+
+	/**
+	 * Share with the family's group those of `toShare`, the apps the assistant made for person `person` before their list
+	 * was read (`madeFor`), that are in `own`, their apps as that read gave them as `login`, unless they no longer share
+	 * what it makes: whether any was, `own` then saying so. One that is not there was not published after all, or is
+	 * gone: it is forgotten, so that an app of its name they publish themselves stays theirs. Never throws: what fails is
+	 * tried again at the next read.
+	 */
+	async function shareMade(person: string, login: string, own: ReachedApp[], toShare: string[]): Promise<boolean> {
+		let shared = false;
+		for (const app of toShare) {
+			const row = own.find((one) => sameApp(one.app, app));
+			if (row === undefined) {
+				made.get(person)?.delete(app);
+				continue;
+			}
+			try {
+				if ((await accounts?.sharesMade(person)) !== true) {
+					made.delete(person);
+					return shared;
+				}
+				if (!inFamily(row)) {
+					if (!(await shareRow(row, login, { person, scope: "own" }))) {
+						continue;
+					}
+					row.groups.push(FAMILY_GROUP);
+					shared = true;
+				}
+				made.get(person)?.delete(app);
+			} catch (error) {
+				console.error(`sharing ${row.app} with the family failed; it is tried again at the next read`, error);
+			}
+		}
+		return shared;
+	}
+
 	/** Person `person`'s own app `app`, with their login, as they reach it now; AppsError for one that is not theirs. */
 	async function ownApp(person: string, app: string): Promise<{ row: ReachedApp; login: string }> {
 		checkedApp(app);
@@ -135,7 +187,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		}
 	}
 
-	return { groupRole, shareRow, keepShared, ownApp, loginOf };
+	return { groupRole, shareRow, keepShared, noteMade, madeFor, shareMade, ownApp };
 }
 
 export type AppsSharing = ReturnType<typeof appsSharing>;
