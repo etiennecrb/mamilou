@@ -27,6 +27,7 @@ import {
 	type EventWrite,
 	type GoogleEvent,
 	type GoogleTime,
+	UnansweredWrite,
 } from "./google-calendar.ts";
 import { upTo, visible } from "./text.ts";
 import { DAY, DAY_MS, dayMs, instantOfWall, localDay } from "./zone.ts";
@@ -79,7 +80,10 @@ export type Proposal =
 
 type CalendarDetails = { proposal: Proposal };
 
-/** What became of one event of a proposal. `link` is the event's page in Google Calendar. */
+/**
+ * What became of one event of a proposal: `unknown` when nothing says whether it was written. `link` is the event's page
+ * in Google Calendar; `error`, what Google said or what went wrong with it.
+ */
 type Decided = {
 	title: string;
 	result: "refused" | "done" | "failed" | "unknown";
@@ -390,7 +394,7 @@ export function proposedEvents(proposal: Proposal): EventView[] {
 	}
 }
 
-/** Why Google refused a change, in words the model and the person can act on. */
+/** Why Google refused a change, or left it unknown, in words the model and the person can act on. */
 function refusalOf(error: unknown): string {
 	if (error instanceof CalendarError) {
 		switch (error.status) {
@@ -409,7 +413,8 @@ function refusalOf(error: unknown): string {
 
 /**
  * Write the events of `proposal` the person picked (`picked`, by their place in the card), one after another, and say
- * what became of each; the others are refused. An event Google refuses is `failed`, and the next ones are still tried.
+ * what became of each; the others are refused. An event Google refuses is `failed`, one it gives no clear answer to is
+ * `unknown`, and the next ones are still tried.
  */
 export async function writeProposal(
 	client: CalendarClient,
@@ -438,7 +443,8 @@ export async function writeProposal(
 				decided.push({ title: event.title, result: "done", eventId: proposal.eventId });
 			}
 		} catch (error) {
-			decided.push({ title: event.title, result: "failed", error: refusalOf(error) });
+			const result = error instanceof UnansweredWrite ? "unknown" : "failed";
+			decided.push({ title: event.title, result, error: refusalOf(error) });
 		}
 	}
 	return decided;
@@ -478,7 +484,11 @@ export function decisionText(data: CalendarAnswerData, closed: readonly string[]
 		if (event.result === "failed") {
 			return `Google Calendar refused ${quoted}: ${event.error ?? "no reason given"}. Nothing was changed for it.`;
 		}
-		return `${quoted} may or may not be written: the app stopped while writing it. Check with ${CALENDAR_LIST_TOOL} before proposing it again.`;
+		const why =
+			event.error === undefined
+				? "the app stopped while writing it"
+				: `Google Calendar gave no clear answer (${event.error})`;
+		return `${quoted} may or may not be written: ${why}. Check with ${CALENDAR_LIST_TOOL} before proposing it again.`;
 	});
 	const approved = data.events.some((event) => event.result !== "refused");
 	if (closed.length > 0) {

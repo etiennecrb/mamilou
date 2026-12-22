@@ -522,6 +522,59 @@ test("approving writes only the events picked, an all-day one ending the day aft
 	]);
 });
 
+test("a change Google gives no clear answer to may be made, unlike one it refuses or was never sent", async () => {
+	const event = (title: string) => ({ title, start: "2026-12-02T18:00", end: "2026-12-02T19:00" });
+	const answers: Record<string, () => Response> = {
+		"Timed out": () => {
+			throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+		},
+		Broken: () => Response.json({ error: { message: "Backend Error" } }, { status: 503 }),
+		"Cut short": () => new Response('{"id": "ev'),
+		Refused: () => Response.json({ error: { message: "Bad Request" } }, { status: 400 }),
+	};
+	const fake = fakeGoogle((sent) => answers[JSON.parse(sent.body ?? "{}").summary]?.());
+	const options = { key: KEY, calendarId: CALENDAR_ID, timeZone: ZONE };
+	const client = googleCalendar({ ...options, fetch: fake.fetch });
+	const write = (proposal: Proposal, to = client) => writeProposal(to, proposal, new Set([0, 1, 2, 3]), ZONE);
+	const results = await write({ action: "create", events: Object.keys(answers).map(event) });
+	assert.deepEqual(
+		results.map(({ title, result }) => [title, result]),
+		[
+			["Timed out", "unknown"],
+			["Broken", "unknown"],
+			["Cut short", "unknown"],
+			["Refused", "failed"],
+		],
+	);
+	assert.equal(
+		decisionText({ call: "c1", action: "create", events: results.slice(0, 2) }),
+		[
+			"I approved your proposal.",
+			'"Timed out" may or may not be written: Google Calendar gave no clear answer (The operation was aborted due to timeout). Check with calendar_events before proposing it again.',
+			'"Broken" may or may not be written: Google Calendar gave no clear answer (Backend Error (HTTP 503)). Check with calendar_events before proposing it again.',
+		].join("\n"),
+	);
+
+	const known = { eventId: "ev1", etag: '"e1"', before: event("Dentist") };
+	const cut = googleCalendar({
+		...options,
+		fetch: async (input, init) => {
+			if (init?.method === "POST") {
+				return fake.fetch(input, init);
+			}
+			throw new TypeError("fetch failed");
+		},
+	});
+	assert.equal((await write({ action: "update", ...known, after: event("Doctor") }, cut))[0]?.result, "unknown");
+	assert.equal((await write({ action: "delete", ...known }, cut))[0]?.result, "unknown");
+
+	// Without a token, nothing was sent.
+	const signedOut = googleCalendar({ ...options, fetch: () => Promise.reject(new TypeError("fetch failed")) });
+	assert.deepEqual(await write({ action: "delete", ...known }, signedOut), [
+		{ title: "Dentist", result: "failed", error: "fetch failed" },
+	]);
+});
+
 test("the model reads what became of each event, and which other cards of the turn closed unanswered", () => {
 	const data = {
 		call: "c1",

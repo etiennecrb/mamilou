@@ -54,6 +54,13 @@ export class CalendarError extends Error {
 	}
 }
 
+/** Google was sent a change and gave no clear answer to it: it may be made. */
+export class UnansweredWrite extends CalendarError {}
+
+/**
+ * Reads and changes the calendar's events. A request that goes wrong throws, a CalendarError when Google refused it; a
+ * change that may be made all the same, an UnansweredWrite.
+ */
 export type CalendarClient = {
 	/** The events starting between two instants (RFC 3339), occurrences of repeating events one by one, by start. */
 	list(query: { timeMin: string; timeMax: string; q?: string; maxResults: number }): Promise<{
@@ -168,18 +175,32 @@ export function googleCalendar(options: CalendarClientOptions): CalendarClient {
 		for (const [name, value] of Object.entries(query)) {
 			url.searchParams.set(name, value);
 		}
-		const attempt = async () =>
-			send(url, {
-				method,
-				headers: {
-					authorization: `Bearer ${await accessToken()}`,
-					...(body === undefined ? {} : { "content-type": "application/json" }),
-					...(etag === undefined ? {} : { "if-match": etag }),
-				},
-				body: body === undefined ? undefined : JSON.stringify(body),
-				redirect: "error",
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-			});
+		const changes = method !== "GET";
+		/** `step`'s result, once the request is sent: a change it fails for may be made all the same. */
+		const answered = async <T>(step: Promise<T>): Promise<T> => {
+			try {
+				return await step;
+			} catch (error) {
+				throw changes ? new UnansweredWrite(error instanceof Error ? error.message : String(error)) : error;
+			}
+		};
+		const attempt = async () => {
+			// Outside `answered`: without a token, nothing is sent.
+			const authorization = `Bearer ${await accessToken()}`;
+			return answered(
+				send(url, {
+					method,
+					headers: {
+						authorization,
+						...(body === undefined ? {} : { "content-type": "application/json" }),
+						...(etag === undefined ? {} : { "if-match": etag }),
+					},
+					body: body === undefined ? undefined : JSON.stringify(body),
+					redirect: "error",
+					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+				}),
+			);
+		};
 		let response = await attempt();
 		// A token revoked or expired early: one new token, one more try.
 		if (response.status === 401) {
@@ -187,9 +208,13 @@ export function googleCalendar(options: CalendarClientOptions): CalendarClient {
 			response = await attempt();
 		}
 		if (!response.ok) {
-			throw new CalendarError(await messageOf(response), response.status);
+			const message = await messageOf(response);
+			// A server that broke may have made the change first.
+			throw changes && response.status >= 500
+				? new UnansweredWrite(message, response.status)
+				: new CalendarError(message, response.status);
 		}
-		return response.status === 204 ? undefined : await response.json();
+		return response.status === 204 ? undefined : answered(response.json());
 	};
 
 	// Nobody is notified of a change: the family sees it in the calendar they share.
