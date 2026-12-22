@@ -33,18 +33,30 @@ export function dayNumber(at: number, timeZone: string): number {
 	return Math.floor((at + offsetAt(at, timeZone)) / DAY_MS);
 }
 
+/** The wall clock of each zone asked for so far: making one takes twenty times as long as reading it. */
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
+
+function wallClock(timeZone: string): Intl.DateTimeFormat {
+	let clock = wallClocks.get(timeZone);
+	if (clock === undefined) {
+		clock = new Intl.DateTimeFormat("en-US", {
+			timeZone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+		});
+		wallClocks.set(timeZone, clock);
+	}
+	return clock;
+}
+
 /** How far the wall clock of `timeZone` is ahead of UTC at instant `ms`. */
 export function offsetAt(ms: number, timeZone: string): number {
-	const parts = new Intl.DateTimeFormat("en-US", {
-		timeZone,
-		hourCycle: "h23",
-		year: "numeric",
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	}).formatToParts(new Date(ms));
+	const parts = wallClock(timeZone).formatToParts(new Date(ms));
 	const part = (type: string) => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
 	const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
 	return wall - Math.floor(ms / 1000) * 1000;
