@@ -58,6 +58,8 @@ def main() -> None:
     target = (args.target or args.source).resolve()
     if not source.is_file():
         sys.exit(f"no such file: {source}")
+    if target.suffix.lower() != ".docx":
+        sys.exit(f"cannot write {target.suffix}: give OUT a name ending in .docx")
     pipe = f"mamilou-{uuid.uuid4().hex}"
     with tempfile.TemporaryDirectory(prefix="fields-") as tmp:
         office = subprocess.Popen(

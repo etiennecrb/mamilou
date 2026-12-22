@@ -160,7 +160,8 @@ class Revisions:
 
 
 def new_run_like(run, text: str):
-    """A run with `run`'s formatting and `text`: new text, so without the record of a past formatting change."""
+    """A run with `run`'s formatting and `text`, whose newlines break the line and whose tabs are Word's: new text, so
+    without the record of a past formatting change."""
     fresh = OxmlElement("w:r")
     properties = run.find(W_RPR)
     if properties is not None:
@@ -168,9 +169,7 @@ def new_run_like(run, text: str):
         for change in properties.findall(W_RPR_CHANGE):
             properties.remove(change)
         fresh.append(properties)
-    t = OxmlElement("w:t")
-    set_text(t, text)
-    fresh.append(t)
+    fresh.text = text
     return fresh
 
 

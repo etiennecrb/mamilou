@@ -3,12 +3,17 @@ people bring: a phone's photo, a scanner's page stored sideways, a template with
 the sandbox's image, where scripts/sandbox-check.sh runs it, and writes in the folder it is run from.
 """
 
+import re
 import subprocess
 import sys
 import unittest
 from io import BytesIO
 from pathlib import Path
 
+from docx import Document
+from docx.oxml.ns import nsdecls as word_names
+from docx.oxml.ns import qn as word_tag
+from docx.shared import Cm
 from PIL import Image
 from PIL.ImageCms import ImageCmsProfile, createProfile
 from pptx import Presentation
@@ -22,6 +27,7 @@ from pptx.util import Inches
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 sys.path += [str(SKILLS / skill / "scripts") for skill in ("docx", "pptx")]
 
+import docx_helpers  # noqa: E402
 import pptx_helpers  # noqa: E402
 
 ON_ITS_SIDE = Image.Exif()
@@ -106,6 +112,59 @@ class Slides(unittest.TestCase):
         self.deck.save("kinds.pptx")
         outline = run("pptx/pptx_outline.py", "kinds.pptx")
         self.assertRegex(outline.stdout, r"(?s)\(chart\).*\(shape\)", outline.stderr)
+
+
+class Documents(unittest.TestCase):
+    def test_the_structure_marks_moved_text_and_takes_no_tab_stop_for_text(self):
+        doc = Document()
+        doc.add_paragraph("Total\t42 €").paragraph_format.tab_stops.add_tab_stop(Cm(8))
+        for label, tag in (("From ", "moveFrom"), ("To ", "moveTo")):
+            moved = f'<w:{tag} {word_names("w")} w:id="1" w:author="A"><w:r><w:t>moved</w:t></w:r></w:{tag}>'
+            doc.add_paragraph(label)._p.append(parse_xml(moved))
+        doc.save("moved.docx")
+        shown = re.findall(r"^\[p\d\] \(Normal\) (.*)$", run("docx/docx_inspect.py", "moved.docx").stdout, re.MULTILINE)
+        self.assertEqual(shown, ["Total\t42 €", "From {-moved-}", "To {+moved+}"])
+
+    def test_the_structure_shows_an_emoji_as_word_stores_it(self):
+        # As a symbol for the versions that know it, and as text for the others.
+        names = f'{word_names("w")} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        either = '<mc:Choice Requires="w16se"/><mc:Fallback><w:t>🎂</w:t></mc:Fallback>'
+        emoji = f"<w:r {names}><mc:AlternateContent>{either}</mc:AlternateContent></w:r>"
+        doc = Document()
+        doc.add_paragraph("A cake: ")._p.append(parse_xml(emoji))
+        doc.save("emoji.docx")
+        self.assertIn("[p0] (Normal) A cake: 🎂\n", run("docx/docx_inspect.py", "emoji.docx").stdout)
+
+    def test_a_replacement_of_two_lines_breaks_the_line(self):
+        doc = Document()
+        doc.add_paragraph("Address: [ADDRESS].")
+        doc.save("blank.docx")
+        run("docx/docx_replace.py", "blank.docx", "filled.docx", "--replace", "[ADDRESS]", "1 rue X\n75001 Paris")
+        line = Document("filled.docx").paragraphs[0]
+        self.assertEqual(line.text, "Address: 1 rue X\n75001 Paris.")
+        self.assertEqual(len(line._p.xpath(".//w:br")), 1)
+
+    def test_the_body_font_wins_over_a_theme_the_template_names(self):
+        doc = Document()
+        fonts = doc.styles["Normal"].element.get_or_add_rPr().get_or_add_rFonts()
+        fonts.set(word_tag("w:asciiTheme"), "majorHAnsi")
+        docx_helpers.set_fonts(doc, body="Arial")
+        self.assertEqual(fonts.get(word_tag("w:ascii")), "Arial")
+        self.assertIsNone(fonts.get(word_tag("w:asciiTheme")))
+
+    def test_a_merged_cell_is_as_wide_as_its_columns(self):
+        table = Document().add_table(3, 3)
+        table.cell(0, 0).merge(table.cell(0, 2))
+        table.cell(1, 0).merge(table.cell(2, 0))
+        docx_helpers.set_column_widths(table, [4, 9, 3])
+        widths = [[round(cell.width.cm) for cell in row._tr.tc_lst] for row in table.rows]
+        self.assertEqual(widths, [[16], [4, 9, 3], [4, 9, 3]])
+
+    def test_fields_are_filled_in_a_docx_only(self):
+        subprocess.run(["pandoc", "-o", "text.odt"], input="Some text.", text=True, check=True)
+        before = Path("text.odt").read_bytes()
+        self.assertIn("a name ending in .docx", run("docx/update_fields.py", "text.odt").stderr)
+        self.assertEqual(Path("text.odt").read_bytes(), before)
 
 
 if __name__ == "__main__":
