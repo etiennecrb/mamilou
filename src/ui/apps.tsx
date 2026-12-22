@@ -17,7 +17,8 @@ import {
 	type ScreenMessageData,
 	screenCallOf,
 } from "../agent/apps-model.ts";
-import type { ToolLabels } from "../agent/tool-labels.ts";
+import { isPanelTool } from "../agent/apps-service.ts";
+import { type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
 import { Dialog } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
@@ -403,7 +404,8 @@ export function AppView({ app, language }: { app: string; language: Language }) 
 
 /**
  * The chip a screen's call leaves in the answer: the app and the screen, which opens it again in the panel, laid out
- * afresh. A click with a modifier, or without the page's scripts, opens the app's page instead.
+ * afresh. A click with a modifier, or without the page's scripts, opens the app's page instead. One of the service's
+ * panels also takes the messages it sends for the person, "the file is in" say; no other screen sends any.
  */
 export function ScreenChip({
 	conversation,
@@ -429,7 +431,7 @@ export function ScreenChip({
 			data-screen-open
 			data-screen-src={screen}
 			data-screen-call={`${screen}/call`}
-			data-screen-message={`${screen}/message`}
+			data-screen-message={isPanelTool(toolId(call.name)) ? `${screen}/message` : undefined}
 			data-screen-title={label}
 		>
 			<LayoutGridIcon />

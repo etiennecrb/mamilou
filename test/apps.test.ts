@@ -1224,6 +1224,7 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 	assert.match(html, /class="screen-chip"/);
 	assert.match(html, /data-screen-src="\/c\/5\/screens\/call-1"/);
 	assert.match(html, /data-screen-call="\/c\/5\/screens\/call-1\/call"/);
+	assert.doesNotMatch(html, /data-screen-message/, "only a panel sends messages");
 	assert.match(html, />Shopping · by aisle</);
 	assert.match(html, /href="\/apps\/family\/shopping"/, "without the panel, the app's page, on its own first screen");
 });

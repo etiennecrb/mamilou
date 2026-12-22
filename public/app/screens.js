@@ -226,7 +226,7 @@ function draw(box, screen) {
 		},
 		// With no opener, `open` answers nothing either way: a blocked tab is the browser's to say.
 		open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
-		// A conversation's chip takes the screen's messages to its conversation; the Apps page's screens send none.
+		// A panel's chip takes its messages to its conversation; no other screen sends any.
 		...(box.dataset.screenMessage ? { message: (text) => messageFor(box, text) } : {}),
 		host: HOST,
 	});
