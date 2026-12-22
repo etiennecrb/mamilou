@@ -839,6 +839,43 @@ test("an answer that edits a note many times leaves one version, from before its
 	});
 });
 
+test("an answer's edit of a note's names alone is undone and done again from its chip, as one of its text is", async () => {
+	await withHarness(async (harness) => {
+		const edit = (change: NoteEdit, by: Source) => harness.commit((tx) => editNotes(tx, change, by, ME), context);
+		const { note } = await edit({ ...films, append: "- [ ] Dune" }, chat(3, 1_000));
+		let at = 2_000;
+		for (const change of [{ title: "Cinema" }, { aliases: ["Movies", "Flicks"] }]) {
+			const before = (await readNotes(harness, context)).notes.find(({ id }) => id === note.id);
+			assert.ok(before);
+			at += 1_000;
+			const made = (await edit({ note: `#${note.id}`, ...change }, chat(4, at))).note;
+			const answer = { before: before.revision, after: made.revision };
+			const stateOf = async (now: Note) => editState(now, await readVersions(harness, note.id, context), answer);
+			const undo = (now: Note, redo: boolean) => {
+				at += 1_000;
+				return harness.commit((tx) => undoEdit(tx, note.id, answer, now.revision, redo, page(at), ME), context);
+			};
+			const namesOf = ({ title, aliases }: Note) => [title, ...aliases];
+			assert.equal(await stateOf(made), "saved");
+			const undone = await undo(made, false);
+			assert.deepEqual(namesOf(undone), namesOf(before));
+			assert.equal(await stateOf(undone), "undone", "its chip offers Redo");
+			const redone = await undo(undone, true);
+			assert.deepEqual(namesOf(redone), namesOf(made));
+			assert.equal(await stateOf(redone), "saved");
+			assert.equal(await stateOf({ ...redone, title: "Films we liked" }), "changed", "someone renamed it since");
+			// Undo or Redo would put the text back too, so what was written since is a change to ask about.
+			for (const now of [undone, redone]) {
+				assert.equal(
+					await stateOf({ ...now, body: `${now.body}\n- [ ] Emma` }),
+					"changed",
+					"someone wrote in it since",
+				);
+			}
+		}
+	});
+});
+
 test("a version keeps a note as it was before another writer changed it, and restoring it can be undone too", async () => {
 	await withHarness(async (harness) => {
 		await harness.commit((tx) => editNotes(tx, { ...films, append: "- [ ] Dune" }, chat(3, 1_000), ME), context);

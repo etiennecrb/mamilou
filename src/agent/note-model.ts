@@ -183,14 +183,18 @@ export function givenSince(note: Note, versions: readonly Version[], started: nu
 	return first === undefined || first.owner !== undefined;
 }
 
+/** What a note says, as text to compare, without its names and with them. */
+const wordsOf = ({ summary, body }: Note) => JSON.stringify([summary, body]);
+const wordsAndNamesOf = ({ title, aliases, summary, body }: Note) => JSON.stringify([title, aliases, summary, body]);
+
 /**
  * Where an answer's edits of a note stand now, from the note as the reader sees it and its versions, which its chip
  * says and acts on: `saved` while the note holds what they made, `undone` while it holds what was there before (a note
  * they created is in the trash), `changed` once anything else changed it since. `undefined` when it cannot be undone
  * or done again: the note is not the reader's, a note that was there before is in the trash, the version to put
  * back is no longer kept, or a note the answer started was given to the family since (`givenSince`). Nothing is
- * stored: the state is read from what the note holds, its text and summary, since a version put back can leave out a
- * name another note took meanwhile.
+ * stored: the state is read from what the note holds, its text and summary, and its names with them only for edits
+ * that changed nothing else, since a version put back can leave out a name another note took meanwhile.
  */
 export function editState(
 	note: Note | undefined,
@@ -202,8 +206,6 @@ export function editState(
 	}
 	const at = (revision: number) =>
 		note.revision === revision ? note : versions.find((version) => version.note.revision === revision)?.note;
-	const holds = (other: Note | undefined) =>
-		other !== undefined && other.body === note.body && other.summary === note.summary;
 	const after = at(edit.after);
 	if (edit.before === undefined) {
 		if (note.state === "trashed") {
@@ -212,16 +214,18 @@ export function editState(
 		if (givenSince(note, versions, edit.after)) {
 			return undefined;
 		}
-		return holds(after) ? "saved" : "changed";
+		return after !== undefined && wordsOf(note) === wordsOf(after) ? "saved" : "changed";
 	}
 	const before = at(edit.before);
 	if (note.state === "trashed" || before === undefined) {
 		return undefined;
 	}
-	if (holds(after)) {
+	// Edits that changed its names alone are told by them.
+	const held = after !== undefined && wordsOf(after) === wordsOf(before) ? wordsAndNamesOf : wordsOf;
+	if (after !== undefined && held(note) === held(after)) {
 		return "saved";
 	}
-	if (holds(before)) {
+	if (held(note) === held(before)) {
 		return after === undefined ? undefined : "undone";
 	}
 	return "changed";
