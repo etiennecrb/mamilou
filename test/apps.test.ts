@@ -1405,6 +1405,27 @@ test("sharing an app, or taking it back, says why Cliquet refused, and that the 
 	}
 });
 
+test("the lists keep 100 apps, and one past them is still known to be the family's, and published", async () => {
+	const listed = Array.from({ length: 101 }, (_, index) => ({
+		...listedApp(`family/app-${index}`, ["member"]),
+		published: true,
+	}));
+	const { service } = screensOf(() => listed);
+	const code = "builder.publish('More.')";
+	for (const shared of [true, false]) {
+		const apps = appsOver({ service, conversations: conversationsOf(ZOE, shared) });
+		await apps.refresh();
+		assert.equal((await apps.kept()).family.length, 100);
+		const args = { app: "family/app-100", code };
+		assert.deepEqual(await apps.callerOf(1 as never, "build_app", args), FAMILY_CALLER, "the family's, to build");
+		assert.equal(
+			await apps.asksWhen(family("build_app"))?.because(args, 1 as never, context),
+			"approvalBecauseNewVersion",
+			"a new version of it asks first",
+		);
+	}
+});
+
 test("an error the service answered for the apps someone reaches is not kept as having none", async () => {
 	let listed: ReturnType<typeof listedApp>[] | undefined;
 	const { service, shown } = screensOf(() => listed);

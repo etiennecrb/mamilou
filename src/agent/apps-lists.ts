@@ -36,6 +36,12 @@ import {
 } from "./cliquet-accounts.ts";
 import { plain } from "./text.ts";
 
+/**
+ * The most apps a list keeps, for the prompt and the Apps page. What an account may do is told from its list as read,
+ * whole.
+ */
+const APPS_MAX = 100;
+
 /** How long the apps a caller reaches, read for a screen's roles, are trusted. */
 const REACHED_TTL_MS = 60_000;
 
@@ -75,7 +81,9 @@ function apart(login: string, reached: ReachedApp[]): ReachedApps {
 /** What is kept of a person's apps (`PersonApps`), from those they reach apart: their own, marked once shared. */
 function personOf(reached: ReachedApps): PersonApps {
 	return {
-		own: reached.own.map((row) => ({ ...rowOnly(row), ...(inFamily(row) ? { shared: true as const } : {}) })),
+		own: reached.own
+			.slice(0, APPS_MAX)
+			.map((row) => ({ ...rowOnly(row), ...(inFamily(row) ? { shared: true as const } : {}) })),
 	};
 }
 
@@ -195,9 +203,9 @@ export function appsLists(deps: AppsListsDeps) {
 	}
 
 	/**
-	 * Read the family's list again, as the family's account, and keep it when it changed: the family's apps, as read
-	 * now. `undefined` when there is no family's apps service or it could not be read, which leaves the list kept as it
-	 * was, and says so (`reachable`).
+	 * Read the family's list again, as the family's account, and keep it when it changed: the family's apps, every one,
+	 * as read now. `undefined` when there is no family's apps service or it could not be read, which leaves the list kept
+	 * as it was, and says so (`reachable`).
 	 */
 	async function refresh(): Promise<AppRow[] | undefined> {
 		return reads("family", async () => {
@@ -216,9 +224,10 @@ export function appsLists(deps: AppsListsDeps) {
 				// But the apps of a person removed, which go with their account once the service deleted it.
 				const people = await harness.snapshot(CliquetPeople, context);
 				const family = familyOf(listed).filter((row) => !isLeavingLogin(people, ownerPart(row.app) ?? ""));
-				if (!same((await kept()).family, family)) {
+				const keeps = family.slice(0, APPS_MAX);
+				if (!same((await kept()).family, keeps)) {
 					await changeKept((doc) => {
-						doc.family = family;
+						doc.family = keeps;
 					});
 				}
 				return family;
