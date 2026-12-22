@@ -558,7 +558,8 @@ export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience
 	appendText(draft);
 	checkLength(note, before.length);
 	mergeNote(draft);
-	if (!leaving) {
+	// Merged, it stays archived, since it holds nothing any more, unless it goes to the trash.
+	if (!leaving && !(edit.mergeInto !== undefined && edit.state === "active")) {
 		changeState(draft);
 	}
 	remindOfSummary(draft, before);
