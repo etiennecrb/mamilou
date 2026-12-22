@@ -140,13 +140,14 @@ test("the language switch only returns to the app's own pages", async () => {
 		(await app.fetch(new Request(`http://localhost/lang/fr?next=${encodeURIComponent(path)}`))).headers.get("location");
 	// Every page the sidebar and Settings open: Settings is a dialog over each of them.
 	const sidebar = ["/c/12", "/", "/notes", "/notes/4", "/library", "/scheduled", "/projects", "/projects/3", "/apps"];
+	const project = "/projects/3/new";
 	const settings = [
 		"/usage",
 		"/usage/2026-11",
 		"/connectors",
 		"/connectors/reviews/0f8fad5b-d9cb-469f-a165-70867728950e",
 	];
-	for (const page of [...sidebar, "/apps/family/shopping", "/apps/ana-k-4k2/garden_plan", ...settings]) {
+	for (const page of [...sidebar, project, "/apps/family/shopping", "/apps/ana-k-4k2/garden_plan", ...settings]) {
 		assert.equal(await next(page), page);
 	}
 	assert.equal(await next("/new"), "/");
