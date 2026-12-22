@@ -366,49 +366,48 @@ const isWide = () => matchMedia("(min-width: 48rem)").matches;
 export const isTyping = (el) =>
 	el instanceof HTMLElement && (el.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-// Escape closes what is in front first: a dialog or a menu (each handles it itself), then the panel's viewer, back to
-// where the reader was, the panel when it covers the page, and the sidebar over the page on a phone. Then it stops a
-// running answer, and only then closes the panel beside the transcript, then collapses the sidebar. It listens in the
-// capture phase, to see a menu still open before Basecoat closes it.
+function closeSidebar() {
+	sidebar.close?.();
+	syncSidebarToggles();
+}
+
+/**
+ * Whether Escape is another's: an open dialog or menu, which closes itself; the page's search with words in it, which the
+ * browser empties; a note being edited, whose words it leaves alone; a message's editor, which closes itself
+ * (app/transcript.js).
+ */
+const escapeTaken = (target) =>
+	document.querySelector("dialog[open], .dropdown-menu > [aria-expanded='true']") !== null ||
+	(target === pageSearch() && target.value !== "") ||
+	(isTyping(target) && target.closest("#panel, form[data-edit]") !== null);
+
+// Escape closes what is in front first: the panel's viewer, back to where the reader was, the panel when it covers the
+// page, and the sidebar over the page on a phone. Then it stops a running answer, and only then closes the panel beside
+// the transcript, then collapses the sidebar. It listens in the capture phase, to see a menu still open before Basecoat
+// closes it.
 document.addEventListener(
 	"keydown",
 	(event) => {
-		if (event.key !== "Escape" || event.isComposing) {
-			return;
-		}
-		if (document.querySelector("dialog[open], .dropdown-menu > [aria-expanded='true']")) {
-			return;
-		}
-		// Escape in a search box with text clears it, natively; in a note being edited it leaves what is typed alone; a
-		// message's editor closes itself (app/transcript.js).
-		if (event.target === pageSearch() && event.target.value !== "") {
-			return;
-		}
-		if (isTyping(event.target) && event.target.closest("#panel, form[data-edit]")) {
+		if (event.key !== "Escape" || event.isComposing || escapeTaken(event.target)) {
 			return;
 		}
 		const shown = panel() ? root.dataset.panel : undefined;
-		if (shown === "viewer" || shown === "note" || (shown !== undefined && !panelBeside())) {
-			event.preventDefault();
-			if (shown === "viewer" || shown === "note") {
-				leaveViewer();
-			} else {
-				closePanel();
-			}
-			return;
-		}
 		const open = sidebar?.getAttribute("aria-hidden") === "false";
-		if (open && !isWide()) {
-			sidebar.close?.();
-			syncSidebarToggles();
+		if (shown === "viewer" || shown === "note") {
+			event.preventDefault();
+			leaveViewer();
+		} else if (shown !== undefined && !panelBeside()) {
+			event.preventDefault();
+			closePanel();
+		} else if (open && !isWide()) {
+			closeSidebar();
 		} else if (document.body.dataset.busy === "true") {
 			event.preventDefault();
 			stopAnswer();
 		} else if (shown !== undefined) {
 			closePanel();
 		} else if (open) {
-			sidebar.close?.();
-			syncSidebarToggles();
+			closeSidebar();
 		}
 	},
 	true,
