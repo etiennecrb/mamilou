@@ -116,6 +116,8 @@ test("a sealed key opens only with its key and for what it was sealed for", () =
 	assert.equal(sealer(key).open(sealed, "connector-key:a"), "secret-value");
 	assert.equal(sealer(key).open(sealed, "connector-key:b"), undefined, "moved to another connector");
 	assert.equal(sealer(randomBytes(32)).open(sealed, "connector-key:a"), undefined, "another CONNECTOR_KEY");
+	const cutTag = Buffer.from(sealed.tag, "base64").subarray(0, 4).toString("base64");
+	assert.equal(sealer(key).open({ ...sealed, tag: cutTag }, "connector-key:a"), undefined, "a tag cut to guess it");
 	assert.throws(() => sealer(randomBytes(16)));
 });
 
