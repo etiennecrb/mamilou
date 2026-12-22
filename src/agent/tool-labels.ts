@@ -46,13 +46,16 @@ export function needsToolLabel(name: string): boolean {
 
 const MCP_PREFIX = "mcp__";
 
-/** `mcp__<server>__<tool>` taken apart, or `undefined` for a name that is not an MCP tool's. */
+/**
+ * `mcp__<server>__<tool>` taken apart at its first `__`, which a server's name never has and a tool's may; `undefined`
+ * for a name that is not an MCP tool's.
+ */
 function mcpParts(name: string): { server?: string; tool: string } | undefined {
 	if (!name.startsWith(MCP_PREFIX)) {
 		return undefined;
 	}
 	const rest = name.slice(MCP_PREFIX.length);
-	const cut = rest.lastIndexOf("__");
+	const cut = rest.indexOf("__");
 	return cut === -1 ? { tool: rest } : { server: rest.slice(0, cut), tool: rest.slice(cut + 2) };
 }
 
