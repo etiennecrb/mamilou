@@ -5,9 +5,10 @@
 // mark only for a page the turn's web tools did return, numbered by the app in the order the answer first cites each,
 // which the chips under the answer show too: a page the model made up or misremembered stays a plain link.
 
-import { addressKey, WEB_FETCH_TOOL, type WebSource, webSourcesOf } from "../agent/web.ts";
+import { WEB_FETCH_TOOL, type WebSource, webSourcesOf } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
 import { GlobeIcon } from "./icons.tsx";
+import { linksOf, type Marks, pageKey } from "./markdown.ts";
 
 /** How many pages an answer's chips show before the rest fold under "+N more". */
 const ANSWER_SOURCES_SHOWN = 4;
@@ -17,45 +18,26 @@ function siteOf(source: WebSource): string {
 	return new URL(source.url).hostname.replace(/^www\./, "");
 }
 
-/** The http and https addresses a text names, its links' and bare ones, in order, without a sentence's last stop. */
-function addressesIn(text: string): string[] {
-	return [...text.matchAll(/https?:\/\/[^\s<>()[\]"']+/g)].map((match) => match[0].replace(/[.,;:!?]+$/, ""));
-}
-
-/** The addresses of a text's marks, in order: its Markdown links whose text is a number, such as `[1](https://…)`. */
-function marksIn(text: string): string[] {
-	return [...text.matchAll(/\[\s*\d{1,3}\s*\]\(\s*<?(https?:\/\/[^\s<>)]+)>?\s*\)/g)].flatMap((match) =>
-		match[1] === undefined ? [] : [match[1]],
-	);
-}
-
-/** Whether a link's text is a mark's: a number, which the app replaces with its own. */
-export function isMarkText(text: string): boolean {
-	return /^\s*\d{1,3}\s*$/.test(text);
-}
-
 /** A web tool's call in a turn, with the text of its result. */
 type WebCall = { name: string; result: string };
 
 /**
  * A turn's pages: those its web tools brought back, in the order the list under its answer shows them, and the number
- * of each page a mark cites, by its address (`addressKey`).
+ * of each page a mark cites.
  */
-export type TurnPages = { sources: WebSource[]; marks: ReadonlyMap<string, number> };
+export type TurnPages = { sources: WebSource[]; marks: Marks };
 
 /**
  * The pages a turn's web tools brought back, each once: those its answer marks, in the order it first cites each and
  * numbered so; then those it links to otherwise, in its order; then those read whole; then the rest its searches found.
+ * `answer` is the texts of the answer, each drawn on its own.
  */
-export function turnPages(answer: string, calls: readonly WebCall[]): TurnPages {
+export function turnPages(answer: readonly string[], calls: readonly WebCall[]): TurnPages {
 	const found = new Map<string, { source: WebSource; rank: number; order: number }>();
 	for (const call of calls) {
 		const rank = call.name === WEB_FETCH_TOOL ? 2 : 3;
 		for (const source of webSourcesOf(call.result)) {
-			const key = addressKey(source.url);
-			if (key === undefined) {
-				continue;
-			}
+			const key = pageKey(source.url);
 			const known = found.get(key);
 			if (known === undefined) {
 				found.set(key, { source, rank, order: found.size });
@@ -65,9 +47,10 @@ export function turnPages(answer: string, calls: readonly WebCall[]): TurnPages 
 			}
 		}
 	}
+	const links = answer.flatMap(linksOf);
 	const marks = new Map<string, number>();
-	for (const address of marksIn(answer)) {
-		const key = addressKey(address) ?? "";
+	for (const { href } of links.filter(({ number }) => number !== undefined)) {
+		const key = pageKey(href);
 		const known = found.get(key);
 		if (known !== undefined && !marks.has(key)) {
 			marks.set(key, marks.size + 1);
@@ -76,8 +59,8 @@ export function turnPages(answer: string, calls: readonly WebCall[]): TurnPages 
 		}
 	}
 	let linked = 0;
-	for (const address of addressesIn(answer)) {
-		const known = found.get(addressKey(address) ?? "");
+	for (const { href } of links) {
+		const known = found.get(pageKey(href));
 		if (known !== undefined && known.rank > 1) {
 			known.rank = 1;
 			known.order = linked++;
@@ -121,7 +104,7 @@ export function AnswerSources({ id, pages, language }: { id: string; pages: Turn
 	return (
 		<ul id={`sources-${id}`} class="answer-sources" aria-label={t(language, "sources")}>
 			{sources.map((source, index) => (
-				<SourceChip source={source} mark={marks.get(addressKey(source.url) ?? "")} folded={index >= shown} />
+				<SourceChip source={source} mark={marks.get(pageKey(source.url))} folded={index >= shown} />
 			))}
 			{more > 0 && (
 				<li class="answer-sources-fold">
