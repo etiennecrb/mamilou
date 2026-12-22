@@ -364,13 +364,20 @@ type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Person = ReturnType<Agent["as"]>;
 
 /**
- * Asks the dev model to schedule `prompt` and approves the card, for the family or not, as `person`; the schedule's
- * id.
+ * Asks the dev model to schedule `prompt`, in project `project` if any, and approves the card, for the family or not,
+ * as `person`, the owner unless named, once `shown` has run; the schedule's id.
  */
-async function scheduled(agent: Agent, prompt: string, family?: boolean, person = OWNER): Promise<number> {
+async function scheduled(
+	agent: Agent,
+	prompt: string,
+	family?: boolean,
+	{ project, shown, person = OWNER }: { project?: number; shown?: () => Promise<void>; person?: string } = {},
+): Promise<number> {
 	const me = agent.as(person);
-	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}`, "en");
+	const options = project === undefined ? {} : { project };
+	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}`, "en", options);
 	await until(async () => (await me.list("en")).find((chat) => chat.id === id)?.waiting === true, "the card");
+	await shown?.();
 	const conversation = await me.get(id);
 	assert.ok(conversation);
 	const entries = (await conversation.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items;
@@ -765,6 +772,31 @@ test("a schedule given to the family stays paused, without the reason a private 
 		ending.resolve(fauxAssistantMessage([pause], { stopReason: "toolUse" }));
 		await answered(watching);
 		assert.deepEqual(await read(watching), { paused: true, reason: undefined });
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a project given to the family gives its schedules with it, as the page says they follow it", async () => {
+	const clock = fakeClock(Date.parse("2027-01-14T05:00:00Z"));
+	const agent = await openAgent(clock);
+	try {
+		const me = agent.as(OWNER);
+		const you = agent.as(OTHER);
+		const seen = async (...ids: number[]) =>
+			(await you.schedules.list()).map((item) => item.schedule.id).filter((id) => ids.includes(id));
+		const project = await me.projects.create("Garden", "");
+		const inIt = await scheduled(agent, "garden, What time is it?", undefined, { project });
+		const outside = await scheduled(agent, "elsewhere, What time is it?");
+		assert.equal((await itemOf(agent, inIt))?.schedule.project, project);
+		assert.deepEqual(await seen(inIt, outside), []);
+
+		// Given while the card of another waits.
+		const waiting = await scheduled(agent, "later, What time is it?", undefined, {
+			project,
+			shown: () => me.notes.share(project),
+		});
+		assert.deepEqual(await seen(inIt, outside, waiting), [inIt, waiting]);
 	} finally {
 		await agent.close();
 	}
@@ -1252,9 +1284,9 @@ test("once a person left, their own task never runs again, a restart included, a
 		const leaver = agent.as(OTHER);
 		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}heir`, ...KEYS }, "en", "https://mamilou.example"));
 		assert.ok(await leaver.push.add({ endpoint: `${ENDPOINT}leaver`, ...KEYS }, "en", "https://mamilou.example"));
-		own = await scheduled(agent, "What time is it, for the one who leaves?", false, OTHER);
-		const family = await scheduled(agent, "family, please fail once someone left", true, OTHER);
-		staying = await scheduled(agent, "What time is it, for the one who stays?", false, THIRD);
+		own = await scheduled(agent, "What time is it, for the one who leaves?", false, { person: OTHER });
+		const family = await scheduled(agent, "family, please fail once someone left", true, { person: OTHER });
+		staying = await scheduled(agent, "What time is it, for the one who stays?", false, { person: THIRD });
 		await leaver.schedules.mute(family, true);
 		// A run of their own, so its line is there to erase.
 		await leaver.schedules.runNow(own);
@@ -1341,7 +1373,7 @@ test("a run of a task deleted before its message went sends nothing, as when its
 	const agent = await openAgent(clock);
 	try {
 		const leaver = agent.as(OTHER);
-		const own = await scheduled(agent, "What time is it, for the run that never starts?", false, OTHER);
+		const own = await scheduled(agent, "What time is it, for the run that never starts?", false, { person: OTHER });
 		const through = await committer(agent);
 		// The removal is the very next commit after the one that opens the run: the run's task has sent nothing yet.
 		const [, dropped] = await Promise.all([

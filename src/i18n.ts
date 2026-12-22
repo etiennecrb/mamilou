@@ -856,7 +856,7 @@ const en = {
 	familyProjectHint: "In a family project, it is shared with the family, and its files too.",
 	shareProject: "Give to the family",
 	shareProjectQuestion:
-		"Give {title} to the family? Everyone will read its note, its documents and all its conversations, and write in them. This can't be undone.",
+		"Give {title} to the family? Everyone will read its note, its documents and all its conversations, and write in them. Its scheduled tasks become the family’s. This can’t be undone.",
 	shareProjectConfirm: "Give it",
 	projectFamilysLine: "The family's: everyone reads its note, its documents and its conversations, and writes in them.",
 	projectYoursLine: "Yours: no one else reads it.",
@@ -1807,7 +1807,7 @@ const fr: Record<MessageKey, string> = {
 	familyProjectHint: "Dans un projet de la famille, elle est partagée avec la famille, et ses fichiers aussi.",
 	shareProject: "Partager avec la famille",
 	shareProjectQuestion:
-		"Partager {title} avec la famille ? Tout le monde lira sa note, ses documents et toutes ses conversations, et pourra y écrire. C’est définitif.",
+		"Partager {title} avec la famille ? Tout le monde lira sa note, ses documents et toutes ses conversations, et pourra y écrire. Ses tâches programmées deviennent celles de la famille. C’est définitif.",
 	shareProjectConfirm: "Partager",
 	projectFamilysLine: "À la famille : tout le monde lit sa note, ses documents et ses conversations, et y écrit.",
 	projectYoursLine: "À toi : personne d’autre ne le lit.",
