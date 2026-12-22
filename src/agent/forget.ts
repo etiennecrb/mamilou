@@ -20,10 +20,11 @@ import {
 import { payerOf } from "./caps.ts";
 import { forgetInLibraries, Library } from "./library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "./notes.ts";
+import { forgetInSandbox } from "./sandbox.ts";
 import { everyItem } from "./scan.ts";
 import { forgetInSchedules, ScheduleRuns, Schedules } from "./schedules.ts";
 import { markErased } from "./stored.ts";
-import { deletionOfAll, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
+import { deletionOf, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
 
 /**
  * Forget conversations `ids` in the notes, the libraries, the schedules and their runs. Runs in the commit that marks
@@ -42,14 +43,17 @@ export async function forgetConversations(tx: Tx, ids: readonly number[]): Promi
 /**
  * Inside a commit, before its first table write, delete threads `ids`, every version of each, for everyone: they leave
  * the lists and their URLs at once, and their data is erased at the next start (`purgeDeleted`). A branch made from one
- * stays, and so does what the branch reads through, hidden, until the branch goes too (`deletionOfAll`). The notes, the
- * libraries and the runs stop naming them (`forgetConversations`). Returns the conversations that were there until
- * now: the caller stops their runs once the commit is stored.
+ * stays, and so does what the branch reads through, hidden, until the branch goes too (`deletionOf`). The notes, the
+ * libraries and the runs stop naming them (`forgetConversations`), and their files are to leave the sandbox
+ * (`forgetInSandbox`), but those of what is hidden. Returns the conversations that were there until now: the caller
+ * stops their runs once the commit is stored.
  */
-async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Promise<ConversationId[]> {
-	const marked = await deletionOfAll(tx, ids);
-	const stopped = await markDeleted(tx, marked);
-	await forgetConversations(tx, marked.forgotten);
+export async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Promise<ConversationId[]> {
+	const { deleted, tombstones, forgotten } = await deletionOf(tx, ids);
+	const stopped = await markDeleted(tx, { deleted, tombstones });
+	await forgetConversations(tx, forgotten);
+	const hidden = new Set(tombstones);
+	await forgetInSandbox(tx, [...deleted, ...forgotten.filter((id) => !hidden.has(id))]);
 	return stopped;
 }
 
