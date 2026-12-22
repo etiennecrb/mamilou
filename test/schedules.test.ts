@@ -46,13 +46,14 @@ const {
 	instantAt,
 	leaverSchedules,
 	nextDue,
+	NOTHING_TO_REPORT_TOOL,
 	removeFromSchedules,
 	ruleOf,
 	SCHEDULED,
 	ScheduleError,
 	Schedules,
-	scheduleText,
 	schedulesPrompt,
+	scheduleText,
 } = await import("../src/agent/schedules.ts");
 const { clocks } = await import("../src/agent/clocks.ts");
 const { scheduler } = await import("../src/agent/scheduling.ts");
@@ -479,6 +480,30 @@ test("a run with nothing to report tells nobody and stays out of the list until 
 			async () => (await me.list("en")).find((chat) => chat.id === run?.conversation)?.running === false,
 			"the answer",
 		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a run someone writes in while it goes on stays in the list, though it ends with nothing to report", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const ending = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(clock, scriptedModels({ "Anything new today?": ending.promise }));
+	try {
+		const me = agent.as(OWNER);
+		const id = await scheduled(agent, "Anything new today?");
+		await me.schedules.runNow(id);
+		const running = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+		const listed = async () => (await me.list("en")).find((chat) => chat.id === running);
+		await until(async () => (await listed())?.running === true, "the run's turn");
+		const conversation = await me.get(running);
+		assert.ok(conversation);
+		await me.send(conversation, { text: "And the weather?", files: [] }, "weather", "en");
+		const call = fauxToolCall(NOTHING_TO_REPORT_TOOL, { reason: "nothing new" }, { id: "quiet-1" });
+		ending.resolve(fauxAssistantMessage([call], { stopReason: "toolUse" }));
+		await until(async () => (await runsOf(agent, id))[0]?.state === "quiet", "the quiet run");
+		assert.ok(await listed(), "with their message in it");
+		await until(async () => (await listed())?.running === false, "the answer to their message");
 	} finally {
 		await agent.close();
 	}

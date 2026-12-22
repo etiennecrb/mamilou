@@ -245,9 +245,9 @@ export function scheduler(deps: SchedulerDeps) {
 	 * What a run's conversation keeps of it once it ends, inside the commit that records how it went: it no longer offers
 	 * `nothing_to_report` or `schedule_pause`, its library and connectors as they were; with nothing to report, or kept
 	 * from the model by a monthly cap, the family's or a person's, so that it holds only its message, it stays out of the
-	 * lists, reached from its line. One stopped at its conversation's ceiling did work, and stays in them. A run that said
-	 * its job is done pauses its own schedule, with its reason; its clock, no longer named, stops when it wakes. Returns
-	 * what the run's line says of it.
+	 * lists, reached from its line, unless someone wrote in it meanwhile. One stopped at its conversation's ceiling did
+	 * work, and stays in them. A run that said its job is done pauses its own schedule, with its reason; its clock, no
+	 * longer named, stops when it wakes. Returns what the run's line says of it.
 	 */
 	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined> {
 		const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === input.schedule);
@@ -263,7 +263,7 @@ export function scheduler(deps: SchedulerDeps) {
 		}
 		await connectors.select(tx, input.conversation, new Map([[extensions.run, false]]));
 		const capped = outcome.state === "failed" && (outcome.limit === "family" || outcome.limit === "person");
-		if (outcome.state === "quiet" || capped) {
+		if ((outcome.state === "quiet" || capped) && thread.quiet !== false) {
 			thread.quiet = true;
 		}
 		return told ? outcome.text : undefined;

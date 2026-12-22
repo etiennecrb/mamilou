@@ -548,6 +548,13 @@ export function messenger(deps: MessengerDeps) {
 			if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) {
 				return undefined;
 			}
+			// A run's conversation is in the lists once someone writes in it, however its run went or will end.
+			const thread = await tx.doc(Thread, conversation.id);
+			if (thread.schedule !== undefined && thread.quiet !== false) {
+				for (const version of await versionsOf(tx, conversation.id)) {
+					(await tx.doc(Thread, version)).quiet = false;
+				}
+			}
 			const idle = (await tx.doc(LiveDoc, conversation.id)).run === undefined;
 			const limit = idle ? await limits.refusalIn(tx, conversation.id, person) : undefined;
 			if (limit !== undefined) {
@@ -560,13 +567,6 @@ export function messenger(deps: MessengerDeps) {
 					now(),
 				);
 				return undefined;
-			}
-			// A run that had nothing to report, or that a monthly cap kept from the model, joins the lists once someone
-			// writes in it.
-			if ((await tx.doc(Thread, conversation.id)).quiet === true) {
-				for (const version of await versionsOf(tx, conversation.id)) {
-					delete (await tx.doc(Thread, version)).quiet;
-				}
 			}
 			const model = await switchModel(tx, conversation.id, earlier);
 			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };

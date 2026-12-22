@@ -695,7 +695,7 @@ async function runNow(agent: Agent, id: number) {
 	return { run, page };
 }
 
-test("a scheduled run past its payer's cap never reaches the model, says why on its line and in a push, and stays out of the sidebar", async () => {
+test("a scheduled run past its payer's cap never reaches the model, says why on its line and in a push, and stays out of the sidebar until someone writes in it", async () => {
 	const { agent, priced } = await open("2028-07-11T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
@@ -719,6 +719,12 @@ test("a scheduled run past its payer's cap never reaches the model, says why on 
 		assert.ok(!(await me.list("en")).some((listed) => listed.id === run.conversation), "out of the sidebar");
 		await until(() => pushed.length === 1, "the push");
 		assert.equal(pushed[0]?.body, "The scheduled task didn't run: this month's limit is reached.");
+		await me.send(conversation, { text: "and now?", files: [] }, "caps-in-capped-run", "en");
+		assertWithheld(await entriesOf(conversation), "and now?", "person", true);
+		assert.ok(
+			(await me.list("en")).some((listed) => listed.id === run.conversation),
+			"in the sidebar, their message in it",
+		);
 		await agent.usageRecorded();
 		assert.equal(priced.length, before, "nothing reached the model, not even a title");
 	} finally {
