@@ -264,8 +264,9 @@ function MessageToolbar({
 }
 
 /**
- * A message's editor, in place of its bubble while it is open (`public/app/transcript.js` opens it, and keeps it open
- * and what is typed in it through the transcript's updates). Sending it makes a version of the thread from there.
+ * A message's editor, in place of its bubble while it is open (`public/app/transcript.js` opens it, and
+ * `public/app/morph.js` keeps it open and what is typed in it through the transcript's updates). Sending it makes a
+ * version of the thread from there.
  */
 function MessageEditor({
 	post,

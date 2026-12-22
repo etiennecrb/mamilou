@@ -5,8 +5,8 @@ import type { Child } from "hono/jsx";
 import { ChevronRightIcon } from "./icons.tsx";
 
 /**
- * A part that opens in place. Its line turns its chevron when open, so it reads as something to open. The id lets
- * app/transcript.js keep it open across snapshots and visits.
+ * A part that opens in place. Its line turns its chevron when open, so it reads as something to open. The id lets the
+ * page keep it open across snapshots (app/morph.js) and visits (app/transcript.js).
  */
 export function Fold({
 	id,
