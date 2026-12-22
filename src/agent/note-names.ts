@@ -19,7 +19,8 @@ export function numberOf(ref: string): number | undefined {
 
 /**
  * The note `ref` names: its number, or its title or another of its names, in any case. An active note answers first,
- * then an archived one, then one in the trash.
+ * then an archived one, then one in the trash; and among those, a person's own before the family's, so what they keep
+ * to themselves is never written where the family reads it because both have the name.
  */
 export function findNote(data: NotesData, ref: string): Note | undefined {
 	const id = numberOf(ref);
@@ -30,9 +31,9 @@ export function findNote(data: NotesData, ref: string): Note | undefined {
 	const named = (note: Note) =>
 		note.title.toLowerCase() === wanted || note.aliases.some((alias) => alias.toLowerCase() === wanted);
 	for (const state of NOTE_STATES) {
-		const found = data.notes.find((note) => note.state === state && named(note));
-		if (found !== undefined) {
-			return found;
+		const found = data.notes.filter((note) => note.state === state && named(note));
+		if (found.length > 0) {
+			return found.find((note) => note.owner !== undefined) ?? found[0];
 		}
 	}
 	return undefined;
