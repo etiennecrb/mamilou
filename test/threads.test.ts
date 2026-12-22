@@ -225,8 +225,8 @@ test("the next start erases what was deleted, and does not bring the root back w
 	}
 	assert.deepEqual(
 		await sandboxForgetList(),
-		[1, first],
-		"their sandbox directories are left to remove, even without a sandbox",
+		[1, first, second, third],
+		"the sandbox directories of the erased and of the deleted are left to remove, even without a sandbox",
 	);
 });
 
