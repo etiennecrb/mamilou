@@ -726,6 +726,23 @@ const KEY_REFUSED =
 const KEY_HELD =
 	"The server refused this call with the person's key, which is still kept, so the call was not made. Try again in a moment; if it keeps failing, tell them to disconnect the connector in Settings, Connectors, and connect it again with a key that allows it.";
 
+/** Why a person's own connection could not make a call, as the model reads it; `undefined` for any other error. */
+function connectionLost(error: unknown): string | undefined {
+	if (error instanceof McpOAuthAuthorizationRequiredError) {
+		return error instanceof SignInHeldError ? SIGN_IN_HELD : SIGN_IN_ENDED;
+	}
+	if (error instanceof PersonalKeyError) {
+		return { gone: KEY_MISSING, refused: KEY_REFUSED, held: KEY_HELD }[error.outcome];
+	}
+	return undefined;
+}
+
+/** `text` as a tool's result carries it. */
+const textPart = (text: string) => ({ type: "text" as const, text });
+
+/** The result of a call that was not made: why, for the model. */
+const notMade = (why: string) => ({ output: [textPart(why)], isError: true });
+
 /**
  * Some of a server's tools set apart in an extension of their own, `name`, over the same connection, so that a
  * conversation can have them or not apart from the rest: the tools `tools` picks, with the part of the server's
@@ -769,19 +786,15 @@ function mcpExtension(
 				await hooks?.prepare?.(tool.name, args, api.conversationId);
 				const through = await keeperOf(api.conversationId, tool.name, args);
 				if ("refused" in through) {
-					return { output: [{ type: "text" as const, text: through.refused }], isError: true };
+					return notMade(through.refused);
 				}
 				let result: CallToolResult;
 				try {
 					result = await through.keep.call(tool.name, args, safe);
 				} catch (error) {
-					if (error instanceof McpOAuthAuthorizationRequiredError) {
-						const text = error instanceof SignInHeldError ? SIGN_IN_HELD : SIGN_IN_ENDED;
-						return { output: [{ type: "text" as const, text }], isError: true };
-					}
-					if (error instanceof PersonalKeyError) {
-						const text = { gone: KEY_MISSING, refused: KEY_REFUSED, held: KEY_HELD }[error.outcome];
-						return { output: [{ type: "text" as const, text }], isError: true };
+					const lost = connectionLost(error);
+					if (lost !== undefined) {
+						return notMade(lost);
 					}
 					await hooks?.settled?.(tool.name, args, undefined, api.conversationId);
 					const failure = failureOf(error);
@@ -789,35 +802,19 @@ function mcpExtension(
 					throw instead === undefined ? error : new Error(instead, { cause: error });
 				}
 				await hooks?.settled?.(tool.name, args, result, api.conversationId);
-				const instead =
-					result.isError === true
-						? await hooks?.failed?.(tool.name, { answered: true, text: textOf(result) })
-						: undefined;
+				const failed = result.isError === true;
+				const instead = failed ? await hooks?.failed?.(tool.name, { answered: true, text: textOf(result) }) : undefined;
+				const content = instead === undefined ? toLlmContent(result) : [textPart(instead)];
 				// A screen the server drew for this call, for a connection that said the app draws them: the page draws it
 				// again from the call's arguments when the person opens it, and the transcript keeps that there is one,
 				// never what it showed; but a panel the hooks keep is kept, its page and its few fields, to draw as it was.
-				const screen =
-					screens &&
-					screenPageOf(tool) !== undefined &&
-					result.isError !== true &&
-					result.structuredContent !== undefined;
+				const screen = screens && !failed && screenPageOf(tool) !== undefined && result.structuredContent !== undefined;
 				const panel =
 					screen && hooks?.keepsScreen?.(tool.name) === true ? keptScreen(tool, result, through.as) : undefined;
-				const content = instead === undefined ? toLlmContent(result) : [{ type: "text" as const, text: instead }];
+				const nothing = `${server}/${tool.name} ${failed ? "reported an error" : "returned nothing"}.`;
 				return {
-					output:
-						content.length > 0
-							? content
-							: [
-									{
-										type: "text" as const,
-										text:
-											result.isError === true
-												? `${server}/${tool.name} reported an error.`
-												: `${server}/${tool.name} returned nothing.`,
-									},
-								],
-					...(result.isError === true ? { isError: true } : {}),
+					output: content.length > 0 ? content : [textPart(nothing)],
+					...(failed ? { isError: true } : {}),
 					details: {
 						server,
 						tool: tool.name,
