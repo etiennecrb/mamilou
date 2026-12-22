@@ -139,6 +139,33 @@ test("a schema's references to its own definitions are inlined, since the model 
 	assert.deepEqual(parameters.required, ["textQuery"]);
 });
 
+test("definitions that double at each level are written out only so far", async () => {
+	const levels = 20;
+	const next = (level: number) => ({ $ref: `#/$defs/Level${level + 1}`, description: `Level ${level + 1}.` });
+	const $defs = Object.fromEntries(
+		Array.from({ length: levels }, (_, level) => [
+			`Level${level}`,
+			{ type: "object", properties: { left: next(level), right: next(level) } },
+		]),
+	);
+	const doubling: Tool = {
+		name: "look_up",
+		description: "Look something up.",
+		inputSchema: {
+			$defs,
+			type: "object",
+			properties: { query: { type: "string" }, where: { $ref: "#/$defs/Level0" } },
+		},
+	};
+	const { connection } = fake({ tools: [doubling] });
+	const parameters = JSON.stringify(firstTool(await open(connection)).parameters);
+
+	assert.ok(parameters.length < 1_000_000, `${parameters.length} characters`);
+	assert.doesNotMatch(parameters, /\$ref|\$defs/);
+	assert.match(parameters, /"query":\{"type":"string"\}/);
+	assert.match(parameters, /Level 5\./, "the first levels are there");
+});
+
 test("a read-only tool the server calls non-idempotent is not replayed after a crash", async () => {
 	const agentRun: Tool = {
 		name: "agent_run",
