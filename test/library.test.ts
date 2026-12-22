@@ -72,6 +72,21 @@ test("a file is added once, a name taken is numbered or versioned, and every ver
 	assert.equal(removeFromLibrary(restored, 1).files.length, 1);
 });
 
+test("each version has a time of its own, even several stored at once, as a conversation moved into a project brings", () => {
+	let data = addToLibrary(emptyLibrary(), lease, page(), "separate").data;
+	for (const digit of ["b", "c", "d"]) {
+		data = addToLibrary(data, { ...lease, sha: sha(digit) }, page(2_000), "version").data;
+	}
+	const versions = data.files[0]?.versions ?? [];
+	assert.equal(new Set([data.files[0]?.current, ...versions].map((version) => version?.at)).size, 4);
+	for (const version of versions) {
+		const restored = restoreLibraryVersion(data, 1, version.at, page(2_000));
+		assert.equal(restored.files[0]?.current.sha, version.sha, "the version named is the one put back");
+		assert.ok((restored.files[0]?.current.at ?? 0) > (restored.files[0]?.versions.at(-1)?.at ?? 0));
+	}
+	assert.equal(versions[1]?.by.at, 2_000, "who added it and when stays as it was");
+});
+
 test("Mamilou's description lands only on the file it was written for, and tidies the person's once", () => {
 	let data: LibraryData = addToLibrary(emptyLibrary(), lease, page(), "separate", "fr").data;
 	const basis = { id: 1, sha: sha("a"), description: "" };
