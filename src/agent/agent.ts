@@ -95,9 +95,10 @@ import { toolNamer } from "./tool-labels.ts";
 import { toolSearchExtension } from "./tool-search.ts";
 import { type RequestIds, requestIdsOf } from "./transcript.ts";
 import { uploads } from "./uploads.ts";
-import { type ConversationCost, foldSpend, ledger, type PersonSpend, type UsageReport } from "./usage.ts";
-import { type Limits, type LimitsChange, UsageLimits } from "./usage-limits.ts";
+import { type ConversationCost, foldSpend, ledger } from "./usage.ts";
+import { UsageLimits } from "./usage-limits.ts";
 import { startSpend, UsageMonth } from "./usage-model.ts";
+import { usagePage } from "./usage-page.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS, type Voices, voices } from "./voice.ts";
 
 export const context = BACKGROUND_CONTEXT;
@@ -832,10 +833,10 @@ export async function openAgent(
 	});
 
 	/** Those the owner's page lists whatever they did: the owner and, with FAMILY, those it names. */
-	const knownPeople = (): string[] => [
-		config.ownerEmail,
-		...(config.signIn.mode === "header" ? config.signIn.family : []),
-	];
+	const knownPeople = [config.ownerEmail, ...(config.signIn.mode === "header" ? config.signIn.family : [])];
+
+	// The usage page: what the family's usage costs and its limits (`usage-page.ts`).
+	const usage = usagePage({ costs, accounts, peopleNow, known: knownPeople });
 
 	/** The people's names, by address. */
 	async function peopleNow(): Promise<PeopleData> {
@@ -882,7 +883,7 @@ export async function openAgent(
 		if (email === FAMILY_ACCOUNT.email || login === FAMILY_ACCOUNT.login) {
 			return "appsAccount";
 		}
-		if (knownPeople().includes(email)) {
+		if (knownPeople.includes(email)) {
 			return "family";
 		}
 		return (await removablePeople()).some((person) => person.email === email) ? undefined : "unknown";
@@ -898,7 +899,7 @@ export async function openAgent(
 		const [found, people] = await harness.commit(async (tx) => {
 			const found = await keptFor(tx, months);
 			const accounts = (await tx.doc(CliquetPeople)).people;
-			for (const email of knownPeople()) {
+			for (const email of knownPeople) {
 				found.add(email);
 			}
 			for (const email of [config.ownerEmail, FAMILY_ACCOUNT.email, ...Object.keys((await tx.doc(Removals)).people)]) {
@@ -1059,7 +1060,7 @@ export async function openAgent(
 			if (closing.signal.aborted) {
 				return;
 			}
-			if (knownPeople().includes(leaver)) {
+			if (knownPeople.includes(leaver)) {
 				await harness.commit(async (tx) => {
 					delete (await tx.doc(Removals)).people[leaver];
 				}, context);
@@ -1272,36 +1273,8 @@ export async function openAgent(
 				await readThread(id, person);
 				return costs.conversation(id);
 			},
-			/** What the family's usage costs and its limits, for the owner alone (`usage.ts`): `undefined` for anyone else. */
-			usage:
-				person === config.ownerEmail
-					? {
-							/** Month `month`'s totals, `YYYY-MM`, this month's by default, each person named. */
-							report: async (month?: string): Promise<UsageReport> => costs.report(await peopleNow(), month),
-							/** The months that have records, newest first. */
-							months: (): Promise<string[]> => costs.months(),
-							/** The limits, with their defaults applied. */
-							limits: (): Promise<Limits> => costs.limits(),
-							/**
-							 * Change the limits; a LimitsError, which says why, changes nothing. A cap for someone `people` does not
-							 * list, as from a form rendered before they were removed, is ignored.
-							 */
-							setLimits: (change: LimitsChange): Promise<Limits> => costs.setLimits(change, knownPeople()),
-							/**
-							 * Everyone the owner may cap, with this month's spend and their cap: whoever spent, the named people,
-							 * the owner and FAMILY, even before they spend.
-							 */
-							people: async (): Promise<PersonSpend[]> => costs.people(await peopleNow(), knownPeople()),
-							/** Whether person `email` may build apps: everyone by default. */
-							mayBuild: async (email: string): Promise<boolean> => (await accounts?.mayBuild(email)) ?? false,
-							/**
-							 * Let person `email` build apps or not; rejects when Cliquet could not be told, the choice kept, which
-							 * the builder's tools follow at once.
-							 */
-							setMayBuild: async (email: string, allowed: boolean): Promise<void> =>
-								accounts?.setMayBuild(email, allowed),
-						}
-					: undefined,
+			/** The usage page, for the owner alone (`usage-page.ts`): `undefined` for anyone else. */
+			usage: person === config.ownerEmail ? usage : undefined,
 			/**
 			 * Removing a person who left the family, for the administrator alone: `undefined` for anyone else. `people` lists
 			 * whom they could remove, `of` says what removing one would do, and `remove` does it.
