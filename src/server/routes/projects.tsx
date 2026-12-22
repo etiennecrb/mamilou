@@ -5,7 +5,7 @@ import { projectNote } from "../../agent/notes.ts";
 import { t } from "../../i18n.ts";
 import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";
-import { changeResponse, editNote, noteForm } from "../changes.tsx";
+import { changeResponse, detailsEdit, type NoteForm, noteForm, saveForm } from "../changes.tsx";
 import { notesChanged, projectsView, projectView, schedulesChanged } from "../contents.tsx";
 import { renderPage } from "../conversation-page.tsx";
 import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
@@ -122,21 +122,19 @@ export function projectRoutes(app: Hono<Env>): void {
 		}
 		return renderPage(c, undefined, id);
 	});
-	app.get("/projects/:id{[0-9]+}/edit/details", (c) =>
-		noteForm(c, (note, language) =>
+
+	const details = (focus?: "summary"): NoteForm => ({
+		region: "#project-details",
+		draw: (note, language, refused) =>
 			note.project === true ? (
-				<ProjectDetailsForm
-					note={note}
-					focus={c.req.query("focus") === "summary" ? "summary" : "title"}
-					language={language}
-				/>
+				<ProjectDetailsForm note={note} focus={focus} refused={refused} language={language} />
 			) : undefined,
-		),
-	);
-	app.post("/projects/:id{[0-9]+}/details", async (c) => {
-		const form = await c.req.parseBody();
-		return editNote(c, { title: field(form, "title"), summary: field(form, "summary") });
 	});
+	app.get("/projects/:id{[0-9]+}/edit/details", (c) =>
+		noteForm(c, details(c.req.query("focus") === "summary" ? "summary" : undefined)),
+	);
+	app.post("/projects/:id{[0-9]+}/details", (c) => saveForm(c, details(), detailsEdit));
+
 	// Archiving a project, or bringing it back, from its page's menu, which answers with the page's content, or its row's,
 	// which answers with the sidebar's list.
 	for (const change of ["archive", "unarchive"] as const) {

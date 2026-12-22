@@ -3,7 +3,7 @@ import { raw } from "hono/html";
 import { t } from "../../i18n.ts";
 import { BodyForm, DetailsForm, NoteGone } from "../../ui/notes.tsx";
 import { NotesPage } from "../../ui/page.tsx";
-import { changed, changeResponse, editNote, noteForm } from "../changes.tsx";
+import { changed, changeResponse, detailsEdit, editNote, type NoteForm, noteForm, saveForm } from "../changes.tsx";
 import { noteRegion, notesChanged, notesIndex, noteView } from "../contents.tsx";
 import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
 import {
@@ -77,16 +77,29 @@ export function noteRoutes(app: Hono<Env>): void {
 			subscribe: notesChanged(c),
 		});
 	});
-	app.get("/notes/:id{[0-9]+}/edit/body", (c) =>
-		noteForm(c, (note, language) => <BodyForm note={note} language={language} />),
+
+	const body: NoteForm = {
+		region: "#note-body",
+		draw: (note, language, refused) => <BodyForm note={note} refused={refused} language={language} />,
+	};
+	app.get("/notes/:id{[0-9]+}/edit/body", (c) => noteForm(c, body));
+	// The text names the revision its form was opened at: a note Mamilou changed meanwhile refuses it, saying why.
+	app.post("/notes/:id{[0-9]+}/body", (c) =>
+		saveForm(c, body, (typed) => ({ text: field(typed, "body"), revision: wholeNumber(field(typed, "revision")) })),
 	);
-	app.get("/notes/:id{[0-9]+}/edit/details", (c) =>
-		noteForm(c, (note, language) =>
+
+	const details = (focus?: "summary"): NoteForm => ({
+		region: "#note-details",
+		draw: (note, language, refused) =>
 			note.special === undefined ? (
-				<DetailsForm note={note} focus={c.req.query("focus") === "summary" ? "summary" : "title"} language={language} />
+				<DetailsForm note={note} focus={focus} refused={refused} language={language} />
 			) : undefined,
-		),
+	});
+	app.get("/notes/:id{[0-9]+}/edit/details", (c) =>
+		noteForm(c, details(c.req.query("focus") === "summary" ? "summary" : undefined)),
 	);
+	app.post("/notes/:id{[0-9]+}/details", (c) => saveForm(c, details(), detailsEdit));
+
 	app.post("/notes/trash/empty", (c) =>
 		changed(c, async () => {
 			const my = me(c);
@@ -94,11 +107,6 @@ export function noteRoutes(app: Hono<Env>): void {
 			await my.notes.purge(trashed.map((note) => note.id));
 		}),
 	);
-	// The text names the revision its form was opened at: a note Mamilou changed meanwhile refuses it, saying why.
-	app.post("/notes/:id{[0-9]+}/body", async (c) => {
-		const form = await c.req.parseBody();
-		return editNote(c, { text: field(form, "body"), revision: wholeNumber(field(form, "revision")) });
-	});
 	// A change to one line of the note, a box ticked in its view or in an excerpt the assistant showed: it answers with
 	// nothing, since the note's stream and the conversation's draw it everywhere. A line that cannot be found again, the
 	// note changed meanwhile, is refused, and the page puts the box back (app/notes.js).
@@ -116,15 +124,6 @@ export function noteRoutes(app: Hono<Env>): void {
 		});
 		return c.body(null, 204);
 	});
-	app.post("/notes/:id{[0-9]+}/details", async (c) => {
-		const form = await c.req.parseBody();
-		const aliases = field(form, "aliases")
-			.split(",")
-			.map((alias) => alias.trim())
-			.filter((alias) => alias !== "");
-		return editNote(c, { title: field(form, "title"), summary: field(form, "summary"), aliases });
-	});
-
 	app.post("/notes/:id{[0-9]+}/archive", (c) => editNote(c, { state: "archived" }));
 	app.post("/notes/:id{[0-9]+}/unarchive", (c) => editNote(c, { state: "active" }));
 	app.post("/notes/:id{[0-9]+}/trash", (c) => editNote(c, { state: "trashed" }));

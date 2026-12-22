@@ -24,7 +24,7 @@ import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { EditFooter, ErrorAlert, InlineEdit, LineField } from "./form.tsx";
+import { EditFooter, ErrorAlert, InlineEdit, LineField, type RefusedSave } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -296,13 +296,15 @@ function NoteBody({ note, language }: { note: Note; language: Language }) {
 
 /**
  * The text being edited, as Markdown, in place of the rendered text. It names the revision it was opened at, so a save
- * after Mamilou changed the note meanwhile is refused rather than losing that change.
+ * after Mamilou changed the note meanwhile is refused rather than losing that change: the form then shows what was
+ * typed, still from that revision (`refused`), for the person to do again on what the note holds now.
  */
-export function BodyForm({ note, language }: { note: Note; language: Language }) {
+export function BodyForm({ note, refused, language }: { note: Note; refused?: RefusedSave; language: Language }) {
 	return (
 		<div id="note-body" class="note-body">
 			<form class="grid gap-2" data-note-form hx-post={`/notes/${note.id}/body`}>
-				<input type="hidden" name="revision" value={String(note.revision)} />
+				<ErrorAlert error={refused?.error} />
+				<input type="hidden" name="revision" value={refused?.typed.revision ?? String(note.revision)} />
 				<textarea
 					class="textarea note-textarea"
 					name="body"
@@ -311,7 +313,7 @@ export function BodyForm({ note, language }: { note: Note; language: Language })
 					aria-label={t(language, "noteText")}
 					autofocus
 				>
-					{note.body}
+					{refused?.typed.body ?? note.body}
 				</textarea>
 				<EditFooter cancel={`/notes/${note.id}/main`} language={language} />
 			</form>
@@ -321,25 +323,29 @@ export function BodyForm({ note, language }: { note: Note; language: Language })
 
 /**
  * A note's title, summary and other names, being edited in place of where the page shows them, the field its pencil
- * was beside (`focus`) ready to type in.
+ * was beside (`focus`) ready to type in; after a save `refused`, as they were typed.
  */
 export function DetailsForm({
 	note,
 	focus = "title",
+	refused,
 	language,
 }: {
 	note: Note;
 	focus?: "title" | "summary";
+	refused?: RefusedSave;
 	language: Language;
 }) {
 	return (
 		<section id="note-details">
 			<form class="form notes-form" data-note-form hx-post={`/notes/${note.id}/details`}>
+				<ErrorAlert error={refused?.error} />
 				<LineField
 					id="note-title-field"
 					name="title"
 					label={t(language, "noteTitle")}
 					value={note.title}
+					refused={refused}
 					max={NOTE_TITLE_MAX}
 					autofocus={focus === "title"}
 				/>
@@ -348,6 +354,7 @@ export function DetailsForm({
 					name="summary"
 					label={t(language, "noteSummary")}
 					value={note.summary}
+					refused={refused}
 					max={NOTE_SUMMARY_MAX}
 					hint={t(language, "noteSummaryHint")}
 					autofocus={focus === "summary"}
@@ -357,6 +364,7 @@ export function DetailsForm({
 					name="aliases"
 					label={t(language, "noteAliases")}
 					value={note.aliases.join(", ")}
+					refused={refused}
 					hint={t(language, "noteAliasesHint")}
 				/>
 				<EditFooter cancel={`/notes/${note.id}/main`} language={language} />
