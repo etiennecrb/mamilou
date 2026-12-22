@@ -97,7 +97,7 @@ test("Send now on a message that is no longer queued changes nothing", async () 
 	}
 });
 
-test("Send now on a message that a failed run left waiting sends it once", async () => {
+test("Send now on a message that a failed run left waiting sends it once, the failure said once by its answer", async () => {
 	const agent = await openAgent();
 	const me = agent.as(OWNER);
 	let conversation: Conversation | undefined;
@@ -115,6 +115,7 @@ test("Send now on a message that a failed run left waiting sends it once", async
 		const said = entries.filter((entry) => isMessageEntry(entry) && JSON.stringify(entry.data).includes("I miss"));
 		assert.equal(said.length, 1, "the message was placed once");
 		assert.equal(entries.at(-1)?.kind, "pi.assistant", "and answered");
+		assert.ok(!entries.some((entry) => entry.kind === NOTICE), "a notice repeats the failed answer's error");
 		assert.deepEqual(await inboxOf(conversation), []);
 	} finally {
 		await conversation?.abort(context);
