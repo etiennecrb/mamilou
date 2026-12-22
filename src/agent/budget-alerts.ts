@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { monthName, t } from "../i18n.ts";
 import { type notifier, Push } from "./push.ts";
-import type { BudgetAlert, ledger } from "./usage.ts";
+import type { BudgetAlert, Ledger } from "./usage.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -16,7 +16,7 @@ type BudgetAlertsDeps = {
 	harness: Harness;
 	/** The owner's address, whose devices take the alerts. */
 	owner: string;
-	costs: Pick<ReturnType<typeof ledger>, "onBudgetAlert" | "pushed" | "markPushed" | "unpushedAlerts">;
+	costs: Pick<Ledger, "onBudgetAlert" | "pushed" | "markPushed" | "unpushedAlerts">;
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "deliver">;
 };
 

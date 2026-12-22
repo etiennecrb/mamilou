@@ -265,7 +265,7 @@ function speechOf(value: string | undefined): SpeechSetting | undefined {
 }
 
 /** Where the assistant's commands run (`agent/sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
-type SandboxConfig =
+export type SandboxConfig =
 	{ kind: "sprite"; token: string; name: string } | { kind: "docker"; socket: string; image: string; name: string };
 
 /**
