@@ -17,6 +17,7 @@ import {
 import {
 	ALIASES_MAX,
 	aliasesOf,
+	answersTo,
 	indexed,
 	NoteError,
 	nameTaken,
@@ -456,8 +457,7 @@ function checkMerge(note: Note, target: Note) {
 function mergedNames(note: Note, target: Note): string[] {
 	const names: string[] = [];
 	for (const name of [...target.aliases, note.title, ...note.aliases]) {
-		const lower = name.toLowerCase();
-		if (lower !== target.title.toLowerCase() && !names.some((known) => known.toLowerCase() === lower)) {
+		if (!answersTo({ title: target.title, aliases: names }, name)) {
 			names.push(name);
 		}
 	}

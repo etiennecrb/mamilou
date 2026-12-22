@@ -22,7 +22,7 @@ type Names = Pick<Note, "title" | "aliases">;
 const sameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
 /** Whether `name` is a note's title or another of its names, in any case. */
-const answersTo = ({ title, aliases }: Names, name: string) =>
+export const answersTo = ({ title, aliases }: Names, name: string) =>
 	[title, ...aliases].some((known) => sameName(known, name));
 
 /**
