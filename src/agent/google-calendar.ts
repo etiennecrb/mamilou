@@ -39,10 +39,14 @@ export type GoogleEvent = {
 	htmlLink?: string;
 };
 
+/** A start or end as it is written: `null` clears what Google holds of a field, which a change is merged into. */
+export type TimeWrite = { [Field in keyof GoogleTime]: GoogleTime[Field] | null };
+
 /** What a change writes: never attendees, so nobody is invited or mailed. */
-export type EventWrite = Partial<
-	Pick<GoogleEvent, "summary" | "description" | "location" | "start" | "end" | "recurrence">
->;
+export type EventWrite = Partial<Pick<GoogleEvent, "summary" | "description" | "location" | "recurrence">> & {
+	start?: TimeWrite;
+	end?: TimeWrite;
+};
 
 /** Google refused a request, or could not be reached; `status` is the HTTP status when it answered. */
 export class CalendarError extends Error {

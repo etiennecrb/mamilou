@@ -475,6 +475,23 @@ test("a change reads the event as it stands, keeps its length when only the star
 	});
 });
 
+test("a change from all day to a time, or back, clears what Google holds of the other, which it would refuse beside it", () => {
+	const allDay = { title: "Fair", start: "2026-12-05", end: "2026-12-06" };
+	const timed = { title: "Fair", start: "2026-12-05T09:00", end: "2026-12-05T18:00" };
+	assert.deepEqual(changesOf(allDay, timed, ZONE), {
+		start: { date: null, dateTime: "2026-12-05T09:00:00", timeZone: ZONE },
+		end: { date: null, dateTime: "2026-12-05T18:00:00", timeZone: ZONE },
+	});
+	assert.deepEqual(changesOf(timed, allDay, ZONE), {
+		start: { date: "2026-12-05", dateTime: null, timeZone: null },
+		end: { date: "2026-12-07", dateTime: null, timeZone: null },
+	});
+	assert.deepEqual(changesOf(allDay, { ...allDay, end: "2026-12-05" }, ZONE), {
+		start: { date: "2026-12-05" },
+		end: { date: "2026-12-06" },
+	});
+});
+
 test("approving writes only the events picked, an all-day one ending the day after, and a refusal by Google is per event", async () => {
 	const { client, asked } = fakeClient();
 	const events = [

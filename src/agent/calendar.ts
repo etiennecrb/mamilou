@@ -27,6 +27,7 @@ import {
 	type EventWrite,
 	type GoogleEvent,
 	type GoogleTime,
+	type TimeWrite,
 	UnansweredWrite,
 } from "./google-calendar.ts";
 import { upTo, visible } from "./text.ts";
@@ -216,6 +217,17 @@ export function writeOf(event: EventView, timeZone: string): EventWrite {
 	};
 }
 
+/**
+ * What clears a start or end of the other kind when an event goes from all day (`before` a day) to a time (`after`), or
+ * back: Google refuses one that has both.
+ */
+function clearedBetween(before: string, after: string): TimeWrite {
+	if (isDay(before) === isDay(after)) {
+		return {};
+	}
+	return isDay(after) ? { dateTime: null, timeZone: null } : { date: null };
+}
+
 /** What changing `before` into `after` writes: the fields that differ, start and end together, an empty one cleared. */
 export function changesOf(before: EventView, after: EventView, timeZone: string): EventWrite {
 	const changes: EventWrite = {};
@@ -223,8 +235,9 @@ export function changesOf(before: EventView, after: EventView, timeZone: string)
 		changes.summary = after.title;
 	}
 	if (after.start !== before.start || after.end !== before.end) {
-		changes.start = googleTime(after.start, timeZone, false);
-		changes.end = googleTime(after.end, timeZone, true);
+		const cleared = clearedBetween(before.start, after.start);
+		changes.start = { ...cleared, ...googleTime(after.start, timeZone, false) };
+		changes.end = { ...cleared, ...googleTime(after.end, timeZone, true) };
 	}
 	if (after.location !== before.location) {
 		changes.location = after.location ?? "";
