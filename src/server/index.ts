@@ -1,3 +1,5 @@
+// The process: it opens the agent, serves the app, and closes both when it is told to stop.
+
 import { serve } from "@hono/node-server";
 import { openAgent } from "../agent/agent.ts";
 import { devCliquet } from "../agent/dev-apps.ts";

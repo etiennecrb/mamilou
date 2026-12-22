@@ -1,3 +1,6 @@
+// One-shot requests to a model, beside any transcript: titles, tool labels, recaps, descriptions, tidied sentences and
+// the guard's verdicts.
+
 import {
 	type Api,
 	type AssistantMessage,

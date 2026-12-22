@@ -1,3 +1,6 @@
+// The app put together: every part opened over one database, each given what it needs of the others, and what a person
+// sees and does through them (`as`).
+
 import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {

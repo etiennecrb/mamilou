@@ -1,3 +1,6 @@
+// The assistant herself: who she is, how she works and what the app is for, as her prompt says it, and the tools every
+// conversation has whatever its connectors, her clock among them.
+
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
