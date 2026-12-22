@@ -183,7 +183,7 @@ type Saw = (tx: Tx) => Promise<void>;
 type Framing = { content: string; saw: Saw };
 
 /** An input to the model: the entry it is placed as, or will be, and what the model reads. */
-type Input = { entry?: Pick<InputEntry, "kind" | "data">; content: UserInput };
+type Input = { entry?: InputEntry; content: UserInput };
 
 /** A queued item, not a write, as the input it is. */
 const inputOf = ({ entry, content }: Extract<InboxItem, { content: unknown }>): Input => ({
@@ -816,13 +816,13 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
-	 * Have the running answer read a queued message at its next step rather than after it: the follow-up is submitted
-	 * again as a steer, which Pi Durable places after the current tool round, then withdrawn. With no tool round left,
-	 * the steer waits for the answer and starts the next one, as the follow-up would have. The steer goes in first, so
-	 * a crash between the two sends the message twice rather than losing it, and the withdrawn follow-up gets no notice
-	 * (`explainUnanswered`). "gone" when the message is no longer a queued follow-up: taken up or withdrawn meanwhile.
-	 * Refused (LimitReached, addressed to `person`, who pressed) while a limit keeps its writer's from the model: it stays
-	 * queued, for the run's end to judge (`caps.ts`).
+	 * Have the running answer read a queued message at its next step rather than after it: in one commit, the follow-up
+	 * leaves the queue and goes in again as a steer, which Pi Durable places after the current tool round. With no tool
+	 * round left, the steer waits for the answer and starts the next one, as the follow-up would have; where a failed run
+	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when the
+	 * message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
+	 * `person`, who pressed) while a limit keeps its writer's from the model: it stays queued, for the run's end to judge
+	 * (`caps.ts`).
 	 */
 	async function steer(
 		conversation: Conversation,
@@ -831,32 +831,37 @@ export function messenger(deps: MessengerDeps) {
 		person: string,
 	): Promise<"steered" | "gone"> {
 		const requestId = steerRequest(id);
+		// A follow-up no longer in the queue: an earlier tap moved it up, or it is gone.
+		const outcome = async () => ((await sentBefore(harness, conversation.id, requestId)) ? "steered" : "gone");
 		const item = (await harness.snapshot(InboxDoc, conversation.id, context))?.items.find((queued) => queued.id === id);
 		if (item?.mode !== "followUp") {
-			const sent = await harness.commit((tx) => tx.submissionByRequest(conversation.id, requestId), context);
-			return sent === undefined ? "gone" : "steered";
+			return outcome();
 		}
-		const capped = await limitOn(conversation, (thread) => payerOf(item.entry, thread));
+		const { entry, content } = inputOf(item);
+		const capped = await limitOn(conversation, (thread) => payerOf(entry, thread));
 		if (capped !== undefined) {
 			throw new LimitReached(capped, person === owner, "steer");
 		}
-		const submission = await conversation.submit(
-			{
-				type: "input",
-				content: item.content as UserInput,
-				requestId,
-				whenBusy: "steer",
-				...(item.entry === undefined ? {} : { entry: item.entry }),
-			},
-			context,
-		);
-		// The answer may have ended between the two commits and taken the follow-up: then the steer would say it twice.
-		const taken = (await harness.abortSubmission(id, context, conversation.id)) === "already_placed";
-		if (taken && (await submission.abort(context)) === "aborted") {
-			return "gone";
+		await judgeLeftovers(conversation);
+		const admitted = await harness.commit(async (tx) => {
+			const { items } = await tx.doc(InboxDoc, conversation.id);
+			const index = items.findIndex((queued) => queued.id === id);
+			if (index === -1) {
+				return undefined;
+			}
+			// Out of the queue before the steer goes in: with no run under way, the queue is what the steer's run takes up.
+			items.splice(index, 1);
+			const again = { type: "input", content, requestId, ...(entry === undefined ? {} : { entry }) } as const;
+			const steer = await conversation.admit(tx, { ...again, whenBusy: "steer" });
+			tx.settleSubmission(id, { status: "unanswered", reason: "aborted" });
+			return steer;
+		}, context);
+		if (admitted === undefined) {
+			return outcome();
 		}
+		const submission = await submissionOf(conversation, admitted);
 		// The message's author hears of its answer, whoever moved it up.
-		watchAnswer(conversation, submission, quoteOf(inputOf(item), language), language, byOf(item.entry) ?? person);
+		watchAnswer(conversation, submission, quoteOf({ entry, content }, language), language, byOf(entry) ?? person);
 		return "steered";
 	}
 

@@ -8,6 +8,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import {
 	type Conversation,
 	type ConversationId,
@@ -36,6 +38,7 @@ after(restore);
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
+const { scriptedModels } = await import("./scripted-model.ts");
 const { ANSWER, ASK_TOOL } = await import("../src/agent/ask.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { NOTICE } = await import("../src/agent/steps.ts");
@@ -546,6 +549,33 @@ test("a capped message left queued by a run that failed is kept from the model w
 		const next = entries.findIndex((entry) => (entry.data as { text?: unknown } | undefined)?.text === "hello again");
 		assertWithheld(entries.slice(0, next), "me too", "person");
 		assert.equal(entries.at(-1)?.kind, "pi.assistant", "the next message is answered");
+		assert.equal((await taken(yours, "your-turn")).reason, "person");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("Send now on a message a failed run left queued keeps the capped one before it from the model", async () => {
+	const failure = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(
+		fakeClock(Date.parse("2029-05-08T09:00:00Z")),
+		scriptedModels({ "Me: a doomed question": failure.promise }),
+	);
+	try {
+		const { mine, yours } = await sharedAtYourCap(agent, "hello");
+		await agent.as(OWNER).send(mine, { text: "a doomed question", files: [] }, "my-failure", "en");
+		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		await agent.as(OWNER).send(mine, { text: "hello again", files: [] }, "my-next", "en");
+		failure.resolve(fauxAssistantMessage([], { stopReason: "error", errorMessage: "Doomed" }));
+		await mine.waitForIdle(context);
+		const next = await taken(mine, "my-next");
+		assert.equal(next.status, "queued", "a failed run leaves both queued");
+		assert.equal((await sendNow(agent, OWNER, mine.id, next.id)).status, 204);
+		await mine.waitForIdle(context);
+		const entries = await entriesOf(mine);
+		const sent = entries.findIndex((entry) => (entry.data as { text?: unknown } | undefined)?.text === "hello again");
+		assertWithheld(entries.slice(0, sent), "me too", "person");
+		assert.equal(entries.at(-1)?.kind, "pi.assistant", "the message sent now is answered");
 		assert.equal((await taken(yours, "your-turn")).reason, "person");
 	} finally {
 		await agent.close();
