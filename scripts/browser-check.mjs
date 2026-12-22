@@ -1222,7 +1222,7 @@ async function sweep(
 		await tab.close();
 	}
 	check(`${name}: ${pages.length} pages load with no error`, errors.length === 0, errors.slice(0, 3).join(" || "));
-	check(`${name}: the nineteen modules load`, modules.size === 19, [...modules].join(", "));
+	check(`${name}: the twenty modules load`, modules.size === 20, [...modules].join(", "));
 
 	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
 	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets

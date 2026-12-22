@@ -3,6 +3,7 @@
 // The page loads this module, from a folder whose path carries the build's version, so every relative import
 // carries it too. Each module holds one area and runs its own setup as it loads, after those it imports; this one
 // starts the page once it is parsed.
+import "./morph.js";
 import "./dialogs.js";
 import "./composer.js";
 import "./dictation.js";
