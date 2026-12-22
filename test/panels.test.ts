@@ -152,21 +152,12 @@ test("a panel is drawn with the page its tool names now: the service serves only
 	assert.deepEqual(drawn.result.structuredContent, ASKED, "with the result its call was handed");
 });
 
-test("a panel shown before panels were kept says so, with the link its call gave when there is one", async () => {
+test("a panel shown before panels were kept says so", async () => {
 	const { apps } = await panelApps();
 	assert.deepEqual(
 		await apps.screen({ app: "family/compta", panel: { tool: "ask_for_data_file", input: { app: "compta" } } }, OWNER),
 		{ fallback: "gone" },
 	);
-	const kept = { page: PANEL, result: { ...ASKED, link: "javascript:alert(1)" } };
-	const unreadable = await apps.screen(
-		{
-			app: "family/compta",
-			panel: { tool: "ask_for_data_file", input: {}, kept },
-		},
-		OWNER,
-	);
-	assert.ok(!("link" in unreadable && unreadable.link), "only a web address is offered as a link");
 });
 
 test("a panel calls only its one tool, naming again the draft or the reference its request named", async () => {

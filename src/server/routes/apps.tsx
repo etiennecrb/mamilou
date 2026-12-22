@@ -82,7 +82,7 @@ function screenJson(answer: ScreenAnswer, language: Language) {
 /**
  * The family's apps (`ui/apps.tsx`), for everyone in the family: the Apps page and an app's page, the screens of both
  * and of a conversation's chips, a tap on a screen, and the screens' page itself. Every route here is not found while
- * no catalog entry is the family's apps service.
+ * the deployment has no Cliquet of its own.
  *
  * A screen's frame posts its buttons' calls here as JSON: a tap is the person's own act, made at once as them, with no
  * mode and no card.
