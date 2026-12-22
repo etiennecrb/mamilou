@@ -8,16 +8,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { NOTE_SEARCH_TOOL } from "../src/agent/note-model.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { createApp } from "../src/server/app.tsx";
 import { naming, storedRevisions } from "./revisions.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
-const { NOTE_SEARCH_TOOL } = await import("../src/agent/note-model.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const { createApp } = await import("../src/server/app.tsx");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 /** Sends a new chat's first message and waits for its answer. */

@@ -15,6 +15,7 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { LimitsChange } from "../src/agent/usage-limits.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
 
@@ -29,7 +30,6 @@ const { capReached, LimitsError, UsageLimits, WARN_AT, CEILING } = await import(
 const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
-type LimitsChange = import("../src/agent/usage-limits.ts").LimitsChange;
 type Priced = ReturnType<typeof costlyModels>["priced"][number];
 
 const OWNER = "me@localhost";

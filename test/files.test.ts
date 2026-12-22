@@ -12,16 +12,19 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
+import { context as agentContext, openAgent } from "../src/agent/agent.ts";
+import { artifactPath, handOvers, inWorkspace } from "../src/agent/artifacts.ts";
+import * as files from "../src/agent/files.ts";
+import { ARTIFACT_TOOL, BadFile, type HandedOver, type RemovedFile, type StoredFile } from "../src/agent/files.ts";
+import { MESSAGE, type MessageData } from "../src/agent/message-model.ts";
+import { workspaceExtension } from "../src/agent/workspace.ts";
+import { createApp } from "../src/server/app.tsx";
+import { formatBytes } from "../src/ui/files.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const files = await import("../src/agent/files.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { addUploads, cleanName, FileTooLarge, fileType, isInlineImage, keepAsset, numbered, openFileStore } = files;
-const { artifactPath, handOvers, inWorkspace } = await import("../src/agent/artifacts.ts");
-const { workspaceExtension } = await import("../src/agent/workspace.ts");
-const { ARTIFACT_TOOL } = await import("../src/agent/files.ts");
 
 const context = BACKGROUND_CONTEXT;
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -97,7 +100,6 @@ test("a file name is cut to what a file system takes, in bytes too, splitting no
 });
 
 test("a size reads in the unit that it rounds to, for the model and on the page", async () => {
-	const { formatBytes } = await import("../src/ui/files.tsx");
 	/** French writes the space before its unit as one that does not break. */
 	const spaced = (size: string) => size.replace(/\s/g, " ");
 	const sizes = (bytes: number) =>
@@ -151,7 +153,7 @@ test("the sweep removes the stored files no conversation lists, once they are a 
 });
 
 test("a message's uploads get names of their own in the workspace, and a retried send lists nothing twice", () => {
-	const list: import("../src/agent/files.ts").StoredFile[] = [];
+	const list: StoredFile[] = [];
 	const upload = (sha: string, name: string) => ({ sha: sha.repeat(64), name, size: 1, type: "text/plain" });
 
 	assert.deepEqual(
@@ -260,9 +262,9 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 function toolApi(
 	env: ReturnType<typeof memoryEnv>,
 	doc: {
-		files: import("../src/agent/files.ts").StoredFile[];
-		removed?: import("../src/agent/files.ts").RemovedFile[];
-		restore?: import("../src/agent/files.ts").HandedOver[];
+		files: StoredFile[];
+		removed?: RemovedFile[];
+		restore?: HandedOver[];
 	},
 ) {
 	return {
@@ -315,7 +317,7 @@ test("a file the person deleted leaves the workspace once, before the next comma
 	const store = tempStore();
 	const later = await store.put([bytes("Total: 43 €")]);
 	const doc = {
-		files: [] as import("../src/agent/files.ts").StoredFile[],
+		files: [] as StoredFile[],
 		removed: [
 			{ sha: "a".repeat(64), name: "facture.txt", origin: "upload" as const, path: "attachments/facture.txt" },
 			{ sha: "b".repeat(64), name: "Budget.csv", origin: "artifact" as const, path: "out/budget.csv" },
@@ -349,7 +351,7 @@ test("a file the person deleted leaves the workspace once, before the next comma
 test("a file in a folder the conversation made read-only still leaves its workspace: its user gives itself write back", async () => {
 	const store = tempStore();
 	const doc = {
-		files: [] as import("../src/agent/files.ts").StoredFile[],
+		files: [] as StoredFile[],
 		removed: [{ sha: "a".repeat(64), name: "plan.pdf", origin: "library" as const, path: "project/plan.pdf" }],
 	};
 	const workspace = new Map([["project/plan.pdf", bytes("private")]]);
@@ -976,7 +978,7 @@ test("an asset gets a name of its own in assets/, apart from the uploads, and is
 	const doc = {
 		files: [
 			{ sha: upload.sha, name: "chien.png", size: upload.size, type: "text/plain", origin: "upload" as const },
-		] as import("../src/agent/files.ts").StoredFile[],
+		] as StoredFile[],
 	};
 	const workspace = new Map<string, Uint8Array>();
 	const env = memoryEnv(workspace);
@@ -1002,7 +1004,7 @@ test("an asset gets a name of its own in assets/, apart from the uploads, and is
 });
 
 test("read gets an image as the copy Pillow makes in the workspace, and any other file as it is", async () => {
-	const doc = { files: [] as import("../src/agent/files.ts").StoredFile[] };
+	const doc = { files: [] as StoredFile[] };
 	const workspace = new Map([
 		["attachments/IMG_4821.jpg", JPEG],
 		["chart.png", PNG],
@@ -1103,12 +1105,12 @@ test("create_artifact keeps a snapshot of a workspace file and lists it once, as
 	const store = tempStore();
 	const workspace = new Map([["out/budget.csv", bytes("month,total\njan,42\n")]]);
 	const env = memoryEnv(workspace);
-	const doc = { files: [] as import("../src/agent/files.ts").StoredFile[] };
+	const doc = { files: [] as StoredFile[] };
 	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
 	assert.ok(tool !== undefined);
 
 	const result = await tool.execute({ path: "out/budget.csv", name: "Budget 2026.csv" }, toolApi(env, doc), context);
-	const artifact = (result.details as { artifact: import("../src/agent/files.ts").StoredFile }).artifact;
+	const artifact = (result.details as { artifact: StoredFile }).artifact;
 	assert.equal(artifact.name, "Budget 2026.csv");
 	assert.equal(artifact.type, "text/csv");
 	assert.equal(artifact.origin, "artifact");
@@ -1131,14 +1133,14 @@ test("create_artifact as a conversation's first call finds an attachment, put in
 		type: "text/plain",
 		origin: "upload" as const,
 	};
-	const doc = { files: [upload] as import("../src/agent/files.ts").StoredFile[] };
+	const doc = { files: [upload] as StoredFile[] };
 	const workspace = new Map<string, Uint8Array>();
 	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
 	assert.ok(tool !== undefined);
 
 	// No coding tool ran before it: the attachment is in the workspace only if this call puts it there.
 	const result = await tool.execute({ path: "attachments/facture.txt" }, toolApi(memoryEnv(workspace), doc), context);
-	const artifact = (result.details as { artifact: import("../src/agent/files.ts").StoredFile }).artifact;
+	const artifact = (result.details as { artifact: StoredFile }).artifact;
 	assert.deepEqual([artifact.sha, artifact.name, artifact.origin], [stored.sha, "facture.txt", "artifact"]);
 	assert.deepEqual(doc.files, [upload, artifact], "the attachment stays listed, beside what was handed over");
 });
@@ -1158,8 +1160,6 @@ test("create_artifact as a fork's first call finds a file put back, to hand it o
 });
 
 test("without a sandbox, a text file goes in the message, and a file the model cannot read is refused", async () => {
-	const { context: agentContext, openAgent } = await import("../src/agent/agent.ts");
-	const { BadFile } = await import("../src/agent/files.ts");
 	const agent = await openAgent();
 	try {
 		const text = await agent.upload(
@@ -1194,7 +1194,7 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 		const message = entries.find((entry) => entry.kind === MESSAGE);
 		assert.ok(message !== undefined);
 		assert.deepEqual(
-			(message.data as import("../src/agent/message-model.ts").MessageData).files.map((file) => file.name),
+			(message.data as MessageData).files.map((file) => file.name),
 			["courses.txt"],
 		);
 		const sent = message.model?.find((candidate) => candidate.role === "user");
@@ -1238,8 +1238,6 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 });
 
 test("the same bytes attached under two names download under each its own, and are previewed as it says", async () => {
-	const { openAgent } = await import("../src/agent/agent.ts");
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openAgent();
 	try {
 		const app = createApp(agent, { identify: async () => OWNER });

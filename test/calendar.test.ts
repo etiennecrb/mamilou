@@ -16,6 +16,8 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { Proposal } from "../src/agent/calendar.ts";
+import type { CalendarClient, GoogleEvent } from "../src/agent/google-calendar.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 	modulusLength: 2048,
@@ -105,10 +107,6 @@ const { createApp } = await import("../src/server/app.tsx");
 const { CalendarCard, calendarLine } = await import("../src/ui/calendar.tsx");
 const { Entries, isBusy } = await import("../src/ui/chat.tsx");
 
-type Client = import("../src/agent/google-calendar.ts").CalendarClient;
-type GoogleEvent = import("../src/agent/google-calendar.ts").GoogleEvent;
-type Proposal = import("../src/agent/calendar.ts").Proposal;
-
 const html = async (node: unknown) => String(await (node as { toString(): string | Promise<string> }).toString());
 const text = (result: { output?: unknown }) => JSON.stringify(result.output);
 
@@ -197,13 +195,18 @@ test("a local day or time is the instant it names in the family's zone, either s
 
 /** A client that answers from `events` and records what it was asked. */
 function fakeClient(events: GoogleEvent[] = []) {
-	const asked: { list: Parameters<Client["list"]>[0][]; inserted: unknown[]; patched: unknown[]; removed: string[] } = {
+	const asked: {
+		list: Parameters<CalendarClient["list"]>[0][];
+		inserted: unknown[];
+		patched: unknown[];
+		removed: string[];
+	} = {
 		list: [],
 		inserted: [],
 		patched: [],
 		removed: [],
 	};
-	const client: Client = {
+	const client: CalendarClient = {
 		async list(query) {
 			asked.list.push(query);
 			return { events, more: false };
@@ -264,7 +267,7 @@ const swimming: GoogleEvent = {
 /** What a tool sees of the Harness here: its clock, at 31 October 2026, 10:00 UTC. */
 const HALLOWEEN = { now: () => Date.UTC(2026, 9, 31, 10) } as never;
 
-function tool(client: Client, name: string): ToolRegistration {
+function tool(client: CalendarClient, name: string): ToolRegistration {
 	const found = calendarExtension(client, { timeZone: ZONE }).tools?.find((candidate) => candidate.name === name);
 	assert.ok(found);
 	return found;
@@ -337,7 +340,10 @@ test("an event's text keeps nothing a reader cannot see, read from the calendar 
 });
 
 /** A Harness on memory with the calendar's tools, closed after `run`, with a conversation to call them in. */
-async function withConversation(client: Client, run: (harness: Harness, chat: ConversationId) => Promise<void>) {
+async function withConversation(
+	client: CalendarClient,
+	run: (harness: Harness, chat: ConversationId) => Promise<void>,
+) {
 	const registry = createRegistry();
 	registry.install(calendarExtension(client, { timeZone: ZONE }));
 	const { buildModels } = await import("../src/agent/models.ts");

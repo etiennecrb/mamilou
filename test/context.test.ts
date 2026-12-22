@@ -6,19 +6,15 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { lastMessageAt, viewState } = await import("../src/agent/transcript.ts");
-const { NOTICE } = await import("../src/agent/steps.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
-const { applyEdit } = await import("../src/agent/note-edit.ts");
-const { changeSince, changeText } = await import("../src/agent/note-changes.ts");
-const { initialNotes } = await import("../src/agent/note-model.ts");
-const { sentLine } = await import("../src/agent/tools.ts");
-const { Entries } = await import("../src/ui/chat.tsx");
-type Note = import("../src/agent/note-model.ts").Note;
-type Source = import("../src/agent/note-model.ts").Source;
-type Version = import("../src/agent/note-model.ts").Version;
+import { context, openAgent } from "../src/agent/agent.ts";
+import { MESSAGE } from "../src/agent/message-model.ts";
+import { changeSince, changeText } from "../src/agent/note-changes.ts";
+import { applyEdit } from "../src/agent/note-edit.ts";
+import { initialNotes, type Note, type Source, type Version } from "../src/agent/note-model.ts";
+import { NOTICE } from "../src/agent/steps.ts";
+import { sentLine } from "../src/agent/tools.ts";
+import { lastMessageAt, viewState } from "../src/agent/transcript.ts";
+import { Entries } from "../src/ui/chat.tsx";
 
 const PARIS = "Europe/Paris";
 /** Sunday 1 November 2026 at 11:10 in Paris, an hour ahead of UTC once summer time is over. */

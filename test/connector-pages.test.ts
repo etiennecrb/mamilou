@@ -9,6 +9,10 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { AddedRow, Review } from "../src/agent/catalog-model.ts";
+import type { ConnectorSetting } from "../src/agent/connectors.ts";
+import type { OwnToolMode } from "../src/agent/modes.ts";
+import type { Language } from "../src/i18n.ts";
 
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.APP_URL = "http://127.0.0.1:8765";
@@ -25,11 +29,6 @@ const { APP, withConnectors } = await import("./connector-fixture.ts");
 const { ConnectorsView, ReviewView } = await import("../src/ui/connectors.tsx");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 const { t } = await import("../src/i18n.ts");
-type ConnectorSetting = import("../src/agent/connectors.ts").ConnectorSetting;
-type OwnToolMode = import("../src/agent/modes.ts").OwnToolMode;
-type AddedRow = import("../src/agent/catalog-model.ts").AddedRow;
-type Review = import("../src/agent/catalog-model.ts").Review;
-type Language = import("../src/i18n.ts").Language;
 
 const OWNER = "me@localhost";
 const ANN = "ann@family";

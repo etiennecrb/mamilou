@@ -5,11 +5,10 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-const { openAgent } = await import("../src/agent/agent.ts");
-const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
-const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
-const { createApp } = await import("../src/server/app.tsx");
+import { openAgent } from "../src/agent/agent.ts";
+import { cliquetEmbed } from "../src/agent/cliquet.ts";
+import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
+import { createApp } from "../src/server/app.tsx";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

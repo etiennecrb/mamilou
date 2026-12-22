@@ -5,6 +5,7 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import {
@@ -19,19 +20,21 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { openAgent } from "../src/agent/agent.ts";
+import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
+import { ANSWER } from "../src/agent/ask.ts";
+import { conversationSearchExtension } from "../src/agent/conversation-search.ts";
+import { isMessageEntry, MESSAGE } from "../src/agent/message-model.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { CONVERSATION_SEARCH_TOOL } from "../src/agent/note-model.ts";
+import { People } from "../src/agent/people.ts";
+import { SCHEDULED } from "../src/agent/schedules.ts";
+import { firstMessage } from "../src/agent/steps.ts";
+import { Fork, Thread, Title } from "../src/agent/threads.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { FAUX_MODELS } from "../src/config.ts";
+import { createApp } from "../src/server/app.tsx";
 
-const { BACKGROUND_CONTEXT: context } = await import("@earendil-works/chord/context");
-const { conversationSearchExtension } = await import("../src/agent/conversation-search.ts");
-const { isMessageEntry, MESSAGE } = await import("../src/agent/message-model.ts");
-const { ANSWER } = await import("../src/agent/ask.ts");
-const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
-const { SCHEDULED } = await import("../src/agent/schedules.ts");
-const { CONVERSATION_SEARCH_TOOL } = await import("../src/agent/note-model.ts");
-const { People } = await import("../src/agent/people.ts");
-const { Fork, Thread, Title } = await import("../src/agent/threads.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { FAUX_MODELS } = await import("../src/config.ts");
-const { firstMessage } = await import("../src/agent/steps.ts");
 type ThreadState = Awaited<ReturnType<typeof Thread.definition.initial>>;
 
 const PAUL = "paul@localhost";
@@ -759,9 +762,6 @@ test("conversation_search takes only its own arguments, within their bounds", ()
 });
 
 test("asked what someone said, the dev model searches past conversations without a card, and the step says so", async () => {
-	const { openAgent } = await import("../src/agent/agent.ts");
-	const { createApp } = await import("../src/server/app.tsx");
-	const { viewState } = await import("../src/agent/transcript.ts");
 	const agent = await openAgent();
 	const app = createApp(agent);
 	const my = agent.as("me@localhost");

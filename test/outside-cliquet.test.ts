@@ -13,22 +13,19 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { CallToolResult, McpFetch } from "@earendil-works/pi-mcp";
+import { publicFetch } from "../src/agent/address.ts";
+import { openAgent } from "../src/agent/agent.ts";
+import { type Review, waitsForSignIn } from "../src/agent/catalog-model.ts";
+import { DEV_APPS_ENDPOINT, devCliquet, type FauxCliquet, fauxApps, fauxCliquet } from "../src/agent/dev-apps.ts";
+import { type McpConnection, mcpToolName } from "../src/agent/mcp.ts";
+import { TOOL_SEARCH_TOOL } from "../src/agent/tool-search.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { createApp } from "../src/server/app.tsx";
+import { lastAnswer } from "./answers.ts";
+import { ANN, APP, BOB, type Connectors, OWNER, problemOf, type Whose, withConnectors } from "./connector-fixture.ts";
 import { overLoopback, type Serve } from "./loopback.ts";
 
-const { publicFetch } = await import("../src/agent/address.ts");
-const { openAgent } = await import("../src/agent/agent.ts");
-const { lastAnswer } = await import("./answers.ts");
-const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
-type Whose = import("./connector-fixture.ts").Whose;
-type Owned = import("./connector-fixture.ts").Connectors["owned"];
-const { waitsForSignIn } = await import("../src/agent/catalog-model.ts");
-type Review = import("../src/agent/catalog-model.ts").Review;
-const { DEV_APPS_ENDPOINT, devCliquet, fauxApps, fauxCliquet } = await import("../src/agent/dev-apps.ts");
-type FauxCliquet = import("../src/agent/dev-apps.ts").FauxCliquet;
-const { mcpToolName } = await import("../src/agent/mcp.ts");
-type McpConnection = import("../src/agent/mcp.ts").McpConnection;
-const { TOOL_SEARCH_TOOL } = await import("../src/agent/tool-search.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
+type Owned = Connectors["owned"];
 
 const CALLBACK = `${APP}/settings/connectors/callback`;
 
@@ -466,7 +463,6 @@ async function promptOf(agent: Agent, person: string, id: ConversationId): Promi
 }
 
 test("an outside Cliquet's apps never show on the Apps page or in the prompt's apps, with or without the deployment's own, and its screens are not drawn", async () => {
-	const { createApp } = await import("../src/server/app.tsx");
 	const appsPage = async (agent: Agent) =>
 		createApp(agent, { identify: async () => OWNER }).fetch(new Request("http://localhost/apps"));
 	// The outside one is the process's faux Cliquet, reached at the catalog's faux address: only it keeps the beehives.

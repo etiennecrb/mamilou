@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Agent } from "../src/agent/agent.ts";
+import { calendarExtension } from "../src/agent/calendar.ts";
 import type { CatalogState } from "../src/agent/catalog-model.ts";
 import {
 	Allowed,
@@ -23,13 +24,16 @@ import {
 	connectorExtensions,
 	connectorOn,
 	connectors,
+	mcpExtensionName,
 	reselect,
 	SignInsDoc,
 	toolLabelKey,
 } from "../src/agent/connectors.ts";
 import { NotYours } from "../src/agent/conversations.ts";
+import { mapExtension } from "../src/agent/map.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
+import { assistantExtension } from "../src/agent/tools.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 import { Composer } from "../src/ui/composer.tsx";
@@ -84,9 +88,6 @@ test("a selection change removes a default extension when off and adds another w
 });
 
 test("the list names each connector's extensions as the app installs them", async () => {
-	const { mapExtension } = await import("../src/agent/map.ts");
-	const { calendarExtension } = await import("../src/agent/calendar.ts");
-	const { mcpExtensionName } = await import("../src/agent/connectors.ts");
 	const calendar = calendarExtension({} as never, { timeZone: "UTC" });
 	assert.deepEqual(connectorExtensions("web"), [mcpExtensionName("exa")]);
 	assert.deepEqual(connectorExtensions("maps"), [mcpExtensionName("maps"), mapExtension().name]);
@@ -546,7 +547,6 @@ test("the switches' posts reach the person's choices, a conversation's own, and 
 });
 
 test("the prompt promises the calendar and maps only to a conversation that has them", async () => {
-	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const app = async (...names: string[]) => {
 		const connectors = names.length > 0;
 		const sections =

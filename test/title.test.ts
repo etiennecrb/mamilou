@@ -6,12 +6,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Models } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { devModelProvider } from "../src/agent/dev-model.ts";
+import { cleanTitle, generateTitle, TITLE_MAX, titleFrom } from "../src/agent/title.ts";
 
 // The settings are read once, by the first module that needs them, which the dev model's imports reach: the last test
 // opens the agent in a directory of its own, so it is set before anything is imported.
-
-const { devModelProvider } = await import("../src/agent/dev-model.ts");
-const { cleanTitle, generateTitle, TITLE_MAX, titleFrom } = await import("../src/agent/title.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -84,7 +84,6 @@ test("the dev model answers a title request without an API key", async () => {
 
 // The whole path: a first message, the model's title, the document in SQLite, and the sidebar event.
 test("the first message names the conversation from the model", async () => {
-	const { context, openAgent } = await import("../src/agent/agent.ts");
 	const agent = await openAgent();
 	let conversation: Awaited<ReturnType<ReturnType<typeof agent.as>["get"]>>;
 	let unsubscribe: (() => void) | undefined;

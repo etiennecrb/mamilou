@@ -10,8 +10,11 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress } from "node:zlib";
 import type { Agent } from "../src/agent/agent.ts";
+import { LimitReached } from "../src/agent/caps.ts";
 import { NotYours } from "../src/agent/conversations.ts";
 import { FILE_MAX, type StoredFile } from "../src/agent/files.ts";
+import { ForkError } from "../src/agent/fork-model.ts";
+import { addToLibrary, emptyLibrary } from "../src/agent/library.ts";
 import { UnknownEntry } from "../src/agent/model-choice.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
 import { createApp } from "../src/server/app.tsx";
@@ -181,7 +184,6 @@ test("the language switch only returns to the app's own pages", async () => {
 });
 
 test("Send now steers a queued message by its id, and one no longer queued, or kept by a limit, is a conflict", async () => {
-	const { LimitReached } = await import("../src/agent/caps.ts");
 	const steered: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -232,7 +234,6 @@ test("Send now steers a queued message by its id, and one no longer queued, or k
 });
 
 test("an edited message goes to the version it makes, with no text when its files go, and a bad edit or one refused is answered so", async () => {
-	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const asked: [number, string, string][] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -271,8 +272,6 @@ test("an edited message goes to the version it makes, with no text when its file
 });
 
 test("Ask again goes to the version it makes, and is refused for a message that is no longer the last, or at a limit", async () => {
-	const { ForkError } = await import("../src/agent/fork-model.ts");
-	const { LimitReached } = await import("../src/agent/caps.ts");
 	const asked: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -326,8 +325,6 @@ test("Ask again goes to the version it makes, and is refused for a message that 
 });
 
 test("Branch goes to the branch an answer makes, and is refused to a reader who is not the owner or while a run goes on", async () => {
-	const { NotYours } = await import("../src/agent/conversations.ts");
-	const { ForkError } = await import("../src/agent/fork-model.ts");
 	const asked: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -934,7 +931,6 @@ test("an answer's fields are checked before it reaches the agent, and a question
 });
 
 test("the Documents page lists every library with a sandbox, and a description edited there comes back to it", async () => {
-	const { addToLibrary, emptyLibrary } = await import("../src/agent/library.ts");
 	const notes = initialNotes();
 	const you = notes.notes[0];
 	assert.ok(you !== undefined);

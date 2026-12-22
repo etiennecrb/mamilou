@@ -9,13 +9,12 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { clocks } from "../src/agent/clocks.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { addSchedule, ruleOf, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
+import { openDatabase } from "../src/agent/threads.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
-
-const { clocks } = await import("../src/agent/clocks.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { addSchedule, ruleOf, ScheduleRuns, Schedules } = await import("../src/agent/schedules.ts");
-const { openDatabase } = await import("../src/agent/threads.ts");
 
 type ClockHost = Parameters<typeof clocks>[0];
 

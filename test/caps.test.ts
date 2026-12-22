@@ -18,6 +18,7 @@ import {
 	Harness,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { NoticeData } from "../src/agent/steps.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 import { until } from "./until.ts";
@@ -40,7 +41,6 @@ const { UsageMonth } = await import("../src/agent/usage-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
-type NoticeData = import("../src/agent/steps.ts").NoticeData;
 
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";

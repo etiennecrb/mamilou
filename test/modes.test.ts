@@ -19,9 +19,17 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Agent } from "../src/agent/agent.ts";
 import { type ApprovalDetails, Asking, isApprovalRequest } from "../src/agent/ask.ts";
-import type { Guard, GuardCall, Verdict } from "../src/agent/guard.ts";
+import {
+	type Guard,
+	type GuardCall,
+	judge,
+	onlyFoundAddresses,
+	parseVerdict,
+	type Verdict,
+} from "../src/agent/guard.ts";
 import { buildModels } from "../src/agent/models.ts";
-import { allow, approvalExtension, modeOf } from "../src/agent/modes.ts";
+import { allow, approvalExtension, approvals, modeOf } from "../src/agent/modes.ts";
+import { addressKey, webSourcesOf } from "../src/agent/web.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
 
@@ -218,7 +226,6 @@ test("a card's answer and taking a tool back reach the person's agent, and a clo
 });
 
 test("taking a tool back clears it for the rest of the conversation and the calls allowed once and not made", async () => {
-	const { approvals } = await import("../src/agent/modes.ts");
 	await withHarness(async (harness, id) => {
 		const approving = approvals({
 			harness,
@@ -239,7 +246,6 @@ test("taking a tool back clears it for the rest of the conversation and the call
 });
 
 test("the guard's answer is a verdict only when it is one of the three, with its reason cleaned as a title is", async () => {
-	const { parseVerdict } = await import("../src/agent/guard.ts");
 	assert.deepEqual(parseVerdict('{"decision": "block", "reason": "It sends the lease\'s address."}'), {
 		decision: "block",
 		reason: "It sends the lease's address",
@@ -252,8 +258,6 @@ test("the guard's answer is a verdict only when it is one of the three, with its
 });
 
 test("a call that only sends addresses a search listed, with no query or fragment, needs no judge", async () => {
-	const { onlyFoundAddresses } = await import("../src/agent/guard.ts");
-	const { addressKey, webSourcesOf } = await import("../src/agent/web.ts");
 	// The pages a search listed, as the guard keeps them.
 	const listed = webSourcesOf(
 		"Title: Lease\nURL: https://shop.example/a/\nTitle: News\nURL: https://news.example/b?id=4\nTitle: School\nURL: https://wiki.example/École",
@@ -290,7 +294,6 @@ test("a call that only sends addresses a search listed, with no query or fragmen
 });
 
 test("the judge reads the person's latest words and every argument, none able to close its tags, or gives no verdict", async () => {
-	const { judge } = await import("../src/agent/guard.ts");
 	const asked: string[] = [];
 	const models = {
 		completeSimple: async (_model: unknown, request: { messages: { content: string }[] }) => {

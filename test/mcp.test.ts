@@ -24,6 +24,7 @@ import {
 	readMcpServer,
 	storedMcpServer,
 } from "../src/agent/mcp.ts";
+import { assistantExtension } from "../src/agent/tools.ts";
 
 const search: Tool = {
 	name: "web_search_exa",
@@ -488,7 +489,6 @@ test("a long or punctuated tool name stays a valid, distinct model-facing name",
 });
 
 test("the preamble adds web guidance only while the conversation has the web, without repeating their declarations", async () => {
-	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const render = async (webTools: boolean) =>
 		String(
 			await assistantExtension({ timeZone: "UTC", computer: false }).sections?.[0]?.render(
@@ -515,7 +515,6 @@ test("the preamble adds web guidance only while the conversation has the web, wi
 });
 
 test("the app section says where the coding tools work only when there is a sandbox to run them", async () => {
-	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const render = async (computer: boolean) => {
 		const sections = assistantExtension({ timeZone: "UTC", computer }).sections ?? [];
 		return String(
@@ -535,7 +534,6 @@ test("the app section says where the coding tools work only when there is a sand
 });
 
 test("the preamble asks for Google Maps sources only while the conversation has Maps", async () => {
-	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const render = async (mapsTools: boolean) =>
 		String(
 			await assistantExtension({ timeZone: "UTC", computer: false }).sections?.[0]?.render(

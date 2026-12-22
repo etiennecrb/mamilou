@@ -8,14 +8,14 @@ import { after, test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { NotYours } from "../src/agent/conversations.ts";
+import { devModelProvider } from "../src/agent/dev-model.ts";
+import { MESSAGE } from "../src/agent/message-model.ts";
+import { ModelChoice, UnknownEntry } from "../src/agent/model-choice.ts";
+import { entriesOf } from "../src/agent/models.ts";
 import type { ModelsSetting } from "../src/config.ts";
 
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { NotYours } = await import("../src/agent/conversations.ts");
-const { devModelProvider } = await import("../src/agent/dev-model.ts");
-const { entriesOf } = await import("../src/agent/models.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
-const { ModelChoice, UnknownEntry } = await import("../src/agent/model-choice.ts");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 const OWNER = "me@localhost";

@@ -9,27 +9,46 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { CallToolResult } from "@earendil-works/pi-mcp";
+import {
+	AgentDoc,
+	createRegistry,
+	defineDoc,
+	defineExtension,
+	defineTool,
+	Harness,
+	type JsonObject,
+} from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { type CallToolResult, McpError, McpHttpError } from "@earendil-works/pi-mcp";
+import { obj, str } from "@earendil-works/pi-schema";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { familyApps } from "../src/agent/apps.ts";
+import { AppsDoc, appCallLabel, appName, viewFor } from "../src/agent/apps-model.ts";
+import { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } from "../src/agent/apps-prompt.ts";
+import { AppsError, reachedOf } from "../src/agent/apps-reach.ts";
+import { FAMILY_APPS, familyAppsMode, isBuilderTool, splitGuidance } from "../src/agent/apps-service.ts";
+import { reviewed } from "../src/agent/catalog-listing.ts";
+import type { CatalogState } from "../src/agent/catalog-model.ts";
+import { CliquetError } from "../src/agent/cliquet.ts";
+import { FAMILY_CALLER } from "../src/agent/cliquet-accounts.ts";
+import { CliquetPeople } from "../src/agent/cliquet-people.ts";
+import { Allowed, connectors } from "../src/agent/connectors.ts";
+import { DEV_APPS_ENDPOINT, DEV_RENDERER_HTML, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
+import { APP_PAGE_TYPE, mcpToolName, storedMcpServer } from "../src/agent/mcp.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { allow, approvalExtension, modeIn } from "../src/agent/modes.ts";
+import { loadsFromElsewhere, SCREEN_PAGE_POLICY } from "../src/agent/screens.ts";
+import { loadSkills, SKILLS_DIR } from "../src/agent/skills.ts";
+import { callStates, isScreen, isStep } from "../src/agent/steps.ts";
+import { assistantExtension } from "../src/agent/tools.ts";
+import { viewState } from "../src/agent/transcript.ts";
+import { createApp } from "../src/server/app.tsx";
+import { approvalLine } from "../src/ui/approval.tsx";
+import { Entries } from "../src/ui/chat.tsx";
+import { ConnectorsView } from "../src/ui/connectors.tsx";
+import { toolLabel } from "../src/ui/tool-name.ts";
 import { until } from "./until.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
-const { familyApps } = await import("../src/agent/apps.ts");
-const { APPS_UNREACHABLE_PROMPT, appsExtension, appsPrompt } = await import("../src/agent/apps-prompt.ts");
-const { AppsError, reachedOf } = await import("../src/agent/apps-reach.ts");
-const { AppsDoc, appCallLabel, appName, viewFor } = await import("../src/agent/apps-model.ts");
-const { FAMILY_CALLER } = await import("../src/agent/cliquet-accounts.ts");
-const { CliquetError } = await import("../src/agent/cliquet.ts");
-const { reviewed } = await import("../src/agent/catalog-listing.ts");
-const { Allowed, connectors } = await import("../src/agent/connectors.ts");
-const { DEV_APPS_ENDPOINT, devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
-const { APP_PAGE_TYPE, mcpToolName, storedMcpServer } = await import("../src/agent/mcp.ts");
-const { modeIn } = await import("../src/agent/modes.ts");
-const { McpError, McpHttpError } = await import("@earendil-works/pi-mcp");
-const { FAMILY_APPS, familyAppsMode, isBuilderTool, splitGuidance } = await import("../src/agent/apps-service.ts");
-const { CliquetPeople } = await import("../src/agent/cliquet-people.ts");
-const { toolLabel } = await import("../src/ui/tool-name.ts");
-type CatalogState = import("../src/agent/catalog-model.ts").CatalogState;
 
 const OWNER = "me@localhost";
 /** Made-up people of the family, besides the owner. */
@@ -165,7 +184,6 @@ test("the service's guidance is cut where it turns to the builder, and is all th
 });
 
 test("without a Cliquet of the deployment's there are no family apps: no connector, no Apps page, nothing on the owner's page", async () => {
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openAgent();
 	try {
 		const app = createApp(agent);
@@ -334,10 +352,6 @@ test("the apps section names what its conversation reaches but those its person 
 });
 
 test("the apps kept before each person had their own move to the family's list, and what was hidden stays hidden for each until they change it", async () => {
-	const { createRegistry, defineDoc, Harness } = await import("@earendil-works/pi-durable");
-	type JsonObject = import("@earendil-works/pi-durable").JsonObject;
-	const { openNodeSqliteStorage } = await import("@earendil-works/pi-durable/storage/sqlite/node");
-	const { buildModels } = await import("../src/agent/models.ts");
 	// As version 1 stored it: one list, the family's account's, its waiting shares, and what the family hid.
 	const old: JsonObject = {
 		apps: [
@@ -597,7 +611,6 @@ test("a call of the family's apps service shows as a step named from its argumen
 		"Family apps · build",
 		"the builder's is the connector's",
 	);
-	const { approvalLine } = await import("../src/ui/approval.tsx");
 	const answer = { call: "c1", tool: execute, answer: "once" as const, by: "you@localhost" };
 	assert.equal(approvalLine(answer, "en", labels, args), "Allowed once: Pocket money", "as its card says");
 	assert.equal(appCallLabel("show_app", { app: "family/shopping", view: "by_aisle" }, "fr"), "Shopping · by aisle");
@@ -608,9 +621,6 @@ test("a call of the family's apps service shows as a step named from its argumen
 });
 
 test("the family's apps connector brings the apps section with its switch, and a conversation without it has none", async () => {
-	const { AgentDoc, createRegistry, defineExtension, Harness } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const service = defineExtension({ name: "mcp-family-apps" });
 	const apps = defineExtension({ name: "apps" });
 	const builder = defineExtension({ name: "mcp-family-apps-builder" });
@@ -715,7 +725,6 @@ test("a conversation uses the family's app end to end: the list in its prompt, a
 
 test("the owner's page lists the family's apps as a built-in connector, with the tools the service lists and no key to type", async () => {
 	fauxApps.reset();
-	const { ConnectorsView } = await import("../src/ui/connectors.tsx");
 	const agent = await openApps();
 	try {
 		const page = await agent.as(OWNER).catalog?.page();
@@ -801,9 +810,6 @@ test("a build that publishes a new version of an app that holds data asks first;
 });
 
 test("publishing a family app from a private conversation asks first, listed as the family's account", async () => {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -905,12 +911,6 @@ test("publishing a family app from a private conversation asks first, listed as 
 });
 
 test("a call whose condition says why asks first whatever its mode, and its card allows that call only, as whom it acts then", async () => {
-	const { Harness, createRegistry, defineExtension, defineTool } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { obj, str } = await import("@earendil-works/pi-schema");
-	const { buildModels } = await import("../src/agent/models.ts");
-	const { allow, approvalExtension } = await import("../src/agent/modes.ts");
-	const { Allowed } = await import("../src/agent/connectors.ts");
 	const ran: string[] = [];
 	let actsAs = "own zoe";
 	const publish = defineTool({
@@ -983,7 +983,6 @@ test("a call whose condition says why asks first whatever its mode, and its card
 });
 
 test("the apps section says what goes in a note and what in an app, with examples, and the app guide leaves lists to it", async () => {
-	const { assistantExtension } = await import("../src/agent/tools.ts");
 	const prompt = appsPrompt(undefined);
 	assert.match(
 		prompt,
@@ -1041,7 +1040,6 @@ test("the apps section says what goes in a note and what in an app, with example
 
 test("creating an app is a skill offered only with the family's apps, which brings the builder into its conversation", async () => {
 	fauxApps.reset();
-	const { SKILLS_DIR, loadSkills } = await import("../src/agent/skills.ts");
 	const skill = (await loadSkills(SKILLS_DIR)).find((candidate) => candidate.name === "creating-apps");
 	assert.equal(skill?.needsApps, true);
 	assert.equal(skill?.needsComputer, false);
@@ -1102,8 +1100,6 @@ test("creating an app is a skill offered only with the family's apps, which brin
 });
 
 test("a screens' page that names another host's scripts is refused, and a bundled one keeps its own words as text", async () => {
-	const { loadsFromElsewhere } = await import("../src/agent/screens.ts");
-	const { DEV_RENDERER_HTML } = await import("../src/agent/dev-apps.ts");
 	const cdn =
 		'<!doctype html><html><head><link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/npm/x/renderer.css"></head><body><div id="root"></div><script type="module" crossorigin src="https://cdn.jsdelivr.net/npm/x/renderer.js"></script></body></html>';
 	assert.equal(loadsFromElsewhere(cdn), true);
@@ -1120,7 +1116,6 @@ test("a screens' page that names another host's scripts is refused, and a bundle
 });
 
 test("a screens' page is read as a browser reads it, whatever hides a script from a hasty eye, or looks like one", async () => {
-	const { loadsFromElsewhere } = await import("../src/agent/screens.ts");
 	const script = "<script src=https://x.example/y.js></script>";
 	// What a browser finds in each, checked in Chromium.
 	for (const loads of [
@@ -1153,8 +1148,6 @@ test("a screens' page is read as a browser reads it, whatever hides a script fro
 });
 
 test("a screen's call keeps that it showed one, never the screen, and the answer shows a chip that opens it", async () => {
-	const { callStates, isScreen, isStep } = await import("../src/agent/steps.ts");
-	const { Entries } = await import("../src/ui/chat.tsx");
 	const tools = await fauxApps.connection().listTools();
 	const server = storedMcpServer(
 		{
@@ -1220,7 +1213,6 @@ test("a screen's call keeps that it showed one, never the screen, and the answer
 
 test("the Apps page lists its viewer's apps and the family's; they share their own, and hide any for themselves alone", async () => {
 	fauxApps.reset();
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => (await app.fetch(new Request(`http://localhost${path}`))).text();
@@ -1313,7 +1305,6 @@ test("the Apps page lists its viewer's apps and the family's; they share their o
 
 test("an app's page is its screen alone, as the app opens it, drawn as the first of the viewer's roles in it", async () => {
 	fauxApps.reset();
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
@@ -1480,7 +1471,6 @@ test("a chip opens as the role its call named only for someone who holds it, els
 
 test("a role chosen inside an app's screen stays across a tap and the read after it, only one the viewer holds", async () => {
 	fauxApps.reset();
-	const { createApp } = await import("../src/server/app.tsx");
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => app.fetch(new Request(`http://localhost${path}`));
@@ -1531,9 +1521,6 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 
 test("a screen opens from its chip with the stand-in renderer, and its button's tap is made as the viewer through the screen's relay", async () => {
 	fauxApps.reset();
-	const { createApp } = await import("../src/server/app.tsx");
-	const { SCREEN_PAGE_POLICY } = await import("../src/agent/screens.ts");
-	const { DEV_RENDERER_HTML } = await import("../src/agent/dev-apps.ts");
 	// The page's module, as the browser loads it: plain JavaScript, typed here for what the test calls.
 	type Host = { receive(message: unknown): void };
 	const { screenHost } = (await import(new URL("../public/app/mcp-apps.js", import.meta.url).href)) as {
@@ -1791,9 +1778,6 @@ test("a read of the list that waited for another goes to the service as installe
 });
 
 test("each person's list is kept apart, and when a read of it fails they still see it as kept, told it may be out of date", async () => {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -1881,9 +1865,6 @@ test("a screen laid out again gets its result only when its data changed elsewhe
 	assert.deepEqual(results(), [shown("bread", "milk"), shown("milk", "figs")]);
 });
 test("a screen is drawn with the page the service names now, not the one its tools named when last listed, and only that page and the one before are kept", async () => {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -1999,9 +1980,6 @@ test("a screen is drawn with the page the service names now, not the one its too
 });
 
 test("a screens' page that loads its code from elsewhere is refused once, and its screens become a line, with nothing to open in the service", async () => {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -2138,16 +2116,12 @@ test("one open transaction per app for each account, as Cliquet gives each calle
 });
 
 test("a page's other letters never shift the check off its tags", async () => {
-	const { loadsFromElsewhere } = await import("../src/agent/screens.ts");
 	const page = `<script>${'"İ"'.repeat(20)}</script><script>var s='<script src="https://x/y.js"></'+'script>'</script>`;
 	assert.equal(loadsFromElsewhere(page), false);
 	assert.equal(loadsFromElsewhere(`<SCRIPT SRC="https://x/y.js"></SCRIPT>`), true, "tags in capitals count");
 });
 
 test("a read of the list asked while another runs waits for the next one, which sees the change made meanwhile", async () => {
-	const { Harness, createRegistry } = await import("@earendil-works/pi-durable");
-	const { MemoryStorage } = await import("@earendil-works/pi-durable/storage/memory");
-	const { buildModels } = await import("../src/agent/models.ts");
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },

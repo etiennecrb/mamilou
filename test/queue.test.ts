@@ -6,19 +6,16 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Conversation, InboxState } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { isMessageEntry } from "../src/agent/message-model.ts";
+import { NOTICE, type NoticeData } from "../src/agent/steps.ts";
+import { CURRENT_TIME_TOOL } from "../src/agent/tools.ts";
+import { viewState } from "../src/agent/transcript.ts";
 import { t } from "../src/i18n.ts";
+import { Entries } from "../src/ui/chat.tsx";
+import { Live } from "../src/ui/live.tsx";
+import { scriptedModels } from "./scripted-model.ts";
 import { until } from "./until.ts";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
-const { isMessageEntry } = await import("../src/agent/message-model.ts");
-const { NOTICE } = await import("../src/agent/steps.ts");
-const { CURRENT_TIME_TOOL } = await import("../src/agent/tools.ts");
-const { scriptedModels } = await import("./scripted-model.ts");
-const { Entries } = await import("../src/ui/chat.tsx");
-const { Live } = await import("../src/ui/live.tsx");
-
-type NoticeData = import("../src/agent/steps.ts").NoticeData;
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";

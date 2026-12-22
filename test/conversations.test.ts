@@ -4,15 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { Conversation } from "@earendil-works/pi-durable";
-
-const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
+import { CompactionEntry, type Conversation } from "@earendil-works/pi-durable";
+import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/models.ts";
+import { viewState, wholeView } from "../src/agent/transcript.ts";
+import { Entries } from "../src/ui/chat.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
-
-const { Entries } = await import("../src/ui/chat.tsx");
 
 /** The conversation's first committed answer, once the dev model has finished streaming it. */
 async function firstAnswer(conversation: Conversation): Promise<AssistantMessage> {
@@ -145,8 +144,6 @@ test("a thread is running in the sidebar while it answers, which hears when the 
 });
 
 test("a compacted conversation's page reads the entries before each compaction once, while the model reads the summary on", async () => {
-	const { CompactionEntry } = await import("@earendil-works/pi-durable");
-	const { wholeView } = await import("../src/agent/transcript.ts");
 	const agent = await openAgent();
 	try {
 		const me = agent.as(OWNER);
@@ -230,7 +227,6 @@ test("a compacted conversation's page reads the entries before each compaction o
 });
 
 test("every conversation runs at its entry's thinking level, the default's when nobody picked one", async () => {
-	const { buildModels } = await import("../src/agent/models.ts");
 	const agent = await openAgent(
 		undefined,
 		buildModels({
