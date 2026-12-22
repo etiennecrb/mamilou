@@ -23,9 +23,9 @@ export function isPdf(type: string): boolean {
 	return type === "application/pdf";
 }
 
-/** Where a conversation's file is rendered for the viewer. */
-export function previewUrl(conversation: ConversationId, file: Pick<StoredFile, "sha">): string {
-	return `/c/${conversation}/previews/${file.sha}`;
+/** Where a conversation's file is rendered for the viewer, as the name it is listed with says. */
+export function previewUrl(conversation: ConversationId, file: Pick<StoredFile, "sha" | "name">): string {
+	return `/c/${conversation}/previews/${file.sha}/${encodeURIComponent(file.name)}`;
 }
 
 /**

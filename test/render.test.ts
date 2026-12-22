@@ -2478,7 +2478,7 @@ test("the panel lists a conversation's plan, files, notes and web pages, newest 
 	);
 	assert.match(
 		out,
-		/href="\/c\/6\/files\/b{64}\/memo.md" download="memo.md" data-view-file="memo.md" data-preview="\/c\/6\/previews\/b{64}"/,
+		/href="\/c\/6\/files\/b{64}\/memo.md" download="memo.md" data-view-file="memo.md" data-preview="\/c\/6\/previews\/b{64}\/memo.md"/,
 	);
 	assert.match(
 		out,
@@ -2773,15 +2773,18 @@ test("a text file or a PDF opens in the viewer, from a message or from the assis
 	const files = await html(MessageFiles({ conversation: 4 as ChatSummary["id"], files: [notes, zip], language: "en" }));
 	assert.match(
 		files,
-		/download="notes.md" data-view-file="notes.md" data-preview="\/c\/4\/previews\/e{64}" aria-label="View notes.md"/,
+		/download="notes.md" data-view-file="notes.md" data-preview="\/c\/4\/previews\/e{64}\/notes.md" aria-label="View notes.md"/,
 	);
 	assert.match(files, /download="photos.zip" data-view-file="photos.zip" aria-label="Download photos.zip"/);
 	const card = await html(ArtifactCard({ conversation: 4 as ChatSummary["id"], file: notes, language: "en" }));
-	assert.match(card, /<a class="artifact-name" [^>]*data-preview="\/c\/4\/previews\/e{64}"[^>]*>notes.md<\/a>/);
+	assert.match(
+		card,
+		/<a class="artifact-name" [^>]*data-preview="\/c\/4\/previews\/e{64}\/notes.md"[^>]*>notes.md<\/a>/,
+	);
 	// The view button comes before the download, which stays the browser's.
 	assert.match(
 		card,
-		/data-preview="\/c\/4\/previews\/e{64}" aria-label="View notes.md">.*?<span>View<\/span><\/a><a [^>]*aria-label="Download notes.md">.*?<span>Download<\/span>/s,
+		/data-preview="\/c\/4\/previews\/e{64}\/notes.md" aria-label="View notes.md">.*?<span>View<\/span><\/a><a [^>]*aria-label="Download notes.md">.*?<span>Download<\/span>/s,
 	);
 	const archive = await html(ArtifactCard({ conversation: 4 as ChatSummary["id"], file: zip, language: "fr" }));
 	assert.ok(archive.includes("<span>Télécharger</span>"));
