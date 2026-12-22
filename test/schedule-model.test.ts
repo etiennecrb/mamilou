@@ -7,11 +7,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { ModelsSetting } from "../src/config.ts";
 import { fakeClock } from "./fake-clock.ts";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-schedule-model-"));
 delete process.env.MODELS;
@@ -58,15 +58,6 @@ function open(setting: ModelsSetting): Promise<Agent> {
 	const models = createModels();
 	models.setProvider(devModelProvider(["faux-1", "faux-2"]));
 	return openAgent(clock, { models, ...entriesOf(models, setting) });
-}
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await sleep(25);
-	}
 }
 
 /** A POST from htmx to the app, with a form's fields. */

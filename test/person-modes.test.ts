@@ -10,7 +10,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
@@ -21,6 +20,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { until } from "./until.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-person-modes-"));
@@ -387,15 +387,6 @@ test("in a shared conversation a connector each person's is refused as before, w
 		assert.equal(fixture.fresh(), 0);
 	});
 });
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string) {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await sleep(25);
-	}
-}
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

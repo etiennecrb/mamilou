@@ -7,7 +7,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import {
 	type Conversation,
 	type ConversationId,
@@ -18,6 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { fakeClock } from "./fake-clock.ts";
+import { until } from "./until.ts";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "mamilou-usage-"));
 delete process.env.MODELS;
@@ -44,15 +44,6 @@ type Priced = ReturnType<typeof costlyModels>["priced"][number];
 const OWNER = "me@localhost";
 const OTHER = "you@localhost";
 const PATH = join(process.env.DATA_DIR ?? "", "app.sqlite");
-
-/** Waits up to ten seconds for `check` to hold. */
-async function until(check: () => Promise<boolean> | boolean, what: string): Promise<void> {
-	const deadline = Date.now() + 10_000;
-	while (!(await check())) {
-		assert.ok(Date.now() < deadline, `${what} within 10 s`);
-		await sleep(25);
-	}
-}
 
 /** The agent on the priced model, on a clock that starts at `start`; `priced` logs what each answer cost. */
 async function open(start: string) {
