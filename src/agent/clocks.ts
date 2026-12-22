@@ -44,6 +44,7 @@ import {
 } from "./schedules.ts";
 import { Thread } from "./threads.ts";
 import type { Limit } from "./usage.ts";
+import { DAY_MS } from "./zone.ts";
 
 /** The app's own conversation, which owns the clocks, by its id, once made. */
 const Clocks = defineDoc<{ conversation?: number }>({
@@ -288,9 +289,24 @@ export function clocks(host: ClockHost) {
 	}
 
 	/**
+	 * Whether `schedule`'s clock is `live`, by its id, and due at a time its rule gives, which a change of `TZ` moves. A
+	 * run whose time is already past in the new zone keeps the clock it has, or it would be lost.
+	 */
+	function isArmed({ clock, rule }: Schedule, live: ReadonlyMap<number, { due?: number }>): boolean {
+		const state = clock === undefined ? undefined : live.get(clock);
+		if (state?.due === undefined) {
+			return state !== undefined;
+		}
+		// The same run in the zone of now: at most half a day from when it was due, before or after.
+		const moved = nextDue(rule, state.due - DAY_MS / 2, timeZone);
+		return moved === undefined || moved === state.due || moved <= host.now();
+	}
+
+	/**
 	 * At every start, before `resume()`: make the app's conversation the first time, and give a clock to every job and
-	 * every running schedule that has none live, as after a crash between a change and its clock, or a restore. A run
-	 * whose task is broken (`isBroken`) has failed.
+	 * every running schedule that has none live, as after a crash between a change and its clock, or a restore, or whose
+	 * clock sleeps until a time its rule no longer gives, as after a change of `TZ`. A run whose task is broken
+	 * (`isBroken`) has failed.
 	 */
 	async function startClocks(harness: Harness, context: Context): Promise<void> {
 		// Its own commit: a transaction reads no table after writing one.
@@ -304,13 +320,13 @@ export function clocks(host: ClockHost) {
 			return doc.conversation as ConversationId;
 		}, context);
 		await harness.commit(async (tx) => {
-			const live = new Set<number>();
+			const live = new Map<number, { due?: number }>();
 			const jobs = new Set<string>();
 			const broken: Pick<RunInput, "schedule" | "due">[] = [];
 			const owned = { conversationId: conversation };
 			for await (const task of everyItem((cursor, limit) => tx.scanTasks(owned, limit, cursor))) {
 				if (task.state.status !== "terminal" && task.state.status !== "completing") {
-					live.add(task.id);
+					live.set(task.id, task.state.checkpoint as { due?: number });
 					if (task.kind === JobClock.definition.name) {
 						jobs.add((task.input as { job: string }).job);
 					}
@@ -330,7 +346,7 @@ export function clocks(host: ClockHost) {
 			}
 			const schedules = await tx.doc(Schedules);
 			for (const schedule of schedules.schedules) {
-				if (running(schedule) && (schedule.clock === undefined || !live.has(schedule.clock))) {
+				if (running(schedule) && !isArmed(schedule, live)) {
 					await arm(tx, schedule);
 				}
 			}
