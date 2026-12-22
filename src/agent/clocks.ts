@@ -17,6 +17,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
+	DEFAULT_RESTART_LIMIT,
 	defineDoc,
 	defineExtension,
 	defineTask,
@@ -24,6 +25,7 @@ import {
 	type Harness,
 	type NextTaskState,
 	type TaskId,
+	type TaskRecord,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { everyItem } from "./scan.ts";
@@ -102,6 +104,16 @@ async function appConversation(tx: Tx): Promise<ConversationId> {
 		throw new Error("the clocks have no conversation yet");
 	}
 	return id as ConversationId;
+}
+
+/**
+ * Whether the task of a run ended without saying how it went, or is about to: `resume()` ends one cut off by a crash
+ * this many times in a row, rather than run it once more.
+ */
+function isBroken({ state, restarts = 0 }: TaskRecord<unknown, unknown, unknown>): boolean {
+	return state.status === "terminal" || state.status === "completing"
+		? state.outcome.status !== "completed"
+		: restarts >= DEFAULT_RESTART_LIMIT;
 }
 
 /** The app's clocks over `host`: their tasks, to install, and what arms them. */
@@ -198,9 +210,16 @@ export function clocks(host: ClockHost) {
 		version: 1,
 		initial: () => ({ phase: "run" }),
 		phases: {
-			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top.
+			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top. One that
+			// breaks has failed, but for what closing the app cuts short, which goes on at the next start.
 			run: async (task, runtime, context) => {
-				const outcome = await host.run(task.input, context);
+				const outcome = await host.run(task.input, context).catch((error: unknown): RunOutcome => {
+					if (runtime.signal.aborted) {
+						throw error;
+					}
+					console.error(`a run of schedule ${task.input.schedule} failed`, error);
+					return { state: "failed" };
+				});
 				await runtime.commit(async (tx) => {
 					const text = await host.settle(tx, task.input, outcome);
 					const runs = await tx.doc(ScheduleRuns, String(task.input.schedule), null);
@@ -271,7 +290,8 @@ export function clocks(host: ClockHost) {
 
 	/**
 	 * At every start, before `resume()`: make the app's conversation the first time, and give a clock to every job and
-	 * every running schedule that has none live, as after a crash between a change and its clock, or a restore.
+	 * every running schedule that has none live, as after a crash between a change and its clock, or a restore. A run
+	 * whose task is broken (`isBroken`) has failed.
 	 */
 	async function startClocks(harness: Harness, context: Context): Promise<void> {
 		// Its own commit: a transaction reads no table after writing one.
@@ -287,6 +307,7 @@ export function clocks(host: ClockHost) {
 		await harness.commit(async (tx) => {
 			const live = new Set<number>();
 			const jobs = new Set<string>();
+			const broken: Pick<RunInput, "schedule" | "due">[] = [];
 			const owned = { conversationId: conversation };
 			for await (const task of everyItem((cursor, limit) => tx.scanTasks(owned, limit, cursor))) {
 				if (task.state.status !== "terminal" && task.state.status !== "completing") {
@@ -294,6 +315,9 @@ export function clocks(host: ClockHost) {
 					if (task.kind === JobClock.definition.name) {
 						jobs.add((task.input as { job: string }).job);
 					}
+				}
+				if (task.kind === SCHEDULE_RUN_TASK && isBroken(task)) {
+					broken.push(task.input as RunInput);
 				}
 			}
 			for (const job of host.jobs) {
@@ -309,6 +333,13 @@ export function clocks(host: ClockHost) {
 			for (const schedule of schedules.schedules) {
 				if (running(schedule) && (schedule.clock === undefined || !live.has(schedule.clock))) {
 					await arm(tx, schedule);
+				}
+			}
+			for (const { schedule, due } of broken) {
+				const { runs } = await tx.doc(ScheduleRuns, String(schedule), null);
+				const line = runs.find((run) => run.due === due && run.state === "running");
+				if (line !== undefined) {
+					line.state = "failed";
 				}
 			}
 		}, context);

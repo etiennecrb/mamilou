@@ -247,10 +247,14 @@ export function scheduler(deps: SchedulerDeps) {
 	 * `nothing_to_report` or `schedule_pause`, its library and connectors as they were; with nothing to report, or kept
 	 * from the model by a monthly cap, the family's or a person's, so that it holds only its message, it stays out of the
 	 * lists, reached from its line, unless someone wrote in it meanwhile. One stopped at its conversation's ceiling did
-	 * work, and stays in them. A run that said its job is done pauses its own schedule, with its reason; its clock, no
-	 * longer named, stops when it wakes. Returns what the run's line says of it.
+	 * work, and stays in them. One deleted meanwhile, erased by a start since, keeps nothing. A run that said its job is
+	 * done pauses its own schedule, with its reason; its clock, no longer named, stops when it wakes. Returns what the
+	 * run's line says of it.
 	 */
 	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined> {
+		if ((await tx.conversation(input.conversation)) === undefined) {
+			return undefined;
+		}
 		const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === input.schedule);
 		const thread = await tx.doc(Thread, input.conversation);
 		// Others read a schedule given away meanwhile: not what this run said in its owner's own conversation (`giveToFamily`).
