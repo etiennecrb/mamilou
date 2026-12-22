@@ -21,7 +21,7 @@ import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
 
 /**
  * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the accounts' PUTs so far
- * by path, and a switch that makes Cliquet unreachable to the accounts, as when it is down.
+ * by path, a switch that makes Cliquet unreachable to the accounts, as when it is down, and one that loses an answer.
  */
 async function setUp(sealed = true) {
 	const faux = fauxCliquet({ seeded: true });
@@ -29,6 +29,7 @@ async function setUp(sealed = true) {
 	const puts: string[] = [];
 	let down = false;
 	let held: { match: RegExp; reached: () => void; until: Promise<void> } | undefined;
+	let lost: RegExp | undefined;
 	const counting: typeof fetch = async (input, init) => {
 		if (down) {
 			throw new TypeError("fetch failed");
@@ -45,7 +46,12 @@ async function setUp(sealed = true) {
 		if (init?.method === "PUT") {
 			puts.push(new URL(String(input)).pathname);
 		}
-		return faux.fetch(input, init);
+		const answer = await faux.fetch(input, init);
+		if (init?.method === "PUT" && lost?.test(String(input))) {
+			lost = undefined;
+			throw new TypeError("terminated");
+		}
+		return answer;
 	};
 	const harness = await Harness.open(
 		new MemoryStorage(),
@@ -70,6 +76,10 @@ async function setUp(sealed = true) {
 		puts,
 		setDown: (on: boolean) => {
 			down = on;
+		},
+		/** Lose the answer of the next PUT whose address matches `match`, once Cliquet did what it asks. */
+		lose: (match: RegExp) => {
+			lost = match;
 		},
 		/** Hold the next PUT whose address matches `match`, once it is `reached`, until it is released. */
 		hold: (match: RegExp) => {
@@ -212,6 +222,23 @@ test("each person's account is made at their first need with a login from their 
 		const kept = (await harness.snapshot(CliquetPeople, context))?.people["family@localhost"]?.account?.login;
 		assert.equal(kept, dev.login);
 		assert.equal(await open().loginOf("family@localhost"), dev.login);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("a login is kept before Cliquet is asked for it, so an account whose answer was lost is the same at the next need", async () => {
+	const { faux, harness, open, lose } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		// `ana` is someone else's, so hers has a key, which no one could work out again.
+		await embed.putPerson("ana", { email: "ana@elsewhere.example", rights: [] });
+		lose(/people\/ana-/);
+		await assert.rejects(open().accountOf("ana@example.com"));
+		const kept = (await harness.snapshot(CliquetPeople, context))?.people["ana@example.com"]?.account;
+		assert.match(kept?.login ?? "", /^ana-[a-z2-9]{3}$/);
+		assert.equal(kept?.made, undefined, "not made, as far as Mamilou knows");
+		assert.equal((await open().accountOf("ana@example.com")).login, kept?.login);
 	} finally {
 		await harness.close(context);
 	}
