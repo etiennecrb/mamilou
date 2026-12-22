@@ -330,27 +330,30 @@ function newEvent(args: EventArgs): EventView {
 	};
 }
 
-/**
- * `before` with the model's changes: only the fields it gave, an empty place or notes clearing them. A new start without
- * an end keeps the event's length.
- */
+/** When `before` is with the model's changes: a new start without an end keeps the event's length. */
+function changedSpan(before: EventView, args: EventArgs): Pick<EventView, "start" | "end"> {
+	const start = args.start === undefined ? before.start : whenOf(args.start, "start");
+	if (args.end === undefined) {
+		if (isDay(start) !== isDay(before.start)) {
+			throw new CalendarInputError("Give an end too when an event changes between all day and a time.");
+		}
+		const length = (wallClock(before.end) ?? 0) - (wallClock(before.start) ?? 0);
+		return spanOf(start, formatWall((wallClock(start) ?? 0) + length, isDay(start)));
+	}
+	const end = whenOf(args.end, "end");
+	if (args.start === undefined && isDay(end) !== isDay(before.start)) {
+		throw new CalendarInputError("Give a start too when an event changes between all day and a time.");
+	}
+	return spanOf(start, end);
+}
+
+/** `before` with the model's changes: only the fields it gave, an empty place or notes clearing them. */
 function changedEvent(before: EventView, args: EventArgs): EventView {
 	const title = textOf(args.title, "title", TITLE_MAX);
 	if (title === "") {
 		throw new CalendarInputError("An event keeps a title: give a new one, or leave it out.");
 	}
-	let start = args.start === undefined ? before.start : whenOf(args.start, "start");
-	let end = args.end === undefined ? undefined : whenOf(args.end, "end");
-	if (end === undefined) {
-		if (isDay(start) !== isDay(before.start)) {
-			throw new CalendarInputError("Give an end too when an event changes between all day and a time.");
-		}
-		const length = (wallClock(before.end) ?? 0) - (wallClock(before.start) ?? 0);
-		end = formatWall((wallClock(start) ?? 0) + length, isDay(start));
-	} else if (args.start === undefined && isDay(end) !== isDay(before.start)) {
-		throw new CalendarInputError("Give a start too when an event changes between all day and a time.");
-	}
-	({ start, end } = spanOf(start, end));
+	const span = changedSpan(before, args);
 	const location = textOf(args.location, "place", LOCATION_MAX);
 	const description = textOf(args.description, "notes", DESCRIPTION_MAX);
 	const recurrence = recurrenceOf(args.recurrence);
@@ -359,12 +362,12 @@ function changedEvent(before: EventView, args: EventArgs): EventView {
 			`This is one occurrence of a repeating event: change how it repeats on the series, ${before.series}.`,
 		);
 	}
-	const after: EventView = { title: title ?? before.title, start, end };
 	const place = location ?? before.location;
 	const notes = description ?? before.description;
 	const repeats = recurrence ?? before.recurrence;
 	return {
-		...after,
+		title: title ?? before.title,
+		...span,
 		...(place ? { location: place } : {}),
 		...(notes ? { description: notes } : {}),
 		...(repeats !== undefined && repeats.length > 0 ? { recurrence: repeats } : {}),
