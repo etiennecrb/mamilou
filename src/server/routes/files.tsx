@@ -2,7 +2,7 @@ import type { Hono } from "hono";
 import { NotYours } from "../../agent/conversations.ts";
 import { FILE_MAX, isSha } from "../../agent/files.ts";
 import type { AddMode } from "../../agent/library.ts";
-import { RefusedChip, UploadChip } from "../../ui/files.tsx";
+import { RefusedChip, UploadChip } from "../../ui/uploads.tsx";
 import { fileResponse, previewResponse } from "../files.tsx";
 import {
 	type Context,

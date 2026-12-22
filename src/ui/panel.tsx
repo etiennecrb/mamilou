@@ -10,7 +10,6 @@ import type { NotesData } from "../agent/note-model.ts";
 import type { PlanStep } from "../agent/plan.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
-import { PDFJS_FILES } from "./files.tsx";
 import { ArrowLeftIcon, DownloadIcon, ListIcon, ShareIcon, XIcon } from "./icons.tsx";
 import { NoteRegion } from "./note.tsx";
 import { PanelBody, PanelCount, type PanelData } from "./panel-overview.tsx";
@@ -191,6 +190,12 @@ function PanelViewer({ language, back }: { language: Language; back?: boolean })
 		</div>
 	);
 }
+
+/**
+ * The folder PDF.js fetches its image decoders, fonts and colour profiles from, by name: the asset version goes in
+ * its path, after this, since a `?v=` cannot follow the names it adds.
+ */
+export const PDFJS_FILES = "/vendor/pdfjs/";
 
 /** Where PDF.js is loaded from, the first time a PDF opens: the panel carries it for app/pdf.js. */
 function pdfjsAttributes(assetVersion: string) {

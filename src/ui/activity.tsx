@@ -9,8 +9,8 @@ import { GROUP_MIN, groupId } from "../agent/steps.ts";
 import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, t } from "../i18n.ts";
-import { AssetChip } from "./files.tsx";
 import { ChevronRightIcon, Spinner } from "./icons.tsx";
+import { AssetChip } from "./pictures.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";
 
 /** A call's result: its text, whether it failed, and its details, which say what a map or a file shows. */

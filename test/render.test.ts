@@ -13,8 +13,9 @@ import { AppDeleteDialog, AppsView } from "../src/ui/apps.tsx";
 import { Entries } from "../src/ui/chat.tsx";
 import { Composer } from "../src/ui/composer.tsx";
 import { ConversationPage, ThreadActions, ThreadHeader } from "../src/ui/conversation-page.tsx";
-import { ArtifactCard, ImageViewer, MessageFiles, RefusedChip, UploadChip } from "../src/ui/files.tsx";
+import { ArtifactCard, MessageFiles } from "../src/ui/files.tsx";
 import { FolderIcon, ListChecksIcon, NotebookIcon } from "../src/ui/icons.tsx";
+import { ImageViewer } from "../src/ui/image-viewer.tsx";
 import { LibrarySection } from "../src/ui/library.tsx";
 import { Live } from "../src/ui/live.tsx";
 import { linkLabel } from "../src/ui/markdown.ts";
@@ -30,6 +31,7 @@ import { SearchDialog, SearchResultsList } from "../src/ui/search.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
 import { Sidebar, ThreadList } from "../src/ui/sidebar.tsx";
 import { ThreadDialogs } from "../src/ui/thread-dialogs.tsx";
+import { RefusedChip, UploadChip } from "../src/ui/uploads.tsx";
 
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
