@@ -27,6 +27,8 @@ const SEARCH_LIMIT_MAX = 200;
 const SEARCH_FIELDS = ["text", "title", "summary", "aliases"] as const;
 const SEARCH_OUTPUTS = ["lines", "notes", "count"] as const;
 
+type SearchField = (typeof SEARCH_FIELDS)[number];
+
 /** What `note_search` takes: a pattern, where to look, and what to show of what matches. */
 export const NOTE_SEARCH_PARAMETERS = obj({
 	pattern: str({
@@ -35,7 +37,7 @@ export const NOTE_SEARCH_PARAMETERS = obj({
 	fixed: opt(bool({ description: "Match the pattern as plain text, its dots and brackets included." })),
 	caseSensitive: opt(bool({ description: "Tell capitals apart, which the search ignores otherwise." })),
 	in: opt(
-		arr(unsafe<(typeof SEARCH_FIELDS)[number]>({ type: "string", enum: [...SEARCH_FIELDS] }), {
+		arr(unsafe<SearchField>({ type: "string", enum: [...SEARCH_FIELDS] }), {
 			description:
 				"Where to search: the notes' text alone unless you say; their titles, summaries and other names too.",
 		}),
@@ -85,6 +87,48 @@ function searchedNote(note: Note): string {
 	return `${note.title} (#${note.id}${where})`;
 }
 
+/** `list`, or `undefined` for one left out or empty, which asks for nothing in particular. */
+const given = <T>(list: readonly T[] | undefined) => (list === undefined || list.length === 0 ? undefined : list);
+
+/**
+ * The notes a search looks in: the active ones unless `states` says, but those it names in any state, since naming one
+ * asks for it.
+ */
+function searchedNotes(data: NotesData, args: SearchArgs): readonly Note[] {
+	const named = given(args.notes)?.map((ref) => noteOf(data, ref));
+	const states = given(args.states);
+	const notes = named === undefined ? data.notes : [...new Set(named)];
+	if (states !== undefined) {
+		return notes.filter((note) => states.includes(note.state));
+	}
+	return named === undefined ? notes.filter((note) => note.state === "active") : notes;
+}
+
+/** What of `note` matches `pattern` among the `fields` searched; `inTime` stops a search that takes too long. */
+function matchOf(note: Note, fields: ReadonlySet<SearchField>, pattern: RE2JS, inTime: () => void): NoteMatch {
+	const labelled: [field: SearchField, label: string, values: readonly string[]][] = [
+		["title", "title", [note.title]],
+		["summary", "summary", [note.summary]],
+		["aliases", "also called", note.aliases],
+	];
+	const matching = labelled.flatMap(([field, label, values]) =>
+		fields.has(field)
+			? values.filter((value) => value !== "" && pattern.test(value)).map((value) => `${label}: ${value}`)
+			: [],
+	);
+	const lines: number[] = [];
+	for (const [index, line] of (fields.has("text") && note.body !== "" ? note.body.split("\n") : []).entries()) {
+		inTime();
+		if (pattern.test(line)) {
+			lines.push(index);
+		}
+	}
+	return { note, fields: matching, lines };
+}
+
+/** How many of a note's fields and lines matched. */
+const matchCount = (match: NoteMatch) => match.fields.length + match.lines.length;
+
 /**
  * What a search of `data`, the notes a conversation sees (`notesFor`), finds, as the model reads it: grouped by note,
  * with grep's line numbers and context, at most SEARCH_OUTPUT_MAX characters. Line numbers count the lines of a note's
@@ -92,13 +136,8 @@ function searchedNote(note: Note): string {
  */
 export function searchNotes(data: NotesData, args: SearchArgs, now: () => number): string {
 	const pattern = searchPattern(args.pattern, args.fixed === true, args.caseSensitive === true);
-	const fields = new Set(args.in === undefined || args.in.length === 0 ? ["text"] : args.in);
-	const named = args.notes === undefined || args.notes.length === 0 ? undefined : args.notes;
-	// The active notes unless states says, but a note named in any state, unless states says: naming it asks for it.
-	const states = args.states === undefined || args.states.length === 0 ? undefined : new Set(args.states);
-	const notes = (named === undefined ? data.notes : [...new Set(named.map((ref) => noteOf(data, ref)))]).filter(
-		(note) => (states === undefined ? named !== undefined || note.state === "active" : states.has(note.state)),
-	);
+	const fields = new Set(given(args.in) ?? (["text"] as const));
+	const notes = searchedNotes(data, args);
 	const deadline = now() + SEARCH_MS;
 	const inTime = () => {
 		if (now() > deadline) {
@@ -107,44 +146,15 @@ export function searchNotes(data: NotesData, args: SearchArgs, now: () => number
 			);
 		}
 	};
-	const matches: NoteMatch[] = [];
-	for (const note of notes) {
-		const match: NoteMatch = { note, fields: [], lines: [] };
-		const field = (label: string, value: string) => {
-			if (value !== "" && pattern.test(value)) {
-				match.fields.push(`${label}: ${value}`);
-			}
-		};
-		if (fields.has("title")) {
-			field("title", note.title);
-		}
-		if (fields.has("summary")) {
-			field("summary", note.summary);
-		}
-		if (fields.has("aliases")) {
-			for (const alias of note.aliases) {
-				field("also called", alias);
-			}
-		}
-		const lines = fields.has("text") && note.body !== "" ? note.body.split("\n") : [];
-		for (const [index, line] of lines.entries()) {
-			inTime();
-			if (pattern.test(line)) {
-				match.lines.push(index);
-			}
-		}
-		if (match.fields.length + match.lines.length > 0) {
-			matches.push(match);
-		}
-	}
-	const total = matches.reduce((sum, match) => sum + match.fields.length + match.lines.length, 0);
+	const matches = notes.map((note) => matchOf(note, fields, pattern, inTime)).filter((match) => matchCount(match) > 0);
+	const total = matches.reduce((sum, match) => sum + matchCount(match), 0);
 	if (total === 0) {
 		return `No note matches ${quote(args.pattern)}.`;
 	}
 	const head = `${total} matching line(s) in ${matches.length} note(s).`;
 	if (args.output === "notes" || args.output === "count") {
 		const listed = matches.map((match) => {
-			const count = args.output === "count" ? `: ${match.fields.length + match.lines.length}` : "";
+			const count = args.output === "count" ? `: ${matchCount(match)}` : "";
 			return { line: `- ${searchedNote(match.note)}${count}`, match: true };
 		});
 		return capped([head], listed, "note(s)");
@@ -175,38 +185,45 @@ function matchedLines(
 ): { lines: ResultLine[]; left: number } {
 	const around = (value: number | undefined) => Math.min(Math.max(value ?? args.context ?? 0, 0), SEARCH_CONTEXT_MAX);
 	const [before, after] = [around(args.before), around(args.after)];
-	const lines: ResultLine[] = [];
-	let room = limit;
-	let left = 0;
-	for (const match of matches) {
-		const fields = match.fields.slice(0, room);
-		const kept = new Set(match.lines.slice(0, room - fields.length));
-		left += match.fields.length + match.lines.length - fields.length - kept.size;
-		room -= fields.length + kept.size;
-		if (fields.length + kept.size === 0) {
-			continue;
-		}
-		lines.push({ line: `# ${searchedNote(match.note)}`, match: false });
-		lines.push(...fields.map((line) => ({ line, match: true })));
-		const text = match.note.body.split("\n");
+
+	/** The lines of `text` at `kept`, those that match, with the ones around them. */
+	function shownAt(text: readonly string[], kept: ReadonlySet<number>): ResultLine[] {
 		const shown = new Set<number>();
 		for (const index of kept) {
 			for (let line = Math.max(index - before, 0); line <= Math.min(index + after, text.length - 1); line += 1) {
 				shown.add(line);
 			}
 		}
+		const found: ResultLine[] = [];
 		let last: number | undefined;
 		for (const index of [...shown].sort((a, b) => a - b)) {
 			inTime();
 			if (last !== undefined && index > last + 1 && before + after > 0) {
-				lines.push({ line: "--", match: false });
+				found.push({ line: "--", match: false });
 			}
 			last = index;
 			const line = text[index] ?? "";
 			const matched = kept.has(index);
 			const start = matched && line.length > SEARCH_LINE_MAX ? matchStart(pattern, line) : 0;
-			lines.push({ line: `${index + 1}${matched ? ":" : "-"} ${shownLine(line, start)}`, match: matched });
+			found.push({ line: `${index + 1}${matched ? ":" : "-"} ${shownLine(line, start)}`, match: matched });
 		}
+		return found;
+	}
+
+	const lines: ResultLine[] = [];
+	let room = limit;
+	let left = 0;
+	for (const match of matches) {
+		const fields = match.fields.slice(0, room);
+		const kept = new Set(match.lines.slice(0, room - fields.length));
+		left += matchCount(match) - fields.length - kept.size;
+		room -= fields.length + kept.size;
+		if (fields.length + kept.size === 0) {
+			continue;
+		}
+		lines.push({ line: `# ${searchedNote(match.note)}`, match: false });
+		lines.push(...fields.map((line) => ({ line, match: true })));
+		lines.push(...shownAt(match.note.body.split("\n"), kept));
 	}
 	return { lines, left };
 }
