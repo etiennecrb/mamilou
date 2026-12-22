@@ -47,7 +47,7 @@ import { budgetAlerts } from "./budget-alerts.ts";
 import { calendarExtension } from "./calendar.ts";
 import { calendarDecisions } from "./calendar-decisions.ts";
 import { LimitReached, limitsExtension, payerOf } from "./caps.ts";
-import { CatalogError, type CatalogPage, catalog, catalogToolOf, type Mode, type ToolRow } from "./catalog.ts";
+import { catalog } from "./catalog.ts";
 import { type ChatSummary, chatList } from "./chat-list.ts";
 import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
 import {
@@ -63,10 +63,9 @@ import {
 import { type ClockHost, clocks } from "./clocks.ts";
 import { commonsExtension } from "./commons.ts";
 import { connectorHost } from "./connector-host.ts";
+import { connectorPages } from "./connector-pages.ts";
 import {
 	Allowed,
-	BUILT_IN_CONNECTORS,
-	builtInView,
 	type Connection,
 	Connections,
 	connectedIn,
@@ -75,9 +74,7 @@ import {
 	forgetOwnModes,
 	forgetPersonalKey,
 	personalKeyIn,
-	personalOf,
 	SignInsDoc,
-	takesKey,
 } from "./connectors.ts";
 import { conversationSearchExtension } from "./conversation-search.ts";
 import { conversations, NotYours } from "./conversations.ts";
@@ -106,7 +103,7 @@ import { CONNECT_TIMEOUT_MS, keptScreenOf, mcpToolName } from "./mcp.ts";
 import { messenger, type OutgoingMessage, RECAP_TIMEOUT_MS, TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { type ModelPicker, modelChoices } from "./model-choice.ts";
 import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
-import { approvals, CLOSED_TOOLS, modeIn, ownModes } from "./modes.ts";
+import { approvals, modeIn, ownModes } from "./modes.ts";
 import { type NewChat, newChats } from "./new-chats.ts";
 import type { EditRevisions, Source } from "./note-model.ts";
 import { emptyTrash, notebook, removeNotesOf } from "./notebook.ts";
@@ -749,9 +746,6 @@ export async function openAgent(
 			await forgetOwnModes(tx, id);
 		},
 	});
-	// What the owner's page reaches of it: everything but a person's own key, which only that person saves
-	// (`connectors.saveKey`), closing their open connection as it does.
-	const { saveKey: _personsOwn, ...ownersCatalog } = owned;
 	await host.refresh(harness, context);
 	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
 	// the family's apps as it lists them now, and who may build where Cliquet may not have it, not awaited.
@@ -760,53 +754,14 @@ export async function openAgent(
 		void appsAgain();
 	}
 
-	/** The owner's page: every connector, with its tools' modes, and the app's own tools. */
-	async function catalogPage(person: string): Promise<CatalogPage> {
-		const [state, settings] = await Promise.all([owned.state(), keeper.of(person).settings()]);
-		const tools = host.tools();
-		const row = (name: string): ToolRow => ({ name, mode: modeIn(state, name), closed: CLOSED_TOOLS.has(name) });
-		const available = (id: string) => settings.some((listed) => listed.connector.id === id && listed.available);
-		return {
-			sealing: owned.sealing,
-			// One that takes no key is the deployment's to set up: until it is, there is nothing to show of it.
-			builtIn: BUILT_IN_CONNECTORS.filter((connector) => takesKey(connector) || available(connector.id)).map(
-				(connector) => {
-					const calendarId = state.builtIn[connector.id]?.calendarId;
-					return {
-						connector: builtInView(connector),
-						available: available(connector.id),
-						on: state.builtIn[connector.id]?.on ?? true,
-						keyed: takesKey(connector),
-						key: host.keyOf(connector.id),
-						calendar: connector.id === "calendar",
-						...(calendarId === undefined ? {} : { calendarId }),
-						tools: (tools.builtIn[connector.id] ?? []).map(row),
-					};
-				},
-			),
-			// Never a key or a client's secret: a key's header, and how each person connects one each person's.
-			added: Object.values(state.entries).map(({ key, tools: listed, signIn, personalKey, ...entry }) => ({
-				...plain(entry),
-				...(key === undefined ? {} : { header: key.header }),
-				...personalOf(plain({ signIn, personalKey })),
-				tools: listed.map((tool) => ({ name: mcpToolName(entry.id, tool.name), mode: tool.mode, closed: false })),
-			})),
-			own: tools.own.map(row),
-		};
-	}
-
-	/** Set tool `name`'s mode: a catalog connector's in its entry, any other's beside them. */
-	async function setMode(name: string, mode: Mode): Promise<void> {
-		const added = catalogToolOf(await owned.state(), name);
-		if (added !== undefined) {
-			await owned.update(added.entry.id, { modes: { [added.tool.name]: mode } });
-			return;
-		}
-		if (CLOSED_TOOLS.has(name)) {
-			throw new CatalogError("gone");
-		}
-		await owned.modes({ [name]: mode });
-	}
+	// What a person's page and the owner's do with the connectors (`connector-pages.ts`).
+	const connectorsPages = connectorPages({
+		catalog: owned,
+		connectors: keeper,
+		ownModes: ownModes({ harness, context }),
+		signIns: signing,
+		host,
+	});
 
 	// The files sent ahead of their message (`uploads.ts`).
 	const { describeUpload, refusalOf, upload } = uploads({
@@ -862,8 +817,6 @@ export async function openAgent(
 	});
 	// What a person answers on the cards of calls held for approval (`modes.ts`).
 	const approving = approvals({ harness, context, now, sendDecision, withheld });
-	// The modes each person sets for themselves on the tools of the connectors each person's (`modes.ts`).
-	const ownModesOf = ownModes({ harness, context });
 	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
 	const libraries = librarian({
 		harness,
@@ -1701,51 +1654,8 @@ export async function openAgent(
 				};
 				return find(sources, query, language);
 			},
-			/**
-			 * Their connectors in Settings, and the switches of the conversations they write in (`connectors.ts`), and their
-			 * own connections to the ones each person's: their sign-ins (`signin.ts`) and their keys (`catalog.ts`).
-			 */
-			connectors: {
-				...keeper.of(person),
-				/**
-				 * The tools of connector `id`, each person's, with the modes they set for themselves, stricter than the
-				 * owner's (`modes`), and setting one (`setMode`): an OwnModeError for a connector that is the family's, a tool
-				 * not of it or a mode looser than the owner's. Their next call goes by it.
-				 */
-				...ownModesOf(person),
-				/** Start their sign-in to connector `id`: the address of the server's sign-in page their browser goes to. */
-				connect: (id: string) => signing.begin({ person, connector: id }),
-				/**
-				 * Keep `key`, which they typed for connector `id`, as their connection to it, once its server listed its tools
-				 * with it: a CatalogError otherwise (`keyRefused`, `unreachable`, `badKey`, `noConnectorKey`, `gone`), and
-				 * nothing kept. Their next call goes with it, in place of what they had.
-				 */
-				async saveKey(id: string, key: string): Promise<void> {
-					await owned.saveKey(person, id, key);
-					await host.drop(id, person);
-				},
-				/**
-				 * Forget their connection to connector `id`, a sign-in or a key: their conversations stop having it at their
-				 * next message, and a call before that is refused.
-				 */
-				async disconnect(id: string): Promise<void> {
-					await signing.disconnect(person, id);
-					await host.drop(id, person);
-				},
-				/**
-				 * Their browser came back from a server's sign-in: keep what it gave, and, when it was the owner signing in to
-				 * read a server for its review, read it. Returns the review it was for, when it was.
-				 */
-				async signedIn(answer: { state: string; code: string; iss?: string }): Promise<{ review?: string }> {
-					const target = await signing.finish(person, answer);
-					await host.drop(target.connector, person);
-					if (target.review === undefined) {
-						return {};
-					}
-					await owned.readSignedIn(target.review, await signing.registeredOf(target));
-					return { review: target.review };
-				},
-			},
+			/** Their connectors in Settings, and their own connections to the ones each person's (`connector-pages.ts`). */
+			connectors: connectorsPages.of(person),
 			/**
 			 * The entries of MODELS the composer offers, and the one each conversation they write in answers with
 			 * (`model-choice.ts`). A name that is no entry is refused with UnknownEntry.
@@ -1866,22 +1776,7 @@ export async function openAgent(
 				},
 			},
 			/** The connectors' catalog, for the owner alone (`catalog.ts`): `undefined` for anyone else. */
-			catalog:
-				person === config.ownerEmail
-					? {
-							...ownersCatalog,
-							page: () => catalogPage(person),
-							/** The owner signs in to review `id`'s server, to read it: the address their browser goes to. */
-							async signInFor(id: string): Promise<URL> {
-								const review = await owned.review(id);
-								if (review === undefined) {
-									throw new CatalogError("gone");
-								}
-								return signing.begin({ person, connector: review.connector, review: id });
-							},
-							setMode,
-						}
-					: undefined,
+			catalog: person === config.ownerEmail ? connectorsPages.owners(person) : undefined,
 			/** What they spent this month, in dollars, at the catalog's prices and the voices' settings' (`usage.ts`). */
 			spend: (): Promise<number> => costs.spentBy(person),
 			/**
