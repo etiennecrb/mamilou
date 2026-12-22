@@ -255,11 +255,9 @@ test("an answer's change to a note is undone from its chip, done again, and undo
 		const milk = { before: "1", after: "2", seen: String(note.revision) };
 		assert.equal((await app.fetch(undo(path, { ...milk, action: "undo" }))).status, 204);
 		assert.equal((await list())?.body, "- [ ] bread", "the version from before the answer is back");
-		assert.equal(
-			(await app.fetch(undo(path, { ...milk, action: "undo" }))).status,
-			409,
-			"a click sent twice finds the note moved",
-		);
+		const twice = await app.fetch(undo(path, { ...milk, action: "undo" }));
+		assert.equal(twice.status, 409, "a click sent twice finds the note moved");
+		assert.equal(await twice.text(), "Shopping list changed meanwhile: look at it again before undoing.");
 		[created, added] = await chips();
 		assert.equal(added?.[1], "undone");
 		assert.match(added?.[0] ?? "", /Undone in Shopping list<\/span><\/a><button[^>]*>Redo<\/button>/);
@@ -356,7 +354,9 @@ test("a note an answer started is given to the family from its chip by its owner
 		assert.equal((await give(started, garden.id, garden.revision, "marie.localhost")).status, 403);
 		await me.share(started, false);
 		// A chip drawn before the note changed, and a request that names no revision.
-		assert.equal((await give(started, garden.id, garden.revision - 1)).status, 409);
+		const late = await give(started, garden.id, garden.revision - 1);
+		assert.equal(late.status, 409);
+		assert.equal(await late.text(), "Garden list changed meanwhile: look at it again before giving it to the family.");
 		assert.equal((await give(started, garden.id, "")).status, 400);
 		// A note it started that the person made a project since: given from the project's menu, with its conversations.
 		const tent = await note("Camping list");

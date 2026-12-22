@@ -279,12 +279,27 @@ async function restoreWhere(
 }
 
 /**
+ * Note `id` as `audience` reads it, for a click on its chip, drawn at revision `seen`. Refused when it changed since:
+ * the person confirmed what the chip said, and a click sent twice finds the note already moved. `doing` says what
+ * waits.
+ */
+async function noteOfChip(tx: Tx, id: number, seen: number, doing: string, audience: Audience): Promise<Note> {
+	const current = notesFor(await tx.doc(Notes), audience).notes.find((note) => note.id === id);
+	if (current === undefined) {
+		throw new NoteError("There is no such note.");
+	}
+	if (current.revision !== seen) {
+		throw new NoteError(`${current.title} changed meanwhile: look at it again before ${doing}.`);
+	}
+	return current;
+}
+
+/**
  * Undo an answer's `edit` of note `id`, from its chip, or do it again (`redo`), for `audience`: put back the note's
  * version from before it, or the one it made, by `restoreVersion`'s rules, so what the note holds now becomes a version
  * in turn and nothing is lost. A note the answer created goes to the trash, and comes back from it. Refused when the
- * note changed since the chip was drawn at revision `seen`: the person confirmed what the chip said, and a click sent
- * twice finds the note already moved. A note the answer started that was given to the family since stays
- * (`givenSince`): its start undone would take it from everyone, after a question that said nothing of it.
+ * note changed since the chip was drawn (`noteOfChip`). A note the answer started that was given to the family since
+ * stays (`givenSince`): its start undone would take it from everyone, after a question that said nothing of it.
  */
 export async function undoEdit(
 	tx: Tx,
@@ -295,13 +310,7 @@ export async function undoEdit(
 	by: Source,
 	audience: Audience,
 ): Promise<Note> {
-	const current = notesFor(await tx.doc(Notes), audience).notes.find((note) => note.id === id);
-	if (current === undefined) {
-		throw new NoteError("There is no such note.");
-	}
-	if (current.revision !== seen) {
-		throw new NoteError(`${current.title} changed meanwhile: look at it again before undoing.`);
-	}
+	const current = await noteOfChip(tx, id, seen, "undoing", audience);
 	if (edit.before === undefined) {
 		const kept = (await tx.doc(NoteHistory, String(id), null)).versions;
 		if (!redo && givenSince(current, kept, edit.after)) {
@@ -321,17 +330,11 @@ export async function undoEdit(
 /**
  * Give note `id` to the family from its chip under the answer that started it, as its owner (`editNotes` refuses anyone
  * else): only a topic note of theirs, never a project, whose conversations would go with it, and not one in the trash.
- * Refused when the note changed since the chip was drawn at revision `seen`, as an undo is. Its earlier versions, each
- * saved while it was theirs, stay theirs (`reaches`).
+ * Refused when the note changed since the chip was drawn, as an undo is. Its earlier versions, each saved while it was
+ * theirs, stay theirs (`reaches`).
  */
 export async function shareFromChip(tx: Tx, id: number, seen: number, by: Source, audience: Audience): Promise<Note> {
-	const current = notesFor(await tx.doc(Notes), audience).notes.find((note) => note.id === id);
-	if (current === undefined) {
-		throw new NoteError("There is no such note.");
-	}
-	if (current.revision !== seen) {
-		throw new NoteError(`${current.title} changed meanwhile: look at it again before giving it to the family.`);
-	}
+	const current = await noteOfChip(tx, id, seen, "giving it to the family", audience);
 	if (current.owner === undefined) {
 		throw new NoteError(`${current.title} is the family's already.`);
 	}
