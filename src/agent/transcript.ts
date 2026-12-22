@@ -346,28 +346,27 @@ export async function turnEntries(conversation: Conversation, from: EntryId, to:
 }
 
 /**
- * How a turn ended, from its message (`from`) to its answer (`to`): failed, when its answer is an error, or with the
- * first line of its last text.
+ * How a turn ended: failed, when its answer is an error, or with the first line of its last text; and who wrote the
+ * messages moved up into it (`joined`), which have the same answer.
  */
-export async function turnEnd(
-	conversation: Conversation,
-	from: EntryId,
-	to: EntryId,
-): Promise<{ failed: boolean; error?: string; line?: string }> {
-	const messages = (await turnEntries(conversation, from, to)).flatMap(
-		(entry) => firstMessage(entry, "assistant") ?? [],
-	);
+type TurnEnd = { failed: boolean; error?: string; line?: string; joined: string[] };
+
+/** How the turn from message `from` to answer `to` ended. */
+export async function turnEnd(conversation: Conversation, from: EntryId, to: EntryId): Promise<TurnEnd> {
+	const entries = await turnEntries(conversation, from, to);
+	const joined = entries.flatMap((entry) => (entry.id !== from && isMessageEntry(entry) ? (byOf(entry) ?? []) : []));
+	const messages = entries.flatMap((entry) => firstMessage(entry, "assistant") ?? []);
 	const last = messages.at(-1);
 	if (last?.stopReason === "error") {
-		return { failed: true, ...(last.errorMessage === undefined ? {} : { error: last.errorMessage }) };
+		return { failed: true, ...(last.errorMessage === undefined ? {} : { error: last.errorMessage }), joined };
 	}
 	for (const message of messages.reverse()) {
 		const line = firstLineOf(message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"));
 		if (line !== undefined) {
-			return { failed: false, line };
+			return { failed: false, line, joined };
 		}
 	}
-	return { failed: false };
+	return { failed: false, joined };
 }
 
 /**
