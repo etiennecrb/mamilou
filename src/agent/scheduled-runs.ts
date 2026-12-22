@@ -3,7 +3,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ConversationId, Extension, Harness, Tx } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, EntryId, Extension, Harness, Tx } from "@earendil-works/pi-durable";
 import { type MessageKey, t } from "../i18n.ts";
 import { limitAfter } from "./caps.ts";
 import type { ClockHost, RunInput, RunOutcome } from "./clocks.ts";
@@ -102,7 +102,6 @@ export function scheduledRuns(
 		if (conversation === undefined || (await threadOf(input.conversation)).visibility !== "visible") {
 			return { state: "stopped" };
 		}
-		const people = await peopleNow();
 		const data: ScheduledData = {
 			schedule: input.schedule,
 			title: input.title,
@@ -112,6 +111,7 @@ export function scheduledRuns(
 			family: input.family,
 			...(input.by === undefined ? {} : { by: input.by }),
 		};
+		const people = await peopleNow();
 		const content = scheduledText(data, sentLine(now(), undefined, timeZone), {
 			page: `/c/${input.conversation}`,
 			...(input.owner === undefined ? {} : { owner: nameOf(people, input.owner) }),
@@ -151,16 +151,21 @@ export function scheduledRuns(
 			return { state: "failed", limit: stopped };
 		}
 		await recapTurn(conversation, settled.entry, settled.answer, language);
-		const end = await turnEnd(conversation, settled.entry, settled.answer);
+		return answeredAs(conversation, settled.entry, settled.answer);
+	}
+
+	/** How the run that message `from` started in `conversation` went, once it is answered, in `to`. */
+	async function answeredAs(conversation: Conversation, from: EntryId, to: EntryId): Promise<RunOutcome> {
+		const end = await turnEnd(conversation, from, to);
 		if (end.failed) {
 			return {
 				state: "failed",
 				...(end.error === undefined ? {} : { text: oneLine(visible(end.error), PREVIEW_MAX) }),
 			};
 		}
-		const paused = await reasonOf(conversation, settled.entry, settled.answer, SCHEDULE_PAUSE_TOOL);
+		const paused = await reasonOf(conversation, from, to, SCHEDULE_PAUSE_TOOL);
 		const pausing = paused === undefined ? {} : { paused };
-		const quiet = await reasonOf(conversation, settled.entry, settled.answer, NOTHING_TO_REPORT_TOOL);
+		const quiet = await reasonOf(conversation, from, to, NOTHING_TO_REPORT_TOOL);
 		if (quiet !== undefined) {
 			return { state: "quiet", text: quiet, ...pausing };
 		}
