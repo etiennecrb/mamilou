@@ -217,6 +217,12 @@ test("a message tells the model the notes it read that changed elsewhere, once, 
 		await send(second, "Anything else?", "since-else");
 		assert.doesNotMatch((await said(second)).text, /Notes changed/);
 
+		// A change made after a message, whose POST a flaky network then sends again: the next message still tells it.
+		await me.notes.edit({ note: `#${films.id}`, append: "- [ ] Heat" });
+		await send(second, "Anything else?", "since-else");
+		await send(second, "And now?", "since-now");
+		assert.match((await said(second)).text, /changed by Me: added "- \[ \] Heat"/);
+
 		// The transcript says, above the message, what the model was told.
 		const conversation = await me.get(first);
 		assert.ok(conversation);

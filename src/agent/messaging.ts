@@ -176,6 +176,12 @@ export function openingTitle(entry: EntryRecord): string | undefined {
 	return isMessageEntry(entry) ? titleFrom(textOfUserEntry(entry)) || undefined : undefined;
 }
 
+/** Inside the commit that places an input, records that its conversation has been told the notes' changes it tells. */
+type Saw = (tx: Tx) => Promise<void>;
+
+/** What the model reads of an input, once framed (`framed`), and what its commit records of what it tells. */
+type Framing = { content: string; saw: Saw };
+
 /** An input to the model: the entry it is placed as, or will be, and what the model reads. */
 type Input = { entry?: Pick<InputEntry, "kind" | "data">; content: UserInput };
 
@@ -260,11 +266,11 @@ type MessengerDeps = {
 		 */
 		beforeMessage(id: ConversationId): Promise<void>;
 		/**
-		 * Inside the commit that admits message `requestId` to conversation `id`, set its agent to the entry of MODELS it
-		 * goes out on, and say which when it is another than the last message's (`model-choice.ts`). `earlier`: whether
-		 * the conversation already has messages.
+		 * Inside the commit that admits a message to conversation `id`, before the admission, set its agent to the entry of
+		 * MODELS it goes out on, and say which when it is another than the last message's (`model-choice.ts`). `earlier`:
+		 * whether the conversation already has messages.
 		 */
-		switchModel(tx: Tx, id: ConversationId, requestId: string, earlier: boolean): Promise<ModelSwitch | undefined>;
+		switchModel(tx: Tx, id: ConversationId, earlier: boolean): Promise<ModelSwitch | undefined>;
 	};
 };
 
@@ -330,6 +336,11 @@ export function messenger(deps: MessengerDeps) {
 		}
 	}
 
+	/** Whether conversation `id` is kept as waiting on a question: read before `place`'s commit, as a snapshot is. */
+	async function isAsking(id: ConversationId): Promise<boolean> {
+		return ((await harness.snapshot(Asking, id, context))?.call ?? "") !== "";
+	}
+
 	/**
 	 * What the model gets for a message: its text alone, or with a line for each file (its path in the workspace when
 	 * there is one) and, without a computer, the text of text files. An image is never in the message: the app would
@@ -377,10 +388,10 @@ export function messenger(deps: MessengerDeps) {
 
 	/**
 	 * The notes `conversation` read or changed that someone else changed since it last saw them (`changeSince`), Family
-	 * aside, which its prompt holds whole; and `saw`, which records that it has been told, once the input that tells it
-	 * is placed.
+	 * aside, which its prompt holds whole; and `saw`, which records that it has been told, in the commit that places the
+	 * input that tells it.
 	 */
-	async function notesChanged(conversation: Conversation): Promise<{ changes: NoteChange[]; saw(): Promise<void> }> {
+	async function notesChanged(conversation: Conversation): Promise<{ changes: NoteChange[]; saw: Saw }> {
 		const { notes: seen, kept } = await notesSeen(conversation);
 		const visible = notesFor(await readNotes(harness, context), audienceOf(await threadOf(conversation.id)));
 		const changes: NoteChange[] = [];
@@ -396,21 +407,19 @@ export function messenger(deps: MessengerDeps) {
 				told.push(note);
 			}
 		}
-		const saw = async () => {
+		const saw: Saw = async (tx) => {
 			if (kept && told.length === 0) {
 				return;
 			}
 			const at = now();
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(NotesSeen, conversation.id);
-				// What the transcript said, kept from now on; a note tool may have written meanwhile, which stays.
-				for (const [key, last] of Object.entries(kept ? {} : seen)) {
-					doc.notes[key] ??= last;
-				}
-				for (const note of told) {
-					doc.notes[String(note.id)] = { revision: note.revision, at };
-				}
-			}, context);
+			const doc = await tx.doc(NotesSeen, conversation.id);
+			// What the transcript said, kept from now on; a note tool may have written meanwhile, which stays.
+			for (const [key, last] of Object.entries(kept ? {} : seen)) {
+				doc.notes[key] ??= last;
+			}
+			for (const note of told) {
+				doc.notes[String(note.id)] = { revision: note.revision, at };
+			}
 		};
 		return { changes, saw };
 	}
@@ -418,8 +427,8 @@ export function messenger(deps: MessengerDeps) {
 	/**
 	 * What the model reads of `person`'s input `content` in `conversation`: a <context> block first, which says when it
 	 * was sent (`sentLine`), the conversation's page and the notes changed meanwhile, then, in a shared conversation,
-	 * their name, as its `people` section says. With the changes it tells, for the transcript, and `saw`, to call once
-	 * the input is placed.
+	 * their name, as its `people` section says. With the changes it tells, for the transcript, and `saw`, for the commit
+	 * that places the input (`place`).
 	 */
 	async function framed(
 		conversation: Conversation,
@@ -427,7 +436,7 @@ export function messenger(deps: MessengerDeps) {
 		content: string,
 		replaces?: readonly string[],
 		named = true,
-	): Promise<{ content: string; changes: NoteChange[]; saw(): Promise<void> }> {
+	): Promise<Framing & { changes: NoteChange[] }> {
 		// Its page from the first message, so a note that records a decision links it in the edit that records it.
 		const lines = [
 			sentLine(now(), await lastMessageAt(conversation), timeZone),
@@ -451,9 +460,38 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
+	 * Inside a commit, before its first table write, place input `requestId` in conversation `conversation`: what the
+	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told,
+	 * and the question the conversation waited on is closed: one its own turn asks comes after. A conversation that is
+	 * not `asking` is not written to, since a commit that opens a document stores it.
+	 */
+	async function place(
+		tx: Tx,
+		conversation: Conversation,
+		{ content, saw }: Framing,
+		{ asking, ...input }: { requestId: string; entry: InputEntry; asking: boolean },
+	): Promise<SubmissionId> {
+		await saw(tx);
+		if (asking) {
+			(await tx.doc(Asking, conversation.id)).call = "";
+		}
+		return conversation.admit(tx, { type: "input", content, ...input });
+	}
+
+	/** Submission `id` of conversation `conversation`, which a commit has just admitted. */
+	async function submissionOf(conversation: Conversation, id: SubmissionId): Promise<Submission> {
+		const submission = await harness.submission(id, context);
+		if (submission === undefined) {
+			throw new Error(`message ${id} of conversation ${conversation.id} is gone`);
+		}
+		return submission;
+	}
+
+	/**
 	 * Submit `person`'s message, naming the conversation when it is the first one, on the entry of MODELS picked for
 	 * the conversation. A version of an earlier message says, for the model alone, what the answers it replaces did
-	 * (`replaces`, the labels of their steps).
+	 * (`replaces`, the labels of their steps). A message sent before with this request ID, by a POST a flaky network
+	 * then repeats, changes nothing: the first request did all of it, and watches for the answer.
 	 */
 	async function sendMessage(
 		conversation: Conversation,
@@ -498,23 +536,20 @@ export function messenger(deps: MessengerDeps) {
 		// Every message says who wrote it, for the transcript, shared now or later, and the notes changed meanwhile.
 		const since = framing.changes.map(shownChange);
 		const data: MessageData = { text: message.text, files, by: person, ...(since.length === 0 ? {} : { since }) };
-		// Read before the message goes: its turn may ask again before the mark is cleared.
-		const waitedOn = await askedNow(conversation.id);
 		// The limits count every response stored so far.
 		await limits.recorded();
 		await judgeLeftovers(conversation);
-		// The request ID makes a retried POST (a flaky network) land only once. The entry it goes out on is set in the
-		// same commit, so the model, the message and what it says of the entry agree, or none of them is stored. A
-		// message a limit keeps from the model is stored in that commit too, with its notice, and goes no further. Sent
-		// while a run goes on, it is queued, and judged when that run ends (`caps.ts`): its entry and its notice written
-		// now would land between the run's steps.
+		const asking = await isAsking(conversation.id);
+		// All of it in one commit, so that the message, the model it goes out on, what it says of both and what the
+		// conversation keeps of it agree, or nothing is stored. A message a limit keeps from the model is stored in that
+		// commit too, with its notice, and goes no further. Sent while a run goes on, it is queued, and judged when that
+		// run ends (`caps.ts`): its entry and its notice written now would land between the run's steps.
 		const admitted = await harness.commit(async (tx) => {
-			const sent = await tx.submissionByRequest(conversation.id, requestId);
-			if (sent?.type === "write") {
+			if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) {
 				return undefined;
 			}
 			const idle = (await tx.doc(LiveDoc, conversation.id)).run === undefined;
-			const limit = sent === undefined && idle ? await limits.refusalIn(tx, conversation.id, person) : undefined;
+			const limit = idle ? await limits.refusalIn(tx, conversation.id, person) : undefined;
 			if (limit !== undefined) {
 				await withholdIn(
 					tx,
@@ -526,40 +561,31 @@ export function messenger(deps: MessengerDeps) {
 				);
 				return undefined;
 			}
-			const model = await switchModel(tx, conversation.id, requestId, earlier);
+			// A run that had nothing to report, or that a monthly cap kept from the model, joins the lists once someone
+			// writes in it.
+			if ((await tx.doc(Thread, conversation.id)).quiet === true) {
+				for (const version of await versionsOf(tx, conversation.id)) {
+					delete (await tx.doc(Thread, version)).quiet;
+				}
+			}
+			const model = await switchModel(tx, conversation.id, earlier);
 			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };
-			return conversation.admit(tx, { type: "input", content: framing.content, requestId, entry });
+			return place(tx, conversation, framing, { requestId, entry, asking });
 		}, context);
 		if (admitted === undefined) {
 			return;
 		}
-		const submission = await harness.submission(admitted, context);
-		if (submission === undefined) {
-			throw new Error(`message ${admitted} of conversation ${conversation.id} is gone`);
-		}
-		await framing.saw();
 		if (first) {
 			// The title is a background call: the answer must not wait for it.
 			void nameConversation(conversation, text);
 		}
-		// A run that had nothing to report, or that a monthly cap kept from the model, joins the lists once someone writes
-		// in it.
-		if ((await threadOf(conversation.id)).quiet === true) {
-			await harness.commit(async (tx) => {
-				for (const version of await versionsOf(tx, conversation.id)) {
-					delete (await tx.doc(Thread, version)).quiet;
-				}
-			}, context);
-		}
-		await stopAsking(conversation.id, waitedOn);
-		watchAnswer(conversation, submission, text, language, person);
+		watchAnswer(conversation, await submissionOf(conversation, admitted), text, language, person);
 	}
 
 	/**
 	 * Send the person's decision on a card as their next message: `text` for the model, framed with what changed in the
 	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry; `fromApp`, for
-	 * a screen's message, which is never named as the person's in a shared conversation. The question the
-	 * conversation waited on is closed, and the answer watched.
+	 * a screen's message, which is never named as the person's in a shared conversation. Its answer is watched.
 	 */
 	async function sendDecision(
 		conversation: Conversation,
@@ -570,15 +596,11 @@ export function messenger(deps: MessengerDeps) {
 		await beforeMessage(conversation.id);
 		await judgeLeftovers(conversation);
 		const framing = await framed(conversation, person, decision.text, undefined, decision.fromApp !== true);
-		// Read before the message goes: its turn may ask again before the mark is cleared.
-		const waitedOn = await askedNow(conversation.id);
-		const submission = await conversation.submit(
-			{ type: "input", content: framing.content, requestId: decision.requestId, entry: decision.entry },
-			context,
-		);
-		await framing.saw();
-		await stopAsking(conversation.id, waitedOn);
-		watchAnswer(conversation, submission, quoteOf({ ...decision, content: decision.text }, language), language, person);
+		const { requestId, text, entry } = decision;
+		const input = { requestId, entry, asking: await isAsking(conversation.id) };
+		const admitted = await harness.commit((tx) => place(tx, conversation, framing, input), context);
+		const submission = await submissionOf(conversation, admitted);
+		watchAnswer(conversation, submission, quoteOf({ entry, content: text }, language), language, person);
 		return "sent";
 	}
 
@@ -660,27 +682,6 @@ export function messenger(deps: MessengerDeps) {
 			return limit;
 		}, context);
 		return typeof kept === "object" ? await limitAfter(conversation, kept.written, context) : kept;
-	}
-
-	/** The call of the question conversation `id` waits on, or "" for none. */
-	async function askedNow(id: ConversationId): Promise<string> {
-		return (await harness.snapshot(Asking, id, context))?.call ?? "";
-	}
-
-	/**
-	 * The person wrote: the conversation no longer waits on the question `asked` named before they did. One that waited
-	 * on none is not written to, and a question the new turn has asked since stays.
-	 */
-	async function stopAsking(id: ConversationId, asked: string): Promise<void> {
-		if (asked === "") {
-			return;
-		}
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Asking, id);
-			if (doc.call === asked) {
-				doc.call = "";
-			}
-		}, context);
 	}
 
 	/**

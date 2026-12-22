@@ -101,8 +101,14 @@ test("an answer notifies its writer's devices, a question urgently, and nothing 
 		assert.equal(asked?.urgency, "high");
 		assert.equal(asked?.message.notification.body, "Which room should we start with?");
 
-		// Nothing while a page shows it; once hidden, notifications come again.
+		// The same message again, from a flaky network: it was answered, and its writer told.
 		await settled(agent, id);
+		await me.send(conversation, { text: "ask me", files: [] }, "notify-ask", "en");
+		await settled(agent, id);
+		assert.equal(pushed.length, 2, "told once");
+		assert.equal((await me.list("en")).find((chat) => chat.id === id)?.waiting, true, "the question still waits");
+
+		// Nothing while a page shows it; once hidden, notifications come again.
 		me.reading(id, "page-12345678", true);
 		await me.send(conversation, { text: "and now?", files: [] }, "notify-reading", "en");
 		await settled(agent, id);
