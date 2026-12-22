@@ -14,7 +14,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `docs/` | `configuration.md`, every environment variable; `trust-model.md`, each boundary and its limits; `assets/`, the README's pictures |
 | `SECURITY.md`, `CONTRIBUTING.md` | How to report a vulnerability, and why pull requests are closed for now |
 | `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (a page's frame in `frame.tsx`, its content in `contents.tsx`, a change's answer in `changes.tsx`) and the live updates (`stream.ts`) |
-| `src/agent/` | The assistant on Pi Durable: conversations, notes, schedules, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP |
+| `src/agent/` | The assistant on Pi Durable: conversations, notes, schedules, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP. `agent.ts` puts it together; the modules of one subject start alike (`apps-…`, `catalog-…`, `note-…`), and its `…-model.ts` holds its shapes and names |
 | `src/ui/` | The pages, in Hono JSX |
 | `src/config.ts`, `src/i18n.ts` | The environment variables, and the English and French copy |
 | `public/` | The page's client modules (`app/`), the service worker, the icons and the manifest |
@@ -24,7 +24,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `docker/` | The images: `Dockerfile` and the entrypoint that runs the app, beside the Cloudflare Tunnel connector when a tunnel token is set; `sandbox.Dockerfile`, the local sandbox's, one container per conversation; `tailscale-serve.json`, how the compose file's Tailscale container serves the app |
 | `compose.yaml`, `.env.example` | Self-hosting on one machine with Docker Compose: the app, its sandbox image, a way in (Tailscale or Cloudflare) and, in the `apps` profile, the deployment's own Cliquet; and the settings it reads from `.env` |
 | `website/`, `wrangler.jsonc` | The public site, on Cloudflare: `public/`, the landing page, its styles and its pictures, with no build step; `docs/`, the docs' Markdown, which Zensical builds into `public/docs/` with `zensical.toml` and `docs-theme/`; and how Cloudflare builds and serves them |
-| `test/` | `node:test` files, one per area |
+| `test/` | `node:test` files, one per area, and what several of them share (`…-fixture.ts`) |
 
 ## Commands
 
