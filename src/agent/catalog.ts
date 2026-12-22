@@ -451,7 +451,9 @@ function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">
 		// Whether a tool draws screens, not with which page: the service names a page by its content, and the app reads
 		// the one it names now (`rendererUri` in `apps.ts`), so a new version of it is no change to review.
 		(a.resourceUri === undefined) === (b.resourceUri === undefined) &&
-		JSON.stringify(a.inputSchema) === JSON.stringify(b.inputSchema);
+		JSON.stringify(a.inputSchema) === JSON.stringify(b.inputSchema) &&
+		// What the server says a call does, which its mode was proposed from.
+		JSON.stringify(a.annotations ?? {}) === JSON.stringify(b.annotations ?? {});
 	return {
 		added: next.tools.filter((tool) => !before.has(tool.name)).map((tool) => tool.name),
 		removed: entry.tools.filter((tool) => !after.has(tool.name)).map((tool) => tool.name),

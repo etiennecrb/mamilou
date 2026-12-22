@@ -542,6 +542,26 @@ test("a tool's new screens' page is no change to review, while gaining or losing
 	);
 });
 
+test("a tool that now says it destroys something is a change to review, though its mode stays the owner's", async () => {
+	let listed: Tool[] = [tool("purge", { annotations: { readOnlyHint: true } })];
+	await withCatalog(
+		async (owned) => {
+			const form = { label: "Files", sentence: "files", address: "https://files.example/mcp" };
+			const made = await owned.confirm("me@localhost", await owned.propose("me@localhost", form), {
+				modes: {},
+				sentence: "yours",
+			});
+			const same = await owned.review(await owned.reread("me@localhost", made));
+			assert.deepEqual(same?.changes?.changed, []);
+			listed = [tool("purge", { annotations: { destructiveHint: true } })];
+			const turned = await owned.review(await owned.reread("me@localhost", made));
+			assert.deepEqual(turned?.changes?.changed, ["purge"]);
+			assert.equal(turned?.tools[0]?.mode, "always");
+		},
+		() => ({ tools: listed }),
+	);
+});
+
 test("a stored catalog with an entry marked as the family's apps service migrates: the entry is a plain connector with its id and its builder's tools Never, and the owner's modes go to the built-in's tools", async () => {
 	const tools = (modes: Record<string, string>) =>
 		Object.entries(modes).map(([name, mode]) => ({ name, description: name, inputSchema: { type: "object" }, mode }));
