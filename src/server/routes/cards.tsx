@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { QUESTIONS_MAX, type Reply } from "../../agent/ask.ts";
-import { CREATE_MAX } from "../../agent/calendar.ts";
+import { CREATE_MAX } from "../../agent/calendar-model.ts";
 import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
 
 /** The call a card's form answers: a provider's own call ID, only ever compared with the ones stored. */

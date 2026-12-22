@@ -4,7 +4,7 @@
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { SCREEN_MESSAGE } from "./apps-model.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
-import { CALENDAR_ANSWER } from "./calendar.ts";
+import { CALENDAR_ANSWER } from "./calendar-model.ts";
 import type { StoredFile } from "./files.ts";
 import { SCHEDULED, SCHEDULING } from "./schedules.ts";
 

@@ -5,7 +5,7 @@
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { ANSWER, type AnswerData, type ApprovalDetails, GRANT, type GrantData } from "../agent/ask.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/calendar.ts";
+import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/calendar-model.ts";
 import type { LibraryRequestDetails } from "../agent/library.ts";
 import { isMessageEntry } from "../agent/message-model.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";

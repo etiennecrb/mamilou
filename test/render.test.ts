@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
 import { APPROVAL, GRANT } from "../src/agent/ask.ts";
-import { CALENDAR_ANSWER } from "../src/agent/calendar.ts";
+import { CALENDAR_ANSWER } from "../src/agent/calendar-model.ts";
 import type { ChatSummary } from "../src/agent/chat-list.ts";
 import { initialNotes, type Note } from "../src/agent/note-model.ts";
 import { SCHEDULING } from "../src/agent/schedules.ts";

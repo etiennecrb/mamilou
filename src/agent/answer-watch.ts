@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ASK_TOOL, Asking, questionsOf } from "./ask.ts";
-import { CALENDAR_PROPOSAL_TOOLS } from "./calendar.ts";
+import { CALENDAR_PROPOSAL_TOOLS } from "./calendar-model.ts";
 import { isLimit, limitAfter } from "./caps.ts";
 import { Allowed } from "./connector-model.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";

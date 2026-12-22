@@ -3,7 +3,7 @@
 // another message, it stays as a record, the events written ticked.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { type CalendarAnswerData, type EventView, type Proposal, proposedEvents } from "../agent/calendar.ts";
+import { type CalendarAnswerData, type EventView, type Proposal, proposedEvents } from "../agent/calendar-model.ts";
 import { DAY } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";

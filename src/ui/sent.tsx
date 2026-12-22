@@ -6,7 +6,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
 import { ANSWER, type AnswerData, APPROVAL, type ApprovalData, GRANT, type GrantData } from "../agent/ask.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar.ts";
+import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar-model.ts";
 import { nameOf } from "../agent/people.ts";
 import { SCHEDULED, SCHEDULING, type ScheduledData, type SchedulingData } from "../agent/schedules.ts";
 import { withoutContext } from "../agent/text.ts";

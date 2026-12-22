@@ -2,24 +2,159 @@
 // so.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, Harness } from "@earendil-works/pi-durable";
+import { type Conversation, type ConversationId, defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
+import { changesOf, writeOf } from "./calendar-events.ts";
 import {
-	beginWrite,
 	CALENDAR_ANSWER,
+	CALENDAR_LIST_TOOL,
 	CALENDAR_PROPOSAL_TOOLS,
 	type CalendarAnswerData,
-	decidedAll,
-	decisionText,
+	type Decided,
+	type Proposal,
 	proposalOf,
 	proposedEvents,
-	writeProposal,
-} from "./calendar.ts";
-import type { CalendarClient } from "./google-calendar.ts";
+} from "./calendar-model.ts";
+import { type CalendarClient, CalendarError, type GoogleEvent, UnansweredWrite } from "./google-calendar.ts";
 import type { Messenger } from "./messaging.ts";
 import { oneDecisionAtATime, openProposals, sentBefore } from "./transcript.ts";
 
 const context = BACKGROUND_CONTEXT;
+
+/**
+ * The calls whose change the app began to write, in each conversation: one found here with no decision after it was
+ * interrupted, and may or may not have been made. A few call IDs: stored whole, the latest ones only.
+ */
+const CalendarWrites = defineDoc<{ calls: string[] }>({
+	kind: "app.calendar-writes",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({ calls: [] }),
+	checkpointWhen: () => true,
+});
+const WRITES_KEPT = 100;
+
+/** Records that the app begins to write `call`'s change, inside a commit; `false` when it already began once. */
+async function beginWrite(tx: Tx, id: ConversationId, call: string): Promise<boolean> {
+	const doc = await tx.doc(CalendarWrites, id);
+	if (doc.calls.includes(call)) {
+		return false;
+	}
+	doc.calls = [...doc.calls, call].slice(-WRITES_KEPT);
+	return true;
+}
+
+/** The event's page in Google Calendar, when Google gave one that is. */
+function linkOf(event: GoogleEvent): string | undefined {
+	return event.htmlLink?.startsWith("https://www.google.com/calendar/event?") === true ? event.htmlLink : undefined;
+}
+
+/** Why Google refused a change, or left it unknown, in words the model and the person can act on. */
+function refusalOf(error: unknown): string {
+	if (error instanceof CalendarError) {
+		switch (error.status) {
+			case 412:
+				return "the event changed since the card was shown, so it was left as it is";
+			case 404:
+			case 410:
+				return "the event is no longer in the calendar";
+			case 403:
+				return `${error.message}; the service account needs "Make changes to events" on the family calendar`;
+		}
+		return error.message;
+	}
+	return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Write the events of `proposal` the person picked (`picked`, by their place in the card), one after another, and say
+ * what became of each; the others are refused. An event Google refuses is `failed`, one it gives no clear answer to is
+ * `unknown`, and the next ones are still tried.
+ */
+export async function writeProposal(
+	client: CalendarClient,
+	proposal: Proposal,
+	picked: ReadonlySet<number>,
+	timeZone: string,
+): Promise<Decided[]> {
+	const decided: Decided[] = [];
+	for (const [index, event] of proposedEvents(proposal).entries()) {
+		if (!picked.has(index)) {
+			decided.push({ title: event.title, result: "refused" });
+			continue;
+		}
+		try {
+			if (proposal.action === "create") {
+				const made = await client.insert(writeOf(event, timeZone));
+				const link = linkOf(made);
+				decided.push({ title: event.title, result: "done", eventId: made.id, ...(link ? { link } : {}) });
+			} else if (proposal.action === "update") {
+				const changes = changesOf(proposal.before, proposal.after, timeZone);
+				const made = await client.patch(proposal.eventId, proposal.etag, changes);
+				const link = linkOf(made);
+				decided.push({ title: event.title, result: "done", eventId: made.id, ...(link ? { link } : {}) });
+			} else {
+				await client.remove(proposal.eventId, proposal.etag);
+				decided.push({ title: event.title, result: "done", eventId: proposal.eventId });
+			}
+		} catch (error) {
+			const result = error instanceof UnansweredWrite ? "unknown" : "failed";
+			decided.push({ title: event.title, result, error: refusalOf(error) });
+		}
+	}
+	return decided;
+}
+
+/** Every event of `proposal` with one result: refused by the person, or written by an attempt that was interrupted. */
+function decidedAll(proposal: Proposal, result: "refused" | "unknown", picked?: ReadonlySet<number>): Decided[] {
+	return proposedEvents(proposal).map((event, index) => ({
+		title: event.title,
+		result: picked === undefined || picked.has(index) ? result : "refused",
+	}));
+}
+
+/**
+ * What the model reads of the person's decision: each event, what became of it, and, when other cards of the turn
+ * closed unanswered with it, that they did.
+ */
+export function decisionText(data: CalendarAnswerData, closed: readonly string[] = []): string {
+	const done: Record<Proposal["action"], (quoted: string, id: string) => string> = {
+		create: (quoted, id) => `${quoted} is in the family calendar${id}.`,
+		update: (quoted, id) => `${quoted} is changed${id}.`,
+		delete: (quoted) => `${quoted} is deleted from the family calendar.`,
+	};
+	const refused: Record<Proposal["action"], (quoted: string) => string> = {
+		create: (quoted) => `I did not approve adding ${quoted}: leave it out.`,
+		update: (quoted) => `I did not approve changing ${quoted}: leave it as it is.`,
+		delete: (quoted) => `I did not approve deleting ${quoted}: leave it as it is.`,
+	};
+	const lines = data.events.map((event) => {
+		const quoted = JSON.stringify(event.title);
+		if (event.result === "done") {
+			return done[data.action](quoted, event.eventId === undefined ? "" : ` (id ${event.eventId})`);
+		}
+		if (event.result === "refused") {
+			return refused[data.action](quoted);
+		}
+		if (event.result === "failed") {
+			return `Google Calendar refused ${quoted}: ${event.error ?? "no reason given"}. Nothing was changed for it.`;
+		}
+		const why =
+			event.error === undefined
+				? "the app stopped while writing it"
+				: `Google Calendar gave no clear answer (${event.error})`;
+		return `${quoted} may or may not be written: ${why}. Check with ${CALENDAR_LIST_TOOL} before proposing it again.`;
+	});
+	const approved = data.events.some((event) => event.result !== "refused");
+	if (closed.length > 0) {
+		lines.push(
+			`Your other proposals of that turn were closed unanswered: ${closed.map((title) => JSON.stringify(title)).join(", ")}. Propose them again, one at a time, if they are still wanted.`,
+		);
+	}
+	return [approved ? "I approved your proposal." : "", ...lines].filter((line) => line !== "").join("\n");
+}
 
 type CalendarDecisionsDeps = {
 	harness: Harness;
