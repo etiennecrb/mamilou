@@ -78,7 +78,7 @@ type Keys = Omit<Connectors, "call"> & {
 	 * What the faux authorization server answers a request of a call's sign-in to `path` with, when set and it answers:
 	 * else what it always does, new tokens at a renewal included.
 	 */
-	authorization: { answer?: (path: string) => Promise<Response | undefined> };
+	authorization: { answer?: (path: string, init: RequestInit) => Promise<Response | undefined> };
 	/**
 	 * What happens once, when set, after the faux server heard a request and before it answers: one of JSON-RPC method
 	 * `method` when given, else one it refuses.
@@ -187,7 +187,7 @@ async function withKeys(
 						if (String(input) === address) {
 							return server(init);
 						}
-						const answered = await authorization.answer?.(new URL(String(input)).pathname);
+						const answered = await authorization.answer?.(new URL(String(input)).pathname, init ?? {});
 						return answered ?? devSignInFetch(APP)(input, init);
 					}
 				: undefined,
@@ -352,14 +352,14 @@ async function assertKeyEnded(keys: Keys, id: string, signIn: boolean): Promise<
 }
 
 /**
- * Ann's sign-in to connector `signed` ended during her call: it keeps its client and the server's metadata, but no
- * token, nor a state or verifier the call left; Settings offers her Connect again; and her next call is refused before
- * any request, though her connection may still be open.
+ * Ann's sign-in to connector `signed` ended during her call: it keeps what is `left`, its client and the server's
+ * metadata, but no token, nor a state or verifier the call left; Settings offers her Connect again; and her next call
+ * is refused before any request, though her connection may still be open.
  */
-async function assertEnded(keys: Keys): Promise<void> {
+async function assertEnded(keys: Keys, left = ["clientInformation", "discovery", "serverUrl"]): Promise<void> {
 	const { connected, state } = await annsSignIn(keys);
 	assert.equal(connected, false, "her sign-in is not connected");
-	assert.deepEqual(Object.keys(state ?? {}).sort(), ["clientInformation", "discovery", "serverUrl"]);
+	assert.deepEqual(Object.keys(state ?? {}).sort(), left);
 	const settings = await annsSettings(keys);
 	assert.match(settings, /hx-post="\/settings\/connectors\/signed\/connect"/, "Settings offers Connect again");
 	assert.doesNotMatch(settings, /\/settings\/connectors\/signed\/disconnect/);
@@ -416,6 +416,29 @@ test("a sign-in whose renewal the server refuses ends the same way, with no stat
 			assert.equal(renewals, 1, "its renewal was asked, and refused");
 			assert.deepEqual(keys.fresh(), ["ann-token"], "her token went, and was refused");
 			await assertEnded(keys);
+		},
+		APP,
+	);
+});
+
+test("a sign-in whose server forgot the app's client, and registers it no more, ends too", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			let registrations = 0;
+			keys.authorization.answer = async (path) => {
+				if (path === "/token") {
+					return Response.json({ error: "invalid_client" }, { status: 401 });
+				}
+				registrations += path === "/register" ? 1 : 0;
+				return path === "/register" && registrations > 1 ? new Response("closed", { status: 403 }) : undefined;
+			};
+			await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+			keys.refusing.set("ann-token", 401);
+			await assert.rejects(keys.call("signed", "ann"), /client registration failed with status 403/);
+			assert.equal(registrations, 2, "a new client was asked for, once the server had forgotten the first");
+			keys.fresh();
+			await assertEnded(keys, ["discovery", "serverUrl"]);
 		},
 		APP,
 	);
@@ -499,6 +522,122 @@ test("a sign-in made again while a refused one is being ended keeps its new toke
 				sent.length > 0 && sent.every((key) => key === "ann-new-token"),
 				"her next call goes with her new token",
 			);
+		},
+		APP,
+	);
+});
+
+test("a renewal answered after Ann disconnected or signed in again leaves what she has now as it is", async () => {
+	const renewed = async () =>
+		Response.json({ access_token: "ann-renewed", token_type: "Bearer", refresh_token: "ann-renewed-refresh" });
+	const refused = async () => Response.json({ error: "invalid_grant" }, { status: 400 });
+	const other = { access_token: "other-token", refresh_token: "other-refresh" };
+	const meanwhile: [string, () => Promise<Response>, (keys: Keys) => Promise<void>, string | undefined][] = [
+		["signed in again, the old sign-in's renewal refused", refused, (keys) => signedIn(keys, other), "other-token"],
+		["signed in as another account", renewed, (keys) => signedIn(keys, other), "other-token"],
+		["disconnected", renewed, (keys) => keys.signing.disconnect(ANN, "signed"), undefined],
+		[
+			"disconnected, and left the sign-in page open",
+			renewed,
+			async (keys) => {
+				await keys.signing.disconnect(ANN, "signed");
+				await keys.signing.begin({ person: ANN, connector: "signed" });
+			},
+			undefined,
+		],
+	];
+	for (const [what, answer, does, token] of meanwhile) {
+		await withKeys(
+			[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+			async (keys) => {
+				keys.authorization.answer = async (path) => {
+					if (path !== "/token") {
+						return undefined;
+					}
+					await does(keys);
+					return answer();
+				};
+				await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+				keys.refusing.set("ann-token", 401);
+				await keys.call("signed", "ann").catch(() => undefined);
+				const { connected, state } = await annsSignIn(keys);
+				assert.equal(state?.tokens?.access_token, token, what);
+				assert.equal(connected ?? false, token !== undefined, what);
+				keys.fresh();
+				const next = await keys.call("signed", "ann");
+				assert.equal(next.isError, token === undefined, what);
+				assert.ok(
+					keys.fresh().every((key) => key === token),
+					`${what}: her next call goes with what she has now, or not at all`,
+				);
+			},
+			APP,
+		);
+	}
+});
+
+test("two connections whose token is refused at once wait for one renewal, a refresh token being good once", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			const asked: (string | null)[] = [];
+			keys.authorization.answer = async (path, init) => {
+				if (path !== "/token") {
+					return undefined;
+				}
+				asked.push(new URLSearchParams(String(init.body)).get("refresh_token"));
+				return asked.length === 1
+					? Response.json({ access_token: "renewed", token_type: "Bearer", refresh_token: "next-refresh" })
+					: Response.json({ error: "invalid_grant" }, { status: 400 });
+			};
+			await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+			keys.refusing.set("ann-token", 401);
+			// Her call's connection, and the one that reads the connector again as her.
+			const [call, review] = await Promise.all([keys.call("signed", "ann"), keys.owned.reread(ANN, "signed")]);
+			assert.equal(call.isError, false);
+			assert.ok(await keys.owned.review(review));
+			assert.deepEqual(asked, ["ann-refresh"]);
+			const { connected, state } = await annsSignIn(keys);
+			assert.equal(connected, true);
+			assert.equal(state?.tokens?.refresh_token, "next-refresh");
+		},
+		APP,
+	);
+});
+
+test("a renewal the authorization server never answers is given up, and the next call asks again", async () => {
+	await withKeys(
+		[entry("signed", DEV_SIGN_IN_ADDRESS, { signIn: {} })],
+		async (keys) => {
+			let answering = false;
+			const signals: RequestInit["signal"][] = [];
+			keys.authorization.answer = async (path, init) => {
+				if (path !== "/token" || answering) {
+					return undefined;
+				}
+				signals.push(init.signal);
+				// Settles only when the request is given up, as fetch does.
+				return new Promise((_resolve, reject) => {
+					const giveUp = () => reject(new TypeError("fetch failed"));
+					return init.signal ? init.signal.addEventListener("abort", giveUp) : giveUp();
+				});
+			};
+			await signedIn(keys, { access_token: "ann-token", refresh_token: "ann-refresh" });
+			keys.refusing.set("ann-token", 401);
+			const soon = mock.method(AbortSignal, "timeout", () => {
+				const controller = new AbortController();
+				setImmediate(() => controller.abort());
+				return controller.signal;
+			});
+			try {
+				assert.deepEqual(await keys.call("signed", "ann"), HELD);
+			} finally {
+				soon.mock.restore();
+			}
+			assert.equal(signals.length, 1);
+			assert.ok(signals[0], "the request is one that can be given up");
+			answering = true;
+			assert.equal((await keys.call("signed", "ann")).isError, false);
 		},
 		APP,
 	);
