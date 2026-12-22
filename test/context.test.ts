@@ -21,7 +21,8 @@ for (const name of ["SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD", "IDENTITY_HEADER", "
 after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true }));
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
+const { lastMessageAt, viewState } = await import("../src/agent/transcript.ts");
+const { NOTICE } = await import("../src/agent/steps.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { applyEdit } = await import("../src/agent/note-edit.ts");
 const { changeSince, changeText } = await import("../src/agent/note-changes.ts");
@@ -85,6 +86,26 @@ test("every message reaches the model after a context block, which the transcrip
 			["Hello there", "And again"],
 			"the page shows the message as it was written",
 		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("the previous message is found behind any number of notices, so the next one still says how long ago it was", async () => {
+	const agent = await openAgent();
+	const me = agent.as("me@localhost");
+	try {
+		const id = await me.start({ text: "Hello there", files: [] }, "context-notices", "en");
+		const conversation = await me.get(id);
+		assert.ok(conversation);
+		await conversation.waitForIdle(context);
+		const answered = await lastMessageAt(conversation);
+		assert.ok(answered !== undefined);
+		for (let written = 0; written < 30; written++) {
+			const entry = { kind: NOTICE, data: { text: `Notice ${written}` } };
+			await conversation.submit({ type: "write", entry }, context);
+		}
+		assert.equal(await lastMessageAt(conversation), answered);
 	} finally {
 		await agent.close();
 	}
