@@ -3,6 +3,7 @@ people bring: a phone's photo, a scanner's page stored sideways, a template with
 the sandbox's image, where scripts/sandbox-check.sh runs it, and writes in the folder it is run from.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from docx import Document
 from docx.oxml.ns import nsdecls as word_names
 from docx.oxml.ns import qn as word_tag
 from docx.shared import Cm
+from openpyxl import Workbook
 from PIL import Image
 from PIL.ImageCms import ImageCmsProfile, createProfile
 from pptx import Presentation
@@ -165,6 +167,16 @@ class Documents(unittest.TestCase):
         before = Path("text.odt").read_bytes()
         self.assertIn("a name ending in .docx", run("docx/update_fields.py", "text.odt").stderr)
         self.assertEqual(Path("text.odt").read_bytes(), before)
+
+
+class Sheets(unittest.TestCase):
+    def test_an_empty_text_is_a_formulas_result(self):
+        book = Workbook()
+        book.active["A1"], book.active["A2"] = '=IF(B1=0,"",1/B1)', "=1+1"
+        book.save("guard.xlsx")
+        self.assertIn(",1/B1) -> ?\n  A2 =1+1 -> ?\n", run("xlsx/xlsx_inspect.py", "guard.xlsx").stdout)
+        self.assertNotIn("formulas_without_result", json.loads(run("xlsx/recalc.py", "guard.xlsx").stdout))
+        self.assertIn(",1/B1) -> ''\n  A2 =1+1 -> 2\n", run("xlsx/xlsx_inspect.py", "guard.xlsx").stdout)
 
 
 if __name__ == "__main__":

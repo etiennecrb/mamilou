@@ -128,7 +128,8 @@ def report(path: Path) -> dict:
                 result = value.value
                 if isinstance(result, str) and result in ERRORS:
                     errors.setdefault(result, []).append(where)
-                elif result is None and len(empty) < SHOWN_PER_KIND:
+                # openpyxl reads an empty text as None too, from a cell of text ("str").
+                elif result is None and value.data_type != "str" and len(empty) < SHOWN_PER_KIND:
                     empty.append(where)
     shown = {kind: cells[:SHOWN_PER_KIND] for kind, cells in errors.items()}
     summary = {"formulas": count, "cells_in_error": sum(len(cells) for cells in errors.values()), "errors": shown}
