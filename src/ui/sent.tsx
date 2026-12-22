@@ -1,7 +1,7 @@
 // What the person sent without typing it in the composer, by the kind of its entry: their answers to the cards, and
 // what a schedule or an app's screen sent where they would have written.
 
-import type { ToolCall } from "@earendil-works/pi-ai";
+import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
@@ -9,14 +9,16 @@ import { ANSWER, type AnswerData, APPROVAL, type ApprovalData, GRANT, type Grant
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar.ts";
 import { nameOf } from "../agent/people.ts";
 import { SCHEDULED, SCHEDULING, type ScheduledData, type SchedulingData } from "../agent/schedules.ts";
+import { withoutContext } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { Language } from "../i18n.ts";
 import { approvalLine } from "./approval.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";
 import { type GrantDraw, grantLine } from "./library.tsx";
-import { type Authors, authorName, OwnBubble } from "./message.tsx";
+import { type Authors, authorName, OwnBubble, type Waiting } from "./message.tsx";
 import { ScheduledBubble, schedulingLine } from "./scheduled.tsx";
+import { textOf } from "./turn.tsx";
 
 export type SentDraw = {
 	language: Language;
@@ -27,18 +29,32 @@ export type SentDraw = {
 	files: GrantDraw["files"];
 	/** The calls the answers are to, by id: a held one's arguments name its step as its card did. */
 	asked: ReadonlyMap<string, ToolCall>;
+	/** How it waits, while it is in the queue. */
+	queued?: Waiting;
 };
 
-/** `entry` as its bubble, or nothing when it is a message typed in the composer. */
+/** A message of Pi's own, which names nobody: the conversation's owner's. */
+export function plainBubble(content: UserMessage["content"], { language, authors, queued }: SentDraw): Child {
+	return (
+		<OwnBubble
+			text={withoutContext(textOf(content, language))}
+			author={authorName(authors, undefined)}
+			queued={queued}
+			language={language}
+		/>
+	);
+}
+
+/** `entry` as its bubble, or nothing when it is a message typed in the composer, or one of Pi's own. */
 export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: SentDraw): Child | undefined {
-	const { language, authors } = draw;
+	const { language, authors, queued } = draw;
 	const said = (by: string | undefined, text: string) => (
-		<OwnBubble text={text} author={authorName(authors, by)} language={language} />
+		<OwnBubble text={text} author={authorName(authors, by)} queued={queued} language={language} />
 	);
 	switch (entry.kind) {
 		case ANSWER: {
 			const data = entry.data as AnswerData;
-			return <OwnBubble answer={data} author={authorName(authors, data.by)} language={language} />;
+			return <OwnBubble answer={data} author={authorName(authors, data.by)} queued={queued} language={language} />;
 		}
 		case APPROVAL: {
 			const data = entry.data as ApprovalData;
@@ -60,11 +76,12 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 			const data = entry.data as ScheduledData;
 			// Named even when it is the reader: the line says who ran the schedule now, or nobody when its time came.
 			const by = data.by === undefined || authors === undefined ? undefined : nameOf(authors.people, data.by);
-			return <ScheduledBubble data={data} by={by} language={language} />;
+			return <ScheduledBubble data={data} by={by} queued={queued} language={language} />;
 		}
 		case SCREEN_MESSAGE: {
 			const data = entry.data as ScreenMessageData;
-			return <ScreenMessageBubble data={data} by={authorName(authors, data.by)?.name} language={language} />;
+			const by = authorName(authors, data.by)?.name;
+			return <ScreenMessageBubble data={data} by={by} queued={queued} language={language} />;
 		}
 		default:
 			return undefined;

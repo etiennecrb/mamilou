@@ -6,10 +6,13 @@ import type { ChatSummary } from "../src/agent/chat-list.ts";
 import type { Note } from "../src/agent/note-model.ts";
 import { preferredLanguage, t } from "../src/i18n.ts";
 
-/** A conversation of the reader's own, private: what a row is without people sharing anything. */
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 const MINE = { mine: true, owner: { email: "me@localhost", name: "Me" }, shared: false, lastMessageAt: Date.now() };
 
+const { SCREEN_MESSAGE } = await import("../src/agent/apps-model.ts");
+const { APPROVAL, GRANT } = await import("../src/agent/ask.ts");
+const { CALENDAR_ANSWER } = await import("../src/agent/calendar.ts");
+const { SCHEDULING } = await import("../src/agent/schedules.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { Live } = await import("../src/ui/live.tsx");
 const { MessageMenu } = await import("../src/ui/message.tsx");
@@ -43,6 +46,8 @@ const assistant = (text: string, stopReason = "stop", errorMessage?: string) => 
 // biome-ignore lint/suspicious/noExplicitAny: test fixtures stand in for Pi Durable's records
 const view = (entries: unknown[], docs: Record<string, unknown> = {}) => ({ conversation: {}, entries, docs }) as any;
 const html = async (node: { toString(): string | Promise<string> }) => String(await node.toString());
+/** `text` as the page holds it. */
+const escaped = (text: string) => text.replaceAll("'", "&#39;");
 
 test("an error that a retry recovered from is hidden", async () => {
 	const out = await html(
@@ -117,6 +122,89 @@ test("a queued follow-up can be sent now, and a steer says it is read at the age
 	const fr = await live("fr");
 	assert.ok(fr.includes(`<span>${t("fr", "sendNow")}</span></button>`));
 	assert.ok(fr.includes(t("fr", "queuedSteer")));
+});
+
+test("what was sent without typing waits as the transcript will draw it, never as the model reads it", async () => {
+	const by = "marie@x";
+	const people = { names: { [by]: "Marie" } };
+	const authors = { viewer: "me@x", owner: "me@x", people } as never;
+	const event = { title: "Dentist", result: "done" };
+	const sent: { entry?: { kind: string; data: unknown }; shown: string }[] = [
+		{
+			entry: { kind: APPROVAL, data: { call: "held", tool: "note_edit", answer: "once", by } },
+			shown: "Allowed once: Updating notes",
+		},
+		{
+			entry: { kind: GRANT, data: { call: "asked", allowed: ["library/lease.pdf"], refused: [], by } },
+			shown: "Allowed: library/lease.pdf",
+		},
+		{
+			entry: { kind: CALENDAR_ANSWER, data: { call: "event", action: "create", events: [event], by } },
+			shown: "Added to the calendar: Dentist",
+		},
+		{
+			entry: { kind: SCHEDULING, data: { call: "plan", approved: true, title: "Weather", schedule: 1, by } },
+			shown: "Scheduled: Weather",
+		},
+		{
+			entry: { kind: SCREEN_MESSAGE, data: { call: "screen", app: "shopping", text: "The file is in", by } },
+			shown: "The file is in",
+		},
+		{ shown: "Typed in Pi's own words" },
+	];
+	for (const [index, { entry, shown }] of sent.entries()) {
+		const content = `<context>\nSent Tuesday.\n</context>\n${entry === undefined ? shown : "What the model reads"}`;
+		const items = [
+			{ id: 1, mode: "followUp", content, entry },
+			{ id: 2, mode: "steer", content, entry },
+		];
+		const docs = { "pi.live": { run: { taskId: 1, inputs: [] } }, "pi.inbox": { items } };
+		const waiting = await html(Live({ view: view([], docs), language: "en", authors }));
+		assert.ok(waiting.includes(escaped(shown)), `${entry?.kind ?? "a message"} ${index} says what was sent`);
+		assert.ok(!waiting.includes("Sent Tuesday") && !waiting.includes("What the model reads"), "not the model's text");
+		assert.equal(waiting.split("own-message flex flex-col items-end gap-2 opacity-60").length, 3, "both dimmed");
+		assert.ok(waiting.includes(t("en", "queued")) && waiting.includes(escaped(t("en", "queuedSteer"))));
+		const placed = await html(
+			Entries({
+				view: view([{ id: nextId++, ...(entry ?? { kind: "pi.user" }), model: [{ role: "user", content }] }]),
+				language: "en",
+				authors,
+			}),
+		);
+		assert.ok(placed.includes(escaped(shown)) && !placed.includes("Sent Tuesday"), "the same once placed");
+		if (entry !== undefined) {
+			assert.ok(waiting.includes("Marie") && placed.includes("Marie"), "both name who sent it");
+		}
+	}
+});
+
+test("a message that waits names who wrote it, and only the reader's own may be the one their page shows as pending", async () => {
+	const people = { names: { "me@x": "Me", "marie@x": "Marie" } };
+	const typed = (id: number, by: string) => ({
+		id,
+		mode: "followUp",
+		content: "x",
+		entry: { kind: "app.message", data: { text: `From ${by}`, files: [], by } },
+	});
+	const items = [typed(1, "me@x"), typed(2, "marie@x")];
+	const out = await html(
+		Live({
+			view: view([], { "pi.live": { run: { taskId: 1, inputs: [] } }, "pi.inbox": { items } }),
+			language: "en",
+			authors: { viewer: "me@x", owner: "marie@x", people } as never,
+			requests: {
+				entries: new Map(),
+				queued: new Map([
+					[1, "request-of-mine"],
+					[2, "request-of-marie"],
+				]),
+			} as never,
+		}),
+	);
+	const [, mine = "", hers = ""] = out.split('<div id="queued-');
+	assert.ok(mine.includes('data-request-id="request-of-mine"') && !mine.includes("message-author"));
+	assert.ok(hers.includes("message-author") && hers.includes("Marie</div>") && hers.includes("From marie@x"));
+	assert.ok(!hers.includes("data-request-id"), "never matched with a message of the reader's");
 });
 
 test("a notice is shown to the reader", async () => {

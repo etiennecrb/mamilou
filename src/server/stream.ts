@@ -9,6 +9,7 @@ import { NotYours } from "../agent/conversations.ts";
 import { shownNotes } from "../agent/excerpt.ts";
 import type { ForkMarks } from "../agent/fork-model.ts";
 import type { PanelContext } from "../agent/librarian.ts";
+import type { LibraryData } from "../agent/library.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
 import type { NotesData, NoteVersions } from "../agent/note-model.ts";
 import { editsIn } from "../agent/notes.ts";
@@ -307,6 +308,10 @@ export function streamConversation(
 			return requests;
 		};
 
+		// What a message is drawn with, read with the transcript, before any frame of the live part: the queued ones are
+		// drawn as it will draw them.
+		let drawn: { authors?: Authors; library?: LibraryData } = {};
+
 		const sendPanel = async (value: ConversationView) => {
 			const data = panelOf(value.entries);
 			const panel = PanelBody({
@@ -363,6 +368,7 @@ export function streamConversation(
 				const context = await chrome.panel();
 				const notes = await chrome.notes();
 				lastShown = shownKey(value, notes);
+				drawn = { authors: await chrome.authors(), library: context.library?.family.data };
 				await stream.writeSSE({
 					event: "entries",
 					data: await Entries({
@@ -371,9 +377,8 @@ export function streamConversation(
 						labels,
 						timeZone: config.timeZone,
 						mapsKey: config.googleMapsEmbedKey,
-						library: context.library?.family.data,
 						removed: context.removed,
-						authors: await chrome.authors(),
+						...drawn,
 						notes,
 						versions: await chrome.versions(value.entries),
 						requests: await requestsNow(value, true),
@@ -392,7 +397,7 @@ export function streamConversation(
 				}
 				hadEntries = hasEntries;
 			}
-			const live = Live({ view: value, language, labels, requests: await requestsNow(value, false) });
+			const live = Live({ view: value, language, labels, requests: await requestsNow(value, false), ...drawn });
 			await sendPart("live", await live.toString());
 		};
 		const sendWhole = async () => send(await wholeView(conversation, view.value));

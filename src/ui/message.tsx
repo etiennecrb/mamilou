@@ -83,6 +83,53 @@ function changeLabel(change: NoteChangeShown, language: Language): string {
 	return parts.length === 0 ? change.title : `${change.title} (${parts.join(", ")})`;
 }
 
+/** How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). */
+export type Waiting = "followUp" | "steer";
+
+/** What the bubble and what goes around it are in, dimmed while the message waits. */
+const messageClass = (queued: Waiting | undefined) =>
+	`own-message flex flex-col items-end gap-2 ${queued === undefined ? "" : "opacity-60"}`;
+
+/** How a queued message waits, in its bubble: `under` what it says, when it says anything. */
+function WaitingLine({ queued, under, language }: { queued: Waiting; under: boolean; language: Language }) {
+	return (
+		<div class={under ? "mt-1 text-xs opacity-80" : "text-xs opacity-80"}>
+			{t(language, queued === "steer" ? "queuedSteer" : "queued")}
+		</div>
+	);
+}
+
+/**
+ * A message sent where the person would have written, a schedule's or an app's screen's: its text, under a line that
+ * says whose it is, after its icon.
+ */
+export function RelayedBubble({
+	icon,
+	from,
+	text,
+	queued,
+	language,
+}: {
+	icon: Child;
+	from: string;
+	text: string;
+	queued?: Waiting;
+	language: Language;
+}) {
+	return (
+		<div class={messageClass(queued)}>
+			<div class="message-author">
+				{icon}
+				{from}
+			</div>
+			<div class="bubble-own scheduled-prompt">
+				{text}
+				{queued !== undefined && <WaitingLine queued={queued} under language={language} />}
+			</div>
+		</div>
+	);
+}
+
 /**
  * A message from the person reading, on the right, under the files it came with: its text, or an answer to a question
  * card (`answer`). A message of files alone has no bubble. `own-message` marks the whole of it, files included: app/transcript.js
@@ -110,8 +157,8 @@ export function OwnBubble({
 	/** The files the person deleted since. */
 	removed?: ReadonlySet<string>;
 	conversation?: ConversationId;
-	/** How a queued message waits: for the answer to end (`followUp`), or for the agent's next step (`steer`). */
-	queued?: "followUp" | "steer";
+	/** How it waits, while it is in the queue. */
+	queued?: Waiting;
 	/** The request ID the reader sent it with: on their own messages only. */
 	requestId?: string;
 	/** Who wrote it, when it is not the reader: someone in a conversation shared with the family. */
@@ -135,7 +182,7 @@ export function OwnBubble({
 	const held = entry !== undefined && text !== "";
 	return (
 		<div
-			class={`own-message flex flex-col items-end gap-2 ${queued ? "opacity-60" : ""}`}
+			class={messageClass(queued)}
 			id={entry === undefined ? undefined : `message-${entry}`}
 			data-request-id={requestId}
 		>
@@ -159,11 +206,7 @@ export function OwnBubble({
 				<div class="bubble-own" data-hold={held || undefined} data-text={held ? text : undefined}>
 					{answer !== undefined && <AnswerLines data={answer} language={language} />}
 					{text !== "" && <OwnText text={text} />}
-					{queued !== undefined && (
-						<div class={said ? "mt-1 text-xs opacity-80" : "text-xs opacity-80"}>
-							{t(language, queued === "steer" ? "queuedSteer" : "queued")}
-						</div>
-					)}
+					{queued !== undefined && <WaitingLine queued={queued} under={said} language={language} />}
 				</div>
 			)}
 			{edit !== undefined && <MessageEditor post={edit} text={text} files={files.length > 0} language={language} />}

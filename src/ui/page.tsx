@@ -567,7 +567,14 @@ export function Page({
 								/>
 							</div>
 							<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">
-								<Live view={view} language={language} labels={labels} requests={requests} />
+								<Live
+									view={view}
+									language={language}
+									labels={labels}
+									requests={requests}
+									authors={authors}
+									library={panel?.library?.family.data}
+								/>
 							</div>
 						</>
 					)}

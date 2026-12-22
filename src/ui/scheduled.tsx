@@ -41,6 +41,7 @@ import {
 	UsersIcon,
 } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
+import { RelayedBubble, type Waiting } from "./message.tsx";
 import { ErrorAlert, Fold } from "./notes.tsx";
 
 /** A local `HH:MM` as the person's language writes it. */
@@ -456,17 +457,29 @@ export function schedulingLine(data: SchedulingData, language: Language): string
  * A run's first message, where the person's would be: which schedule sent it, or who ran it now, over its prompt.
  * `by` is the name of who ran it now.
  */
-export function ScheduledBubble({ data, by, language }: { data: ScheduledData; by?: string; language: Language }) {
+export function ScheduledBubble({
+	data,
+	by,
+	queued,
+	language,
+}: {
+	data: ScheduledData;
+	by?: string;
+	queued?: Waiting;
+	language: Language;
+}) {
 	return (
-		<div class="own-message flex flex-col items-end gap-2">
-			<div class="message-author">
-				<ClockIcon />
-				{by === undefined
+		<RelayedBubble
+			icon={<ClockIcon />}
+			from={
+				by === undefined
 					? t(language, "scheduledBubble", { title: data.title })
-					: t(language, "scheduledBubbleBy", { title: data.title, name: by })}
-			</div>
-			<div class="bubble-own scheduled-prompt">{data.prompt}</div>
-		</div>
+					: t(language, "scheduledBubbleBy", { title: data.title, name: by })
+			}
+			text={data.prompt}
+			queued={queued}
+			language={language}
+		/>
 	);
 }
 
