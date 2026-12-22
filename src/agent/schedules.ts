@@ -663,8 +663,8 @@ export function scheduleProposalOf(details: unknown): ScheduleProposal | undefin
 
 /**
  * A decision on a proposed schedule: what the card did, whether the person approved it, whose they made a new one,
- * the schedule it is about, and when an approved change or deletion could not be made: the schedule changed since
- * the card was shown (`stale`), or is gone.
+ * the schedule it is about, whether it was `paused` when they approved changing it, and when an approved change or
+ * deletion could not be made: the schedule changed since the card was shown (`stale`), or is gone.
  */
 export type SchedulingData = {
 	call: string;
@@ -673,6 +673,7 @@ export type SchedulingData = {
 	title: string;
 	family?: boolean;
 	schedule?: number;
+	paused?: true;
 	missed?: "stale" | "gone";
 	by?: string;
 };
@@ -706,7 +707,12 @@ export function schedulingText(
 		return `I approved the schedule ${named}, but its time has passed: nothing is scheduled.`;
 	}
 	const next = nextDue(proposal.rule, now, timeZone);
-	const runs = `runs ${ruleText(proposal.rule)}${next === undefined ? "" : `, next on ${whenText(next, timeZone)}`}`;
+	let coming =
+		next === undefined ? "but that time has passed: no run is to come" : `next on ${whenText(next, timeZone)}`;
+	if (data.paused === true) {
+		coming = "but it is paused: it runs no more until someone resumes it on its page";
+	}
+	const runs = `runs ${ruleText(proposal.rule)}, ${coming}`;
 	if (action === "update") {
 		return `I approved the change: the schedule ${named} now ${runs}.`;
 	}

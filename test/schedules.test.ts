@@ -55,6 +55,7 @@ const {
 	Schedules,
 	schedulesPrompt,
 	scheduleText,
+	schedulingText,
 } = await import("../src/agent/schedules.ts");
 const { clocks } = await import("../src/agent/clocks.ts");
 const { scheduler } = await import("../src/agent/scheduling.ts");
@@ -1078,6 +1079,21 @@ async function idle(agent: Agent, id: number) {
 	await until(async () => (await agent.as(OWNER).list("en")).find((chat) => chat.id === id)?.running === false, "idle");
 }
 
+test("the model reads when a schedule it changed next runs, or why no run is to come", () => {
+	const rule = ruleOf({ repeat: "once", date: "2027-01-12", time: "08:00" });
+	const proposal = { action: "update" as const, title: "Bins", prompt: "Take them out", rule, family: false };
+	const decided = { call: "c1", action: "update" as const, approved: true, title: "Bins", schedule: 4 };
+	const said = (data: typeof decided & { paused?: true }, now: string) =>
+		schedulingText(data, proposal, Date.parse(now), TZ);
+	const changed = 'I approved the change: the schedule #4 "Bins" now runs once, on Tuesday 2027-01-12 at 08:00';
+	assert.equal(said(decided, "2027-01-11T09:00:00Z"), `${changed}, next on Tuesday 2027-01-12 08:00.`);
+	assert.equal(said(decided, "2027-01-12T09:00:00Z"), `${changed}, but that time has passed: no run is to come.`);
+	assert.equal(
+		said({ ...decided, paused: true }, "2027-01-11T09:00:00Z"),
+		`${changed}, but it is paused: it runs no more until someone resumes it on its page.`,
+	);
+});
+
 test("Mamilou changes a schedule on a card, or deletes one, and only as the card showed it", async () => {
 	const clock = fakeClock(Date.parse("2027-01-17T05:00:00Z"));
 	const agent = await openAgent(clock);
@@ -1096,15 +1112,27 @@ test("Mamilou changes a schedule on a card, or deletes one, and only as the card
 		assert.equal(item?.next, Date.parse("2027-01-17T07:00:00Z"), "today at 08:00, on a new clock");
 		await idle(agent, chat);
 
+		const back = {
+			title: "Back",
+			prompt: "What time is it?",
+			rule: ruleOf({ repeat: "daily", time: "07:30" }),
+			family: false,
+		};
+		await me.schedules.edit(id, back, "en");
+		await me.schedules.pause(id, true);
+		await me.send(change.conversation, { text: "change the schedule", files: [] }, "schedule-change-paused", "en");
+		const paused = await cardOf(agent, chat, "schedule_propose", change.call.id);
+		assert.equal(await me.decideSchedule(paused.conversation, paused.call.id, true, undefined, "en"), "sent");
+		await idle(agent, chat);
+		const { items } = await paused.conversation.entries({}, 5, undefined, BACKGROUND_CONTEXT);
+		assert.match(JSON.stringify(items.find((entry) => entry.kind === "app.scheduling")?.model), /but it is paused/);
+		await me.schedules.pause(id, false);
+
 		// The same change again changes nothing, so it is no card; a card shown before the schedule changed elsewhere
 		// changes nothing either.
-		await me.schedules.edit(
-			id,
-			{ title: "Back", prompt: "What time is it?", rule: ruleOf({ repeat: "daily", time: "07:30" }), family: false },
-			"en",
-		);
+		await me.schedules.edit(id, back, "en");
 		await me.send(change.conversation, { text: "change the schedule", files: [] }, "schedule-change-2", "en");
-		const stale = await cardOf(agent, chat, "schedule_propose", change.call.id);
+		const stale = await cardOf(agent, chat, "schedule_propose", paused.call.id);
 		await me.schedules.edit(
 			id,
 			{ title: "Renamed", prompt: "What time is it?", rule: ruleOf({ repeat: "daily", time: "09:30" }), family: false },

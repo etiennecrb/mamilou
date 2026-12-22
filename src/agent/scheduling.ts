@@ -363,6 +363,7 @@ export function scheduler(deps: SchedulerDeps) {
 			const whose = project === undefined ? (family ?? proposal.family) : project.owner === undefined;
 			let schedule = proposal.id;
 			let missed: SchedulingData["missed"];
+			let paused = false;
 			if (approved && action === "create") {
 				schedule = await harness.commit(async (tx) => {
 					const picked = await models.pickedIn(tx, conversation.id);
@@ -403,6 +404,7 @@ export function scheduler(deps: SchedulerDeps) {
 						return undefined;
 					}
 					old = rewrite(found, proposal, person, language) ? await Clock.arm(tx, found) : undefined;
+					paused = found.paused === true;
 					return undefined;
 				}, context);
 				await stopClock(old, proposal.id);
@@ -415,6 +417,7 @@ export function scheduler(deps: SchedulerDeps) {
 				by: person,
 				...(approved && action === "create" ? { family: whose } : {}),
 				...(schedule === undefined ? {} : { schedule }),
+				...(paused ? { paused } : {}),
 				...(missed === undefined ? {} : { missed }),
 			};
 			return sendDecision(conversation, person, language, {
