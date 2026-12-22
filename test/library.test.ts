@@ -104,6 +104,10 @@ test("Mamilou's description lands only on the file it was written for, and tidie
 	assert.equal(data.files[0]?.description, "Bail de l’appartement.");
 	assert.equal(data.files[0]?.describedBy, "claudine");
 	assert.equal(data.files[0]?.yours, "bail appart", "theirs stays beside it, which says it was tidied");
+	const versioned = addToLibrary(data, { ...lease, sha: sha("b") }, page(2_000), "version").data;
+	assert.equal(versioned.files[0]?.describing, undefined, "a new version does not lose what they wrote");
+	const restored = restoreLibraryVersion(versioned, 1, 1_000, page(3_000));
+	assert.equal(restored.files[0]?.describing, undefined, "nor does an earlier one put back");
 
 	const long = setDescription(data, 1, `${"x".repeat(300)}​`, "en");
 	assert.ok((long.files[0]?.description.length ?? 0) <= 200, "a description is one index line");

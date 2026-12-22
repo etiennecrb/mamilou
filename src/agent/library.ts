@@ -142,7 +142,7 @@ function sameFile(data: LibraryData, file: NewFile): LibraryFile | undefined {
 /**
  * Make `version` the current one of `file`, what was current becoming an earlier version. Its time is after the last
  * one's even when both are stored at once, as the files of a conversation moved into a project are. A description
- * Mamilou wrote is about the version it read, so it is written again; one the person wrote stays theirs.
+ * Mamilou wrote is about the version it read, so it is written again; one the person wrote stays, tidied or not.
  */
 function setCurrent(file: LibraryFile, version: LibraryVersion): void {
 	file.versions.push(file.current);
@@ -150,7 +150,7 @@ function setCurrent(file: LibraryFile, version: LibraryVersion): void {
 		file.versions.splice(0, file.versions.length - VERSIONS_MAX);
 	}
 	file.current = { ...version, at: Math.max(version.at, file.current.at + 1) };
-	if (file.describedBy !== "you") {
+	if (file.describedBy !== "you" && file.yours === undefined) {
 		file.describing = file.language === undefined ? {} : { language: file.language };
 	}
 }
