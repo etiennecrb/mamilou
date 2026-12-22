@@ -1,5 +1,6 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../agent/ask.ts";
+import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { YourTurn } from "./ask.tsx";
@@ -22,7 +23,7 @@ function ArgumentValue({ id, value }: { id: string; value: unknown }) {
 	if (text.length <= VALUE_SHOWN && lines.length <= LINES_SHOWN) {
 		return json ? <code class="approval-json">{text}</code> : <span>{text}</span>;
 	}
-	const start = lines.slice(0, LINES_SHOWN).join("\n").slice(0, VALUE_SHOWN).trimEnd();
+	const start = upTo(lines.slice(0, LINES_SHOWN).join("\n"), VALUE_SHOWN).trimEnd();
 	return (
 		<Fold id={id} class="approval-fold" label={<span class="approval-start">{`${start}…`}</span>}>
 			{json ? <code class="approval-json">{text}</code> : <span class="approval-text">{text}</span>}

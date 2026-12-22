@@ -12,7 +12,7 @@
 import { type ConversationId, defineDoc, defineDocFamily, type Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { type Audience, reaches } from "./people.ts";
-import { changed, type Erasable, markErased, plain, visible, visibleLine, wholeOnErasure } from "./text.ts";
+import { changed, type Erasable, markErased, plain, upTo, visible, visibleLine, wholeOnErasure } from "./text.ts";
 import type { Limit } from "./usage.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "./zone.ts";
 
@@ -489,7 +489,7 @@ function whenText(at: number, timeZone: string): string {
 
 /** A schedule's name, cut and on one line. */
 export function cleanScheduleTitle(title: string): string {
-	return visibleLine(title).slice(0, TITLE_MAX).trim();
+	return upTo(visibleLine(title), TITLE_MAX).trim();
 }
 
 /** What a schedule asks, checked: some text, at most PROMPT_MAX characters. */
