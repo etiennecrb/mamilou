@@ -117,25 +117,27 @@ function argumentsKey(args: unknown): string {
 }
 
 /**
- * Inside `tx`, whether conversation `id` may make this call of tool `name` now: the tool is allowed for the rest of the
- * conversation, or this same call was allowed once, which it then uses up.
+ * Inside `tx`, what lets conversation `id` make this call of tool `name` now, if anything does: this same call was
+ * allowed once (`call`), which it then uses up, or the tool is for the rest of the conversation (`tool`).
  */
-async function allowedNow(tx: Tx, id: Conversation["id"], name: string, args: unknown): Promise<boolean> {
+async function allowanceOf(
+	tx: Tx,
+	id: Conversation["id"],
+	name: string,
+	args: unknown,
+): Promise<"call" | "tool" | undefined> {
 	const doc = await tx.doc(Allowed, id);
-	if (doc.tools !== undefined && Object.hasOwn(doc.tools, name)) {
-		return true;
-	}
 	const key = argumentsKey(args);
 	const once = Object.entries(doc.calls ?? {}).find(
 		([, allowed]) => allowed.tool === name && allowed.arguments === key,
 	);
-	if (once === undefined) {
-		return false;
+	if (once !== undefined) {
+		const [allowedCall] = once;
+		doc.calls = withoutKey(doc.calls ?? {}, allowedCall);
+		doc.held = withoutKey(doc.held ?? {}, allowedCall);
+		return "call";
 	}
-	const [allowedCall] = once;
-	doc.calls = withoutKey(doc.calls ?? {}, allowedCall);
-	doc.held = withoutKey(doc.held ?? {}, allowedCall);
-	return true;
+	return Object.hasOwn(doc.tools ?? {}, name) ? "tool" : undefined;
 }
 
 /**
@@ -262,17 +264,19 @@ function inMode(
 						? undefined
 						: ownModeIn(await tx.doc(Connections), person, own.connector, tool.name);
 				const applies = stricter(mode, theirs);
-				return { set: applies, allowed: applies !== "never" && (await allowedNow(tx, id, tool.name, args)) };
+				const allowance = applies === "never" ? undefined : await allowanceOf(tx, id, tool.name, args);
+				return { set: applies, allowed: allowance };
 			}, context);
 			if (set === "never") {
 				return turnedOff();
 			}
-			if (allowed) {
+			if (allowed === "call") {
 				return tool.execute(args, api, context);
 			}
-			// A reason of the call's own asks whatever the mode says, and its card allows that call only.
+			// A reason of the call's own asks whatever the mode says or was allowed for the rest, and its card allows that
+			// call only.
 			const because = when === undefined ? undefined : await when(args, id, context);
-			if (because === undefined && set === "always") {
+			if (because === undefined && (set === "always" || allowed === "tool")) {
 				return tool.execute(args, api, context);
 			}
 			// Auto mode: the call goes, is blocked, or asks, as the guard says; without a verdict, it asks.

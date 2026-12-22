@@ -76,8 +76,15 @@ async function withHarness(use: (harness: Harness, id: ConversationId) => Promis
 }
 
 /** The tool as the approvals extension wraps it, called as the model's call `callId` would be. */
-async function call(harness: Harness, id: ConversationId, tool: ToolRegistration, callId: string, args: object) {
-	const wraps = approvalExtension([fetchTool, search], noVerdict).wraps ?? [];
+async function call(
+	harness: Harness,
+	id: ConversationId,
+	tool: ToolRegistration,
+	callId: string,
+	args: object,
+	approvals = approvalExtension([fetchTool, search], noVerdict),
+) {
+	const wraps = approvals.wraps ?? [];
 	const wrap = wraps.find((candidate) => "tool" in candidate && candidate.tool === tool.name);
 	const wrapped = wrap !== undefined && "tool" in wrap ? wrap.wrap(tool) : tool;
 	const api = {
@@ -127,6 +134,31 @@ test("a tool allowed for the rest of the conversation goes through, and a tool o
 		}
 		assert.equal((await call(harness, id, search, "s", { query: "q" })).output?.[0]?.text, "found");
 		assert.deepEqual(approvalExtension([search], noVerdict).wraps, [], "nothing to wrap on Always");
+	});
+});
+
+test("a call with a reason of its own to ask does, though its tool is allowed for the rest of the conversation", async () => {
+	fetches.length = 0;
+	const lives = "https://live.example";
+	const approvals = approvalExtension(
+		[fetchTool],
+		noVerdict,
+		() => "ask",
+		() => async (args) => ((args as { url: string }).url === lives ? "approvalBecauseNewVersion" : undefined),
+	);
+	await withHarness(async (harness, id) => {
+		await call(harness, id, fetchTool, "h", { url: "https://h.example" }, approvals);
+		await harness.commit((tx) => allow(tx, id, "h", "always", { by: "ann@family", at: 1 }), context);
+		await call(harness, id, fetchTool, "a", { url: "https://a.example" }, approvals);
+		const held = await call(harness, id, fetchTool, "l", { url: lives }, approvals);
+		assert.deepEqual(held.details, { approval: true, because: "approvalBecauseNewVersion" });
+		assert.deepEqual(fetches, ["https://a.example"]);
+
+		await harness.commit((tx) => allow(tx, id, "l", "once", { by: "ann@family", at: 1 }), context);
+		await call(harness, id, fetchTool, "l2", { url: lives }, approvals);
+		assert.deepEqual(fetches, ["https://a.example", lives], "allowed on its card, that call goes, once");
+		const again = await call(harness, id, fetchTool, "l3", { url: lives }, approvals);
+		assert.ok(isApprovalRequest(again.details));
 	});
 });
 
