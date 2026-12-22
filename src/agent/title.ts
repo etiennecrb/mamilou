@@ -1,3 +1,5 @@
+// A conversation's title: its first line until the model has named it.
+
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import { type Charge, completeText } from "./complete.ts";
 import { cleanAnswer, oneLine, upTo } from "./text.ts";

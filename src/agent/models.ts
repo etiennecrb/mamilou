@@ -1,3 +1,6 @@
+// The models MODELS names: each entry found in pi-ai's catalog, the entry of each role, and the keys their providers
+// need.
+
 import type { Api, AuthContext, Model, Models, Provider } from "@earendil-works/pi-ai";
 import type { CreateModelsOptions } from "@earendil-works/pi-ai/models";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";

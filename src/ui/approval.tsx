@@ -1,3 +1,5 @@
+// The card of a call held for the person's approval, and the line that says what they answered.
+
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../agent/ask.ts";
 import { upTo, withHiddenShown } from "../agent/text.ts";

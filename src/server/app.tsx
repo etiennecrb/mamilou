@@ -1,3 +1,6 @@
+// The HTTP app: who each request is from and what it may send, the security headers, the static files, the routes of
+// every page (`routes/`), and what a request that fails gets.
+
 import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";

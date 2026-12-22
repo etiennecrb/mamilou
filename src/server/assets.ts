@@ -1,3 +1,5 @@
+// The static files: where they are, the routes they are served on, and the build id their URLs carry.
+
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

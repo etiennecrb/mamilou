@@ -1,3 +1,6 @@
+// The interface's words, all of them, in English and in French, and what the interface, the notifications and the
+// prompts name alike: the assistant, the apps' service, a month.
+
 export const LANGUAGES = ["en", "fr"] as const;
 export type Language = (typeof LANGUAGES)[number];
 

@@ -1,3 +1,6 @@
+// Threads: whose each conversation is and who reads it, its title, its versions and branches, and what deleting one
+// does, down to erasing it from the database, which is opened here.
+
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,

@@ -1,3 +1,6 @@
+// What each part of an answer is to its reader: a step of the work, alone or in a group, a card to answer, or something
+// shown where it was made. And the notices beside them, which the model never sees.
+
 import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { MessageKey } from "../i18n.ts";

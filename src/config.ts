@@ -1,3 +1,6 @@
+// The configuration: every setting read from the environment, here alone, once, as the process starts. One that is
+// wrong stops the start with its name.
+
 import { BlockList, isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,3 +1,5 @@
+// What keeps an open page live: streams of whole snapshots of its HTML, sent as what is stored changes.
+
 import { Duplex } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 import type { Conversation, ConversationView } from "@earendil-works/pi-durable";

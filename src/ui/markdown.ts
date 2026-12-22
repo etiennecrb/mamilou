@@ -1,3 +1,6 @@
+// Markdown as the app shows it, an answer's with the pages it cites, a note's with its boxes; and the web addresses in
+// what a person writes.
+
 import MarkdownIt, { type Token } from "markdown-it";
 import { isChecklistLine } from "../agent/note-model.ts";
 import { addressKey } from "../agent/web.ts";
