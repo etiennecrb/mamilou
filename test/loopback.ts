@@ -10,8 +10,11 @@ import { mock } from "node:test";
 /** A request as it reached its host: how it was sent, and its body as text, if it had one. */
 export type Sent = { method: string; headers: Headers; body?: string };
 
-/** Answers each request with what host `url.host` answers to `sent`. */
-export type Serve = (url: URL, sent: Sent) => Promise<Response> | Response;
+/**
+ * Answers each request with what host `url.host` answers to `sent`: a response, or the bytes themselves, for an answer
+ * no `Response` can hold.
+ */
+export type Serve = (url: URL, sent: Sent) => Promise<Response> | Response | string;
 
 /** Runs `use` while every https request is answered by `serve` on this machine. */
 export async function overLoopback<T>(serve: Serve, use: () => Promise<T>): Promise<T> {
@@ -33,6 +36,10 @@ export async function overLoopback<T>(serve: Serve, use: () => Promise<T>): Prom
 				headers,
 				...(body === "" ? {} : { body }),
 			});
+			if (typeof answer === "string") {
+				incoming.socket.end(answer);
+				return;
+			}
 			outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
 			outgoing.end(Buffer.from(await answer.arrayBuffer()));
 		} catch (error) {

@@ -97,6 +97,18 @@ test("a form goes to a connector's host as its text under the type its caller se
 	);
 });
 
+test("an answer no response can hold fails the request, and nothing else", async () => {
+	const lines = ["999 Request Denied", "600 Odd", "101 Switching Protocols", "200 Odd\x01words"];
+	await overLoopback(
+		(url) => `HTTP/1.1 ${lines[Number(url.pathname.slice(1))]}\r\ncontent-length: 2\r\nconnection: close\r\n\r\nno`,
+		async () => {
+			for (const [index, line] of lines.entries()) {
+				await assert.rejects(publicFetch(`https://mcp.example.com/${index}`), TypeError, line);
+			}
+		},
+	);
+});
+
 test("a sealed key opens only with its key and for what it was sealed for", () => {
 	const key = randomBytes(32);
 	const sealed = sealer(key).seal("secret-value", "connector-key:a");
