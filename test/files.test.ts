@@ -189,6 +189,10 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 		},
 		async exec(command: string[], options: { onOutput: (text: string, context: unknown, info: object) => void }) {
 			this.commands.push(command);
+			// Only the shrinking of an image does something here.
+			if (command[0] !== "python3") {
+				return ok({ exitCode: 0 });
+			}
 			if (image.failure !== undefined) {
 				options.onOutput(`Traceback (most recent call last):\n${image.failure}\n`, context, { stream: "stderr" });
 				return ok({ exitCode: 1 });
@@ -314,7 +318,9 @@ test("a file in a folder the conversation made read-only still leaves its worksp
 	const remove = env.remove.bind(env);
 	const failing = env as unknown as { remove: (path: string) => Promise<unknown>; exec: unknown };
 	failing.remove = async (path: string) =>
-		writable ? remove(path) : { ok: false as const, error: new Error(`permission denied: ${path}`) };
+		writable
+			? remove(path)
+			: { ok: false as const, error: new FileError("permission_denied", `EACCES: ${path}`, path) };
 	failing.exec = async (command: string[]) => {
 		env.commands.push(command);
 		writable = command.join(" ").includes("chmod -R u+rwX");
@@ -693,6 +699,168 @@ test("a put-back whose failure may pass is tried again by the next command, and 
 		["slides.md", "# Slides"],
 	]);
 	assert.ok(!("restore" in doc));
+});
+
+/** `content` stored, and as a conversation lists it once the person attached it as `name`. */
+async function attached(store: ReturnType<typeof tempStore>, content: string, name: string) {
+	return { ...(await handedOver(store, content, name)), origin: "upload" as const };
+}
+
+test("an attachment whose copy was cut short is copied whole by the next command, never taken for the whole one", async () => {
+	const store = tempStore();
+	const doc = { files: [await attached(store, "Total: 42 €", "facture.txt")] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	// Stop, pressed while it is written.
+	let stopped = true;
+	failWrites(env, workspace, (path) => (stopped ? noAnswer(path) : undefined));
+	const read = wrappedRead(store);
+	await assert.rejects(read.execute({}, toolApi(env, doc), context), FileError);
+	assert.equal(text(workspace.get("attachments/facture.txt")), undefined, "nothing cut is at its path");
+	stopped = false;
+	await read.execute({}, toolApi(env, doc), context);
+	assert.deepEqual(shown(workspace), [["attachments/facture.txt", "Total: 42 €"]]);
+});
+
+test("a deleted file leaves the workspace once the sandbox answers, and the list names it until then", async (t) => {
+	const store = tempStore();
+	const doc: Parameters<typeof toolApi>[1] = {
+		files: [],
+		removed: ["a", "b"].map((name) => ({
+			sha: name.repeat(64),
+			name: `${name}.pdf`,
+			origin: "upload" as const,
+			path: `attachments/${name}.pdf`,
+		})),
+	};
+	const workspace = new Map([
+		["attachments/a.pdf", bytes("private")],
+		["attachments/b.pdf", bytes("private too")],
+	]);
+	const env = memoryEnv(workspace);
+	const remove = env.remove.bind(env);
+	let down = true;
+	const failing = env as unknown as { remove: (path: string) => Promise<unknown> };
+	failing.remove = async (path) =>
+		down && path === "attachments/b.pdf" ? { ok: false as const, error: noAnswer(path) } : remove(path);
+	const logged = t.mock.method(console, "error", () => undefined);
+	const read = wrappedRead(store);
+	await assert.rejects(read.execute({}, toolApi(env, doc), context), FileError);
+	assert.deepEqual(
+		doc.removed?.map(({ path }) => path),
+		[undefined, "attachments/b.pdf"],
+		"the one that left is off the list, the other is still to remove",
+	);
+	down = false;
+	await read.execute({}, toolApi(env, doc), context);
+	assert.deepEqual([...workspace.keys()], []);
+	assert.equal(logged.mock.callCount(), 0);
+});
+
+test("a library's file goes in again whenever its version changes, back to an earlier one included", async () => {
+	const store = tempStore();
+	const version = async (content: string) => ({
+		...(await handedOver(store, content, "budget.csv")),
+		origin: "library" as const,
+		library: { note: 1, file: 1, dir: "project" as const },
+	});
+	const [first, second] = [await version("version 1"), await version("version 2")];
+	const doc: Parameters<typeof toolApi>[1] = { files: [] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	const read = wrappedRead(store);
+	for (const [listed, content] of [
+		[first, "version 1"],
+		[second, "version 2"],
+		[first, "version 1"],
+	] as const) {
+		doc.files = [listed];
+		await read.execute({}, toolApi(env, doc), context);
+		assert.equal(text(workspace.get("project/budget.csv")), content);
+	}
+	assert.equal(env.writes, 3);
+	await read.execute({}, toolApi(env, doc), context);
+	assert.equal(env.writes, 3, "once for each change, not before every command");
+
+	// Removed from the library, then added there again under the same name: the conversation lists both.
+	doc.files = [first, { ...second, library: { ...second.library, file: 2 } }];
+	for (let command = 0; command < 2; command += 1) {
+		await read.execute({}, toolApi(env, doc), context);
+		assert.equal(text(workspace.get("project/budget.csv")), "version 2");
+	}
+	assert.equal(env.writes, 4);
+});
+
+test("an attachment that cannot go in never stops the conversation's tools: it is let go, and the others land", async (t) => {
+	const store = tempStore();
+	const gone = { ...(await attached(store, "gone", "gone.txt")), sha: "e".repeat(64) };
+	const [odd, busy, fine] = [
+		await attached(store, "odd", "odd.txt"),
+		await attached(store, "busy", "busy.txt"),
+		await attached(store, "fine", "fine.txt"),
+	];
+	const doc = { files: [gone, odd, busy, fine] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	// By the content, since a file is written under a name of its own first: one no file system takes, one busy for good.
+	failWrites(env, workspace, (path) => {
+		if (path.includes(odd.sha.slice(0, 8)) || path.endsWith("odd.txt")) {
+			return answered("ENAMETOOLONG", path);
+		}
+		return path.includes(busy.sha.slice(0, 8)) || path.endsWith("busy.txt") ? answered("EBUSY", path) : undefined;
+	});
+	const logged = t.mock.method(console, "error", () => undefined);
+	const read = wrappedRead(store);
+	const command = () => read.execute({}, toolApi(env, doc), context);
+	// The busy one may pass: two commands fail for it, once the others are settled, and the third lets it go.
+	await assert.rejects(command(), /EBUSY/);
+	assert.equal(text(workspace.get("attachments/fine.txt")), "fine");
+	await assert.rejects(command(), /EBUSY/);
+	await command();
+	await command();
+	assert.deepEqual(shown(workspace), [["attachments/fine.txt", "fine"]]);
+	assert.deepEqual(
+		logged.mock.calls.map((call) => String(call.arguments[0])),
+		["gone", "odd", "busy"].map((name) => `copying attachments/${name}.txt into conversation 3's workspace failed`),
+	);
+});
+
+test("an attachment a full disk kept out goes in at the first command that finds room, and none fails for it", async (t) => {
+	const store = tempStore();
+	const doc = { files: [await attached(store, "Total: 42 €", "facture.txt")] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	let full: string | undefined = "ENOSPC";
+	failWrites(env, workspace, (path) => (full === undefined ? undefined : answered(full, path)));
+	const logged = t.mock.method(console, "error", () => undefined);
+	const read = wrappedRead(store);
+	const command = () => read.execute({}, toolApi(env, doc), context);
+	// More commands than a failure that may pass is given: each may be the one that makes room.
+	for (full of ["ENOSPC", "EDQUOT", "ENOSPC", "ENOSPC"]) {
+		await command();
+		assert.deepEqual(shown(workspace), [], "nothing cut is left behind");
+	}
+	assert.equal(logged.mock.callCount(), 4, "each time is said in the log");
+	full = undefined;
+	await command();
+	assert.deepEqual(shown(workspace), [["attachments/facture.txt", "Total: 42 €"]]);
+});
+
+test("an attachment goes into a folder the conversation made read-only: its user gives itself write back", async () => {
+	const store = tempStore();
+	const doc = { files: [await attached(store, "Total: 42 €", "facture.txt")] };
+	const workspace = new Map<string, Uint8Array>();
+	const env = memoryEnv(workspace);
+	let writable = false;
+	failWrites(env, workspace, (path) => (writable ? undefined : answered("EACCES", path, "permission_denied")));
+	(env as unknown as { exec: unknown }).exec = async (command: string[]) => {
+		env.commands.push(command);
+		writable = command.join(" ").includes("chmod -R u+rwX");
+		return { ok: true as const, value: { exitCode: 0 } };
+	};
+	await wrappedRead(store).execute({}, toolApi(env, doc), context);
+	assert.deepEqual(shown(workspace), [["attachments/facture.txt", "Total: 42 €"]]);
+	assert.equal(env.commands.at(-1)?.at(-1), "attachments");
 });
 
 test("the deleted files leave first, then the handed-over ones are put back, then the conversation's files are placed", async () => {
