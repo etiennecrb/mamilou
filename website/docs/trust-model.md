@@ -66,8 +66,8 @@ When Cliquet doesn't answer, the account's deletion is tried again at each start
 **Kept:**
 
 - Their name on what they shared: the one they gave themselves in **Settings**, or else the one made from their address.
-- Their address, where a shared thing says who did what: their messages in shared conversations, a family note's history, a family document, a family task and its past runs, who chose a model or allowed something in a shared conversation, and each day's record of requests, which no page reads.
-- What they spent, in the family's totals, on one line without a name for everyone who left.
+- Their address, where a shared thing says who did what: their messages in shared conversations, a family note's history, a family document, a family task and its past runs, and who chose a model or allowed something in a shared conversation.
+- What they spent, in the family's totals, on one line without a name for everyone who left. Each day's record of requests, which no page reads, keeps theirs without a name too: when, what for and what it cost.
 
 **Mamilou bars nobody.** Whoever the sign-in lets in is a person. The same address, signing in again, starts with nothing from before but its name, until the person gives one in **Settings**. So take them out of the sign-in first: out of Access's policy, or out of the proxy and `FAMILY`. With a proxy, Mamilou refuses to remove someone whom `FAMILY` still lists.
 
