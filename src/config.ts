@@ -200,25 +200,14 @@ function baseUrlOf(label: string, value: string, example: string, secret: string
 	return url.href.replace(/\/+$/, "");
 }
 
-/**
- * TRANSCRIPTION or SPEECH, as JSON of `shape`, its key read from the variable its `keyVariable` names; `undefined` when
- * unset. An unknown key, a missing or mistyped one, or a named variable that is unset stops the start. No error quotes
- * a value that could be the key itself.
- */
-function voiceOf(name: string, value: string | undefined, shape: VoiceShape): Record<string, unknown> | undefined {
-	if (value === undefined) {
-		return undefined;
-	}
+/** The fields `shape` says in `parsed`, the object setting `name` holds: each there and of its kind, and no other. */
+function voiceFields(name: string, parsed: Record<string, unknown>, shape: VoiceShape): Record<string, unknown> {
 	const keys = Object.keys(shape);
-	const parsed = jsonOf(name, value, false);
-	if (!isObject(parsed)) {
-		throw new Error(`${name} must be a JSON object of ${keys.join(", ")}`);
-	}
 	const unknown = Object.keys(parsed).find((key) => !keys.includes(key));
 	if (unknown !== undefined) {
 		throw new Error(`${name} has "${unknown}", which is none of ${keys.join(", ")}`);
 	}
-	const read: Record<string, unknown> = {};
+	const fields: Record<string, unknown> = {};
 	for (const [key, kind] of Object.entries(shape)) {
 		const field = Object.hasOwn(parsed, key) ? parsed[key] : undefined;
 		if (kind === "variable" && field === undefined) {
@@ -230,28 +219,48 @@ function voiceOf(name: string, value: string | undefined, shape: VoiceShape): Re
 		if (kind !== "price" && (typeof field !== "string" || field.trim() === "")) {
 			throw new Error(`${name} "${key}" must be a text${kind === "variable" ? ", or left out" : ""}`);
 		}
-		read[key] = typeof field === "string" ? field.trim() : field;
+		fields[key] = typeof field === "string" ? field.trim() : field;
 	}
-	read.baseUrl = baseUrlOf(
+	return fields;
+}
+
+/** The provider's key, from the variable that `name`'s "keyVariable" names. */
+function voiceKey(name: string, variable: string): string {
+	// In capitals, as a variable's name is written and no provider's key is: a key pasted here is never quoted.
+	if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(variable)) {
+		throw new Error(
+			`${name} "keyVariable" must be the name of the variable that holds the key, in capitals, such as FIREWORKS_API_KEY`,
+		);
+	}
+	const key = setting(variable);
+	if (key === undefined) {
+		throw new Error(`${name} "keyVariable" names ${variable}, which is not set: set it to the provider's key`);
+	}
+	return key;
+}
+
+/**
+ * TRANSCRIPTION or SPEECH, as JSON of `shape`, its key read from the variable its `keyVariable` names; `undefined` when
+ * unset. An unknown key, a missing or mistyped one, or a named variable that is unset stops the start. No error quotes
+ * a value that could be the key itself.
+ */
+function voiceOf(name: string, value: string | undefined, shape: VoiceShape): Record<string, unknown> | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+	const parsed = jsonOf(name, value, false);
+	if (!isObject(parsed)) {
+		throw new Error(`${name} must be a JSON object of ${Object.keys(shape).join(", ")}`);
+	}
+	const fields = voiceFields(name, parsed, shape);
+	const baseUrl = baseUrlOf(
 		`${name} "baseUrl"`,
-		read.baseUrl as string,
+		fields.baseUrl as string,
 		"https://api.openai.com/v1",
 		'the key goes in the variable "keyVariable" names',
 	);
-	const variable = read.keyVariable;
-	if (typeof variable === "string") {
-		// In capitals, as a variable's name is written and no provider's key is: a key pasted here is never quoted.
-		if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(variable)) {
-			throw new Error(
-				`${name} "keyVariable" must be the name of the variable that holds the key, in capitals, such as FIREWORKS_API_KEY`,
-			);
-		}
-		read.key = setting(variable);
-		if (read.key === undefined) {
-			throw new Error(`${name} "keyVariable" names ${variable}, which is not set: set it to the provider's key`);
-		}
-	}
-	return read;
+	const { keyVariable } = fields;
+	return { ...fields, baseUrl, ...(typeof keyVariable === "string" ? { key: voiceKey(name, keyVariable) } : {}) };
 }
 
 /** TRANSCRIPTION (`voiceOf`), or `undefined` when unset: then there is no dictation. */
@@ -329,6 +338,35 @@ type SignIn =
 	| { mode: "access"; team: string; aud: string }
 	| { mode: "header"; header: string; trustedProxies: BlockList; family: ReadonlySet<string> };
 
+/** SIGN_IN=access: the team and the application that Cloudflare Access's tokens are checked against. */
+function accessSignIn(): SignIn {
+	const team = setting("ACCESS_TEAM");
+	const aud = setting("ACCESS_AUD");
+	if (team === undefined || aud === undefined) {
+		throw new Error("SIGN_IN=access needs ACCESS_TEAM and ACCESS_AUD, the team's name and the application's AUD tag");
+	}
+	if (!/^[a-z0-9-]+$/i.test(team)) {
+		throw new Error(`ACCESS_TEAM is the team's name, the start of <team>.cloudflareaccess.com, got "${team}"`);
+	}
+	return { mode: "access", team, aud };
+}
+
+/** SIGN_IN=header: the header the proxy in front names the person in, where it connects from, and who is let in. */
+function headerSignIn(): SignIn {
+	const header = setting("IDENTITY_HEADER");
+	const proxies = setting("TRUSTED_PROXIES");
+	if (header === undefined || proxies === undefined) {
+		throw new Error(
+			"SIGN_IN=header needs IDENTITY_HEADER, the header the proxy names the person in, and TRUSTED_PROXIES, the addresses it connects from",
+		);
+	}
+	// A header's name, as HTTP has it (a token).
+	if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(header)) {
+		throw new Error(`IDENTITY_HEADER must be a header's name, such as Remote-Email, got "${header}"`);
+	}
+	return { mode: "header", header, trustedProxies: proxiesOf(proxies), family: familyOf(setting("FAMILY")) };
+}
+
 /**
  * SIGN_IN, how each request names its person: `access`, Cloudflare Access's signed token, with its team, the start of
  * `<team>.cloudflareaccess.com`, and its Application Audience (AUD) tag; `header`, the header a proxy in front names
@@ -350,32 +388,10 @@ function signInOf(mode: string | undefined): SignIn {
 			);
 		}
 	}
-	if (mode === "access") {
-		const team = setting("ACCESS_TEAM");
-		const aud = setting("ACCESS_AUD");
-		if (team === undefined || aud === undefined) {
-			throw new Error("SIGN_IN=access needs ACCESS_TEAM and ACCESS_AUD, the team's name and the application's AUD tag");
-		}
-		if (!/^[a-z0-9-]+$/i.test(team)) {
-			throw new Error(`ACCESS_TEAM is the team's name, the start of <team>.cloudflareaccess.com, got "${team}"`);
-		}
-		return { mode, team, aud };
+	if (mode === undefined) {
+		return { mode: "local" };
 	}
-	if (mode === "header") {
-		const header = setting("IDENTITY_HEADER");
-		const proxies = setting("TRUSTED_PROXIES");
-		if (header === undefined || proxies === undefined) {
-			throw new Error(
-				"SIGN_IN=header needs IDENTITY_HEADER, the header the proxy names the person in, and TRUSTED_PROXIES, the addresses it connects from",
-			);
-		}
-		// A header's name, as HTTP has it (a token).
-		if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(header)) {
-			throw new Error(`IDENTITY_HEADER must be a header's name, such as Remote-Email, got "${header}"`);
-		}
-		return { mode, header, trustedProxies: proxiesOf(proxies), family: familyOf(setting("FAMILY")) };
-	}
-	return { mode: "local" };
+	return mode === "access" ? accessSignIn() : headerSignIn();
 }
 
 /** TRUSTED_PROXIES: addresses and CIDR ranges, IPv4 or IPv6, comma-separated. One that is not stops the start. */
