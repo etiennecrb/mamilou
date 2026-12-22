@@ -83,6 +83,17 @@ type ForkDeps = {
 	run: Extension;
 };
 
+/**
+ * A version made of a thread, and the message to send in it: its text, its files, and what the answers it replaces did
+ * (`stepsAfter`), for the model.
+ */
+export type MadeVersion = {
+	id: ConversationId;
+	text: string;
+	files: { sha: string; name: string }[];
+	steps: string[];
+};
+
 /** A document's value as plain data, to write into another conversation's. */
 function copied<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
@@ -537,7 +548,7 @@ export function forkings(deps: ForkDeps) {
 		person: string,
 		request: string,
 		text?: string,
-	): Promise<{ id: ConversationId; text: string; files: { sha: string; name: string }[]; steps: string[] }> {
+	): Promise<MadeVersion> {
 		const { said, files } = await versionOf(conversation, entry, person, text);
 		const before = (
 			await conversation.entries({ order: "descending", maxEntryId: (entry - 1) as EntryId }, 1, undefined, context)
@@ -619,3 +630,5 @@ export function forkings(deps: ForkDeps) {
 		},
 	};
 }
+
+export type Forks = ReturnType<typeof forkings>;

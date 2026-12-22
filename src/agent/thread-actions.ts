@@ -6,7 +6,7 @@ import type { Language } from "../i18n.ts";
 import { LimitReached } from "./caps.ts";
 import type { Conversations } from "./conversations.ts";
 import { forgetConversations } from "./forget.ts";
-import type { forkings } from "./forks.ts";
+import type { Forks, MadeVersion } from "./forks.ts";
 import { dropOtherProjects } from "./library.ts";
 import type { Messenger } from "./messaging.ts";
 import { projectNote, readNotes } from "./notes.ts";
@@ -18,7 +18,7 @@ const context = BACKGROUND_CONTEXT;
 type ThreadActionsDeps = {
 	harness: Harness;
 	conversations: Pick<Conversations, "readThread" | "ownThread">;
-	forks: ReturnType<typeof forkings>;
+	forks: Forks;
 	/** The owner's address: only they are told where to raise a limit. */
 	owner: string;
 	limitOn: Messenger["limitOn"];
@@ -27,6 +27,22 @@ type ThreadActionsDeps = {
 
 export function threadActions({ harness, conversations, forks, owner, limitOn, sendMessage }: ThreadActionsDeps) {
 	const { readThread, ownThread } = conversations;
+
+	/** Send the message version `made` starts with, as `person`'s, and go on in it. */
+	async function sendIn(
+		made: MadeVersion,
+		requestId: string,
+		language: Language,
+		person: string,
+	): Promise<ConversationId> {
+		const version = await harness.conversation(made.id, context);
+		if (version === undefined) {
+			throw new Error(`version ${made.id} is gone`);
+		}
+		await sendMessage(version, { text: made.text, files: made.files }, requestId, language, person, made.steps);
+		return made.id;
+	}
+
 	return (person: string) => ({
 		/**
 		 * A branch of their conversation from its answer `entry`, a thread of its own (`forks.ts`); only its owner makes
@@ -50,12 +66,7 @@ export function threadActions({ harness, conversations, forks, owner, limitOn, s
 		): Promise<ConversationId> {
 			await readThread(conversation.id, person);
 			const made = await forks.edit(conversation, entry, person, requestId, text);
-			const version = await harness.conversation(made.id, context);
-			if (version === undefined) {
-				throw new Error(`version ${made.id} is gone`);
-			}
-			await sendMessage(version, { text, files: made.files }, requestId, language, person, made.steps);
-			return made.id;
+			return sendIn(made, requestId, language, person);
 		},
 		/**
 		 * A version of their thread in which their last message `entry` is asked again as it was (`forks.ts`), when
@@ -74,19 +85,7 @@ export function threadActions({ harness, conversations, forks, owner, limitOn, s
 				}
 			}
 			const made = await forks.retry(conversation, entry, person);
-			const version = await harness.conversation(made.id, context);
-			if (version === undefined) {
-				throw new Error(`version ${made.id} is gone`);
-			}
-			await sendMessage(
-				version,
-				{ text: made.text, files: made.files },
-				`retry-${entry}`,
-				language,
-				person,
-				made.steps,
-			);
-			return made.id;
+			return sendIn(made, `retry-${entry}`, language, person);
 		},
 		/** Star, unstar, archive or bring back a thread, in their own list. */
 		async changeThread(id: ConversationId, change: ThreadChange): Promise<void> {
