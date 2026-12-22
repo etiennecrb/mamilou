@@ -21,7 +21,7 @@ after(() => rmSync(process.env.DATA_DIR ?? "", { recursive: true, force: true })
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { viewState } = await import("../src/agent/transcript.ts");
-const { excerptOf, excerptText, locateExcerpt, shownNotes } = await import("../src/agent/excerpt.ts");
+const { excerptOf, excerptText, locateExcerpt, shownNotes, withoutTitle } = await import("../src/agent/excerpt.ts");
 const { applyEdit } = await import("../src/agent/note-edit.ts");
 const { initialNotes } = await import("../src/agent/note-model.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
@@ -74,6 +74,43 @@ test("an excerpt is found again by its heading, or its first and last lines, wha
 	assert.equal(excerptOf(TRIP, { section: "Hotel" }), undefined, "a heading no longer there");
 	assert.equal(excerptOf(TRIP, { from: "Sunscreen" }), undefined);
 	assert.equal(excerptOf(TRIP, { section: "Bags", from: "Eggs" }), undefined, "a line outside its heading's part");
+});
+
+test("a heading is found by its very words, its number and its # among them", () => {
+	const body = [
+		"# Music",
+		"",
+		"## Prelude in C#",
+		"- bars 1 to 8",
+		"## 1. Dinner",
+		"- soup",
+		"## 2. Dinner ##",
+		"- fish",
+		"## #1 priority",
+		"- sleep",
+	].join("\n");
+	assert.equal(part({ section: "Prelude in C#" }, body), "- bars 1 to 8");
+	assert.equal(part({ section: "2. Dinner" }, body), "- fish", "not the first dinner");
+	assert.equal(part({ section: "## 2. Dinner ##" }, body), "- fish", "as the note writes it");
+	assert.equal(part({ section: "#1 priority" }, body), "- sleep");
+	// Named without its number or its #, as a call before could: the first with the other words.
+	assert.equal(part({ section: "Dinner" }, body), "- soup");
+	assert.equal(part({ section: "Prelude in C" }, body), "- bars 1 to 8");
+	assert.deepEqual(locateExcerpt(body, { section: "lunch" }), { anchor: "section" });
+
+	// A first heading that says the note's title is left out, and one that says more is not.
+	const first = (heading: string, title: string) => {
+		const text = `${heading}\n\n- soup`;
+		return excerptText(text, withoutTitle(text, { start: 0, end: 3 }, title));
+	};
+	assert.equal(first("# C#", "C#"), "- soup");
+	assert.equal(first("# 1. Dinner", "2. Dinner"), "# 1. Dinner\n\n- soup");
+});
+
+test("a line of many spaces is read at once", () => {
+	const started = performance.now();
+	locateExcerpt(`# a${" ".repeat(5_000)}b`, { section: "a" });
+	assert.ok(performance.now() - started < 1_000);
 });
 
 test("an anchor that is no longer in the note says which it is, and the line where it was looked for that holds its words", () => {

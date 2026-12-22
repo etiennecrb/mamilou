@@ -16,19 +16,26 @@ export type ExcerptDetails = { note: { id: number; title: string } } & Anchors;
 /** Where an excerpt is in a note's text: from line `start` up to `end`, not included, counted from 0. */
 type Range = { start: number; end: number };
 
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 /** A list line's start, its indent, marker and box, which a line is compared without. */
 const LIST_START = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\](?:\s+|$))?/;
 
-/** A line as an anchor names it: its words, whatever its spaces, case, list marker or box. */
-function words(line: string): string {
-	return line.replace(LIST_START, "").replace(/\s+/g, " ").trim().toLowerCase();
-}
+/** A text as it is compared: whatever its spaces and case. */
+const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
-/** A heading's text, whatever its level, as `section` names it. */
-function headingText(line: string): string | undefined {
-	const heading = HEADING.exec(line);
-	return heading?.[2] === undefined ? undefined : words(heading[2]);
+/** A line as an anchor names it: its words, whatever its list marker or box. */
+const words = (line: string) => plain(line.replace(LIST_START, ""));
+
+/** A heading's words without the number or the `#`s around them, which a call may leave out. */
+const looseWords = (heading: string) => words(heading.replace(/^#+\s*|(?<!#)#+\s*$/g, ""));
+
+/** A Markdown heading's level and its text, without the `#`s that may close it, or `undefined` for another line. */
+function headingOf(line: string): { level: number; text: string } | undefined {
+	const marks = /^#{1,6}(?=\s)/.exec(line)?.[0];
+	if (marks === undefined) {
+		return undefined;
+	}
+	const text = line.slice(marks.length).replace(/\s#+\s*$/, "");
+	return { level: marks.length, text: text.trim() };
 }
 
 /** An anchor no longer in a note's text, and a line there that holds its words, to name instead (a heading's text). */
@@ -48,22 +55,25 @@ function lineIn(lines: readonly string[], range: Range, is: (line: string) => bo
 
 const isBlank = (line: string) => line.trim() === "";
 
-/** The part under the heading `section` names, up to the next heading of its level or above. */
+/** The part under the heading `section` names, as written or loosely, up to the next heading of its level or above. */
 function partUnder(lines: readonly string[], section: string): Range | Miss {
-	const whole = { start: 0, end: lines.length };
-	const wanted = words(section.replace(/^#+\s*/, ""));
-	const heading = lineIn(lines, whole, (line) => headingText(line) === wanted);
-	if (heading === undefined) {
+	const headings = lines.flatMap((line, at) => {
+		const heading = headingOf(line);
+		return heading === undefined ? [] : [{ ...heading, at }];
+	});
+	const written = headingOf(section)?.text ?? section;
+	const named =
+		headings.find((heading) => plain(heading.text) === plain(written)) ??
+		headings.find((heading) => looseWords(heading.text) === looseWords(written));
+	if (named === undefined) {
 		return missed(
 			"section",
-			wanted,
-			lines.flatMap((line) => HEADING.exec(line)?.[2] ?? []),
+			looseWords(written),
+			headings.map((heading) => heading.text),
 		);
 	}
-	const levelOf = (line: string) => HEADING.exec(line)?.[1]?.length ?? Number.POSITIVE_INFINITY;
-	const level = levelOf(lines[heading] ?? "");
-	const under = { start: heading + 1, end: lines.length };
-	return { start: under.start, end: lineIn(lines, under, (line) => levelOf(line) <= level) ?? under.end };
+	const next = headings.find((heading) => heading.at > named.at && heading.level <= named.level);
+	return { start: named.at + 1, end: next?.at ?? lines.length };
 }
 
 /**
@@ -124,7 +134,8 @@ export function excerptOf(body: string, anchors: Anchors): Range | undefined {
  */
 export function withoutTitle(body: string, range: Range, title: string): Range {
 	const lines = body.split("\n");
-	if (range.start >= range.end || headingText(lines[range.start] ?? "") !== words(title)) {
+	const heading = range.start < range.end ? headingOf(lines[range.start] ?? "") : undefined;
+	if (heading === undefined || plain(heading.text) !== plain(title)) {
 		return range;
 	}
 	const rest = { start: range.start + 1, end: range.end };
