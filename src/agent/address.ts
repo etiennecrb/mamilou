@@ -4,6 +4,7 @@
 // later resolves to a private address reaches nothing. A redirect is never followed: it would take the key along.
 
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
+import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
@@ -135,6 +136,35 @@ function bodyOf(body: RequestInit["body"]): string | Uint8Array | undefined {
 }
 
 /**
+ * `incoming`, the answer to a request of `method`, as `fetch` gives one. Throws a TypeError for a redirect, and for
+ * what no `Response` holds: a status outside 200 to 599, or a reason that is no header's text.
+ */
+function answerOf(incoming: IncomingMessage, method: string | undefined): Response {
+	const status = incoming.statusCode ?? 0;
+	if (status >= 300 && status < 400) {
+		throw new TypeError(`redirect refused (${status})`);
+	}
+	const headers = new Headers();
+	for (const [name, value] of Object.entries(incoming.headers)) {
+		for (const item of Array.isArray(value) ? value : [value]) {
+			if (item !== undefined) {
+				headers.append(name, item);
+			}
+		}
+	}
+	const empty = status === 204 || status === 205 || method === "HEAD";
+	const body = empty ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>);
+	if (empty) {
+		incoming.resume();
+	}
+	try {
+		return new Response(body, { status, statusText: incoming.statusMessage ?? "", headers });
+	} catch (error) {
+		throw new TypeError(`unreadable answer (${status})`, { cause: error });
+	}
+}
+
+/**
  * `fetch` for the connectors' servers: https to a public address only, checked on every address the host resolves to
  * when the connection opens, and a redirect is a failure, never followed. It speaks only what the MCP transport and its
  * sign-ins need: a method, headers, a body of text, bytes or a form, an abort signal, and a streamed answer.
@@ -156,31 +186,13 @@ export function publicFetch(input: string | URL, init: RequestInit = {}): Promis
 				...(init.signal === null || init.signal === undefined ? {} : { signal: init.signal }),
 			},
 			(incoming) => {
-				const status = incoming.statusCode ?? 0;
-				if (status >= 300 && status < 400) {
-					incoming.resume();
-					reject(new TypeError(`redirect refused (${status})`));
-					return;
+				// What is thrown here would reach no caller: it would end the process.
+				try {
+					resolve(answerOf(incoming, init.method));
+				} catch (error) {
+					incoming.destroy();
+					reject(error);
 				}
-				const answered = new Headers();
-				for (const [name, value] of Object.entries(incoming.headers)) {
-					for (const item of Array.isArray(value) ? value : [value]) {
-						if (item !== undefined) {
-							answered.append(name, item);
-						}
-					}
-				}
-				const empty = status === 204 || status === 205 || init.method === "HEAD";
-				if (empty) {
-					incoming.resume();
-				}
-				resolve(
-					new Response(empty ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>), {
-						status,
-						statusText: incoming.statusMessage ?? "",
-						headers: answered,
-					}),
-				);
 			},
 		);
 		// `fetch` reports network failures as a TypeError, which the transport tells from the server's own errors.
