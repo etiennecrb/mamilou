@@ -23,7 +23,7 @@ import { NoteView } from "../src/ui/note.tsx";
 import { NotesIndex } from "../src/ui/notes.tsx";
 import { OfflinePage } from "../src/ui/offline.tsx";
 import { AppPage, ConnectorsPage } from "../src/ui/page.tsx";
-import { PanelBody, PanelCount, panelOf } from "../src/ui/panel.tsx";
+import { PanelBody, PanelCount, panelOf } from "../src/ui/panel-overview.tsx";
 import { FilePreview, PREVIEW_ROWS, parseDelimited } from "../src/ui/preview.tsx";
 import { ProjectView } from "../src/ui/projects.tsx";
 import { SearchDialog, SearchResultsList } from "../src/ui/search.tsx";

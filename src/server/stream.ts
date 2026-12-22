@@ -20,7 +20,7 @@ import type { Language } from "../i18n.ts";
 import { Entries, entriesKey, isBusy } from "../ui/chat.tsx";
 import { Live } from "../ui/live.tsx";
 import type { Authors } from "../ui/message.tsx";
-import { PanelBody, PanelCount, panelOf } from "../ui/panel.tsx";
+import { PanelBody, PanelCount, panelOf } from "../ui/panel-overview.tsx";
 
 /** How often the page is updated while an answer streams in. Pi Durable commits partials every 100 ms. */
 const FRAME_MS = 100;
