@@ -5,7 +5,7 @@ import type { PageView } from "../agent/fork-model.ts";
 import type { NoteVersions } from "../agent/note-model.ts";
 import { editsIn, projectNote } from "../agent/notes.ts";
 import { config } from "../config.ts";
-import { Page, ThreadActions, ThreadHeader } from "../ui/conversation-page.tsx";
+import { ConversationPage, type OpenConversation, ThreadActions, ThreadHeader } from "../ui/conversation-page.tsx";
 import type { Authors } from "../ui/message.tsx";
 import { frameOf, renderThreads } from "./frame.tsx";
 import { type Context, languageOf, type Me, me, pageResponse } from "./http.ts";
@@ -30,14 +30,10 @@ export async function renderChrome(
 
 /**
  * Who wrote what in a conversation, for its transcript: the reader, its owner, and everyone's names. Its owner is
- * read on its own, not from the listing, which leaves out a quiet run; a draft is the reader's.
+ * read on its own, not from the listing, which leaves out a quiet run.
  */
-export async function authorsOf(my: Me, id: ConversationId | undefined): Promise<Authors> {
-	return {
-		viewer: my.person,
-		owner: id === undefined ? my.person : await my.owner(id),
-		people: await my.people(),
-	};
+export async function authorsOf(my: Me, id: ConversationId): Promise<Authors> {
+	return { viewer: my.person, owner: await my.owner(id), people: await my.people() };
 }
 
 /** The versions of the notes a transcript's answers changed, which their chips' undo reads, as the reader sees them. */
@@ -46,12 +42,13 @@ export async function versionsOf(my: Me, entries: ConversationView["entries"]): 
 	return new Map(await Promise.all(ids.map(async (id) => [id, await my.notes.versions(id)] as const)));
 }
 
-/** What only an open conversation's page has: its committed state and what is drawn beside it. */
-async function openProps(my: Me, id: ConversationId, view: PageView) {
+/** Conversation `id` as its page shows it, from its committed state. */
+async function openConversation(my: Me, id: ConversationId, view: PageView): Promise<OpenConversation> {
 	return {
-		active: id,
+		id,
 		view,
 		panel: await my.library.context(id),
+		authors: await authorsOf(my, id),
 		versions: await versionsOf(my, view.entries),
 		requests: await my.requestIds(id),
 		spend: await my.conversationSpend(id),
@@ -70,11 +67,10 @@ export async function renderPage(c: Context, open?: { id: ConversationId; view: 
 	const inProject = projectNote(notes, project);
 	return pageResponse(
 		c,
-		<Page
+		<ConversationPage
 			{...(await frameOf(c, conversations))}
-			{...(open === undefined ? {} : await openProps(my, open.id, open.view))}
+			open={open === undefined ? undefined : await openConversation(my, open.id, open.view)}
 			notes={notes}
-			authors={await authorsOf(my, open?.id)}
 			connectors={open === undefined ? await my.connectors.draft() : await my.connectors.conversation(open.id)}
 			model={open === undefined ? await my.model.draft() : await my.model.of(open.id)}
 			dictation={my.transcribe !== undefined}

@@ -17,6 +17,23 @@ import type { Theme } from "./theme.ts";
 /** Where the page's modules are served (`public/app/`), under the asset version: `/app/<version>/main.js`. */
 export const APP_MODULES = "/app/";
 
+/** What a route gives every page (`frameOf`): the sidebar's conversations, who the reader is, and their settings. */
+export type Frame = {
+	conversations: readonly ChatSummary[];
+	/** Who is signed in: the sidebar's foot and Settings say so. */
+	viewer?: Viewer;
+	/** Whether there are documents, with a sandbox: the sidebar links their page. */
+	documents?: boolean;
+	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
+	apps?: boolean;
+	language: Language;
+	theme: Theme;
+	/** The zone whose calendar days group the sidebar's conversations. */
+	timeZone: string;
+	/** The content hash on the asset and icon URLs, so new HTML never runs a stale script or shows a stale icon. */
+	assetVersion: string;
+};
+
 /** The browser tab's title for a header title: the conversation's name, then the app's. */
 export function documentTitle(title: string): string {
 	const app = assistantName();
@@ -93,26 +110,19 @@ export function Shell({
 	back,
 	cloudVoice,
 	children,
-}: {
+}: Frame & {
 	/** The header's title, which names the browser tab too. */
 	title: string;
-	conversations: readonly ChatSummary[];
+	/** The open conversation, which the sidebar marks. */
 	active?: ConversationId;
+	/** The notes, whose projects the sidebar lists. */
 	notes?: NotesData;
 	/** Which of the sidebar's pages, under its search, the view is, which its row marks. */
 	pageOpen?: PageOpen;
-	/** Whether there are documents, with a sandbox: the sidebar links their page. */
-	documents?: boolean;
-	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
-	apps?: boolean;
 	/** The project the view shows, which the sidebar's projects mark. */
 	projectOpen?: number;
 	/** The project the draft page starts a conversation in, which the sidebar's projects mark too. */
 	projectIn?: number;
-	language: Language;
-	theme: Theme;
-	timeZone: string;
-	assetVersion: string;
 	stream?: string;
 	busy?: boolean;
 	empty?: boolean;
@@ -130,8 +140,6 @@ export function Shell({
 	panelOpen?: "note";
 	/** Dialogs of the view's own, beside the page's. */
 	dialogs?: Child;
-	/** Who is signed in: the sidebar's foot and Settings say so. */
-	viewer?: Viewer;
 	/**
 	 * The page a swipe to the right goes back to on a touch screen (app/sidebar.js), for a page that has one: an app's
 	 * goes to the Apps page. Without one, the swipe opens the sidebar.

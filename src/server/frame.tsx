@@ -7,6 +7,7 @@ import { OwnModeError, type OwnToolMode } from "../agent/modes.ts";
 import { nameOf, pictureOf } from "../agent/people.ts";
 import { config } from "../config.ts";
 import type { Viewer } from "../ui/settings.tsx";
+import type { Frame } from "../ui/shell.tsx";
 import { ThreadList } from "../ui/sidebar.tsx";
 import { assetVersion } from "./assets.ts";
 import { type Context, draftProjectOn, languageOf, type Me, me, openOn, pathOn, projectOn, themeOf } from "./http.ts";
@@ -85,11 +86,8 @@ export async function viewerOf(my: Me): Promise<Viewer> {
 	};
 }
 
-/**
- * What a list page's frame shows the reader: the sidebar's conversations (`conversations`, when the route listed them
- * already), who they are, and their settings.
- */
-export async function frameOf(c: Context, conversations?: readonly ChatSummary[]) {
+/** What a page is framed with, for the reader: `conversations` when the route listed them already. */
+export async function frameOf(c: Context, conversations?: readonly ChatSummary[]): Promise<Frame> {
 	const agent = c.get("agent");
 	const my = me(c);
 	const language = languageOf(c);

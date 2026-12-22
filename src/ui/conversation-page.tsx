@@ -18,10 +18,8 @@ import { Live } from "./live.tsx";
 import { type Authors, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle, panelOf } from "./panel.tsx";
 import { PersonMark } from "./person.tsx";
-import type { Viewer } from "./settings.tsx";
-import { documentTitle, Shell } from "./shell.tsx";
+import { documentTitle, type Frame, Shell } from "./shell.tsx";
 import { ThreadMenu } from "./sidebar.tsx";
-import type { Theme } from "./theme.ts";
 
 /**
  * The header's title, sent again when a conversation's title changes: its name, or the app's for a conversation the
@@ -106,133 +104,188 @@ export function ThreadActions({ conversation, language }: { conversation?: ChatS
 	);
 }
 
-export function Page({
-	conversations,
-	notes,
-	active,
-	view,
-	panel,
-	draft,
-	language,
-	theme,
-	labels,
-	timeZone,
-	mapsKey,
-	documents,
-	apps,
-	assetVersion,
-	viewer,
-	authors,
-	versions,
-	requests,
-	connectors,
-	model,
-	spend,
-	dictation,
-	cloudVoice,
-}: {
-	conversations: readonly ChatSummary[];
-	/** The notes, whose projects the sidebar lists. */
-	notes?: NotesData;
-	/** The open conversation; absent on the draft page of a chat that has no message yet. */
-	active?: ConversationId;
-	/** The open conversation's committed state; absent on the draft page. */
-	view?: ConversationView;
-	/** What the open conversation's panel shows beside it: its project, and with a sandbox its libraries. */
+/** The open conversation, and what is drawn of it and beside it. */
+export type OpenConversation = {
+	id: ConversationId;
+	/** Its committed state. */
+	view: ConversationView;
+	/** What its panel shows beside it: its project, and with a sandbox its libraries. */
 	panel?: PanelContext;
-	/**
-	 * What the draft page's chat starts in: a project, and, with a sandbox, the switch that starts it without the
-	 * library.
-	 */
-	draft?: { project?: { id: number; title: string }; library: boolean };
-	language: Language;
-	theme: Theme;
-	/** The interface's names for tools it has no copy for, so every card does not need its own request. */
-	labels: ToolLabels;
-	/** The zone whose calendar days group the sidebar's threads. */
-	timeZone: string;
-	/** The browser key the assistant's maps are drawn with, when it can show any. */
-	mapsKey?: string;
-	/** Whether there are documents, with a sandbox: the sidebar links their page. */
-	documents?: boolean;
-	/** Whether a catalog entry is the family's apps service: the sidebar links the Apps page. */
-	apps?: boolean;
-	/** The content hash on the asset and icon URLs, so new HTML never runs a stale script or shows a stale icon. */
-	assetVersion: string;
-	/** Who is signed in. */
-	viewer?: Viewer;
-	/** Who wrote the open conversation's messages, for the reader. */
+	/** Who wrote its messages, for the reader. */
 	authors?: Authors;
 	/** The versions of the notes its answers changed, for their chips' undo. */
 	versions?: NoteVersions;
 	/** The request IDs its messages were sent with (`requestIdsOf`). */
 	requests?: RequestIds;
-	/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
-	connectors?: readonly ConnectorSwitch[];
+	/** What it cost so far, with its warning's amount: past it, a line above the composer says so. */
+	spend?: ConversationCost;
+};
+
+/** How a page's cards and answers are drawn, beyond what the conversation holds. */
+type Drawing = {
+	/** The interface's names for tools it has no copy for, so every card does not need its own request. */
+	labels: ToolLabels;
+	/** The browser key the assistant's maps are drawn with, when it can show any. */
+	mapsKey?: string;
+	/** The notes, whose projects the sidebar lists too. */
+	notes?: NotesData;
 	/**
 	 * The entries of MODELS, and the one the open conversation, or the draft, answers with: the composer offers them, and
 	 * so does a new schedule's card.
 	 */
 	model?: ModelPicker;
-	/** What the open conversation cost so far, with its warning's amount: past it, a line above the composer says so. */
-	spend?: ConversationCost;
-	/** Whether TRANSCRIPTION is set: the composer has a mic. */
-	dictation?: boolean;
-	/** Whether read aloud has a cloud voice (SPEECH). */
-	cloudVoice?: boolean;
-}) {
-	const open = conversations.find((conversation) => conversation.id === active);
-	const isEmpty = view === undefined || view.entries.length === 0;
-	// The composer's library switch, with a sandbox: a draft's goes with its first message, a conversation's posts at once.
-	let librarySwitch: { on: boolean; post?: string } | undefined;
-	if (active === undefined) {
-		librarySwitch = draft?.library === true ? { on: true } : undefined;
-	} else if (panel?.library !== undefined) {
-		librarySwitch = { on: panel.library.access, post: `/c/${active}/library/access` };
+};
+
+/**
+ * The open conversation's messages, then what goes on now. Their snapshots are morphed into the page rather than
+ * replacing it: the nodes that did not change stay, with what the reader opened or selected, and the browser's scroll
+ * anchoring keeps holding on to them.
+ */
+function Transcript({
+	open,
+	labels,
+	mapsKey,
+	notes,
+	model,
+	language,
+	timeZone,
+}: Drawing & { open: OpenConversation; language: Language; timeZone: string }) {
+	const { view, panel, authors, versions, requests } = open;
+	const library = panel?.library?.family.data;
+	return (
+		<>
+			<div id="entries" sse-swap="entries" hx-swap="morph:innerHTML">
+				<Entries
+					view={view}
+					language={language}
+					labels={labels}
+					timeZone={timeZone}
+					mapsKey={mapsKey}
+					library={library}
+					removed={panel?.removed}
+					authors={authors}
+					notes={notes}
+					versions={versions}
+					requests={requests}
+					model={model}
+				/>
+			</div>
+			<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">
+				<Live view={view} language={language} labels={labels} requests={requests} authors={authors} library={library} />
+			</div>
+		</>
+	);
+}
+
+/** The two buttons over the composer, each shown by the page's script while it has something to do. */
+function FloatingButtons({ language }: { language: Language }) {
+	return (
+		<>
+			{/* Shown by app/transcript.js while the reader is scrolled up, away from the newest turn. */}
+			<button id="jump-latest" class="btn jump-latest" data-variant="outline" data-size="sm" type="button" hidden>
+				<ArrowDownIcon />
+				<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
+			</button>
+			{/* Shown by app/speech.js while an answer is read aloud: a phone's menu that started it closes on the click. */}
+			<button
+				id="stop-reading"
+				class="btn stop-reading"
+				data-variant="outline"
+				data-size="sm"
+				type="button"
+				data-started-label={t(language, "readingAloud")}
+				data-stopped-label={t(language, "readingStopped")}
+				data-failed-label={t(language, "voiceSpeakFailed")}
+			>
+				<StopIcon />
+				{t(language, "stopReading")}
+			</button>
+		</>
+	);
+}
+
+/** What a draft's chat starts in: a project, and, with a sandbox, the switch that starts it without the library. */
+type Draft = { project?: { id: number; title: string }; library: boolean };
+
+/** Whether the composer's library switch is on, which only a sandbox gives: in a draft, as its chat will start. */
+function libraryAccess(open: OpenConversation | undefined, draft: Draft | undefined): boolean | undefined {
+	if (open === undefined) {
+		return draft?.library === true ? true : undefined;
 	}
-	// Its connectors' switches: a draft's go with its first message, a conversation's post at once.
-	const connectorSwitches =
-		connectors === undefined
-			? undefined
-			: { switches: connectors, post: active === undefined ? undefined : `/c/${active}/connectors` };
-	// Its model picker: a draft's pick goes with its first message, a conversation's posts at once.
-	const modelPicker =
-		model === undefined ? undefined : { picker: model, post: active === undefined ? undefined : `/c/${active}/model` };
-	const busy = view !== undefined && isBusy(view);
-	// The draft has nothing to show beside it yet.
-	const conversation =
-		active !== undefined && view !== undefined ? { id: active, panel: panelOf(view.entries) } : undefined;
+	return open.panel?.library?.access;
+}
+
+/** A conversation's page, or without one `open`, the draft's: a chat that has no message yet. */
+export function ConversationPage({
+	open,
+	draft,
+	notes,
+	labels,
+	mapsKey,
+	connectors,
+	model,
+	dictation,
+	cloudVoice,
+	...frame
+}: Frame &
+	Drawing & {
+		open?: OpenConversation;
+		draft?: Draft;
+		/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
+		connectors?: readonly ConnectorSwitch[];
+		/** Whether TRANSCRIPTION is set: the composer has a mic. */
+		dictation?: boolean;
+		/** Whether read aloud has a cloud voice (SPEECH). */
+		cloudVoice?: boolean;
+	}) {
+	const { conversations, language, timeZone, assetVersion } = frame;
+	const listed = conversations.find((conversation) => conversation.id === open?.id);
+	const isEmpty = open === undefined || open.view.entries.length === 0;
+	const busy = open !== undefined && isBusy(open.view);
+	const base = open === undefined ? undefined : `/c/${open.id}`;
+	/** Where the open conversation takes `what`; a draft's choices go with its first message instead. */
+	const at = (what: string) => (base === undefined ? undefined : `${base}/${what}`);
+	const access = libraryAccess(open, draft);
+	const composer = (
+		<Composer
+			post={at("messages") ?? "/new/messages"}
+			abort={at("abort")}
+			project={open === undefined ? draft?.project : undefined}
+			library={access === undefined ? undefined : { on: access, post: at("library/access") }}
+			connectors={connectors === undefined ? undefined : { switches: connectors, post: at("connectors") }}
+			model={model === undefined ? undefined : { picker: model, post: at("model") }}
+			language={language}
+			autofocus
+			dictation={dictation}
+		/>
+	);
+	const panel = open === undefined ? undefined : panelOf(open.view.entries);
 	return (
 		<Shell
-			title={open?.title ?? assistantName()}
-			conversations={conversations}
+			{...frame}
+			title={listed?.title ?? assistantName()}
 			notes={notes}
-			documents={documents}
-			apps={apps}
-			active={active}
-			projectIn={active === undefined ? draft?.project?.id : undefined}
-			language={language}
-			theme={theme}
-			timeZone={timeZone}
-			assetVersion={assetVersion}
+			active={open?.id}
+			projectIn={open === undefined ? draft?.project?.id : undefined}
 			// The draft page has nothing to stream and no conversation to stream it from.
-			stream={active === undefined ? undefined : `/c/${active}/stream`}
+			stream={at("stream")}
 			busy={busy}
 			empty={isEmpty}
-			next={active === undefined ? "/" : `/c/${active}`}
-			viewer={viewer}
+			next={base ?? "/"}
 			cloudVoice={cloudVoice}
-			header={<ThreadHeader conversation={open} language={language} />}
-			menu={<ThreadActions conversation={open} language={language} />}
-			actions={conversation !== undefined && <PanelToggle plan={conversation.panel.plan} language={language} />}
-			dialogs={view !== undefined && <MessageMenu language={language} />}
+			header={<ThreadHeader conversation={listed} language={language} />}
+			menu={<ThreadActions conversation={listed} language={language} />}
+			actions={panel !== undefined && <PanelToggle plan={panel.plan} language={language} />}
+			dialogs={open !== undefined && <MessageMenu language={language} />}
+			// The draft has nothing to show beside it yet.
 			panel={
-				conversation !== undefined && (
+				open !== undefined &&
+				panel !== undefined && (
 					<Panel
-						conversation={conversation.id}
-						data={conversation.panel}
+						conversation={open.id}
+						data={panel}
 						notes={notes}
-						context={panel}
+						context={open.panel}
 						busy={busy}
 						language={language}
 						assetVersion={assetVersion}
@@ -248,55 +301,20 @@ export function Page({
 								<h1 class="font-display text-3xl font-semibold tracking-tight">{t(language, "welcome")}</h1>
 							</header>
 							<section id="welcome-composer" class="w-full max-w-3xl">
-								{isEmpty && (
-									<Composer
-										post={active === undefined ? "/new/messages" : `/c/${active}/messages`}
-										abort={active === undefined ? undefined : `/c/${active}/abort`}
-										project={active === undefined ? draft?.project : undefined}
-										library={librarySwitch}
-										connectors={connectorSwitches}
-										model={modelPicker}
-										language={language}
-										autofocus
-										dictation={dictation}
-									/>
-								)}
+								{isEmpty && composer}
 							</section>
 						</div>
 					</div>
-
-					{/* The transcript's snapshots are morphed into the page rather than replacing it: the nodes that did
-					    not change stay, with what the reader opened or selected, and the browser's scroll anchoring
-					    keeps holding on to them. */}
-					{view !== undefined && (
-						<>
-							<div id="entries" sse-swap="entries" hx-swap="morph:innerHTML">
-								<Entries
-									view={view}
-									language={language}
-									labels={labels}
-									timeZone={timeZone}
-									mapsKey={mapsKey}
-									library={panel?.library?.family.data}
-									removed={panel?.removed}
-									authors={authors}
-									notes={notes}
-									versions={versions}
-									requests={requests}
-									model={model}
-								/>
-							</div>
-							<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">
-								<Live
-									view={view}
-									language={language}
-									labels={labels}
-									requests={requests}
-									authors={authors}
-									library={panel?.library?.family.data}
-								/>
-							</div>
-						</>
+					{open !== undefined && (
+						<Transcript
+							open={open}
+							labels={labels}
+							mapsKey={mapsKey}
+							notes={notes}
+							model={model}
+							language={language}
+							timeZone={timeZone}
+						/>
 					)}
 					{/* The reader's messages on their way (`PendingMessageTemplate`), after the transcript and outside what its
 					    snapshots morph, so each stays put until one brings it; on the draft page, alone. */}
@@ -305,44 +323,15 @@ export function Page({
 			</main>
 
 			<footer id="composer-footer" class="composer-bar">
-				{/* Shown by app/transcript.js while the reader is scrolled up, away from the newest turn. */}
-				<button id="jump-latest" class="btn jump-latest" data-variant="outline" data-size="sm" type="button" hidden>
-					<ArrowDownIcon />
-					<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
-				</button>
-				{/* Shown by app/speech.js while an answer is read aloud: a phone's menu that started it closes on the click. */}
-				<button
-					id="stop-reading"
-					class="btn stop-reading"
-					data-variant="outline"
-					data-size="sm"
-					type="button"
-					data-started-label={t(language, "readingAloud")}
-					data-stopped-label={t(language, "readingStopped")}
-					data-failed-label={t(language, "voiceSpeakFailed")}
-				>
-					<StopIcon />
-					{t(language, "stopReading")}
-				</button>
+				<FloatingButtons language={language} />
 				<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
 					{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}
-					{active !== undefined && (
+					{open !== undefined && (
 						<div id="spend-warning" sse-swap="spend">
-							<SpendWarning cost={spend} language={language} />
+							<SpendWarning cost={open.spend} language={language} />
 						</div>
 					)}
-					{!isEmpty && active !== undefined && (
-						<Composer
-							post={`/c/${active}/messages`}
-							abort={`/c/${active}/abort`}
-							library={librarySwitch}
-							connectors={connectorSwitches}
-							model={modelPicker}
-							language={language}
-							autofocus
-							dictation={dictation}
-						/>
-					)}
+					{!isEmpty && composer}
 				</div>
 			</footer>
 		</Shell>
