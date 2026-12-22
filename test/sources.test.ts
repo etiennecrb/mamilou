@@ -36,7 +36,7 @@ test("an answer's pages come marked first, numbered as it first cites them, then
 		"Claim two [3](https://two.example/b) and again one [9](https://one.example/d).",
 		"See [the linked page](https://linked.example/c), and a made-up one [4](https://nowhere.example/x).",
 	].join(" ");
-	const { sources, marks } = turnPages(answer, calls);
+	const { sources, marks } = turnPages([answer], calls);
 	assert.deepEqual(
 		sources.map((source) => source.title),
 		["Marked first", "Marked second", "Linked", "Read whole", "Found only"],
@@ -69,6 +69,27 @@ test("a mark is drawn only for a page the turn returned, with the app's number, 
 		/<a href="https:\/\/www\.lemonde\.fr\/article" target="_blank" rel="noopener noreferrer">Le Monde<\/a>/,
 	);
 	assert.doesNotMatch(markdown("[1](https://www.lemonde.fr/article)", "fr"), /source-mark/, "without marks, a link");
+});
+
+test("a page is cited by the link the text is drawn with, whatever its address holds", () => {
+	const drawn = (url: string, answer: string) => {
+		const { marks } = turnPages([answer], [{ name: SEARCH, result: results(["Page", url]) }]);
+		return { numbers: [...marks.values()], marked: markdown(answer, "en", undefined, marks).includes("source-mark") };
+	};
+	const mars = "https://fr.wikipedia.org/wiki/Mars_(mythologie)";
+	for (const [url, answer] of [
+		[mars, `The god [1](${mars}).`],
+		[mars, `The god [1](<${mars}>).`],
+		[mars, `The god [1](${mars} "On Wikipedia").`],
+		[mars, "The god [1][mars].\n\n[mars]: https://fr.wikipedia.org/wiki/Mars_%28mythologie%29"],
+		["https://shop.example/find?a=1&b=2", "Sold here [1](https://shop.example/find?a=1&amp;b=2)."],
+		["https://shop.example/find?a=1|2", "Sold here [1](https://shop.example/find?a=1|2)."],
+	] as const) {
+		assert.deepEqual(drawn(url, answer), { numbers: [1], marked: true }, answer);
+	}
+	// Text that only looks like a link is drawn as text, so it cites nothing.
+	const code = "Write `[1](https://one.example/d)` to cite it.";
+	assert.deepEqual(drawn("https://one.example/d", code), { numbers: [], marked: false });
 });
 
 let nextId = 1;

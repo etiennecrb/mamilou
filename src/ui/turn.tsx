@@ -357,5 +357,5 @@ export function pagesOf(turn: Turn, draw: Draw, writing: readonly string[] = [])
 		const result = draw.results.get(call.id);
 		return result === undefined || result.isError ? [] : [{ name: call.name, result: result.text }];
 	});
-	return turnPages([...turn.text, ...writing].join("\n\n"), calls);
+	return turnPages([...turn.text, ...writing], calls);
 }

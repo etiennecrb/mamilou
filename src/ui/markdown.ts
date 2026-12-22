@@ -3,7 +3,6 @@ import { isChecklistLine } from "../agent/note-model.ts";
 import { addressKey } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
-import { isMarkText } from "./sources.tsx";
 
 // Model output is untrusted: `html: false` escapes any raw HTML the model writes, and markdown-it's
 // default link validation refuses javascript:, vbscript: and data: (except images) URLs.
@@ -26,27 +25,50 @@ const defaultLinkOpen =
 	md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 	const token = tokens[idx];
-	if (token !== undefined && !APP_PAGE.test(String(token.attrGet("href") ?? ""))) {
+	const link = linkAt(tokens, idx);
+	if (token !== undefined && !APP_PAGE.test(link.href)) {
 		token.attrSet("target", "_blank");
 		token.attrSet("rel", "noopener noreferrer");
-		markSource(tokens, idx, env as Env);
+		markSource(token, link, env as Env);
 	}
 	return defaultLinkOpen(tokens, idx, options, env, self);
 };
+
+/** A link of a text: its address, and the token of its text when that is all a number, as a mark's is (`tools.ts`). */
+type Link = { href: string; number?: Token };
+
+/** The link that opens at `tokens[idx]`. */
+function linkAt(tokens: readonly Token[], idx: number): Link {
+	const [open, text, close] = [tokens[idx], tokens[idx + 1], tokens[idx + 2]];
+	const href = String(open?.attrGet("href") ?? "");
+	const alone = text?.type === "text" && close?.type === "link_close";
+	return alone && /^\s*\d{1,3}\s*$/.test(text.content) ? { href, number: text } : { href };
+}
+
+/**
+ * A web page's address, to tell whether a link opens it: written as markdown-it writes a link's, but for parentheses,
+ * which a model escapes or not in a link's address.
+ */
+export function pageKey(address: string): string {
+	return (addressKey(md.normalizeLink(address)) ?? "").replaceAll("%28", "(").replaceAll("%29", ")");
+}
+
+/** The links `text` is drawn with, in order, bare addresses among them. */
+export function linksOf(text: string): Link[] {
+	return md.parse(text, {}).flatMap(({ children }) => {
+		const tokens = children ?? [];
+		return tokens.flatMap((token, idx) => (token.type === "link_open" ? [linkAt(tokens, idx)] : []));
+	});
+}
 
 /**
  * A link that marks a page the turn's web tools returned (`sources.tsx`): its text, a number, becomes the app's number
  * for that page, drawn as a small mark that names its site in its tooltip and to a screen reader. Any other link, a
  * number to a page they did not return among them, stays as it is.
  */
-function markSource(tokens: Token[], idx: number, env: Env) {
-	const [open, text, close] = [tokens[idx], tokens[idx + 1], tokens[idx + 2]];
-	if (env.marks === undefined || open === undefined || text?.type !== "text" || close?.type !== "link_close") {
-		return;
-	}
-	const href = String(open.attrGet("href") ?? "");
-	const number = isMarkText(text.content) ? env.marks.get(addressKey(href) ?? "") : undefined;
-	if (number === undefined) {
+function markSource(open: Token, { href, number: text }: Link, env: Env) {
+	const number = text === undefined ? undefined : env.marks?.get(pageKey(href));
+	if (text === undefined || number === undefined) {
 		return;
 	}
 	const site = new URL(href).hostname.replace(/^www\./, "");
@@ -65,7 +87,7 @@ function markSource(tokens: Token[], idx: number, env: Env) {
  */
 type Checklist = { note: number; offset?: number };
 
-/** The numbers of the pages an answer's turn returned and its marks cite, by address (`sources.tsx`). */
+/** The numbers of the pages an answer's turn returned and its marks cite, by `pageKey` (`sources.tsx`). */
 export type Marks = ReadonlyMap<string, number>;
 
 type Env = { language: Language; checklist?: Checklist; marks?: Marks };
