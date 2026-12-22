@@ -467,10 +467,23 @@ function changesOf(entry: CatalogEntry, next: Pick<Review, "tools" | "guidance">
 	};
 }
 
-/** The ids a catalog connector cannot take: the built-in connectors' and their servers'. */
-const RESERVED_IDS = new Set(
-	BUILT_IN_CONNECTORS.flatMap((connector) => [connector.id, builtInServer(connector) ?? connector.id]),
-);
+/**
+ * The ids a catalog connector cannot take: the built-in connectors' and their servers', the words that the owner's page
+ * has where an id goes (`/connectors/reviews/…`, `/connectors/modes`, `connector-add`), and the one name in lower case
+ * that every object already has.
+ */
+const RESERVED_IDS = new Set([
+	...BUILT_IN_CONNECTORS.flatMap((connector) => [connector.id, builtInServer(connector) ?? connector.id]),
+	"reviews",
+	"modes",
+	"add",
+	"constructor",
+]);
+
+/** The connector `id` names, an id a request may make up: never a name that every object has. */
+function entryOf(state: Pick<CatalogState, "entries">, id: string): CatalogEntry | undefined {
+	return Object.hasOwn(state.entries, id) ? state.entries[id] : undefined;
+}
 
 /** A new connector's id, from its label: lower-case letters and digits, unique among `taken`. */
 function connectorId(label: string, taken: ReadonlySet<string>): string {
@@ -824,7 +837,7 @@ export function catalog(deps: CatalogDeps) {
 		 * person's. Returns the review's id.
 		 */
 		async reread(by: string, id: string): Promise<string> {
-			const entry = (await this.state()).entries[id];
+			const entry = entryOf(await this.state(), id);
 			if (entry === undefined) {
 				throw new CatalogError("gone");
 			}
@@ -956,7 +969,7 @@ export function catalog(deps: CatalogDeps) {
 		 * reach, throws a CatalogError and keeps nothing. It needs CONNECTOR_KEY alone.
 		 */
 		async saveKey(person: string, id: string, value: string): Promise<void> {
-			const entry = (await this.state()).entries[id];
+			const entry = entryOf(await this.state(), id);
 			const personalKey = entry?.personalKey;
 			if (entry === undefined || personalKey === undefined) {
 				throw new CatalogError("gone");
@@ -1015,7 +1028,7 @@ export function catalog(deps: CatalogDeps) {
 			}
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(Catalog);
-				const entry = doc.entries[id];
+				const entry = entryOf(doc, id);
 				if (entry === undefined) {
 					throw new CatalogError("gone");
 				}
