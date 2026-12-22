@@ -5,14 +5,14 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
-import { APPS_SERVICE } from "../i18n.ts";
+import { APPS_SERVICE, type MessageKey } from "../i18n.ts";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { namePart, stringArgument } from "./apps-model.ts";
 import { type AppsReach, inFamily, type ReachedApp, reachedOf, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, APPS_LIST_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
-import type { CliquetAccounts } from "./cliquet-accounts.ts";
+import { type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
 import { type McpFailure, type McpHooks, mcpToolName } from "./mcp.ts";
 import type { AskWhen } from "./modes.ts";
 
@@ -111,7 +111,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 	 * A new version of an app that holds data waits for a person's yes: a program of `build_app` that publishes an app
 	 * the service's list, asked now, says is published already, or any that publishes when it cannot say.
 	 */
-	const newVersion: AskWhen = async (args, id) => {
+	async function newVersion(args: unknown, id: ConversationId): Promise<MessageKey | undefined> {
 		if (!publishes(args)) {
 			return undefined;
 		}
@@ -139,7 +139,13 @@ export function appsCalls(deps: AppsCallsDeps) {
 		// A name alone is the account's own app of that name.
 		const own = listed.find((row) => row.own === true && sameApp(row.app, app));
 		return own === undefined ? undefined : "approvalBecauseNewVersion";
-	};
+	}
+
+	/** Whom a `build_app` would act as, as a key: the family's account for one refused now, which names a family app. */
+	async function buildsAs(args: unknown, id: ConversationId): Promise<string> {
+		const caller = await callerOf(id, APP_BUILD_TOOL, args);
+		return callerKey("refused" in caller ? FAMILY_CALLER : caller);
+	}
 
 	/**
 	 * The `build_app` calls of a person's own token that publish an app they had not published, by the arguments sent,
@@ -234,7 +240,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 		 * of an app that holds data.
 		 */
 		asksWhen(name: string): AskWhen | undefined {
-			return name === mcpToolName(FAMILY_APPS, APP_BUILD_TOOL) ? newVersion : undefined;
+			return name === mcpToolName(FAMILY_APPS, APP_BUILD_TOOL) ? { because: newVersion, actsAs: buildsAs } : undefined;
 		},
 	};
 }

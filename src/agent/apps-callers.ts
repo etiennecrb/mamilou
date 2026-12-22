@@ -4,7 +4,7 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { AppsLists } from "./apps-lists.ts";
-import { type AppRow, FAMILY_LOGIN, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";
+import { type AppRow, FAMILY_LOGIN, objectOf, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";
 import { AppsError } from "./apps-reach.ts";
 import { isBuilderTool, worksOnADraft } from "./apps-service.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
@@ -64,13 +64,12 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 	}
 
 	/**
-	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or why nobody may make
-	 * it. In a private conversation, its person, as themselves, but the family's account to change one of the family's
-	 * account's apps, named `family/<name>`, so the family's app stays the family's; in a shared one, the person whose
-	 * turn it is, limited to the family's group, but the family's account to build or change an app, so it is the
-	 * family's. The builder's tools go only for a person who may build.
+	 * Whom a call acts as now, or why nobody may make it. In a private conversation, its person, as themselves, but the
+	 * family's account to change one of the family's account's apps, named `family/<name>`, so the family's app stays
+	 * the family's; in a shared one, the person whose turn it is, limited to the family's group, but the family's
+	 * account to build or change an app, so it is the family's. The builder's tools go only for a person who may build.
 	 */
-	async function callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
+	async function decide(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
 		const [thread, person] = await Promise.all([conversations.threadOf(id), conversations.turnPersonOf(id)]);
 		const builds = isBuilderTool(tool);
 		if (builds && !(await mayBuild(person))) {
@@ -88,6 +87,23 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 			return { refused: familyAppsUnread(app), why: "unread" };
 		}
 		return known ? FAMILY_CALLER : { refused: noFamilyApp(app), why: "noApp" };
+	}
+
+	/** What was decided for each call under way (`callerOf`), by its arguments, which are the call's own. */
+	const decided = new WeakMap<object, Promise<AppsCaller | AppsRefusal>>();
+
+	/**
+	 * Whom a call of tool `tool` (the service's name) with `args` in conversation `id` acts as, or why nobody may make
+	 * it. Decided once for each call: what asks about it first, then sends it and follows it says the same, even when
+	 * its conversation is shared meanwhile.
+	 */
+	function callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
+		const call = objectOf(args);
+		const caller = (call === undefined ? undefined : decided.get(call)) ?? decide(id, tool, args);
+		if (call !== undefined) {
+			decided.set(call, caller);
+		}
+		return caller;
 	}
 
 	/**

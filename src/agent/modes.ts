@@ -111,18 +111,21 @@ function argumentsKey(args: unknown): string {
 
 /**
  * Inside `tx`, what lets conversation `id` make this call of tool `name` now, if anything does: this same call was
- * allowed once (`call`), which it then uses up, or the tool is for the rest of the conversation (`tool`).
+ * allowed once (`call`), acting as whom it would now (`as`), which it then uses up, or the tool is for the rest of the
+ * conversation (`tool`).
  */
 async function allowanceOf(
 	tx: Tx,
 	id: Conversation["id"],
 	name: string,
 	args: unknown,
+	as: string | undefined,
 ): Promise<"call" | "tool" | undefined> {
 	const doc = await tx.doc(Allowed, id);
 	const key = argumentsKey(args);
 	const once = Object.entries(doc.calls ?? {}).find(
-		([, allowed]) => allowed.tool === name && allowed.arguments === key,
+		// One held before the app kept whom it would act as goes as whoever it acts as now.
+		([, allowed]) => allowed.tool === name && allowed.arguments === key && (allowed.as ?? as) === as,
 	);
 	if (once !== undefined) {
 		const [allowedCall] = once;
@@ -134,21 +137,39 @@ async function allowanceOf(
 }
 
 /**
- * Inside `tx`, record call `callId` of tool `name` as held, with its arguments as the tool received them, for the
- * card's answer to allow; `once` when its card allows that call only: auto mode asked, or a condition of the call did.
+ * Inside `tx`, record call `callId` as held, for the card's answer to allow: its tool, its arguments as the tool
+ * received them, and whom it would act as; `once` when its card allows that call only: auto mode asked, or a condition
+ * of the call did.
  */
-async function hold(tx: Tx, id: Conversation["id"], callId: string, name: string, args: unknown, once: boolean) {
+async function hold(
+	tx: Tx,
+	id: Conversation["id"],
+	callId: string,
+	call: { tool: string; args: unknown; as: string | undefined; once: boolean },
+) {
 	const doc = await tx.doc(Allowed, id);
-	const held = { tool: name, arguments: argumentsKey(args), ...(once ? { auto: true } : {}) };
+	const held = {
+		tool: call.tool,
+		arguments: argumentsKey(call.args),
+		...(call.once ? { auto: true } : {}),
+		...(call.as === undefined ? {} : { as: call.as }),
+	};
 	doc.held = { ...doc.held, [callId]: held };
 }
 
-/**
- * When a call of a tool asks first whatever its mode, as a new version of an app that holds data does: the reason its
- * card gives, or `undefined` for a call that goes as its mode says. Its card allows that call only, since the reason is
- * the call's.
- */
-export type AskWhen = (args: unknown, id: ConversationId, context: Context) => Promise<MessageKey | undefined>;
+/** When a call of a tool asks first whatever its mode, as a new version of an app that holds data does. */
+export type AskWhen = {
+	/**
+	 * The reason a call's card gives, or `undefined` for one that goes as its mode says. Its card allows that call only,
+	 * since the reason is the call's.
+	 */
+	because(args: unknown, id: ConversationId, context: Context): Promise<MessageKey | undefined>;
+	/**
+	 * Whom a call would act as now, as a key: an answer to its card lets it go as them alone, since the same call made as
+	 * someone else is another.
+	 */
+	actsAs(args: unknown, id: ConversationId): Promise<string>;
+};
 
 /** A copy of `record` without `key`, its values copied out of the draft. */
 function withoutKey<T extends object>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -179,7 +200,11 @@ export async function allow(
 	if (answer === "always") {
 		doc.tools = { ...doc.tools, [held.tool]: allowance };
 	} else {
-		doc.calls = { ...doc.calls, [call]: { ...allowance, tool: held.tool, arguments: held.arguments } };
+		const { tool, arguments: given, as } = held;
+		doc.calls = {
+			...doc.calls,
+			[call]: { ...allowance, tool, arguments: given, ...(as === undefined ? {} : { as }) },
+		};
 	}
 	return true;
 }
@@ -251,6 +276,7 @@ function inMode(
 		execute: async (args, api, context) => {
 			const id = api.conversationId;
 			const person = own === undefined ? undefined : await own.personOf(id);
+			const as = await when?.actsAs(args, id);
 			// Their own mode first: a tool they turned off since it was allowed in this conversation stays off.
 			const { set, allowed } = await api.commit(async (tx) => {
 				const theirs =
@@ -258,7 +284,7 @@ function inMode(
 						? undefined
 						: ownModeIn(await tx.doc(Connections), person, own.connector, tool.name);
 				const applies = stricter(mode, theirs);
-				const allowance = applies === "never" ? undefined : await allowanceOf(tx, id, tool.name, args);
+				const allowance = applies === "never" ? undefined : await allowanceOf(tx, id, tool.name, args, as);
 				return { set: applies, allowed: allowance };
 			}, context);
 			if (set === "never") {
@@ -269,7 +295,7 @@ function inMode(
 			}
 			// A reason of the call's own asks whatever the mode says or was allowed for the rest, and its card allows that
 			// call only.
-			const because = when === undefined ? undefined : await when(args, id, context);
+			const because = await when?.because(args, id, context);
 			if (because === undefined && (set === "always" || allowed === "tool")) {
 				return tool.execute(args, api, context);
 			}
@@ -284,7 +310,8 @@ function inMode(
 			if (verdict?.decision === "block") {
 				return blocked(verdict.reason);
 			}
-			await api.commit((tx) => hold(tx, id, api.callId, tool.name, args, auto || because !== undefined), context);
+			const once = auto || because !== undefined;
+			await api.commit((tx) => hold(tx, id, api.callId, { tool: tool.name, args, as, once }), context);
 			const details: ApprovalDetails = auto
 				? { approval: true, auto: { reason: verdict?.reason } }
 				: { approval: true, ...(because === undefined ? {} : { because }) };
