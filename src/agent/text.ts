@@ -1,4 +1,6 @@
-/** What `visible` keeps of the characters a reader cannot see. */
+/** The characters a reader cannot see: format and control ones, and those Unicode says to show as nothing. */
+const HIDDEN = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu;
+/** What `visible` keeps of them. */
 const KEPT = new Set(["\n", "\t", "\u200d", "\ufe0e", "\ufe0f"]);
 
 /**
@@ -11,8 +13,20 @@ const KEPT = new Set(["\n", "\t", "\u200d", "\ufe0e", "\ufe0f"]);
 export function visible(text: string): string {
 	return text
 		.normalize("NFC")
-		.replace(/[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu, (char) => (KEPT.has(char) ? char : ""))
+		.replace(HIDDEN, (char) => (KEPT.has(char) ? char : ""))
 		.replace(/([\ufe0e\ufe0f])[\ufe0e\ufe0f]+/g, "$1");
+}
+
+/**
+ * `text` with what `visible` drops written as its code, such as `\u{202e}`: for a person who checks what a call would
+ * send, which must not look cleaner than it is.
+ */
+export function withHiddenShown(text: string): string {
+	const code = (char: string) => `\\u{${char.codePointAt(0)?.toString(16)}}`;
+	return text
+		.replace(/\r\n/g, "\n")
+		.replace(HIDDEN, (char) => (KEPT.has(char) ? char : code(char)))
+		.replace(/(?<=[\ufe0e\ufe0f])[\ufe0e\ufe0f]/g, code);
 }
 
 /** One line of visible text, its spaces collapsed. */

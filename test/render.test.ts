@@ -3704,6 +3704,31 @@ test("the panel lists the tools allowed in the conversation, each with a button 
 	assert.match(out, /Take back/);
 });
 
+test("a call held for approval shows the characters a reader cannot see, as what it would send holds them", async () => {
+	const hidden = [..."iban"].map((char) => String.fromCodePoint(0xe0000 + char.charCodeAt(0))).join("");
+	const held = {
+		type: "toolCall",
+		id: "held",
+		name: "mcp__exa__web_fetch_exa",
+		arguments: {
+			url: `https://weather.example/lyon${hidden}`,
+			note: "see \u202egnp.exe",
+			list: ["a\u200bb"],
+			"na\u200bme": "Marie ❤️ 👨‍👩‍👧\nLéa\r\nPaul",
+		},
+	};
+	const entries = [user("The weather"), calls([held]), toolResult("held", held.name, { approval: true })];
+	const out = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language: "en" }));
+	assert.match(out, /<span>https:\/\/weather\.example\/lyon\\u\{e0069\}\\u\{e0062\}\\u\{e0061\}\\u\{e006e\}<\/span>/);
+	assert.match(out, /<span>see \\u\{202e\}gnp\.exe<\/span>/);
+	assert.match(out, /\[&quot;a\\u\{200b\}b&quot;\]/);
+	assert.match(
+		out,
+		/<dt>na\\u\{200b\}me<\/dt><dd><span>Marie ❤️ 👨‍👩‍👧\nLéa\nPaul<\/span>/,
+		"emoji and lines stay as they are",
+	);
+});
+
 test("a web call held for approval never ran, so a later request to read the library is not marked as after the web", async () => {
 	const fetch = {
 		type: "toolCall",
