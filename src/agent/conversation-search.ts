@@ -38,6 +38,7 @@ import type { RE2JS } from "re2js";
 import { t } from "../i18n.ts";
 import { withheldAt } from "./caps.ts";
 import {
+	APART,
 	capped,
 	LINE_CUT,
 	matchStart,
@@ -46,6 +47,7 @@ import {
 	SEARCH_CONTEXT_MAX,
 	SEARCH_LINE_MAX,
 	searchPattern,
+	shownAround,
 	shownLine,
 } from "./grep.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
@@ -388,18 +390,12 @@ async function matchedLines(
 	pattern: RE2JS,
 	searching: ThreadState,
 ): Promise<ResultLine[]> {
-	const around = (value: number | undefined) => Math.min(Math.max(value ?? args.context ?? 0, 0), SEARCH_CONTEXT_MAX);
-	const [before, after] = [around(args.before), around(args.after)];
 	// Archiving is one person's: a shared conversation speaks for no one's list.
 	const audience = audienceOf(searching);
 	const reader = "person" in audience ? audience.person : undefined;
 	const people = await deps.harness.snapshot(People, BACKGROUND_CONTEXT);
-	const groups = new Map<ConversationId, Hit[]>();
-	for (const hit of hits) {
-		groups.set(hit.row.record.id, [...(groups.get(hit.row.record.id) ?? []), hit]);
-	}
 	const lines: ResultLine[] = [];
-	for (const [id, group] of groups) {
+	for (const [id, group] of Map.groupBy(hits, (hit) => hit.row.record.id)) {
 		const first = group[0];
 		if (first === undefined) {
 			continue;
@@ -409,24 +405,13 @@ async function matchedLines(
 		const archived = reader !== undefined && row.thread.archivedBy.includes(reader) ? ", archived" : "";
 		lines.push({ line: `# ${title ?? t("en", "newConversation")} (/c/${id}${archived})`, match: false });
 		const matched = new Set(group.map((hit) => hit.said.id));
-		const shown = new Set<number>();
-		for (const [index, said] of read.said.entries()) {
-			if (matched.has(said.id)) {
-				for (let at = Math.max(index - before, 0); at <= Math.min(index + after, read.said.length - 1); at += 1) {
-					shown.add(at);
-				}
-			}
-		}
-		let last: number | undefined;
-		for (const index of [...shown].sort((a, b) => a - b)) {
-			const said = read.said[index];
+		const matching = read.said.flatMap((said, index) => (matched.has(said.id) ? [index] : []));
+		for (const index of shownAround(read.said.length, matching, args)) {
+			const said = index === undefined ? undefined : read.said[index];
 			if (said === undefined) {
+				lines.push(APART);
 				continue;
 			}
-			if (last !== undefined && index > last + 1 && before + after > 0) {
-				lines.push({ line: "--", match: false });
-			}
-			last = index;
 			const match = matched.has(said.id);
 			// A message without its writer is its own conversation's owner's, whichever branch it shows under.
 			const who = nameOf(people, said.by ?? threadOwner(await threads.thread(said.written)));
