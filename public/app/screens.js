@@ -9,7 +9,7 @@
 //   neither the app's pages nor its cookies, and its page reaches no network.
 // - The module tells the frame light or dark, the language and the width, hands it the screen, and takes its height. A
 //   button's call goes to the box's `data-screen-call`, a route of the app's, as JSON; a link opens in a new tab when
-//   it is a web or mail address; the module refuses anything else the frame asks.
+//   it is a web, mail or phone address; the module refuses anything else the frame asks.
 // - A screen laid out again reaches its frame only when its data changed, and never while the person is in the frame:
 //   then once they are back on the page. A screen keeps what the person is doing in its own state, which a new result
 //   starts over, and after its own button's call it reads its app again itself, so that change is no news to it.
