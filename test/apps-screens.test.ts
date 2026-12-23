@@ -424,12 +424,14 @@ test("a screen opens from its chip with the stand-in renderer, and its button's 
 		assert.deepEqual(fauxApps.calls.at(-1)?.args.arguments, { show: "open" }, "of the chip's own app");
 		assert.equal((await app.fetch(new Request(`http://localhost${src}?layout=nope`))).status, 400);
 
-		// Its links open a web or mail address in a new tab, and nothing else; what it tells the model is taken.
+		// Its links open a web, mail or phone address in a new tab, and nothing else; what it tells the model is taken.
 		host.receive({ jsonrpc: "2.0", id: 4, method: "ui/open-link", params: { url: "https://elsewhere.example" } });
 		assert.deepEqual((await answered(4))?.result, {});
 		host.receive({ jsonrpc: "2.0", id: 6, method: "ui/open-link", params: { url: "javascript:alert(1)" } });
 		assert.equal((await answered(6))?.error?.code, -32000);
-		assert.deepEqual(opens, ["https://elsewhere.example/"], "javascript: would run in the page");
+		host.receive({ jsonrpc: "2.0", id: 10, method: "ui/open-link", params: { url: "tel:+33612345678" } });
+		assert.deepEqual((await answered(10))?.result, {});
+		assert.deepEqual(opens, ["https://elsewhere.example/", "tel:+33612345678"], "javascript: would run in the page");
 		host.receive({ jsonrpc: "2.0", id: 7, method: "ui/update-model-context", params: { content: [] } });
 		assert.deepEqual((await answered(7))?.result, {});
 		host.receive({ jsonrpc: "2.0", id: 8, method: "ping" });

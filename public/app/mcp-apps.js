@@ -11,7 +11,7 @@
 // its app again itself after a button's call. A result handed to it again starts that state over, so the host hands one
 // only when the screen's data changed elsewhere, as when the assistant wrote to its app.
 
-/** `value` as a web or mail address a link may open, or `undefined`. */
+/** `value` as a web, mail or phone address a link may open, or `undefined`. */
 function openable(value) {
 	if (typeof value !== "string") {
 		return undefined;
@@ -40,8 +40,8 @@ function messageText(params) {
 /** The protocol versions of MCP Apps this host speaks, its own first. */
 const VERSIONS = ["2026-01-26", "2025-11-21"];
 
-/** The addresses a screen's link may open: on the web, or a mail. */
-const OPENABLE = new Set(["https:", "http:", "mailto:"]);
+/** The addresses a screen's link may open: on the web, a mail, or a phone number, as Cliquet lets an app link them. */
+const OPENABLE = new Set(["https:", "http:", "mailto:", "tel:"]);
 
 /** JSON-RPC's codes: a method this host does not offer, and a call the server or the app refused. */
 const NOT_OFFERED = -32601;
@@ -55,10 +55,10 @@ export const SCREEN_MAX_HEIGHT = 8000;
 /**
  * The host of one screen. `post` sends a message to its frame; `context()` is the page's look now; `input` the
  * arguments it was shown with and `result` the call's result; `call(name, args)` sends one of its buttons' calls on and
- * resolves with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web or mail address
- * it links to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once it went.
- * What it gives back takes the frame's messages (`receive`), a screen laid out again (`update`), what the screen read
- * itself (`known`) and a change of the page's look (`changed`).
+ * resolves with the result; `resize(height)` gives it the height it asks for; `open(url)` opens a web, mail or phone
+ * address it links to; `message(text)`, when given, sends the screen's message to the conversation, and resolves once
+ * it went. What it gives back takes the frame's messages (`receive`), a screen laid out again (`update`), what the
+ * screen read itself (`known`) and a change of the page's look (`changed`).
  */
 export function screenHost({ post, context, input, result, call, resize, open, host, message: tell }) {
 	let ready = false;
@@ -99,7 +99,7 @@ export function screenHost({ post, context, input, result, call, resize, open, h
 		"ui/open-link": (params) => {
 			const url = openable(params?.url);
 			if (url === undefined) {
-				throw new Error("Only a web or mail address opens, in a new tab.");
+				throw new Error("Only a web, mail or phone address opens.");
 			}
 			open(url);
 			return {};
