@@ -19,7 +19,7 @@ The short version of the [trust model](trust-model.md), which has each protectio
 
 - **The data isn't encrypted on the disk**, except the keys typed in the app. Whoever has the machine, or root on it, can read everything, private conversations included.
 - **Mamilou holds the Docker socket**, to make its containers. Someone who broke into Mamilou would control the host. Give it a machine of its own, or [rootless Docker](advanced.md#rootless-docker).
-- **A model can be tricked.** A web page or a file can hide instructions. Mamilou treats them as text, and the big steps wait for you: read a card before you approve it.
+- **A model can be tricked.** A web page or a file can hide instructions. Mamilou treats them as text, and the big steps wait for you: read a card before you approve it. One can still be led to publish a new version of an app in a way that shows no card.
 - **It is a young project.** No outside expert has checked its security.
 
 ## What is left to you

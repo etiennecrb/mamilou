@@ -19,6 +19,8 @@ Conversations, notes, documents, scheduled tasks, apps and their data, pictures 
 - the Family note, and what your other notes, your documents and your apps are about, in a line each;
 - what Mamilou reads to answer: a note, a document, a past message, an app, the calendar, or another service.
 
+When you add a document, your provider also receives the start of it, or a picture of its first page, to write the line that says what it is.
+
 It gets your names, and sometimes the first part of your email addresses, but not the whole. And the Family note may hold ages, allergies and habits. So [who your provider is, and what it keeps](models.md#providers), is the choice that matters most.
 
 If your family uses several providers, each receives [what its own model reads](models.md#the-models-line).
