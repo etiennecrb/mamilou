@@ -666,6 +666,47 @@ test("an app of the family's account is shared with the family's group under eac
 	}
 });
 
+test("a family app whose new version declares other roles, or none, stays open to the family, page and taps", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const me = agent.as(OWNER);
+		const leo = agent.as(LEO);
+		const rolesShared = async (app: string) =>
+			((await familyGroup())?.apps ?? []).filter((one) => one.app === app).map((one) => one.role);
+		const tick = { kind: "action", name: "tick_item", arguments: { item: "beds" } };
+		for (const [name, before, after, shared] of [
+			["none", ["parent", "child"], [], ["parent", "child", null]],
+			["other", ["parent", "child"], ["cook"], ["parent", "child", "cook"]],
+			["one", [], ["cook"], [null, "cook"]],
+			["renamed", ["parent"], ["cook"], ["parent", "cook"]],
+			["back", ["parent", "child"], ["child"], ["parent", "child"]],
+		] as const) {
+			const app = `family/${name}`;
+			const version = (roles: readonly string[]) =>
+				fauxApps.add(app, { description: name, roles: [...roles], items: [{ item: "beds", done: false }] });
+			const opens = async (shared: boolean) => {
+				const call = { app, ...(shared ? { shared } : {}) };
+				const screen = await leo.apps.screen(call);
+				assert.ok("renderer" in screen, `${name}: ${JSON.stringify(screen)}`);
+				assert.notEqual((await leo.apps.click(call, "screen_call", { app, ...tick })).isError, true, name);
+			};
+			version(before);
+			await me.apps.list();
+			version(after);
+			// The roles a screen's viewer holds are read once a minute; a share starts them anew.
+			await me.apps.list();
+			assert.deepEqual(await rolesShared(app), shared, name);
+			await opens(false);
+			await opens(true);
+			await me.apps.list();
+			assert.deepEqual(await rolesShared(app), shared, `${name}: read again, the same`);
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
 test("the Apps page deletes a person's own app as them and the family's account's as it; another's they can only hide", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
