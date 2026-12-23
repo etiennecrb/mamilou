@@ -492,6 +492,8 @@ test("publishing a family app from a private conversation asks first, listed as 
 		};
 		let down = false;
 		let barred = false;
+		/** What the family's group has; it cannot be asked while there is none. */
+		let shares: { app: string }[] | undefined = [{ app: "family/shopping" }];
 		const endpoint = {
 			tools: [],
 			direct: {
@@ -509,7 +511,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 			harness,
 			service: () => endpoint,
 			conversations: conversationsOf(ZOE, false),
-			accounts: { mayBuild: async () => !barred } as never,
+			accounts: { mayBuild: async () => !barred, familyShares: async () => shares ?? assert.fail("down") } as never,
 		});
 		const build = apps.asksWhen("mcp__family_apps__build_app");
 		const publish = 'builder.publish("Renames the app, asked by Zoé")';
@@ -523,10 +525,13 @@ test("publishing a family app from a private conversation asks first, listed as 
 			undefined,
 			"named alone, it is a new app of the person's own",
 		);
-		assert.equal(
-			await build?.because({ app: "diary", code: publish }, 1 as never, context),
-			"approvalBecauseNewVersion",
-		);
+		// The card of an app of her own says whose data it holds: hers, or the family's once it has the app.
+		const diary = () => build?.because({ app: "diary", code: publish }, 1 as never, context);
+		assert.equal(await diary(), "approvalBecauseNewVersionOwn");
+		shares = [{ app: "family/shopping" }, { app: "zoe/diary" }];
+		assert.equal(await diary(), "approvalBecauseNewVersion");
+		shares = undefined;
+		assert.equal(await diary(), "approvalBecauseNewVersion", "unsure, it may be the family's");
 
 		// Every builder's tool that works on a draft follows the family's app it names; the other tools, a name alone and a
 		// family name that is no app do not.
