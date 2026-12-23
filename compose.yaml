@@ -5,8 +5,8 @@
 #   cp .env.example .env    # then fill it in, as its comments say
 #   docker compose up -d --build
 #
-# It needs Docker Engine 26 or later, as the app's sandbox does (docs/configuration.md#the-shell-on-docker); the
-# start_interval of Cliquet's health check needs 25.
+# It needs Docker Engine 26 or later, as the app's sandbox does; the start_interval of Cliquet's health check needs 25.
+# website/docs/install.md is the guide.
 #
 # No port is published on the host. People come in through one of two ways, each a profile:
 #
@@ -46,9 +46,9 @@ x-app: &app
       condition: service_healthy
       required: false
 
-# The settings both ways in pass to the app, from .env; docs/configuration.md says what each does. Only these reach
-# the app: add the line of another setting, or of another provider's key, here. The app listens on its own loopback
-# only, where Serve, or the tunnel's connector, reaches it.
+# The settings both ways in pass to the app, from .env; website/docs/settings.md says what each does. Only these reach
+# the app: another one, such as another provider's key, takes a line here or in a compose.override.yaml of your own. The
+# app listens on its own loopback only, where Serve, or the tunnel's connector, reaches it.
 x-app-environment: &app-environment
   HOST: 127.0.0.1
   OWNER_EMAIL: ${OWNER_EMAIL:-}
