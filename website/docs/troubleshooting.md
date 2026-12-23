@@ -51,9 +51,10 @@ After each change in `.env`, run `docker compose up -d`.
 
     1. Is Tailscale on, on the device you use, with an account of your tailnet?
     2. Did Tailscale [take the auth key](#a-container-restarts)?
-    3. Restart both containers with `docker compose restart`. When Tailscale's restarts alone, after a cut, Mamilou stays on a network that is gone. This is a known bug.
-    4. On the [Machines page](https://login.tailscale.com/admin/machines), is `mamilou` there and connected? If it says **Expired**, choose **Temporarily extend key**, then **Disable key expiry**.
-    5. On the [DNS page](https://login.tailscale.com/admin/dns), are **MagicDNS** and **HTTPS Certificates** on?
+    3. Does it answer `502` after an [update](update.md)? The update stopped half way. Run `docker compose up -d --build`, as a restart isn't enough.
+    4. Restart both containers with `docker compose restart`. When Tailscale's restarts alone, after a cut, Mamilou stays on a network that is gone. This is a known bug.
+    5. On the [Machines page](https://login.tailscale.com/admin/machines), is `mamilou` there and connected? If it says **Expired**, choose **Temporarily extend key**, then **Disable key expiry**.
+    6. On the [DNS page](https://login.tailscale.com/admin/dns), are **MagicDNS** and **HTTPS Certificates** on?
 
 === "Cloudflare Access"
 

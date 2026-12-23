@@ -48,7 +48,7 @@ x-app: &app
 
 # The settings both ways in pass to the app, from .env; website/docs/settings.md says what each does. Only these reach
 # the app: another one, such as another provider's key, takes a line here or in a compose.override.yaml of your own. The
-# app listens on its own loopback only, where Serve, or the tunnel's connector, reaches it.
+# app listens on its own loopback only: here for the tunnel's connector, and on app-tailscale's own address for Serve.
 x-app-environment: &app-environment
   HOST: 127.0.0.1
   OWNER_EMAIL: ${OWNER_EMAIL:-}
@@ -84,6 +84,9 @@ services:
     network_mode: service:tailscale
     environment:
       <<: *app-environment
+      # Never 127.0.0.1: Tailscale's container passes on to it any connection that Serve doesn't take, so a device could
+      # write the header and name anyone. Only Serve, which sets it itself, connects here (docker/tailscale-serve.json).
+      HOST: &serve-to 127.0.0.2
       SIGN_IN: header
       IDENTITY_HEADER: Tailscale-User-Login
       # Serve connects from the shared loopback. Never the tailnet's addresses: any device on it could name anyone.
@@ -101,6 +104,9 @@ services:
       TS_HOSTNAME: ${TS_HOSTNAME:-mamilou}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
+    labels:
+      # The container keeps the Serve file it started with. A new address here makes `docker compose up` replace it.
+      mamilou.serve-to: *serve-to
     volumes:
       - tailscale:/var/lib/tailscale
       - ./docker/tailscale-serve.json:/config/serve.json:ro
