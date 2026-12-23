@@ -18,6 +18,7 @@ const SCOPES = [
 	"skills",
 	"auth",
 	"ui",
+	"website",
 	"server",
 ];
 const MAX = 72;

@@ -90,6 +90,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
   - `skills`: the assistant's skills in `skills/`, `app-guide` included;
   - `auth`: sign-in through Cloudflare Access or a proxy's header, the family's people and the owner;
   - `ui`: the rest of the interface: layout, sidebar, settings, theme, phone and installed app, and the copy;
+  - `website`: the public site in `website/`: the landing page, the docs and how Cloudflare serves them;
   - `server`: the rest: settings, database, HTTP, the Docker image and self-hosting.
 
   A commit that touches only tests, dependencies, tooling or the repository's own config has no scope. The `commit-msg` hook checks the type, the scope and the summary, and CI checks every commit a push or pull request adds.
