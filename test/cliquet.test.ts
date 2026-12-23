@@ -153,7 +153,21 @@ test("an error answer rejects with Cliquet's own error text and its status", asy
 		message: "Another account has the email marie@example.com.",
 	});
 	await assert.rejects(client.getPerson("marie"), { status: 401, message: /isn't the server's CLIQUET_EMBED_TOKEN/ });
-	await assert.rejects(client.getGroup("family-group"), { status: 502, message: "Cliquet answered 502" });
+	await assert.rejects(client.getGroup("family-group"), { name: "Error", message: "Cliquet answered 502" });
+});
+
+test("only Cliquet's own words say that nobody or no group is there: a proxy's 404, or a path it does not have, is an error", async () => {
+	const NO_ROUTE = "There is nothing at /embed/people/marie: the API is under /embed/people/<login>.";
+	for (const [answer, error] of [
+		["404 page not found", { name: "Error", message: "Cliquet answered 404" }],
+		[{ message: "no such service" }, { name: "Error", message: "Cliquet answered 404" }],
+		[{ error: NO_ROUTE }, { name: "CliquetError", status: 404, message: NO_ROUTE }],
+	] as const) {
+		const { client } = fake([404, answer], [404, answer], [404, answer]);
+		await assert.rejects(client.getPerson("marie"), error);
+		await assert.rejects(client.getGroup("family-group"), error);
+		await assert.rejects(client.deletePerson("marie"), error);
+	}
 });
 
 test("no error carries the embed token or a minted secret", async () => {

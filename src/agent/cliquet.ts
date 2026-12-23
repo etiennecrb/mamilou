@@ -32,6 +32,9 @@ export type CliquetGroup = {
 	apps: { app: string; owner: string; role: string | null }[];
 };
 
+/** What Cliquet answers at a path it does not have. */
+const NO_ROUTE = /^There is nothing at /;
+
 /** Cliquet answered with an error: its status, and its `error` text as the message. */
 export class CliquetError extends Error {
 	readonly status: number;
@@ -43,8 +46,9 @@ export class CliquetError extends Error {
 }
 
 /**
- * What the app asks of the embed API. Each call rejects with a `CliquetError` when Cliquet answers with an error, and
- * with fetch's own error when Cliquet cannot be reached or takes longer than the timeout.
+ * What the app asks of the embed API. Each call rejects with a `CliquetError` when Cliquet answers with an error; with
+ * a plain error when the answer has none of its words, as a proxy's in front while Cliquet restarts; and with fetch's
+ * own error when Cliquet cannot be reached or takes longer than the timeout.
  */
 export type CliquetEmbed = {
 	/** Makes the person's account, or finds it, and sets its rights. */
@@ -99,18 +103,18 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 			signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 		});
 		if (!response.ok) {
-			throw new CliquetError(response.status, await errorOf(response));
+			throw await errorOf(response);
 		}
 		const text = await response.text();
 		return (text === "" ? undefined : JSON.parse(text)) as T;
 	}
 
-	/** What a call answers, or `undefined` when there is nothing of that name. */
+	/** What a call answers; `undefined` when Cliquet says it has nothing of that name, not that it has no such call. */
 	async function find<T>(request: Call): Promise<T | undefined> {
 		try {
 			return await call<T>(request);
 		} catch (error) {
-			if (error instanceof CliquetError && error.status === 404) {
+			if (error instanceof CliquetError && error.status === 404 && !NO_ROUTE.test(error.message)) {
 				return undefined;
 			}
 			throw error;
@@ -153,16 +157,16 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 	};
 }
 
-/** Cliquet's `error` text, or the status when its answer has none, as from a proxy in front. */
-async function errorOf(response: Response): Promise<string> {
+/** Cliquet's error, or a plain one when the answer has no `error` text: only Cliquet says what it has or refuses. */
+async function errorOf(response: Response): Promise<Error> {
 	const text = await response.text().catch(() => "");
 	try {
 		const parsed: unknown = JSON.parse(text);
 		if (typeof parsed === "object" && parsed !== null && "error" in parsed && typeof parsed.error === "string") {
-			return parsed.error;
+			return new CliquetError(response.status, parsed.error);
 		}
 	} catch {
 		// Not JSON: the status says enough.
 	}
-	return `Cliquet answered ${response.status}`;
+	return new Error(`Cliquet answered ${response.status}`);
 }
