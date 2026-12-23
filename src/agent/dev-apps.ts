@@ -491,6 +491,8 @@ const RESERVED = new Set(
 );
 const LOGIN_SHAPE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** What an app's name can be (`APP_NAME` in `db.py`), 45 characters at most today (`MAX_APP_NAME` in `tools.py`). */
+const APP_NAME = /^[a-z][a-z0-9_-]{0,44}$/;
 
 /** Why a login, or a group's name, can't be one, as Cliquet's `login_problem` says, or `undefined`. */
 function loginProblem(login: string, what = "login"): string | undefined {
@@ -1708,6 +1710,60 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		return new Response(null, { status: 204 });
 	}
 
+	/**
+	 * `POST /embed/apps/{owner}/{app}/move`: the published app made another account's, with its data and history. The
+	 * roles others hold in it and the tokens limited to it follow, but the old owner's tokens and what the new owner held
+	 * in it, as do its shares with the groups the new owner is in; it leaves the other groups.
+	 */
+	async function moveApp(request: Request, owner: string, short: string): Promise<Response> {
+		const body = await bodyOf(request, ["owner", "name"], ["owner"]);
+		const to = optionalString(body, "owner") ?? "";
+		const name = optionalString(body, "name") ?? short;
+		if (!APP_NAME.test(name)) {
+			throw new Refused(
+				400,
+				`'${name}' isn't an app's name: give at most 45 lower case letters, digits, - or _, starting with a letter.`,
+			);
+		}
+		const [id, app] = appOf(owner, short);
+		const person = people.get(to);
+		if (person === undefined || person.deleted) {
+			throw new Refused(409, `Nobody has the login '${to}' here: make the account first.`);
+		}
+		if (to === owner) {
+			throw new Refused(409, `${id} is ${to}'s already: name another owner.`);
+		}
+		if (app.draft === true) {
+			throw new Refused(409, `${id} isn't published yet: publish it before you move it.`);
+		}
+		const moved = `${to}/${name}`;
+		if (apps.has(moved)) {
+			throw new Refused(409, `${to} already has an app named '${name}': give another name.`);
+		}
+		const { forGroup: _forGroup, ...rest } = app;
+		apps.delete(id);
+		apps.set(moved, { ...rest, owner: to });
+		for (const group of groups.values()) {
+			group.shares = group.shares
+				.filter((share) => share.app !== id || group.members.has(to))
+				.map((share) => (share.app === id ? { ...share, app: moved } : share));
+		}
+		for (const [login, held] of [...grants, ...waiting]) {
+			const roles = held.get(id);
+			held.delete(id);
+			if (roles !== undefined && login !== to) {
+				(held as Map<string, unknown>).set(moved, roles);
+			}
+		}
+		for (const token of tokens) {
+			token.apps =
+				token.apps
+					?.filter((limit) => limit.app !== id || token.login !== owner)
+					.map((limit) => (limit.app === id ? { ...limit, app: moved } : limit)) ?? null;
+		}
+		return json(200, { app: moved, owner: to });
+	}
+
 	/** What each path under `/embed/` takes, by method, or `undefined` when nothing is there. */
 	function routeOf(
 		parts: string[],
@@ -1762,6 +1818,9 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 				DELETE: () => unshareApp(url, name, login, app),
 			};
 		}
+		if (kind === "apps" && rest[0] === "move" && parts.length === 4) {
+			return { POST: () => moveApp(request, name, sub ?? "") };
+		}
 		return undefined;
 	}
 
@@ -1791,7 +1850,7 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		const route = routeOf(parts, request, url);
 		if (route === undefined || parts.includes("")) {
 			return json(404, {
-				error: `There is nothing at ${url.pathname}: the API is under /embed/people/<login> and /embed/groups/<name>.`,
+				error: `There is nothing at ${url.pathname}: the API is under /embed/people/<login>, /embed/groups/<name> and /embed/apps/<owner>/<app>.`,
 			});
 		}
 		const handler = route[request.method];

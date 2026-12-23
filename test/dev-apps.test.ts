@@ -451,6 +451,53 @@ test("a member taken out loses the group's apps and their tokens limited to it, 
 	);
 });
 
+test("an app moves to another account with its data and history, keeping the groups its new owner is in", async () => {
+	const { cliquet, familyToken, aliceToken } = await family();
+	const move = (path: string, body: unknown) => api(cliquet, "POST", `/embed/apps/${path}/move`, body);
+	const add = 'app.add_item(item="Monday")';
+	assert.equal((await call(cliquet, aliceToken, "execute", { app: "alice/diary", code: add })).refused, false);
+	await call(cliquet, aliceToken, "build_app", { app: "sketch", code: "" });
+	await call(cliquet, familyToken, "build_app", { app: "diary", code: 'builder.publish("made")' });
+	assert.equal((await api(cliquet, "PUT", "/embed/groups/friends", { members: ["alice", "bob"] })).status, 201);
+	for (const group of ["family-group", "friends"]) {
+		assert.equal((await api(cliquet, "PUT", `/embed/groups/${group}/apps/alice/diary`, {})).status, 201);
+	}
+
+	for (const [path, body, status] of [
+		["alice/diary", { name: "days" }, 400],
+		["alice/diary", { owner: "family", name: "No name" }, 400],
+		["alice/diary", { owner: "family", name: "a".repeat(46) }, 400],
+		["alice/nothing", { owner: "family" }, 404],
+		["nobody/diary", { owner: "family" }, 404],
+		["alice/diary", { owner: "nobody" }, 409],
+		["alice/diary", { owner: "alice", name: "days" }, 409],
+		["alice/diary", { owner: "family" }, 409],
+		["alice/sketch", { owner: "family" }, 409],
+	] as const) {
+		const refused = await move(path, body);
+		assert.equal(refused.status, status, `${path} ${JSON.stringify(body)}`);
+		assert.ok(refused.json.error);
+	}
+	assert.equal(cliquet.history("alice/diary").length, 2, "a refusal changes nothing");
+
+	const history = cliquet.history("alice/diary");
+	assert.deepEqual(await move("alice/diary", { owner: "family", name: "days" }), {
+		status: 200,
+		json: { app: "family/days", owner: "family" },
+	});
+	assert.deepEqual(cliquet.history("family/days"), history);
+	assert.match(
+		(await call(cliquet, familyToken, "execute", { app: "family/days", code: "app.items()" })).text,
+		/Monday/,
+	);
+	const shares = async (group: string) =>
+		((await api(cliquet, "GET", `/embed/groups/${group}`)).json.apps as { app: string }[]).map((share) => share.app);
+	assert.deepEqual(await shares("family-group"), ["family/shopping", "family/days"]);
+	assert.deepEqual(await shares("friends"), []);
+	assert.deepEqual(await appsOf(cliquet, aliceToken), ["family/shopping", "alice/sketch", "family/days"]);
+	assert.equal((await move("alice/diary", { owner: "family", name: "days" })).status, 404, "it moved already");
+});
+
 test("an address with a bearer token reaches the faux Cliquet as that token, and the family's own address as before", async () => {
 	const { cliquet, aliceToken } = await family();
 	const connect = cliquet.connectionFor("http://cliquet:8080/me/mcp", { Authorization: `Bearer ${aliceToken}` });

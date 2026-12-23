@@ -135,6 +135,24 @@ test("an app is shared with a group under a role or none, and taken back under a
 	);
 });
 
+test("an app moves to another account at its own path, under the name given", async () => {
+	const { client, sent } = fake(
+		[200, { app: "family/groceries-2", owner: "family" }],
+		[409, { error: "family already has an app named 'groceries': give another name." }],
+		[404, { error: "There is nothing at /embed/apps/marie/groceries/move: the API is under /embed/people/<login>." }],
+	);
+	assert.equal(await client.moveApp("marie", "groceries", "family", "groceries-2"), undefined);
+	assert.deepEqual(
+		sent.map(({ method, url, body }) => [method, url, body]),
+		[["POST", "http://cliquet:8080/embed/apps/marie/groceries/move", { owner: "family", name: "groceries-2" }]],
+	);
+	await assert.rejects(client.moveApp("marie", "groceries", "family", "groceries"), { status: 409 });
+	await assert.rejects(client.moveApp("marie", "groceries", "family", "groceries"), {
+		status: 404,
+		message: /^There is nothing at /,
+	});
+});
+
 test("each part of a path is encoded, so a name cannot reach another path", async () => {
 	const { client, sent } = fake([404, { error: "no" }]);
 	await client.getPerson("../groups/x?y");
