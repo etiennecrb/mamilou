@@ -17,7 +17,10 @@ const NAME_MAX = 120;
 /** An app as the service names it: its owner's login, then its name. */
 const APP_ID = /^[^\s/]{1,60}\/[^\s/]{1,60}$/;
 
-/** An app a caller reaches, as `list_apps` gives it: its row, and the groups it comes to them through. */
+/**
+ * An app a caller reaches, as `list_apps` gives it: its row, and the groups it comes to them through. An app of their
+ * own comes through none, whichever group has it.
+ */
 export type ReachedApp = AppRow & { groups: string[] };
 
 /** `value` as a line a reader sees whole, cut to `max`; `undefined` for anything but a string. */
@@ -63,8 +66,15 @@ export function reachedOf(result: CallToolResult): ReachedApp[] | undefined {
 	return apps.flatMap((item) => reachedApp(item) ?? []);
 }
 
-/** Whether the family's group has app `row`. */
-export const inFamily = (row: ReachedApp) => row.groups.includes(FAMILY_GROUP);
+/**
+ * The roles app `row` declares now, as its owner's list gives them; `undefined` when it tells a problem in their place,
+ * such as a new version still starting.
+ */
+export const declaredRoles = (row: AppRow): string[] | undefined =>
+	row.problem !== undefined && row.roles.length === 0 ? undefined : row.roles;
+
+/** Whether app `row` comes to its caller through the family's group: which of their own it has, only the group says. */
+export const throughFamily = (row: ReachedApp) => row.groups.includes(FAMILY_GROUP);
 
 /** Whether the app a call names is the screen's: by owner and name, or by name when either names no owner. */
 export function sameApp(a: string, b: string): boolean {

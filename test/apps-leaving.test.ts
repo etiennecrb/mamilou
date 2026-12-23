@@ -220,10 +220,10 @@ test("removing a person deletes their account in Cliquet with their apps, those 
 		assert.deepEqual(Object.keys(kept.signIns?.cliquet ?? {}).sort(), ["family", "leo"], "her tokens are forgotten");
 		assert.deepEqual(await accounts.logins(), { leo: LEO });
 
-		// Run again, as after late effects: nothing more to do, and nothing sent.
-		const after = sent.length;
+		// Run again, as after late effects: nothing more to do, and nothing changed there.
+		sent.length = 0;
 		await remove(ZOE);
-		assert.equal(sent.length, after);
+		assert.deepEqual(sent, ["GET /groups/family-group"], "what the family has is only read again");
 		assert.deepEqual(await docs(), kept);
 	} finally {
 		await harness.close(context);
@@ -346,7 +346,7 @@ test("a person who comes back after their account was deleted gets a new one, un
 	}
 });
 
-test("removing someone Cliquet never had an account for sends nothing", async () => {
+test("removing someone Cliquet never had an account for changes nothing in it", async () => {
 	const family = await setUp();
 	const { harness, accounts, sent, remove, docs } = family;
 	try {
@@ -357,7 +357,7 @@ test("removing someone Cliquet never had an account for sends nothing", async ()
 		assert.deepEqual((await docs()).people?.people[MIA], { build: false, untold: true });
 		sent.length = 0;
 		await remove(MIA);
-		assert.deepEqual(sent, []);
+		assert.deepEqual(sent, ["GET /groups/family-group"], "what the family has is only read again");
 		const kept = await docs();
 		assert.doesNotMatch(JSON.stringify(kept), /mia/);
 		assert.equal(kept.people?.deleting, undefined);

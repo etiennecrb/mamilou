@@ -4,10 +4,18 @@
 // first publish (`apps-calls.ts`) when they share what the assistant makes for them.
 
 import { type AppRow, FAMILY_LOGIN, namePart, objectOf, ownerPart } from "./apps-model.ts";
-import { AppsError, type AppsReach, checkedApp, inFamily, type ReachedApp, reachedOf, sameApp } from "./apps-reach.ts";
+import {
+	AppsError,
+	type AppsReach,
+	checkedApp,
+	declaredRoles,
+	type ReachedApp,
+	reachedOf,
+	sameApp,
+} from "./apps-reach.ts";
 import { APP_DESCRIBE_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
+import type { CliquetGroup } from "./cliquet.ts";
 import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
-import { FAMILY_GROUP } from "./cliquet-login.ts";
 
 /**
  * The role a person's own app is shared with the family's group as when it has several: the one Cliquet's apps give
@@ -21,7 +29,24 @@ type AppsSharingDeps = {
 	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade" | "shareWithFamily" | "familyShares"> | undefined;
 };
 
+/**
+ * The roles an app that declares `roles` is still to be shared with the family under, `held` being those it is shared
+ * under already: `null` for the share naming none, the only one that opens an app of no role.
+ */
+function missingRoles(roles: readonly string[], held: readonly (string | null)[]): (string | null)[] {
+	const declared = roles.length === 0 ? [null] : roles;
+	return declared.filter((role) => !held.includes(role));
+}
+
 export function appsSharing({ reach, accounts }: AppsSharingDeps) {
+	/**
+	 * The apps the family's group has, by id, as the group says: `list_apps` says it of no app of the caller's own, which
+	 * comes to them through no group.
+	 */
+	async function sharedApps(): Promise<ReadonlySet<string>> {
+		return new Set((await accounts?.familyShares())?.map((share) => share.app));
+	}
+
 	/**
 	 * The role a person's own app `row` is shared with the family's group as, read as its owner `caller`: none when it
 	 * has one role or none; `member` when it declares it, the role Cliquet's apps give everyone; else the one with the
@@ -67,43 +92,33 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 	}
 
 	/**
-	 * Every published app of the family's account shared with the family's group under each role it declares, from its
-	 * answer of `list_apps`, so that whoever uses it in the family holds every role, as the family's account does: the
-	 * app made in a shared conversation, and the one moved from before, as soon as Mamilou reads the list. An app of one
-	 * role or none is shared once, naming none; the group is read only when an app has several, for the roles it has
-	 * already. Never throws: what fails is tried again at the next read.
+	 * Every published app of the family's account shared with the family's group under each role it declares now, from
+	 * its answer of `list_apps`, so that whoever uses it in the family holds every role, as the family's account does:
+	 * the app made in a shared conversation, the one moved from before, and the one whose new version declares other
+	 * roles, as soon as Mamilou reads the list. The group says what it has already. An app whose roles are not told
+	 * waits for the next read. Never throws: what fails is tried again then.
 	 */
 	async function keepShared(reached: ReachedApp[]): Promise<void> {
-		if (accounts === undefined) {
+		const owned = reached.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
+		if (accounts === undefined || owned.length === 0) {
 			return;
 		}
-		const owned = reached.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
-		let shares: { app: string; role: string | null }[] | undefined = [];
-		if (owned.some((row) => row.roles.length > 1)) {
-			try {
-				shares = await accounts.familyShares();
-			} catch (error) {
-				console.error(
-					"reading the family's group failed; its apps of several roles are shared at the next read",
-					error,
-				);
-				shares = undefined;
-			}
+		let shares: CliquetGroup["apps"];
+		try {
+			shares = await accounts.familyShares();
+		} catch (error) {
+			console.error("reading the family's group failed; what it lacks is shared at the next read", error);
+			return;
 		}
-		/** The roles app `row` is not shared with the family under yet: `undefined` for its one share naming none. */
-		const missingOf = (row: ReachedApp): (string | undefined)[] => {
-			if (row.roles.length <= 1) {
-				return inFamily(row) ? [] : [undefined];
-			}
-			const held = shares;
-			return held === undefined
-				? []
-				: row.roles.filter((role) => !held.some((share) => share.app === row.app && share.role === role));
-		};
 		for (const row of owned) {
-			for (const role of missingOf(row)) {
+			const roles = declaredRoles(row);
+			if (roles === undefined) {
+				continue;
+			}
+			const held = shares.filter((share) => share.app === row.app).map((share) => share.role);
+			for (const role of missingRoles(roles, held)) {
 				try {
-					await accounts.shareWithFamily(FAMILY_LOGIN, namePart(row.app), role);
+					await accounts.shareWithFamily(FAMILY_LOGIN, namePart(row.app), role ?? undefined);
 				} catch (error) {
 					console.error(`sharing ${row.app} with the family failed; it is tried again at the next read`, error);
 				}
@@ -148,11 +163,11 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 					made.delete(person);
 					return shared;
 				}
-				if (!inFamily(row)) {
+				if (row.shared !== true) {
 					if (!(await shareRow(row, login, { person, scope: "own" }))) {
 						continue;
 					}
-					row.groups.push(FAMILY_GROUP);
+					row.shared = true;
 					shared = true;
 				}
 				made.get(person)?.delete(app);
@@ -188,7 +203,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		}
 	}
 
-	return { groupRole, shareRow, keepShared, noteMade, madeFor, shareMade, ownApp };
+	return { sharedApps, groupRole, shareRow, keepShared, noteMade, madeFor, shareMade, ownApp };
 }
 
 export type AppsSharing = ReturnType<typeof appsSharing>;

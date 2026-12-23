@@ -45,16 +45,16 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 					roles: ["member"],
 					published: true,
 					changed: false,
-					groups: ["family-group"],
 					page: "https://cliquet.example/family/shopping",
 				},
 				{ app: "not an app", owner: "x", description: "dropped" },
 				{ app: "family/draft", owner: "family", description: "Never published.", roles: null, published: false },
 				{
-					app: "family/chores",
-					owner: "family",
+					app: "marie/chores",
+					owner: "marie",
 					description: "x".repeat(400),
 					roles: ["parent"],
+					groups: ["family-group"],
 					page: "javascript:x",
 				},
 			],
@@ -64,7 +64,7 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 	const listed = reachedOf(result);
 	assert.deepEqual(
 		listed?.map((row) => row.app),
-		["family/shopping", "family/chores"],
+		["family/shopping", "marie/chores"],
 		"nor is a share that waits read: nothing here makes one",
 	);
 	assert.equal(listed?.[0]?.description, "What to buy. Ticked once bought.");
@@ -77,8 +77,8 @@ test("the list the service gives is kept cleaned: a name that is not owner/name 
 	assert.equal(listed?.[1]?.own, undefined);
 	assert.deepEqual(
 		listed?.map((row) => row.groups),
-		[["family-group"], []],
-		"each app comes with the groups it is reached through",
+		[[], ["family-group"]],
+		"each app comes with the groups it is reached through, the account's own through none",
 	);
 	assert.equal(reachedOf({ ...result, isError: true }), undefined);
 });
@@ -262,14 +262,19 @@ test("an app the model deleted is hidden no more, named whole or by its name alo
 
 test("sharing an app, or taking it back, says why Cliquet refused, and that the apps can't be reached for anything else", async (t) => {
 	t.mock.method(console, "error", () => {});
-	const own = { app: "zoe-a/plan", owner: "zoe-a", own: true, published: true, description: "", roles: [], groups: [] };
+	const own = { app: "zoe-a/plan", owner: "zoe-a", published: true, description: "", roles: [], groups: [] };
 	const reasonFor = async (failure: Error) => {
 		const fails = async () => {
 			throw failure;
 		};
 		const apps = appsOver({
 			service: screensOf(() => [own]).service,
-			accounts: { loginOf: async () => "zoe-a", shareWithFamily: fails, unshareFromFamily: fails } as never,
+			accounts: {
+				loginOf: async () => "zoe-a",
+				familyShares: async () => [],
+				shareWithFamily: fails,
+				unshareFromFamily: fails,
+			} as never,
 		});
 		const told: unknown[] = [];
 		for (const change of [apps.share(ZOE, own.app), apps.unshare(ZOE, own.app)]) {
@@ -308,6 +313,46 @@ test("the lists keep 100 apps, and one past them is still known to be the family
 			"a new version of it asks first",
 		);
 	}
+});
+
+test("the family's account's apps are shared with its group once, under each role the group lacks, as the group says", async () => {
+	const own = (app: string, roles: string[]) => ({ ...listedApp(app, roles), published: true, groups: [] });
+	const ready = [
+		own("family/shopping", ["member"]),
+		own("family/allowance", ["parent", "child"]),
+		own("family/board", []),
+	];
+	let listed = [...ready, { ...own("family/diary", []), problem: "It isn't ready yet." }];
+	const { service } = screensOf(() => listed);
+	const group: { app: string; owner: string; role: string | null }[] = [
+		{ app: "family/allowance", owner: "family", role: "child" },
+	];
+	const sent: unknown[] = [];
+	const apps = appsOver({
+		service,
+		accounts: {
+			familyShares: async () => group,
+			shareWithFamily: async (owner: string, name: string, role?: string) => {
+				sent.push([name, role]);
+				group.push({ app: `${owner}/${name}`, owner, role: role ?? null });
+			},
+		} as never,
+	});
+	await apps.refresh();
+	assert.deepEqual(
+		sent,
+		[
+			["shopping", "member"],
+			["allowance", "parent"],
+			["board", undefined],
+		],
+		"but the one whose roles are not told yet",
+	);
+	await apps.refresh();
+	assert.equal(sent.length, 3, "read again, nothing is left to share");
+	listed = [...ready, own("family/diary", ["reader"])];
+	await apps.refresh();
+	assert.deepEqual(sent.slice(3), [["diary", "reader"]], "once they are told");
 });
 
 test("an error the service answered for the apps someone reaches is not kept as having none", async () => {
@@ -396,7 +441,7 @@ test("each person's list is kept apart, and when a read of it fails they still s
 		context,
 	);
 	let down = false;
-	const shopping = { app: "family/shopping", owner: "family", published: true, groups: ["family-group"] };
+	const shopping = { app: "family/shopping", owner: "family" };
 	const diary = { app: "zoe-1/diary", owner: "zoe-1", description: "Her days.", published: true };
 	const endpoint = {
 		tools: [],
@@ -406,7 +451,8 @@ test("each person's list is kept apart, and when a read of it fails they still s
 				if (down) {
 					throw new Error("unreachable");
 				}
-				const apps = key === undefined ? [shopping] : [diary, shopping];
+				const apps =
+					key === undefined ? [{ ...shopping, published: true }] : [diary, { ...shopping, groups: ["family-group"] }];
 				return { content: [], structuredContent: { apps, waiting: [] } };
 			},
 			read: async () => ({ contents: [] }),
@@ -417,7 +463,10 @@ test("each person's list is kept apart, and when a read of it fails they still s
 		const apps = appsOver({
 			harness,
 			service: () => endpoint,
-			accounts: { loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1") } as never,
+			accounts: {
+				loginOf: async (email: string) => (email === ZOE ? "zoe-1" : "leo-1"),
+				familyShares: async () => [{ app: "family/shopping", owner: "family", role: null }],
+			} as never,
 		});
 		// Her account as kept once the service made it: a list is kept only for the account it was read as.
 		await harness.commit(async (tx) => {
@@ -453,7 +502,7 @@ test("a read of the list asked while another runs waits for the next one, which 
 		{ models: buildModels().models, registry: createRegistry() },
 		context,
 	);
-	const chores = { app: "family/chores", owner: "family", own: true, groups: ["family-group"] };
+	const chores = { app: "family/chores", owner: "family", published: true };
 	let apps = [chores];
 	let release: () => void = () => undefined;
 	let reads = 0;

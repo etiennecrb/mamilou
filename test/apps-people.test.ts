@@ -121,7 +121,7 @@ test("two people each make an app in a private conversation, as themselves, and 
 			zoeReaches.own.map((row) => row.app),
 			[`${zoeLogin}/diary`],
 		);
-		assert.deepEqual(zoeReaches.own[0]?.groups, [], "private until she shares it");
+		assert.equal(zoeReaches.own[0]?.shared, undefined, "private until she shares it");
 		assert.deepEqual(
 			zoeReaches.family.map((row) => [row.app, row.owner]),
 			[["family/shopping", "family"]],
@@ -398,8 +398,8 @@ test("an app made in a private conversation stays the person's, even named like 
 		assert.deepEqual(whoChanged("family/shopping"), [], "the family's is untouched");
 		assert.notEqual((await zoe.list("en")).find((chat) => chat.id === own)?.waiting, true, "a new app asks nobody");
 		assert.deepEqual(
-			(await zoe.apps.reached()).own.map((row) => [row.app, row.groups]),
-			[[`${zoeLogin}/shopping`, []]],
+			(await zoe.apps.reached()).own.map((row) => [row.app, row.shared]),
+			[[`${zoeLogin}/shopping`, undefined]],
 			"theirs alone, until she shares it",
 		);
 
@@ -470,7 +470,7 @@ test("a person shares their own app with the family and takes it back, and only 
 		await assert.rejects(leo.apps.share("family/shopping"), AppsError, "nor the family's");
 
 		await zoe.apps.share(diary);
-		assert.deepEqual((await zoe.apps.reached()).own[0]?.groups, [FAMILY_GROUP]);
+		assert.equal((await zoe.apps.reached()).own[0]?.shared, true);
 		const his = await leo.apps.reached();
 		assert.deepEqual(
 			his.family.map((row) => [row.app, row.owner]).sort(),
@@ -647,7 +647,7 @@ test("an app of the family's account is shared with the family's group under eac
 		fauxApps.add("family/allowance", { description: "Pocket money.", roles: ["parent", "child"], items: [] });
 		await me.apps.list();
 		assert.deepEqual(await rolesShared("family/allowance"), ["child", "parent"], "under every role it declares");
-		assert.deepEqual(await rolesShared("family/shopping"), ["member"], "one role: shared once, naming none");
+		assert.deepEqual(await rolesShared("family/shopping"), ["member"], "one role: shared once");
 		await me.apps.list();
 		assert.deepEqual(await rolesShared("family/allowance"), ["child", "parent"], "read again, the same");
 		assert.deepEqual(

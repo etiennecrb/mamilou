@@ -896,7 +896,10 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		);
 	}
 
-	/** The apps the caller may use and the shares waiting for them, as `list_apps` answers. */
+	/**
+	 * The apps the caller may use and the shares waiting for them, as `list_apps` answers: it names no group to an app's
+	 * owner, but for a token limited to one, which is told of the draft of the apps it started alone.
+	 */
 	function listApps(caller: Caller): CallToolResult {
 		const only = caller.token?.group ?? null;
 		const data = {
@@ -907,8 +910,10 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 				roles: app.draft === true ? null : roles,
 				// An embedded Cliquet has no web pages: only the family's own connection gives their addresses.
 				...(app.draft === true || caller.token !== undefined ? {} : { page: `https://faux.invalid/apps/apps/${id}` }),
-				...(app.owner === caller.login ? { published: app.draft !== true, changed: false } : {}),
-				...(through.length > 0 ? { groups: through } : {}),
+				...(app.owner === caller.login && (only === null || app.forGroup === only)
+					? { published: app.draft !== true, changed: false }
+					: {}),
+				...(through.length > 0 && (only !== null || app.owner !== caller.login) ? { groups: through } : {}),
 				...(only !== null && app.draft !== true && !usable
 					? { problem: `${id} is published, but the group ${only} doesn't have it yet: share it with the group.` }
 					: {}),

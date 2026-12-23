@@ -12,7 +12,7 @@ What you do in Mamilou is yours until you share it. Nobody else in the family se
 | **A conversation** | Yours, unless you start it in a family project | From its menu | Yes |
 | **A note** | Yours, unless it comes from a shared conversation | From its page | No, it is given for good |
 | **A project** | Yours | From its menu | No, it is given for good |
-| **An app** | Yours, unless it comes from a shared conversation, or you chose otherwise in **Settings** | [From the Apps page](apps.md#share-an-app) | [Not for now](apps.md#share-an-app) |
+| **An app** | Yours, unless it comes from a shared conversation, or you chose otherwise in **Settings** | [From the Apps page](apps.md#share-an-app) | Yes |
 | **A scheduled task** | You choose on its card | You choose on its card | Edit it, or delete it |
 | **The Family note** | Everyone's | Already shared | No, but anyone can correct it |
 | **The family's documents** | Everyone's | Already shared | Delete it |

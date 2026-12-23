@@ -338,6 +338,26 @@ test("a token limited to a group reaches only the group's apps, as its role, and
 	assert.deepEqual(cliquet.callers.at(-1), { tool: "execute", login: "alice", token: "embed: Family chat" });
 });
 
+test("an app's owner is told of no group it is shared with, but by a token limited to one, which says nothing of a draft made elsewhere", async () => {
+	const { cliquet, aliceToken } = await family();
+	assert.equal((await api(cliquet, "PUT", "/embed/groups/family-group/apps/alice/diary", {})).status, 201);
+	const rows = async (secret: string) =>
+		((await call(cliquet, secret, "list_apps")).data.apps as Record<string, unknown>[]).map((row) => [
+			row.app,
+			row.groups,
+			row.published,
+		]);
+	assert.deepEqual(await rows(aliceToken), [
+		["family/shopping", ["family-group"], undefined],
+		["alice/diary", undefined, true],
+	]);
+	const chat = await mint(cliquet, "alice", { name: "Family chat", group: "family-group" });
+	assert.deepEqual(await rows(chat), [
+		["family/shopping", ["family-group"], undefined],
+		["alice/diary", ["family-group"], undefined],
+	]);
+});
+
 test("a token limited to a group builds for the group: it changes and shares only the apps it started, with that group", async () => {
 	const { cliquet, aliceToken } = await family();
 	const chat = await mint(cliquet, "alice", { name: "Family chat", group: "family-group" });
