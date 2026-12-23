@@ -89,7 +89,7 @@ Entries can come from several providers, each with its key in `.env`. Each provi
 - **`light`**: the first message of each conversation, the steps Mamilou takes in it with the start of what each one found, the start of each document or a picture of it, and what your projects and connectors are for.
 - **`guard`**: what the person wrote, and what would be sent to the tool.
 
-The [trust model](trust-model.md#notifications-and-outside-services) has the exact list.
+The [trust model](trust-model.md#what-goes-out-and-to-whom) has the exact list.
 
 `docker compose up -d` applies a change. A conversation follows its entry by name: change its model, and the conversation goes on with the new one. Take the entry out, and it goes on with `default`.
 
