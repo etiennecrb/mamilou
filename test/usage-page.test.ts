@@ -677,15 +677,16 @@ test("the dialog says what removing a person does with that person's figures, wi
 		const dialog = shown(await (await get(app, `/usage/removal?email=${LEA}`)).text());
 		assert.match(dialog, /<h2 id="usage-removal-title"[^>]*>Remove Léa\?<\/h2>/);
 		assert.match(dialog, /What belongs to lea@example\.org alone goes for good\. This can’t be undone\./);
+		assert.match(dialog, /<section class="dialog-scroll[^>]*aria-label="What goes and what stays">/);
 		assert.deepEqual(linesOf(dialog), [
 			"12 private conversations",
 			"1 private note",
 			"2 scheduled tasks of their own",
 			"2 apps of their own, with their data",
 			"Their sign-ins to connectors, their devices for notifications, their picture and their monthly cap",
-			"Shopping list",
 			"1 conversation they shared with the family",
 			"3 family tasks, which run as you from now on",
+			"The app they shared with the family, with its data: Shopping list",
 			"Their name on what they shared with the family",
 			"What they spent, in the family’s totals",
 		]);
@@ -698,6 +699,16 @@ test("the dialog says what removing a person does with that person's figures, wi
 		assert.equal(linesOf(french)[0], "12 conversations privées");
 		assert.ok(linesOf(french).includes("3 tâches de la famille, qui s’exécutent désormais en ton nom"));
 
+		const several = { ...REMOVAL, apps: { own: 1, shared: ["lea/recipes", "lea/chores"] } };
+		const page = removing(agent, { removal: several }).app;
+		const linesIn = async (language: string) =>
+			linesOf(shown(await (await get(page, `/usage/removal?email=${LEA}`, language)).text()));
+		assert.ok((await linesIn("en")).includes("1 app of their own, with its data"));
+		assert.ok((await linesIn("en")).includes("The apps they shared with the family, with their data: Recipes, Chores"));
+		assert.ok(
+			(await linesIn("fr")).includes("Les apps partagées avec la famille, avec leurs données\u00a0: Recipes, Chores"),
+		);
+
 		// Someone with nothing but their name: only what goes whatever they had, and what stays.
 		const nothing = {
 			...REMOVAL,
@@ -708,7 +719,7 @@ test("the dialog says what removing a person does with that person's figures, wi
 		};
 		const bare = await (await get(removing(agent, { removal: nothing }).app, `/usage/removal?email=${LEA}`)).text();
 		assert.equal(linesOf(bare).length, 3);
-		assert.doesNotMatch(bare, /Apps the family loses|Becomes yours/);
+		assert.doesNotMatch(bare, /apps? they shared|Becomes yours/);
 		assert.deepEqual(asked, [], "opening it removes nobody");
 	} finally {
 		await agent.close();

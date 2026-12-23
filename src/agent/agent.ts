@@ -177,7 +177,8 @@ export async function openAgent(
 	let removing: PersonRemovals;
 	/**
 	 * What Cliquet may not have taken yet is sent again, then the family's list is read: in that order, since the list
-	 * read before a removed person's account is deleted would still have their apps. Neither throws.
+	 * read before the apps of a person removed move to the family's account would have them where they were. Neither
+	 * throws.
 	 */
 	async function appsAgain(): Promise<void> {
 		await accounts?.retell();

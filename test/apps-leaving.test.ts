@@ -1,19 +1,20 @@
 // What removing a person does to their account in the deployment's own Cliquet and to the apps kept
 // (`removeAppsPerson` and `left` in `apps-lists.ts`, `deleteLeft` in `cliquet-leaving.ts`), composed as the removal
-// does: the writer in one commit, then the step after it. The account and its apps go, those the family had included;
-// nothing of the leaver stays in the documents; while Cliquet has not confirmed, nothing is made for them or acts as
-// them, and the deletion is tried again; back later, they get another login. The faux Cliquet (`dev-apps.ts`) stands
-// in for the network.
+// does: the writer in one commit, then the step after it. The apps the family had go to its own account first, with
+// their data; the account and its private apps then go, never while the family's group has an app of theirs; while
+// Cliquet has not confirmed, nothing is made for them or acts as them, and it is all tried again; back later, they get
+// another login. The faux Cliquet (`dev-apps.ts`) stands in for the network.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { familyApps } from "../src/agent/apps.ts";
 import { removeAppsPerson } from "../src/agent/apps-lists.ts";
 import { AppsDoc } from "../src/agent/apps-model.ts";
+import { appsPrompt } from "../src/agent/apps-prompt.ts";
 import { cliquetEmbed } from "../src/agent/cliquet.ts";
 import {
 	type AppsCaller,
@@ -28,20 +29,29 @@ import { SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
+import { conversationsOf } from "./apps-fixture.ts";
 
 /** Made-up people of the family. */
 const ZOE = "zoe@example.org";
 const LEO = "leo@example.org";
 const MIA = "mia@example.org";
 
-/** What the family's apps work with that nothing here reaches: no conversation calls one, and no screen is drawn. */
-const UNREACHED = { conversations: {} as never, follow: async () => {}, store: {} as never };
+/** What else the family's apps work with: each call is Léo's turn in a shared conversation, and no screen is drawn. */
+const AROUND = { conversations: conversationsOf(LEO), follow: async () => {}, store: {} as never };
 
 /** Why nothing is made for a person removed, or acts as them, while their account waits to be deleted. */
 const REMOVED = /a person was removed, and their account in Cliquet is still to be deleted/;
 
 /** What stands between the app and the faux Cliquet's embed API: `send` gives a request, `METHOD /path`, its answer. */
 type Through = (request: string, send: () => Promise<Response>) => Promise<Response>;
+
+/** What a Cliquet from before the move of an app answers one (`embed.py`). */
+const NO_ROUTE = () =>
+	Response.json(
+		{ error: "There is nothing at /embed/apps: the API is under /embed/people/<login> and /embed/groups/<name>." },
+		{ status: 404 },
+	);
+const isMove = (request: string) => /^POST \/apps\/.*\/move$/.test(request);
 
 /**
  * A faux Cliquet, with the accounts and the family's apps over it in a fresh Harness, as the agent composes them: each
@@ -82,11 +92,20 @@ async function setUp() {
 		embed,
 		sealer: sealer(randomBytes(SEAL_KEY_BYTES)),
 	});
+	let listed = (row: Record<string, unknown>) => row;
+	let failing: string | undefined;
 	let answer: { tool: string; reached: () => void; until: Promise<void> } | undefined;
 	/** A call of the apps service as `as`, a caller's key, or as the family's account. */
 	const call = async (name: string, args: Record<string, unknown>, as?: string) => {
+		if (name === failing) {
+			throw new TypeError("fetch failed");
+		}
 		const secret = await accounts.connection(as === undefined ? FAMILY_CALLER : callerOfKey(as)).token();
 		const result = await (await faux.connectionAs(secret)).callTool(name, args);
+		if (name === "list_apps") {
+			const { apps: rows, ...data } = result.structuredContent as { apps: Record<string, unknown>[] };
+			result.structuredContent = { ...data, apps: rows.map((row) => listed(row)) };
+		}
 		if (answer?.tool === name) {
 			const { reached, until } = answer;
 			answer = undefined;
@@ -108,7 +127,7 @@ async function setUp() {
 		return { reached: () => reached(), until, handle: { reached: reaching, release: () => release() } };
 	};
 	const service = { direct: { call, read: async () => ({ contents: [] }), list: async () => [] }, tools: [] };
-	const apps = familyApps({ harness, context, service: () => service, accounts, now: Date.now, ...UNREACHED });
+	const apps = familyApps({ harness, context, service: () => service, accounts, now: Date.now, ...AROUND });
 	const own = (person: string): AppsCaller => ({ person, scope: "own" });
 	return {
 		faux,
@@ -123,6 +142,14 @@ async function setUp() {
 		},
 		setThrough: (next: Through = (_request, send) => send()) => {
 			through = next;
+		},
+		/** Make the calls of tool `tool` of the apps service fail, or none. */
+		setFailing: (tool?: string) => {
+			failing = tool;
+		},
+		/** Change each row of the answers of `list_apps`. */
+		setListed: (change: typeof listed = (row) => row) => {
+			listed = change;
 		},
 		/** Hold the next PUT whose path matches `match`, once it is `reached`, until it is released. */
 		hold: (match: RegExp) => {
@@ -140,6 +167,13 @@ async function setUp() {
 		publish: async (person: string, name: string) => {
 			const built = await call("build_app", { app: name, code: 'builder.publish("made")' }, callerKey(own(person)));
 			assert.notEqual(built.isError, true, JSON.stringify(built.content));
+		},
+		/** Run program `code` over app `app` as person `person`: what it answered. */
+		run: async (person: string, app: string, code: string) => {
+			const ran = await call("execute", { app, code }, callerKey(own(person)));
+			const text = ran.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+			assert.notEqual(ran.isError, true, text);
+			return text;
 		},
 		/** The apps person `person` reaches in Cliquet now, with their own token, by id. */
 		reaches: async (person: string) => {
@@ -160,8 +194,10 @@ async function setUp() {
 	};
 }
 
+type Family = Awaited<ReturnType<typeof setUp>>;
+
 /** Zoé with a private diary and recipes the family has, Léo with an account, and the lists read, on `family`. */
-async function withZoe(family: Awaited<ReturnType<typeof setUp>>) {
+async function withZoe(family: Family) {
 	const { apps, publish } = family;
 	await publish(ZOE, "diary");
 	await publish(ZOE, "recipes");
@@ -170,12 +206,19 @@ async function withZoe(family: Awaited<ReturnType<typeof setUp>>) {
 	await apps.refresh();
 }
 
-test("removing a person deletes their account in Cliquet with their apps, those the family had included, and nothing of them stays", async () => {
+/** The documents as text, but for the old ids of the apps the family kept, which lead to their new ones. */
+const without = ({ apps, ...docs }: Awaited<ReturnType<Family["docs"]>>) =>
+	JSON.stringify({ ...docs, apps: { ...apps, moved: undefined, hidden: undefined } });
+
+test("removing a person moves the apps the family had to its account, with their data, and deletes theirs with their private apps", async () => {
 	const family = await setUp();
-	const { harness, accounts, apps, sent, cliquet, remove, reaches, docs } = family;
+	const { faux, harness, accounts, apps, sent, cliquet, remove, reaches, run, docs } = family;
 	try {
 		await withZoe(family);
-		// Each hid an app of the other's side: hers go with her, and her app leaves his.
+		await run(ZOE, "zoe/recipes", 'app.add_item(item="fish soup")');
+		const history = faux.history("zoe/recipes");
+		assert.equal(history.length, 2);
+		// Each hid an app of the other's side: hers go with her, and he goes on hiding her app.
 		await apps.hide(ZOE, "family/shopping", true);
 		await apps.hide(LEO, "zoe/recipes", true);
 		await apps.hide(LEO, "family/shopping", true);
@@ -187,42 +230,63 @@ test("removing a person deletes their account in Cliquet with their apps, those 
 
 		// What the dialog names, read from what is kept: no call of Cliquet.
 		const before = sent.length;
-		assert.deepEqual(await apps.leaving(ZOE), { own: 2, shared: ["zoe/recipes"] });
+		assert.deepEqual(await apps.leaving(ZOE), { own: 1, shared: ["zoe/recipes"] });
 		assert.deepEqual(await apps.leaving(MIA), { own: 0, shared: [] }, "nothing for someone with no account");
-		// Her own list out of date, as one never read since she shared: the family's list still says what it loses.
+		// Her own list out of date, as one never read since she shared: the family's list still says what it keeps.
 		const hers = (await apps.kept()).people[ZOE];
 		await harness.commit(async (tx) => {
 			delete (await tx.doc(AppsDoc)).people[ZOE];
 		}, context);
-		assert.deepEqual(await apps.leaving(ZOE), { own: 1, shared: ["zoe/recipes"] });
+		assert.deepEqual(await apps.leaving(ZOE), { own: 0, shared: ["zoe/recipes"] });
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(AppsDoc);
 			doc.people = { ...doc.people, ...(hers === undefined ? {} : { [ZOE]: hers }) };
 		}, context);
 		assert.equal(sent.length, before);
 
+		sent.length = 0;
 		await remove(ZOE);
 
-		assert.equal(sent.filter((request) => request === "DELETE /people/zoe").length, 1);
+		assert.deepEqual(
+			sent,
+			[
+				"GET /groups/family-group",
+				"POST /apps/zoe/recipes/move",
+				"GET /groups/family-group",
+				"DELETE /people/zoe",
+				"GET /groups/family-group",
+			],
+			"the account goes right after a read of the family's group that shows no app of hers; then the list is read",
+		);
 		assert.equal(await cliquet.getPerson("zoe"), undefined, "her account is gone in Cliquet");
 		const group = await cliquet.getGroup(FAMILY_GROUP);
 		assert.deepEqual(group?.members.map((member) => member.login).sort(), ["family", "leo"], "and out of the group");
 		assert.deepEqual(
 			group?.apps.map((share) => share.app),
-			["family/shopping"],
-			"her app's share with the family went with it",
+			["family/recipes", "family/shopping"],
+			"the app the family had is still shared with it",
 		);
-		assert.deepEqual(await reaches(LEO), ["family/shopping"], "he no longer reaches it");
+		assert.deepEqual(await reaches(LEO), ["family/shopping", "family/recipes"], "he reaches it");
+		assert.match(await run(LEO, "family/recipes", "app.items()"), /fish soup/, "with its data");
+		assert.deepEqual(faux.history("family/recipes").slice(-2), history, "and its history, which names her");
+		assert.deepEqual(faux.history("zoe/diary"), [], "her private app is gone");
+		const seen = await apps.view(LEO);
 		assert.deepEqual(
-			(await apps.view(LEO)).family.map((row) => row.app),
-			["family/shopping"],
-			"nor lists it; the family's own app stays",
+			seen.family.map((row) => [row.app, row.owner]),
+			[
+				["family/shopping", "family"],
+				["family/recipes", "family"],
+			],
+			"and lists it, the family's own like the other",
 		);
-		assert.deepEqual((await apps.view(LEO)).hidden, ["family/shopping"], "and it left the apps he hid");
+		assert.deepEqual(seen.hidden, ["family/recipes", "family/shopping"], "still hidden, as he left it");
+		assert.ok((await apps.deletable(LEO)).has("family/recipes"), "whoever may build may delete it now");
 		assert.deepEqual(await apps.refresh(), (await apps.kept()).family, "a read of the family's list says the same");
 
 		const kept = await docs();
-		assert.doesNotMatch(JSON.stringify(kept), /zoe/, "no document holds her address, her login or her apps");
+		assert.doesNotMatch(without(kept), /zoe/, "no document holds her address, her login or her private apps");
+		assert.doesNotMatch(JSON.stringify(kept.apps), /zoe@|diary/);
+		assert.deepEqual(kept.apps?.moved, { "zoe/recipes": { to: "family/recipes", aside: [] } });
 		assert.equal(kept.people?.deleting, undefined, "and nothing waits to be deleted");
 		assert.deepEqual(Object.keys(kept.people?.people ?? {}), [LEO]);
 		assert.deepEqual(Object.keys(kept.signIns?.cliquet ?? {}).sort(), ["family", "leo"], "her tokens are forgotten");
@@ -233,12 +297,19 @@ test("removing a person deletes their account in Cliquet with their apps, those 
 		await remove(ZOE);
 		assert.deepEqual(sent, ["GET /groups/family-group"], "what the family has is only read again");
 		assert.deepEqual(await docs(), kept);
+
+		// He shows it again, by the id his page has now, or by the one it had when it was opened.
+		await apps.hide(LEO, "family/recipes", false);
+		assert.deepEqual((await apps.view(LEO)).hidden, ["family/shopping"]);
+		await apps.hide(LEO, "zoe/recipes", true);
+		await apps.hide(LEO, "zoe/recipes", false);
+		assert.deepEqual((await apps.view(LEO)).hidden, ["family/shopping"]);
 	} finally {
 		await harness.close(context);
 	}
 });
 
-test("while Cliquet is down the account waits to be deleted: nothing acts as the leaver or lists their apps, and the next round deletes it", async () => {
+test("while Cliquet is down the account waits to be deleted: nothing acts as the leaver, the family keeps their app, and the next round finishes", async () => {
 	const family = await setUp();
 	const { harness, accounts, apps, sent, cliquet, setDown, remove, docs } = family;
 	try {
@@ -257,8 +328,8 @@ test("while Cliquet is down the account waits to be deleted: nothing acts as the
 		assert.deepEqual(Object.keys(waiting.signIns?.cliquet ?? {}).sort(), ["family", "leo"]);
 		assert.deepEqual(
 			waiting.apps?.family.map((row) => row.app),
-			["family/shopping"],
-			"her shared app left the family's list in the commit",
+			["family/shopping", "zoe/recipes"],
+			"the family's list still has her shared app",
 		);
 		assert.ok(await cliquet.getPerson("zoe"), "Cliquet still has her account");
 
@@ -271,18 +342,14 @@ test("while Cliquet is down the account waits to be deleted: nothing acts as the
 		await apps.refreshPeople();
 		assert.deepEqual(await docs(), waiting, "the documents are as the removal left them");
 
-		// Cliquet answers again, but for deleting: the family's list, read from it, still leaves her app out.
+		// Cliquet answers again, before anything is tried again: the family uses her app where it was.
 		setDown(false);
 		sent.length = 0;
 		assert.deepEqual(
 			(await apps.refresh())?.map((row) => row.app),
-			["family/shopping"],
-		);
-		assert.deepEqual(
-			(await cliquet.getGroup(FAMILY_GROUP))?.apps.map((share) => share.app).sort(),
 			["family/shopping", "zoe/recipes"],
-			"though Cliquet still shares it",
 		);
+		assert.match(await family.run(LEO, "zoe/recipes", "app.items()"), /\[\]/);
 		assert.deepEqual(
 			sent.filter((request) => /zoe/.test(request)),
 			[],
@@ -293,12 +360,529 @@ test("while Cliquet is down the account waits to be deleted: nothing acts as the
 		await accounts.retell();
 		assert.deepEqual(
 			sent.filter((request) => /zoe/.test(request)),
-			["DELETE /people/zoe"],
+			["POST /apps/zoe/recipes/move", "DELETE /people/zoe"],
 		);
 		assert.equal(await cliquet.getPerson("zoe"), undefined);
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/);
+		await apps.refresh();
+		assert.doesNotMatch(without(await docs()), /zoe/);
 		await accounts.retell();
 		assert.equal(sent.filter((request) => request.startsWith("DELETE")).length, 1, "once Cliquet confirmed, no more");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+/** Zoé with two apps the family has, one with a line in it, and Léo in the family. */
+async function withTwoShared(family: Family) {
+	await withZoe(family);
+	await family.publish(ZOE, "garden");
+	await family.apps.share(ZOE, "zoe/garden");
+	await family.run(ZOE, "zoe/garden", 'app.add_item(item="tulips")');
+}
+
+/** Her account and every app of the family's in Cliquet, those of hers with their lines, and what waits. */
+async function nothingLost(family: Family, garden: string) {
+	const { cliquet, run, sent, docs } = family;
+	assert.deepEqual(
+		sent.filter((request) => request.startsWith("DELETE")),
+		[],
+		"no deletion was asked",
+	);
+	assert.ok(await cliquet.getPerson("zoe"), "her account is there");
+	assert.match(await run(LEO, garden, "app.items()"), /tulips/, "the family uses her app, with its data");
+	assert.deepEqual((await docs()).people?.deleting, { zoe: { address: ZOE, email: ZOE, made: true } }, "it waits");
+}
+
+/** A later round, once Cliquet answers as it should: every app is the family's, and her account gone. */
+async function finishes(family: Family, recipes = "family/recipes") {
+	const { accounts, apps, cliquet, run, setThrough, faux, docs } = family;
+	setThrough();
+	await accounts.retell();
+	assert.equal(await cliquet.getPerson("zoe"), undefined);
+	assert.equal((await docs()).people?.deleting, undefined);
+	assert.deepEqual((await apps.refresh())?.map((row) => row.app).sort(), ["family/garden", recipes, "family/shopping"]);
+	assert.match(await run(LEO, "family/garden", "app.items()"), /tulips/);
+	assert.equal(faux.history("family/garden").at(-1)?.login, "zoe", "its history names who made it");
+}
+
+test("on a Cliquet from before the move the account and its apps stay, the family goes on using them, the log says why, and an update finishes", async (t) => {
+	const family = await setUp();
+	const { harness, accounts, apps, remove, setThrough } = family;
+	const logged = t.mock.method(console, "error", () => {});
+	try {
+		await withTwoShared(family);
+		setThrough(async (request, send) => (isMove(request) ? NO_ROUTE() : send()));
+		await remove(ZOE);
+		await accounts.retell();
+		await nothingLost(family, "zoe/garden");
+		assert.match(String(logged.mock.calls.at(-1)?.arguments[1]), /this Cliquet is older than .*: update it/);
+		assert.doesNotMatch(String(logged.mock.calls.at(-1)?.arguments[1]), /zoe/, "it names nobody");
+		assert.deepEqual(
+			(await apps.view(LEO)).family.map((row) => row.app),
+			["family/shopping", "zoe/recipes", "zoe/garden"],
+		);
+		await finishes(family);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("a move that fails after another worked leaves the account, and a later round moves the rest", async (t) => {
+	const family = await setUp();
+	const { harness, apps, remove, setThrough } = family;
+	t.mock.method(console, "error", () => {});
+	try {
+		await withTwoShared(family);
+		setThrough(async (request, send) =>
+			request === "POST /apps/zoe/garden/move" ? Response.json({ error: "try again" }, { status: 500 }) : send(),
+		);
+		await remove(ZOE);
+		await nothingLost(family, "zoe/garden");
+		assert.deepEqual(
+			(await apps.kept()).family.map((row) => row.app),
+			["family/shopping", "zoe/garden", "family/recipes"],
+			"the family has both, each where it is",
+		);
+		await finishes(family);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+/** What says nothing of what the family has: Cliquet's 404 for a group it lost, and a proxy's while it restarts. */
+const noGroup = () => Response.json({ error: `There is no group ${FAMILY_GROUP} here.` }, { status: 404 });
+const proxys = () => new Response("404 page not found\n", { status: 404 });
+
+test("the account is deleted only right after a read of the family's group that shows no app of theirs", async (t) => {
+	t.mock.method(console, "error", () => {});
+	/** What the group's reads answer, in order, once both apps moved: the first read is the real one. */
+	const unread: Record<string, (family: Family) => Promise<Response>> = {
+		"a read that fails": async () => Response.json({ error: "try again" }, { status: 503 }),
+		"a read cut off": async () => {
+			throw new TypeError("fetch failed");
+		},
+		"a proxy's 404": async () => proxys(),
+		"no such group": async () => noGroup(),
+		"an app of theirs shared again meanwhile": async ({ faux, cliquet }) => {
+			faux.add("zoe/late", { description: "Late.", roles: [], items: [] });
+			await cliquet.shareWithGroup(FAMILY_GROUP, "zoe", "late");
+			return Response.json(await cliquet.getGroup(FAMILY_GROUP));
+		},
+	};
+	for (const [what, answer] of Object.entries(unread)) {
+		const family = await setUp();
+		const { harness, remove, setThrough, faux, accounts, cliquet } = family;
+		try {
+			await withTwoShared(family);
+			let reads = 0;
+			setThrough(async (request, send) => {
+				reads += request === "GET /groups/family-group" ? 1 : 0;
+				return request === "GET /groups/family-group" && reads === 2 ? answer(family) : send();
+			});
+			await remove(ZOE);
+			await nothingLost(family, "family/garden");
+			if (what.startsWith("an app")) {
+				setThrough();
+				await accounts.retell();
+				assert.equal(await cliquet.getPerson("zoe"), undefined);
+				assert.equal(faux.history("family/late").length, 0);
+				assert.ok((await cliquet.getGroup(FAMILY_GROUP))?.apps.some((share) => share.app === "family/late"));
+			} else {
+				await finishes(family);
+			}
+		} catch (error) {
+			throw new Error(what, { cause: error });
+		} finally {
+			await harness.close(context);
+		}
+	}
+	// Nor when the first read fails: nothing is known of what the family has.
+	for (const answer of [() => Response.json({ error: "try again" }, { status: 500 }), proxys, noGroup]) {
+		const family = await setUp();
+		try {
+			await withTwoShared(family);
+			family.setThrough(async (request, send) => (request.endsWith(" /groups/family-group") ? answer() : send()));
+			await family.remove(ZOE);
+			assert.deepEqual(family.sent.filter(isMove), []);
+			await nothingLost(family, "zoe/garden");
+			await finishes(family);
+		} finally {
+			await family.harness.close(context);
+		}
+	}
+});
+
+test("a move whose answer was lost, done in Cliquet or not, is sent again under the same name", async (t) => {
+	t.mock.method(console, "error", () => {});
+	for (const done of [true, false]) {
+		const family = await setUp();
+		const { harness, remove, setThrough, docs } = family;
+		try {
+			await withTwoShared(family);
+			setThrough(async (request, send) => {
+				if (request !== "POST /apps/zoe/garden/move") {
+					return send();
+				}
+				if (done) {
+					await send();
+				}
+				throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+			});
+			await remove(ZOE);
+			await nothingLost(family, done ? "family/garden" : "zoe/garden");
+			assert.equal((await docs()).apps?.moved?.["zoe/garden"]?.to, "family/garden", "kept before it was sent");
+			await finishes(family);
+		} finally {
+			await harness.close(context);
+		}
+	}
+});
+
+test("an app whose name the family has already, listed or not, moves under the next one", async () => {
+	const family = await setUp();
+	const { faux, harness, apps, cliquet, publish, remove, run, docs } = family;
+	const long = "a".repeat(40);
+	try {
+		await withZoe(family);
+		// Listed as the family's; a draft of its account's, which no list has; and a name as long as one may be.
+		for (const name of ["shopping", "chores", long]) {
+			await publish(ZOE, name);
+			await run(ZOE, `zoe/${name}`, `app.add_item(item="hers in ${name.slice(0, 8)}")`);
+			await apps.share(ZOE, `zoe/${name}`);
+		}
+		faux.add(`family/${long}`, { description: "The family's.", roles: [], items: [] });
+		await remove(ZOE);
+
+		assert.equal(await cliquet.getPerson("zoe"), undefined);
+		const moved = (await docs()).apps?.moved ?? {};
+		assert.deepEqual(
+			Object.entries(moved).map(([from, { to }]) => [from, to]),
+			[
+				["zoe/recipes", "family/recipes"],
+				["zoe/shopping", "family/shopping-2"],
+				["zoe/chores", "family/chores-2"],
+				[`zoe/${long}`, `family/${"a".repeat(38)}-2`],
+			],
+		);
+		assert.match(await run(LEO, "family/shopping-2", "app.items()"), /hers in shopping/);
+		assert.match(await run(LEO, "family/shopping", "app.items()"), /bread/, "the family's own is as it was");
+		assert.match(await run(LEO, "family/chores-2", "app.items()"), /hers in chores/);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("names that Cliquet goes on refusing are tried a few times only, and the account stays", async (t) => {
+	const family = await setUp();
+	const { harness, remove, sent, setThrough } = family;
+	t.mock.method(console, "error", () => {});
+	try {
+		await withTwoShared(family);
+		setThrough(async (request, send) =>
+			isMove(request) ? Response.json({ error: "family already has an app named that" }, { status: 409 }) : send(),
+		);
+		await remove(ZOE);
+		assert.equal(sent.filter(isMove).length, 6);
+		await nothingLost(family, "zoe/garden");
+		await finishes(family, "family/recipes-6");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("an app that moved is forgotten with its old id once it is deleted, from the Apps page or by the assistant", async () => {
+	for (const from of ["page", "assistant"]) {
+		const family = await setUp();
+		const { harness, apps, remove, docs } = family;
+		try {
+			await withZoe(family);
+			await apps.hide(LEO, "zoe/recipes", true);
+			await harness.commit(async (tx) => {
+				(await tx.doc(AppsDoc)).hiddenBefore = ["zoe/recipes"];
+			}, context);
+			await remove(ZOE);
+			assert.doesNotMatch(appsPrompt((await docs()).apps), /recipes/, "still out of shared conversations' prompts");
+			await apps.hide(LEO, "zoe/recipes", false);
+			assert.deepEqual((await docs()).apps?.hidden[LEO], [], "shown again under the id an open page has");
+			await apps.hide(LEO, "zoe/recipes", true);
+			assert.deepEqual((await docs()).apps?.hidden[LEO], ["family/recipes"]);
+			assert.ok((await docs()).apps?.moved?.["zoe/recipes"]);
+			if (from === "page") {
+				await apps.remove(LEO, "family/recipes", "recipes");
+			} else {
+				// Deleted by then in Cliquet, and out of the family's list if someone read it just before.
+				await harness.commit(async (tx) => {
+					const doc = await tx.doc(AppsDoc);
+					doc.family = doc.family.filter((row) => row.app !== "family/recipes");
+				}, context);
+				await apps.hooks().settled?.("delete_app", { app: "recipes" }, { content: [] }, 1 as ConversationId);
+			}
+			const kept = (await docs()).apps;
+			assert.deepEqual([kept?.moved, kept?.hidden, kept?.hiddenBefore], [{}, { [LEO]: [] }, []], from);
+		} finally {
+			await harness.close(context);
+		}
+	}
+});
+
+test("an app gone from Cliquet before it moved, with its account deleted there by hand, leaves its name to the next one", async (t) => {
+	const family = await setUp();
+	const { faux, harness, accounts, apps, cliquet, remove, setThrough, docs } = family;
+	t.mock.method(console, "error", () => {});
+	try {
+		await withZoe(family);
+		setThrough(async (request, send) => (isMove(request) ? NO_ROUTE() : send()));
+		await remove(ZOE);
+		await cliquet.deletePerson("zoe");
+		await apps.refresh();
+		assert.deepEqual((await docs()).apps?.moved, { "zoe/recipes": { to: "family/recipes" } }, "it may still move");
+		await accounts.retell();
+		await apps.refresh();
+		assert.deepEqual((await docs()).apps?.moved, {});
+		faux.add("family/recipes", { description: "Our own.", roles: ["parent", "member"], items: [] });
+		await apps.refresh();
+		assert.deepEqual(
+			(await cliquet.getGroup(FAMILY_GROUP))?.apps.filter((share) => share.app === "family/recipes"),
+			["parent", "member"].map((role) => ({ app: "family/recipes", owner: "family", role })),
+			"the family's under every role, as any it makes",
+		);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("two people removed at once with an app of the same name each keep it for the family", async () => {
+	const family = await setUp();
+	const { harness, apps, publish, run, docs } = family;
+	try {
+		await withZoe(family);
+		await publish(LEO, "recipes");
+		await run(LEO, "leo/recipes", 'app.add_item(item="pancakes")');
+		await apps.share(LEO, "leo/recipes");
+		await harness.commit(async (tx) => {
+			await removeAppsPerson(tx, ZOE);
+			await removeAppsPerson(tx, LEO);
+		}, context);
+		await Promise.all([apps.left(ZOE), apps.left(LEO)]);
+		const { moved } = (await docs()).apps ?? {};
+		assert.deepEqual(
+			Object.values(moved ?? {})
+				.map(({ to }) => to)
+				.sort(),
+			["family/recipes", "family/recipes-2"],
+		);
+		assert.match(await run(MIA, moved?.["leo/recipes"]?.to ?? "", "app.items()"), /pancakes/);
+		assert.deepEqual((await docs()).people?.deleting, undefined);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("the family keeps the role it had in an app that moved, gets no other, and gets those declared later", async () => {
+	const family = await setUp();
+	const { faux, harness, apps, accounts, cliquet, setThrough, reaches } = family;
+	const roles = async (app: string) =>
+		(await cliquet.getGroup(FAMILY_GROUP))?.apps.filter((share) => share.app === app).map((share) => share.role);
+	const ledger = (id: string, declared: string[]) =>
+		faux.add(id, { description: "Pocket money.", roles: declared, items: [] });
+	try {
+		await withZoe(family);
+		ledger("zoe/ledger", ["parent", "member"]);
+		await apps.share(ZOE, "zoe/ledger");
+		assert.deepEqual(await roles("zoe/ledger"), ["member"]);
+		await harness.commit((tx) => removeAppsPerson(tx, ZOE), context);
+
+		// The family's list read while Cliquet's answer to the move is on its way: the app is the family's already.
+		setThrough(async (request, send) => {
+			const answer = await send();
+			if (request === "POST /apps/zoe/ledger/move") {
+				await apps.refresh();
+			}
+			return answer;
+		});
+		await apps.left(ZOE);
+		await apps.refresh();
+		assert.deepEqual(await roles("family/ledger"), ["member"], "what only she saw is not shown to all");
+		assert.deepEqual((await apps.kept()).moved?.["zoe/ledger"], { to: "family/ledger", aside: ["parent"] });
+
+		ledger("family/ledger", ["parent", "member", "child"]);
+		await apps.refresh();
+		assert.deepEqual(await roles("family/ledger"), ["member", "child"]);
+
+		// One role when it moved, a second one later: shared as for any app of the family's.
+		ledger("family/recipes", ["member", "cook"]);
+		await apps.refresh();
+		assert.deepEqual(await roles("family/recipes"), ["member", "cook"]);
+		assert.ok((await reaches(LEO)).includes("family/ledger"));
+		assert.equal(await accounts.mayBuild(LEO), true);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("nothing of an app that moved is shared before its roles and the family's in it are read", async (t) => {
+	const family = await setUp();
+	const { faux, harness, apps, accounts, cliquet, setListed, setThrough } = family;
+	t.mock.method(console, "error", () => {});
+	const roles = async () =>
+		(await cliquet.getGroup(FAMILY_GROUP))?.apps
+			.filter((share) => share.app === "family/ledger")
+			.map((share) => share.role);
+	try {
+		await withZoe(family);
+		faux.add("zoe/ledger", { description: "Pocket money.", roles: ["parent", "member"], items: [] });
+		await apps.share(ZOE, "zoe/ledger");
+		await harness.commit((tx) => removeAppsPerson(tx, ZOE), context);
+		await accounts.deleteLeft(ZOE);
+		const unknown = async (what: string) => {
+			await apps.refresh();
+			assert.deepEqual(await roles(), ["member"], what);
+			assert.deepEqual((await apps.kept()).moved?.["zoe/ledger"], { to: "family/ledger" }, `${what}: nothing is kept`);
+		};
+
+		// As Cliquet lists an app it is still starting: a problem, and no role.
+		setListed((row) => (row.app === "family/ledger" ? { ...row, roles: null, problem: "It isn't ready yet." } : row));
+		await unknown("the app's roles not known yet");
+		setListed();
+		setThrough(async (request, send) =>
+			request === "GET /groups/family-group" ? Response.json({ name: FAMILY_GROUP, members: [], apps: [] }) : send(),
+		);
+		await unknown("the group said to have nothing");
+		setThrough(async (request, send) =>
+			request === "GET /groups/family-group" ? Response.json({ error: "try again" }, { status: 503 }) : send(),
+		);
+		await unknown("the group not read");
+
+		setThrough();
+		for (let reads = 0; reads < 2; reads += 1) {
+			await apps.refresh();
+			assert.deepEqual(await roles(), ["member"]);
+			assert.deepEqual((await apps.kept()).moved?.["zoe/ledger"], { to: "family/ledger", aside: ["parent"] });
+		}
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("an app that moved whose roles are none the family had stays closed, unless the family saw all of it, until a new version declares one for it", async (t) => {
+	t.mock.method(console, "error", () => {});
+	for (const [before, after, given] of [
+		[[], ["parent", "member"], "member"],
+		[[], ["parent", "child"], "child"],
+		[["member"], ["parent", "child"], undefined],
+		[["keeper", "member"], ["keeper", "admin"], undefined],
+		[[], ["cook"], "cook"],
+		[["member"], ["cook"], undefined],
+		[["keeper", "member"], ["keeper"], undefined],
+		[["member"], [], undefined],
+	] as const) {
+		const family = await setUp();
+		const { faux, harness, apps, cliquet, run, sent, setFailing } = family;
+		const version = (id: string, roles: readonly string[]) =>
+			faux.add(id, { description: "Pocket money.", roles: [...roles], items: [] });
+		const roles = async () =>
+			(await cliquet.getGroup(FAMILY_GROUP))?.apps
+				.filter((share) => share.app === "family/ledger")
+				.map((share) => share.role);
+		const moved = async () => (await apps.kept()).moved?.["zoe/ledger"];
+		const held = before.at(-1) ?? null;
+		const now = given === undefined ? [held] : [held, given];
+		const opens = async () => {
+			const opened = run(LEO, "family/ledger", "app.items()");
+			await (given === undefined ? assert.rejects(opened, /You hold no role in family\/ledger/) : opened);
+		};
+		try {
+			await withZoe(family);
+			version("zoe/ledger", before);
+			await apps.share(ZOE, "zoe/ledger");
+			version("zoe/ledger", after);
+			// The least of several, which only their descriptions tell.
+			const least = given === "child";
+			setFailing(least ? "describe_app" : undefined);
+			await family.remove(ZOE);
+			if (least) {
+				assert.deepEqual(await roles(), [held], "which one can't be told now: none is shared");
+				assert.deepEqual(await moved(), { to: "family/ledger" });
+				setFailing();
+				await apps.refresh();
+			}
+			const declared: readonly (string | null)[] = after.length === 0 ? [null] : after;
+			const aside = declared.filter((role) => role !== given);
+			assert.deepEqual(await roles(), now);
+			assert.deepEqual(await moved(), { to: "family/ledger", aside });
+			await opens();
+			sent.length = 0;
+			await apps.refresh();
+			assert.deepEqual(await roles(), now, "and no other later");
+			assert.ok(!sent.some((request) => request.startsWith("PUT")), "nor the same again");
+
+			// A later version with nothing but what was set aside stays closed; a role it never had, beside those, opens it.
+			const kept = aside.filter((role) => role !== null);
+			if (kept.length > 0) {
+				version("family/ledger", kept);
+				await apps.refresh();
+				assert.deepEqual(await roles(), now);
+				await assert.rejects(run(LEO, "family/ledger", "app.items()"), /You hold no role in family\/ledger/);
+			}
+			assert.deepEqual(await moved(), { to: "family/ledger", aside });
+			version("family/ledger", [...kept, "guest"]);
+			await apps.refresh();
+			assert.deepEqual(await roles(), [...now, "guest"], "the leaver's own still not shared");
+			await run(LEO, "family/ledger", "app.items()");
+			// So does the one the family had.
+			if (held !== null) {
+				version("family/ledger", [...kept, held]);
+				await apps.refresh();
+				assert.deepEqual(await roles(), [...now, "guest"]);
+				await run(LEO, "family/ledger", "app.items()");
+			}
+		} finally {
+			await harness.close(context);
+		}
+	}
+});
+
+test("while the family's group can't be read no role of an app that moved is shared, and none is set aside for another app of its new name", async (t) => {
+	const family = await setUp();
+	const { faux, harness, apps, cliquet, setThrough } = family;
+	t.mock.method(console, "error", () => {});
+	const roles = async (app: string) =>
+		(await cliquet.getGroup(FAMILY_GROUP))?.apps.filter((share) => share.app === app).map((share) => share.role);
+	try {
+		await withZoe(family);
+		const ledger = { description: "Pocket money.", roles: ["parent", "member"], items: [] };
+		faux.add("zoe/ledger", ledger);
+		await apps.share(ZOE, "zoe/ledger");
+		// Its name was kept, and the move never reached Cliquet; the family then made an app of that name.
+		setThrough(async (request, send) => (isMove(request) ? NO_ROUTE() : send()));
+		await family.remove(ZOE);
+		await harness.commit(async (tx) => {
+			(await tx.doc(AppsDoc)).moved = { "zoe/ledger": { to: "family/ledger" } };
+		}, context);
+		faux.add("family/ledger", { ...ledger });
+		await apps.refresh();
+		assert.deepEqual(await roles("family/ledger"), ["parent", "member"], "an app of its own, under every role");
+		assert.deepEqual((await apps.kept()).moved, { "zoe/ledger": { to: "family/ledger" } });
+		await apps.hide(LEO, "zoe/ledger", true);
+		assert.deepEqual((await apps.view(LEO)).hidden, ["zoe/ledger"], "the old id is still her app's");
+
+		// It then moves under another name, and the group can't be read when the family's list is.
+		let moved = false;
+		setThrough(async (request, send) => {
+			if (moved && request === "GET /groups/family-group") {
+				return Response.json({ error: "try again" }, { status: 503 });
+			}
+			moved ||= request === "POST /apps/zoe/ledger/move";
+			return send();
+		});
+		await family.accounts.retell();
+		await apps.refresh();
+		assert.deepEqual(await roles("family/ledger-2"), ["member"]);
+		assert.deepEqual((await apps.kept()).moved?.["zoe/ledger"], { to: "family/ledger-2" }, "nothing is known yet");
+		setThrough();
+		await apps.refresh();
+		assert.deepEqual((await apps.kept()).moved?.["zoe/ledger"], { to: "family/ledger-2", aside: ["parent"] });
+		assert.deepEqual(await roles("family/ledger-2"), ["member"]);
 	} finally {
 		await harness.close(context);
 	}
@@ -308,16 +892,15 @@ test("a proxy that answers 404 while Cliquet restarts deletes nothing: the lists
 	const family = await setUp();
 	const { harness, accounts, apps, cliquet, setThrough, remove, docs } = family;
 	t.mock.method(console, "error", () => {});
-	const proxys = async () => new Response("404 page not found\n", { status: 404 });
 	try {
 		await withZoe(family);
 		const before = await docs();
-		setThrough(proxys);
+		setThrough(async () => proxys());
 		await apps.refresh();
 		assert.equal(await apps.refreshPerson(ZOE), undefined);
 		assert.deepEqual(await docs(), before);
 
-		setThrough((request, send) => (request === "DELETE /people/zoe" ? proxys() : send()));
+		setThrough((request, send) => (request === "DELETE /people/zoe" ? Promise.resolve(proxys()) : send()));
 		await remove(ZOE);
 		assert.ok(await cliquet.getPerson("zoe"));
 		assert.deepEqual((await docs()).people?.deleting, { zoe: { address: ZOE, email: ZOE, made: true } });
@@ -370,7 +953,11 @@ test("an account Cliquet no longer has is taken as deleted", async () => {
 		setDown(false);
 		sent.length = 0;
 		await accounts.retell();
-		assert.deepEqual(sent, ["DELETE /people/zoe"], "asked once, and answered 404");
+		assert.deepEqual(
+			sent,
+			["GET /groups/family-group", "DELETE /people/zoe"],
+			"the family has nothing of hers: asked once, and answered 404",
+		);
 		assert.equal((await docs()).people?.deleting, undefined, "so nothing waits any more");
 	} finally {
 		await harness.close(context);
@@ -397,7 +984,11 @@ test("a person who comes back after their account was deleted gets a new one, un
 		assert.deepEqual((await docs()).people?.people[ZOE], {
 			account: { login: back.login, email: ZOE, made: true },
 		});
-		assert.deepEqual(await reaches(ZOE), ["family/shopping"], "she starts afresh: none of her old apps");
+		assert.deepEqual(
+			await reaches(ZOE),
+			["family/shopping", "family/recipes"],
+			"she starts afresh, with the family's apps",
+		);
 		assert.deepEqual((await apps.reached(ZOE)).own, []);
 	} finally {
 		await harness.close(context);
@@ -474,6 +1065,8 @@ test("an account being made when its person is removed is not kept, and is delet
 	const family = await setUp();
 	const { harness, accounts, apps, sent, cliquet, hold, docs } = family;
 	try {
+		// The family's group is there from the first token minted, as the family's account's.
+		await apps.refresh();
 		const held = hold(/^\/people\/zoe$/);
 		const asking = accounts.accountOf(ZOE);
 		asking.catch(() => undefined);
@@ -527,7 +1120,7 @@ test("a token being minted when its person is removed is not kept", async () => 
 	}
 });
 
-test("a list read from Cliquet before it deleted the leaver's account, and back after, keeps nothing of theirs", async () => {
+test("a list read from Cliquet before it moved the leaver's apps and deleted their account, and back after, is read again", async () => {
 	const family = await setUp();
 	const { harness, apps, cliquet, holdAnswer, docs } = family;
 	try {
@@ -542,9 +1135,9 @@ test("a list read from Cliquet before it deleted the leaver's account, and back 
 		assert.equal(await cliquet.getPerson("zoe"), undefined);
 		held.release();
 		await hers;
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/, "the list read for her is dropped");
+		assert.doesNotMatch(without(await docs()), /zoe/, "the list read for her is dropped");
 
-		// The same for the family's list, read while Léo's account is deleted: his shared app is not listed again.
+		// The same for the family's list, read while Léo's app is moved: it ends under its new id.
 		await family.publish(LEO, "garden");
 		await apps.share(LEO, "leo/garden");
 		held = holdAnswer("list_apps");
@@ -559,10 +1152,10 @@ test("a list read from Cliquet before it deleted the leaver's account, and back 
 		await Promise.all([theirs, leaving]);
 		assert.deepEqual(
 			(await apps.kept()).family.map((row) => row.app),
-			["family/shopping"],
+			["family/shopping", "family/recipes", "family/garden"],
 			"read again after the read under way",
 		);
-		assert.doesNotMatch(JSON.stringify(await docs()), /leo/);
+		assert.doesNotMatch(without(await docs()), /leo/);
 	} finally {
 		await harness.close(context);
 	}
@@ -626,7 +1219,8 @@ test("a list or an account kept again for the leaver, as by a build from before,
 		setDown(false);
 		await accounts.retell();
 		assert.equal(await cliquet.getPerson("zoe"), undefined, "the deletion the administrator asked for goes through");
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/, "and no entry is left on a login that is gone");
+		await apps.refresh();
+		assert.doesNotMatch(without(await docs()), /zoe/, "and no entry is left on a login that is gone");
 
 		// A list left for her alone: the night reads no list for someone who has no account, so makes none.
 		await harness.commit(async (tx) => {
@@ -649,21 +1243,23 @@ test("a list or an account kept again for the leaver, as by a build from before,
 
 test("with the apps off the documents are cleaned all the same, and the account is deleted once Cliquet is configured again", async () => {
 	const family = await setUp();
-	const { harness, accounts, sent, cliquet, remove, docs } = family;
+	const { harness, accounts, apps, sent, cliquet, remove, docs } = family;
 	try {
 		await withZoe(family);
 		// The family's apps as an instance with no Cliquet has them: no service, no accounts.
-		const off = familyApps({ harness, context, service: () => undefined, now: Date.now, ...UNREACHED });
+		const off = familyApps({ harness, context, service: () => undefined, now: Date.now, ...AROUND });
 		sent.length = 0;
 		await remove(ZOE, off);
 		assert.deepEqual(sent, [], "nothing is sent");
 		const waiting = await docs();
 		assert.deepEqual(waiting.people?.deleting, { zoe: { address: ZOE, email: ZOE, made: true } });
-		assert.doesNotMatch(JSON.stringify({ ...waiting, people: waiting.people?.people }), /zoe/);
+		assert.deepEqual(Object.keys(waiting.apps?.people ?? {}), [LEO]);
+		assert.equal(waiting.signIns?.cliquet?.zoe, undefined);
 
 		await accounts.retell();
 		assert.equal(await cliquet.getPerson("zoe"), undefined);
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/);
+		await apps.refresh();
+		assert.doesNotMatch(without(await docs()), /zoe/);
 	} finally {
 		await harness.close(context);
 	}

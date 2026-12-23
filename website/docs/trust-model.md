@@ -53,9 +53,11 @@ The administrator removes a person in **Family usage and limits**, after typing 
 - Their own scheduled tasks, with the record of their runs. A run under way is stopped.
 - Their devices for notifications, their picture, their monthly cap, and the setting that kept them from making apps.
 - Their keys and sign-ins to connectors, a sign-in under way included, with their switches and their own modes. Each sign-in is then revoked at its server, as **Disconnect** does.
-- Their account in Cliquet, with every app it owns, those they shared included. Their tokens are forgotten and their apps leave every list at once. The apps of the `family` account stay: it is never deleted.
+- Their account in Cliquet, with the apps that they didn't share. Its tokens are forgotten, and these apps leave every list, at once.
 
-When Cliquet doesn't answer, the account's deletion is tried again at each start and each night. Until Cliquet confirms it, Mamilou makes no account for that address, and no token of that one. Cliquet never gives a deleted login again, so the same address, back later, gets another.
+**The family's**, from then on: the apps that they shared, with their data and their history. Each one moves to the `family` account, which is never deleted, and keeps its name, or gets `-2`, `-3` and so on after it when the family already has one of that name. The family keeps [the role that it had](#sharing-hiding-and-deleting), and whoever may make apps can now change the app or delete it.
+
+The person's account is deleted only right after Cliquet says that the family has no app of theirs any more. When Cliquet doesn't answer, or an app didn't move, all of it is tried again at each start and each night, and the family goes on using the apps. Until Cliquet confirms the deletion, Mamilou makes no account for that address, and no token of that one. Cliquet never gives a deleted login again, so the same address, back later, gets another.
 
 **The administrator's**, from then on:
 
@@ -67,6 +69,7 @@ When Cliquet doesn't answer, the account's deletion is tried again at each start
 
 - Their name on what they shared: the one they gave themselves in **Settings**, or else the one made from their address.
 - Their address, where a shared thing says who did what: their messages in shared conversations, a family note's history, a family document, a family task and its past runs, and who chose a model or allowed something in a shared conversation.
+- Their login in Cliquet, in the history of each app that moved, which says who made each change. Mamilou also remembers the app's old name, so that old conversations still open it.
 - What they spent, in the family's totals, on one line without a name for everyone who left. Each day's record of requests, which no page reads, keeps theirs without a name too: when, what for and what it cost.
 
 **Mamilou bars nobody.** Whoever the sign-in lets in is a person. The same address, signing in again, starts with nothing from before but its name, until the person gives one in **Settings**. So take them out of the sign-in first: out of Access's policy, or out of the proxy and `FAMILY`. With a proxy, Mamilou refuses to remove someone whom `FAMILY` still lists.
@@ -76,7 +79,7 @@ A removal normally ends a minute or two after what was under way for the person 
 **Where it stops.**
 
 - A sign-in is revoked only where its server offers it, and one attempt that fails is logged, not tried again. A key that the person typed has nothing to revoke. At the server, both work until they expire or are deleted there, though Mamilou no longer has them.
-- Until Cliquet confirms the deletion, the account and its apps are still there. Mamilou lists them to nobody, but a call that names one of those the family had may still reach it.
+- Until Cliquet confirms the deletion, the account is still there, with the apps that they didn't share. Mamilou lists those to nobody.
 - The files of what was deleted, and the picture, stay beside the database until the next start. What is erased is overwritten [as any deletion is](#what-a-deletion-leaves), and the backups made before still hold it.
 - With Access, Mamilou can't tell whether the policy still lets the person in.
 
@@ -174,7 +177,7 @@ A person has one connection to each of these: a key replaces a sign-in, and a si
 
 ## The family's apps
 
-The apps live in [Cliquet](advanced.md#the-apps-service), a second container with data of its own. Each person gets an account there when they first need one, until the administrator [removes them](#when-someone-leaves). One more, `family`, owns the apps made in shared conversations.
+The apps live in [Cliquet](advanced.md#the-apps-service), a second container with data of its own. Each person gets an account there when they first need one, until the administrator [removes them](#when-someone-leaves). One more, `family`, owns the apps made in shared conversations, and those that people who left had shared.
 
 The family's apps are those shared with the group `family-group`, which everyone is in. The rest are each person's own, until they share one. An app is the family's or its owner's alone: Mamilou has no way to share one with a single person.
 
@@ -200,11 +203,11 @@ Mamilou chooses it, never the model:
 ### Sharing, hiding and deleting
 
 - **Sharing** an app, or stopping, is its owner's. Mamilou checks with their own account that the app is theirs. The family gets one role in it: `member` if the app has it, or else the one that can do the least. When the app has several, the question says which. With **Share the apps Mamilou makes for me**, off at first, an app that the model makes for them is shared when it is first published.
-- **When a new version takes away the family's role**, the family can't open the app until its owner stops sharing it and shares it again: another role could show more than the family saw. An app that had no roles when it was shared showed the family everything, so Mamilou shares it again by itself once it gets some, under a role chosen the same way.
-- **The `family` account's apps** are shared under every role they have, so everyone can do whatever they allow.
+- **When a new version takes away the family's role**, the family can't open the app until its owner stops sharing it and shares it again: another role could show more than the family saw. An app that came from someone who left opens again with a version that has a role for the family, a new one or the one it had. An app that had no roles when it was shared showed the family everything, so Mamilou shares it again by itself once it gets some, under a role chosen the same way.
+- **The `family` account's apps** are shared under every role they have, so everyone can do whatever they allow. In one that came from someone who left, the family keeps the role it had, and gets those that the app is given later. Mamilou never shares the others, though whoever may make apps can change the app to show what they do.
 - **Deleting** takes someone who may make apps, and the app's name typed again. They can delete their own apps and the `family` account's. Another person's app can only be hidden.
 - **Hiding** is for the person alone. The app is folded on their **Apps** page, and the model is no longer told of it in their private conversations. It could still find it, by listing the apps.
-- An app that a person shared stays theirs, and is deleted with their account when they are removed.
+- An app that a person shared stays theirs. When they are removed, it becomes the `family` account's.
 
 ### Making and changing an app
 

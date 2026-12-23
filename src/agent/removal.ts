@@ -1,9 +1,9 @@
 // Removing a person who left the family, as the administrator does it on the usage page: whom they could remove, what
 // removing one would do, and the removal. One commit takes out what the app keeps for them (`removePerson` in
 // `leaving.ts`): from then on nothing of theirs shows, is listed or starts again. What was under way for them is then
-// stopped, their connections closed, their sign-ins revoked and their account in Cliquet deleted, in the background;
-// and they are taken out again until nothing more is made as them. A removal the app stopped in the middle of is
-// finished at the next start or night.
+// stopped, their connections closed, their sign-ins revoked and their account in Cliquet deleted, once the apps they
+// shared are the family's, in the background; and they are taken out again until nothing more is made as them. A
+// removal the app stopped in the middle of is finished at the next start or night.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -64,7 +64,7 @@ export type Removal =
 			projects: number;
 			/** Their own scheduled tasks, which go, and the family's that run as them, which run as the administrator. */
 			schedules: { own: number; family: number };
-			/** Their apps, which go, as last read, and which of those the family loses. */
+			/** How many apps of theirs go, as last read, and those they shared, which the family keeps. */
 			apps: LeavingApps;
 	  };
 
@@ -72,9 +72,7 @@ export type Removal =
 export type Removed = {
 	/** Something under way for them had not stopped yet: it acts as them until it does. */
 	stopping: boolean;
-	/**
-	 * Cliquet has not confirmed that it deleted their account, with its apps: asked now, then at each start and night.
-	 */
+	/** Cliquet has not confirmed yet that it deleted their account: it is asked again, at each start and night too. */
 	appsPending: boolean;
 };
 
@@ -97,7 +95,8 @@ export const Removals = defineDoc<RemovalsData>({
 /**
  * How long the request that removes a person waits for what was under way for them to stop. A run that stops does so
  * within milliseconds, and closing their connections ends the calls that would hold one; a call of a built-in server's
- * tool ignores an abort until its own timeout, a minute or so, which nobody should wait for in front of a page.
+ * tool ignores an abort until its own timeout, a minute or so, which nobody should wait for in front of a page. It
+ * waits as long, meanwhile, for their account in Cliquet to be deleted, which takes a moment when Cliquet answers.
  */
 const STOPPING_WAIT_MS = 5_000;
 
@@ -135,6 +134,9 @@ type Stopping = Pick<LeftToDo, "going" | "kept"> & {
 	/** Settles once their sign-ins are revoked; it never rejects. */
 	revoked: Promise<void>;
 };
+
+/** What a removal's own commit left to do, begun with its request: the account's deletion too (`deleteAccount`). */
+type FirstLeft = Stopping & { deleting: Promise<boolean> };
 
 /** `setTimeout`, called off as a test's clock is. */
 const timeout: SetTimer = (wake, ms) => {
@@ -290,8 +292,9 @@ export function removals(deps: RemovalDeps) {
 
 	/**
 	 * Remove the person at `email` from the family, for good: refused with a RemovalRefused, which changes nothing. Once
-	 * this settles nothing of theirs shows, is listed or starts again; what was under way for them is stopped, or still
-	 * stopping after STOPPING_WAIT_MS (`Removed`). The rest goes on by itself (`finishRemoval`).
+	 * this settles nothing of theirs shows, is listed or starts again; what was under way for them is stopped, and their
+	 * account in Cliquet deleted, or either still going on after STOPPING_WAIT_MS (`Removed`). The rest goes on by itself
+	 * (`finishRemoval`).
 	 */
 	async function removeFromFamily(email: string): Promise<Removed> {
 		const refused = await removalRefusal(email);
@@ -304,12 +307,24 @@ export function removals(deps: RemovalDeps) {
 			(await tx.doc(Removals)).people[email] = { at: begun };
 			return removePerson(tx, email, owner, months);
 		}, context);
-		const first = stopLeft(email, left);
+		const first = { ...stopLeft(email, left), deleting: deleteAccount(email) };
 		finishLater(email, begun, first);
-		return {
-			stopping: !(await settles(first.stopped, STOPPING_WAIT_MS)),
-			appsPending: cliquet && (await accountWaits(email)),
-		};
+		const [stopped] = await Promise.all([
+			settles(first.stopped, STOPPING_WAIT_MS),
+			settles(first.deleting, STOPPING_WAIT_MS),
+		]);
+		return { stopping: !stopped, appsPending: cliquet && (await accountWaits(email)) };
+	}
+
+	/**
+	 * Delete the account in Cliquet of `leaver`, removed, once the apps they shared are the family's (`left` in
+	 * `apps-lists.ts`): whether that ended before the app closed. It never rejects.
+	 */
+	function deleteAccount(leaver: string): Promise<boolean> {
+		return settles(apps.left(leaver)).catch((error) => {
+			console.error("deleting a removed person's account in Cliquet failed", error);
+			return true;
+		});
 	}
 
 	/** Whether the account in Cliquet of `email`, removed, is still to be deleted. */
@@ -324,7 +339,7 @@ export function removals(deps: RemovalDeps) {
 	 * Finish the removal of `leaver` begun at `begun` in the background, `first` being what its commit left to do; for
 	 * one that was interrupted there is none. It is waited for as the app closes.
 	 */
-	function finishLater(leaver: string, begun: number, first?: Stopping): void {
+	function finishLater(leaver: string, begun: number, first?: FirstLeft): void {
 		const finishing = (underWay.get(leaver) ?? Promise.resolve())
 			.then(() => tryToFinish(leaver, begun, first))
 			.finally(() => {
@@ -340,7 +355,7 @@ export function removals(deps: RemovalDeps) {
 	 * person back under that address makes would go too, so it does not wait for the night at the first failure. It
 	 * never rejects, and a close stops it.
 	 */
-	async function tryToFinish(leaver: string, begun: number, first?: Stopping): Promise<void> {
+	async function tryToFinish(leaver: string, begun: number, first?: FirstLeft): Promise<void> {
 		for (const wait of [...REMOVAL_RETRIES_MS, undefined]) {
 			try {
 				await finishRemoval(leaver, begun, first);
@@ -421,16 +436,12 @@ export function removals(deps: RemovalDeps) {
 	 * So each time it first reads that this removal is not over (`goesOn`), and stops if it is. When the app closes it
 	 * stops where it is, and the next start finishes it.
 	 */
-	async function finishRemoval(leaver: string, begun: number, first?: Stopping): Promise<void> {
+	async function finishRemoval(leaver: string, begun: number, first?: FirstLeft): Promise<void> {
 		const revoking: Promise<void>[] = [];
-		// Raced with the close at once, so a failure is never left unhandled when a pass throws first.
-		const deleting = settles(apps.left(leaver)).catch((error) => {
-			console.error("deleting a removed person's account in Cliquet failed", error);
-			return true;
-		});
+		const deleting = first?.deleting ?? deleteAccount(leaver);
 		try {
 			let waited = false;
-			let out = first;
+			let out: Stopping | undefined = first;
 			for (let pass = 1; pass <= REMOVAL_PASSES; pass += 1) {
 				if (out !== undefined) {
 					revoking.push(out.revoked);

@@ -92,9 +92,9 @@ Notifications may still reach the phone until it is erased.
 
 ## When someone leaves
 
-Removing a person deletes what they alone could see: private conversations, notes, projects, their scheduled tasks, and every app they own, shared or not. What they shared stays, except their apps.
+Removing a person deletes what they alone could see: private conversations, notes, projects, their scheduled tasks, and the apps they didn't share. What they shared stays, with their name on it. The apps they shared become the family's, with their data.
 
-1. While they can still sign in, they share what the family needs. [Copy the apps](advanced.md#keep-an-app-of-someone-who-leaves) that the family uses.
+1. While they can still sign in, they share what the family needs, apps included.
 2. With Tailscale, take them out of `FAMILY` and of your tailnet, then run `docker compose up -d`: Mamilou refuses to remove someone who is still in `FAMILY`. With Cloudflare Access, take them out of the policy, and revoke their sessions too, as for a lost phone.
 3. In **Family usage and limits**, under **Remove a person**, choose **Remove…** beside their name. You see what goes and what stays before you confirm.
 

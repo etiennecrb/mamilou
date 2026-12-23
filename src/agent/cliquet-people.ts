@@ -75,10 +75,7 @@ export function isLeaving(doc: CliquetPeopleData, email: string): boolean {
 	return Object.values(doc.deleting ?? {}).some((left) => left.address === email);
 }
 
-/**
- * Whether `login` waits to be deleted in Cliquet, as `doc` says, the family's never: no token of it is minted, and its
- * apps are out of the family's list (`apps-lists.ts`).
- */
+/** Whether `login` waits to be deleted in Cliquet, as `doc` says, the family's never: no token of it is minted. */
 export function isLeavingLogin(doc: Pick<CliquetPeopleData, "deleting"> | undefined, login: string): boolean {
 	return login !== FAMILY_ACCOUNT.login && doc?.deleting?.[login] !== undefined;
 }

@@ -5,7 +5,7 @@
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
-import { objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
+import { appNow, objectOf, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";
 import { AppsError, type AppsReach, declaredRoles, remembered, sameApp, textOf } from "./apps-reach.ts";
 import { APP_SHOW_TOOL, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
 import { resourceUriOf } from "./catalog-listing.ts";
@@ -271,12 +271,13 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 	return {
 		/** Whether `viewer` holds role `role` in the app of screen `call`, as they reach it there. */
 		async holds(call: Pick<ScreenCall, "app" | "shared">, role: string, viewer: string): Promise<boolean> {
-			return (await rolesHeld(call.app, await screenCaller(call, viewer)))?.includes(role) === true;
+			const app = appNow(await kept(), call.app);
+			return (await rolesHeld(app, await screenCaller(call, viewer)))?.includes(role) === true;
 		},
 		/**
 		 * Screen `call` laid out afresh for `viewer`, as them (`screenCaller`): the service's `show_app` called now, with
 		 * the page that draws it. Never kept: the transcript keeps the call, and the screen is asked for again each time
-		 * it is opened.
+		 * it is opened, of the app where it is now (`appNow`).
 		 */
 		async screen(call: ScreenCall, viewer: string): Promise<ScreenAnswer> {
 			if (call.panel !== undefined) {
@@ -294,11 +295,12 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 			let result: CallToolResult;
 			try {
 				const caller = await screenCaller(call, viewer);
-				const role = await roleFor(call.app, call.role, caller);
+				const app = appNow(await kept(), call.app);
+				const role = await roleFor(app, call.role, caller);
 				result = await reach.call(
 					APP_SHOW_TOOL,
 					{
-						app: call.app,
+						app,
 						...(role === undefined ? {} : { role }),
 						...(call.view === undefined ? {} : { view: call.view }),
 						arguments: args,
@@ -316,7 +318,7 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 		/**
 		 * A tap of `viewer` on screen `screen`: its call of the endpoint's `screen_call`, made now as them
 		 * (`screenCaller`), to one of its app's actions, queries or views. Nothing else a screen asks for goes: another
-		 * tool, or another app's.
+		 * tool, or another app's. A screen drawn before its app moved names the id it had.
 		 */
 		async click(
 			screen: Pick<ScreenCall, "app" | "panel" | "shared">,
@@ -332,12 +334,15 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 			if (name !== SCREEN_CALL_TOOL || given === undefined) {
 				throw new AppsError("refused", `A screen calls ${SCREEN_CALL_TOOL}, not ${name}.`);
 			}
-			if (typeof given.app !== "string" || !sameApp(given.app, screen.app)) {
+			const known = await kept();
+			const app = appNow(known, screen.app);
+			const named = appNow(known, stringArgument(given, "app") ?? "");
+			if (!sameApp(named, app)) {
 				throw new AppsError("refused", "A screen calls its own app only.");
 			}
 			// The screen's own app, by its owner and name when the screen names both: a name alone in a call reaches no
 			// other app the service holds under that name.
-			const pinned = ownerPart(screen.app) === undefined ? given : { ...given, app: screen.app };
+			const pinned = { ...given, app: ownerPart(app) === undefined ? named : app };
 			return screenResult(await reach.call(SCREEN_CALL_TOOL, pinned, caller));
 		},
 		renderers,

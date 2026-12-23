@@ -4,7 +4,7 @@
 
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
 import { APPS_SERVICE } from "../i18n.ts";
-import { type AppRow, AppsDoc, type KeptApps, viewFor } from "./apps-model.ts";
+import { type AppRow, AppsDoc, hiddenForAll, type KeptApps, viewFor } from "./apps-model.ts";
 import { APPS_EXTENSION } from "./apps-service.ts";
 import { CliquetPeople } from "./cliquet-people.ts";
 import { audienceOf, threadState } from "./threads.ts";
@@ -83,7 +83,7 @@ const LINES = `Each line is an app as list_apps names it, then its description a
  */
 function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): string {
 	if ("family" in audience) {
-		const hiddenBefore = new Set(kept?.hiddenBefore ?? []);
+		const hiddenBefore = new Set(hiddenForAll(kept));
 		const family = (kept?.family ?? []).filter((row) => !hiddenBefore.has(row.app));
 		return [
 			"In this conversation:",

@@ -35,6 +35,11 @@ export type CliquetGroup = {
 /** What Cliquet answers at a path it does not have. */
 const NO_ROUTE = /^There is nothing at /;
 
+/** Whether `error` is Cliquet's saying it has no such call, as a version from before it does. */
+export function isNoCall(error: unknown): boolean {
+	return error instanceof CliquetError && error.status === 404 && NO_ROUTE.test(error.message);
+}
+
 /** Cliquet answered with an error: its status, and its `error` text as the message. */
 export class CliquetError extends Error {
 	readonly status: number;
@@ -120,7 +125,7 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 		try {
 			return await call<T>(request);
 		} catch (error) {
-			if (error instanceof CliquetError && error.status === 404 && !NO_ROUTE.test(error.message)) {
+			if (error instanceof CliquetError && error.status === 404 && !isNoCall(error)) {
 				return undefined;
 			}
 			throw error;

@@ -114,23 +114,6 @@ docker compose up -d
 docker ps -aq --filter label=cliquet.sandbox=1 --filter name=mamilou-cliquet- | xargs -r docker rm -f
 ```
 
-### Keep an app of someone who leaves
-
-Every app a person owns goes with them. Copy it to the family first, with its data but without its history. Find the person's short name, then their apps. It is the part of their address before the `@`, sometimes with a few characters added:
-
-```bash
-docker compose exec -u nonroot cliquet ls /data/apps
-docker compose exec -u nonroot cliquet ls /data/apps/sam
-```
-
-Then copy the one you want, here `sam/shopping` to `family/shopping`:
-
-```bash
-docker compose exec cliquet sh -c 'exec setpriv --reuid=nonroot --regid=nonroot --groups="$(id -g nonroot),$(stat -c %g /var/run/docker.sock)" -- "$@"' cliquet cliquet-server import /data/apps/sam/shopping --owner family --name shopping
-```
-
-The **Apps** page shows the copy, marked **By the family**. Open it, to see that its data is there. If the family already has an app of that name, give another one after `--name`. From then on, nobody should use the first app, as the copy doesn't follow it.
-
 ### Bring an app from another Cliquet
 
 There, open the app, then **Overview**, **Data**, and **Download the app**. Unzip it on Mamilou's machine, here in `~/running`, and import it:
@@ -150,6 +133,8 @@ docker ps -aq --filter label=cliquet.sandbox=1 --filter name=mamilou-cliquet- | 
 ```
 
 Git then refuses an [update](update.md) that changes this file too. Before you take it, put the file back with `git checkout compose.yaml`, and see if you still need a version of your own.
+
+A version older than the pinned one may not be able to move an app to another account. When someone leaves, it then keeps their account and all their apps, and the family goes on using those they shared. Mamilou's log says so, and the removal ends once Cliquet is up to date.
 
 ## Without compose.yaml
 

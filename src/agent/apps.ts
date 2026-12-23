@@ -1,9 +1,9 @@
 // The family's apps: small apps kept in the deployment's own Cliquet (`apps-service.ts`), whose data lasts under the
 // app's rules, with screens. They come with the built-in connector `family-apps`, there when the deployment configures
 // Cliquet (`apps-listing.ts`). Each person has an account there, and the family one, `family`, which owns the apps
-// made in shared conversations (`cliquet-accounts.ts`). The family's apps are those of the group `family-group`: every
-// app the family's account owns is shared with it under each of its roles, which Mamilou keeps in step, and a person
-// shares theirs with it on the Apps page, under one role.
+// made in shared conversations (`cliquet-accounts.ts`), and those a person removed had shared with the family. The
+// family's apps are those of the group `family-group`: every app the family's account owns is shared with it under each
+// of its roles, which Mamilou keeps in step, and a person shares theirs with it on the Apps page, under one role.
 //
 // - The service's tools reach the model as they are, through the MCP bridge: the app writes none of its own.
 // - Each call acts as someone (`apps-callers.ts`): a private conversation's person, a shared conversation's person
@@ -87,7 +87,7 @@ function sharingError(error: unknown): AppsError {
 export function familyApps(deps: AppsDeps) {
 	const { harness, context, accounts, now } = deps;
 	const reach = appsReach(() => deps.service());
-	const sharing = appsSharing({ reach, accounts });
+	const sharing = appsSharing({ harness, context, reach, accounts });
 	const lists = appsLists({ harness, context, reach, sharing, accounts, now });
 	const { mayBuild, callerOf, screenCaller } = appsCallers({ conversations: deps.conversations, lists, accounts });
 	const screens = appsScreens({ lists, reach, screenCaller, store: deps.store, now });
