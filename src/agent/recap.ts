@@ -2,7 +2,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
-import type { Conversation, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
 import type { Charger } from "./charging.ts";
 import { type Charge, completeText } from "./complete.ts";
@@ -116,6 +116,8 @@ type RecapsDeps = {
 	models: Models;
 	model: Model<Api>;
 	charge: Charger;
+	/** Whether the person who pays for the turn that `message` of conversation `id` started is being removed. */
+	payerLeaves(id: ConversationId, message: EntryRecord | undefined): Promise<boolean>;
 	/** Aborted when the app closes, so a request in flight does not outlive it. */
 	closing: AbortSignal;
 	/** Logs what failed, but for what closing the app cut short. */
@@ -172,12 +174,14 @@ function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
 	return groups;
 }
 
-export function recaps({ models, model, charge, closing, logFailure }: RecapsDeps) {
+export function recaps({ models, model, charge, payerLeaves, closing, logFailure }: RecapsDeps) {
 	/**
 	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
 	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as an `app.recap`
 	 * entry, which the transcript snapshot then carries to the page. A failed request is only logged, and the group keeps
-	 * naming its latest step; the entry's request ID makes it land once.
+	 * naming its latest step; the entry's request ID makes it land once. The requests go one after the other, for a long
+	 * turn longer than a removal waits (LATE_MS in `removal.ts`): none is asked for once the person it would be charged
+	 * to is being removed.
 	 */
 	async function recapTurn(conversation: Conversation, from: EntryId, to: EntryId, language: Language) {
 		const read = await turnEntries(conversation, from, to);
@@ -191,6 +195,10 @@ export function recaps({ models, model, charge, closing, logFailure }: RecapsDep
 			const group = groupId(first.id);
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(RECAP_TIMEOUT_MS)]);
 			try {
+				// Asked each time, since a conversation handed on has another owner.
+				if (await payerLeaves(conversation.id, read[0])) {
+					return;
+				}
 				// The turn's writer pays for its recap, whoever writes in the conversation since.
 				const charged = charge("recap", { conversation: conversation.id, entry: from });
 				const text = await generateRecap(

@@ -63,7 +63,7 @@ import { emptyTrash, notebook } from "./notebook.ts";
 import { notesFor, projectNote, readNotes } from "./notes.ts";
 import { isPicture, People, type PeopleData, profileOf } from "./people.ts";
 import { notifier } from "./push.ts";
-import { type PersonRemovals, removals } from "./removal.ts";
+import { type PersonRemovals, Removals, removals } from "./removal.ts";
 import { type Sandbox, sandboxState } from "./sandbox.ts";
 import type { Rule } from "./schedule-rules.ts";
 import { scheduledRuns } from "./scheduled-runs.ts";
@@ -486,6 +486,7 @@ export async function openAgent(
 		charge: costs.charge,
 		limits: { refusalIn: costs.refusalIn, recorded: costs.flush },
 		owner: config.ownerEmail,
+		leaving: async (person) => (await harness.snapshot(Removals, context))?.people[person] !== undefined,
 		closing: closing.signal,
 		notifications,
 		conversations: {

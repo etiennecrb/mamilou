@@ -105,8 +105,9 @@ const STOPPING_WAIT_MS = 5_000;
  * How long after everything stopped a person's removal looks for the last time for what was made or charged as them. It
  * outlasts each request no run holds that then stores something under their address: a dictation, a piece of speech, a
  * title, a recap, a sign-in's exchange with its server, and the check of a key they typed, which connects then lists.
- * What it made is stored within the margin. The other requests of the app's own, labels, descriptions and tidied
- * sentences, are the family's.
+ * What it made is stored within the margin. A long turn's recaps, one request after the other, could outlast it all the
+ * same: while a removal is not over, `recapTurn` asks for no more of theirs. The other requests of the app's own,
+ * labels, descriptions and tidied sentences, are the family's.
  */
 const LATE_MS =
 	Math.max(
