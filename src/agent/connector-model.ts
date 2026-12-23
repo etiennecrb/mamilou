@@ -280,8 +280,8 @@ export async function forgetPersonalKey(tx: Tx, person: string, connector: strin
  * finished. Returns the connections it forgot, by connector, sealed as they were: once the commit is stored, their
  * sign-ins are revoked (`revokeForgotten` in `signin.ts`) and their connections closed (`McpServer.drop`). Both
  * documents are stored whole at every change, so no older revision keeps a token. Run again, it changes nothing and
- * returns none. The Cliquet tokens, kept by login, are `cliquet-leaving.ts`'s to forget. It reads and writes documents
- * only, so it goes anywhere in its commit.
+ * returns none. The Cliquet tokens, kept by login, are `cliquet-leaving.ts`'s to forget (`forgetCliquetTokens`). It
+ * reads and writes documents only, so it goes anywhere in its commit.
  */
 export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Record<string, Connection>> {
 	const signIns = await tx.doc(SignInsDoc);
@@ -302,6 +302,11 @@ export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Recor
 		delete choices.modes[person];
 	}
 	return forgotten;
+}
+
+/** Inside `tx`, forget the tokens kept for `login`, whose account in the deployment's Cliquet is deleted or will be. */
+export async function forgetCliquetTokens(tx: Tx, login: string): Promise<void> {
+	delete (await tx.doc(SignInsDoc)).cliquet?.[login];
 }
 
 /** Who allowed something in a conversation, by their address, and when. */

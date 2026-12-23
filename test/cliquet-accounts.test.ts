@@ -1,7 +1,7 @@
 // The accounts the app keeps in the deployment's own Cliquet (`cliquet-accounts.ts`): the family's and each person's,
 // made at the first need with a login from the address, kept, in the family's group; their tokens of each scope minted
-// once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet refuses one; and who may
-// build. The faux Cliquet (`dev-apps.ts`) stands in for the network.
+// once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet refuses one; who may build;
+// and an account deleted in Cliquet by hand. The faux Cliquet (`dev-apps.ts`) stands in for the network.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -21,9 +21,9 @@ import { buildModels } from "../src/agent/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
 
 /**
- * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the accounts' PUTs so
- * far by path, a switch that makes Cliquet unreachable to the accounts, as when it is down, and one that loses an
- * answer.
+ * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the path of each PUT the
+ * accounts sent, answered or not, a switch that makes Cliquet unreachable to them, as when it is down, and one that
+ * loses an answer.
  */
 async function setUp(sealed = true) {
 	const faux = fauxCliquet({ seeded: true });
@@ -33,6 +33,9 @@ async function setUp(sealed = true) {
 	let held: { match: RegExp; reached: () => void; until: Promise<void> } | undefined;
 	let lost: RegExp | undefined;
 	const counting: typeof fetch = async (input, init) => {
+		if (init?.method === "PUT") {
+			puts.push(new URL(String(input)).pathname);
+		}
 		if (down) {
 			throw new TypeError("fetch failed");
 		}
@@ -44,9 +47,6 @@ async function setUp(sealed = true) {
 		}
 		if (init?.method === "POST" && String(input).endsWith("/tokens")) {
 			mints += 1;
-		}
-		if (init?.method === "PUT") {
-			puts.push(new URL(String(input)).pathname);
 		}
 		const answer = await faux.fetch(input, init);
 		if (init?.method === "PUT" && lost?.test(String(input))) {
@@ -337,6 +337,89 @@ test("an account follows its person's new address though settings are kept for t
 	}
 });
 
+test("a person whose account was deleted in Cliquet gets another at the call it refuses, with what was chosen for them", async () => {
+	const { faux, harness, open, mints } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const accounts = open();
+		await accounts.setMayBuild("ana@example.com", false);
+		await accounts.setSharesMade("ana@example.com", true);
+		const connection = accounts.connection({ person: "ana@example.com", scope: "own" });
+		const reach = devCliquet(faux).connect;
+		assert.ok(reach);
+		const opened = await bearerConnection(connection, (headers) => reach(connection.url, headers))();
+		assert.equal(await accounts.loginOf("ana@example.com"), "ana");
+
+		// By hand, as `cliquet-server delete-account` does.
+		await embed.deletePerson("ana");
+		const listed = await opened.callTool("list_apps", {});
+		assert.notEqual(listed.isError, true, "the call refused is asked again, as her new account");
+		await opened.close();
+		const { account, ...chosen } =
+			(await harness.snapshot(CliquetPeople, context))?.people["ana@example.com"] ?? assert.fail("nothing kept of her");
+		const login = account?.login ?? "";
+		assert.match(login, /^ana-[a-z2-9]{3}$/, "Cliquet keeps a deleted login for ever");
+		assert.deepEqual(chosen, { build: false, sharesMade: true });
+		assert.deepEqual((await embed.getPerson(login))?.rights, [], "told with the account");
+		assert.deepEqual(
+			(await embed.getGroup(FAMILY_GROUP))?.members.map((member) => member.login),
+			["family", login],
+		);
+		assert.deepEqual(
+			Object.keys((await harness.snapshot(SignInsDoc, context))?.cliquet ?? {}),
+			[login],
+			"the tokens of the one deleted are forgotten",
+		);
+
+		// The next start keeps to the new one, and mints nothing.
+		const minted = mints();
+		const next = open();
+		assert.equal(await next.loginOf("ana@example.com"), login);
+		assert.equal(await next.connection({ person: "ana@example.com", scope: "own" }).token(), await connection.token());
+		assert.equal(mints(), minted);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("an account deleted in Cliquet is let go at whatever Mamilou tells it next, and another made at its person's next need", async () => {
+	const { faux, harness, open, setDown } = await setUp();
+	try {
+		const embed = cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch });
+		const accounts = open();
+		const kept = async (email: string) => (await harness.snapshot(CliquetPeople, context))?.people[email];
+		const names = ["ana", "bob", "carl", "dora"];
+		for (const name of names) {
+			assert.equal(await accounts.loginOf(`${name}@example.com`), name);
+		}
+		// Whether Dora may build changed while Cliquet was down, so it is still to be told.
+		setDown(true);
+		await assert.rejects(accounts.setMayBuild("dora@example.com", false));
+		await assert.rejects(accounts.setMayBuild("carl@example.com", false));
+		setDown(false);
+		for (const name of names) {
+			await embed.deletePerson(name);
+		}
+
+		// A first token of hers.
+		assert.ok(await accounts.connection({ person: "ana@example.com", scope: "family" }).token());
+		assert.match((await kept("ana@example.com"))?.account?.login ?? "", /^ana-[a-z2-9]{3}$/);
+		// The owner's switch, kept for the next one.
+		await accounts.setMayBuild("bob@example.com", false);
+		assert.deepEqual(await kept("bob@example.com"), { build: false, untold: true });
+		assert.deepEqual((await accounts.accountOf("bob@example.com")).rights, []);
+		assert.equal((await kept("bob@example.com"))?.untold, undefined, "told with the account");
+		// The need of someone whose rights were still to be told.
+		assert.match(await accounts.loginOf("carl@example.com"), /^carl-[a-z2-9]{3}$/);
+		// The start-up's and each night's round, which makes nobody an account.
+		await accounts.retell();
+		assert.equal((await kept("dora@example.com"))?.account, undefined);
+		assert.match(await accounts.loginOf("dora@example.com"), /^dora-[a-z2-9]{3}$/);
+	} finally {
+		await harness.close(context);
+	}
+});
+
 test("a person's token for everywhere and their token limited to the family's group never revoke each other", async () => {
 	const { faux, harness, open, mints } = await setUp();
 	try {
@@ -408,6 +491,9 @@ test("who may build, changed while Cliquet cannot be reached, is kept, marked un
 		assert.equal(await untold("leo@example.com"), true);
 		const account = await accounts.accountOf("leo@example.com");
 		assert.deepEqual(account.login, login, "a call as them, still down, goes on");
+		const sent = puts.length;
+		await assert.rejects(accounts.connection({ person: "leo@example.com", scope: "own" }).token(), /fetch failed/);
+		assert.equal(puts.length - sent, 2, "told before the call, and at its token's mint: each may wait for an answer");
 		assert.deepEqual(await rights(), []);
 
 		// Cliquet back, after a restart: the next call as them tells it first, once.

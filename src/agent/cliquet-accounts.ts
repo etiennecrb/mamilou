@@ -62,7 +62,12 @@ type AccountsDeps = {
 /** The accounts in the deployment's Cliquet and their tokens. */
 export function cliquetAccounts(deps: AccountsDeps) {
 	const { harness, context, embed, sealer } = deps;
-	const { putAccount, underWay, retellRights, ...people } = cliquetPeople({ harness, context, embed });
+	const { putAccount, underWay, retellRights, ...people } = cliquetPeople({
+		harness,
+		context,
+		embed,
+		forgetTokens: (login) => tokens.forget(login),
+	});
 	const tokens = cliquetTokens({ harness, context, embed, sealer, putAccount, joinFamily });
 	const { secret, refused } = tokens;
 	const { deleteLeft } = cliquetLeaving({
@@ -102,6 +107,23 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		return "family" in caller ? [FAMILY_ACCOUNT, "own"] : [await people.accountOf(caller.person), caller.scope];
 	}
 
+	/**
+	 * The secret of `caller`'s token, or that of the account they get instead when Cliquet says, at its mint, that theirs
+	 * was deleted there.
+	 */
+	async function secretOf(caller: AppsCaller): Promise<string> {
+		const [account, scope] = await accountAs(caller);
+		try {
+			return await secret(account, scope);
+		} catch (error) {
+			// Still an account of theirs, or the family's: the mint failed for another reason, such as Cliquet being down.
+			if ("family" in caller || Object.hasOwn(await people.logins(), account.login)) {
+				throw error;
+			}
+			return secret(...(await accountAs(caller)));
+		}
+	}
+
 	return {
 		...people,
 		secret,
@@ -123,7 +145,7 @@ export function cliquetAccounts(deps: AccountsDeps) {
 		connection(caller: AppsCaller = FAMILY_CALLER): AppsConnection {
 			return {
 				url: endpointAddress(deps.url),
-				token: async () => secret(...(await accountAs(caller))),
+				token: () => secretOf(caller),
 				refused: async (token) => refused(...(await accountAs(caller)), token),
 			};
 		},

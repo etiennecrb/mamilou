@@ -6,7 +6,8 @@
 // ana@localhost, which Cliquet would refuse, goes as ana@localhost.invalid. An address Cliquet has under another login
 // already, as after Mamilou's data was restored from before the account was made, gets that login back when the
 // family's group has it and no other address keeps it, as the owner's new one keeps theirs after their address changed
-// (`make`).
+// (`make`). An account deleted in Cliquet itself, by hand, is let go as soon as Cliquet says so (`forgetDeleted`):
+// Cliquet keeps its login for ever, so its person gets another account, under another login, at their next need.
 //
 // Who may build is the owner's choice, kept here first; each person's rights in Cliquet follow it. A change is marked
 // untold in the commit that keeps it, until Cliquet took it, and sent again at each reach while it is: before a call
@@ -19,8 +20,10 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { AppsDoc, dropApps, ownerPart } from "./apps-model.ts";
 import { type CliquetEmbed, CliquetError } from "./cliquet.ts";
 import { type CliquetAccount, cliquetAddress, FAMILY_ACCOUNT, FAMILY_GROUP, loginCandidates } from "./cliquet-login.ts";
+import { forgetCliquetTokens } from "./connector-model.ts";
 import { plain } from "./stored.ts";
 
 /**
@@ -97,12 +100,20 @@ const ADDRESS_HELD = /already has the email/;
 const WAITING_LOGIN = /make the account with the login ([a-z0-9-]+) to take it over/;
 /** What Cliquet answers for an address it takes for none, whatever the login. */
 const NOT_AN_ADDRESS = /is not an email address/;
+/** What Cliquet answers for the login of an account deleted there (`_deleted` in `db.py`), which nobody gets again. */
+const ACCOUNT_DELETED = /was deleted, and its login is kept/;
 
 /** What a person's account works with: the open Harness, and the deployment's Cliquet. */
-type PeopleDeps = { harness: Harness; context: Context; embed: CliquetEmbed };
+type PeopleDeps = {
+	harness: Harness;
+	context: Context;
+	embed: CliquetEmbed;
+	/** Drops a login's secrets from memory. */
+	forgetTokens(login: string): void;
+};
 
 /** Each person's account in the deployment's Cliquet, and what is chosen for them. */
-export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
+export function cliquetPeople({ harness, context, embed, forgetTokens }: PeopleDeps) {
 	/** The accounts being made, by address, which a second asker shares. */
 	const making = new Map<string, Promise<CliquetAccount>>();
 	/** The last telling of each person's rights to Cliquet, by address, settled: the next one waits for it (`tell`). */
@@ -250,10 +261,29 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 	}
 
 	/**
+	 * Forget the account of login `login` kept for person `email`, which Cliquet says was deleted there, its tokens, and
+	 * the apps that went with it: nobody gets that login again. What was chosen for them stays, for the account made at
+	 * their next need (`make`).
+	 */
+	async function forgetDeleted(email: string, login: string): Promise<void> {
+		await harness.commit(async (tx) => {
+			const kept = (await tx.doc(CliquetPeople)).people[email];
+			if (kept?.account?.login === login) {
+				delete kept.account;
+				await forgetCliquetTokens(tx, login);
+				dropApps(await tx.doc(AppsDoc), (app) => ownerPart(app) === login);
+			}
+		}, context);
+		forgetTokens(login);
+		console.log(`the account ${login} was deleted in Cliquet: its person gets another at their next need`);
+	}
+
+	/**
 	 * Tell Cliquet the rights kept for person `email` when it may not have them, or `always`, as a mint does, once their
 	 * account is made, after the last telling for them: their PUTs go one at a time, so the last one sent carries the
 	 * last choice read. Each reads what is kept as it starts, and clears `untold` once Cliquet took it, unless the choice
-	 * changed meanwhile, whose own telling follows. Rejects when Cliquet cannot be told, `untold` left as it was.
+	 * changed meanwhile, whose own telling follows. Rejects when Cliquet cannot be told, `untold` left as it was. An
+	 * account Cliquet says was deleted there is forgotten (`forgetDeleted`), with nothing left to tell.
 	 */
 	function tell(email: string, always = false): Promise<void> {
 		const turn = (telling.get(email) ?? Promise.resolve()).then(async () => {
@@ -263,7 +293,14 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 				return;
 			}
 			const rights = rightsOf(kept);
-			await embed.putPerson(account.login, { email: account.email, rights });
+			try {
+				await embed.putPerson(account.login, { email: account.email, rights });
+			} catch (error) {
+				if (error instanceof CliquetError && ACCOUNT_DELETED.test(error.message)) {
+					return forgetDeleted(email, account.login);
+				}
+				throw error;
+			}
 			await harness.commit(async (tx) => {
 				const person = (await tx.doc(CliquetPeople)).people[email];
 				if (person !== undefined && told(person, rights)) {
@@ -287,15 +324,17 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 	 * no account is kept again (`keepAccount`).
 	 */
 	async function accountOf(email: string): Promise<CliquetAccount> {
-		const kept = await keptOf(email);
+		let kept = await keptOf(email);
+		if (kept?.account?.made === true && kept.untold === true) {
+			// Waited for, so a person let build again is not refused by Cliquet at their next call; Cliquet down, it is
+			// told again at the next reach, and the call goes on.
+			await tell(email).catch((error) => {
+				console.error("telling Cliquet who may build failed; it is told again at the next reach", error);
+			});
+			// Theirs no more if Cliquet said it was deleted there.
+			kept = await keptOf(email);
+		}
 		if (kept?.account?.made === true) {
-			if (kept.untold === true) {
-				// Waited for, so a person let build again is not refused by Cliquet at their next call; Cliquet down, it
-				// is told again at the next reach, and the call goes on.
-				await tell(email).catch((error) => {
-					console.error("telling Cliquet who may build failed; it is told again at the next reach", error);
-				});
-			}
 			return { login: kept.account.login, email: kept.account.email, rights: rightsOf(kept) };
 		}
 		let pending = making.get(email);
@@ -309,7 +348,7 @@ export function cliquetPeople({ harness, context, embed }: PeopleDeps) {
 	/**
 	 * Make `account` in Cliquet again, or find it, with its rights as kept now: a person's in their turn of telling
 	 * (`tell`), so that rights read before the owner's last choice never reach Cliquet after it; the family's, which
-	 * always builds, at once.
+	 * always builds, at once. One deleted in Cliquet by hand is forgotten: nobody has its login at the mint's next step.
 	 */
 	async function putAccount(account: CliquetAccount): Promise<void> {
 		const people = (await harness.snapshot(CliquetPeople, context))?.people ?? {};
