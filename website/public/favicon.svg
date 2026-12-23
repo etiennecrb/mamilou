@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+	<title>Mamilou</title>
+	<!--
+		The leaf green of the light theme's primary (styles/theme.css) with a warm near-white glyph (5.7:1). One
+		colour in both schemes: the green tile stands out from light and dark chrome alike (3:1 on the dark
+		theme's background), so it needs no swap, and the favicon, the installed app's PNGs and the sidebar
+		mark stay the same everywhere. The favicon, the sidebar mark and the manifest's `any` PNGs
+		(public/icon-192.png, public/icon-512.png) use this rounded chip. public/icon-maskable-*.png and
+		public/icon-apple-180.png keep square corners, because Android and iOS apply their own mask.
+	-->
+	<rect fill="#1c7247" width="512" height="512" rx="128"/>
+	<!-- Orbit from Lucide (ISC), drawn on a 336/512 box with stroke 2.4 so it holds up at 16px. -->
+	<g stroke="#fafaf9" transform="translate(88 88) scale(14)" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M20.341 6.484A10 10 0 0 1 10.266 21.85"/>
+		<path d="M3.659 17.516A10 10 0 0 1 13.74 2.152"/>
+		<circle cx="12" cy="12" r="3"/>
+		<circle cx="19" cy="5" r="2"/>
+		<circle cx="5" cy="19" r="2"/>
+	</g>
+</svg>

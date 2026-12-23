@@ -1,0 +1,16 @@
+# Response headers for the static files: https://developers.cloudflare.com/workers/static-assets/headers/
+# The site asks nothing of any other host, sets no cookie and counts nobody.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+
+# The docs, built by Zensical, have inline scripts and styles, so their policy allows them. They are static pages that
+# show nothing a visitor sent.
+/docs/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+
+# A font's file is named after its version, so it never changes.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

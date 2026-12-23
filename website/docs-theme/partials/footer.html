@@ -1,0 +1,21 @@
+{#-
+  The previous and the next page, and nothing else: the header links back to the site. A page whose front matter says
+  `hide: [footer]` has none, such as the family's first, which ends with a button of its own.
+  From zensical-ui's partials/footer.html (MIT, Copyright (c) 2025-2026 Zensical and contributors, see ../LICENSE),
+  without its copyright line: compare it when upgrading.
+-#}
+{% if "navigation.footer" in features and (page.previous_page or page.next_page) and "footer" not in (page.meta.hide or []) %}
+  <footer class="md-footer">
+    <nav class="md-footer__inner md-grid" aria-label="{{ lang.t('footer') }}">
+      {% for link, kind in [(page.previous_page, "prev"), (page.next_page, "next")] if link %}
+        {% set direction = lang.t("footer.previous" if kind == "prev" else "footer.next") %}
+        <a href="{{ link.url | url }}" class="md-footer__link md-footer__link--{{ kind }}" aria-label="{{ direction }}: {{ link.title | e }}">
+          <div class="md-footer__title">
+            <span class="md-footer__direction">{{ direction }}</span>
+            <div class="md-ellipsis">{{ link.title }}</div>
+          </div>
+        </a>
+      {% endfor %}
+    </nav>
+  </footer>
+{% endif %}

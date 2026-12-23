@@ -1,0 +1,1108 @@
+/*
+ * The docs' look: Zensical's theme in the site's colours and typefaces, from brand.css, which follow the reader's light
+ * or dark setting as Zensical's two palettes do. The bar on top is the landing page's green. A block of code says by
+ * its look what to do with it: type it (a terminal), or write it in a file (the file's name on top). A quote is what to
+ * say to Mamilou, drawn as a message in the app.
+ */
+:root {
+	--leaf: #1c7247;
+	--on-leaf: #fafaf9;
+	--terminal: #1c1917;
+	--terminal-text: #edebe7;
+	--terminal-quiet: #a8a39c;
+}
+
+/* On the body, where the theme sets its own. */
+body {
+	--md-text-font-family: var(--font-sans);
+	--md-code-font-family: var(--font-mono);
+}
+
+[data-md-color-scheme="slate"] {
+	--terminal: #0b0a09;
+}
+
+[data-md-color-scheme] {
+	--md-default-bg-color: var(--background);
+	--md-default-bg-color--light: color-mix(in srgb, var(--background) 70%, transparent);
+	--md-default-fg-color: var(--foreground);
+	--md-default-fg-color--light: var(--muted-foreground);
+	--md-default-fg-color--lighter: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+	--md-default-fg-color--lightest: var(--border);
+	--md-primary-fg-color: var(--leaf);
+	--md-primary-fg-color--light: var(--leaf);
+	--md-primary-fg-color--dark: var(--leaf);
+	--md-primary-bg-color: var(--on-leaf);
+	--md-accent-fg-color: var(--primary);
+	--md-accent-fg-color--transparent: color-mix(in srgb, var(--primary) 12%, transparent);
+	--md-accent-bg-color: var(--primary-foreground);
+	--md-typeset-color: var(--foreground);
+	--md-typeset-a-color: var(--primary);
+	--md-typeset-table-color: var(--border);
+	--md-code-bg-color: var(--muted);
+	--md-code-fg-color: var(--foreground);
+}
+
+:focus-visible {
+	outline: 3px solid var(--primary);
+	outline-offset: 2px;
+}
+
+/* The bar on top: the mark and "Docs", the search, then the way back to the site and to the code. */
+.md-header {
+	background: var(--leaf);
+	box-shadow: none;
+	color: var(--on-leaf);
+}
+
+.md-header :focus-visible {
+	outline-color: var(--on-leaf);
+}
+
+.md-header__inner {
+	gap: 0.6rem;
+	align-items: center;
+	min-height: 2.8rem;
+	padding-inline: 0.8rem;
+}
+
+/* The page's title, and the switch between two schemes that follow the reader's own setting. */
+.md-header :is(.md-header__title, .md-header__option) {
+	display: none;
+}
+
+.md-header__button.md-icon {
+	margin: 0;
+	padding: 0.4rem;
+}
+
+.md-header .md-header__button:focus-visible {
+	border-radius: 0.3rem;
+	outline: 3px solid var(--on-leaf);
+}
+
+.md-header :is(.mm-brand, .mm-docs, .mm-link) {
+	color: inherit;
+}
+
+.mm-brand {
+	display: inline-flex;
+	gap: 0.4rem;
+	align-items: center;
+	font: 700 1rem / 1 var(--font-display);
+	letter-spacing: -0.015em;
+}
+
+.mm-brand img {
+	width: 1.3rem;
+	height: 1.3rem;
+	border-radius: 0.3rem;
+	box-shadow: 0 0 0 1px rgb(255 255 255 / 0.25);
+}
+
+.mm-docs {
+	font-size: 0.8rem;
+	font-weight: 500;
+}
+
+.mm-docs::before {
+	margin-inline-end: 0.6rem;
+	content: "/";
+	opacity: 0.6;
+}
+
+.mm-link {
+	font-size: 0.75rem;
+	font-weight: 500;
+}
+
+.md-header :is(.mm-brand, .mm-docs, .mm-link):hover {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+.mm-home,
+.mm-github-name {
+	display: none;
+}
+
+.mm-github .md-icon {
+	display: block;
+	width: 1.1rem;
+	height: 1.1rem;
+}
+
+.md-header .md-search {
+	margin-inline: auto;
+}
+
+.md-header .md-search__button {
+	width: 18rem;
+	max-width: 100%;
+	height: 1.8rem;
+	border: 1px solid rgb(255 255 255 / 0.35);
+	border-radius: 0.5rem;
+	background: rgb(255 255 255 / 0.08);
+	color: inherit;
+	font-size: 0.7rem;
+	text-align: start;
+}
+
+.md-header .md-search__button:is(:focus, :hover) {
+	background: rgb(0 0 0 / 0.12);
+	color: inherit;
+}
+
+.md-header .md-search__button::before {
+	top: 0.4rem;
+	background-color: currentcolor;
+}
+
+.md-header .md-search__button::after {
+	top: 0.35rem;
+	padding: 0 0.3rem;
+	border: 1px solid rgb(255 255 255 / 0.35);
+	background: none;
+	color: inherit;
+	font-size: 0.6rem;
+}
+
+/* On a phone: the menu and the names on the left, search and the code on the right. */
+@media screen and (width < 60em) {
+	.md-header__inner {
+		gap: 0.4rem;
+	}
+
+	.mm-docs::before {
+		margin-inline-end: 0.4rem;
+	}
+
+	.md-header .mm-find {
+		margin-inline-start: auto;
+	}
+
+	.md-header .md-search__button {
+		display: none;
+	}
+
+	.mm-github {
+		padding: 0.4rem;
+	}
+}
+
+/* On the smallest, the code is one page away, on the site's own. */
+@media screen and (width < 22em) {
+	.mm-github {
+		display: none;
+	}
+}
+
+/* A phone whose owner reads in very large letters: the drawing stands for the name, and a long word may break. */
+@media screen and (width < 18em) {
+	.mm-brand span {
+		display: none;
+	}
+
+	.md-typeset :is(h1, h2, h3) {
+		overflow-wrap: anywhere;
+	}
+}
+
+@media screen and (width >= 60em) {
+	.mm-home,
+	.mm-github-name {
+		display: inline;
+	}
+
+	.mm-github .md-icon,
+	.md-header .mm-find {
+		display: none;
+	}
+}
+
+@media screen and (width >= 76.25em) {
+	.md-header .mm-menu {
+		display: none;
+	}
+}
+
+/* The parts of the docs, under the bar: one for whoever runs Mamilou, one for the family. They stay in view with it. */
+.md-header .md-tabs {
+	margin: 0;
+	background: var(--background);
+	box-shadow: inset 0 -0.05rem 0 var(--border);
+}
+
+.md-header .md-tabs :focus-visible {
+	outline-color: var(--primary);
+}
+
+/* What the keyboard reaches must not stop under the bar. */
+.md-content :is(a, button, input, label, summary) {
+	scroll-margin-top: 6rem;
+}
+
+.md-tabs__item--active,
+.md-tabs[hidden] .md-tabs__item--active {
+	border-block-end: 0.1rem solid var(--primary);
+}
+
+.md-tabs__link {
+	color: var(--muted-foreground);
+	font-weight: 500;
+	opacity: 1;
+}
+
+.md-tabs__item--active .md-tabs__link,
+.md-tabs__link:is(:focus, :hover) {
+	color: var(--foreground);
+}
+
+/* The menu, as the app's own: its groups in a quiet voice, the page you are on under a soft grey. */
+.md-nav {
+	font-size: 0.7rem;
+	line-height: 1.35;
+}
+
+.md-nav__title {
+	box-shadow: none;
+	color: var(--muted-foreground);
+}
+
+.md-nav--primary .md-nav__link {
+	padding: 0.32rem 0.5rem;
+	border-radius: 0.45rem;
+	color: var(--foreground);
+}
+
+.md-nav__link :is(svg, .twemoji) {
+	color: var(--muted-foreground);
+	opacity: 1;
+}
+
+.md-nav--primary .md-nav__item .md-nav__link--active {
+	background: var(--muted);
+	color: var(--foreground);
+	font-weight: 600;
+}
+
+.md-nav__link--active svg {
+	color: var(--primary);
+}
+
+.md-nav--primary .md-nav__item--section {
+	margin: 0;
+}
+
+.md-nav--secondary .md-nav__title {
+	background: none;
+	font-size: 0.65rem;
+	font-weight: 600;
+}
+
+.md-nav--secondary > .md-nav__list {
+	border-inline-start: 2px solid var(--border);
+}
+
+.md-nav--secondary .md-nav__link {
+	margin: 0 0 0 -2px;
+	padding: 0.25rem 0 0.25rem 0.6rem;
+	border-inline-start: 2px solid transparent;
+	border-radius: 0;
+	color: var(--muted-foreground);
+	font-size: 0.65rem;
+}
+
+.md-nav--secondary .md-nav__link:is(:focus, :hover) {
+	color: var(--foreground);
+}
+
+.md-nav--primary .md-nav__item--section > .md-nav__link {
+	margin-block-start: 1rem;
+	padding-block-end: 0.25rem;
+	background: none;
+	color: var(--muted-foreground);
+	font-size: 0.65rem;
+	font-weight: 600;
+}
+
+.md-nav--primary .md-nav__link:is([href], [for]):is(:focus, :hover) {
+	background: color-mix(in srgb, var(--muted) 65%, transparent);
+	color: var(--foreground);
+}
+
+.md-nav--secondary .md-nav__item .md-nav__link--active {
+	border-inline-start-color: var(--primary);
+	color: var(--foreground);
+	font-weight: 500;
+}
+
+@media screen and (width < 76.25em) {
+	.md-sidebar--primary {
+		background: var(--background);
+	}
+
+	.md-nav--primary {
+		background: none;
+	}
+
+	.md-nav--primary .md-nav__title {
+		background: none;
+		color: var(--foreground);
+		font-family: var(--font-display);
+	}
+
+	.md-nav--primary .md-nav__title .md-logo {
+		display: none;
+	}
+
+	.md-nav--primary .md-nav__link {
+		margin: 0;
+	}
+
+	/* Its groups open with checkboxes that the theme hides from everyone. Out of sight only, they take the focus, and
+	   Space opens a group. */
+	.md-nav--primary .md-nav__toggle {
+		display: block;
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.md-nav__toggle:focus-visible + .md-nav__link {
+		outline: 3px solid var(--primary);
+		outline-offset: -3px;
+	}
+
+	/* The parts of the docs come first here, above their groups and pages. */
+	.md-nav--primary > .md-nav__list > .md-nav__item--nested > .md-nav__link {
+		margin-block-start: 0.4rem;
+		padding-block: 0.4rem;
+		color: var(--foreground);
+		font-size: 0.75rem;
+		font-weight: 650;
+	}
+
+	.md-nav--primary [data-md-level="1"] .md-nav__item--nested > .md-nav__link {
+		margin-block-start: 0.2rem;
+		padding-block: 0.35rem;
+		color: var(--muted-foreground);
+		font-size: 0.65rem;
+		font-weight: 600;
+	}
+
+	/* Closed, the menu is off the screen: its links must not take the focus there. */
+	[data-md-toggle="drawer"]:not(:checked) ~ .md-container .md-sidebar--primary,
+	[data-md-toggle="drawer"]:not(:checked) ~ .md-container .md-sidebar--primary .md-nav {
+		visibility: hidden;
+		transition-delay: 0s, 0s, 0.2s;
+	}
+}
+
+/* Beside the page, closer together, so that more of it shows at once. */
+@media screen and (width >= 76.25em) {
+	.md-nav--primary .md-nav__link {
+		padding-block: 0.22rem;
+	}
+
+	.md-nav--primary .md-nav__item--section > .md-nav__link {
+		margin-block-start: 0.75rem;
+	}
+}
+
+/* "On this page" is a button below 60em, and the same goes for it as for the menu. */
+@media screen and (width < 60em) {
+	.md-sidebar--secondary .md-nav__toggle {
+		display: block;
+		position: absolute;
+		inset-block-end: 0;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.md-nav__toggle:focus-visible + .md-sidebar-button__wrapper .md-sidebar-button {
+		outline: 3px solid var(--primary);
+		outline-offset: 2px;
+	}
+
+	.md-sidebar--secondary .md-nav__toggle:not(:checked) ~ .md-sidebar__inner {
+		overflow: hidden;
+	}
+
+	/* Its links alone: the title above them gives the button its name. */
+	.md-sidebar--secondary .md-nav__toggle:not(:checked) ~ .md-sidebar__inner .md-nav__list {
+		visibility: hidden;
+	}
+}
+
+/* Reading. */
+.md-typeset {
+	font-size: 0.8rem;
+	line-height: 1.65;
+}
+
+.md-typeset :is(h1, h2, h3, h4) {
+	color: var(--foreground);
+	font-family: var(--font-display);
+	letter-spacing: -0.015em;
+	line-height: 1.15;
+	text-wrap: balance;
+}
+
+.md-typeset h1 {
+	margin: 0 0 0.35em;
+	font-size: 2.625em;
+	font-weight: 700;
+	letter-spacing: -0.025em;
+	line-height: 1.05;
+}
+
+.md-typeset h1 + p {
+	margin-block: 0 1.75em;
+	color: var(--muted-foreground);
+	font-size: 1.1875em;
+	line-height: 1.5;
+	text-wrap: pretty;
+}
+
+.md-typeset h2 {
+	clear: both;
+	margin: 2.25em 0 0.6em;
+	font-size: 1.625em;
+	font-weight: 700;
+}
+
+.md-typeset h3 {
+	margin: 1.9em 0 0.5em;
+	font-size: 1.25em;
+	font-weight: 650;
+}
+
+.md-typeset strong {
+	font-weight: 650;
+}
+
+.md-typeset a {
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+	text-decoration-thickness: from-font;
+	text-underline-offset: 0.2em;
+}
+
+.md-typeset a:is(:focus, :hover) {
+	text-decoration-color: currentcolor;
+}
+
+.md-typeset .headerlink {
+	color: var(--muted-foreground);
+	text-decoration: none;
+}
+
+.md-typeset .md-button {
+	margin-block: 0.25rem;
+	padding: 0.6em 1.15em;
+	border: 0;
+	border-radius: 0.6rem;
+	background: var(--primary);
+	color: var(--primary-foreground);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.md-typeset .md-button:is(:focus, :hover) {
+	background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+	color: var(--primary-foreground);
+}
+
+/* What to say to Mamilou, as messages of yours in the app, one for each paragraph. `[dir]` is the theme's own, whose bar
+   this removes. */
+[dir] .md-typeset blockquote {
+	display: flow-root;
+	width: fit-content;
+	max-width: min(32em, 88%);
+	margin: 1em 0 1em auto;
+	padding: 0;
+	border: 0;
+	color: var(--foreground);
+}
+
+.md-typeset blockquote > p {
+	width: fit-content;
+	margin: 0 0 0 auto;
+	padding: 0.7em 1.05em;
+	border-radius: 1.125rem 1.125rem 0.3rem 1.125rem;
+	background: var(--bubble);
+}
+
+.md-typeset blockquote > p + p {
+	margin-block-start: 0.6em;
+}
+
+/* Asides. The amber is for what must not be missed, as in the app; the rest is grey. */
+.md-content .md-typeset :is(.admonition, details) {
+	margin: 1.5em 0;
+	padding: 0.15em 1.15em 0.3em;
+	border: 0;
+	border-radius: 0.75rem;
+	background: var(--muted);
+	box-shadow: none;
+	color: var(--foreground);
+	font-size: 0.94em;
+}
+
+.md-content .md-typeset .admonition.warning {
+	background: var(--attention-soft);
+}
+
+.md-content .md-typeset :is(.admonition-title, summary) {
+	margin: 0 -1.15em;
+	padding: 0.75em 1.15em 0 2.9em;
+	border: 0;
+	background: none;
+	font-weight: 650;
+}
+
+.md-content .md-typeset .admonition.warning > .admonition-title {
+	color: var(--attention-foreground);
+}
+
+.md-content .md-typeset :is(.admonition-title, summary)::before {
+	top: 0.83em;
+	left: 1.1em;
+	background-color: var(--muted-foreground);
+}
+
+.md-content .md-typeset .admonition.warning > .admonition-title::before {
+	background-color: var(--attention);
+}
+
+.md-content .md-typeset details[class] {
+	padding-block: 0;
+	background: none;
+	box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.md-content .md-typeset details[class][open] {
+	padding-block-end: 0.3em;
+}
+
+.md-content .md-typeset details[class] > summary {
+	padding: 0.75em 2.75em 0.75em 1.15em;
+	border-radius: 0.75rem;
+}
+
+.md-content .md-typeset details[class][open] > summary {
+	padding-block-end: 0;
+}
+
+.md-content .md-typeset details[class] > summary::before {
+	content: none;
+}
+
+.md-content .md-typeset details[class] > summary::after {
+	top: 0.95em;
+	color: var(--muted-foreground);
+}
+
+/* Code. Inline, on a grey chip. */
+.md-typeset code {
+	padding: 0.1em 0.35em;
+	border-radius: 0.3rem;
+	font-size: 0.86em;
+}
+
+/* In a block: what goes in a file, on a card with its title. */
+.md-typeset .highlight {
+	--md-code-bg-color: var(--card);
+	--md-code-hl-color: var(--primary);
+	--md-code-hl-comment-color: var(--muted-foreground);
+	--md-code-hl-constant-color: var(--foreground);
+	--md-code-hl-function-color: var(--foreground);
+	--md-code-hl-generic-color: var(--muted-foreground);
+	--md-code-hl-keyword-color: var(--foreground);
+	--md-code-hl-name-color: var(--primary);
+	--md-code-hl-number-color: var(--foreground);
+	--md-code-hl-operator-color: var(--muted-foreground);
+	--md-code-hl-punctuation-color: var(--muted-foreground);
+	--md-code-hl-special-color: var(--foreground);
+	--md-code-hl-string-color: var(--foreground);
+	--md-code-hl-variable-color: var(--foreground);
+
+	margin-block: 1.1em;
+	overflow: hidden;
+	border-radius: 0.75rem;
+	background: var(--card);
+	box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* On a phone the theme lets a block run to the screen's edges; the corners say it should not. */
+.md-content__inner > .highlight {
+	margin-inline: 0;
+}
+
+.md-typeset .highlight :is(span.filename, pre)::before {
+	content: none;
+}
+
+.md-typeset .highlight span.filename {
+	display: block;
+	margin: 0;
+	padding: 0.65em 1.15em;
+	border: 0;
+	border-block-end: 1px solid var(--border);
+	border-radius: 0;
+	background: none;
+	color: var(--muted-foreground);
+	font-family: var(--font-sans);
+	font-size: 0.8125em;
+	font-weight: 600;
+}
+
+.md-typeset .highlight pre {
+	margin: 0;
+	background: none;
+}
+
+.md-typeset .highlight pre > code {
+	padding: 0.95em 1.15em 1.05em;
+	border-radius: 0;
+	background: none;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* A line too long for the page goes on below, a little to the right: nothing is hidden, and two commands stay two. */
+.md-typeset .highlight pre > code > [id^="__span"] {
+	display: inline-block;
+	width: 100%;
+	padding-inline-start: 2ch;
+	text-indent: -2ch;
+}
+
+.md-typeset .highlight .md-code__nav {
+	top: 0.3rem;
+	right: 0.4rem;
+	background: none;
+}
+
+.md-typeset .highlight > .filename ~ pre .md-code__nav {
+	top: -1.72rem;
+}
+
+.md-typeset .highlight .md-code__button {
+	color: var(--muted-foreground);
+}
+
+/* What to type is a terminal, dark in both schemes. */
+.md-typeset .language-bash.highlight {
+	--md-code-fg-color: var(--terminal-text);
+	--md-code-hl-comment-color: var(--terminal-quiet);
+	--md-code-hl-constant-color: var(--terminal-text);
+	--md-code-hl-function-color: var(--terminal-text);
+	--md-code-hl-keyword-color: var(--terminal-text);
+	--md-code-hl-name-color: var(--terminal-text);
+	--md-code-hl-number-color: var(--terminal-text);
+	--md-code-hl-operator-color: var(--terminal-quiet);
+	--md-code-hl-punctuation-color: var(--terminal-quiet);
+	--md-code-hl-special-color: #6cc897;
+	--md-code-hl-string-color: #a9dcbf;
+	--md-code-hl-variable-color: #6cc897;
+
+	background: var(--terminal);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
+	color: var(--terminal-text);
+}
+
+.md-typeset .language-bash.highlight span.filename,
+.md-typeset .language-bash.highlight:not(:has(> .filename)) pre::before {
+	display: block;
+	padding: 0.65em 1.15em;
+	border-block-end: 1px solid rgb(255 255 255 / 0.12);
+	color: var(--terminal-quiet);
+	font-family: var(--font-sans);
+	font-size: 0.8125em;
+	font-weight: 600;
+	line-height: 1.65;
+}
+
+.md-typeset .language-bash.highlight:not(:has(> .filename)) pre::before {
+	content: "Terminal";
+}
+
+.md-typeset .language-bash .md-code__button {
+	color: var(--terminal-quiet);
+}
+
+.md-typeset .language-bash .md-code__button:is(.focus-visible, :hover) {
+	color: var(--terminal-text);
+}
+
+/* Steps: <div class="steps" markdown> around a numbered list. */
+.md-typeset .steps > ol {
+	margin: 1.5em 0;
+	padding: 0;
+	counter-reset: step;
+	list-style: none;
+}
+
+.md-typeset .steps > ol > li {
+	position: relative;
+	margin: 0;
+	padding: 0.1em 0 1.4em 3em;
+	counter-increment: step;
+}
+
+.md-typeset .steps > ol > li:last-child {
+	padding-block-end: 0.4em;
+}
+
+.md-typeset .steps > ol > li::before {
+	position: absolute;
+	inset: 0 auto auto 0;
+	display: grid;
+	width: 1.95em;
+	height: 1.95em;
+	place-items: center;
+	border-radius: 50%;
+	background: var(--primary);
+	color: var(--primary-foreground);
+	content: counter(step);
+	font: 700 0.95em / 1 var(--font-display);
+}
+
+.md-typeset .steps > ol > li:not(:last-child)::after {
+	position: absolute;
+	inset: 1.85em auto -0.1em calc(0.925em - 1px);
+	width: 2px;
+	background: var(--border);
+	content: "";
+}
+
+.md-typeset .steps > ol > li > :first-child {
+	margin-block-start: 0;
+}
+
+.md-typeset .steps > ol > li > :last-child {
+	margin-block-end: 0;
+}
+
+/* A choice, such as one provider among four: the pills of the landing page. On a phone they go on two lines, all in
+   sight, where the theme would scroll them under an arrow. */
+.md-typeset .tabbed-set {
+	margin: 1.25em 0;
+	border-radius: 0;
+}
+
+.md-typeset .tabbed-labels {
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	padding-block: 0.15rem 0.35rem;
+	box-shadow: none;
+}
+
+.md-typeset .tabbed-control {
+	display: none;
+}
+
+.js .md-typeset .tabbed-labels::before {
+	content: none;
+}
+
+.md-typeset .tabbed-labels > label {
+	padding: 0.45em 1em;
+	border: 1.5px solid var(--input);
+	border-radius: 2rem;
+	background: var(--card);
+	color: var(--foreground);
+	font-size: 0.7rem;
+	font-weight: 550;
+}
+
+.md-typeset .tabbed-block > :last-child {
+	margin-block-end: 0;
+}
+
+.md-typeset .tabbed-labels > label:hover {
+	border-color: var(--primary);
+	color: var(--foreground);
+}
+
+.md-typeset .tabbed-set > input:nth-child(1):checked ~ .tabbed-labels > :nth-child(1),
+.md-typeset .tabbed-set > input:nth-child(2):checked ~ .tabbed-labels > :nth-child(2),
+.md-typeset .tabbed-set > input:nth-child(3):checked ~ .tabbed-labels > :nth-child(3),
+.md-typeset .tabbed-set > input:nth-child(4):checked ~ .tabbed-labels > :nth-child(4) {
+	border-color: var(--primary);
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+
+.js .md-typeset .tabbed-labels > label > a {
+	padding: 0;
+	color: inherit;
+	text-decoration: none;
+}
+
+/* Words and what they mean, side by side when there is room. */
+.md-typeset dl {
+	margin-block: 1.25em 1.75em;
+}
+
+.md-typeset dt {
+	font-weight: 650;
+}
+
+.md-typeset dd {
+	margin: 0.2em 0 1em;
+}
+
+.md-typeset dd > :first-child {
+	margin-block-start: 0;
+}
+
+.md-typeset dd > :last-child {
+	margin-block-end: 0;
+}
+
+@media screen and (width >= 45em) {
+	.md-typeset dl {
+		display: grid;
+		gap: 0.8em 1.5em;
+		grid-template-columns: minmax(6.5rem, max-content) 1fr;
+	}
+
+	.md-typeset dl > dd {
+		margin: 0;
+	}
+
+	/* Beside a picture, there is none. */
+	.md-typeset p:has(> .beside) ~ dl {
+		display: block;
+	}
+
+	.md-typeset p:has(> .beside) ~ dl > dd {
+		margin: 0.2em 0 1em;
+	}
+}
+
+/* Tables: a quiet frame, and a line between two rows. */
+.md-typeset__scrollwrap {
+	margin-inline: 0;
+}
+
+.md-typeset .md-typeset__table {
+	width: 100%;
+	padding: 0;
+}
+
+.md-typeset table:not([class]) {
+	display: table;
+	width: 100%;
+	overflow: hidden;
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	background: var(--card);
+	box-shadow: none;
+	font-size: 0.92em;
+}
+
+.md-typeset table:not([class]) th {
+	min-width: 0;
+	background: var(--muted);
+	color: var(--foreground);
+	font-weight: 650;
+}
+
+.md-typeset table:not([class]) :is(td, th) {
+	padding: 0.7em 1em;
+	border-color: var(--border);
+}
+
+/* The name of a setting stays whole, and its column as wide as it. */
+.md-typeset table:not([class]) code {
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+	background: none;
+	box-shadow: none;
+}
+
+@media screen and (width < 45em) {
+	.md-typeset table:not([class]) {
+		font-size: 0.86em;
+	}
+
+	.md-typeset table:not([class]) :is(td, th) {
+		padding: 0.6em 0.65em;
+	}
+}
+
+/* Pictures of the app, as wide as a phone: beside the text when there is room, above it otherwise. */
+.md-typeset img.phone {
+	display: block;
+	width: min(100%, 19rem);
+	height: auto;
+	margin: 1.25em auto;
+	border-radius: 0.9rem;
+	box-shadow:
+		0 0 0 1px var(--border),
+		0 0.9rem 1.8rem -1rem rgb(28 25 23 / 0.3);
+}
+
+@media screen and (width >= 48em) {
+	.md-typeset img.phone.beside {
+		float: right;
+		width: 15.5rem;
+		margin: 0.35em 0 2.25rem 1.75rem;
+	}
+}
+
+[data-md-color-scheme="default"] .md-typeset img[src$="#only-dark"],
+[data-md-color-scheme="slate"] .md-typeset img[src$="#only-light"] {
+	display: none;
+}
+
+/* The two doors of the first page: <div class="doors" markdown> around two <div class="door" markdown>, a drawing first. */
+.md-typeset .doors {
+	display: grid;
+	gap: 1.1rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+	margin-block: 1.75em 2.5em;
+}
+
+.md-typeset .door {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	padding: 0.7rem 1.3rem 1.3rem;
+	border: 1px solid var(--border);
+	border-radius: 1rem;
+	background: var(--card);
+}
+
+.md-typeset .door > p {
+	margin: 0 0 1em;
+}
+
+.md-typeset .door > p:first-child {
+	margin-block-end: 0.5em;
+}
+
+.md-typeset .door img {
+	width: 100%;
+	height: auto;
+}
+
+.md-typeset .door > h2 {
+	margin-block: 0 0.4em;
+}
+
+.md-typeset .door > p:last-child {
+	margin-block: auto 0;
+}
+
+/* Cards that lead somewhere: Zensical's own markup, <div class="grid cards" markdown> around a list. */
+.md-typeset .grid {
+	gap: 0.7rem;
+	margin-block: 1.25em 2em;
+}
+
+.md-typeset .grid.cards > ul > li {
+	padding: 1.05em 1.2em;
+	border: 1px solid var(--border);
+	border-radius: 0.9rem;
+	background: var(--card);
+}
+
+.md-typeset .grid.cards > ul > li:is(:focus-within, :hover) {
+	border-color: var(--ring);
+	box-shadow: none;
+}
+
+.md-typeset .grid.cards > ul > li > p {
+	margin-block: 0.25em;
+}
+
+.md-typeset .grid.cards > ul > li > p:first-child {
+	font-weight: 650;
+}
+
+.md-typeset .grid.cards > ul > li > p:not(:first-child) {
+	color: var(--muted-foreground);
+}
+
+/* The page before and the page after. */
+.md-footer {
+	border: 0;
+	background: none;
+	color: var(--foreground);
+}
+
+/* The room under the links is for the round button that opens the contents: it would cover the end of "Next". */
+.md-footer__inner {
+	gap: 0.6rem;
+	padding: 0.4rem 0.8rem 4.1rem;
+}
+
+@media screen and (width >= 60em) {
+	.md-footer__inner {
+		padding-block-end: 2.5rem;
+		padding-inline-end: 12.9rem;
+	}
+}
+
+@media screen and (width >= 76.25em) {
+	.md-footer__inner {
+		padding-inline: 13.3rem;
+	}
+}
+
+.md-footer__link {
+	flex: 0 1 calc(50% - 0.3rem);
+	align-items: start;
+	margin: 0;
+	padding: 0.65rem 0.9rem;
+	border: 1px solid var(--border);
+	border-radius: 0.75rem;
+	background: var(--card);
+}
+
+.md-footer__link:is(:focus, :hover) {
+	border-color: var(--ring);
+	opacity: 1;
+}
+
+.md-footer__link--next {
+	margin-inline-start: auto;
+	text-align: end;
+}
+
+.md-footer__title {
+	max-width: 100%;
+	margin: 0;
+	padding: 0;
+	font-size: 0.75rem;
+	font-weight: 600;
+}
+
+/* On a phone, the theme leaves only an arrow of the first link, and cuts long titles. */
+.md-footer__link--prev .md-footer__title {
+	display: block;
+}
+
+.md-footer__title .md-ellipsis {
+	white-space: normal;
+}
+
+.md-footer__direction {
+	position: static;
+	display: block;
+	padding: 0;
+	color: var(--muted-foreground);
+	font-size: 0.65rem;
+	font-weight: 400;
+	opacity: 1;
+}

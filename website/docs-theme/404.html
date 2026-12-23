@@ -1,0 +1,11 @@
+{#-
+  What the docs answer for an address that no page has, in the words of the site's own 404.html. The theme's only says
+  "404 - Not found".
+-#}
+{% extends "main.html" %}
+{% block content %}
+  <h1>Nobody at this window</h1>
+  <p>No page of the docs has this address. The link may be old, or mistyped.</p>
+  <p>Search for what you need at the top, choose a page from the menu, or go back to the beginning.</p>
+  <p><a class="md-button" href="{{ nav.homepage.url | url }}">Mamilou docs</a></p>
+{% endblock %}

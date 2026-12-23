@@ -1,0 +1,66 @@
+/*
+ * Mamilou's palette and typefaces, for the landing page and the docs alike. The colours are the app's own, from
+ * styles/theme.css, and test/website.test.ts keeps them the same: change them there first. As in the app, the green is
+ * for what can be done and what is done, and the amber for what waits on a person, never for decoration.
+ */
+:root {
+	color-scheme: light dark;
+
+	--background: #fafaf9;
+	--foreground: #1c1917;
+	--card: #ffffff;
+	--primary: #1c7247;
+	--primary-foreground: #ffffff;
+	--muted: #f2f1ee;
+	--muted-foreground: #6b655f;
+	--bubble: #efeeeb;
+	--attention: #d97706;
+	--attention-foreground: #92400e;
+	--attention-soft: #fef3c7;
+	--destructive: #b42318;
+	--border: #e6e4e0;
+	--input: #d9d6d1;
+	--ring: #5fa87f;
+	--sidebar: #f4f4f2;
+
+	--font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+	--font-display: "Bricolage Grotesque Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--background: #151514;
+		--foreground: #edebe7;
+		--card: #1f1f1d;
+		--primary: #4cb57e;
+		--primary-foreground: #0e1a13;
+		--muted: #262624;
+		--muted-foreground: #a8a39c;
+		--bubble: #2a2a28;
+		--attention: #f59e0b;
+		--attention-foreground: #fbbf24;
+		--attention-soft: #3a2c12;
+		--destructive: #f97066;
+		--border: #2d2c2a;
+		--input: #3a3936;
+		--ring: #6cc897;
+		--sidebar: #1a1a19;
+	}
+}
+
+/* Copied from @fontsource-variable, at the versions package.json pins, Latin alone: their licences are beside them. */
+@font-face {
+	font-family: "Inter Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url("/fonts/inter-5.3.2-latin.woff2") format("woff2-variations");
+}
+@font-face {
+	font-family: "Bricolage Grotesque Variable";
+	font-style: normal;
+	font-display: swap;
+	font-weight: 200 800;
+	src: url("/fonts/bricolage-grotesque-5.3.2-latin.woff2") format("woff2-variations");
+}

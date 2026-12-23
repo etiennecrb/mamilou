@@ -1,0 +1,45 @@
+{#-
+  The site's own header: the wordmark, "Docs", search, then the links back to the site and to the code. Under them, the
+  two guides, which stay in view too (`navigation.tabs.sticky`). No repository widget: Zensical's asks GitHub's API for
+  the stars from the reader's browser, and the site asks nothing of any other host. On a phone, or in a window zoomed
+  in, the menu and the search open with buttons: Zensical's are labels, which the Tab key skips.
+  From zensical-ui's partials/header.html (MIT, Copyright (c) 2025-2026 Zensical and contributors, see ../LICENSE):
+  compare it when upgrading.
+-#}
+<header class="md-header md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="{{ lang.t('header') }}">
+    <button type="button" class="md-header__button md-icon mm-menu" onclick="document.getElementById('__drawer').click()">
+      {% include ".icons/lucide/menu.svg" %}
+      <span class="md-visually-hidden">{{ lang.t('nav') }}</span>
+    </button>
+    <a href="/" class="mm-brand" aria-label="Mamilou, the home page">
+      <img src="/favicon.svg" alt="" width="26" height="26">
+      <span>Mamilou</span>
+    </a>
+    <a href="{{ nav.homepage.url | url }}" class="mm-docs">Docs</a>
+    <div class="md-header__title" data-md-component="header-title"></div>
+    {% include "partials/palette.html" %}
+    {% include "partials/javascripts/palette.html" %}
+    <button type="button" class="md-header__button md-icon mm-find" onclick="document.getElementById('__search').click()">
+      {% include ".icons/lucide/search.svg" %}
+      <span class="md-visually-hidden">{{ lang.t('search') }}</span>
+    </button>
+    {% include "partials/search.html" %}
+    <a href="/" class="mm-link mm-home">Home</a>
+    <a href="https://github.com/etiennecrb/mamilou" class="mm-link mm-github" aria-label="GitHub">
+      <span class="md-icon">{% include ".icons/fontawesome/brands/github.svg" %}</span>
+      <span class="mm-github-name">GitHub</span>
+    </a>
+  </nav>
+  {% include "partials/tabs.html" %}
+  <script>
+    // Escape closes the menu, as it closes the search, and gives the focus back to its button.
+    addEventListener("keydown", ({ key }) => {
+      const menu = document.getElementById("__drawer");
+      if (key === "Escape" && menu.checked) {
+        menu.click();
+        document.querySelector(".mm-menu").focus();
+      }
+    });
+  </script>
+</header>

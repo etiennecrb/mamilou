@@ -1,0 +1,96 @@
+# The docs, at /docs/ on the site, built by Zensical: npm run build:docs. The pages are the Markdown files in docs/,
+# listed in `nav`, whose first level is the tabs under the header: the administrator guide, for whoever runs Mamilou, and
+# the user guide, for the family. The build writes them into public/docs/, which is not committed. The header, the links at a page's
+# foot and the "not found" page are docs-theme/'s, the look is docs/stylesheets/docs.css, and the colours and typefaces
+# are the site's own, from public/brand.css. AGENTS.md says how the pages are written.
+[project]
+site_name = "Mamilou docs"
+site_url = "https://mamilou.etienne-dab.workers.dev/docs/"
+site_description = "How to set up Mamilou, the AI assistant your family runs and owns, and how to live with it."
+docs_dir = "docs"
+site_dir = "public/docs"
+extra_css = ["/brand.css", "stylesheets/docs.css"]
+nav = [
+  { "Overview" = "index.md" },
+  { "Administrator guide" = [
+    { "Set up" = [
+      { "Install" = "install.md" },
+      { "Your family" = "family.md" },
+      { "Models and costs" = "models.md" },
+      { "Connectors" = "connectors.md" },
+    ] },
+    { "Run" = [
+      { "Back up and restore" = "backup.md" },
+      { "Update" = "update.md" },
+      { "Troubleshooting" = "troubleshooting.md" },
+    ] },
+    { "Reference" = [
+      { "Settings" = "settings.md" },
+      { "Security" = "security.md" },
+      { "Other setups" = "advanced.md" },
+    ] },
+  ] },
+  { "User guide" = [
+    { "Join your family" = "join.md" },
+    { "Your first conversation" = "first-conversation.md" },
+    { "Private and shared" = "sharing.md" },
+    { "What it remembers" = "notes.md" },
+    { "Files and projects" = "documents.md" },
+    { "Scheduled tasks" = "scheduled-tasks.md" },
+    { "Your family’s apps" = "apps.md" },
+    { "Where your data goes" = "your-data.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+# The header, the links at a page's foot and the "not found" page, made to match the site.
+custom_dir = "docs-theme"
+# The site's own fonts, from /brand.css: none is fetched from Google.
+font = false
+favicon = "/favicon.svg"
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+
+[project.extra]
+generator = false
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+def_list = {}
+md_in_html = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+smarty.smart_dashes = false
+toc.permalink = true
