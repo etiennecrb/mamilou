@@ -1,5 +1,6 @@
 // Configuration: where the database lives, which port and interface the app listens on, and which models it runs.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -593,4 +594,14 @@ test("the assistant keeps the software's name unless ASSISTANT_NAME names her ot
 test("the database is app.sqlite in DATA_DIR, whatever the assistant is called", async () => {
 	const loaded = await configWith({ DATA_DIR: "/srv/data", ASSISTANT_NAME: "Claudine" });
 	assert.equal(loaded.databasePath, "/srv/data/app.sqlite");
+});
+
+test(".env.example has a line for every setting compose.yaml reads", () => {
+	const text = (name: string) => readFileSync(join(appDir, name), "utf8");
+	const read = new Set([...text("compose.yaml").matchAll(/\$\{([A-Z_]+)/g)].map(([, name = ""]) => name));
+	// Compose sets this one itself.
+	read.delete("COMPOSE_PROJECT_NAME");
+	const listed = new Set([...text(".env.example").matchAll(/^([A-Z_]+)=/gm)].map(([, name = ""]) => name));
+	assert.ok(read.size > 20);
+	assert.deepEqual([...read].filter((name) => !listed.has(name)).sort(), []);
 });
