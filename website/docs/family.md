@@ -31,7 +31,7 @@ Let each person in, then send them a message that says what to do on their side.
         If it doesn't open one day, look at the Tailscale app first: it must be on.
 
         This page shows how to put it on your home screen, and get notifications:
-        https://mamilou.etienne-dab.workers.dev/docs/join/
+        https://mamilou.dev/docs/join/
 
         What you write there is yours, until you share it. But Mamilou adds what helps everyone, like an allergy, to notes we all read.
         ```
@@ -51,7 +51,7 @@ Let each person in, then send them a message that says what to do on their side.
         About once a month, the same page asks for your address and a new code. That is normal.
 
         This page shows how to put it on your home screen, and get notifications:
-        https://mamilou.etienne-dab.workers.dev/docs/join/
+        https://mamilou.dev/docs/join/
 
         What you write there is yours, until you share it. But Mamilou adds what helps everyone, like an allergy, to notes we all read.
         ```
