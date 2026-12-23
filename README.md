@@ -33,7 +33,7 @@ An assistant you have to watch is a chore. Mamilou puts safety in the structure,
 - **Commands run off-box.** The assistant's shell runs in a separate sandbox with no network, no key and no database, each conversation as its own user.
 - **Model output is untrusted.** It renders without HTML, under a strict content security policy, so nothing it writes runs as script in the page.
 - **Nothing is lost by accident.** Every step of a conversation is stored as it happens, so a crash resumes a run instead of losing it. Every note edit can be undone, and every app change reverted.
-- **What leaves the server is listed.** Conversations go to the model provider, and a search, a map or a calendar lookup to its service only while its connector is on. The [trust model](docs/trust-model.md) names each one and what it sees.
+- **What leaves the server is listed.** Conversations go to the model provider, and a search, a map or a calendar lookup to its service only while its connector is on. The [trust model](website/docs/trust-model.md) names each one and what it sees.
 - **Identity comes from outside the app.** There are no passwords in Mamilou: a sign-in service in front of it says who each person is.
 
 The trust model sets out each boundary and its limits. To report a weakness, see [SECURITY.md](SECURITY.md).

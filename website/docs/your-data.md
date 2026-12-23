@@ -64,4 +64,4 @@ Apple, Google, Microsoft or Mozilla
 
 You delete a conversation, a document or an app from its menu. It disappears at once, and is gone from the disk after Mamilou's next start. Two things stay: a branch you made from a conversation, with what was said before it, and what Mamilou wrote in your notes. A note goes to the trash first, which empties after 30 days. [Backups](backup.md) keep all of it a little longer, until they are deleted too: 30 days with our script. What a provider already received follows its own rules.
 
-For the complete and technical version, read the [trust model](https://github.com/etiennecrb/mamilou/blob/main/docs/trust-model.md).
+For the complete and technical version, read the [trust model](trust-model.md).

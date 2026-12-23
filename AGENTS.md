@@ -11,7 +11,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | Path | Contents |
 | --- | --- |
 | `ARCHITECTURE.md` | The main architectural decisions, each with its reason |
-| `docs/` | `configuration.md`, every environment variable; `trust-model.md`, each boundary and its limits; `assets/`, the README's pictures |
+| `docs/` | `configuration.md`, every environment variable; `assets/`, the README's pictures |
 | `SECURITY.md`, `CONTRIBUTING.md` | How to report a vulnerability, and why pull requests are closed for now |
 | `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (a page's frame in `frame.tsx`, its content in `contents.tsx`, a change's answer in `changes.tsx`) and the live updates (`stream.ts`) |
 | `src/agent/` | The assistant on Pi Durable: conversations, notes, schedules, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP. `agent.ts` puts it together; the modules of one subject start alike (`apps-…`, `catalog-…`, `note-…`), and its `…-model.ts` holds its shapes and names |
@@ -105,7 +105,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 
 - `npm run check:ci` and `npm run lint:scripts` pass, and every CI job with them: `check` passes only when all do.
 - A change a person sees is tried in a browser, in an instance of your own.
-- `website/docs/` changes with a button, a command, a setting or a limit it names. `docs/configuration.md` changes with what a person configures, `docs/trust-model.md` with a boundary, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision. `README.md` is the project's front page: it changes only with what Mamilou is, never with each feature.
+- `website/docs/` changes with a button, a command, a setting or a limit it names. `docs/configuration.md` changes with what a person configures, `website/docs/trust-model.md` with a boundary, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision. `README.md` is the project's front page: it changes only with what Mamilou is, never with each feature.
 
 ## The site's docs
 

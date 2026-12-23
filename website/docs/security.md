@@ -5,7 +5,7 @@ icon: lucide/shield
 
 # Security
 
-The short version of the [trust model](https://github.com/etiennecrb/mamilou/blob/main/docs/trust-model.md), which has each protection in detail.
+The short version of the [trust model](trust-model.md), which has each protection in detail.
 
 ## What holds
 

@@ -131,11 +131,11 @@ Prices change: check the provider's current prices, and set each setting's own. 
 
 The start stops when either setting is not JSON of its shape, has a key not listed here, misses a required one or has one of the wrong type, when `baseUrl` is not https (or http to a private host), and when `keyVariable` names a variable that is unset or empty. No error quotes what could be the key.
 
-**Before turning dictation on, check the provider's terms**: how long it keeps the audio, and whether it trains on it. Mistral, for one, offers zero data retention on request to its support, and a setting in its console to keep your data out of training. A Whisper of your own keeps the audio off third parties entirely. The same goes for `SPEECH`, which receives the answers read aloud. Mamilou stores neither the audio nor its text, and logs neither: [the trust model](trust-model.md#notifications-and-outside-services) says where each goes.
+**Before turning dictation on, check the provider's terms**: how long it keeps the audio, and whether it trains on it. Mistral, for one, offers zero data retention on request to its support, and a setting in its console to keep your data out of training. A Whisper of your own keeps the audio off third parties entirely. The same goes for `SPEECH`, which receives the answers read aloud. Mamilou stores neither the audio nor its text, and logs neither: [the trust model](../website/docs/trust-model.md#notifications-and-outside-services) says where each goes.
 
 ## Signing in
 
-The app holds no passwords. Something in front of it signs people in, and `SIGN_IN` says what. [The trust model](trust-model.md#who-someone-is) says what each mode guarantees.
+The app holds no passwords. Something in front of it signs people in, and `SIGN_IN` says what. [The trust model](../website/docs/trust-model.md#who-someone-is) says what each mode guarantees.
 
 **Cloudflare Access.** `SIGN_IN=access`, with `ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL`. Access's policy says who comes in. Each request is the person Access's signed token names, and one without a token is refused. An Access deployment from before `SIGN_IN` must add `SIGN_IN=access` before upgrading: without it, the start stops.
 
@@ -179,7 +179,7 @@ docker exec tailscale tailscale serve --bg 8080
 
 ### Removing a person
 
-When someone leaves the family, the owner removes them on the usage page, after typing their address again. The [trust model](trust-model.md#when-someone-leaves) says what is deleted, what becomes the owner's and what stays. Their private things are handed to nobody, and nothing comes back. In this order:
+When someone leaves the family, the owner removes them on the usage page, after typing their address again. The [trust model](../website/docs/trust-model.md#when-someone-leaves) says what is deleted, what becomes the owner's and what stays. Their private things are handed to nobody, and nothing comes back. In this order:
 
 1. **Keep what the family needs.** Their private notes, projects, conversations and tasks are deleted: have them give to the family, while they can still sign in, what should stay. Their account in Cliquet goes with every app it owns, those they shared with the family included. To keep one, [copy it to the `family` account](#keeping-an-app-of-someone-who-leaves) first.
 2. **Close the door.** Removing bars nobody: the sign-in decides who comes in, and the same address, signing in again, is a new person. With Cloudflare Access, take the address out of the application's policy. Behind a proxy, take it out of `FAMILY` and start the app again, and out of the proxy where it has a list of its own. With `SIGN_IN=header`, the app refuses to remove someone `FAMILY` still lists.
@@ -216,7 +216,7 @@ Each conversation runs as user 100,000 plus its number. Rootless Docker, or Dock
 
 In the Docker image, mount the socket and set `DOCKER_SOCKET` to where it is mounted: the image's app joins the socket's group by itself, so it needs no `--group-add`.
 
-The app needs the socket, and whoever can use it is root on the machine unless Docker is rootless: the [trust model](trust-model.md#the-sandbox) says what that costs.
+The app needs the socket, and whoever can use it is root on the machine unless Docker is rootless: the [trust model](../website/docs/trust-model.md#the-sandbox) says what that costs.
 
 ## Connectors
 
@@ -229,7 +229,7 @@ The owner adds a connector on the connectors page (Settings, Connectors, Manage 
 
 To add one each person's, the owner reads the server as themselves: with **Your own key**, or with **Sign in to read it** on its review. That becomes their own connection. A person's key is kept only once the server lists its tools with it; a key it refuses is said in Settings and not kept. Disconnect forgets a person's key or sign-in.
 
-The owner sets each tool's mode at the review, and on the connectors page after. On a connector each person's, each person may make a tool stricter for themselves in Settings, and the stricter of the two applies ([trust model](trust-model.md#what-leaves-the-app)).
+The owner sets each tool's mode at the review, and on the connectors page after. On a connector each person's, each person may make a tool stricter for themselves in Settings, and the stricter of the two applies ([trust model](../website/docs/trust-model.md#what-leaves-the-app)).
 
 ### An outside Cliquet
 
@@ -251,7 +251,7 @@ One more account, `family` (`family@mamilou.invalid`), owns the apps built in sh
 
 Everyone may build apps by default. On the usage page, the owner turns it off for a person, a child say: the assistant then makes no app for them, at once, they can delete no app, their own or the family's, and their account in Cliquet loses the right to build. When Cliquet can't be reached, the switch is saved all the same, the page says so, and the app tells Cliquet again before its next call as that person, and at each start and each night, until Cliquet takes it. A person who may build chooses in Settings whether an app the assistant makes for them in their own conversations is shared with the family when it is first published, as the Apps page shares one.
 
-Its tools follow Cliquet's. They are listed at each start, each night, when the Apps page opens, and when a call names a tool Cliquet no longer has. A tool keeps its mode, and one the app does not know starts on Never. Until a first listing works, as while Cliquet is still starting, the app lists them again on its own, after 2 seconds, then twice as long each time, up to a minute; once it works, it reads the family's apps, and tells Cliquet again who may build. Meanwhile no conversation has the apps' tools, and the assistant says the apps can't be reached, makes none, and keeps what it was asked in a note. The same endpoint has the builder's tools, which a conversation has only once it makes an app. Which account each call acts as is in the [trust model](trust-model.md#the-familys-apps).
+Its tools follow Cliquet's. They are listed at each start, each night, when the Apps page opens, and when a call names a tool Cliquet no longer has. A tool keeps its mode, and one the app does not know starts on Never. Until a first listing works, as while Cliquet is still starting, the app lists them again on its own, after 2 seconds, then twice as long each time, up to a minute; once it works, it reads the family's apps, and tells Cliquet again who may build. Meanwhile no conversation has the apps' tools, and the assistant says the apps can't be reached, makes none, and keeps what it was asked in a note. The same endpoint has the builder's tools, which a conversation has only once it makes an app. Which account each call acts as is in the [trust model](../website/docs/trust-model.md#the-familys-apps).
 
 Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and no apps in the prompt. A Cliquet added on the connectors page is a connector like any other ([an outside Cliquet](#an-outside-cliquet)), whose tools that hand out access, such as `create_token`, its review proposes on Never. A deployment that switched one on as The family's apps service before keeps it on, as an added connector of the family's: its tools keep their modes, but the builder's, deleting an app, the uploads and those that hand out access go to Never, since a family connector's tools go to every conversation. The owner may set them again. The modes the owner gave its tools also go to the same tools of Family apps, unless set there already. It loses its Apps page until the deployment runs its own Cliquet.
 
@@ -259,7 +259,7 @@ Without `CLIQUET_URL` there are no family apps: no connector, no Apps page, and 
 
 A deployment can run its own Cliquet beside the app. Cliquet then runs in embed mode: nobody signs in to it, and only the app reaches it, on a private network. `CLIQUET_URL` is its address there, and `CLIQUET_EMBED_TOKEN` the secret both share. With that secret, the app can make an account on Cliquet for each person and act as them, so keep it as a secret, never in a file you commit. [Cliquet's guide](https://github.com/etiennecrb/cliquet/blob/main/website/docs/guides/self-hosting/embed.md) says what its embed API does.
 
-The repository's `compose.yaml` runs one, in its `apps` profile, at `http://cliquet:8080`. With the profile, the app starts once Cliquet answers its health check, which Docker runs every 2 seconds while Cliquet starts (the compose file needs Docker Engine 26 or later, as the sandbox does); without it, the app starts alone. When Docker itself starts them again, as after the machine restarts, it waits for nothing, and the app lists Cliquet's tools again until Cliquet answers, as above. Cliquet runs its own sandboxes, a container per person, on the host's Docker, beside the app's: both hold the Docker socket, as the [trust model](trust-model.md#the-sandbox) says. Their containers never meet: the app's are named after `SANDBOX_NAME`, Cliquet's start with `mamilou-cliquet-`.
+The repository's `compose.yaml` runs one, in its `apps` profile, at `http://cliquet:8080`. With the profile, the app starts once Cliquet answers its health check, which Docker runs every 2 seconds while Cliquet starts (the compose file needs Docker Engine 26 or later, as the sandbox does); without it, the app starts alone. When Docker itself starts them again, as after the machine restarts, it waits for nothing, and the app lists Cliquet's tools again until Cliquet answers, as above. Cliquet runs its own sandboxes, a container per person, on the host's Docker, beside the app's: both hold the Docker socket, as the [trust model](../website/docs/trust-model.md#the-sandbox) says. Their containers never meet: the app's are named after `SANDBOX_NAME`, Cliquet's start with `mamilou-cliquet-`.
 
 ### Keeping an app of someone who leaves
 

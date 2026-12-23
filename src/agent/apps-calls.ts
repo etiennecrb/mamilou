@@ -22,7 +22,7 @@ import type { AskWhen } from "./modes.ts";
  * Whether a `build_app` program may publish the app: it names `publish` at all, as `builder.publish(…)` does, or a
  * program that reaches it by its name another way. A program that only mentions it waits on a card too: that costs a
  * tap, and a publish that went without one could cost the family's data. One that makes the name out of pieces is not
- * seen (docs/trust-model.md, "Limits").
+ * seen (website/docs/trust-model.md, "Limits").
  */
 function publishes(args: unknown): boolean {
 	return /publish/i.test(stringArgument(args, "code") ?? "");
