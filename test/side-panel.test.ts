@@ -132,21 +132,25 @@ test("the panel lists a conversation's plan, files, notes and web pages, newest 
 		{ id: 2, title: "Family", edited: false },
 		{ id: 7, title: "Groceries", edited: true },
 	]);
-	assert.deepEqual(data.sources, [
-		{ url: "https://news.example.org/b", title: "Fetched" },
-		{ url: "https://www.example.com/a", title: "First page" },
-	]);
+	assert.deepEqual(
+		data.sources,
+		[
+			{ url: "https://www.example.com/a", title: "First page" },
+			{ url: "https://news.example.org/b", title: "Fetched" },
+		],
+		"the pages of one search in its order, the best first",
+	);
 	const read = [
 		calls([toolCall("read", "mcp__exa__web_fetch_exa")]),
-		search("read", "# First page, whole\nURL: https://www.example.com/a/#top"),
+		search("read", "# Fetched, whole\nURL: https://news.example.org/b/#top"),
 	];
 	assert.deepEqual(
 		panelOf([...entries, ...read] as never).sources,
 		[
-			{ url: "https://www.example.com/a/#top", title: "First page, whole" },
-			{ url: "https://news.example.org/b", title: "Fetched" },
+			{ url: "https://news.example.org/b/#top", title: "Fetched, whole" },
+			{ url: "https://www.example.com/a", title: "First page" },
 		],
-		"a page a search found, then read whole, is one page, however each writes its address",
+		"a page a search found, then read whole, is one page, however each writes its address, and the newest",
 	);
 
 	const out = await html(
