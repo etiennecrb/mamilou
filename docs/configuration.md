@@ -269,15 +269,11 @@ Cliquet keeps each app in a folder of its data, `/data/apps/<login>/<app>`, with
 
 ```bash
 docker compose exec -u nonroot cliquet ls /data/apps/<login>
-docker compose exec -u nonroot cliquet cliquet-server import /data/apps/<login>/<app> --owner family --name <app>
-```
-
-The first line lists the person's apps; `ls /data/apps` lists the logins. The copy is a new app: it has the code and the data as they are then, not the history of their changes. Cliquet refuses it when the family already has an app of that name: give another with `--name`. The original stays the person's until they are removed, so have nobody change it meanwhile, or what they add is lost with it.
-
-The app shares the copy with the family when it next reads the family's apps: at the next start, each night, or when someone opens the Apps page. Until the person is removed, the family has both apps, under the same name. Then remove the person.
-
-This follows Cliquet's code and guide at the commit `compose.yaml` pins, and has not been run on a deployment: copy Cliquet's volume before trying. The import builds the app in a sandbox, so it needs Docker's socket, which the `cliquet` service reaches through a group its entrypoint adds. A command run with `-u nonroot` may not have that group. If the import is refused the socket, run it as the entrypoint runs the server:
-
-```bash
 docker compose exec cliquet sh -c 'exec setpriv --reuid=nonroot --regid=nonroot --groups="$(id -g nonroot),$(stat -c %g /var/run/docker.sock)" -- "$@"' cliquet cliquet-server import /data/apps/<login>/<app> --owner family --name <app>
 ```
+
+The first line lists the person's apps; `ls /data/apps` lists the logins. The import builds the app in a sandbox, so it needs Docker's socket: the second line runs it with the socket's group, as the `cliquet` service's entrypoint runs the server. With `-u nonroot` alone it is refused.
+
+The copy is a new app: it has the code and the data as they are then, not the history of their changes. Cliquet refuses it when the family already has an app of that name: give another with `--name`. The original stays the person's until they are removed, so have nobody change it meanwhile, or what they add is lost with it.
+
+The app shares the copy with the family when it next reads the family's apps: at the next start, each night, or when someone opens the Apps page. Until the person is removed, the family has both apps, under the same name. A removal can't be undone: open the copy to see that its data is there, and copy Cliquet's volume. Then remove the person.
