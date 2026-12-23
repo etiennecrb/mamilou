@@ -7,6 +7,7 @@
 // private key decrypts it (`push-service.ts`).
 import "./instance.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -607,13 +608,14 @@ test("a run whose conversation is erased before it ends is stopped, and its sche
 
 test("a start that erases a run's conversation leaves nothing naming it: not its finished task, nor a deleted schedule", async () => {
 	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const prompt = "Tell me the date, until the next start";
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
 	const agent = await openAgent(clock);
 	let id = 0;
 	const deleted: number[] = [];
 	try {
 		const me = agent.as(OWNER);
-		id = await scheduled(agent, "Tell me the date, until the next start");
+		id = await scheduled(agent, prompt);
 		const proposed = (await itemOf(agent, id))?.schedule.from;
 		assert.ok(proposed !== undefined);
 		await me.schedules.runNow(id);
@@ -643,12 +645,14 @@ test("a start that erases a run's conversation leaves nothing naming it: not its
 		await restarted.close();
 	}
 	assert.deepEqual(naming(path, deleted), []);
+	const [task, ...others] = runTasks(path).filter((candidate) => candidate.input.schedule === id);
+	assert.deepEqual([task?.status, others.length], ["terminal", 0]);
 	assert.deepEqual(
-		runTasks(path)
-			.filter((task) => task.input.schedule === id)
-			.map((task) => [task.status, "conversation" in task.input]),
-		[["terminal", false]],
+		Object.keys(task?.input ?? {}).sort(),
+		["due", "family", "rule", "schedule"],
+		"nor what it was asked, nor who asked",
 	);
+	assert.ok(!readFileSync(path).includes(prompt), "nor does anything else in the file");
 });
 
 test("approving a schedule card in a conversation that was already deleted creates a schedule that never names it", async () => {

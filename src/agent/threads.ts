@@ -475,9 +475,11 @@ const PURGE_SCHEMA_VERSION = 3;
  * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the
  * file.
  *
- * A scheduled run's task, which lives in the app's own conversation (`clocks.ts`), stays, and stops naming an erased
- * conversation once it is over: a run under way still needs it. One that ended after its conversation was erased, as
- * when the app stopped mid-run, stops naming it at the next purge.
+ * A scheduled run's task, which lives in the app's own conversation (`clocks.ts`), stays, but once it is over and its
+ * conversation erased it keeps nothing that names the conversation or a person, or says what was asked: a run under way
+ * still needs that, and nothing reads the input of one that is over. One that ended after its conversation was erased,
+ * as when the app stopped mid-run, or that an older version of the app only took the conversation out of, loses the
+ * rest at the next purge.
  *
  * The marks are read through Pi Durable's storage API, and the rows go in one transaction on a connection with
  * `secure_delete` (`openDatabase`), so the erased text is overwritten rather than left in free pages. Ids are never
@@ -539,9 +541,11 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 				DELETE FROM submissions WHERE conversation_id IN (SELECT id FROM doomed);
 				DELETE FROM tasks WHERE id IN (SELECT id FROM doomed_tasks);
 				DELETE FROM conversations WHERE id IN (SELECT id FROM doomed);
-				UPDATE tasks SET record = json_remove(record, '$.input.conversation')
+				UPDATE tasks SET record = json_remove(record, '$.input.conversation', '$.input.title', '$.input.prompt',
+						'$.input.by', '$.input.changedBy', '$.input.owner')
 					WHERE kind = '${SCHEDULE_RUN_TASK}' AND status = 'terminal'
-						AND json_extract(record, '$.input.conversation') NOT IN (SELECT id FROM conversations);
+						AND NOT EXISTS (
+							SELECT 1 FROM conversations WHERE id = json_extract(tasks.record, '$.input.conversation'));
 			`);
 			const rows = await tx.all<{ id: number }>("SELECT id FROM doomed ORDER BY id");
 			await tx.exec("DROP TABLE doomed; DROP TABLE doomed_tasks; DROP TABLE doomed_documents");

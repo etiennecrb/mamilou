@@ -90,8 +90,10 @@ export function notWhole(revisions: readonly StoredRevision[]): string[] {
 		.map(([document]) => document);
 }
 
-/** The scheduled runs' tasks in the database at `path`, oldest first: their status and their input. */
-export function runTasks(path: string): { status: string; input: { schedule: number; conversation?: number } }[] {
+/** The scheduled runs' tasks in the database at `path`, oldest first: their status and their input, as stored. */
+export function runTasks(
+	path: string,
+): { status: string; input: { schedule: number; conversation?: number; [name: string]: unknown } }[] {
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
 		const rows = db.prepare("SELECT status, record FROM tasks WHERE kind = ? ORDER BY id").all(SCHEDULE_RUN_TASK) as {

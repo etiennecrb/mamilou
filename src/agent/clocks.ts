@@ -59,7 +59,9 @@ type Job = { name: string; rule: Rule; run(tx: Tx, now: number): Promise<void> }
 
 /**
  * A run: its message, which holds its schedule as it was when the run began, when it was due and who asked for it when
- * someone ran it now; its conversation; and whose the schedule was and who last changed it then.
+ * someone ran it now; its conversation; and whose the schedule was and who last changed it then. Once the run is over
+ * and its conversation erased, only what tells nothing of it stays (`purgeDeleted` in `threads.ts`): a new field that
+ * names someone or says what they asked goes there too.
  */
 export type RunInput = ScheduledData & { conversation: ConversationId; owner?: string; changedBy: string };
 

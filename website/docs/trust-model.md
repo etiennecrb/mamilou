@@ -145,7 +145,7 @@ Every save shows as a step, and a note keeps its last 20 versions. The model can
 
 - A deleted conversation is gone at once, and its content is erased at the next start at the latest. What it wrote stays in the notes and their versions, in the documents, and in the record of scheduled runs, without saying which conversation it was. A link to it becomes plain text.
 - When a branch was made from it, all of it stays in the database, hidden, until the branch is deleted too.
-- Its number is forgotten too, by the next start at the latest, but in two places: the list of folders that the sandbox still has to remove, and the record of a scheduled run that Mamilou stopped in the middle of.
+- Its number is forgotten too, by the next start at the latest, but in two places: the list of folders that the sandbox still has to remove, and the record of a scheduled run that Mamilou stopped in the middle of. The record of a finished run then says which task it was of and when it ran, but neither what it was asked nor for whom.
 - What is erased, such as a note emptied from the trash, is overwritten in the database file. SQLite's log beside it may still hold it until the log is reused, or until Mamilou stops.
 - [Backups](backup.md) hold it until they are deleted too.
 
