@@ -40,7 +40,7 @@ const SOURCES_SHOWN = 8;
 
 type PanelNote = { id: number; title: string; edited: boolean };
 
-/** What the overview shows, newest first in each list. */
+/** What the overview shows, newest first in each list; the pictures or pages of one call, in the call's order. */
 export type PanelData = {
 	plan?: PlanStep[];
 	uploads: StoredFile[];
@@ -84,7 +84,7 @@ export function panelOf(entries: readonly EntryRecord[]): PanelData {
 		}
 		const artifact = result.toolName === ARTIFACT_TOOL ? artifactOf(result.details) : undefined;
 		const outputs = artifact === undefined ? assetsOf(result.details).map((kept) => kept.asset) : [artifact];
-		// Backwards, so pictures shown together keep their order at the top of the list.
+		// Backwards, here and for the pages below, so what one call brought keeps its order at the top of the list.
 		for (const output of outputs.toReversed()) {
 			putFirst(data.outputs, output, sameFile);
 		}
@@ -98,7 +98,7 @@ export function panelOf(entries: readonly EntryRecord[]): PanelData {
 		}
 		if (result.toolName.startsWith(WEB_TOOLS)) {
 			const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
-			for (const source of webSourcesOf(text)) {
+			for (const source of webSourcesOf(text).toReversed()) {
 				const key = pageKey(source.url);
 				sources.delete(key);
 				sources.set(key, source);
