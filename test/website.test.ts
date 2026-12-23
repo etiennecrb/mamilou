@@ -46,6 +46,7 @@ test("the site's colours are the app's, in light and in dark", () => {
 
 test("the site has one address, wherever it is written", () => {
 	for (const path of [
+		"README.md",
 		"website/docs/family.md",
 		"website/public/index.html",
 		"website/public/robots.txt",
