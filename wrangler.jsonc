@@ -13,7 +13,10 @@
 {
   "name": "mamilou",
   "compatibility_date": "2026-12-01",
-  // The site has no domain of its own: https://mamilou.<subdomain>.workers.dev serves it.
+  // The site's address is https://mamilou.dev. A deploy attaches the domain, whose zone must be active in the Worker's
+  // Cloudflare account, and Cloudflare makes its DNS record and its certificate. A preview never touches it.
+  // https://mamilou.<subdomain>.workers.dev still serves the site, for the links to it already out there.
+  "routes": [{ "pattern": "mamilou.dev", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": true,
   "assets": {

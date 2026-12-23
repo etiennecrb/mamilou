@@ -5,7 +5,7 @@
 # are the site's own, from public/brand.css. AGENTS.md says how the pages are written.
 [project]
 site_name = "Mamilou docs"
-site_url = "https://mamilou.etienne-dab.workers.dev/docs/"
+site_url = "https://mamilou.dev/docs/"
 site_description = "How to set up Mamilou, the AI assistant your family runs and owns, and how to live with it."
 docs_dir = "docs"
 site_dir = "public/docs"
