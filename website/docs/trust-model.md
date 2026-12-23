@@ -200,6 +200,7 @@ Mamilou chooses it, never the model:
 ### Sharing, hiding and deleting
 
 - **Sharing** an app, or stopping, is its owner's. Mamilou checks with their own account that the app is theirs. The family gets one role in it: `member` if the app has it, or else the one that can do the least. When the app has several, the question says which. With **Share the apps Mamilou makes for me**, off at first, an app that the model makes for them is shared when it is first published.
+- **When a new version takes away the family's role**, the family can't open the app until its owner stops sharing it and shares it again: another role could show more than the family saw. An app that had no roles when it was shared showed the family everything, so Mamilou shares it again by itself once it gets some, under a role chosen the same way.
 - **The `family` account's apps** are shared under every role they have, so everyone can do whatever they allow.
 - **Deleting** takes someone who may make apps, and the app's name typed again. They can delete their own apps and the `family` account's. Another person's app can only be hidden.
 - **Hiding** is for the person alone. The app is folded on their **Apps** page, and the model is no longer told of it in their private conversations. It could still find it, by listing the apps.

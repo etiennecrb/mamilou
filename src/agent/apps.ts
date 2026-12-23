@@ -205,7 +205,7 @@ export function familyApps(deps: AppsDeps) {
 		async unshare(person: string, app: string): Promise<void> {
 			const { login } = await ownApp(person, app);
 			try {
-				await accounts?.unshareFromFamily(login, namePart(app));
+				await sharing.inTurn(async () => accounts?.unshareFromFamily(login, namePart(app)));
 			} catch (error) {
 				throw sharingError(error);
 			}

@@ -26,7 +26,7 @@ import {
 	throughFamily,
 } from "./apps-reach.ts";
 import { APPS_LIST_TOOL } from "./apps-service.ts";
-import type { AppsSharing } from "./apps-sharing.ts";
+import type { AppsSharing, SharedApps } from "./apps-sharing.ts";
 import { type AppsCaller, type CliquetAccounts, callerKey } from "./cliquet-accounts.ts";
 import { removeCliquetPerson } from "./cliquet-leaving.ts";
 import { CliquetPeople, isLeavingLogin } from "./cliquet-people.ts";
@@ -150,7 +150,7 @@ type AppsListsDeps = {
 	context: Context;
 	reach: AppsReach;
 	/** Shares with the family's group what each list read says is still to share with it. */
-	sharing: Pick<AppsSharing, "sharedApps" | "keepShared" | "madeFor" | "shareMade">;
+	sharing: Pick<AppsSharing, "sharedApps" | "keepShared" | "keepOpen" | "madeFor" | "shareMade">;
 	/** The accounts in the deployment's Cliquet; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "logins" | "deleteLeft"> | undefined;
 	/** The Harness clock. */
@@ -213,10 +213,9 @@ export function appsLists(deps: AppsListsDeps) {
 		});
 	}
 
-	/** The apps person `login` reaches, apart (`ReachedApps`), from their list and from what the family's group has. */
-	async function apart(login: string, listed: ReachedApp[]): Promise<ReachedApps> {
+	/** The apps person `login` reaches, apart (`ReachedApps`), from their list and from `shared`, what the family has. */
+	function apart(login: string, listed: ReachedApp[], shared: SharedApps): ReachedApps {
 		const own = listed.filter((row) => row.own === true && row.owner === login);
-		const shared = own.length === 0 ? new Set<string>() : await sharing.sharedApps();
 		return {
 			own: own.map((row) => (shared.has(row.app) ? { ...row, shared: true } : row)),
 			family: listed.filter((row) => !own.includes(row) && throughFamily(row)),
@@ -225,9 +224,10 @@ export function appsLists(deps: AppsListsDeps) {
 
 	/**
 	 * Read person `person`'s list again, as them, with their token for everywhere, and keep it when it changed: the apps
-	 * they reach, apart (`ReachedApps`). One the assistant made for them that is shared only now is in the family's list
-	 * too, read again after it. `undefined` when there is no family's apps service or it could not be read, which leaves
-	 * their list kept as it was. Their account is made at this first need.
+	 * they reach, apart (`ReachedApps`). One shared again since its new version closed it to the family (`keepOpen`), or
+	 * one the assistant made for them that is shared only now, changes the family's list too, read again after it.
+	 * `undefined` when there is no family's apps service or it could not be read, which leaves their list kept as it was.
+	 * Their account is made at this first need.
 	 */
 	async function refreshPerson(person: string): Promise<ReachedApps | undefined> {
 		if (accounts === undefined) {
@@ -248,7 +248,10 @@ export function appsLists(deps: AppsListsDeps) {
 					console.error("the family's apps service answered a person's list_apps with no list; theirs stays as it was");
 					return undefined;
 				}
-				const reached = await apart(login, listed);
+				// The group alone says which of their own apps the family has, asked once they have one.
+				const shared: SharedApps = listed.some((row) => row.own === true) ? await sharing.sharedApps() : new Map();
+				const reached = apart(login, listed, shared);
+				const opened = await sharing.keepOpen(person, login, reached.own, shared);
 				const newlyShared = await sharing.shareMade(person, login, reached.own, made);
 				const theirs = personOf(reached);
 				if (!same((await kept()).people[person], theirs)) {
@@ -260,7 +263,7 @@ export function appsLists(deps: AppsListsDeps) {
 						}
 					}, context);
 				}
-				if (newlyShared) {
+				if (opened || newlyShared) {
 					await refresh();
 				}
 				return reached;
