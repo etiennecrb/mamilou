@@ -1,7 +1,8 @@
 # Check every pull request, then every push to main: the code, the scripts, the commit messages, the app's image built
-# and smoke-tested, the local sandbox's image built and checked with the app's backend on it, and the pages in Chromium
-# and WebKit. Nothing here deploys: a deployment pins a commit of main in a repository of its own, with its fly.toml and
-# its secrets. Never add one here: a variable passed to a step is printed in its log, which anyone can read.
+# and smoke-tested, the local sandbox's image built and checked with the app's backend on it, the pages in Chromium and
+# WebKit, and the public site's docs. Nothing here deploys: a deployment pins a commit of main in a repository of its
+# own, with its fly.toml and its secrets, and Cloudflare builds the site from git itself, as wrangler.jsonc says. Never
+# add a secret here: a variable passed to a step is printed in its log, which anyone can read.
 name: CI
 
 # Every pull request runs every job, whatever it changes: main's ruleset requires `check`, and a workflow a path filter
@@ -197,6 +198,20 @@ jobs:
       - name: Check the pages
         run: node scripts/browser-check.mjs "${ENGINE}"
 
+  # The public site's docs, built with the command Cloudflare builds them with: it fails on a broken link or anchor.
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make a Python environment for the docs' generator
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/docs"
+          echo "${RUNNER_TEMP}/docs/bin" >> "${GITHUB_PATH}"
+      - run: npm run build:docs
+
   commits:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -222,7 +237,7 @@ jobs:
   # renamed without changing the ruleset.
   check:
     if: always()
-    needs: [lint, test, image, sandbox, browsers, commits]
+    needs: [lint, test, image, sandbox, browsers, website, commits]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

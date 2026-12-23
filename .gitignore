@@ -5,6 +5,11 @@ backups/
 public/vendor/
 public/vendor.*/
 public/app.css
+# The site's docs, which npm run build:docs writes from website/docs, with the generator's cache, and what Wrangler keeps
+# while it serves the site.
+website/public/docs/
+website/.cache/
+.wrangler/
 .DS_Store
 .playwright-cli/
 

@@ -1,0 +1,25 @@
+// The public site: static files in website/public, with no Worker code, and the docs, which Zensical builds from
+// website/docs into website/public/docs. Cloudflare Workers Builds deploys it from git, set up once in the Worker named
+// `mamilou`, like `name` below, under Settings > Builds, for production and for previews alike:
+//
+// - Build command: npm run build:docs
+// - Deploy command: npx wrangler deploy. Preview command: npx wrangler preview.
+// - Build variable: SKIP_DEPENDENCY_INSTALL=1. The app's npm packages are not the site's.
+// - Build watch paths: website/* and wrangler.jsonc, so a change to the app builds nothing. Production branch: main.
+//   Every other branch gets a Preview, at https://<branch>-mamilou.<subdomain>.workers.dev, to review it in a browser
+//   before it ships. Cloudflare tells crawlers not to index it.
+//
+// To see the site locally, build the docs, then run `npx wrangler dev`: it applies website/public/_headers too.
+{
+  "name": "mamilou",
+  "compatibility_date": "2026-12-01",
+  // The site has no domain of its own: https://mamilou.<subdomain>.workers.dev serves it.
+  "workers_dev": true,
+  "preview_urls": true,
+  "assets": {
+    "directory": "./website/public",
+    "not_found_handling": "404-page"
+  },
+  // Each branch's build runs `wrangler preview`, which needs this block. The settings above apply to previews too.
+  "previews": {}
+}

@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "npm run build:assets && tsx watch src/server/index.ts",
     "build": "npm run build:assets && tsc -p tsconfig.build.json",
+    "build:docs": "pip install --quiet -r website/requirements.txt && python -m zensical build --strict --config-file website/zensical.toml",
     "build:assets": "node scripts/copy-vendor.mjs && tailwindcss -i styles/app.css -o public/app.css --minify",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json",

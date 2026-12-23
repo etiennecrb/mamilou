@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mamilou.etienne-dab.workers.dev/sitemap.xml
+Sitemap: https://mamilou.etienne-dab.workers.dev/docs/sitemap.xml

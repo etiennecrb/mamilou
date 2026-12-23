@@ -9,6 +9,9 @@ node_modules
 public/app.css
 public/vendor
 test
+website
+wrangler.jsonc
+.wrangler
 *.md
 # Never in the build context, at any depth: a credential, a database or what is not the project (.gitignore says why).
 # Docker matches a pattern from the context's root only, unlike git, so each takes **/ to reach a folder.

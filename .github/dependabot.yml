@@ -42,6 +42,19 @@ updates:
     labels: []
     cooldown:
       default-days: 7
+  # Zensical, which builds the site's docs, and the packages it needs.
+  - package-ecosystem: pip
+    directory: /website
+    schedule:
+      interval: monthly
+    groups:
+      docs:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+    labels: []
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

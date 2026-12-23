@@ -23,6 +23,7 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `scripts/` | `sprite.sh`, the Sprites and how the programs get into them; `sandbox-packages.txt` and `sandbox-requirements.txt`, those programs and Python libraries, which the local sandbox's image installs too; `sandbox-check.sh`, that image checked as the app runs it; `browser-check.mjs`, the pages in real browsers; `copy-vendor.mjs`, the vendored browser libraries; `commit-msg.mjs`, the commit message check; `lint-requirements.txt`, the script linters |
 | `docker/` | The images: `Dockerfile` and the entrypoint that runs the app, beside the Cloudflare Tunnel connector when a tunnel token is set; `sandbox.Dockerfile`, the local sandbox's, one container per conversation; `tailscale-serve.json`, how the compose file's Tailscale container serves the app |
 | `compose.yaml`, `.env.example` | Self-hosting on one machine with Docker Compose: the app, its sandbox image, a way in (Tailscale or Cloudflare) and, in the `apps` profile, the deployment's own Cliquet; and the settings it reads from `.env` |
+| `website/`, `wrangler.jsonc` | The public site, on Cloudflare: `public/`, the landing page, its styles and its pictures, with no build step; `docs/`, the docs' Markdown, which Zensical builds into `public/docs/` with `zensical.toml` and `docs-theme/`; and how Cloudflare builds and serves them |
 | `test/` | `node:test` files, one per area |
 
 ## Commands
@@ -37,6 +38,8 @@ npm run check:ci     # Biome CI, type check, tests and the build: the definition
 npm run lint:scripts # Ruff and ShellCheck on the skills' Python and the shell scripts; pip install -r scripts/lint-requirements.txt
 npm run build:assets # CSS and vendored scripts, after a new Tailwind class or a change in styles/
 npm run build && node scripts/browser-check.mjs chromium   # every page in a real browser
+npm run build:docs   # the site's docs, in a Python environment of your own (python3 -m venv); fails on a broken link
+npx wrangler dev     # the site with its docs and its headers, on localhost:8787
 docker build --platform linux/amd64 -f docker/Dockerfile .
 docker build --platform linux/amd64 -f docker/sandbox.Dockerfile -t mamilou-sandbox . && scripts/sandbox-check.sh
 ```
