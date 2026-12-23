@@ -1,9 +1,10 @@
 // Configuration: where the database lives, which port and interface the app listens on, and which models it runs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { buildModels } from "../src/agent/models.ts";
 
 const appDir = fileURLToPath(new URL("..", import.meta.url));
 
@@ -604,4 +605,20 @@ test(".env.example has a line for every setting compose.yaml reads", () => {
 	const listed = new Set([...text(".env.example").matchAll(/^([A-Z_]+)=/gm)].map(([, name = ""]) => name));
 	assert.ok(read.size > 20);
 	assert.deepEqual([...read].filter((name) => !listed.has(name)).sort(), []);
+});
+
+test("the models and the voices the site's guide says to copy are ones the app takes", async () => {
+	const docs = join(appDir, "website", "docs");
+	const keys = { MISTRAL_API_KEY: "a-key", OPENAI_API_KEY: "a-key" };
+	const found = { MODELS: 0, TRANSCRIPTION: 0, SPEECH: 0 };
+	for (const page of readdirSync(docs).filter((name) => name.endsWith(".md"))) {
+		const lines = readFileSync(join(docs, page), "utf8").matchAll(/^\s*(MODELS|TRANSCRIPTION|SPEECH)='(.*)'$/gm);
+		for (const [line, name = "", value] of lines) {
+			const config = await configWith({ ...keys, [name]: value });
+			found[name as keyof typeof found] += 1;
+			// A model the pinned catalog doesn't have, or a level it doesn't think at, throws here.
+			assert.doesNotThrow(() => buildModels(config.models), `${page}: ${line.trim()}`);
+		}
+	}
+	assert.ok(found.MODELS >= 8 && found.TRANSCRIPTION >= 2 && found.SPEECH >= 2, JSON.stringify(found));
 });

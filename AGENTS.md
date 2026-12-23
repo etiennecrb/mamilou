@@ -59,7 +59,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 - Strict TypeScript, Biome only, with the rules `biome.json` adds. `noUncheckedIndexedAccess` is on. Export only what another module uses.
 - The skills' Python follows `ruff.toml`, and the shell scripts ShellCheck. A disabled check says why, on the line before.
 - Exact dependency versions, `package-lock.json` committed. `@earendil-works/*` and the Sprites packages are pinned on purpose: read their changelogs before a bump, and their `README.md` and `.d.ts` files before using an API, since they are newer than your training. A Pi Durable upgrade may migrate the database forward only: tell the user to copy `./data` first.
-- A new environment variable goes in `src/config.ts` and the table in `docs/configuration.md`; `process.env` is read nowhere else.
+- A new environment variable goes in `src/config.ts` and the table in `docs/configuration.md`; `process.env` is read nowhere else. One that `compose.yaml` passes on also goes in `.env.example` and in `website/docs/settings.md`, which tests check.
 - All interface text goes through `src/i18n.ts`, in English and in French with **tu**. The assistant's name is `{assistant}` in the copy and `assistantName()` in code, never written in.
 - No inline style, event handler or CDN: the CSP allows only the app's own files. Basecoat components first, Tailwind classes otherwise. Check a layout at desktop width, at 390 px and on an emulated phone.
 - A third-party service comes in through its MCP server. A hand-written tool never has a credential in reach.
@@ -102,7 +102,24 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 
 - `npm run check:ci` and `npm run lint:scripts` pass, and every CI job with them: `check` passes only when all do.
 - A change a person sees is tried in a browser, in an instance of your own.
-- `docs/configuration.md` changes with what a person configures, `docs/trust-model.md` with a boundary, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision. `README.md` is the project's front page: it changes only with what Mamilou is, never with each feature.
+- `website/docs/` changes with a button, a command, a setting or a limit it names. `docs/configuration.md` changes with what a person configures, `docs/trust-model.md` with a boundary, `skills/app-guide/` with how a capability works, and `ARCHITECTURE.md` with an architectural decision. `README.md` is the project's front page: it changes only with what Mamilou is, never with each feature.
+
+## The site's docs
+
+`website/docs/` is two guides, and `docs/` stays the exact reference they link to:
+
+- **The administrator guide** is for the one person who runs Mamilou. They know Linux, Docker and a terminal, and may hand the page to a coding agent. It says what is Mamilou's own, briefly, and nothing they know already.
+- **The user guide** is for the whole family, who may never have used an assistant. It takes them by the hand.
+
+Both keep to these rules:
+
+- One page for one thing to do. It has front matter with a `description` of 21 to 156 characters and a `lucide/` `icon`, a title, a sentence that says what the page is for, and one line in the `nav` of `zensical.toml`.
+- Nothing goes in unless it was run, or read at its source. A price or a provider's term has its link and the day it was read, a duration is measured, and what nobody has tried says so.
+- "You" is the person who runs Mamilou, except in the user guide. There, nobody is asked to know how the family gets in: only "Where your data goes" names a sign-in service, and what each person must do to get in is in the message that "Your family" gives to send. A button has the interface's English words, in bold.
+- Tailscale and Cloudflare Access are two equal ways in. What differs between them is in tabs, `=== "Tailscale"` then `=== "Cloudflare Access"`, always with these names in this order: the reader's choice then follows them from page to page.
+- A block of code says by its look what to do with it: ```` ```bash ```` is typed in a terminal, and ```` ```ini title=".env" ```` goes in the file it names. A quote, `>`, is a message to send to Mamilou.
+- In the user guide, `<div class="steps" markdown>` goes around a numbered list of steps. `!!! warning` is for what can hurt, `??? note` for what most readers can skip, and there is no other aside. `website/docs/stylesheets/docs.css` lists the rest.
+- A picture is of the real app, with the made-up family of the landing page (Alex and Sam, their teenager Noa, and Mia, who is 8 and has no account), or a drawing in the landing page's style. It comes once in light and once in dark, and its alternative text says what it shows.
 
 ## Data and writing
 
