@@ -1,12 +1,14 @@
-// The public site, in website/: its colours are the app's, and its docs list every page they have. What only the
-// generator can tell, such as a broken link between two docs, CI's `website` job checks by building them.
+// The public site, in website/: its colours are the app's, its pages keep to the policy _headers sets, and its docs list
+// every page they have. What only the generator can tell, such as a broken link between two docs, CI's `website` job
+// checks by building them.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+const PAGES = ["website/public/index.html", "website/public/404.html"];
 /** The site's address, as the docs' settings give it. */
 const SITE = new URL(/^site_url = "([^"]+)"/m.exec(read("website/zensical.toml"))?.[1] ?? "").origin;
 
@@ -34,20 +36,80 @@ test("the site's colours are the app's, in light and in dark", () => {
 	}
 	const names = schemes.map(([ours]) => colours(ours).map(([name]) => name));
 	assert.deepEqual(names[0], names[1], "each colour has its light and its dark value");
+	const [, tile] = /<rect fill="(#\w+)"/.exec(read("website/public/favicon.svg")) ?? [];
+	assert.equal(
+		tokens(read("website/public/styles.css"), ":root {").get("leaf"),
+		tile,
+		"the bands are the logo's green",
+	);
 });
 
 test("the site has one address, wherever it is written", () => {
-	for (const path of ["website/docs/family.md", "website/public/robots.txt", "website/public/sitemap.xml"]) {
+	for (const path of [
+		"website/docs/family.md",
+		"website/public/index.html",
+		"website/public/robots.txt",
+		"website/public/sitemap.xml",
+	]) {
 		const text = read(path);
 		assert.ok(text.includes(`${SITE}/`), `${path} doesn't name ${SITE}`);
 		assert.doesNotMatch(text.replaceAll(SITE, ""), /\.workers\.dev/, path);
 	}
 });
 
-test("the site's styles ask nothing of another host", () => {
-	for (const path of ["website/public/brand.css", "website/docs/stylesheets/docs.css"]) {
+test("the site's own pages need nothing their policy refuses, and nothing of another host", () => {
+	for (const path of PAGES) {
+		const html = read(path);
+		assert.doesNotMatch(html, /<style|\sstyle=|\son[a-z]+=/, `${path}: an inline style or handler`);
+		for (const [tag] of html.matchAll(/<script[^>]*>/g)) {
+			assert.match(tag, /\ssrc="\//, `${path}: ${tag}`);
+		}
+		for (const [, tag = "", url = ""] of html.matchAll(
+			/<(link|script|img|source|use)\b[^>]*\s(?:href|src|srcset)="([^"]+)"/g,
+		)) {
+			// The canonical address is the one link that names a host, the site's own.
+			assert.ok(/^[/#]/.test(url) || url.startsWith(`${SITE}/`), `${path}: ${tag} ${url}`);
+		}
+	}
+	for (const path of ["website/public/brand.css", "website/public/styles.css", "website/docs/stylesheets/docs.css"]) {
 		assert.doesNotMatch(read(path), /url\(["']?(?:https?:)?\/\/|@import/, path);
 	}
+});
+
+test("every file the site's own pages and styles name is there", () => {
+	for (const path of [...PAGES, "website/public/brand.css", "website/public/styles.css"]) {
+		const text = read(path);
+		const named = [
+			...text.matchAll(/(?:href|src|srcset)="(\/[^"#?]*)|url\("(\/[^"]+)"\)|"https:\/\/mamilou\.[^"/]+(\/[^"]*)"/g),
+		]
+			.map(([, attribute, url, absolute]) => attribute ?? url ?? absolute ?? "")
+			// A srcset may name one picture in several widths: "/house.webp 1600w, /house-2400.webp 2400w".
+			.flatMap((value) => value.split(/,\s*/).map((candidate) => candidate.replace(/\s.*$/, "")));
+		for (const url of named) {
+			// The docs are built, not committed: their own test reads their Markdown.
+			const file = url.startsWith("/docs/")
+				? `website/docs/${url.slice("/docs/".length).replace(/\/$/, "") || "index"}.md`
+				: `website/public${url === "/" ? "/index.html" : url}`;
+			assert.ok(existsSync(join(ROOT, file)), `${path}: ${url}`);
+		}
+	}
+});
+
+test("a link to a part of the same page finds it, and the styles mark each part that the bar names", () => {
+	for (const path of PAGES) {
+		const html = read(path);
+		const parts = new Set([...html.matchAll(/\sid="([\w-]+)"/g)].map(([, id]) => id));
+		for (const [, id] of html.matchAll(/\shref="#([\w-]+)"/g)) {
+			assert.ok(parts.has(id), `${path}: #${id}`);
+		}
+	}
+	const bar = /<nav class="[^"]*\bparts\b[\s\S]*?<\/nav>/.exec(read("website/public/index.html"))?.[0] ?? "";
+	const named = [...bar.matchAll(/href="(#[\w-]+)"/g)].map(([, link]) => link);
+	const marked = [...read("website/public/styles.css").matchAll(/\.parts \[href="(#[\w-]+)"\]/g)].map(
+		([, link]) => link,
+	);
+	assert.ok(named.length > 0);
+	assert.deepEqual(marked, named);
 });
 
 const DOCS = "website/docs";
@@ -78,4 +140,11 @@ test("the docs' page of settings has every setting of .env.example, and no page 
 			}
 		}
 	}
+	const shown = [...read("website/public/index.html").matchAll(/<b>([A-Z_]+)=<\/b>/g)].map(([, name = ""]) => name);
+	assert.ok(shown.length > 0);
+	assert.deepEqual(
+		shown.filter((name) => !settings.includes(name)),
+		[],
+		"the landing page's extract of .env",
+	);
 });

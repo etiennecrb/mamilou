@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Mamilou, the AI assistant your family owns</title>
+		<meta name="description" content="An AI assistant for everyone at home, on a computer of your own. Ask it anything, keep your conversations to yourself, and share the shopping list." />
+		<meta name="theme-color" content="#1c7247" />
+		<link rel="canonical" href="https://mamilou.etienne-dab.workers.dev/" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://mamilou.etienne-dab.workers.dev/" />
+		<meta property="og:title" content="Mamilou, the AI assistant your family owns" />
+		<meta property="og:description" content="An AI assistant for everyone at home, on a computer of your own. Ask it anything, keep your conversations to yourself, and share the shopping list." />
+		<meta property="og:image" content="https://mamilou.etienne-dab.workers.dev/og.jpg" />
+		<meta property="og:image:alt" content="Mamilou, the AI assistant your family owns, and a drawing of a house cut open, with a family in its rooms" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="preload" href="/fonts/bricolage-grotesque-5.3.2-latin.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="/fonts/inter-5.3.2-latin.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="stylesheet" href="/brand.css" />
+		<link rel="stylesheet" href="/styles.css" />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to the content</a>
+
+		<header class="leaf bar">
+			<div class="wrap top">
+				<a class="brand" href="/">
+					<svg class="icon mark" aria-hidden="true"><use href="/icons.svg#mark" /></svg>
+					Mamilou
+				</a>
+				<nav class="top-links parts" aria-label="On this page">
+					<a href="#features">Features</a>
+					<a href="#self-hosted">Self-hosted</a>
+					<a href="#faq">FAQ</a>
+				</nav>
+				<nav class="top-links" aria-label="Docs and code">
+					<a href="/docs/">Docs</a>
+					<a href="https://github.com/etiennecrb/mamilou">
+						<svg class="icon github" aria-hidden="true"><use href="/icons.svg#github" /></svg>
+						<span>GitHub</span>
+					</a>
+				</nav>
+			</div>
+		</header>
+
+		<main id="main">
+			<div class="leaf hero-band">
+				<div class="wrap hero">
+					<h1>The AI assistant your family owns</h1>
+					<div class="hero-side">
+						<p class="lead">
+							Homework, holidays, dinner, a letter to the landlord: ask Mamilou, on your phone or your laptop. Everyone at
+							home has a space of their own, and shares what they like. It all runs on a computer of yours.
+						</p>
+						<p class="actions">
+							<a class="button" href="/docs/install/">Set it up</a>
+							<a class="button quiet" href="#features">See what it does</a>
+						</p>
+					</div>
+				</div>
+			</div>
+			<figure class="wrap hero-shots">
+				<div class="desk">
+					<picture class="cat">
+						<source media="(prefers-color-scheme: dark)" srcset="/art/cat-dark.webp" />
+						<img src="/art/cat-light.webp" width="440" height="260" alt="" />
+					</picture>
+					<picture class="screen">
+						<!-- Hidden on a phone, where it names the other picture's file, so that nothing more is fetched. -->
+						<source media="(width < 52rem) and (prefers-color-scheme: dark)" srcset="/shots/phone-quiz-dark.webp" />
+						<source media="(width < 52rem)" srcset="/shots/phone-quiz-light.webp" />
+						<source media="(prefers-color-scheme: dark)" srcset="/shots/conversation-dark.webp" />
+						<img src="/shots/conversation-light.webp" width="2240" height="1400" fetchpriority="high" alt="Alex’s screen, on a laptop. In a conversation shared with the family, Mamilou suggests a lunch that suits seven people and what each of them can’t eat. Sam asks for what is missing to go on the shopping list, and the list is open beside it, sorted by shelf." />
+					</picture>
+					<picture class="phone">
+						<source media="(prefers-color-scheme: dark)" srcset="/shots/phone-quiz-dark.webp" />
+						<img src="/shots/phone-quiz-light.webp" width="780" height="1560" alt="Noa’s phone. Mamilou quizzes Noa on atoms and ions before a chemistry test, with three answers to tap." />
+					</picture>
+				</div>
+				<figcaption class="small">The screens on this page are the real app. The family and its conversations are made up.</figcaption>
+			</figure>
+
+			<section class="wrap ask" id="features" aria-labelledby="what-title">
+				<div class="ask-side">
+					<h2 id="what-title">Ask it anything</h2>
+					<p class="lead">Pick a question to see the answer.</p>
+					<div class="prompts" role="radiogroup" aria-labelledby="what-title">
+						<label class="of-noa">
+							<input type="radio" name="ask" value="photos" checked />
+							<span class="face" aria-hidden="true"></span>
+							<span class="prompt"><b>Learn</b> <span>Where do the northern lights get their colours?</span></span>
+						</label>
+						<label class="of-alex">
+							<input type="radio" name="ask" value="map" />
+							<span class="face" aria-hidden="true"></span>
+							<span class="prompt"><b>Go</b> <span>How long is the drive to the cabin?</span></span>
+						</label>
+						<label class="of-sam">
+							<input type="radio" name="ask" value="dates" />
+							<span class="face" aria-hidden="true"></span>
+							<span class="prompt">
+								<img src="/shots/letter.webp" width="240" height="182" loading="lazy" alt="The school’s letter, held on the fridge by two magnets." />
+								<b>Plan</b> <span>Can you put these dates in our calendar?</span>
+							</span>
+						</label>
+						<label class="of-alex">
+							<input type="radio" name="ask" value="made" />
+							<span class="face" aria-hidden="true"></span>
+							<span class="prompt"><b>Make</b> <span>An invitation for Mia’s birthday, 23 January, 2 to 5?</span></span>
+						</label>
+					</div>
+				</div>
+				<div class="answers">
+					<figure class="to-photos">
+						<picture class="window">
+							<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/ask-photos-phone-dark.webp" width="780" height="1490" />
+							<source media="(width < 40rem)" srcset="/shots/ask-photos-phone-light.webp" width="780" height="1490" />
+							<source media="(prefers-color-scheme: dark)" srcset="/shots/ask-photos-dark.webp" />
+							<img src="/shots/ask-photos-light.webp" width="1200" height="1457" loading="lazy" alt="Noa asks where the northern lights get their colours. Mamilou answers in two sentences, above four real views of them: a green ribbon over the snow, red above green from the space station, green over a lake, and green and mauve over a forest." />
+						</picture>
+						<figcaption class="small">Real photos, each with its credit.</figcaption>
+					</figure>
+					<figure class="to-map">
+						<picture class="window">
+							<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/ask-map-phone-dark.webp" width="780" height="1177" />
+							<source media="(width < 40rem)" srcset="/shots/ask-map-phone-light.webp" width="780" height="1177" />
+							<source media="(prefers-color-scheme: dark)" srcset="/shots/ask-map-dark.webp" />
+							<img src="/shots/ask-map-light.webp" width="1200" height="1457" loading="lazy" alt="Alex asks how long the drive to the cabin is. Mamilou answers with the time and the distance, above a map of the route." />
+						</picture>
+						<figcaption class="small">A map that you can zoom and move, right in the conversation.</figcaption>
+					</figure>
+					<figure class="to-dates">
+						<picture class="window">
+							<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/ask-dates-phone-dark.webp" width="780" height="1600" />
+							<source media="(width < 40rem)" srcset="/shots/ask-dates-phone-light.webp" width="780" height="1600" />
+							<source media="(prefers-color-scheme: dark)" srcset="/shots/ask-dates-dark.webp" />
+							<img src="/shots/ask-dates-light.webp" width="1200" height="1457" loading="lazy" alt="Sam sends a letter from Mia’s school. Mamilou finds two dates in it, says that the parents’ evening is on a Tuesday, when Sam works late, and shows both events with a button to add them." />
+						</picture>
+						<figcaption class="small">Nothing goes in the calendar before you say so.</figcaption>
+					</figure>
+					<figure class="to-made">
+						<picture class="window">
+							<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/ask-made-phone-dark.webp" width="780" height="1264" />
+							<source media="(width < 40rem)" srcset="/shots/ask-made-phone-light.webp" width="780" height="1264" />
+							<source media="(prefers-color-scheme: dark)" srcset="/shots/ask-made-dark.webp" />
+							<img src="/shots/ask-made-light.webp" width="1200" height="1457" loading="lazy" alt="Alex asks for an invitation to Mia’s ninth birthday. Mamilou hands over a drawing of a fox, a hedgehog, a rabbit and an owl in party hats, around a cake, with the date and the time." />
+						</picture>
+						<figcaption class="small">A picture, a letter, a spreadsheet: you get the file.</figcaption>
+					</figure>
+				</div>
+			</section>
+
+			<section class="wrap all" aria-labelledby="all-title">
+				<h2 id="all-title">And everything else you’d expect</h2>
+				<ul class="things">
+					<li>
+						<h3>Talk to it</h3>
+						<p>Dictate a question, and listen to the answer.</p>
+					</li>
+					<li>
+						<h3>Send it to the web</h3>
+						<p>It reads the pages, and shows its sources.</p>
+					</li>
+					<li>
+						<h3>Let it remember</h3>
+						<p>In notes that you can read, correct or delete.</p>
+					</li>
+					<li>
+						<h3>Keep a project together</h3>
+						<p>Its conversations, notes and files, in one place.</p>
+					</li>
+					<li>
+						<h3>Give it a routine</h3>
+						<p>“Every Sunday, plan our dinners.”</p>
+					</li>
+					<li>
+						<h3>Carry on anywhere</h3>
+						<p>Start on the phone, finish on the laptop.</p>
+					</li>
+				</ul>
+			</section>
+
+			<section class="wrap rooms" aria-labelledby="rooms-title">
+				<div class="stack rooms-text">
+					<h2 id="rooms-title">Everyone has a room of their own</h2>
+					<p class="lead">
+						Mamilou knows who it is talking to. What you tell it is yours, until you choose to share it.
+					</p>
+					<div class="walk" role="radiogroup" aria-labelledby="walk-as">
+						<span id="walk-as">Walk in as</span>
+						<label class="of-alex"><input type="radio" name="walk" value="alex" checked /><span class="face" aria-hidden="true"></span>Alex</label>
+						<label class="of-sam"><input type="radio" name="walk" value="sam" /><span class="face" aria-hidden="true"></span>Sam</label>
+						<label class="of-noa"><input type="radio" name="walk" value="noa" /><span class="face" aria-hidden="true"></span>Noa</label>
+					</div>
+					<div class="seen">
+						<p class="for-alex">
+							Alex is planning Sam’s birthday, and has hidden the present under the bed. Mamilou won’t give the surprise away.
+						</p>
+						<p class="for-sam">
+							Sam is after a good book for tonight. Alex’s shutters are closed, and Sam has no idea why.
+						</p>
+						<p class="for-noa">
+							Noa is revising on the top bunk. In the app, nobody else can open those conversations, parents included.
+						</p>
+					</div>
+				</div>
+				<div class="house">
+					<div class="house-in">
+						<picture>
+							<source media="(prefers-color-scheme: dark)" srcset="/art/house-dark.webp 1600w, /art/house-dark-2400.webp 2400w" sizes="(width < 40rem) 154vw, 44rem" />
+							<img src="/art/house-light.webp" srcset="/art/house-light.webp 1600w, /art/house-light-2400.webp 2400w" sizes="(width < 40rem) 154vw, 44rem" width="1600" height="920" loading="lazy" alt="A drawing of a house cut open, in ink and watercolour. Upstairs, Alex works at a desk with a present hidden under the bed, Sam reads in an armchair, and Noa, a teenager in headphones, lies on the top bunk with a phone, above a guitar. Downstairs, there is a kitchen with a list on the fridge, a long table with flowers, and a dog asleep in front of the sofa. In the attic, a cat sleeps on a small green computer." />
+						</picture>
+						<picture class="shut shut-alex">
+							<source media="(prefers-color-scheme: dark)" srcset="/art/shut-alex-dark.webp" />
+							<img src="/art/shut-alex-light.webp" width="408" height="315" loading="lazy" alt="" />
+						</picture>
+						<picture class="shut shut-sam">
+							<source media="(prefers-color-scheme: dark)" srcset="/art/shut-sam-dark.webp" />
+							<img src="/art/shut-sam-light.webp" width="369" height="315" loading="lazy" alt="" />
+						</picture>
+						<picture class="shut shut-noa">
+							<source media="(prefers-color-scheme: dark)" srcset="/art/shut-noa-dark.webp" />
+							<img src="/art/shut-noa-light.webp" width="408" height="315" loading="lazy" alt="" />
+						</picture>
+					</div>
+				</div>
+			</section>
+
+			<section class="shared" aria-labelledby="shared-title">
+				<div class="wrap">
+					<div class="shared-text">
+						<h2 id="shared-title">One assistant for the whole family</h2>
+						<p class="lead measure">
+							Most assistants are made for one person. Mamilou is made for a family: what you share, everyone can ask about
+							and add to. It is the downstairs of the house, with the list on the fridge and the big table.
+						</p>
+					</div>
+					<div class="cards">
+						<article class="card wide">
+							<div class="card-text">
+								<div class="faces" aria-hidden="true">
+									<span class="of-alex"><span class="face"></span></span>
+									<span class="of-sam"><span class="face"></span></span>
+									<span class="of-noa"><span class="face"></span></span>
+								</div>
+								<h3>Talk to it together</h3>
+								<p>
+									Share a conversation, and everyone writes in it, each under their own name. Mamilou answers all of you, so
+									there is one plan instead of four.
+								</p>
+								<p class="small">A conversation is yours alone until you share it.</p>
+							</div>
+							<picture>
+								<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/together-phone-dark.webp" width="780" height="1580" />
+								<source media="(width < 40rem)" srcset="/shots/together-phone-light.webp" width="780" height="1580" />
+								<source media="(prefers-color-scheme: dark)" srcset="/shots/together-dark.webp" />
+								<img src="/shots/together-light.webp" width="1300" height="1310" loading="lazy" alt="A conversation called Weekend at the lake, marked as shared. Alex asks what to do there, Sam wants no early start, Noa wants pizza and the playlist. Mamilou answers each by name, and puts it all in one plan." />
+							</picture>
+						</article>
+						<article class="card">
+							<h3>It knows the family</h3>
+							<p>
+								Say once that Noa can’t eat peanuts, and dinner ideas take it into account, whoever asks. It is all in one
+								note, which you can read and correct.
+							</p>
+							<picture>
+								<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/family-phone-dark.webp" width="780" height="1006" />
+								<source media="(width < 40rem)" srcset="/shots/family-phone-light.webp" width="780" height="1006" />
+								<source media="(prefers-color-scheme: dark)" srcset="/shots/family-dark.webp" />
+								<img src="/shots/family-light.webp" width="1200" height="1086" loading="lazy" alt="The family’s note, with a part for each person: Alex works from home on Fridays, Sam is vegetarian and works late on Tuesdays, Noa is allergic to peanuts, Mia loves books about animals." />
+							</picture>
+						</article>
+						<article class="card">
+							<h3>It reads the papers for you</h3>
+							<p>
+								The insurance contract, the letter from school, the oven’s manual: add them once, and anyone can ask what is in
+								them.
+							</p>
+							<picture>
+								<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/document-phone-dark.webp" width="780" height="1688" />
+								<source media="(width < 40rem)" srcset="/shots/document-phone-light.webp" width="780" height="1688" />
+								<source media="(prefers-color-scheme: dark)" srcset="/shots/document-dark.webp" />
+								<img src="/shots/document-light.webp" width="1200" height="1132" loading="lazy" alt="Noa’s bike was stolen: does the insurance cover it? Mamilou asks to read the home insurance contract, Alex allows it, and the answer is yes, up to £400, with the page it is on and the two things to do." />
+							</picture>
+						</article>
+						<article class="card apps">
+							<div class="card-text">
+								<h3>It makes the small apps you need</h3>
+								<p>
+									A weekend away, the chores, the shopping list: say what you need, and Mamilou builds it. Tick things off on your
+									phone, or just tell the assistant. It is the same list.
+								</p>
+								<p class="small">The apps run on <a href="https://cliquet.dev">Cliquet</a>, Mamilou’s sister project.</p>
+							</div>
+							<div class="app-shots">
+								<picture class="app-screen">
+									<source media="(width < 40rem) and (prefers-color-scheme: dark)" srcset="/shots/lake-phone-dark.webp" width="780" height="1268" />
+									<source media="(width < 40rem)" srcset="/shots/lake-phone-light.webp" width="780" height="1268" />
+									<source media="(prefers-color-scheme: dark)" srcset="/shots/lake-dark.webp" />
+									<img src="/shots/lake-light.webp" width="1500" height="1500" loading="lazy" alt="An app for a weekend at the lake. It shows the days to go, how much is ready and how much is left to spend, a chart of the costs, how far each person is with their tasks, and the plan." />
+								</picture>
+								<picture class="phone">
+									<source media="(prefers-color-scheme: dark)" srcset="/shots/phone-list-dark.webp" />
+									<img src="/shots/phone-list-light.webp" width="780" height="1560" loading="lazy" alt="The shopping list on Sam’s phone, with a button to tap for each thing found." />
+								</picture>
+							</div>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section class="self" id="self-hosted" aria-labelledby="self-title">
+				<div class="wrap">
+					<div class="self-top">
+						<div class="stack">
+							<h2 id="self-title">Self-hosted, multi-user, BYOK</h2>
+							<p class="lead">
+								For whoever runs things at home. Bring your own keys, from one AI provider or several, and run Mamilou on
+								your own machine: one Node process, one SQLite file, and Docker Compose.
+							</p>
+							<p class="actions">
+								<a class="button" href="/docs/install/">Install it</a>
+								<a class="button quiet" href="/docs/install/#with-a-coding-agent">Let a coding agent do it</a>
+							</p>
+						</div>
+						<img class="computer" src="/art/computer-dark.webp" width="1200" height="878" loading="lazy" alt="A drawing of a sideboard at night, with a plant, a lamp and a small green computer. A cat is asleep on the computer." />
+					</div>
+					<div class="files">
+						<div class="file">
+							<p class="file-name">.env</p>
+							<pre><code><i># Your own keys, one or several</i>
+<b>ANTHROPIC_API_KEY=</b>your-key
+<b>MISTRAL_API_KEY=</b>your-key
+
+<i># The models each person can pick</i>
+<b>MODELS=</b>'{"default":"everyday",…}'
+
+<i># You, then the family</i>
+<b>OWNER_EMAIL=</b>alex@example.com
+<b>FAMILY=</b>sam@example.com,<wbr>noa@example.com
+
+<i># The way in, and the apps</i>
+<b>COMPOSE_PROFILES=</b>tailscale,apps</code></pre>
+						</div>
+						<div class="file">
+							<p class="file-name">Terminal</p>
+							<pre><code><span class="command">git clone https://github.com/etiennecrb/<wbr>mamilou.git ~/mamilou</span>
+<span class="command">cd ~/mamilou</span>
+<span class="command">cp .env.example .env</span>
+<i># Fill in .env, then:</i>
+<span class="command">docker compose up -d --build</span></code></pre>
+						</div>
+						<div class="file">
+							<p class="file-name">Or tell your coding agent</p>
+							<p class="say">
+								Set up Mamilou on this machine. Clone https://github.com/etiennecrb/<wbr>mamilou to ~/mamilou, then follow “With a
+								coding agent” in website/docs/<wbr>install.md.
+							</p>
+						</div>
+					</div>
+					<dl class="points">
+						<div>
+							<dt>BYOK</dt>
+							<dd>Anthropic, OpenAI, Mistral, Google, Fireworks, OpenRouter. You pay them, and Mamilou adds nothing.</dd>
+						</div>
+						<div>
+							<dt>Multi-user</dt>
+							<dd>Everyone has their own conversations, notes and connectors, and the monthly limit you set.</dd>
+						</div>
+						<div>
+							<dt>Multi-surface</dt>
+							<dd>One web app that installs on phones, tablets and computers, with notifications.</dd>
+						</div>
+						<div>
+							<dt>Your own way in</dt>
+							<dd>Tailscale, Cloudflare Access, or the proxy you already run. No port to open.</dd>
+						</div>
+						<div>
+							<dt>MCP</dt>
+							<dd>Add any remote server, for everyone or for one person, and say what each tool may do.</dd>
+						</div>
+						<div>
+							<dt>Sandboxed</dt>
+							<dd>Commands run in a container for each conversation, without network, keys or database.</dd>
+						</div>
+						<div>
+							<dt>Backed up</dt>
+							<dd>Everything lives in Docker volumes. One script saves them all, every night.</dd>
+						</div>
+						<div>
+							<dt>AGPL 3.0</dt>
+							<dd>In TypeScript, and in the open. Read it, change it, keep it.</dd>
+						</div>
+					</dl>
+					<p class="small">
+						To answer, Mamilou sends what you ask to the provider you chose. The web, maps, the calendar and dictation each take
+						a key of their own, and each is optional. <a href="/docs/your-data/">See where your data goes</a>.
+					</p>
+				</div>
+			</section>
+
+			<section class="ask-more" id="faq" aria-labelledby="questions-title">
+				<div class="wrap questions">
+					<h2 id="questions-title">Fair questions</h2>
+					<div>
+						<details open>
+							<summary>What does it cost?</summary>
+							<p>
+								Mamilou is free. You pay an AI provider for what your family uses: about $9 a month for ten conversations a
+								day, with the model we measured.
+								<a href="/docs/models/#what-it-costs">See the others, and how to set a limit</a>.
+							</p>
+						</details>
+						<details>
+							<summary>Do I need to be good with computers?</summary>
+							<p>
+								To use it, no: open the link, and say hello. To set it up, yes: one of you should be at ease with Linux and
+								Docker, or have a coding agent that is.
+							</p>
+						</details>
+						<details>
+							<summary>Which AI is behind it?</summary>
+							<p>
+								The one you choose, from several providers. The model runs on their computers and answers through yours. One
+								that runs at home too isn’t supported yet.
+								<a href="/docs/models/">Compare the providers</a>.
+							</p>
+						</details>
+						<details>
+							<summary>Is it for children too?</summary>
+							<p>
+								For teenagers, yes: they get the same assistant as you, and you can limit what they spend and what they
+								make. There is no children’s mode, so it isn’t made for a young child alone. Some AI providers have a minimum
+								age, so <a href="/docs/models/">check yours</a>.
+							</p>
+						</details>
+						<details>
+							<summary>Why not share one account at an AI company?</summary>
+							<p>
+								Everyone would read everyone’s conversations, and its memory would mix you all up. Here, each person has their
+								own, and what you share is truly shared.
+							</p>
+						</details>
+						<details>
+							<summary>Is it ready?</summary>
+							<p>
+								It is a young project, so expect a rough edge here and there. What you put in it is looked after: every step of
+								a conversation is saved as it happens, a change to a note or an app can be undone, and a short script
+								<a href="/docs/backup/">backs everything up</a> every night.
+							</p>
+						</details>
+						<details>
+							<summary>What if the project stops?</summary>
+							<p>
+								Yours keeps running: it is on your computer, and so is everything you put in it. The licence lets anyone carry
+								the project on.
+							</p>
+						</details>
+						<details>
+							<summary>Is there one I don’t have to run myself?</summary>
+							<p>No. Mamilou answers to your family because your family runs it.</p>
+						</details>
+					</div>
+				</div>
+			</section>
+
+			<section class="leaf end" aria-labelledby="end-title">
+				<div class="wrap stack">
+					<h2 id="end-title">Make room for Mamilou</h2>
+					<p class="lead">One of you sets it up. The others open a link, and say hello.</p>
+					<p class="actions">
+						<a class="button" href="/docs/">Read the docs</a>
+						<a class="button quiet" href="https://github.com/etiennecrb/mamilou">Read the code</a>
+					</p>
+				</div>
+			</section>
+		</main>
+
+		<footer class="wrap foot">
+			<p class="measure">
+				Mamilou is free software, under the
+				<a href="https://github.com/etiennecrb/mamilou/blob/main/LICENSE">AGPL 3.0</a>. This site sets no cookies and
+				counts no visitors.
+			</p>
+			<nav aria-label="Footer">
+				<a href="/docs/">Docs</a>
+				<a href="https://github.com/etiennecrb/mamilou">GitHub</a>
+				<a href="https://github.com/etiennecrb/mamilou/blob/main/SECURITY.md">Report a security problem</a>
+			</nav>
+		</footer>
+	</body>
+</html>
