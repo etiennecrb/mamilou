@@ -40,16 +40,21 @@ const UNREACHED = { conversations: {} as never, follow: async () => {}, store: {
 /** Why nothing is made for a person removed, or acts as them, while their account waits to be deleted. */
 const REMOVED = /a person was removed, and their account in Cliquet is still to be deleted/;
 
+/** What stands between the app and the faux Cliquet's embed API: `send` gives a request, `METHOD /path`, its answer. */
+type Through = (request: string, send: () => Promise<Response>) => Promise<Response>;
+
 /**
  * A faux Cliquet, with the accounts and the family's apps over it in a fresh Harness, as the agent composes them: each
  * call of the apps service goes as its caller, with the token the accounts keep for them. `sent` lists the embed API's
- * requests so far, `setDown` makes the embed API unreachable, as when Cliquet is down, and `hold` holds a PUT.
+ * requests so far, `setDown` makes the embed API unreachable, as when Cliquet is down, `setThrough` answers its
+ * requests otherwise, and `hold` holds a PUT.
  */
 async function setUp() {
 	const faux = fauxCliquet({ seeded: true });
 	const sent: string[] = [];
 	let down = false;
 	let held: { match: RegExp; reached: () => void; until: Promise<void> } | undefined;
+	let through: Through = (_request, send) => send();
 	const reach: typeof fetch = async (input, init) => {
 		if (down) {
 			throw new TypeError("fetch failed");
@@ -62,7 +67,7 @@ async function setUp() {
 			reached();
 			await until;
 		}
-		return faux.fetch(input, init);
+		return through(`${init?.method ?? "GET"} ${path}`, () => faux.fetch(input, init));
 	};
 	const harness = await Harness.open(
 		new MemoryStorage(),
@@ -115,6 +120,9 @@ async function setUp() {
 		cliquet: cliquetEmbed({ url: DEV_CLIQUET_URL, token: faux.embedToken, fetch: faux.fetch }),
 		setDown: (on: boolean) => {
 			down = on;
+		},
+		setThrough: (next: Through = (_request, send) => send()) => {
+			through = next;
 		},
 		/** Hold the next PUT whose path matches `match`, once it is `reached`, until it is released. */
 		hold: (match: RegExp) => {
@@ -291,6 +299,56 @@ test("while Cliquet is down the account waits to be deleted: nothing acts as the
 		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/);
 		await accounts.retell();
 		assert.equal(sent.filter((request) => request.startsWith("DELETE")).length, 1, "once Cliquet confirmed, no more");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("a proxy that answers 404 while Cliquet restarts deletes nothing: the lists kept stay, and so does the account's mark", async (t) => {
+	const family = await setUp();
+	const { harness, accounts, apps, cliquet, setThrough, remove, docs } = family;
+	t.mock.method(console, "error", () => {});
+	const proxys = async () => new Response("404 page not found\n", { status: 404 });
+	try {
+		await withZoe(family);
+		const before = await docs();
+		setThrough(proxys);
+		await apps.refresh();
+		assert.equal(await apps.refreshPerson(ZOE), undefined);
+		assert.deepEqual(await docs(), before);
+
+		setThrough((request, send) => (request === "DELETE /people/zoe" ? proxys() : send()));
+		await remove(ZOE);
+		assert.ok(await cliquet.getPerson("zoe"));
+		assert.deepEqual((await docs()).people?.deleting, { zoe: { address: ZOE, email: ZOE, made: true } });
+		setThrough();
+		await accounts.retell();
+		assert.equal(await cliquet.getPerson("zoe"), undefined, "the next round deletes it");
+		assert.equal((await docs()).people?.deleting, undefined);
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("a proxy's 404 on the family's group never has it made again, with nobody but the family's account in it", async (t) => {
+	const family = await setUp();
+	const { harness, accounts, sent, cliquet, setThrough } = family;
+	t.mock.method(console, "error", () => {});
+	try {
+		await withZoe(family);
+		const before = await cliquet.getGroup(FAMILY_GROUP);
+		assert.deepEqual(before?.members.map((member) => member.login).sort(), ["family", "leo", "zoe"]);
+		sent.length = 0;
+		setThrough(async (request, send) =>
+			request === "GET /groups/family-group" ? new Response("404 page not found\n", { status: 404 }) : send(),
+		);
+		await accounts
+			.connection({ person: MIA, scope: "own" })
+			.token()
+			.catch(() => {});
+		assert.ok(sent.includes("GET /groups/family-group"));
+		assert.ok(!sent.includes("PUT /groups/family-group"));
+		assert.deepEqual(await cliquet.getGroup(FAMILY_GROUP), before, "everyone is in it, with the apps they shared");
 	} finally {
 		await harness.close(context);
 	}
