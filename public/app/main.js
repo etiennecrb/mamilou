@@ -20,6 +20,7 @@ import "./notes.js";
 import "./library.js";
 import "./sidebar.js";
 import "./connection.js";
+import "./toast.js";
 import "./settings.js";
 import "./notifications.js";
 import "./search.js";

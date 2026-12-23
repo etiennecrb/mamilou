@@ -15,8 +15,8 @@
 // a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the composer's
 // pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast
 // as a page comes back to the foreground while its stream reconnects; and a person removed from the family once their
-// address was typed. What a context changes is its own, but for the faux apps service's one app, which the contexts
-// take turns with (`withApp`).
+// address was typed, and the notice that says so, which a finger pushes up and away. What a context changes is its own,
+// but for the faux apps service's one app, which the contexts take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -1515,6 +1515,54 @@ async function checkNewTabs({ page, name, at, check }) {
 		opened.every(({ tab, stayed }) => tab && stayed),
 		JSON.stringify(opened),
 	);
+}
+
+/**
+ * A finger on the notice `page` shows: pulled down, it stays where it is; pushed up, even once pulled down first, it
+ * follows, then leaves upwards, off the whole screen. The finger is slow enough that how far it goes decides, not how
+ * fast.
+ */
+function pushesNotice(page) {
+	return page.evaluate(async () => {
+		const toast = document.querySelector("#toaster .toast");
+		// Only a finger the browser saw can be captured.
+		toast.setPointerCapture = () => {};
+		const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+		const top = () => toast.getBoundingClientRect().top;
+		const { x, y, height } = toast.getBoundingClientRect();
+		const finger = (type, dy) =>
+			toast.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					pointerType: "touch",
+					isPrimary: true,
+					clientX: x + 60,
+					clientY: y + 20 + dy,
+				}),
+			);
+		const drag = async (...places) => {
+			finger("pointerdown", 0);
+			for (const dy of places) {
+				finger("pointermove", dy);
+				await sleep(50);
+			}
+			const moved = Math.round(top() - y);
+			finger("pointerup", places.at(-1));
+			return moved;
+		};
+		const pulled = await drag(15, 30, 45, 60);
+		await sleep(700);
+		const stays = toast.isConnected && Math.abs(top() - y) < 1;
+		const pushed = await drag(15, -15, -40, -60);
+		// Each frame's place until it is gone.
+		const tops = [y + pushed];
+		for (const started = Date.now(); toast.isConnected && Date.now() - started < 5000; ) {
+			tops.push(top());
+			await new Promise(requestAnimationFrame);
+		}
+		const upwards = tops.every((at, index) => index === 0 || at <= tops[index - 1] + 1);
+		return { pulled, stays, pushed, gone: !toast.isConnected, upwards, bottom: Math.round(tops.at(-1) + height) };
+	});
 }
 
 async function sweep(
@@ -3270,11 +3318,18 @@ async function sweep(
 	await named(base, leaver, `Leaver ${leaver}`);
 	const usagePage = await look("/usage");
 	const removed = await removesPerson(usagePage, leaver);
+	at("pushing the notice of it away");
+	const notice = removed.ok ? await pushesNotice(usagePage) : {};
 	await usagePage.close();
 	check(
 		`${name}: a person is removed once their address is typed in the dialog, and the page says so`,
 		removed.ok,
 		JSON.stringify(removed),
+	);
+	check(
+		`${name}: a notice pulled down stays, and one pushed up follows the finger and leaves by the top of the screen`,
+		notice.pulled === 0 && notice.stays && notice.pushed === -60 && notice.gone && notice.upwards && notice.bottom <= 0,
+		JSON.stringify(notice),
 	);
 
 	check(`${name}: no error after the interactions`, errors.length === 0, errors.slice(0, 3).join(" || "));
