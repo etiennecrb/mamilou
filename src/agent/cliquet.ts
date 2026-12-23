@@ -1,7 +1,7 @@
 // The deployment's own Cliquet, through its embed API (Cliquet's website/docs/guides/self-hosting/embed.md): the app
-// makes each person's account and mints their tokens there, makes the family's group and shares apps with it. Cliquet
-// runs in embed mode beside the app, and takes CLIQUET_EMBED_TOKEN, which acts as anyone on it, so the token and the
-// secrets it mints are never logged, and go nowhere but Cliquet's address.
+// makes each person's account and mints their tokens there, makes the family's group and shares apps with it, and moves
+// an app to another account. Cliquet runs in embed mode beside the app, and takes CLIQUET_EMBED_TOKEN, which acts as
+// anyone on it, so the token and the secrets it mints are never logged, and go nowhere but Cliquet's address.
 
 import type { McpConnection } from "./mcp-connection.ts";
 
@@ -79,6 +79,12 @@ export type CliquetEmbed = {
 	shareWithGroup(group: string, owner: string, app: string, role?: string): Promise<void>;
 	/** Takes the owner's app back from the group, under every role. */
 	unshareFromGroup(group: string, owner: string, app: string): Promise<void>;
+	/**
+	 * Moves the owner's published app to the account `to`, named `name` there, with its data, its history and its shares
+	 * with the groups `to` is in. It may take longer than the timeout and still be done. Rejects with a 404 for an app
+	 * the owner has no more, as when it is sent again after one that was done, and on a Cliquet older than the call.
+	 */
+	moveApp(owner: string, app: string, to: string, name: string): Promise<void>;
 };
 
 type Call = { method: "GET" | "PUT" | "POST" | "DELETE"; path: string[]; body?: unknown };
@@ -153,6 +159,9 @@ export function cliquetEmbed(options: { url: string; token: string; fetch?: type
 		},
 		async unshareFromGroup(group, owner, app) {
 			await call({ method: "DELETE", path: ["groups", group, "apps", owner, app] });
+		},
+		async moveApp(owner, app, to, name) {
+			await call({ method: "POST", path: ["apps", owner, app, "move"], body: { owner: to, name } });
 		},
 	};
 }
