@@ -120,7 +120,9 @@ export async function fakeDocker(options: { program: (container: FakeContainer) 
 	const attached = new Map<string, Socket>();
 	const waits = new Map<string, http.ServerResponse[]>();
 	const kills = new Map<string, () => void>();
-	const state = { tooOld: false, missingImage: false, lostVolume: false, chunkSize: 0 };
+	// `speaks` is the API version it says in every answer. Docker refuses a call to a newer one; Podman takes any, and
+	// leaves out what it does not know.
+	const state = { speaks: "1.57", podman: false, missingImage: false, lostVolume: false, chunkSize: 0 };
 	let next = 0;
 
 	const find = (key: string) =>
@@ -200,9 +202,13 @@ export async function fakeDocker(options: { program: (container: FakeContainer) 
 			const body = text === "" ? undefined : JSON.parse(text);
 			const method = request.method ?? "GET";
 			calls.push({ method, path, version, query: url.searchParams, body });
-			if (state.tooOld) {
+			response.setHeader("Api-Version", state.speaks);
+			if (state.podman) {
+				response.setHeader("Libpod-Api-Version", "5.7.0");
+			}
+			if (!state.podman && version.localeCompare(state.speaks, "en", { numeric: true }) > 0) {
 				reply(response, 400, {
-					message: `client version ${version} is too new. Maximum supported API version is 1.43`,
+					message: `client version ${version} is too new. Maximum supported API version is ${state.speaks}`,
 				});
 				return;
 			}

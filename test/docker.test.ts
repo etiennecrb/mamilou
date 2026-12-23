@@ -130,14 +130,28 @@ test("a container whose connections to Docker are cut ends with no exit code, an
 	}
 });
 
-test("Docker older than Engine 26, and a socket that is not there, fail with what to do", async () => {
+test("Docker older than Engine 26, Podman, and a socket that is not there, fail with what to do", async () => {
 	const docker = await fakeDocker({ program: () => upper });
 	try {
-		docker.state.tooOld = true;
+		const engine = new DockerEngine(docker.socket);
+		docker.state.speaks = "1.44";
 		await assert.rejects(
-			new DockerEngine(docker.socket).imageArch("mamilou-sandbox:latest"),
-			/the sandbox needs Docker Engine 26 or later \(API 1\.45\), and this one is older: upgrade Docker/,
+			engine.imageArch("mamilou-sandbox:latest"),
+			/the sandbox needs Docker Engine 26 or later \(API 1\.45\), and this one speaks API 1\.44/,
 		);
+		// It takes the call all the same, and would mount every conversation's folder in each container.
+		docker.state.speaks = "1.41";
+		docker.state.podman = true;
+		const refused =
+			/the sandbox needs Docker Engine 26 or later \(API 1\.45\): Podman, which speaks API 1\.41, does not work/;
+		await assert.rejects(engine.imageArch("mamilou-sandbox:latest"), refused);
+		docker.state.missingImage = true;
+		await assert.rejects(engine.imageArch("mamilou-sandbox:latest"), refused, "whatever it answers");
+		docker.state.missingImage = false;
+		for (const speaks of ["1.45", "1.100", "2.0"]) {
+			docker.state.speaks = speaks;
+			assert.equal(await engine.imageArch("mamilou-sandbox:latest"), "amd64", speaks);
+		}
 		await assert.rejects(
 			new DockerEngine(join(docker.socket, "..", "missing.sock")).imageArch("mamilou-sandbox:latest"),
 			/no Docker socket at .*missing\.sock: is Docker running, and DOCKER_SOCKET its socket\?/,

@@ -204,7 +204,7 @@ The key never expires. Whoever has it can read and change that calendar, and not
 
 ## The shell on Docker
 
-Without a Fly account, the shell runs on the machine's own Docker, Engine 26 or later, on x86-64 or ARM64 (a Raspberry Pi, Apple Silicon). Build the sandbox image from the repository, then set `DOCKER_SOCKET`:
+Without a Fly account, the shell runs on the machine's own Docker, Engine 26 or later, on x86-64 or ARM64 (a Raspberry Pi, Apple Silicon). An older one is refused. So is Podman, which doesn't work: it would show each conversation every other's files. Build the sandbox image from the repository, then set `DOCKER_SOCKET`:
 
 ```bash
 docker build -f docker/sandbox.Dockerfile -t mamilou-sandbox:latest .
