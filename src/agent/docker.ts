@@ -2,8 +2,9 @@
 //
 // The app never runs the `docker` command, which its image does not have, and needs no library for this: Node's HTTP
 // client speaks to the socket. Every call goes through API version 1.45, Docker Engine 26's, the first that mounts one
-// subfolder of a volume. An older daemon refuses that version, rather than mount the whole volume, with every
-// conversation's folder, into each container.
+// subfolder of a volume. An engine whose API is older is refused, rather than let mount the whole volume, with every
+// conversation's folder, into each container: an older Docker refuses that version itself, but Podman takes it, and
+// leaves out what it does not know.
 
 import http from "node:http";
 import type { Socket } from "node:net";
@@ -241,6 +242,12 @@ export class DockerEngine {
 					timeout: CALL_TIMEOUT_MS,
 				},
 				(response) => {
+					const refused = tooOld(response);
+					if (refused !== undefined) {
+						response.resume();
+						reject(refused);
+						return;
+					}
 					readBody(response).then((text) => {
 						const status = response.statusCode ?? 0;
 						if (status < 200 || status >= 300) {
@@ -273,14 +280,7 @@ export class DockerEngine {
 		} catch {
 			// Not JSON: the text as it is.
 		}
-		said = said.slice(0, 300);
-		if (status === 400 && said.includes("too new")) {
-			return new DockerError(
-				status,
-				`the sandbox needs Docker Engine 26 or later (API ${API_VERSION}), and this one is older: upgrade Docker. It said: ${said}`,
-			);
-		}
-		return new DockerError(status, `Docker answered ${status} to ${method} ${path}: ${said}`);
+		return new DockerError(status, `Docker answered ${status} to ${method} ${path}: ${said.slice(0, 300)}`);
 	}
 
 	/** Why the socket could not be reached, in words that say what to fix. */
@@ -297,6 +297,20 @@ export class DockerEngine {
 		}
 		return error;
 	}
+}
+
+/** Why the engine that gave an answer can't run the sandbox: the API it speaks, as each answer says, is too old. */
+function tooOld({ headers }: http.IncomingMessage): Error | undefined {
+	const speaks = headers["api-version"];
+	if (typeof speaks !== "string" || speaks.localeCompare(API_VERSION, "en", { numeric: true }) >= 0) {
+		return undefined;
+	}
+	const needs = `the sandbox needs Docker Engine 26 or later (API ${API_VERSION})`;
+	return new Error(
+		headers["libpod-api-version"] === undefined
+			? `${needs}, and ${headers.server ?? "this one"} speaks API ${speaks}`
+			: `${needs}: Podman, which speaks API ${speaks}, does not work`,
+	);
 }
 
 function readBody(response: http.IncomingMessage): Promise<string> {

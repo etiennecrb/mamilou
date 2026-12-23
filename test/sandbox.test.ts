@@ -691,16 +691,19 @@ test("on Docker, the root setup has no network and only the capabilities to make
 	}
 });
 
-test("on Docker, every call goes through Engine 26's API, and an older Docker stops the setup with a clear message", async () => {
+test("on Docker, every call goes through Engine 26's API, and an older Docker, or Podman, is refused before anything is made", async () => {
 	const { docker, sandbox } = await dockerWith();
 	try {
 		await operate(sandbox.env(target(1)));
 		assert.ok(docker.calls.length > 0);
 		assert.deepEqual([...new Set(docker.calls.map((call) => call.version))], ["1.45"]);
 		const again = await dockerWith({});
-		again.docker.state.tooOld = true;
+		again.docker.state.speaks = "1.44";
 		try {
-			await assert.rejects(again.sandbox.prepare(), /needs Docker Engine 26 or later \(API 1\.45\).*too new/);
+			await assert.rejects(again.sandbox.prepare(), /needs Docker Engine 26 or later \(API 1\.45\).*speaks API 1\.44/);
+			Object.assign(again.docker.state, { speaks: "1.41", podman: true });
+			await assert.rejects(again.sandbox.prepare(), /Podman, which speaks API 1\.41, does not work/);
+			assert.deepEqual([again.docker.volumes.size, again.docker.containers.size], [0, 0]);
 		} finally {
 			again.sandbox.close();
 			await again.docker.close();
