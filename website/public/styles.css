@@ -1,0 +1,1330 @@
+/*
+ * The landing page's look, on brand.css's palette and typefaces. The logo's green opens and closes the page, where there
+ * is something to do. The drawings in art/ have a version for the day and one for the night.
+ */
+:root {
+	/* The logo's tile and its glyph, from favicon.svg: one green in light and dark. */
+	--leaf: #1c7247;
+	--on-leaf: #fafaf9;
+	--round: 1.25rem;
+	--gutter: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	/* The bar that stays in view. */
+	scroll-padding-top: 4rem;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+body {
+	margin: 0;
+	overflow-x: clip;
+	background: var(--background);
+	color: var(--foreground);
+	font: 1.0625rem / 1.6 var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd,
+figure,
+pre {
+	margin: 0;
+	padding: 0;
+}
+
+ul {
+	list-style: none;
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--font-display);
+	text-wrap: balance;
+}
+
+h1 {
+	font-size: clamp(2.5rem, 6.2vw, 4.25rem);
+	font-weight: 700;
+	letter-spacing: -0.025em;
+	line-height: 1.02;
+}
+
+h2 {
+	font-size: clamp(1.875rem, 3.6vw, 2.75rem);
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	line-height: 1.08;
+}
+
+h3 {
+	font-size: 1.3125rem;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
+}
+
+p {
+	text-wrap: pretty;
+}
+
+a {
+	color: var(--primary);
+	text-underline-offset: 0.2em;
+	text-decoration-thickness: from-font;
+}
+
+:focus-visible {
+	outline: 3px solid var(--primary);
+	outline-offset: 3px;
+	border-radius: 0.25rem;
+}
+
+img {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.wrap {
+	width: min(100%, 74rem + 2 * var(--gutter));
+	margin-inline: auto;
+	padding-inline: var(--gutter);
+}
+
+.lead {
+	font-size: clamp(1.0625rem, 1.5vw, 1.1875rem);
+	line-height: 1.55;
+}
+
+.small {
+	color: var(--muted-foreground);
+	font-size: 0.9375rem;
+}
+
+.measure {
+	max-width: 44rem;
+}
+
+.stack > * + * {
+	margin-block-start: 1.25rem;
+}
+
+.icon {
+	width: 1.25rem;
+	height: 1.25rem;
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.icon.github {
+	fill: currentColor;
+	stroke: none;
+}
+
+.icon.mark {
+	stroke-width: 2.4;
+}
+
+.skip {
+	position: absolute;
+	inset-block-start: 0.75rem;
+	inset-inline-start: 0.75rem;
+	z-index: 10;
+	padding: 0.625rem 1rem;
+	border-radius: 0.625rem;
+	background: var(--card);
+	color: var(--foreground);
+	translate: 0 -200%;
+}
+
+.skip:focus {
+	translate: 0 0;
+}
+
+/* The green bands. */
+.leaf {
+	background: var(--leaf);
+	color: var(--on-leaf);
+}
+
+.leaf :focus-visible {
+	outline-color: var(--on-leaf);
+}
+
+/* On the green bands it is white. Elsewhere, a section says otherwise with --button and --on-button. */
+.button {
+	display: inline-flex;
+	min-height: 3rem;
+	align-items: center;
+	justify-content: center;
+	padding: 0.625rem 1.375rem;
+	border: 1.5px solid var(--button, var(--on-leaf));
+	border-radius: 0.75rem;
+	background: var(--button, var(--on-leaf));
+	color: var(--on-button, var(--leaf));
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.button:hover {
+	background: color-mix(in srgb, var(--button, var(--on-leaf)) 86%, #ffffff);
+}
+
+.button.quiet {
+	border-color: color-mix(in srgb, currentcolor 45%, transparent);
+	background: transparent;
+	color: inherit;
+}
+
+.button.quiet:hover {
+	background: color-mix(in srgb, currentcolor 12%, transparent);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+}
+
+/* The first screen: the headline on the green, and the pictures across its edge. */
+.hero-band {
+	padding-block-end: clamp(9rem, 24vw, 19rem);
+}
+
+.top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 0.25rem;
+}
+
+/* The bar stays in view, unless large letters or a low window would make it take too much of the page. */
+@media (width >= 20rem) and (height >= 26rem) {
+	.bar {
+		position: sticky;
+		inset-block-start: 0;
+		z-index: 5;
+	}
+}
+
+.brand {
+	display: inline-flex;
+	min-height: 2.75rem;
+	align-items: center;
+	gap: 0.625rem;
+	color: inherit;
+	font: 700 1.375rem / 1 var(--font-display);
+	letter-spacing: -0.015em;
+	text-decoration: none;
+}
+
+.brand .icon {
+	width: 1.75rem;
+	height: 1.75rem;
+}
+
+.top-links {
+	display: flex;
+	gap: 0.25rem;
+}
+
+/* The last name, not its pill, ends where the page does. */
+.top-links:last-child {
+	margin-inline-end: -0.875rem;
+}
+
+.top-links a,
+.foot a {
+	color: inherit;
+}
+
+.parts {
+	margin-inline-start: auto;
+}
+
+.top-links a {
+	position: relative;
+	isolation: isolate;
+	display: inline-flex;
+	min-height: 4rem;
+	align-items: center;
+	gap: 0.5rem;
+	padding-inline: 0.875rem;
+	font-size: 1rem;
+	font-weight: 500;
+	text-decoration: none;
+}
+
+/* A pill behind the name, well inside the bar: a line on the bar's edge would run into the page. */
+.top-links a::before {
+	position: absolute;
+	inset: calc(50% - 1.0625rem) 0;
+	z-index: -1;
+	border-radius: 2rem;
+	background: color-mix(in srgb, #000000 22%, transparent);
+	content: "";
+	opacity: 0;
+}
+
+@media (hover: hover) {
+	.top-links a:hover::before {
+		opacity: 0.6;
+	}
+}
+
+/* The keyboard's ring goes around the pill: around the link, as tall as the bar, the window would cut it. */
+.top-links a:focus-visible {
+	outline: none;
+}
+
+.top-links a:focus-visible::before {
+	outline: 3px solid currentcolor;
+	opacity: 1;
+}
+
+/* The bar marks the part that is being read, a third of the way down the window, where the browser can tell. */
+@supports (timeline-scope: --ask) {
+	body {
+		timeline-scope: --ask, --all, --rooms, --shared, --self, --more;
+	}
+
+	.ask {
+		view-timeline: --ask;
+	}
+
+	.all {
+		view-timeline: --all;
+	}
+
+	.rooms {
+		view-timeline: --rooms;
+	}
+
+	.shared {
+		view-timeline: --shared;
+	}
+
+	.self {
+		view-timeline: --self;
+	}
+
+	.ask-more {
+		view-timeline: --more;
+	}
+
+	.ask,
+	.all,
+	.rooms,
+	.shared,
+	.self,
+	.ask-more {
+		view-timeline-inset: 33.3% 66.6%;
+	}
+
+	.parts a::before {
+		animation: here 1s linear;
+		animation-timeline: none;
+	}
+
+	.parts [href="#features"]::before {
+		animation-name: here, here, here, here;
+		animation-timeline: --ask, --all, --rooms, --shared;
+	}
+
+	.parts [href="#self-hosted"]::before {
+		animation-timeline: --self;
+	}
+
+	.parts [href="#faq"]::before {
+		animation-timeline: --more;
+	}
+}
+
+@keyframes here {
+	from,
+	to {
+		opacity: 1;
+	}
+}
+
+/* Its edge, once something of the green band passes under it. */
+@supports (animation-timeline: scroll()) {
+	.bar {
+		animation: edge 1s linear both;
+		animation-range: 0 3rem;
+		animation-timeline: scroll();
+	}
+}
+
+@keyframes edge {
+	from {
+		box-shadow: 0 1px 0 transparent;
+	}
+
+	to {
+		box-shadow: 0 1px 0 color-mix(in srgb, currentcolor 25%, transparent);
+	}
+}
+
+.hero {
+	display: grid;
+	gap: 1.5rem clamp(2rem, 6vw, 5rem);
+	padding-block: clamp(2rem, 5vw, 4rem) clamp(2.5rem, 4vw, 3.5rem);
+}
+
+.hero-side {
+	display: grid;
+	gap: 1.75rem;
+	align-content: end;
+}
+
+.hero-shots {
+	position: relative;
+	margin-block-start: clamp(-19rem, -24vw, -9rem);
+}
+
+.screen,
+.phone {
+	display: block;
+	overflow: hidden;
+	background: var(--background);
+}
+
+.screen {
+	border-radius: 0.875rem;
+	box-shadow:
+		0 0 0 1px rgb(28 25 23 / 0.08),
+		0 2.5rem 5rem -1.5rem rgb(28 25 23 / 0.35);
+}
+
+.phone {
+	border: 0.5rem solid #1c1917;
+	border-radius: 2.25rem;
+	box-shadow:
+		0 0 0 1px rgb(255 255 255 / 0.14),
+		0 1.75rem 3.5rem -1rem rgb(28 25 23 / 0.45);
+}
+
+.desk {
+	position: relative;
+}
+
+.hero-shots .phone {
+	position: absolute;
+	inset-block-end: -1rem;
+	inset-inline-end: -0.75rem;
+	width: 19%;
+}
+
+/* It sleeps on the edge of the picture, which is 63% of the way down the drawing: only its tail hangs lower. */
+.cat {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-start: 33%;
+	z-index: 1;
+	width: min(clamp(8.5rem, 15vw, 11.5rem), 60vw);
+	translate: 0 -63.2%;
+}
+
+figcaption {
+	margin-block-start: 1.25rem;
+	text-wrap: balance;
+}
+
+/* A face from the row of three: Alex, Sam, Noa. */
+.face {
+	display: block;
+	width: 2.5rem;
+	aspect-ratio: 1;
+	flex: none;
+	border-radius: 50%;
+	background: url("/art/faces-light.webp") 0 0 / 300% 100%;
+}
+
+.of-sam .face {
+	background-position-x: 50%;
+}
+
+.of-noa .face {
+	background-position-x: 100%;
+}
+
+/* A question to pick, and its answer. */
+.ask {
+	display: grid;
+	gap: 2.5rem clamp(2.5rem, 5vw, 5rem);
+	padding-block: clamp(5rem, 10vw, 8.5rem) clamp(4rem, 8vw, 6.5rem);
+	align-items: center;
+}
+
+.ask-side {
+	display: grid;
+	min-width: 0;
+	gap: 1rem;
+}
+
+/* All of one size, whatever their words. */
+.prompts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr));
+	grid-auto-rows: 1fr;
+	gap: 0.5rem;
+	min-width: 0;
+	max-width: 32rem;
+	margin-block-start: 0.75rem;
+}
+
+.prompts label {
+	position: relative;
+	display: flex;
+	gap: 0.75rem;
+	cursor: pointer;
+}
+
+.prompts .face {
+	align-self: end;
+}
+
+.prompts input,
+.walk input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	appearance: none;
+	border-radius: 1.25rem;
+	cursor: pointer;
+}
+
+.prompt {
+	flex: 1;
+	display: grid;
+	align-content: center;
+	padding: 0.625rem 0.5rem;
+	border-radius: 1.25rem;
+	background: var(--bubble);
+	font-size: 1rem;
+	line-height: 1.4;
+	text-align: center;
+}
+
+.prompt b {
+	font-family: var(--font-display);
+	font-weight: 650;
+}
+
+/* What comes with the question, such as a photo. */
+.prompt img {
+	width: 3.75rem;
+	border-radius: 0.375rem;
+}
+
+.prompts label:hover .prompt {
+	background: var(--input);
+}
+
+.prompts label:has(:checked) .prompt {
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+
+/* They all lie in one cell, so the page doesn't move from one to the next. */
+.answers {
+	position: relative;
+	display: grid;
+}
+
+.answers figure {
+	grid-area: 1 / 1;
+	justify-self: center;
+	width: 100%;
+	max-width: 34rem;
+	opacity: 0;
+	visibility: hidden;
+}
+
+.ask:has([value="photos"]:checked) .to-photos,
+.ask:has([value="map"]:checked) .to-map,
+.ask:has([value="dates"]:checked) .to-dates,
+.ask:has([value="made"]:checked) .to-made {
+	position: static;
+	opacity: 1;
+	visibility: visible;
+}
+
+.window {
+	display: block;
+	overflow: hidden;
+	border-radius: 0.875rem;
+	box-shadow:
+		0 0 0 1px var(--border),
+		0 2rem 4rem -1.75rem rgb(28 25 23 / 0.3);
+}
+
+/* What any assistant does: six things, from one sheet of drawings, three in a row. */
+.all {
+	padding-block-end: clamp(5rem, 10vw, 8rem);
+	text-align: center;
+}
+
+.things {
+	display: grid;
+	/* Two columns, or one where large letters leave no room for two. */
+	grid-template-columns: repeat(auto-fit, minmax(min(max(8rem, 40%), 100%), 1fr));
+	gap: 2.25rem 1rem;
+	max-width: 62rem;
+	margin: clamp(2rem, 4vw, 3.25rem) auto 0;
+}
+
+.things li {
+	display: grid;
+	align-content: start;
+	justify-items: center;
+	gap: 0.375rem;
+}
+
+.things li::before {
+	width: min(10rem, 82%);
+	aspect-ratio: 156 / 140;
+	margin-block-end: 0.375rem;
+	background: url("/art/things-light.webp") 0 0 / 300% 200%;
+	content: "";
+}
+
+.things li:nth-child(3n + 2)::before {
+	background-position-x: 50%;
+}
+
+.things li:nth-child(3n)::before {
+	background-position-x: 100%;
+}
+
+.things li:nth-child(n + 4)::before {
+	background-position-y: 100%;
+}
+
+.things h3 {
+	font-size: 1.1875rem;
+}
+
+.things p {
+	max-width: 16rem;
+	color: var(--muted-foreground);
+	font-size: 1rem;
+	line-height: 1.45;
+	text-wrap: balance;
+}
+
+/* The house: a room each, and shutters on those that are not yours to see. It stands on the next section. */
+.rooms {
+	display: grid;
+	gap: 2rem clamp(2rem, 4vw, 3.5rem);
+	scroll-margin-top: 2rem;
+}
+
+.walk {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.walk > span:first-child {
+	flex-basis: 100%;
+	font-weight: 600;
+}
+
+.walk label {
+	position: relative;
+	display: inline-flex;
+	min-width: 6.875rem;
+	min-height: 2.75rem;
+	align-items: center;
+	gap: 0.625rem;
+	padding: 0.25rem 1.125rem 0.25rem 0.25rem;
+	border: 1.5px solid var(--input);
+	border-radius: 2rem;
+	background: var(--card);
+	cursor: pointer;
+	font-weight: 550;
+}
+
+.walk input {
+	border-radius: inherit;
+}
+
+.walk label:hover {
+	border-color: var(--primary);
+}
+
+.walk label:has(:checked) {
+	border-color: var(--primary);
+	background: var(--primary);
+	color: var(--primary-foreground);
+}
+
+.seen {
+	display: grid;
+}
+
+/* All three share one cell, so the page doesn't move when another person walks in. */
+.seen p {
+	grid-area: 1 / 1;
+	visibility: hidden;
+}
+
+.rooms:has([value="alex"]:checked) .for-alex,
+.rooms:has([value="sam"]:checked) .for-sam,
+.rooms:has([value="noa"]:checked) .for-noa {
+	visibility: visible;
+}
+
+.house {
+	overflow: hidden;
+	align-self: end;
+}
+
+.house-in {
+	position: relative;
+	max-width: 44rem;
+	margin-inline: auto;
+}
+
+/* Each lies over its room, at the place it has in the drawing. */
+.shut {
+	position: absolute;
+	inset-block-start: 46.739%;
+	width: 17%;
+	opacity: 0;
+}
+
+.shut-alex {
+	inset-inline-start: 26.125%;
+}
+
+.shut-sam {
+	inset-inline-start: 42.375%;
+	width: 15.375%;
+}
+
+.shut-noa {
+	inset-inline-start: 57%;
+}
+
+.rooms:has([value="alex"]:checked) :is(.shut-sam, .shut-noa),
+.rooms:has([value="sam"]:checked) :is(.shut-alex, .shut-noa),
+.rooms:has([value="noa"]:checked) :is(.shut-alex, .shut-sam) {
+	opacity: 1;
+}
+
+/* What the family shares. */
+.shared {
+	padding-block: clamp(4rem, 8vw, 6.5rem);
+	background: var(--sidebar);
+}
+
+/* What no other assistant does, so its title is the largest after the page's own. */
+.shared h2 {
+	font-size: clamp(2.125rem, 5vw, 3.5rem);
+	letter-spacing: -0.025em;
+	line-height: 1.04;
+}
+
+.shared-text {
+	display: grid;
+	gap: 1.25rem;
+}
+
+.cards {
+	display: grid;
+	gap: 1.5rem;
+	margin-block-start: clamp(2rem, 4vw, 3rem);
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	overflow: hidden;
+	padding: clamp(1.5rem, 2.6vw, 2rem);
+	padding-block-end: 0;
+	border-radius: var(--round);
+	background: var(--card);
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.card picture {
+	display: block;
+	overflow: hidden;
+	margin-block-start: 1rem;
+}
+
+.card > picture {
+	flex: 1;
+	margin-inline-end: calc(-1 * clamp(1.5rem, 2.6vw, 2rem));
+	padding: 1rem 0 0 1rem;
+	border-radius: 0.875rem 0 0;
+	background: var(--background);
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.card-text {
+	display: grid;
+	gap: 0.875rem;
+}
+
+/* The two cards that matter most: a conversation of several people, and an app made for them. */
+:is(.wide, .apps) h3 {
+	font-size: clamp(1.5rem, 2.6vw, 2rem);
+}
+
+.faces {
+	display: flex;
+	margin-block-end: 0.5rem;
+}
+
+.faces .face {
+	width: min(4rem, 24vw);
+	margin-inline-end: -0.875rem;
+	border: 0.25rem solid var(--card);
+	background-origin: border-box;
+}
+
+/* The app and the phone stand on the card's edge, which cuts them. */
+.app-shots {
+	display: grid;
+	grid-template-columns: 1fr 27%;
+	gap: clamp(1.25rem, 3.5vw, 3rem);
+	align-items: start;
+	max-height: 40rem;
+	margin-block-start: 1rem;
+}
+
+.app-shots picture {
+	margin: 0;
+}
+
+.app-screen {
+	border-radius: 0.875rem 0.875rem 0 0;
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+/* For whoever runs it: dark by day and by night, as a terminal is, in the app's own dark colours. */
+.self {
+	--foreground: #edebe7;
+	--muted-foreground: #a8a39c;
+	--primary: #4cb57e;
+	--primary-foreground: #0e1a13;
+	--border: rgb(255 255 255 / 0.13);
+	--button: var(--primary);
+	--on-button: var(--primary-foreground);
+	padding-block: clamp(4.5rem, 9vw, 7.5rem);
+	background: #1c1917;
+	color: var(--foreground);
+}
+
+.self-top {
+	display: grid;
+	gap: 2.5rem clamp(2.5rem, 5vw, 5rem);
+	align-items: center;
+}
+
+/* What to write, what to type, and what to say to a coding agent. */
+.files {
+	display: grid;
+	gap: 1.25rem;
+	margin-block: clamp(2rem, 4vw, 3rem);
+}
+
+.file {
+	min-width: 0;
+	border-radius: var(--round);
+	background: rgb(0 0 0 / 0.32);
+	box-shadow: 0 0 0 1px var(--border);
+	font: 0.9375rem / 1.7 var(--font-mono);
+}
+
+.file-name {
+	padding: 0.75rem 1.5rem;
+	border-block-end: 1px solid var(--border);
+	color: var(--muted-foreground);
+	font: 0.9375rem / 1.6 var(--font-sans);
+}
+
+.file pre,
+.say {
+	padding: 1.25rem 1.5rem 1.5rem;
+	font: inherit;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+/* One click takes the whole of it. */
+.say {
+	white-space: normal;
+	user-select: all;
+}
+
+/* Browsers give `code` a font of their own. */
+.file code {
+	font: inherit;
+}
+
+.file b {
+	color: #6cc897;
+	font-weight: 400;
+}
+
+.file i {
+	color: var(--muted-foreground);
+	font-style: normal;
+}
+
+/* A command that is too long for a phone goes on under itself. */
+.command {
+	display: inline-block;
+	padding-inline-start: 1.25rem;
+	text-indent: -1.25rem;
+}
+
+.command::before {
+	display: inline-block;
+	width: 1.25rem;
+	color: #6cc897;
+	content: "$";
+	text-indent: 0;
+}
+
+.points {
+	display: grid;
+	gap: 1.75rem 2rem;
+	margin-block-end: 2.5rem;
+}
+
+.points div {
+	padding-block-start: 1rem;
+	border-block-start: 1px solid var(--border);
+}
+
+.points dt {
+	font: 650 1.1875rem / 1.3 var(--font-display);
+	letter-spacing: -0.01em;
+}
+
+.points dd {
+	margin-block-start: 0.375rem;
+	color: var(--muted-foreground);
+	font-size: 1rem;
+	line-height: 1.5;
+}
+
+/* The questions. */
+.ask-more {
+	background: var(--sidebar);
+}
+
+.questions {
+	display: grid;
+	gap: 2rem clamp(2.5rem, 6vw, 5rem);
+	padding-block: clamp(4rem, 8vw, 6.5rem);
+}
+
+.questions details {
+	border-block-end: 1px solid var(--border);
+}
+
+.questions summary {
+	display: flex;
+	gap: 1rem;
+	align-items: center;
+	justify-content: space-between;
+	padding-block: 1.125rem;
+	cursor: pointer;
+	font: 600 1.1875rem / 1.35 var(--font-display);
+	list-style: none;
+}
+
+.questions summary::-webkit-details-marker {
+	display: none;
+}
+
+.questions summary::after {
+	width: 0.625rem;
+	height: 0.625rem;
+	flex: none;
+	margin-inline-end: 0.25rem;
+	border: solid var(--muted-foreground);
+	border-width: 0 2px 2px 0;
+	content: "";
+	rotate: 45deg;
+}
+
+.questions details[open] summary::after {
+	rotate: 225deg;
+}
+
+.questions summary:hover {
+	color: var(--primary);
+}
+
+.questions details p {
+	max-width: 42rem;
+	padding-block-end: 1.375rem;
+	color: var(--muted-foreground);
+}
+
+/* The last band, and the foot. */
+.end {
+	padding-block: clamp(3.5rem, 7vw, 5.5rem);
+}
+
+.end .stack {
+	text-align: center;
+}
+
+.end .actions {
+	justify-content: center;
+	margin-block-start: 2rem;
+}
+
+.foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem 3rem;
+	justify-content: space-between;
+	padding-block: 2rem 2.5rem;
+	color: var(--muted-foreground);
+	font-size: 0.9375rem;
+}
+
+.foot a:hover {
+	color: var(--primary);
+}
+
+.foot nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.5rem;
+}
+
+/* The page for an address that isn't there. */
+.lost {
+	--button: var(--primary);
+	--on-button: var(--primary-foreground);
+	display: grid;
+	min-height: 100dvh;
+	place-content: center;
+	justify-items: center;
+	gap: 1.5rem;
+	padding: var(--gutter);
+	text-align: center;
+}
+
+.lost picture {
+	width: min(24rem, 80vw);
+}
+
+.lost .actions {
+	justify-content: center;
+}
+
+@media (width < 40rem) {
+	/* The house without its garden, so that its rooms can be seen: x 340 to 1380 of the drawing's 1600. */
+	.house {
+		margin-inline: calc(-1 * var(--gutter));
+	}
+
+	.house-in {
+		width: 153.85%;
+		max-width: none;
+		margin-inline-start: -32.7%;
+	}
+
+	.app-shots {
+		grid-template-columns: 1fr;
+	}
+
+	.app-shots .phone {
+		display: none;
+	}
+}
+
+@media (width >= 34rem) {
+	.points {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+
+@media (width >= 44rem) {
+	.things {
+		grid-template-columns: repeat(3, 1fr);
+		gap: 2.75rem 2rem;
+	}
+}
+
+@media (width >= 52rem) {
+	.hero {
+		grid-template-columns: 1.12fr 1fr;
+	}
+
+	/* Its picture is tall: a jump goes straight to it. */
+	.ask {
+		grid-template-columns: 1fr 1.15fr;
+		scroll-margin-top: -3rem;
+	}
+
+	.prompts {
+		grid-template-columns: none;
+		gap: 0.625rem;
+	}
+
+	/* A bubble comes from its face. */
+	.prompt {
+		grid-template-columns: 1fr auto;
+		column-gap: 1rem;
+		padding-inline: 1.125rem;
+		border-end-start-radius: 0.375rem;
+		text-align: start;
+	}
+
+	.prompt > :is(b, span) {
+		grid-column: 1;
+	}
+
+	.prompt img {
+		grid-area: 1 / 2 / span 2;
+	}
+
+	.prompts label:not(:has(:checked)) .prompt > span {
+		color: var(--muted-foreground);
+	}
+
+	.cards {
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.card:is(.wide, .apps) {
+		grid-column: 1 / -1;
+	}
+
+	.card.wide {
+		display: grid;
+		grid-template-columns: 1fr 1.5fr;
+		gap: clamp(2rem, 4vw, 3.5rem);
+	}
+
+	.wide > picture {
+		margin-block-start: 0;
+	}
+
+	.wide .card-text {
+		align-self: center;
+		padding-block-end: clamp(1.5rem, 2.6vw, 2rem);
+	}
+
+	.apps .card-text {
+		max-width: 44rem;
+	}
+
+	.self-top {
+		grid-template-columns: 1.25fr 1fr;
+	}
+
+	.files {
+		grid-template-columns: 1fr 1.2fr;
+	}
+
+	.file:first-child {
+		grid-row: span 2;
+	}
+
+	.questions {
+		grid-template-columns: 1fr 2fr;
+	}
+}
+
+@media (width >= 64rem) {
+	.rooms {
+		grid-template-columns: 1fr 1.6fr;
+	}
+
+	.rooms-text {
+		align-self: center;
+		padding-block-end: 2.5rem;
+	}
+
+	.points {
+		grid-template-columns: repeat(4, 1fr);
+	}
+}
+
+/* On a phone, the page's parts have a row of their own, and only that row stays in view. */
+@media (width < 46rem) {
+	html {
+		scroll-padding-top: 2.75rem;
+	}
+
+	.bar {
+		inset-block-start: -3.5rem;
+	}
+
+	.top {
+		justify-content: space-between;
+	}
+
+	.top-links {
+		margin-inline: -0.875rem;
+	}
+
+	.top-links a {
+		min-height: 3.5rem;
+	}
+
+	.parts {
+		order: 1;
+		flex: 1 0 100%;
+		flex-wrap: wrap;
+		justify-content: space-between;
+	}
+
+	.parts a {
+		min-height: 2.75rem;
+		font-size: clamp(0.875rem, 4vw, 1rem);
+	}
+}
+
+/* On the smallest, GitHub's mark goes without its name, so that the first row stays one row. */
+@media (width < 22rem) {
+	.top-links span {
+		position: absolute;
+		overflow: hidden;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+}
+
+@media (width < 52rem) {
+	/* On a phone, the phone's picture is the one that can be read. */
+	.screen {
+		display: none;
+	}
+
+	.hero-band {
+		padding-block-end: 13rem;
+	}
+
+	.hero-shots {
+		margin-block-start: -13rem;
+	}
+
+	.hero-shots .phone {
+		position: static;
+		width: min(19rem, 86%);
+		margin-inline: auto;
+	}
+
+	figcaption {
+		text-align: center;
+	}
+
+	/* Room for the cat, under the buttons. */
+	.hero {
+		padding-block-end: 4.75rem;
+	}
+
+	.computer {
+		max-width: 32rem;
+		margin-inline: auto;
+	}
+
+	/* The question is the first thing in the phone's picture. */
+	.prompts label .face {
+		display: none;
+	}
+
+	.prompt > span {
+		position: absolute;
+		overflow: hidden;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
+	.prompt img {
+		display: none;
+	}
+
+	/* Each picture has its own height here: only the one shown takes room. */
+	.answers figure {
+		position: absolute;
+		inset: 0 0 auto;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	.phone {
+		border-color: #000000;
+	}
+
+	.face {
+		background-image: url("/art/faces-dark.webp");
+	}
+
+	.things li::before {
+		background-image: url("/art/things-dark.webp");
+	}
+
+	.window {
+		box-shadow: 0 0 0 1px var(--border);
+	}
+
+	.self {
+		background: #0f0f0e;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		scroll-behavior: smooth;
+	}
+
+	.button {
+		transition: background-color 0.15s;
+	}
+
+	.shut {
+		transition: opacity 0.3s;
+	}
+
+	.answers figure {
+		transition:
+			opacity 0.2s,
+			visibility 0.2s;
+	}
+
+	.prompt {
+		transition: background-color 0.15s;
+	}
+
+	.questions summary::after {
+		transition: rotate 0.15s;
+	}
+}
