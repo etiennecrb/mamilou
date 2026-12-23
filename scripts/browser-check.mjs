@@ -2962,6 +2962,7 @@ async function sweep(
 	// from the page, so it need not be in view, after a scroll to the transcript's other end, and its places are read
 	// each frame until they hold still: with motion they pass through places between, without it they take one step.
 	// The transcript grows as the stream's updates make it: content in the live part, then their event.
+	// A glide goes by the clock, for about 200 ms: a machine whose next frame comes later than that draws none of it.
 	at("gliding back to an answer's start and to the latest");
 	const jump = (what, { twice = false, grow = false, back = false } = {}) =>
 		lengthy.evaluate(
@@ -2988,8 +2989,12 @@ async function sweep(
 				const places = new Set();
 				let last = -1;
 				let still = 0;
+				let drawn = performance.now();
+				let slowest = 0;
 				for (let frame = 0; frame < 300 && still < 20; frame++) {
 					await new Promise((resolve) => requestAnimationFrame(resolve));
+					slowest = Math.max(slowest, Math.round(performance.now() - drawn));
+					drawn = performance.now();
 					if (frame === 2 && twice) {
 						button.click();
 					}
@@ -3015,6 +3020,7 @@ async function sweep(
 				const at = question?.getBoundingClientRect().top;
 				return {
 					places: places.size,
+					slowest,
 					fromEnd: Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop),
 					questionAt: at === undefined ? null : Math.round(at - scroller.getBoundingClientRect().top - header),
 					jumpShown: !document.getElementById("jump-latest").hidden,
@@ -3036,18 +3042,27 @@ async function sweep(
 				fromEnd: Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop),
 			};
 		});
-	const backTwice = await jump("start", { twice: true });
+	const glided = (went) => went.places > 2;
+	/** Where a jump went, asked for again when no frame of its glide was drawn, but not when the page cut there. */
+	const glide = async (what, options) => {
+		let went = await jump(what, options);
+		for (let again = 0; again < 5 && !glided(went) && went.slowest > 100; again++) {
+			went = await jump(what, options);
+		}
+		return went;
+	};
+	const backTwice = await glide("start", { twice: true });
 	const heldBack = await afterGrowth();
 	check(
 		`${name}: "Back to the start", clicked twice, glides to the question its answer follows and stops following`,
-		backTwice.places > 2 && Math.abs(backTwice.questionAt - 16) <= 2 && backTwice.jumpShown && heldBack.moved === 0,
+		glided(backTwice) && Math.abs(backTwice.questionAt - 16) <= 2 && backTwice.jumpShown && heldBack.moved === 0,
 		JSON.stringify({ backTwice, heldBack }),
 	);
-	const latest = await jump("latest", { grow: true });
+	const latest = await glide("latest", { grow: true });
 	const followed = await afterGrowth();
 	check(
 		`${name}: "Jump to latest" glides to the end, with what came on the way, and follows again`,
-		latest.places > 2 && latest.fromEnd <= 1 && !latest.jumpShown && followed.fromEnd <= 1,
+		glided(latest) && latest.fromEnd <= 1 && !latest.jumpShown && followed.fromEnd <= 1,
 		JSON.stringify({ latest, followed }),
 	);
 	const leftOnTheWay = await jump("latest", { back: true });
