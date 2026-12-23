@@ -12,6 +12,12 @@ const PAGES = ["website/public/index.html", "website/public/404.html"];
 /** The site's address, as the docs' settings give it. */
 const SITE = new URL(/^site_url = "([^"]+)"/m.exec(read("website/zensical.toml"))?.[1] ?? "").origin;
 
+/** The file behind a path of the site. The docs are built, not committed: theirs is their Markdown. */
+const fileOf = (path: string) =>
+	path.startsWith("/docs/")
+		? `website/docs/${path.slice("/docs/".length).replace(/\/$/, "") || "index"}.md`
+		: `website/public${path === "/" ? "/index.html" : path}`;
+
 /** The custom properties a stylesheet's block sets, from its selector to its closing brace. */
 function tokens(css: string, selector: string): Map<string, string> {
 	const start = css.indexOf(selector);
@@ -87,11 +93,21 @@ test("every file the site's own pages and styles name is there", () => {
 			// A srcset may name one picture in several widths: "/house.webp 1600w, /house-2400.webp 2400w".
 			.flatMap((value) => value.split(/,\s*/).map((candidate) => candidate.replace(/\s.*$/, "")));
 		for (const url of named) {
-			// The docs are built, not committed: their own test reads their Markdown.
-			const file = url.startsWith("/docs/")
-				? `website/docs/${url.slice("/docs/".length).replace(/\/$/, "") || "index"}.md`
-				: `website/public${url === "/" ? "/index.html" : url}`;
-			assert.ok(existsSync(join(ROOT, file)), `${path}: ${url}`);
+			assert.ok(existsSync(join(ROOT, fileOf(url))), `${path}: ${url}`);
+		}
+	}
+});
+
+test("every file, and every page of the site, that the repository's own pages link to or show is there", () => {
+	const pages = readdirSync(ROOT).filter((path) => path.endsWith(".md"));
+	assert.ok(pages.includes("README.md"));
+	for (const path of pages) {
+		const named = [...read(path).matchAll(/\]\(([^)#\s]+)|\s(?:src|srcset)="([^"]+)"/g)].map(
+			([, link, picture]) => link ?? picture ?? "",
+		);
+		for (const name of named) {
+			const file = name.startsWith(`${SITE}/`) ? fileOf(name.slice(SITE.length)) : name;
+			assert.ok(/^[a-z]+:/.test(file) || existsSync(join(ROOT, file)), `${path}: ${name}`);
 		}
 	}
 });
