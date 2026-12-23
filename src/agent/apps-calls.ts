@@ -9,7 +9,7 @@ import { APPS_SERVICE, type MessageKey } from "../i18n.ts";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { FAMILY_LOGIN, ownerPart, stringArgument } from "./apps-model.ts";
-import { type AppsReach, type ReachedApp, remembered, sameApp } from "./apps-reach.ts";
+import { type AppsReach, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import { type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
@@ -86,7 +86,7 @@ function unreachableText(failure: McpFailure): string {
 type AppsCallsDeps = {
 	lists: Pick<AppsLists, "refresh" | "refreshBoth" | "forget">;
 	reach: AppsReach;
-	sharing: Pick<AppsSharing, "noteMade">;
+	sharing: Pick<AppsSharing, "noteMade" | "sharedApps">;
 	/** The accounts in the deployment's Cliquet, and who shares what the assistant makes for them; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade"> | undefined;
 	/** Whom a call acts as, or why nobody may make it. */
@@ -111,7 +111,8 @@ export function appsCalls(deps: AppsCallsDeps) {
 
 	/**
 	 * A new version of an app that holds data waits for a person's yes: a program of `build_app` that publishes an app
-	 * the service's list, asked now, says is published already, or any that publishes when it cannot say.
+	 * the service's list, asked now, says is published already, or any that publishes when it cannot say. The card says
+	 * whose data it is: the person's for an app of theirs that the family does not have, the family's for any other.
 	 */
 	async function newVersion(args: unknown, id: ConversationId): Promise<MessageKey | undefined> {
 		if (!publishes(args)) {
@@ -121,7 +122,6 @@ export function appsCalls(deps: AppsCallsDeps) {
 		if (app === undefined) {
 			return "approvalBecauseNewVersion";
 		}
-		let listed: ReachedApp[] | undefined;
 		try {
 			// As the account that builds it, the family's for one of its apps named from a private conversation: its own
 			// apps are the ones a publish gives a new version. A call nobody may make runs nothing, so it asks nobody: it is
@@ -131,16 +131,22 @@ export function appsCalls(deps: AppsCallsDeps) {
 			if ("refused" in caller) {
 				return caller.why === "unread" ? "approvalBecauseNewVersion" : undefined;
 			}
-			listed = await reach.reached(caller);
+			const listed = await reach.reached(caller);
+			if (listed === undefined) {
+				return "approvalBecauseNewVersion";
+			}
+			// A name alone is the account's own app of that name.
+			const own = listed.find((row) => row.own === true && sameApp(row.app, app));
+			if (own === undefined) {
+				return undefined;
+			}
+			return "person" in caller && !(await sharing.sharedApps()).has(own.app)
+				? "approvalBecauseNewVersionOwn"
+				: "approvalBecauseNewVersion";
 		} catch (error) {
-			console.error("asking the family's apps service which apps are published failed; the publish asks first", error);
-		}
-		if (listed === undefined) {
+			console.error("asking the family's apps service about an app to publish failed; the publish asks first", error);
 			return "approvalBecauseNewVersion";
 		}
-		// A name alone is the account's own app of that name.
-		const own = listed.find((row) => row.own === true && sameApp(row.app, app));
-		return own === undefined ? undefined : "approvalBecauseNewVersion";
 	}
 
 	/** Whom a `build_app` would act as, as a key: the family's account for one refused now, which names a family app. */

@@ -446,6 +446,7 @@ const en = {
 	screenBarred: "The administrator turned off making apps for you.",
 	appOpened: "opening",
 	approvalBecauseNewVersion: "This app holds the family's data: a new version of it is published only once you agree.",
+	approvalBecauseNewVersionOwn: "This app holds your data: a new version of it is published only once you agree.",
 	reviewTitle: "Review {label}",
 	reviewIntroFamily:
 		"It is the family’s: what the server lists and says will be in every conversation, shared ones included. Read it before you confirm. What you confirm is what {assistant} offers, until you refresh its tools.",
@@ -1392,6 +1393,8 @@ const fr: Record<MessageKey, string> = {
 	appOpened: "ouverture",
 	approvalBecauseNewVersion:
 		"Cette app contient des données de la famille : une nouvelle version n’est publiée qu’avec ton accord.",
+	approvalBecauseNewVersionOwn:
+		"Cette app contient tes données : une nouvelle version n’est publiée qu’avec ton accord.",
 	reviewTitle: "Vérifier {label}",
 	reviewIntroFamily:
 		"Il est à la famille : ce que le serveur liste et dit sera dans toutes les conversations, même partagées. Lis-le avant de confirmer. Ce que tu confirmes est ce que {assistant} propose, jusqu’à ce que tu actualises ses outils.",
