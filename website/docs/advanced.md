@@ -35,6 +35,8 @@ FAMILY=sam@example.com
 
     Only the proxy may connect from the addresses in `TRUSTED_PROXIES`, and it must replace the header when someone sends it themselves. Never put your tailnet's addresses there, and don't publish Mamilou's port.
 
+    If Tailscale runs in a container, or with `--tun=userspace-networking`, a device can reach `127.0.0.1` there without going through Serve. Set `HOST=127.0.0.2`, and have Serve connect to that address, as `compose.yaml` does.
+
 `TRUSTED_PROXIES` takes addresses and ranges, with commas between them. Run one app only on the volume `mamilou_data`: SQLite takes one writer. Your service needs [other settings](#without-composeyaml) too.
 
 ## Rootless Docker

@@ -24,7 +24,7 @@ Mamilou is made for one family, behind something that signs people in. On this p
 - Mamilou must be reachable only through the proxy, and the proxy must replace or drop a header of the same name that a client sent. Tailscale Serve does.
 - Trust only the proxy that sets the header, never an address that others connect from too: cloudflared's, whose tunnel anyone may reach, or a private network that other machines share.
 - With `TRUSTED_PROXIES=127.0.0.1`, any program on the machine can pass for anyone. With `compose.yaml`, that address is inside the Tailscale container, out of reach of the machine's other programs.
-- With Tailscale, only `tailscale serve` sets the header. Trust only `127.0.0.1`, where it connects from, never the tailnet's addresses.
+- With Tailscale, only `tailscale serve` sets the header. Trust only `127.0.0.1`, where it connects from, never the tailnet's addresses, and listen [where nothing else connects](advanced.md#your-own-sign-in-proxy).
 - With a Cloudflare tunnel, the Docker image allows only `SIGN_IN=access`. Without a tunnel, it refuses to start without `SIGN_IN`, since whoever reached its port would be the administrator.
 
 ## What each person sees

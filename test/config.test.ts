@@ -5,9 +5,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { buildModels } from "../src/agent/models.ts";
 
 const appDir = fileURLToPath(new URL("..", import.meta.url));
+const text = (name: string) => readFileSync(join(appDir, name), "utf8");
 
 let loads = 0;
 /** A fresh copy of the module, read with these variables set (or unset, for `undefined`). */
@@ -601,13 +603,21 @@ test("the database is app.sqlite in DATA_DIR, whatever the assistant is called",
 });
 
 test(".env.example has a line for every setting compose.yaml reads", () => {
-	const text = (name: string) => readFileSync(join(appDir, name), "utf8");
 	const read = new Set([...text("compose.yaml").matchAll(/\$\{([A-Z_]+)/g)].map(([, name = ""]) => name));
 	// Compose sets this one itself.
 	read.delete("COMPOSE_PROJECT_NAME");
 	const listed = new Set([...text(".env.example").matchAll(/^([A-Z_]+)=/gm)].map(([, name = ""]) => name));
 	assert.ok(read.size > 20);
 	assert.deepEqual([...read].filter((name) => !listed.has(name)).sort(), []);
+});
+
+test("on a tailnet, the app listens where Serve connects, and never on 127.0.0.1", () => {
+	const host = parse(text("compose.yaml"), { merge: true }).services["app-tailscale"].environment.HOST;
+	const serve = JSON.parse(text("docker/tailscale-serve.json"));
+	assert.deepEqual(Object.values(serve.Web), [{ Handlers: { "/": { Proxy: `http://${host}:8080` } } }]);
+	// A device that connects to the app's port on the tailnet's address comes out there, with a header of its own.
+	assert.match(host, /^127\./);
+	assert.notEqual(host, "127.0.0.1");
 });
 
 test("the models and the voices the site's guide says to copy are ones the app takes", async () => {
