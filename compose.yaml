@@ -138,7 +138,7 @@ services:
   # (`docker ps -aq --filter label=cliquet.sandbox=1 | xargs -r docker rm -f`), which it makes again.
   cliquet:
     build:
-      context: https://github.com/etiennecrb/cliquet.git#c2d19f20217657c94705c0222e162e71a5d1099e
+      context: https://github.com/etiennecrb/cliquet.git#0e47767865644712460d5070ec70a260e468cb03
       dockerfile: docker/server.Dockerfile
     image: mamilou-cliquet-server:latest
     profiles: [apps]
@@ -183,7 +183,7 @@ services:
   # The image of Cliquet's sandbox containers, which Cliquet makes: Compose only builds it.
   cliquet-sandbox:
     build:
-      context: https://github.com/etiennecrb/cliquet.git#c2d19f20217657c94705c0222e162e71a5d1099e
+      context: https://github.com/etiennecrb/cliquet.git#0e47767865644712460d5070ec70a260e468cb03
       dockerfile: docker/sandbox.Dockerfile
     image: mamilou-cliquet-sandbox:latest
     profiles: [apps]
