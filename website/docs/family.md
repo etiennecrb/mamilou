@@ -1,5 +1,5 @@
 ---
-description: Add someone and send them the message that gets them in, set what each person may spend, and remove someone who leaves.
+description: Add someone and send them the message that gets them in, set what each person may spend, remove someone, and change the administrator.
 icon: lucide/users
 ---
 
@@ -95,7 +95,13 @@ Notifications may still reach the phone until it is erased.
 Removing a person deletes what they alone could see: private conversations, notes, projects, their scheduled tasks, and every app they own, shared or not. What they shared stays, except their apps.
 
 1. While they can still sign in, they share what the family needs. [Copy the apps](advanced.md#keep-an-app-of-someone-who-leaves) that the family uses.
-2. With Tailscale, take them out of `FAMILY` and of your tailnet, then run `docker compose up -d`. With Cloudflare Access, take them out of the policy, and revoke their sessions too, as for a lost phone.
+2. With Tailscale, take them out of `FAMILY` and of your tailnet, then run `docker compose up -d`: Mamilou refuses to remove someone who is still in `FAMILY`. With Cloudflare Access, take them out of the policy, and revoke their sessions too, as for a lost phone.
 3. In **Family usage and limits**, under **Remove a person**, choose **Remove…** beside their name. You see what goes and what stays before you confirm.
 
-Older [backups](backup.md) still hold their things.
+Older [backups](backup.md) still hold their things. The [trust model](trust-model.md#when-someone-leaves) has the full list of what goes and what stays.
+
+## Change the administrator
+
+Write the new address in `OWNER_EMAIL`, then run `docker compose up -d`. Everything of yours goes to it, private conversations and notes included. That is what you want when your own address changes.
+
+If someone else takes over, they get all of it too: delete first what they shouldn't read. Only your own apps stay yours, if they already use the family's apps. With Tailscale, write your own address in `FAMILY`, to stay in.

@@ -43,7 +43,7 @@ It is JSON, on one line of `.env`, between single quotes:
 ```
 
 `models`
-:   One entry for each model, under a name that your family will read. `model` is the provider, a slash, and the model's own name. The providers are `anthropic`, `openai`, `mistral`, `fireworks`, `google` and `openrouter`.
+:   One entry for each model, under a name that your family will read, so say what it is for. `model` is the provider, a slash, and the model's own name. The providers are `anthropic`, `openai`, `mistral`, `fireworks`, `google` and `openrouter`, and [some others](#another-provider).
 
 `default`
 :   The entry that answers, unless someone picks another in the message box.
@@ -52,10 +52,10 @@ It is JSON, on one line of `.env`, between single quotes:
 :   The entry for small jobs, such as the title of a conversation.
 
 `guard`
-:   The entry that judges the tools you leave [on Auto](connectors.md#what-each-tool-may-do). It is the `default` one unless you say otherwise.
+:   The entry that judges the tools you leave [on Auto](connectors.md#what-each-tool-may-do). Left out, it is the `default` one, and so is `light`.
 
 `thinking`
-:   `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Left out, it is `max`. A model without that level takes the nearest one it has.
+:   `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Left out, it is `max`. A model without that level takes the nearest one it has. It is for conversations: the jobs of `light` and `guard` always think as little as the model allows.
 
 This one adds a third model, for the harder questions:
 
@@ -91,7 +91,9 @@ Entries can come from several providers, each with its key in `.env`. Each provi
 
 The [trust model](trust-model.md#notifications-and-outside-services) has the exact list.
 
-`docker compose up -d` applies a change, and conversations go on where they were. This prints the names Mamilou knows, for `mistral` here:
+`docker compose up -d` applies a change. A conversation follows its entry by name: change its model, and the conversation goes on with the new one. Take the entry out, and it goes on with `default`.
+
+This prints the names Mamilou knows, for `mistral` here:
 
 ```bash
 docker exec mamilou-app node -e 'import("@earendil-works/pi-ai/providers/all").then((m) => console.log(m.builtinModels().getModels("mistral").map((x) => x.id).join("\n")))'
@@ -117,3 +119,20 @@ We measured real conversations with Mistral Large. The other lines are the same 
 In US dollars. **Ten conversations a day with Mistral Large, with five more questions in each, cost about $9 a month.** Long conversations, long documents and a task that runs every day cost more. [Set the limits](family.md#limits).
 
 Some subscriptions include API credit that Mamilou can use: [Claude Max, Ultra and Team](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans), [ChatGPT Pro and Business](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions).
+
+## Another provider
+
+Mamilou knows about forty providers, such as `deepseek`, `groq` or `xai`. We haven't tried most of them. This lists them all:
+
+```bash
+docker exec mamilou-app node -e 'import("@earendil-works/pi-ai/providers/all").then((m) => console.log(m.builtinModels().getProviders().map((x) => x.id).join("\n")))'
+```
+
+Put one in `MODELS` and start Mamilou. It stops, and [its log](troubleshooting.md#a-container-restarts) names the key that is missing, such as `GROQ_API_KEY`. Write it in `.env`, and pass it on to the app with this file, which Docker Compose adds to `compose.yaml`:
+
+```yaml title="compose.override.yaml"
+services:
+  app-tailscale: # or app-cloudflare
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY}
+```

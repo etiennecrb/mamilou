@@ -53,6 +53,8 @@ One Google Calendar that the family shares. Mamilou reads it, and each change wa
 3. In [Google Calendar](https://calendar.google.com), open the calendar's **Settings and sharing**. Share it with the service account's address, with **Make changes to events**. Copy the **Calendar ID**, under **Integrate calendar**.
 4. Under **Family calendar**, paste the whole JSON file and the calendar's ID. Then delete the file.
 
+This key never expires. Whoever has it can read and change that calendar, and nothing else.
+
 ## A voice
 
 Answers can be read aloud without any of this, by the device's own voice, in English and French. For dictation, and a better voice, write these two lines in `.env`, then run `docker compose up -d`:
@@ -73,7 +75,15 @@ Answers can be read aloud without any of this, by the device's own voice, in Eng
     SPEECH='{"baseUrl":"https://api.openai.com/v1","model":"tts-1","voice":"alloy","keyVariable":"OPENAI_API_KEY","pricePerMillionCharacters":15}'
     ```
 
-Each uses the key that `keyVariable` names, and counts what it costs with the price you write.
+`keyVariable` names the setting that holds the key. The prices are in US dollars: Mamilou counts with them, so write your provider's own. A recording stops after 5 minutes.
+
+Read the provider's terms first: how long it keeps a recording, and if it trains on it. Or keep recordings at home, with a server of your own that has OpenAI's API for sound, such as a Whisper in a container beside Mamilou. We haven't tried one. Its address is `https`, or `http` on a private network, and it needs no `keyVariable` if it takes no key:
+
+```ini title=".env"
+TRANSCRIPTION='{"baseUrl":"http://whisper:8000/v1","model":"Systran/faster-whisper-small","pricePerMinute":0}'
+```
+
+Fireworks has no model for sound.
 
 ## Any MCP server
 
@@ -81,14 +91,18 @@ Mamilou takes any remote MCP server on a public `https://` address. It refuses o
 
 Under **Add a connector**, give its name, its address, and one sentence that says what it is for: Mamilou reads it to know when to use it. Then say whose it is:
 
-- **The family's**: one key, for every conversation.
-- **Each person's**: everyone connects their own account, for their private conversations and their own scheduled tasks. If they sign in to it, Mamilou needs its own address. Write it in `.env`, then run `docker compose up -d`:
+- **The family's**: one key, or none, for every conversation. It is sent as you type it, in the header you name. With `Authorization`, most servers want the word `Bearer` and a space before the key.
+- **Each person's**: everyone connects their own account, for their private conversations and their own scheduled tasks. Tick how:
+    - **Their own key**, sent in the header and after the word that you name. To change these later, remove the connector and add it again.
+    - **Their own sign-in**. Some servers then ask for a **Client ID**, which their owner gives you. Mamilou needs its own address for this. Write it in `.env`, then run `docker compose up -d`:
 
-    ```ini title=".env"
-    APP_URL=https://mamilou.example.com
-    ```
+        ```ini title=".env"
+        APP_URL=https://mamilou.example.com
+        ```
 
-**Read the server** lists its tools. Choose what each may do, and confirm.
+**Read the server** lists its tools. Choose what each may do, and confirm. For a connector of each person's, you read it with your own account, which connects you.
+
+Another [Cliquet](https://github.com/etiennecrb/cliquet) is a server like any other. Its apps never show on the **Apps** page.
 
 ## What each tool may do
 
@@ -99,4 +113,4 @@ Under **Add a connector**, give its name, its address, and one sentence that say
 | **Ask** | A card shows what would be sent, and waits |
 | **Never** | Mamilou doesn't have it |
 
-A good rule: **Always** for what only reads, **Ask** for what changes, sends or pays. Each person can be stricter for themselves in **Settings > Connectors**, never looser than you. The **+** menu turns a connector off for one conversation.
+A good rule: **Always** for what only reads, **Ask** for what changes, sends or pays. Each person can be stricter for themselves in **Settings > Connectors**, never looser than you. The **+** menu turns a connector off for one conversation. The tools of the family's apps are on the same page, under **Family apps**.

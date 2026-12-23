@@ -130,10 +130,13 @@ test("the docs' menu lists every page once, and each has the description and the
 	}
 });
 
+/** The settings that a page of the docs explains, each in a row of a table. */
+const explained = (page: string) =>
+	[...read(join(DOCS, page)).matchAll(/^\| `([A-Z_]+)` \|/gm)].map(([, name = ""]) => name).sort();
+
 test("the docs' page of settings has every setting of .env.example, and no page says to write another one", () => {
 	const settings = [...read(".env.example").matchAll(/^([A-Z_]+)=/gm)].map(([, name = ""]) => name);
-	const explained = [...read(join(DOCS, "settings.md")).matchAll(/^\| `([A-Z_]+)` \|/gm)].map(([, name = ""]) => name);
-	assert.deepEqual(explained.sort(), settings.sort());
+	assert.deepEqual(explained("settings.md"), settings.sort());
 	for (const path of docs) {
 		for (const [, block = ""] of read(join(DOCS, path)).matchAll(/```ini title="\.env"\n([\s\S]*?)```/g)) {
 			for (const [, name = ""] of block.matchAll(/^\s*([^\s=]+)=/gm)) {
@@ -148,4 +151,12 @@ test("the docs' page of settings has every setting of .env.example, and no page 
 		[],
 		"the landing page's extract of .env",
 	);
+});
+
+test("the docs' page of other setups has every setting that the app reads and .env doesn't have", () => {
+	const reads = [...read("src/config.ts").matchAll(/\b(?:setting\("|env\.)([A-Z_]+)/g)].map(([, name = ""]) => name);
+	const inEnv = explained("settings.md");
+	assert.ok(reads.length > inEnv.length / 2, "the pattern finds what src/config.ts reads");
+	const others = [...new Set(reads)].filter((name) => !inEnv.includes(name));
+	assert.deepEqual(explained("advanced.md"), others.sort());
 });

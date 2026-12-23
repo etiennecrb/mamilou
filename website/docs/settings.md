@@ -12,7 +12,7 @@ Every line of `.env`. After a change, run `docker compose up -d` in `~/mamilou`.
 | Setting | What it does |
 | --- | --- |
 | `COMPOSE_PROFILES` | What runs: `tailscale` or `cloudflare`, then `apps` for [the family's apps](advanced.md#the-apps-service) |
-| `OWNER_EMAIL` | Your address, as you sign in. It makes you the administrator |
+| `OWNER_EMAIL` | Your address, as you sign in. It makes you the administrator. [What a change does](family.md#change-the-administrator) |
 | `TZ` | The time zone of dates and scheduled tasks. `Europe/Paris` if it is empty |
 | `MODELS` | [Which models answer](models.md#the-models-line). Empty, a scripted one does |
 | `CONNECTOR_KEY` | Seals the keys typed in the app. **Never change it**, or they are lost |
@@ -46,14 +46,14 @@ Only the ones that `MODELS` names need a key.
 | Setting | What it does |
 | --- | --- |
 | `CLIQUET_URL` | Where Cliquet answers. Leave it, or empty it [to run without apps](advanced.md#without-apps) |
-| `CLIQUET_EMBED_TOKEN` | The secret that Mamilou and Cliquet share |
+| `CLIQUET_EMBED_TOKEN` | The secret that Mamilou and Cliquet share, 32 characters or more |
 | `CLIQUET_SECRET_KEY` | Cliquet's own secret |
 
 ## Optional
 
 | Setting | What it does |
 | --- | --- |
-| `ASSISTANT_NAME` | Another name for your assistant, instead of Mamilou |
+| `ASSISTANT_NAME` | Another name for your assistant, instead of Mamilou. 40 characters at most |
 | `APP_URL` | Mamilou's own address, for [services that people sign in to](connectors.md#any-mcp-server) |
 | `TRANSCRIPTION` | [Dictation](connectors.md#a-voice) |
 | `SPEECH` | [A better voice](connectors.md#a-voice) to read answers |
@@ -64,7 +64,7 @@ Only the ones that `MODELS` names need a key.
 | `GOOGLE_MAPS_EMBED_KEY` | [Maps drawn in the answers](connectors.md#maps). Browsers see it |
 | `HOST_DOCKER_SOCKET` | Where Docker listens, for [rootless Docker](advanced.md#rootless-docker) |
 
-The [reference](https://github.com/etiennecrb/mamilou/blob/main/docs/configuration.md) has the exact rules of each one.
+`compose.yaml` sets the others itself: they are in [Other setups](advanced.md#without-composeyaml). When a setting is wrong, Mamilou doesn't start, and [its log names it](troubleshooting.md#a-container-restarts).
 
 ## Switch the way in
 
