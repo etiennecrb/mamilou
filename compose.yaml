@@ -19,8 +19,8 @@
 # The apps profile adds Cliquet. Without it, and with CLIQUET_URL empty, Mamilou runs with no apps.
 #
 # The app and Cliquet each hold the host's Docker socket, to run their sandboxes, and whoever holds it controls the
-# host unless Docker is rootless: docs/trust-model.md says what that costs. Their containers never meet: the app's
-# are named after SANDBOX_NAME (mamilou-<id>), Cliquet's after its prefix (mamilou-cliquet-<login>). A second
+# host unless Docker is rootless: website/docs/trust-model.md says what that costs. Their containers never meet: the
+# app's are named after SANDBOX_NAME (mamilou-<id>), Cliquet's after its prefix (mamilou-cliquet-<login>). A second
 # deployment on the same Docker needs its own of each.
 name: mamilou
 

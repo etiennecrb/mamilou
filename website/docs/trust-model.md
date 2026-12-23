@@ -1,3 +1,8 @@
+---
+description: Each boundary of Mamilou in detail. Who sees what, what a command or a tool can reach, what goes out, and where each one stops.
+icon: lucide/fence
+---
+
 # Trust model
 
 Mamilou is built for one family, behind Cloudflare Access, behind a proxy that signs people in, or on a trusted network. Each section says what holds, then where it stops.
@@ -99,7 +104,7 @@ A person has one connection to each connector each person's: a key they type rep
 
 ## The family's apps
 
-The family's apps live in the deployment's own Cliquet, outside the app's database and backups. Each person has an account there, until the owner [removes them](#when-someone-leaves), and the family has one, `family`, which owns the apps built in shared conversations. The family's apps are those shared with the group `family-group`, which everyone is in; the rest are each person's own, until they share one ([configuration](configuration.md#the-familys-apps)). The app offers no way to share an app with one person: an app is the family's or its owner's alone. The app makes the accounts and their tokens through Cliquet's embed API. Each token is kept sealed with `CONNECTOR_KEY`, for its account and scope alone, goes only to Cliquet, and never to the model, a page or the log. It is minted again only when none is kept or Cliquet refuses it.
+The family's apps live in the deployment's own Cliquet, outside the app's database and backups. Each person has an account there, until the owner [removes them](#when-someone-leaves), and the family has one, `family`, which owns the apps built in shared conversations. The family's apps are those shared with the group `family-group`, which everyone is in; the rest are each person's own, until they share one ([configuration](https://github.com/etiennecrb/mamilou/blob/main/docs/configuration.md#the-familys-apps)). The app offers no way to share an app with one person: an app is the family's or its owner's alone. The app makes the accounts and their tokens through Cliquet's embed API. Each token is kept sealed with `CONNECTOR_KEY`, for its account and scope alone, goes only to Cliquet, and never to the model, a page or the log. It is minted again only when none is kept or Cliquet refuses it.
 
 The app, never the model, chooses the token each call goes with, from the conversation and, for the builder's tools that work on an app's draft, from the app the call names:
 
@@ -145,4 +150,4 @@ Dictation and the cloud voice go through the server, and only when set. With `TR
 
 The app's only cookies remember the language and the theme.
 
-**Limits.** What the transcription and speech providers keep of the audio and the text, and whether they train on it, is up to their terms: [check them](configuration.md#dictation-and-read-aloud) before setting either. Over http to a private host, a recording crosses that network unencrypted. Whether a voice runs on the device is what the browser says of it.
+**Limits.** What the transcription and speech providers keep of the audio and the text, and whether they train on it, is up to their terms: [check them](https://github.com/etiennecrb/mamilou/blob/main/docs/configuration.md#dictation-and-read-aloud) before setting either. Over http to a private host, a recording crosses that network unencrypted. Whether a voice runs on the device is what the browser says of it.

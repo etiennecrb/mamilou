@@ -89,7 +89,7 @@ Entries can come from several providers, each with its key in `.env`. Each provi
 - **`light`**: the first message of each conversation, the steps Mamilou takes in it with the start of what each one found, the start of each document or a picture of it, and what your projects and connectors are for.
 - **`guard`**: what the person wrote, and what would be sent to the tool.
 
-The [trust model](https://github.com/etiennecrb/mamilou/blob/main/docs/trust-model.md#notifications-and-outside-services) has the exact list.
+The [trust model](trust-model.md#notifications-and-outside-services) has the exact list.
 
 `docker compose up -d` applies a change, and conversations go on where they were. This prints the names Mamilou knows, for `mistral` here:
 

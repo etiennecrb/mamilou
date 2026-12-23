@@ -27,6 +27,7 @@ nav = [
     { "Reference" = [
       { "Settings" = "settings.md" },
       { "Security" = "security.md" },
+      { "Trust model" = "trust-model.md" },
       { "Other setups" = "advanced.md" },
     ] },
   ] },
