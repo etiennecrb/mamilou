@@ -8,6 +8,7 @@ import {
 	type AppRow,
 	AppsDoc,
 	type AppsView,
+	dropApps,
 	FAMILY_LOGIN,
 	hiddenFor,
 	type KeptApps,
@@ -135,18 +136,7 @@ export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
 	if (doc.hidden[person] !== undefined) {
 		delete doc.hidden[person];
 	}
-	const theirs = (app: string) => logins.includes(ownerPart(app) ?? "");
-	if (doc.family.some((row) => theirs(row.app))) {
-		doc.family = doc.family.filter((row) => !theirs(row.app));
-	}
-	for (const [other, hidden] of Object.entries(doc.hidden)) {
-		if (hidden.some(theirs)) {
-			doc.hidden[other] = hidden.filter((app) => !theirs(app));
-		}
-	}
-	if (doc.hiddenBefore?.some(theirs) === true) {
-		doc.hiddenBefore = doc.hiddenBefore.filter((app) => !theirs(app));
-	}
+	dropApps(doc, (app) => logins.includes(ownerPart(app) ?? ""));
 }
 
 /**
@@ -314,19 +304,7 @@ export function appsLists(deps: AppsListsDeps) {
 	 * is deleted: a new app of its name is not hidden.
 	 */
 	async function forget(app: string): Promise<void> {
-		const others = <T extends { app: string }>(rows: readonly T[]) => rows.filter((row) => row.app !== app);
-		await changeKept((doc) => {
-			doc.family = others(doc.family);
-			doc.people = Object.fromEntries(
-				Object.entries(doc.people).map(([person, theirs]) => [person, { own: others(theirs.own) }]),
-			);
-			doc.hidden = Object.fromEntries(
-				Object.entries(doc.hidden).map(([person, hidden]) => [person, hidden.filter((one) => one !== app)]),
-			);
-			if (doc.hiddenBefore !== undefined) {
-				doc.hiddenBefore = doc.hiddenBefore.filter((one) => one !== app);
-			}
-		});
+		await changeKept((doc) => dropApps(doc, (one) => one === app));
 	}
 
 	/** The apps each caller reaches, by `callerKey`, read once a minute at most, for a screen's roles. */

@@ -100,9 +100,11 @@ async function buildAnswer(me: Me, id: Awaited<ReturnType<typeof chat>>): Promis
 /** How many calls of the builder's reached the faux Cliquet. */
 const builds = () => fauxApps.calls.filter((call) => call.tool === "build_app").length;
 
+/** The faux Cliquet as its administrator reaches it, past Mamilou. */
+const cliquet = cliquetEmbed({ url: devCliquet().url, token: fauxApps.embedToken, fetch: fauxApps.fetch });
+
 /** The family's group as the faux Cliquet has it. */
-const familyGroup = () =>
-	cliquetEmbed({ url: devCliquet().url, token: fauxApps.embedToken, fetch: fauxApps.fetch }).getGroup(FAMILY_GROUP);
+const familyGroup = () => cliquet.getGroup(FAMILY_GROUP);
 
 test("two people each make an app in a private conversation, as themselves, and neither reaches the other's", async () => {
 	fauxApps.reset();
@@ -773,6 +775,44 @@ test("an app deleted is hidden no more, those hidden for everyone before each pe
 		assert.deepEqual((await leo.apps.kept()).hidden, ["family/shopping"]);
 		await leo.apps.remove("family/shopping", "shopping");
 		assert.deepEqual((await leo.apps.kept()).hidden, [], "a new shopping app would show");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("the apps of an account deleted in Cliquet by hand leave every list with it, however Mamilou learns of it", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const leo = agent.as(LEO);
+		/** The apps of `login`'s which the lists kept name: Zoe's, Leo's, the family's, and those either hid. */
+		const named = async (login: string) =>
+			(await Promise.all([zoe.apps.kept(), leo.apps.kept()]))
+				.flatMap((view) => [...[...view.own, ...view.family].map((row) => row.app), ...view.hidden])
+				.filter((app) => app.startsWith(`${login}/`));
+		/** Two apps of `me`'s own, one the family has, which `other` hid. */
+		const withApps = async (me: Me, other: Me, login: string) => {
+			for (const name of ["chores", "diary"]) {
+				fauxApps.add(`${login}/${name}`, { description: "Theirs.", roles: ["member"], items: [] });
+			}
+			await me.apps.share(`${login}/chores`);
+			await other.apps.hide(`${login}/chores`, true);
+			assert.ok((await named(login)).length > 0);
+		};
+		const [hers, his] = [await loginOf(agent, ZOE), await loginOf(agent, LEO)];
+		await withApps(zoe, leo, hers);
+		await withApps(leo, zoe, his);
+
+		await cliquet.deletePerson(hers);
+		assert.deepEqual((await zoe.apps.list())?.view.own, [], "the page that learns of it shows none");
+		assert.deepEqual(await named(hers), []);
+
+		await cliquet.deletePerson(his);
+		const { usage } = agent.as(OWNER);
+		await usage?.setMayBuild(LEO, false);
+		assert.deepEqual(await named(his), [], "with no list read again");
+		await usage?.setMayBuild(LEO, true);
 	} finally {
 		await agent.close();
 	}

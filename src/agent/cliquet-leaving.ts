@@ -12,7 +12,7 @@ import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { CliquetEmbed } from "./cliquet.ts";
 import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
 import { CliquetPeople, type Leaving } from "./cliquet-people.ts";
-import { SignInsDoc } from "./connector-model.ts";
+import { forgetCliquetTokens } from "./connector-model.ts";
 
 /**
  * How long the deletion of a removed person's account waits for what was under way for them, an account being made or
@@ -46,13 +46,8 @@ export async function removeCliquetPerson(tx: Tx, email: string): Promise<string
 		doc.deleting = { ...doc.deleting, [login]: { address: email, ...rest } };
 	}
 	const logins = Object.keys(doc.deleting ?? {}).filter((login) => doc.deleting?.[login]?.address === email);
-	if (logins.length > 0) {
-		const signIns = await tx.doc(SignInsDoc);
-		for (const login of logins) {
-			if (signIns.cliquet?.[login] !== undefined) {
-				delete signIns.cliquet[login];
-			}
-		}
+	for (const login of logins) {
+		await forgetCliquetTokens(tx, login);
 	}
 	return logins;
 }
@@ -109,10 +104,7 @@ export function cliquetLeaving({ harness, context, embed, underWay, forgetTokens
 					delete doc.people[email];
 				}
 			}
-			const signIns = await tx.doc(SignInsDoc);
-			if (signIns.cliquet?.[login] !== undefined) {
-				delete signIns.cliquet[login];
-			}
+			await forgetCliquetTokens(tx, login);
 		}, context);
 	}
 

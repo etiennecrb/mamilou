@@ -98,6 +98,25 @@ export const AppsDoc = defineDoc<KeptApps>({
 	checkpointWhen: () => true,
 });
 
+/**
+ * Take the apps that are `gone` out of every list `doc` keeps: the family's, each person's own, and those hidden, so a
+ * new app of the same name is not hidden.
+ */
+export function dropApps(doc: KeptApps, gone: (app: string) => boolean): void {
+	const rowsLeft = (rows: AppRow[]) => rows.filter((row) => !gone(row.app));
+	const left = (apps: string[]) => apps.filter((app) => !gone(app));
+	doc.family = rowsLeft(doc.family);
+	for (const theirs of Object.values(doc.people)) {
+		theirs.own = rowsLeft(theirs.own);
+	}
+	for (const [person, hidden] of Object.entries(doc.hidden)) {
+		doc.hidden[person] = left(hidden);
+	}
+	if (doc.hiddenBefore !== undefined) {
+		doc.hiddenBefore = left(doc.hiddenBefore);
+	}
+}
+
 /** The apps one person sees, as kept: their own, the family's but their own, and those they hid from Mamilou. */
 export type AppsView = {
 	own: AppRow[];
