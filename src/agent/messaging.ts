@@ -70,6 +70,8 @@ type MessengerDeps = {
 	limits: WithholdingDeps["limits"];
 	/** The owner's address: a limit's notice to them points to the usage page. */
 	owner: string;
+	/** Whether `person` was removed from the family and their removal is not over (`removal.ts`). */
+	leaving(person: string): Promise<boolean>;
 	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
 	closing: AbortSignal;
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
@@ -99,11 +101,21 @@ type MessengerDeps = {
 export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
-	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner } = deps;
+	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner, leaving } = deps;
 	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
 	const { contentOf, framed } = framing({ harness, store, now, timeZone, computer, threadOf });
 	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({ harness, now, limits, owner });
-	const { recapTurn } = recaps({ models, model, charge, closing, logFailure });
+	const { recapTurn } = recaps({
+		models,
+		model,
+		charge,
+		payerLeaves: async (id, message) => {
+			const payer = payerOf(message, await threadOf(id));
+			return payer !== undefined && (await leaving(payer));
+		},
+		closing,
+		logFailure,
+	});
 	const { watchAnswer, ...watch } = answerWatch({
 		harness,
 		owner,

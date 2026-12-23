@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fauxAssistantMessage, fauxText, fauxThinking } from "@earendil-works/pi-ai/providers/faux";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { type ConversationId, Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import type { Voices } from "../src/agent/voice.ts";
@@ -45,6 +47,7 @@ const { DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import("../src/agent/dev-m
 const { Notes } = await import("../src/agent/notes.ts");
 const { People } = await import("../src/agent/people.ts");
 const { Push } = await import("../src/agent/push.ts");
+const { RECAP, RECAP_PROMPT } = await import("../src/agent/recap.ts");
 const { RemovalRefused, Removals } = await import("../src/agent/removal.ts");
 const { SCHEDULED, Schedules } = await import("../src/agent/schedules.ts");
 const { forEachThread, Thread } = await import("../src/agent/threads.ts");
@@ -976,6 +979,75 @@ test("the night leaves a removal going on alone, and nothing is erased once that
 		assert.ok((await agent.as(HUGO).notes.read()).notes.some((kept) => kept.id === note.id));
 	} finally {
 		release();
+		await agent.close();
+	}
+});
+
+test("a long turn's recaps stop once its writer is being removed, so none is charged to them after the removal", async (t) => {
+	const KIM = "kim@localhost";
+	fauxApps.reset();
+	const clock = fakeClock(Date.parse("2031-06-17T10:00:00Z"));
+	const agent = await open(clock);
+	/** Lets each recap asked for go, in the order they were asked for. */
+	const recaps: (() => void)[] = [];
+	let holding = false;
+	const { models } = model;
+	const stream = models.streamSimple.bind(models);
+	const complete = models.completeSimple.bind(models);
+	// An answer in two parts, each after steps of its own, which are two groups to recap.
+	t.mock.method(models, "streamSimple", ((asked, transcript, options) => {
+		if (!JSON.stringify(transcript.messages.findLast(({ role }) => role === "user")).includes("in two parts")) {
+			return stream(asked, transcript, options);
+		}
+		const part = (name: string) => [
+			fauxThinking(`${name}.`),
+			fauxThinking(`${name}, again.`),
+			fauxText(`${name}: done.`),
+		];
+		const message = {
+			...fauxAssistantMessage([...part("First"), ...part("Second")]),
+			api: asked.api,
+			provider: asked.provider,
+			model: asked.id,
+		};
+		const events = createAssistantMessageEventStream();
+		events.push({ type: "done", reason: "stop", message });
+		return events;
+	}) as typeof models.streamSimple);
+	t.mock.method(models, "completeSimple", (async (asked, transcript, options) => {
+		if (holding && transcript.systemPrompt === RECAP_PROMPT) {
+			await new Promise<void>((resolve) => recaps.push(resolve));
+		}
+		return complete(asked, transcript, options);
+	}) as typeof models.completeSimple);
+	try {
+		const shared = await chat(agent, LEO, "what shall we read?");
+		await agent.as(LEO).share(shared, true);
+		const recapped = async () =>
+			((await (await agent.as(LEO).get(shared))?.entries({}, 100, undefined, context))?.items ?? []).filter(
+				(entry) => entry.kind === RECAP,
+			).length;
+		await send(agent, KIM, shared, "tell me, in two parts");
+		await until(async () => (await recapped()) === 2, "both recaps of a turn");
+
+		holding = true;
+		await send(agent, KIM, shared, "once more, in two parts");
+		await until(() => recaps.length === 1, "the first recap under way");
+		assert.equal((await removalBy(agent).remove(KIM)).stopping, false);
+		recaps[0]?.();
+		await until(async () => (await recapped()) === 3, "the recap that was under way");
+		await over(agent, clock);
+		// A second one would be answered now, long after the removal's last look.
+		recaps[1]?.();
+		await until(modelIdle, "every request");
+		await agent.usageRecorded();
+		const month = await inCommit(agent, (tx) => tx.doc(UsageMonth, "2031-06", null));
+		assert.equal(month.people[KIM], undefined);
+		assert.equal(recaps.length, 1, "no other was asked for");
+	} finally {
+		for (const answer of recaps) {
+			answer();
+		}
 		await agent.close();
 	}
 });
