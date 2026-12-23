@@ -52,9 +52,7 @@ Made something you don't want? **Delete…**, in the app's menu, deletes it with
 
 On the **Apps** page, open the app's menu and choose **Share with the family…**. Everyone can then see it, use it, and change what is in it, as far as its rules allow. You can't share an app with only one person.
 
-!!! warning "For now, sharing an app can't be undone"
-
-    After you share an app, your own page still says **Only you**, and doesn't offer to stop sharing. The family does have it. This is a known bug. So treat sharing an app as final, even if the question says that you can stop at any time.
+The app is then marked **Shared with the family**. To take it back, choose **Stop sharing…** in the same menu: the family no longer sees it, and you keep it with its data.
 
 An app you shared is still yours: only you can ask for a new version of it, and it goes if you leave. For something the whole family relies on, have it made in a shared conversation from the start. It is then everyone's: whoever may make apps can also change it, or delete it.
 

@@ -19,10 +19,10 @@ import {
 	AppsError,
 	type AppsReach,
 	checkedApp,
-	inFamily,
 	type ReachedApp,
 	reachedOf,
 	remembered,
+	throughFamily,
 } from "./apps-reach.ts";
 import { APPS_LIST_TOOL } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
@@ -41,8 +41,8 @@ const APPS_MAX = 100;
 const REACHED_TTL_MS = 60_000;
 
 /**
- * The apps a person reaches with their token for everywhere, apart: their own, published, which `groups` says the
- * family's group has or not; and the family's, which the family's group gives them, each the family's account's (its
+ * The apps a person reaches with their token for everywhere, apart: their own, published, each `shared` when the
+ * family's group has it; and the family's, which the family's group gives them, each the family's account's (its
  * `owner` is `FAMILY_LOGIN`) or another person's. One that came to them some other way, shared with them alone, is
  * neither: nothing here makes such a share, so it is left out.
  */
@@ -64,22 +64,12 @@ function rowOnly({ groups: _groups, ...row }: ReachedApp): AppRow {
  * account shared with the family's account alone: no one's call in a shared conversation reaches them.
  */
 function familyOf(reached: ReachedApp[]): AppRow[] {
-	return reached.filter((row) => inFamily(row) || (row.own === true && row.owner === FAMILY_LOGIN)).map(rowOnly);
+	return reached.filter((row) => throughFamily(row) || (row.own === true && row.owner === FAMILY_LOGIN)).map(rowOnly);
 }
 
-/** The apps person `login` reaches, apart (`ReachedApps`). */
-function apart(login: string, reached: ReachedApp[]): ReachedApps {
-	const own = reached.filter((row) => row.own === true && row.owner === login);
-	return { own, family: reached.filter((row) => !own.includes(row) && inFamily(row)) };
-}
-
-/** What is kept of a person's apps (`PersonApps`), from those they reach apart: their own, marked once shared. */
+/** What is kept of a person's apps (`PersonApps`), from those they reach apart: their own. */
 function personOf(reached: ReachedApps): PersonApps {
-	return {
-		own: reached.own
-			.slice(0, APPS_MAX)
-			.map((row) => ({ ...rowOnly(row), ...(inFamily(row) ? { shared: true as const } : {}) })),
-	};
+	return { own: reached.own.slice(0, APPS_MAX).map(rowOnly) };
 }
 
 /**
@@ -170,7 +160,7 @@ type AppsListsDeps = {
 	context: Context;
 	reach: AppsReach;
 	/** Shares with the family's group what each list read says is still to share with it. */
-	sharing: Pick<AppsSharing, "keepShared" | "madeFor" | "shareMade">;
+	sharing: Pick<AppsSharing, "sharedApps" | "keepShared" | "madeFor" | "shareMade">;
 	/** The accounts in the deployment's Cliquet; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "logins" | "deleteLeft"> | undefined;
 	/** The Harness clock. */
@@ -233,6 +223,16 @@ export function appsLists(deps: AppsListsDeps) {
 		});
 	}
 
+	/** The apps person `login` reaches, apart (`ReachedApps`), from their list and from what the family's group has. */
+	async function apart(login: string, listed: ReachedApp[]): Promise<ReachedApps> {
+		const own = listed.filter((row) => row.own === true && row.owner === login);
+		const shared = own.length === 0 ? new Set<string>() : await sharing.sharedApps();
+		return {
+			own: own.map((row) => (shared.has(row.app) ? { ...row, shared: true } : row)),
+			family: listed.filter((row) => !own.includes(row) && throughFamily(row)),
+		};
+	}
+
 	/**
 	 * Read person `person`'s list again, as them, with their token for everywhere, and keep it when it changed: the apps
 	 * they reach, apart (`ReachedApps`). One the assistant made for them that is shared only now is in the family's list
@@ -258,7 +258,7 @@ export function appsLists(deps: AppsListsDeps) {
 					console.error("the family's apps service answered a person's list_apps with no list; theirs stays as it was");
 					return undefined;
 				}
-				const reached = apart(login, listed);
+				const reached = await apart(login, listed);
 				const newlyShared = await sharing.shareMade(person, login, reached.own, made);
 				const theirs = personOf(reached);
 				if (!same((await kept()).people[person], theirs)) {

@@ -28,7 +28,7 @@ import { appsCallers } from "./apps-callers.ts";
 import { appsCalls } from "./apps-calls.ts";
 import { appsLists, type ReachedApps } from "./apps-lists.ts";
 import { FAMILY_LOGIN, namePart, ownerPart } from "./apps-model.ts";
-import { AppsError, type AppsInstalled, appsReach, checkedApp, inFamily, textOf } from "./apps-reach.ts";
+import { AppsError, type AppsInstalled, appsReach, checkedApp, textOf } from "./apps-reach.ts";
 import { appsScreens } from "./apps-screens.ts";
 import { APP_DELETE_TOOL } from "./apps-service.ts";
 import { appsSharing } from "./apps-sharing.ts";
@@ -93,7 +93,7 @@ export function familyApps(deps: AppsDeps) {
 	const screens = appsScreens({ lists, reach, screenCaller, store: deps.store, now });
 	const calls = appsCalls({ lists, reach, sharing, accounts, callerOf, now, follow: deps.follow });
 	const { refresh, refreshPerson } = lists;
-	const { groupRole, ownApp, shareRow } = sharing;
+	const { groupRole, ownApp, sharedApps, shareRow } = sharing;
 
 	return {
 		kept: lists.kept,
@@ -188,7 +188,7 @@ export function familyApps(deps: AppsDeps) {
 			const { row, login } = await ownApp(person, app);
 			let shared: boolean;
 			try {
-				shared = inFamily(row) || (await shareRow(row, login, { person, scope: "own" }));
+				shared = (await sharedApps()).has(app) || (await shareRow(row, login, { person, scope: "own" }));
 			} catch (error) {
 				throw sharingError(error);
 			}
