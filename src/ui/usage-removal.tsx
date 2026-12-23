@@ -138,8 +138,8 @@ export function RemovalView({
 				</p>
 			</header>
 			{/* Scrolls on its own, so the field and the buttons under it stay in sight on a phone: what may be cut there
-			    comes last. */}
-			<section class="grid gap-3 overflow-y-auto text-sm">
+			    comes last. It takes the focus, so the keys scroll it too. */}
+			<section class="dialog-scroll grid gap-3 text-sm" tabindex={0} aria-labelledby="usage-removal-title">
 				<p class="break-words">{t(language, "usageRemoveSignIn", { name })}</p>
 				<RemovalPart
 					title={t(language, "usageRemoveDeleted")}

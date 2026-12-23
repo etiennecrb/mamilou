@@ -15,8 +15,9 @@
 // a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the composer's
 // pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast
 // as a page comes back to the foreground while its stream reconnects; and a person removed from the family once their
-// address was typed, and the notice that says so, which a finger pushes up and away. What a context changes is its own,
-// but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a finger
+// pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the contexts
+// take turns with (`withApp`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -532,9 +533,59 @@ function named(base, who, name) {
 }
 
 /**
+ * The pages whose screenshots are being taken. In WebKit, Playwright adds an empty style to a page for each, to line its
+ * animations up, and the app's CSP refuses it with an error in the console.
+ */
+const shot = new WeakSet();
+
+/**
+ * Whether the removal dialog's list is shaded at its bottom edge: on a phone too short for it, at its `top` and at its
+ * `end`, and on one that shows it `whole`. Read from the pixels, with its text hidden, against those of its top edge.
+ */
+async function listHint(page) {
+	const size = page.viewportSize();
+	const list = page.locator("#usage-removal section");
+	const hide = (visibility) =>
+		list.evaluate((section, value) => {
+			for (const part of section.children) {
+				part.style.visibility = value;
+			}
+		}, visibility);
+	const shaded = async () => {
+		await page.waitForTimeout(300);
+		const box = await list.boundingBox();
+		// The caret left alone: hiding it leaves the field an empty style attribute, which htmx copies when it swaps the
+		// dialog, and the CSP refuses that.
+		const strip = (y) =>
+			page.screenshot({
+				caret: "initial",
+				clip: { x: Math.round(box.x + box.width / 2), y: Math.round(y), width: 8, height: 4 },
+			});
+		return !(await strip(box.y + box.height - 6)).equals(await strip(box.y + 2));
+	};
+	shot.add(page);
+	await hide("hidden");
+	await page.setViewportSize({ width: 390, height: 520 });
+	const top = await shaded();
+	const cut = await list.evaluate((section) => {
+		const more = section.scrollHeight > section.clientHeight;
+		section.scrollTop = section.scrollHeight;
+		return more;
+	});
+	const end = await shaded();
+	await page.setViewportSize({ width: 390, height: 1200 });
+	const whole = await shaded();
+	await page.setViewportSize(size);
+	await hide("");
+	shot.delete(page);
+	return { cut, top, end, whole };
+}
+
+/**
  * Removes `who`, who left, from the end of the usage page `page`: the dialog opens on what it does to them, whole on
- * the screen, with the focus in its field; another address changes nothing; theirs removes them, closes it and says so
- * in a toast seen whole; and what was typed in the limits form and not saved stays.
+ * the screen, with the focus in its field, its list shaded at the bottom while more is below; another address changes
+ * nothing; theirs removes them, closes it and says so in a toast seen whole; and what was typed in the limits form and
+ * not saved stays.
  */
 async function removesPerson(page, who) {
 	const leaver = `Leaver ${who}`;
@@ -555,6 +606,7 @@ async function removesPerson(page, who) {
 			confirm: confirm.height > 0 && confirm.bottom <= box.bottom,
 		};
 	});
+	const hint = await listHint(page);
 	await field.fill("someone@else");
 	await field.press("Enter");
 	const mistyped = await page
@@ -584,13 +636,17 @@ async function removesPerson(page, who) {
 		opened.focus === "usage-removal-typed" &&
 		opened.inside &&
 		opened.confirm &&
+		hint.cut &&
+		hint.top &&
+		!hint.end &&
+		!hint.whole &&
 		mistyped.includes("nothing was changed") &&
 		stillThere === 1 &&
 		told.includes(`${leaver} was removed`) &&
 		whole &&
 		left === 0 &&
 		kept === "123";
-	return { ok, opened, mistyped, stillThere, told, whole, left, kept };
+	return { ok, opened, hint, mistyped, stillThere, told, whole, left, kept };
 }
 
 /** Installs fake media and transcription in `page`, without a request leaving the tab. */
@@ -1596,7 +1652,9 @@ async function sweep(
 			// WebKit, as Safari does, says it ignores the viewport's key for Chrome on Android. There too, a page left while
 			// a stream of its opens gets an error for it, which htmx writes in the console as it is: an event.
 			const harmless =
-				/"interactive-widget" not recognized/.test(said) || (engine === "webkit" && said === "[object Event]");
+				/"interactive-widget" not recognized/.test(said) ||
+				(engine === "webkit" && said === "[object Event]") ||
+				(shot.has(page) && /style-src/.test(said));
 			if (message.type() === "error" && !harmless) {
 				fault(`${page.url()} console: ${said}`);
 			}

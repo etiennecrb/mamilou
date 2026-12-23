@@ -2974,6 +2974,17 @@
 	.app-tile-address {
 		@apply truncate text-xs text-muted-foreground;
 	}
+	/* A dialog's box that scrolls between its title and its buttons: a shade along its bottom edge while more is below.
+	   The shade keeps still, behind the text, and a cover in the dialog's own colour moves with the text over it as the
+	   end comes; a box that shows all its text is at its end. The shade stops a pixel short of each edge, so that no
+	   sliver of it shows beside the cover where the box's edges fall between two pixels. */
+	.dialog-scroll {
+		@apply overflow-y-auto overscroll-contain outline-none focus-visible:rounded-sm focus-visible:ring-[3px] focus-visible:ring-ring/50;
+		background:
+			linear-gradient(to top, var(--popover) 50%, transparent) bottom / 100% 4rem no-repeat local,
+			linear-gradient(to top, color-mix(in oklab, var(--foreground) 22%, transparent), transparent) center bottom 1px /
+			calc(100% - 2px) 2rem no-repeat scroll;
+	}
 	/* The name to type to delete an app, in the dialog, written as the tile's address writes it. */
 	.app-delete-name {
 		@apply rounded bg-muted px-1 py-0.5 font-mono text-[0.875em] break-all text-foreground;
