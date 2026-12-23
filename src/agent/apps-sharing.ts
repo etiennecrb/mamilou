@@ -2,9 +2,12 @@
 // (`cliquet-accounts.ts`). Every app the family's account owns is shared with it as soon as Mamilou reads it, under
 // each of its roles; a person's own, under one role, once they ask on the Apps page, or as soon as it is read after its
 // first publish (`apps-calls.ts`) when they share what the assistant makes for them, and again when a new version of
-// one the family saw whole declares its first roles.
+// one the family saw whole declares its first roles. One a person removed had shared is the family's account's since
+// (`cliquet-leaving.ts`), and the family keeps the role it had in it, never the others it declared then.
 
-import { type AppRow, FAMILY_LOGIN, namePart, objectOf, ownerPart } from "./apps-model.ts";
+import type { Context } from "@earendil-works/chord/context";
+import type { Harness } from "@earendil-works/pi-durable";
+import { type AppRow, AppsDoc, FAMILY_LOGIN, type MovedApp, namePart, objectOf, ownerPart } from "./apps-model.ts";
 import {
 	AppsError,
 	type AppsReach,
@@ -15,7 +18,7 @@ import {
 	sameApp,
 } from "./apps-reach.ts";
 import { APP_DESCRIBE_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
-import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
+import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
 
 /**
  * The role a person's own app is shared with the family's group as when it has several: the one Cliquet's apps give
@@ -27,6 +30,8 @@ const MEMBER_ROLE = "member";
 export type SharedApps = ReadonlyMap<string, readonly (string | null)[]>;
 
 type AppsSharingDeps = {
+	harness: Harness;
+	context: Context;
 	reach: AppsReach;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade" | "shareWithFamily" | "familyShares"> | undefined;
@@ -41,7 +46,7 @@ function missingRoles(roles: readonly string[], held: readonly (string | null)[]
 	return declared.filter((role) => !held.includes(role));
 }
 
-export function appsSharing({ reach, accounts }: AppsSharingDeps) {
+export function appsSharing({ harness, context, reach, accounts }: AppsSharingDeps) {
 	/**
 	 * The apps the family's group has, by id, with the roles it has each under, as the group says: `list_apps` says it of
 	 * no app of the caller's own, which comes to them through no group.
@@ -102,8 +107,9 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 	 * Every published app of the family's account shared with the family's group under each role it declares now, from
 	 * its answer of `list_apps`, so that whoever uses it in the family holds every role, as the family's account does:
 	 * the app made in a shared conversation, the one moved from before, and the one whose new version declares other
-	 * roles, as soon as Mamilou reads the list. The group says what it has already. An app whose roles are not told
-	 * waits for the next read. Never throws: what fails is tried again then.
+	 * roles, as soon as Mamilou reads the list. The group says what it has already. But of an app a person removed had
+	 * shared, the roles the family did not have then are never shared (`setAside`). An app whose roles are not told waits
+	 * for the next read. Never throws: what fails is tried again then.
 	 */
 	async function keepShared(reached: ReachedApp[]): Promise<void> {
 		const owned = reached.filter((row) => row.own === true && row.owner === FAMILY_LOGIN);
@@ -111,8 +117,13 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 			return;
 		}
 		let shared: SharedApps;
+		let moved: [string, MovedApp][];
 		try {
 			shared = await sharedApps();
+			// While the person's own is still listed, it has not moved, and the family's of that name is another app.
+			moved = Object.entries((await harness.snapshot(AppsDoc, context))?.moved ?? {}).filter(
+				([id]) => !reached.some((row) => row.app === id),
+			);
 		} catch (error) {
 			console.error("reading the family's group failed; what it lacks is shared at the next read", error);
 			return;
@@ -122,7 +133,11 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 			if (roles === undefined) {
 				continue;
 			}
-			for (const role of missingRoles(roles, shared.get(row.app) ?? [])) {
+			const held = shared.get(row.app) ?? [];
+			const missing = missingRoles(roles, held);
+			const from = moved.find(([, { to }]) => to === row.app);
+			const aside = from === undefined ? [] : await setAside(row, held, missing, ...from);
+			for (const role of missing.filter((one) => !aside.includes(one))) {
 				try {
 					await accounts.shareWithFamily(FAMILY_LOGIN, namePart(row.app), role ?? undefined);
 				} catch (error) {
@@ -130,6 +145,48 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Of the roles `missing` that the family does not have in app `row`, those never to share with it. The app was a
+	 * person's who was removed, under the id `from` before it moved (`moved`), and who had shared it under one role: the
+	 * first time it is read as the family's account's, every role missing is set aside, and kept so, but for the one the
+	 * family gets back when it `held` none of those the app declares, if any (`roleBack`). All of them until that is
+	 * known and kept, and while the group has no share of the app at all. Never throws.
+	 */
+	async function setAside(
+		row: ReachedApp,
+		held: readonly (string | null)[],
+		missing: (string | null)[],
+		from: string,
+		moved: MovedApp,
+	): Promise<(string | null)[]> {
+		if (moved.aside === undefined && held.length === 0) {
+			console.error("the family's group has no share of an app that moved to its account: none is made");
+			return missing;
+		}
+		let aside = moved.aside ?? missing;
+		if (missing.every((role) => aside.includes(role))) {
+			const role = await roleBack(row, held, FAMILY_CALLER);
+			if (role === null) {
+				return missing;
+			}
+			aside = aside.filter((one) => one !== role);
+		}
+		if (JSON.stringify(aside) !== JSON.stringify(moved.aside)) {
+			try {
+				await harness.commit(async (tx) => {
+					const now = (await tx.doc(AppsDoc)).moved?.[from];
+					if (now?.to === row.app) {
+						now.aside = aside;
+					}
+				}, context);
+			} catch (error) {
+				console.error("keeping which roles the family has not in an app failed; none is shared until it is", error);
+				return missing;
+			}
+		}
+		return aside;
 	}
 
 	/**

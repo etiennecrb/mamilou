@@ -42,6 +42,13 @@ type RendererKept = { sha: string } | { refused: "outside" };
 export type PersonApps = { own: AppRow[] };
 
 /**
+ * Where an app of a person removed went, which the family had: `to`, its id now, `family/<name>`, kept before Cliquet
+ * is asked to move it, so another try asks the same; and `aside`, once it moved, the roles the family did not have in
+ * it then, which Mamilou never shares with it, but for the one it may get back (`setAside` in `apps-sharing.ts`).
+ */
+export type MovedApp = { to: string; aside?: (string | null)[] };
+
+/**
  * What the app keeps of the apps:
  * - `family`, the family's apps as Mamilou last read them, in the service's order: those of the family's group, and
  *   the family's account's own, which Mamilou shares with it;
@@ -49,6 +56,8 @@ export type PersonApps = { own: AppRow[] };
  * - `hidden`, the apps each person hid from Mamilou, by address: out of their prompt and their Apps page's list,
  *   still in the service; `hiddenBefore`, those hidden for everyone before each person had their own, which a person's
  *   list starts from until they change it, and which a shared conversation's prompt leaves out;
+ * - `moved`, the apps of people removed that the family kept, by the id each had, which old conversations and the
+ *   apps hidden still name (`appNow`);
  * - `renderers`, each screens' page by its `ui://` address, read once and kept;
  * - `panels`, the service's panels' pages likewise (`PANELS`), apart, so a panel's never stands for the screens'.
  */
@@ -57,6 +66,7 @@ export type KeptApps = {
 	people: Record<string, PersonApps>;
 	hidden: Record<string, string[]>;
 	hiddenBefore?: string[];
+	moved?: Record<string, MovedApp>;
 	renderers?: Record<string, RendererKept>;
 	panels?: Record<string, RendererKept>;
 };
@@ -124,9 +134,24 @@ export type AppsView = {
 	hidden: string[];
 };
 
+/**
+ * The id app `app` has now: the one it moved to, once the family's list has it there and no more under `app`, as while
+ * the move is still to be done and another app has the name; else `app` itself.
+ */
+export function appNow(kept: KeptApps | undefined, app: string): string {
+	const to = kept?.moved?.[app]?.to;
+	const listed = (id: string) => kept?.family.some((row) => row.app === id) === true;
+	return to !== undefined && listed(to) && !listed(app) ? to : app;
+}
+
+/** The apps hidden for everyone before each person hid their own, each under the id it has now. */
+export function hiddenForAll(kept: KeptApps | undefined): string[] {
+	return (kept?.hiddenBefore ?? []).map((app) => appNow(kept, app));
+}
+
 /** The apps person `person` hid from Mamilou: their own list once they changed it, else those hidden for everyone. */
 export function hiddenFor(kept: KeptApps | undefined, person: string): string[] {
-	return kept?.hidden[person] ?? kept?.hiddenBefore ?? [];
+	return kept?.hidden[person]?.map((app) => appNow(kept, app)) ?? hiddenForAll(kept);
 }
 
 /**

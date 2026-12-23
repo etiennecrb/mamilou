@@ -36,7 +36,7 @@ const push = pushService();
 after(() => push.restore());
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { AppsDoc } = await import("../src/agent/apps-model.ts");
+const { AppsDoc, objectOf } = await import("../src/agent/apps-model.ts");
 const { FAMILY_ACCOUNT } = await import("../src/agent/cliquet-login.ts");
 const { costlyModels } = await import("./costly-model.ts");
 const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
@@ -362,6 +362,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	const login = await loginOf(agent, ZOE);
 	await chat(agent, ZOE, "build the diary app");
 	await chat(agent, ZOE, "build the recipes app");
+	await chat(agent, ZOE, "add fish soup to the recipes app");
 	await zoe.apps.share(`${login}/recipes`);
 	assert.ok((await leo.apps.kept()).family.some((row) => row.app === `${login}/recipes`));
 	assert.ok(await zoe.push.add({ endpoint: `${ENDPOINT}zoe`, ...KEYS }, "fr", "https://mamilou.example"));
@@ -384,10 +385,11 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		notes: 1,
 		projects: 1,
 		schedules: { own: 1, family: 1 },
-		apps: { own: 2, shared: [`${login}/recipes`] },
+		apps: { own: 1, shared: [`${login}/recipes`] },
 	});
 	assert.ok((await removal.people()).some((person) => person.email === ZOE && person.name === "Zoé"));
-	assert.equal((await removal.remove(ZOE)).stopping, false);
+	assert.deepEqual(await removal.remove(ZOE), { stopping: false, appsPending: false }, "Cliquet answered at once");
+	assert.equal(await embed.getPerson(login), undefined, "her account is deleted by then, with her private app");
 	assert.ok(!(await removal.people()).some((person) => person.email === ZOE), "not while her removal goes on");
 
 	/** What holds as soon as the request is answered, and from then on; `over`, once the rest is done too. */
@@ -421,7 +423,11 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		assert.deepEqual(now.caps, { [LEO]: 60 });
 		assert.ok(now.spent.includes(LEO));
 		assert.deepEqual([now.apps.people[ZOE], now.accounts[ZOE]], [undefined, undefined]);
-		assert.ok(!now.apps.family.some((row) => row.app.startsWith(`${login}/`)));
+		assert.deepEqual(
+			now.apps.family.map((row) => row.app),
+			["family/shopping", "family/recipes"],
+			"the family has the app she shared, as its own",
+		);
 		assert.equal(now.sharedBy, OWNER);
 		assert.equal(await agent.as(ZOE).get(secret), undefined);
 		assert.equal(await agent.as(ZOE).get(boxes), undefined);
@@ -449,6 +455,18 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		);
 		assert.match(texts, /what shall we cook/);
 		assert.match(texts, /something with fish/);
+		// The app she had shared, opened from a conversation that names it as it was, and a tap on that screen.
+		const old = { app: `${login}/recipes`, shared: true } as const;
+		const { apps } = agent.as(LEO);
+		const screen = await apps.screen(old);
+		assert.ok("renderer" in screen, JSON.stringify(screen));
+		assert.equal(objectOf(screen.result.structuredContent)?.app, "recipes");
+		const tick = { kind: "action", name: "tick_item", arguments: { item: "fish soup" } };
+		for (const app of [`${login}/recipes`, "family/recipes"]) {
+			assert.notEqual((await apps.click(old, "screen_call", { app, ...tick })).isError, true);
+		}
+		assert.equal(await apps.holds(old, "member"), true);
+		assert.ok("renderer" in (await apps.screen({ app: `${login}/recipes` })), "from the Apps page's address too");
 	};
 	await removed({ over: false });
 	push.pushed.length = 0;
@@ -456,7 +474,6 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	await removed({ over: true });
 	await kept();
 	assert.deepEqual(revoked, ["faux-refresh"], "her sign-in alone is revoked");
-	assert.equal(await embed.getPerson(login), undefined, "and her account deleted, with its apps");
 	assert.ok(await embed.getPerson(await loginOf(agent, LEO)));
 	await assert.rejects(removal.remove(ZOE), (error) => error instanceof RemovalRefused && error.reason === "unknown");
 	await agent.close();

@@ -54,7 +54,7 @@ On the **Apps** page, open the app's menu and choose **Share with the family…*
 
 The app is then marked **Shared with the family**. To take it back, choose **Stop sharing…** in the same menu: the family no longer sees it, and you keep it with its data.
 
-An app you shared is still yours: only you can ask for a new version of it, and it goes if you leave. For something the whole family relies on, have it made in a shared conversation from the start. It is then everyone's: whoever may make apps can also change it, or delete it.
+An app you shared is still yours: only you can ask for a new version of it. If you leave the family, it stays with them. For something the whole family relies on, have it made in a shared conversation from the start. It is then everyone's: whoever may make apps can also change it, or delete it.
 
 ## Good ideas to start with
 

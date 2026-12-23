@@ -377,7 +377,9 @@ test("the app-guide skill quotes the interface's labels as the app writes them, 
 	const labels = (language: "en" | "fr") =>
 		new Set(
 			Object.values(messages[language]).map((text) =>
-				text.replace(/\{(\w+)\}/g, (placeholder, name) => (name === "assistant" ? placeholder : "…")),
+				text
+					.replace(/\{(\w+)\}/g, (placeholder, name) => (name === "assistant" ? placeholder : "…"))
+					.replace(/\s+/g, " "),
 			),
 		);
 	const text = skill.files.map((file) => file.text ?? "").join("\n");
@@ -386,7 +388,7 @@ test("the app-guide skill quotes the interface's labels as the app writes them, 
 		[/“([^”]+)”/g, "en"],
 	] as const) {
 		for (const match of text.matchAll(quoted)) {
-			// A label may wrap across the Markdown's lines.
+			// A label may wrap across the Markdown's lines, and the interface may keep two of its words together.
 			const label = (match[1] ?? "").replace(/\s+/g, " ");
 			assert.ok(labels(language).has(label), `${language} has the label ${label}`);
 		}

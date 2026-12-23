@@ -3,7 +3,7 @@
 // of people (`cliquet-people.ts`), and the family's, `family`, which owns the apps made in shared conversations. The
 // family's apps are those shared with the group `family-group`, whose first member is the family's account, so it is
 // never empty; each person's account joins it as it is made, and leaves it only with the account, once the
-// administrator removed them (`cliquet-leaving.ts`).
+// administrator removed them, whose shared apps are the family's account's from then on (`cliquet-leaving.ts`).
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";

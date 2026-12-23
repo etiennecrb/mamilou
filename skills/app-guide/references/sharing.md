@@ -23,8 +23,8 @@ whoever runs {assistant} adds them to it (`FAMILY`); anyone else sees a page «T
 - **Family is read by everyone:** a surprise, a present or what someone would not tell all the others goes in a note
   of their own.
 - **When the owner removes someone who left the family,** what was theirs alone is deleted, for good and for nobody:
-  their private conversations, their notes and projects with every version, their own scheduled tasks, and their
-  apps, those the family had included (`references/apps.md`). What they shared stays: a shared conversation, with
-  every message, is the owner's from then on, as is a family task they were the last to change; a note or a project
-  they gave to the family is the family's as before. Their name stays on what they wrote there. If the same address
-  signs in again, it is a new person, with none of what was theirs.
+  their private conversations, their notes and projects with every version, their own scheduled tasks, and the apps
+  they had not shared. What they shared stays: a shared conversation, with every message, is the owner's from then on,
+  as is a family task they were the last to change; a note or a project they gave to the family is the family's as
+  before, and so is an app they shared, with its data (`references/apps.md`). Their name stays on what they wrote
+  there. If the same address signs in again, it is a new person, with none of what was theirs.

@@ -93,9 +93,9 @@ function RemovalPart({ title, lines }: { title: string; lines: readonly string[]
 }
 
 /**
- * The dialog's content for the person at `email`: what removing them deletes, what the family loses, what becomes the
- * owner's and what stays, then their address to type again, which the route checks. `mistyped` is what was typed that
- * is not it, shown again. When they are not removed, it says why, with nothing to confirm.
+ * The dialog's content for the person at `email`: what removing them deletes, what becomes the owner's and what stays,
+ * then their address to type again, which the route checks. `mistyped` is what was typed that is not it, shown again.
+ * When they are not removed, it says why, with nothing to confirm.
  */
 export function RemovalView({
 	email,
@@ -139,7 +139,7 @@ export function RemovalView({
 			</header>
 			{/* Scrolls on its own, so the field and the buttons under it stay in sight on a phone: what may be cut there
 			    comes last. It takes the focus, so the keys scroll it too. */}
-			<section class="dialog-scroll grid gap-3 text-sm" tabindex={0} aria-labelledby="usage-removal-title">
+			<section class="dialog-scroll grid gap-3 text-sm" tabindex={0} aria-label={t(language, "usageRemoveList")}>
 				<p class="break-words">{t(language, "usageRemoveSignIn", { name })}</p>
 				<RemovalPart
 					title={t(language, "usageRemoveDeleted")}
@@ -152,7 +152,6 @@ export function RemovalView({
 						t(language, "usageRemoveRest"),
 					]}
 				/>
-				<RemovalPart title={t(language, "usageRemoveLost")} lines={apps.shared.map(appName)} />
 				<RemovalPart
 					title={t(language, "usageRemoveYours")}
 					lines={[
@@ -162,7 +161,17 @@ export function RemovalView({
 				/>
 				<RemovalPart
 					title={t(language, "usageRemoveStays")}
-					lines={[t(language, "usageRemoveStaysName"), t(language, "usageRemoveStaysSpend")]}
+					lines={[
+						...(apps.shared.length === 0
+							? []
+							: [
+									t(language, apps.shared.length === 1 ? "usageRemoveStaysApp" : "usageRemoveStaysApps", {
+										apps: apps.shared.map(appName).join(", "),
+									}),
+								]),
+						t(language, "usageRemoveStaysName"),
+						t(language, "usageRemoveStaysSpend"),
+					]}
 				/>
 			</section>
 			<form
