@@ -496,6 +496,88 @@ test("each person's list is kept apart, and when a read of it fails they still s
 	}
 });
 
+test("a shared app is shared again under a new role only while its owner still shares it, and a share that fails is tried again", async (t) => {
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models: buildModels().models, registry: createRegistry() },
+		context,
+	);
+	t.mock.method(console, "error", () => {});
+	const diary = { app: "zoe-1/diary", owner: "zoe-1", published: true, roles: ["parent", "child"] };
+	const whole = { app: "zoe-1/diary", owner: "zoe-1", role: null as string | null };
+	let shares = [whole];
+	let failing = true;
+	/** What a description of the app waits for, once asked for: the owner acts meanwhile. */
+	let meanwhile = async () => {};
+	const sent: string[] = [];
+	let familyReads = 0;
+	const endpoint = {
+		tools: [],
+		direct: {
+			call: async (name: string, _args: unknown, key?: unknown) => {
+				if (name === "describe_app") {
+					await meanwhile();
+					return { content: [], structuredContent: { functions: [], views: [] } };
+				}
+				// The family's account's own connection has no key.
+				familyReads += key === undefined ? 1 : 0;
+				return { content: [], structuredContent: { apps: key === undefined ? [] : [diary], waiting: [] } };
+			},
+			read: async () => ({ contents: [] }),
+			list: async () => [],
+		},
+	};
+	try {
+		const apps = appsOver({
+			harness,
+			service: () => endpoint,
+			accounts: {
+				loginOf: async () => "zoe-1",
+				sharesMade: async () => false,
+				familyShares: async () => shares,
+				shareWithFamily: async (_owner: string, name: string, role: string) => {
+					sent.push(`share ${name} as ${role}`);
+					if (failing) {
+						throw new Error("unreachable");
+					}
+					shares = [...shares, { app: "zoe-1/diary", owner: "zoe-1", role }];
+				},
+				unshareFromFamily: async () => {
+					sent.push("unshare");
+					shares = [];
+				},
+			} as never,
+		});
+		await harness.commit(async (tx) => {
+			(await tx.doc(CliquetPeople)).people[ZOE] = { account: { login: "zoe-1", email: ZOE, made: true } };
+		}, context);
+		assert.equal((await apps.refreshPerson(ZOE))?.own.length, 1, "her list is read all the same");
+		assert.equal(apps.reachable(ZOE), true);
+
+		let stopped: Promise<void> | undefined;
+		meanwhile = async () => {
+			meanwhile = async () => {};
+			stopped = apps.unshare(ZOE, "zoe-1/diary");
+			while (shares.length > 0) {
+				await new Promise((resolve) => setTimeout(resolve, 1));
+			}
+		};
+		failing = false;
+		await apps.refreshPerson(ZOE);
+		await stopped;
+		assert.deepEqual(sent, ["share diary as child", "unshare"], "not again once she stopped");
+
+		shares = [whole];
+		const before = familyReads;
+		await apps.refreshPerson(ZOE);
+		await apps.refreshPerson(ZOE);
+		assert.deepEqual(sent.slice(2), ["share diary as child"], "tried again, then once it is right no more");
+		assert.equal(familyReads - before, 1, "and the family's list, which has another role in it now, is read again");
+	} finally {
+		await harness.close(context);
+	}
+});
+
 test("a read of the list asked while another runs waits for the next one, which sees the change made meanwhile", async () => {
 	const harness = await Harness.open(
 		new MemoryStorage(),

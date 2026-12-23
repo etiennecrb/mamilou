@@ -171,7 +171,8 @@ conversation.
   for them is shared with the family at its first publish.
 - **The family's apps are everyone's:** their names are in every member's prompt and on the Apps page, and anyone can
   open and use them. They are the family's account's, made in a shared conversation, which everyone holds with every
-  role, and those a person shared, which the family holds with one role.
+  role, and those a person shared, which the family holds with one role. When a new version of one takes away
+  that role, the family can't open it until the person stops sharing it, then shares it again.
 - **An app is shared with the whole family or with nobody:** nothing here shares one with a single person.
 - **Privacy comes first.** Nothing someone in the family must not see goes in an app the family has, not even as its
   name: a present, a surprise, a person's own worries. In a private conversation where what you make stays the

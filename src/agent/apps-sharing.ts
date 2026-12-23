@@ -1,7 +1,8 @@
 // The apps the family has: those shared with the group `family-group` of the family's apps service
 // (`cliquet-accounts.ts`). Every app the family's account owns is shared with it as soon as Mamilou reads it, under
 // each of its roles; a person's own, under one role, once they ask on the Apps page, or as soon as it is read after its
-// first publish (`apps-calls.ts`) when they share what the assistant makes for them.
+// first publish (`apps-calls.ts`) when they share what the assistant makes for them, and again when a new version of
+// one the family saw whole declares its first roles.
 
 import { type AppRow, FAMILY_LOGIN, namePart, objectOf, ownerPart } from "./apps-model.ts";
 import {
@@ -14,7 +15,6 @@ import {
 	sameApp,
 } from "./apps-reach.ts";
 import { APP_DESCRIBE_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
-import type { CliquetGroup } from "./cliquet.ts";
 import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
 
 /**
@@ -22,6 +22,9 @@ import type { AppsCaller, CliquetAccounts } from "./cliquet-accounts.ts";
  * everyone. The family's account's apps are shared under every role (`keepShared`).
  */
 const MEMBER_ROLE = "member";
+
+/** The roles the family's group has each app under, by the app's id: `null` for a share naming none. */
+export type SharedApps = ReadonlyMap<string, readonly (string | null)[]>;
 
 type AppsSharingDeps = {
 	reach: AppsReach;
@@ -40,11 +43,15 @@ function missingRoles(roles: readonly string[], held: readonly (string | null)[]
 
 export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 	/**
-	 * The apps the family's group has, by id, as the group says: `list_apps` says it of no app of the caller's own, which
-	 * comes to them through no group.
+	 * The apps the family's group has, by id, with the roles it has each under, as the group says: `list_apps` says it of
+	 * no app of the caller's own, which comes to them through no group.
 	 */
-	async function sharedApps(): Promise<ReadonlySet<string>> {
-		return new Set((await accounts?.familyShares())?.map((share) => share.app));
+	async function sharedApps(): Promise<SharedApps> {
+		const shared = new Map<string, (string | null)[]>();
+		for (const { app, role } of (await accounts?.familyShares()) ?? []) {
+			shared.set(app, [...(shared.get(app) ?? []), role]);
+		}
+		return shared;
 	}
 
 	/**
@@ -103,9 +110,9 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		if (accounts === undefined || owned.length === 0) {
 			return;
 		}
-		let shares: CliquetGroup["apps"];
+		let shared: SharedApps;
 		try {
-			shares = await accounts.familyShares();
+			shared = await sharedApps();
 		} catch (error) {
 			console.error("reading the family's group failed; what it lacks is shared at the next read", error);
 			return;
@@ -115,8 +122,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 			if (roles === undefined) {
 				continue;
 			}
-			const held = shares.filter((share) => share.app === row.app).map((share) => share.role);
-			for (const role of missingRoles(roles, held)) {
+			for (const role of missingRoles(roles, shared.get(row.app) ?? [])) {
 				try {
 					await accounts.shareWithFamily(FAMILY_LOGIN, namePart(row.app), role ?? undefined);
 				} catch (error) {
@@ -124,6 +130,67 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The role the family gets back in app `row`, read as its owner `caller`, when it has it under `held` and the app
+	 * declares none of those now, so nobody else can open it: the one it would be shared under now, only when the family
+	 * has it under no role alone, so saw all of it. Else none, and the app stays closed: a role that is gone can't be
+	 * compared with those declared now, and any of these may show what only the owner saw. `null` when it cannot be told
+	 * now.
+	 */
+	async function roleBack(
+		row: AppRow,
+		held: readonly (string | null)[],
+		caller: AppsCaller,
+	): Promise<string | undefined | null> {
+		if (held.length === 0 || held.some((role) => role !== null)) {
+			return undefined;
+		}
+		const role = await groupRole(row, caller);
+		return role === undefined ? row.roles[0] : role;
+	}
+
+	/** The last change of what the family has of a person's own apps, for the next to wait for (`inTurn`). */
+	let changing: Promise<unknown> = Promise.resolve();
+
+	/** Run `change` of what the family has of a person's own apps once the one before it ended. */
+	function inTurn(change: () => Promise<void>): Promise<void> {
+		const next = changing.catch(() => undefined).then(change);
+		changing = next;
+		return next;
+	}
+
+	/**
+	 * Every app of `own`, person `person`'s as just read as `login`, that the family had when it declared no role, and
+	 * whose new version declares some, so nobody else can open it, shared with the family again under the role it gets
+	 * back (`roleBack`), `shared` being what the family has: whether any was. Not one they stopped sharing meanwhile: the
+	 * group is read again first, in turn with their act. Never throws: what fails is tried again at the next read.
+	 */
+	async function keepOpen(
+		person: string,
+		login: string,
+		own: readonly ReachedApp[],
+		shared: SharedApps,
+	): Promise<boolean> {
+		let opened = false;
+		for (const row of own) {
+			const role = await roleBack(row, shared.get(row.app) ?? [], { person, scope: "own" });
+			if (typeof role !== "string") {
+				continue;
+			}
+			try {
+				await inTurn(async () => {
+					if ((await sharedApps()).has(row.app)) {
+						await accounts?.shareWithFamily(login, namePart(row.app), role);
+						opened = true;
+					}
+				});
+			} catch (error) {
+				console.error(`sharing ${row.app} with the family again failed; it is tried again at the next read`, error);
+			}
+		}
+		return opened;
 	}
 
 	/**
@@ -203,7 +270,7 @@ export function appsSharing({ reach, accounts }: AppsSharingDeps) {
 		}
 	}
 
-	return { sharedApps, groupRole, shareRow, keepShared, noteMade, madeFor, shareMade, ownApp };
+	return { sharedApps, groupRole, shareRow, keepShared, inTurn, keepOpen, noteMade, madeFor, shareMade, ownApp };
 }
 
 export type AppsSharing = ReturnType<typeof appsSharing>;

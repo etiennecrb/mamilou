@@ -709,6 +709,64 @@ test("a family app whose new version declares other roles, or none, stays open t
 	}
 });
 
+test("a person's shared app whose new version takes away the family's role stays closed to it, but opens again when it had none", async () => {
+	fauxApps.reset();
+	const agent = await openApps();
+	try {
+		const zoe = agent.as(ZOE);
+		const leo = agent.as(LEO);
+		const login = await loginOf(agent, ZOE);
+		const tick = { kind: "action", name: "tick_item", arguments: { item: "beds" } };
+		for (const [name, before, after, given] of [
+			["least", [], ["parent", "child"], "child"],
+			["named", [], ["parent", "member"], "member"],
+			["first", [], ["cook"], "cook"],
+			["several", ["keeper", "member"], ["parent", "child"], undefined],
+			["admin", ["keeper", "member"], ["keeper", "admin"], undefined],
+			["alone", ["keeper", "member"], ["keeper"], undefined],
+			["other", ["member"], ["cook"], undefined],
+			["none", ["keeper", "member"], [], undefined],
+			["same", ["keeper", "member"], ["member", "cook"], undefined],
+		] as const) {
+			const app = `${login}/${name}`;
+			const version = (roles: readonly string[]) =>
+				fauxApps.add(app, { description: name, roles: [...roles], items: [{ item: "beds", done: false }] });
+			const roles = async () =>
+				((await familyGroup())?.apps ?? []).filter((one) => one.app === app).map((one) => one.role);
+			version(before);
+			await zoe.apps.share(app);
+			const had = before.length === 0 ? null : "member";
+			assert.deepEqual(await roles(), [had]);
+			version(after);
+			await zoe.apps.list();
+			const now = given === undefined ? [had] : [had, given];
+			assert.deepEqual(await roles(), now, name);
+			await zoe.apps.list();
+			assert.deepEqual(await roles(), now, `${name}: read again, the same`);
+			for (const shared of [false, true]) {
+				const call = { app, ...(shared ? { shared } : {}) };
+				const opens = given !== undefined || name === "same";
+				assert.equal("renderer" in (await leo.apps.screen(call)), opens, name);
+				const tapped = await leo.apps.click(call, "screen_call", { app, ...tick });
+				assert.equal(tapped.isError !== true, opens, name);
+				assert.ok("renderer" in (await zoe.apps.screen({ app })), "hers all the while");
+			}
+			// Had under no role once, then under one that showed less, it is not given what that one did not show.
+			if (name === "named") {
+				version(["parent"]);
+				await zoe.apps.list();
+				assert.deepEqual(await roles(), now);
+			}
+			await zoe.apps.unshare(app);
+			version(["guest", "member"]);
+			await zoe.apps.list();
+			assert.deepEqual(await roles(), [], "nothing once she stopped sharing it");
+		}
+	} finally {
+		await agent.close();
+	}
+});
+
 test("the Apps page deletes a person's own app as them and the family's account's as it; another's they can only hide", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
