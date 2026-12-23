@@ -135,7 +135,7 @@ A scheduled task is set up only once a person approves its card. A run sees what
 
 ## Notifications and outside services
 
-Each notification is encrypted for its device: the browser's push service sees when one goes, not what it says. The device shows the conversation's title and the answer's first line, on the lock screen too unless previews are hidden. Only the message's writer is notified (for a scheduled run, its person or the family), and never while one of their pages shows the conversation.
+Each notification is encrypted for its device: the browser's push service sees when one goes, not what it says. It also sees the server's address and `OWNER_EMAIL`, the contact each request names. The device shows the conversation's title and the answer's first line, on the lock screen too unless previews are hidden. Only the message's writer is notified (for a scheduled run, its person or the family), and never while one of their pages shows the conversation.
 
 The app calls the model providers of `MODELS` and Wikimedia Commons, and, when their keys are set, Exa, Google Maps, Google Calendar, Fly Sprites, the connectors the owner added, and, with `SIGN_IN=access`, Access's signing keys. With `DOCKER_SOCKET` it calls the machine's own Docker, which never pulls an image. Wikimedia and Cliquet are called by the server alone and never see a reader's address; Wikimedia sees the server's, its searches and `OWNER_EMAIL`. A map is Google's frame in the page, which tells Google the reader's IP address and the app's domain, with the reader's own Google cookies. Google's terms allow Maps results only with model providers that neither store nor train on them: check each provider that sees them.
 
