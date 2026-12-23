@@ -6,7 +6,7 @@ import type { CallToolResult } from "@earendil-works/pi-mcp";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { objectOf, ownerPart, type ScreenCall } from "./apps-model.ts";
-import { AppsError, type AppsReach, remembered, sameApp, textOf } from "./apps-reach.ts";
+import { AppsError, type AppsReach, declaredRoles, remembered, sameApp, textOf } from "./apps-reach.ts";
 import { APP_SHOW_TOOL, PANELS, SCREEN_CALL_TOOL } from "./apps-service.ts";
 import { resourceUriOf } from "./catalog-listing.ts";
 import type { AppsCaller } from "./cliquet-accounts.ts";
@@ -231,9 +231,19 @@ export function appsScreens({ lists, reach, screenCaller, store, now }: AppsScre
 		return screenResult(await reach.call(rule.calls, given, caller));
 	}
 
-	/** The roles `caller` holds in app `app`; `undefined` when it cannot be told now. */
+	/**
+	 * The roles `caller` holds in app `app`; `undefined` when it cannot be told now. In an app of the family's account,
+	 * the family's group still gives the roles of its earlier versions: only those it declares now count, as the family's
+	 * list says.
+	 */
 	async function rolesHeld(app: string, caller: AppsCaller): Promise<string[] | undefined> {
-		return (await reachedAs(caller))?.find((row) => sameApp(row.app, app))?.roles;
+		const held = (await reachedAs(caller))?.find((row) => sameApp(row.app, app));
+		if (held === undefined) {
+			return undefined;
+		}
+		const familys = (await kept()).family.find((row) => row.own === true && row.app === held.app);
+		const declared = familys === undefined ? undefined : declaredRoles(familys);
+		return declared === undefined ? held.roles : held.roles.filter((role) => declared.includes(role));
 	}
 
 	/**

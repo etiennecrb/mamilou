@@ -477,10 +477,11 @@ type Group = { name: string; members: Map<string, string>; shares: { app: string
 type Caller = { login: string; token?: Token };
 
 /**
- * An app as one caller reaches it: the roles they hold in it, the groups it comes through, and whether it is theirs to
- * use.
+ * An app as one caller reaches it: the roles they hold in it, those it no longer declares included, the groups it comes
+ * through, whether it is theirs to use, and whether they hold it under no role, all an app that declares none opens
+ * with.
  */
-type Reached = { app: Kept; roles: string[]; groups: string[]; usable: boolean };
+type Reached = { app: Kept; roles: string[]; groups: string[]; usable: boolean; noRole: boolean };
 
 /** Cliquet's own names, which no login or group may have, and the logins' rules (`identity.py`). */
 const RESERVED = new Set(
@@ -736,6 +737,7 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 			const roles = new Set<string>();
 			const through: string[] = [];
 			let usable = false;
+			let noRole = false;
 			if (only === null) {
 				// The person themselves: every role of their own apps, and those they accepted.
 				const accepted = grants.get(caller.login)?.get(id);
@@ -743,6 +745,7 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 					roles.add(role);
 				}
 				usable = own || accepted !== undefined;
+				noRole = usable;
 			}
 			for (const group of groups.values()) {
 				if (!group.members.has(caller.login) || (only !== null && group.name !== only)) {
@@ -750,7 +753,10 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 				}
 				for (const share of group.shares.filter((one) => one.app === id)) {
 					usable = true;
-					if (share.role !== null) {
+					if (share.role === null) {
+						noRole = true;
+					} else if (only !== null || !own) {
+						// The owner holds every role it declares: a group gives them nothing more.
 						roles.add(share.role);
 					}
 					if (!through.includes(group.name)) {
@@ -760,7 +766,7 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 			}
 			// A token limited to a group also sees the apps it started for it, published or not, shared or not.
 			if (usable || (only !== null && own && app.forGroup === only)) {
-				found.set(id, { app, roles: [...roles], groups: through, usable });
+				found.set(id, { app, roles: [...roles], groups: through, usable, noRole });
 			}
 		}
 		return found;
@@ -1006,9 +1012,17 @@ export function fauxCliquet(options: FauxCliquetOptions = {}) {
 		if (found === undefined) {
 			return missing(args.app);
 		}
-		const [id, { app, roles }] = found;
-		// As Cliquet's: the role named, or the only one held; one who holds several names one.
+		const [id, { app, roles: ever, noRole }] = found;
+		// As Cliquet's: the role named, or the only one held; one who holds several names one. A role the app no longer
+		// declares gives nothing, nor does a share naming none once it declares some.
 		const named = given(args.role);
+		const roles = app.roles.filter((role) => ever.includes(role));
+		if (app.roles.length === 0 && named !== undefined) {
+			return refused(`${id} has no roles: leave role out.`);
+		}
+		if (named === undefined && (app.roles.length === 0 ? !noRole : roles.length === 0)) {
+			return refused(`You hold no role in ${id}: ask its owner to share it again.`);
+		}
 		if (named === undefined && roles.length > 1) {
 			return refused(`Name your role in ${id}: you hold ${roles.join(" and ")}.`);
 		}

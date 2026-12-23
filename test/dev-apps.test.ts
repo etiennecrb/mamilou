@@ -358,6 +358,37 @@ test("an app's owner is told of no group it is shared with, but by a token limit
 	]);
 });
 
+test("a share gives only a role the app declares now, or naming none, an app that declares none", async () => {
+	const { cliquet, aliceToken } = await family();
+	const bobToken = await mint(cliquet, "bob", { name: "Mamilou" });
+	const path = "/embed/groups/family-group/apps/alice/diary";
+	const share = async (body: Record<string, string>) => (await api(cliquet, "PUT", path, body)).status;
+	const version = (...roles: string[]) => cliquet.add("alice/diary", { description: "", roles, items: [] });
+	const opens = async (args: Record<string, string> = {}) => {
+		const { refused, text } = await call(cliquet, bobToken, "show_app", { app: "alice/diary", ...args });
+		return refused ? text : "opens";
+	};
+	const NONE = "You hold no role in alice/diary: ask its owner to share it again.";
+	version("a", "b");
+	assert.equal(await share({}), 400, "several: one is named");
+	assert.equal(await share({ role: "a" }), 201);
+	assert.equal(await opens(), "opens");
+	version();
+	assert.equal(await opens(), NONE);
+	assert.equal(await opens({ role: "a" }), "alice/diary has no roles: leave role out.");
+	assert.equal(await share({ role: "a" }), 409);
+	assert.equal(await share({}), 201);
+	assert.equal(await opens(), "opens");
+	version("c");
+	assert.equal(await opens(), NONE);
+	assert.equal(await opens({ role: "a" }), "You don't hold the role a in alice/diary. You hold none.");
+	assert.equal(await share({}), 201, "its one role");
+	assert.equal(await opens(), "opens");
+	const listed = (await call(cliquet, bobToken, "list_apps")).data.apps as { app: string; roles: string[] }[];
+	assert.deepEqual(listed.find((row) => row.app === "alice/diary")?.roles, ["a", "c"], "as shared, declared or not");
+	assert.equal((await call(cliquet, aliceToken, "show_app", { app: "alice/diary" })).refused, false, "its owner's");
+});
+
 test("a token limited to a group builds for the group: it changes and shares only the apps it started, with that group", async () => {
 	const { cliquet, aliceToken } = await family();
 	const chat = await mint(cliquet, "alice", { name: "Family chat", group: "family-group" });
