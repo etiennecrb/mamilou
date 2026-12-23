@@ -207,10 +207,10 @@ export type DroppedSchedules = { clocks: { schedule: number; clock: number }[]; 
  * own go, with their runs' lines. A schedule that stays no longer has them as who last changed it, which is who a
  * family's run acts as and who hears that it failed: that is `heir` from then on; and they leave its muted list. Who
  * set a schedule up stays, and the runs' records. Each document this changes is stored whole, so no older revision of
- * it keeps their prompts or their runs' lines; a run's finished task keeps its message as any deleted schedule's does.
- * Run again, it changes nothing. It reads and writes documents only, so no table write before it matters; but it comes
- * before the commit forgets their conversations (`forgetInSchedules`), which takes the conversations out of the runs'
- * lines it reads.
+ * it keeps their prompts or their runs' lines; a run's finished task keeps its message until its conversation is
+ * erased (`purgeDeleted` in `threads.ts`). Run again, it changes nothing. It reads and writes documents only, so no
+ * table write before it matters; but it comes before the commit forgets their conversations (`forgetInSchedules`),
+ * which takes the conversations out of the runs' lines it reads.
  */
 export async function removeFromSchedules(tx: Tx, leaver: string, heir: string): Promise<DroppedSchedules> {
 	const data = await tx.doc(Schedules);

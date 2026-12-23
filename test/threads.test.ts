@@ -243,7 +243,11 @@ test("once every thread is erased, the app's own conversation stays, so no id co
  * A stand-in for the app's run task, under its kind: it ends at once, or sleeps until long after the test, as a run
  * still under way.
  */
-const Run = defineTask<{ schedule: number; conversation: number; ends: boolean }, { phase: "run" }, null>({
+const Run = defineTask<
+	{ schedule: number; conversation?: number; ends: boolean; [name: string]: string | number | boolean | undefined },
+	{ phase: "run" },
+	null
+>({
 	name: SCHEDULE_RUN_TASK,
 	version: 1,
 	initial: () => ({ phase: "run" }),
@@ -260,7 +264,7 @@ const Run = defineTask<{ schedule: number; conversation: number; ends: boolean }
 	abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), ctx),
 });
 
-test("a purge takes an erased conversation out of every finished run task, even one that ended after an earlier purge", async () => {
+test("a purge takes an erased conversation, who asked and what out of every finished run task, even one that ended after an earlier purge", async () => {
 	const path = join(process.env.DATA_DIR ?? "", "runs.sqlite");
 	const registry = createRegistry();
 	registry.install(defineExtension({ name: "runs", tasks: [Run] }));
@@ -288,6 +292,14 @@ test("a purge takes an erased conversation out of every finished run task, even 
 	assert.deepEqual(await purgeDeleted(path), [earlier]);
 
 	// They end after it, one when the app starts again; one is still under way at the next purge, which erases `doomed`.
+	// An older version of the app took the conversation, and no more, out of the last.
+	const said = {
+		title: "Bins",
+		prompt: "Are the bins out?",
+		by: "a@localhost",
+		changedBy: "b@localhost",
+		owner: "c@localhost",
+	};
 	harness = await open();
 	await harness.commit(async (tx) => {
 		const runs = [
@@ -295,9 +307,10 @@ test("a purge takes an erased conversation out of every finished run task, even 
 			{ schedule: 2, conversation: earlier, ends: false },
 			{ schedule: 3, conversation: kept, ends: true },
 			{ schedule: 4, conversation: doomed, ends: true },
+			{ schedule: 5, ends: true },
 		];
 		for (const input of runs) {
-			await tx.createTask(Run, input, { ownership: { kind: "conversation" }, conversationId: app });
+			await tx.createTask(Run, { ...input, ...said }, { ownership: { kind: "conversation" }, conversationId: app });
 		}
 	}, context);
 	const settled = Date.now() + 10_000;
@@ -312,6 +325,7 @@ test("a purge takes an erased conversation out of every finished run task, even 
 		[2, "sleeping", earlier],
 		[3, "terminal", kept],
 		[4, "terminal", doomed],
+		[5, "terminal", undefined],
 	]);
 
 	assert.deepEqual(await purgeDeleted(path), [doomed]);
@@ -322,7 +336,21 @@ test("a purge takes an erased conversation out of every finished run task, even 
 			[2, "sleeping", earlier],
 			[3, "terminal", kept],
 			[4, "terminal", undefined],
+			[5, "terminal", undefined],
 		],
 		"a run under way keeps it, to run in, and one in a conversation that stays keeps that",
 	);
+	assert.deepEqual(
+		runTasks(path).map(({ input: { conversation: _, ...input } }) => input),
+		[
+			{ schedule: 1, ends: true },
+			{ schedule: 2, ends: false, ...said },
+			{ schedule: 3, ends: true, ...said },
+			{ schedule: 4, ends: true },
+			{ schedule: 5, ends: true },
+		],
+		"with who asked and what, which goes as the conversation does",
+	);
+	// The app opens on what is left.
+	await (await open()).close(context);
 });
