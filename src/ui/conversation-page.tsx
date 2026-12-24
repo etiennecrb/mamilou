@@ -16,7 +16,7 @@ import { Entries, isBusy } from "./chat.tsx";
 import { Composer, SpendWarning } from "./composer.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, UsersIcon } from "./icons.tsx";
 import { Live } from "./live.tsx";
-import { type Authors, MessageMenu } from "./message.tsx";
+import { type Authors, MessageEditorTemplate, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle } from "./panel.tsx";
 import { panelOf } from "./panel-overview.tsx";
 import { LivePart } from "./parts.tsx";
@@ -267,6 +267,7 @@ export function ConversationPage({
 				open !== undefined && (
 					<>
 						<MessageMenu language={language} />
+						<MessageEditorTemplate language={language} />
 						<AnswerMenu language={language} />
 					</>
 				)

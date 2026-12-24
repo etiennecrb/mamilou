@@ -1,5 +1,5 @@
-// The person's messages in the transcript, on the right: the bubble with who wrote it, its editor and the versions of
-// it, the page's one menu for them, and its own copy of one on its way.
+// The person's messages in the transcript, on the right: the bubble with who wrote it and the versions of it, the
+// page's one menu and one editor for them, and its own copy of one on its way.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
@@ -167,7 +167,7 @@ export function OwnBubble({
 	author?: Author;
 	/** The notes changed meanwhile that it told the model of, said above it: what the model was told, in counts. */
 	since?: readonly NoteChangeShown[];
-	/** Where the reader sends a version of it, when it is theirs to edit. */
+	/** Where its editor sends a version of it, when it is the reader's to edit. */
 	edit?: string;
 	/** Where it stands among the versions of it, when the thread has others. */
 	slot?: VersionSlot;
@@ -207,37 +207,36 @@ export function OwnBubble({
 					{queued !== undefined && <WaitingLine queued={queued} under={said} language={language} />}
 				</div>
 			)}
-			{edit !== undefined && <MessageEditor post={edit} text={text} files={files.length > 0} language={language} />}
-			<MessageToolbar editable={edit !== undefined} slot={slot} held={held} language={language} />
+			<MessageToolbar edit={edit} slot={slot} held={held} language={language} />
 		</div>
 	);
 }
 
 /** Under a message: the arrows to its other versions, its pencil, and the button a held one opens its menu from. */
 function MessageToolbar({
-	editable,
+	edit,
 	slot,
 	held,
 	language,
 }: {
-	editable: boolean;
+	edit?: string;
 	slot?: VersionSlot;
 	held: boolean;
 	language: Language;
 }) {
-	if (!editable && slot === undefined && !held) {
+	if (edit === undefined && slot === undefined && !held) {
 		return null;
 	}
 	return (
 		<div class="message-toolbar">
 			{slot !== undefined && <VersionArrows slot={slot} language={language} />}
-			{editable && (
+			{edit !== undefined && (
 				<button
 					class="btn"
 					data-variant="ghost"
 					data-size="icon-sm"
 					type="button"
-					data-edit-open
+					data-edit-open={edit}
 					data-at-rest
 					aria-label={t(language, "editMessage")}
 					data-tooltip={t(language, "editMessage")}
@@ -263,38 +262,28 @@ function MessageToolbar({
 }
 
 /**
- * A message's editor, in place of its bubble while it is open (`public/app/messages.js` opens it, and
- * `public/app/morph.js` keeps it open and what is typed in it through the transcript's updates). Sending it makes a
- * version of the thread from there.
+ * The page's one editor for the reader's messages: app/messages.js puts a copy, with a message's words, in the place of
+ * the bubble whose pencil is pressed. Not one in each message: a browser goes through every form of a page for what it
+ * could fill in, which held a phone for most of a second in a conversation of 200 messages. Sending it makes a version
+ * of the thread from there.
  */
-function MessageEditor({
-	post,
-	text,
-	files,
-	language,
-}: {
-	post: string;
-	text: string;
-	/** Whether the message has files, which go with its version: it may then say nothing, as the composer's may. */
-	files: boolean;
-	language: Language;
-}) {
+export function MessageEditorTemplate({ language }: { language: Language }) {
 	return (
-		<form class="message-editor" data-edit hx-post={post} hx-disabled-elt="find button[type=submit]">
-			<textarea class="textarea" name="text" rows={3} required={!files} aria-label={t(language, "editMessage")}>
-				{text}
-			</textarea>
-			<input type="hidden" name="requestId" value="" />
-			<p class="message-editor-hint">{t(language, "editKeepsChanges")}</p>
-			<div class="message-editor-actions">
-				<button class="btn" data-variant="ghost" data-size="sm" type="button" data-edit-cancel>
-					{t(language, "cancel")}
-				</button>
-				<button class="btn" data-size="sm" type="submit">
-					{t(language, "send")}
-				</button>
-			</div>
-		</form>
+		<template id="message-editor">
+			<form class="message-editor" data-edit hx-disabled-elt="find button[type=submit]">
+				<textarea class="textarea" name="text" rows={3} aria-label={t(language, "editMessage")} />
+				<input type="hidden" name="requestId" value="" />
+				<p class="message-editor-hint">{t(language, "editKeepsChanges")}</p>
+				<div class="message-editor-actions">
+					<button class="btn" data-variant="ghost" data-size="sm" type="button" data-edit-cancel>
+						{t(language, "cancel")}
+					</button>
+					<button class="btn" data-size="sm" type="submit">
+						{t(language, "send")}
+					</button>
+				</div>
+			</form>
+		</template>
 	);
 }
 

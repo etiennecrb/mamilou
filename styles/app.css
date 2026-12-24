@@ -672,7 +672,7 @@
 	.held-menu > .btn {
 		display: none;
 	}
-	/* The editor takes the bubble's place while it is open (`data-editing`, which app/messages.js sets). */
+	/* The editor takes the bubble's place while there is one (`data-editing`, which app/messages.js sets). */
 	.message-editor {
 		@apply flex w-full max-w-[85%] flex-col gap-2 max-sm:max-w-full;
 	}
@@ -685,7 +685,6 @@
 	.message-editor-actions {
 		@apply flex justify-end gap-2;
 	}
-	.own-message:not([data-editing]) > .message-editor,
 	.own-message[data-editing] > .bubble-own,
 	.own-message[data-editing] > .message-toolbar {
 		display: none;

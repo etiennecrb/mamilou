@@ -103,18 +103,15 @@ document.addEventListener("click", (event) => {
 });
 
 // --- Editing a message --------------------------------------------------------------------------------------------
-// The pencil under one of the reader's messages, or Edit in the menu a touch screen opens by holding it, opens its
-// editor in the bubble's place; Cancel or Escape closes it as it was. Sending makes a version of the thread from that
-// message, which the page then opens. Each opening is a new request, and so are other words: a send retried after a
-// network hiccup makes one version, and an edit sent again makes another.
+// The pencil under one of the reader's messages, or Edit in the menu a touch screen opens by holding it, puts an editor
+// in the bubble's place; Cancel or Escape takes it away. Sending makes a version of the thread from that message, which
+// the page then opens. Each opening is a new request, and so are other words: a send retried after a network hiccup
+// makes one version, and an edit sent again makes another.
 // The page stays where it is: the message being corrected is what the reader is reading, so following stops, or the
 // next update (a recap landing, a title) would carry it up to the end. Only an editor that ends past the transcript's
 // bottom moves it, by what it grew. Closed, following goes on only at the end, as after the reader's own scroll.
 function closeEditor(message) {
-	const form = message.querySelector(":scope > form[data-edit]");
-	if (form) {
-		form.elements.text.value = form.elements.text.defaultValue;
-	}
+	message.querySelector(":scope > form[data-edit]")?.remove();
 	delete message.dataset.editing;
 }
 
@@ -131,15 +128,22 @@ function cancelEditor(message) {
 	followAtEnd();
 }
 
-/** Opens `message`'s editor `form`, the only one open, at the end of its words. */
-function openEditor(message, form) {
+/** Opens an editor for `message`, the only one open, at the end of its words, which `pencil` says where to send. */
+function openEditor(message, pencil) {
 	for (const other of document.querySelectorAll("#entries .own-message[data-editing]")) {
 		closeEditor(other);
 	}
+	const form = document.getElementById("message-editor").content.firstElementChild.cloneNode(true);
+	form.setAttribute("hx-post", pencil.dataset.editOpen);
 	form.elements.requestId.value = newRequestId();
+	const box = form.elements.text;
+	box.defaultValue = message.querySelector(":scope > .bubble-own")?.dataset.text ?? "";
+	// Its files go with its version, which may then say nothing, as the composer's message may.
+	box.required = message.querySelector(":scope > .message-files") === null;
 	stopFollowing();
 	message.dataset.editing = "";
-	const box = form.elements.text;
+	pencil.closest(".message-toolbar").before(form);
+	window.htmx.process(form);
 	box.focus({ preventScroll: true });
 	box.setSelectionRange(box.value.length, box.value.length);
 	reveal(form);
@@ -147,15 +151,10 @@ function openEditor(message, form) {
 
 document.addEventListener("click", (event) => {
 	const button = event.target.closest?.("[data-edit-open], [data-edit-cancel]");
-	const message = button?.closest(".own-message");
-	const form = message?.querySelector(":scope > form[data-edit]");
-	if (!form) {
-		return;
-	}
-	if (button.hasAttribute("data-edit-cancel")) {
-		cancelEditor(message);
-	} else {
-		openEditor(message, form);
+	if (button?.hasAttribute("data-edit-cancel")) {
+		cancelEditor(button.closest(".own-message"));
+	} else if (button) {
+		openEditor(button.closest(".own-message"), button);
 	}
 });
 

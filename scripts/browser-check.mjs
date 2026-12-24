@@ -2297,17 +2297,17 @@ async function checkLeaving({ context, base, from, to, app, narrow, name, at, ch
 		window.stayed = true;
 	});
 	await press(page.locator("#entries [data-edit-open]").last());
-	await page.locator("#entries [data-editing] textarea").fill("half an edit");
+	await page.locator("#entries form[data-edit] textarea").fill("half an edit");
 	const edit = () =>
 		page.evaluate(() => ({
 			stayed: window.stayed === true,
-			text: document.querySelector("#entries [data-editing] textarea")?.value,
+			text: document.querySelector("#entries form[data-edit] textarea")?.value,
 		}));
 	await goTo("/projects");
 	const newer = await edit();
 	await goBack();
 	const half = await edit();
-	await page.evaluate(() => document.querySelector("#entries [data-editing] [data-edit-cancel]")?.click());
+	await page.evaluate(() => document.querySelector("#entries [data-edit-cancel]")?.click());
 	const loaded = page.waitForEvent("load", { timeout: 5000 }).catch(() => {});
 	await follow(page, "/apps");
 	await loaded;
@@ -3140,16 +3140,17 @@ async function sweep(
 			for (const details of entries.querySelectorAll("details")) {
 				details.open = true;
 			}
-			entries.querySelector(".own-message:has([data-edit-open])")?.setAttribute("data-editing", "");
+			entries.querySelector("[data-edit-open]")?.click();
 			return {
 				seeded,
 				added: measure(),
 				cards: entries.querySelectorAll(".calendar-item, .approval, .source-chip, .receipt").length,
+				editors: entries.querySelectorAll("form[data-edit]").length,
 			};
 		}, overflowing);
 		check(
 			`${name}: nothing in a conversation with long content scrolls sideways`,
-			widths.seeded.length === 0 && widths.added.length === 0 && widths.cards >= 5,
+			widths.seeded.length === 0 && widths.added.length === 0 && widths.cards >= 5 && widths.editors === 1,
 			JSON.stringify(widths),
 		);
 		await wide.close();
@@ -3875,7 +3876,7 @@ async function sweep(
 	}
 	const box = message.locator("form[data-edit] textarea");
 	await box.fill("check the time once");
-	// The server draws every editor closed and empty.
+	// The server draws the message knowing nothing of its editor.
 	await redrawTranscript(editing);
 	const kept = await message.evaluate((node) => ({
 		open: node.hasAttribute("data-editing"),
@@ -3896,14 +3897,21 @@ async function sweep(
 	check(`${name}: an open editor slides nothing sideways`, kept.wide <= 0, `${kept.wide}px too wide`);
 	at("closing the editor");
 	await box.press("Escape");
-	const reverted = await message.evaluate((node) => ({
-		open: node.hasAttribute("data-editing"),
-		text: node.querySelector("form[data-edit] textarea")?.value,
-		bubble: getComputedStyle(node.querySelector(".bubble-own")).display !== "none",
-	}));
+	const reverted = await message.evaluate((node) => {
+		const shut = {
+			open: node.hasAttribute("data-editing") || node.querySelector("form") !== null,
+			bubble: getComputedStyle(node.querySelector(".bubble-own")).display !== "none",
+		};
+		const focused = document.activeElement;
+		node.querySelector("[data-edit-open]").click();
+		const { value, required } = node.querySelector("form textarea");
+		node.querySelector("[data-edit-cancel]").click();
+		focused.focus();
+		return { ...shut, value, required };
+	});
 	check(
-		`${name}: Escape closes the editor as it was`,
-		!reverted.open && reverted.bubble && reverted.text === "check the time twice",
+		`${name}: Escape closes the editor, which opens again on the message as it was`,
+		!reverted.open && reverted.bubble && reverted.value === "check the time twice" && reverted.required,
 		JSON.stringify(reverted),
 	);
 	if (touch) {
