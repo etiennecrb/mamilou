@@ -417,6 +417,12 @@
 	   While an answer runs, Stop takes Send's corner, as Send has nothing to send in an empty pill: four buttons would
 	   leave the placeholder a few words' room. */
 	@media (pointer: coarse) and (max-width: 47.99rem) {
+		/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
+		   taller. Never write this one under the :has() below: a :has() above a ::placeholder has Chrome restyle the
+		   whole page at every change anywhere in it, each letter typed and each word of an answer. */
+		.composer:not([data-open], [data-dictating]) > .composer-input::placeholder {
+			@apply truncate;
+		}
 		.composer:not(
 			[data-open],
 			[data-dictating],
@@ -425,16 +431,12 @@
 			& > .composer-controls {
 				@apply contents;
 			}
-			/* The placeholder keeps to one line, whatever the buttons beside it or her name: two would make the pill
-			   taller. One longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
+			/* A placeholder longer than its room fades out at its end rather than stop mid-letter, as Chrome draws no
 			   ellipsis on a textarea's: from the end of its text, inside the padding. The pill holds no text of the
 			   person's, which the fade would hide. */
 			& > .composer-input {
 				@apply col-span-1 col-start-2 min-h-12 px-1.5 py-3;
 				mask-image: linear-gradient(to left, transparent 0.375rem, #000 2.5rem);
-			}
-			& > .composer-input::placeholder {
-				@apply truncate;
 			}
 			& > .composer-controls > .composer-lead {
 				@apply col-start-1 row-3;
@@ -1087,10 +1089,10 @@
 		@apply underline underline-offset-2 hover:text-foreground;
 	}
 	/* Two buttons leave a phone little room for the file's name: there they show only their icons. */
-	.artifact-actions:has(> :nth-child(2)) > .btn {
+	.artifact-actions > .btn:not(:only-child) {
 		@apply max-sm:w-8 max-sm:px-0;
 	}
-	.artifact-actions:has(> :nth-child(2)) > .btn > span {
+	.artifact-actions > .btn:not(:only-child) > span {
 		@apply max-sm:hidden;
 	}
 
@@ -1577,10 +1579,10 @@
 	}
 	/* A checklist line: its box where the bullet would be, the whole line a label that ticks it, its text struck
 	   through once ticked. A list of them loses the bullets' indent; a plain line among them keeps its bullet inside. */
-	.md ul:has(> li.task) {
+	.md ul.tasks {
 		@apply pl-0;
 	}
-	.md ul:has(> li.task) > li:not(.task) {
+	.md ul.tasks > li:not(.task) {
 		@apply list-inside;
 	}
 	.md li.task {

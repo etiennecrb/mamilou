@@ -1084,6 +1084,8 @@ test("a checklist line in an answer is a box, ticked or not, which cannot be tic
 		out.includes('<li class="task"><label><input class="input" type="checkbox" checked disabled><span>Lion</span>'),
 	);
 	assert.ok(out.includes("<li>plain [ ] line</li>"));
+	// The list says that it holds some, for the stylesheet.
+	assert.equal(out.match(/<ul class="tasks">/g)?.length, 1);
 	assert.ok(out.includes("<p>[ ] not in a list</p>"));
 	assert.doesNotMatch(out, /hx-post/);
 });

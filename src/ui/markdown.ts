@@ -114,14 +114,20 @@ function checkbox(done: boolean, checklist: Checklist | undefined, line: number 
 
 /**
  * A checklist line, `- [ ] Dune` or `- [x] Dune`, as the notes keep what is to do: a box in place of the bullet, which
- * a note's view ticks (`Checklist`), and the line struck through once ticked (app.css).
+ * a note's view ticks (`Checklist`), and the line struck through once ticked (app.css). The list that holds one is
+ * marked too.
  */
 md.core.ruler.after("inline", "checklist", (state) => {
 	const tokens = state.tokens;
 	const env = state.env as Env;
 	const source = state.src.split("\n");
+	/** The lists the line is in, each at its level. */
+	const lists: Token[] = [];
 	for (let index = 2; index < tokens.length; index += 1) {
 		const item = tokens[index - 2];
+		if (item?.type === "bullet_list_open") {
+			lists[item.level] = item;
+		}
 		const inline = tokens[index];
 		const first = inline?.children?.[0];
 		if (item?.type !== "list_item_open" || tokens[index - 1]?.type !== "paragraph_open" || !inline || !first) {
@@ -133,6 +139,7 @@ md.core.ruler.after("inline", "checklist", (state) => {
 		}
 		first.content = first.content.slice(box[0].length);
 		item.attrJoin("class", "task");
+		lists[item.level - 1]?.attrSet("class", "tasks");
 		const line = item.map?.[0];
 		const text = line === undefined ? "" : (source[line] ?? "");
 		// A box in a quote or after another list's marker is drawn, but only the lines the server ticks take a tick.
