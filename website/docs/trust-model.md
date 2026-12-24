@@ -91,7 +91,7 @@ What the model writes, web pages, files and the words of the family's apps are a
 - A file's type comes from its bytes. A picture opens in the page under a sandbox, text is shown like an answer, and HTML, SVG and anything unknown can only be downloaded.
 - A change needs a header that another site can't send.
 
-**Where it stops.** A hostile page or file can still try to steer the model. The next sections say what it can reach. The live updates are compressed, so their size depends on their text: someone who could both put text in a conversation, through a page that the model reads for instance, and watch the size of a person's encrypted traffic could in principle guess some of what is beside it. The only key that goes through them is the one that draws Google's maps, which any page with a map shows.
+**Where it stops.** A hostile page or file can still try to steer the model. The next sections say what it can reach. Pages and their live updates are compressed, so their size depends on their text: someone who could both put text in a conversation, through a page that the model reads for instance, and watch the size of a person's encrypted traffic could in principle guess some of what is beside it. The only key that goes through them is the one that draws Google's maps, which any page with a map shows.
 
 ## The sandbox
 
