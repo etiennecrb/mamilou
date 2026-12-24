@@ -1,9 +1,11 @@
 // Dictation: the composer's mic records what the person says, Mamilou's server has it transcribed by the provider the
 // admin set (TRANSCRIPTION), and the text lands in the composer at the caret, for the person to check and send. Nothing
-// leaves on its own. A recording stops by itself at 5 minutes; its bin, or leaving the page, discards it.
-import { composer, focusComposer } from "./composer.js";
+// leaves on its own. A recording stops by itself at 5 minutes, or as the person goes to another page: what they said
+// then waits in the composer they said it in. Its bin, or closing the app, discards it.
+import { composer, focusComposer, startedFrom, written } from "./composer.js";
 import { answered, fetchFailed, requestFailed } from "./connection.js";
 import { announce } from "./transcript.js";
+import { addressOf, viewOf } from "./view.js";
 
 const TRANSCRIBE_PATH = "/transcribe";
 /** The longest recording, which the server prices at most (`RECORDING_MAX_SECONDS`). */
@@ -23,16 +25,15 @@ if (isSecureContext && navigator.mediaDevices?.getUserMedia && typeof MediaRecor
 	document.documentElement.dataset.dictation = "";
 }
 
-const mic = () => composer()?.querySelector("[data-dictate]");
-const statusLine = () => document.querySelector(".dictate-status");
-/** The copy of one of the status line's messages, rendered in its data attributes. */
-const copy = (name) => statusLine()?.dataset[name] ?? "";
+/** The status line of the composer `form`, and the copy of one of its messages, rendered in its data attributes. */
+const statusLine = (form) => form.closest("#composer-block").querySelector(".dictate-status");
+const copy = (form, name) => statusLine(form)?.dataset[name] ?? "";
 
 // --- The status line ---------------------------------------------------------------------------------------------
 // One line under the composer says what went wrong or what to know, and the page's live region says it once. It goes on
 // the next recording, or as the person types.
-function say(text, tone = "error") {
-	const line = statusLine();
+function say(form, text, tone = "error") {
+	const line = statusLine(form);
 	if (!line || text === "") {
 		return;
 	}
@@ -42,8 +43,8 @@ function say(text, tone = "error") {
 	announce(text);
 }
 
-function clearStatus() {
-	const line = statusLine();
+function clearStatus(form) {
+	const line = statusLine(form);
 	if (line && !line.hidden) {
 		line.hidden = true;
 		line.textContent = "";
@@ -51,29 +52,25 @@ function clearStatus() {
 }
 
 document.addEventListener("input", (event) => {
-	// Not the input event this module sends as the text lands, which would take away what it says about it.
-	if (event.isTrusted && event.target.form === composer()) {
-		clearStatus();
+	const { form } = event.target;
+	if (form?.id === "composer") {
+		clearStatus(form);
 	}
 });
 
 // --- Recording -----------------------------------------------------------------------------------------------------
 // The recording under way, from the press that asks for the microphone until its text lands or it is discarded: one at
-// a time. Its state is on the composer (`data-dictating`): starting while the browser asks for the microphone,
-// recording, transcribing; app.css draws the mic, its bin and its check from it.
+// a time, for the composer it was started in (`form`). Its state is on that composer (`data-dictating`): starting while
+// the browser asks for the microphone, recording, transcribing; app.css draws the mic, its bin and its check from it.
 let session;
 
 /**
- * Puts `state` on the composer, and the label of the mic and of its check for it; none for the mic at rest. The check
- * takes a press only while it records, and the empty text says what happens to what is said: listening, then
+ * Puts `state` on the composer `form`, and the label of the mic and of its check for it; none for the mic at rest. The
+ * check takes a press only while it records, and the empty text says what happens to what is said: listening, then
  * transcribing.
  */
-function show(state) {
-	const form = composer();
-	const button = mic();
-	if (!form || !button) {
-		return;
-	}
+function show(form, state) {
+	const button = form.querySelector("[data-dictate]");
 	button.dataset.idleLabel ??= button.getAttribute("aria-label") ?? "";
 	let label = button.dataset.stopLabel;
 	if (state === undefined) {
@@ -101,17 +98,17 @@ function show(state) {
 	}
 }
 
-/** The status line's message for a microphone the browser could not give. */
+/** Which of the status line's messages says why the browser could not give a microphone. */
 function microphoneError(error) {
 	switch (error?.name) {
 		case "NotAllowedError":
 		case "SecurityError":
-			return copy("denied");
+			return "denied";
 		case "NotFoundError":
 		case "OverconstrainedError":
-			return copy("noMicrophone");
+			return "noMicrophone";
 		default:
-			return copy("microphoneFailed");
+			return "microphoneFailed";
 	}
 }
 
@@ -123,18 +120,18 @@ function release(recording) {
 	}
 }
 
-async function start() {
-	clearStatus();
-	const recording = { chunks: [] };
+async function start(form) {
+	clearStatus(form);
+	const recording = { form, chunks: [] };
 	session = recording;
-	show("starting");
+	show(form, "starting");
 	try {
 		recording.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 	} catch (error) {
 		if (session === recording) {
 			session = undefined;
-			show(undefined);
-			say(microphoneError(error));
+			show(form, undefined);
+			say(form, copy(form, microphoneError(error)));
 		}
 		return;
 	}
@@ -161,22 +158,22 @@ async function start() {
 		console.error("dictation could not record", error);
 		release(recording);
 		session = undefined;
-		show(undefined);
-		say(copy("microphoneFailed"));
+		show(form, undefined);
+		say(form, copy(form, "microphoneFailed"));
 		return;
 	}
 	recording.startedAt = performance.now();
-	show("recording");
+	show(form, "recording");
 	recording.limit = setTimeout(() => {
 		stop(recording);
-		say(copy("atLimit"), "note");
+		say(recording.form, copy(recording.form, "atLimit"), "note");
 	}, MAX_MS);
 }
 
 /** Ends `recording`: the recorder hands over what it has (`finished`), which goes to be transcribed. */
 function stop(recording) {
 	recording.seconds = (performance.now() - recording.startedAt) / 1000;
-	show("transcribing");
+	show(recording.form, "transcribing");
 	if (recording.recorder.state !== "inactive") {
 		recording.recorder.stop();
 	}
@@ -195,7 +192,7 @@ function discard() {
 		recording.recorder.stop();
 	}
 	release(recording);
-	show(undefined);
+	show(recording.form, undefined);
 }
 
 async function finished(recording) {
@@ -208,26 +205,27 @@ async function finished(recording) {
 	}
 	const type = recording.recorder.mimeType || recording.chunks[0]?.type || "";
 	const audio = new Blob(recording.chunks, { type });
-	const said = audio.size === 0 ? { text: "" } : await transcribe(audio, recording.seconds);
+	const said = audio.size === 0 ? { text: "" } : await transcribe(audio, recording);
+	const { form } = recording;
 	if (session === recording) {
 		session = undefined;
-		show(undefined);
 	}
+	show(form, undefined);
 	if (said.text === undefined) {
-		say(said.message, said.tone);
+		say(form, said.message ?? copy(form, "unreachable"), said.tone);
 	} else if (said.text === "") {
-		say(copy("nothingHeard"), "note");
+		say(form, copy(form, "nothingHeard"), "note");
 	} else {
-		insert(said.text);
+		insert(form, said.text);
 	}
 }
 
 /**
- * What the server made of `audio`: `{ text }`, or `{ message, tone }` to show. The server's refusals and the provider's
- * failure come in its own words, as plain text; anything else, a proxy's page or no answer at all, says Mamilou could
- * not be reached.
+ * What the server made of `audio`, a `recording`'s: `{ text }`, or `{ message, tone }` to show. The server's refusals
+ * and the provider's failure come in its own words, as plain text; anything else, a proxy's page or no answer at all,
+ * has none: Mamilou could not be reached.
  */
-async function transcribe(audio, seconds) {
+async function transcribe(audio, { form, seconds }) {
 	try {
 		const response = await fetch(TRANSCRIBE_PATH, {
 			method: "POST",
@@ -235,7 +233,7 @@ async function transcribe(audio, seconds) {
 			headers: {
 				"Content-Type": audio.type,
 				"HX-Request": "true",
-				"HX-Current-URL": location.href,
+				"HX-Current-URL": addressOf(viewOf(form)),
 				"X-Recording-Seconds": seconds.toFixed(1),
 			},
 		});
@@ -250,27 +248,24 @@ async function transcribe(audio, seconds) {
 	} catch (error) {
 		fetchFailed(error);
 	}
-	return { message: copy("unreachable"), tone: "error" };
+	return { tone: "error" };
 }
 
 /**
- * Puts `text` in the composer where its caret is, or over what is selected, a space between it and any word it touches,
- * and tells the composer, as typing does: the draft is kept, the message is a new one, and Send can be pressed.
+ * Puts `text` in the composer `form` where its caret is, or over what is selected, a space between it and any word it
+ * touches, as if it was typed there.
  */
-function insert(text) {
-	const box = composer()?.elements.text;
-	if (!box) {
-		return;
-	}
+function insert(form, text) {
+	const box = form.elements.text;
 	const start = box.selectionStart ?? box.value.length;
 	const end = box.selectionEnd ?? start;
 	const before = /\S$/.test(box.value.slice(0, start)) ? " " : "";
 	const after = /^\S/.test(box.value.slice(end)) ? " " : "";
 	box.setRangeText(`${before}${text}${after}`, start, end, "end");
-	box.dispatchEvent(new Event("input", { bubbles: true }));
+	written(form);
 	// Back to the text to check it, unless the person went on to something else meanwhile.
 	const focused = document.activeElement;
-	if (focused === null || focused === document.body || composer()?.contains(focused)) {
+	if (form === composer() && (focused === null || focused === document.body || form.contains(focused))) {
 		focusComposer();
 	}
 }
@@ -289,12 +284,32 @@ document.addEventListener("click", (event) => {
 	if (!event.target.closest?.("[data-dictate]")) {
 		return;
 	}
-	if (session === undefined) {
-		start();
+	// One for another page's composer listens no more: its text is on its way there.
+	if (session === undefined || session.form !== composer()) {
+		start(composer());
 	} else if (session.recorder?.state === "recording") {
 		stop(session);
 	}
 });
 
-// A page left while it records takes nothing along: the microphone is let go and the audio dropped.
+// The microphone listens only while the composer it is for shows. Going to another page ends the recording, as its
+// check does, and what was said waits in that composer; but in a new chat whose first message made the conversation
+// that opens, where it goes on. The app closed or left for another one, the audio is dropped.
+document.addEventListener("view:leave", ({ target: left, detail: { to } }) => {
+	if (session === undefined || startedFrom(left, to)) {
+		return;
+	}
+	if (session.recorder?.state === "recording") {
+		stop(session);
+	} else {
+		discard();
+	}
+});
+document.addEventListener("view:open", ({ target: opened, detail: { from } }) => {
+	if (session !== undefined && startedFrom(from, opened)) {
+		const state = session.form.dataset.dictating;
+		session.form = composer();
+		show(session.form, state);
+	}
+});
 addEventListener("pagehide", discard);

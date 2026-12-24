@@ -9,6 +9,7 @@
 // second with the `status` it was answered, if it was; `live:before` on a part about to be drawn, which a listener may
 // keep from it, then `live:drawn` on it; `live:frame` on the document, once every part that came is drawn; and
 // `live:outdated` when the server is no longer the one the page came from.
+import { view } from "./view.js";
 
 /** How long after a stream went down its first try waits, then each next one twice as long, up to the last. */
 const RETRY_MS = 500;
@@ -18,13 +19,16 @@ const SILENT_MS = 45_000;
 /** The build this page came from, which its modules' address carries. */
 const BUILD = new URL(import.meta.url).pathname.split("/").at(-2);
 
-const say = (name, target, options) => target.dispatchEvent(new CustomEvent(name, { bubbles: true, ...options }));
+/** Says `name` on `target` as an event, which bubbles; whether no listener cancelled it. */
+export const say = (name, target, options) =>
+	target.dispatchEvent(new CustomEvent(name, { bubbles: true, ...options }));
 
 // --- Streams --------------------------------------------------------------------------------------------------
-/** The streams going on, by the element that has each: the page's body, and the note open in the panel. */
+/** The streams going on, by the element that has each: the page's view, and the note open in its panel. */
 const streams = new Map();
 
-const holderOf = (part) => part.closest("[data-stream]");
+/** Whose stream draws `part`: the page's view's, for one of the shell, as the sidebar's list. */
+const holderOf = (part) => part.closest("[data-stream]") ?? view();
 const partsOf = (holder) => [...document.querySelectorAll("[data-live]")].filter((part) => holderOf(part) === holder);
 /** Whether `part` is the transcript, which comes in blocks that have an ETag each. */
 const isTranscript = (part) => part.dataset.live === "entries";
@@ -215,7 +219,8 @@ function draw() {
 	);
 	arrived.clear();
 	for (const [part, versions] of parts) {
-		if (part.isConnected && say("live:before", part, { cancelable: true })) {
+		// One of a view left meanwhile comes again as that view shows again: its ETag says what it has.
+		if (document.contains(part) && say("live:before", part, { cancelable: true })) {
 			if (isTranscript(part)) {
 				drawTranscript(part, versions);
 			} else {

@@ -1,42 +1,59 @@
 // The panel beside a page: its overview, its viewer of text files and PDFs, the note pane, the screen pane, and links
 // in the app installed on a phone.
-import { plainClick, remember, standalone } from "./browser.js";
+import { plainClick, recall, remember, standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
 import { syncStreams } from "./live.js";
 import { showPdf, stopPdf } from "./pdf.js";
 import { mountScreen, relayoutScreen, showLine, unmountScreen } from "./screens.js";
 import { enter } from "./transcript.js";
+import { view } from "./view.js";
 import { offerFile, openImageViewer } from "./viewer.js";
 
 // --- Panel ---------------------------------------------------------------------------------------------------
-// Closed, or its overview, its viewer, its note pane or its screen pane, as the page's root says (`data-panel`), which
-// the CSS reads. On a wide screen it sits beside the transcript and stays open from one page to the next in this tab
-// (theme.js reopens it before the first paint); on a narrower one it is a sheet over the page, which keeps the rest out
-// of reach (`inert`) while it is open, and always starts closed.
+// Closed, or its overview, its viewer, its note pane or its screen pane, as the view says (`data-panel`), which the CSS
+// reads. On a wide screen it sits beside the transcript and stays open from one page to the next in this tab (theme.js
+// reopens it before the first paint); on a narrower one it is a sheet over the page, which keeps the rest out of reach
+// (`inert`) while it is open, and starts closed on a page that loads.
 export const panel = () => document.getElementById("panel");
-export const root = document.documentElement;
+/** What the panel shows: the pane that is open, or `undefined` when it is closed. */
+export const paneOpen = () => view().dataset.panel;
 /** What the tab remembers it open under. */
 const PANEL_KEY = "panel";
 const besideQuery = matchMedia("(min-width: 64rem)");
 export const panelBeside = () => besideQuery.matches;
 // Whether the panel is a sheet over the page, open.
-export const panelCovers = () => root.dataset.panel !== undefined && panel() !== null && !panelBeside();
-// Whether the viewer or the note pane was opened from anywhere but the overview: it then has no Back, and leaving it
-// closes the panel rather than showing the overview.
-let viewerOnly = false;
+export const panelCovers = () => paneOpen() !== undefined && panel() !== null && !panelBeside();
+// Whether the viewer or the note pane was opened from anywhere but the overview (`data-panel-alone` on the view): it
+// then has no Back, and leaving it closes the panel rather than showing the overview.
+const isAlone = () => view().hasAttribute("data-panel-alone");
+const setAlone = (alone) => view().toggleAttribute("data-panel-alone", alone);
 // What had the focus before the panel took it, to give it back.
 let panelOpener;
 // Whether the panel has an overview to go back to: a conversation's does; the Notes, Documents and a project's page's
 // panel has only the viewer and the note pane, even when the page opens with one of them, as /notes/<id> does.
 const hasOverview = () => panel()?.querySelector("[data-panel-overview]") != null;
 
-export function syncPanel() {
-	const state = root.dataset.panel;
+/** The panel as its view opens: a conversation's, beside it, is open or closed as the tab remembers. */
+export function openPanel() {
+	if (hasOverview() && panelBeside()) {
+		const open = recall(PANEL_KEY) === "open";
+		if (open && paneOpen() === undefined) {
+			view().dataset.panel = "overview";
+		} else if (!open && paneOpen() === "overview") {
+			delete view().dataset.panel;
+		}
+	}
+	markOpenNote();
+	syncPanel();
+}
+
+function syncPanel() {
+	const state = paneOpen();
 	for (const button of document.querySelectorAll("[data-panel-toggle]")) {
 		button.setAttribute("aria-expanded", state === undefined ? "false" : "true");
 	}
 	for (const back of document.querySelectorAll("[data-panel-back]")) {
-		back.hidden = viewerOnly || !hasOverview();
+		back.hidden = isAlone() || !hasOverview();
 	}
 	const sheet = panelCovers();
 	for (const region of [document.getElementById("sidebar"), panel()?.previousElementSibling]) {
@@ -52,22 +69,22 @@ const LEAVING = { viewer: closeFile, note: closeNote, screen: closeScreen };
 
 /** Shows the panel's overview, its viewer, its note pane or its screen pane, or closes it (`undefined`). */
 function setPanel(state) {
-	if (root.dataset.panel !== state) {
-		LEAVING[root.dataset.panel]?.();
+	if (paneOpen() !== state) {
+		LEAVING[paneOpen()]?.();
 	}
 	if (state === undefined) {
-		delete root.dataset.panel;
-		viewerOnly = false;
+		delete view().dataset.panel;
+		setAlone(false);
 	} else {
 		// Opening, it slides into place; a page that opens with it open, or a pane that takes another's place, does not.
-		if (root.dataset.panel === undefined && panel()) {
+		if (paneOpen() === undefined && panel()) {
 			enter(panel());
 		}
-		root.dataset.panel = state;
+		view().dataset.panel = state;
 	}
 	// Only a conversation's panel, which has an overview, is remembered: the viewer alone on a note's or a project's page
 	// leaves the conversations' as it was.
-	if (hasOverview() && state !== undefined && !viewerOnly && panelBeside()) {
+	if (hasOverview() && state !== undefined && !isAlone() && panelBeside()) {
 		remember(PANEL_KEY, "open");
 	} else if (hasOverview() && state === undefined) {
 		remember(PANEL_KEY, undefined);
@@ -88,7 +105,7 @@ const PANES = {
  * and Share is off until its file is read (app/viewer.js).
  */
 function focusPane(options) {
-	const pane = panel()?.querySelector(PANES[root.dataset.panel]);
+	const pane = panel()?.querySelector(PANES[paneOpen()]);
 	pane?.querySelector("button:not([hidden], :disabled)")?.focus(options);
 }
 
@@ -117,15 +134,15 @@ export function openOverview() {
 }
 
 /**
- * Whether what `opener` opens in the viewer or the note pane is opened alone (`viewerOnly`): yes from the page, no from
- * the overview, and as before from the viewer or the note pane, or when the viewer draws its history again.
+ * Whether what `opener` opens in the viewer or the note pane is opened alone (`isAlone`): yes from the page, no from the
+ * overview, and as before from the viewer or the note pane, or when the viewer draws its history again.
  */
 function openedAlone(opener) {
 	const box = panel();
 	if (box?.querySelector("[data-panel-overview]")?.contains(opener)) {
 		return false;
 	}
-	return box?.contains(opener) || !opener?.isConnected ? viewerOnly : true;
+	return box?.contains(opener) || !opener?.isConnected ? isAlone() : true;
 }
 
 /** Goes back to the overview, the focus on its first button: the button that had it hides with the pane left. */
@@ -136,7 +153,7 @@ function backToOverview() {
 
 /** Leaves the viewer or the note pane: back to the overview, or closed when it opened on a closed panel. */
 export function leaveViewer() {
-	if (viewerOnly || !hasOverview()) {
+	if (isAlone() || !hasOverview()) {
 		closePanel();
 	} else if (panel().contains(document.activeElement)) {
 		backToOverview();
@@ -152,7 +169,7 @@ document.addEventListener("click", (event) => {
 	}
 	if (button.hasAttribute("data-panel-back")) {
 		backToOverview();
-	} else if (button.hasAttribute("data-panel-close") || root.dataset.panel !== undefined) {
+	} else if (button.hasAttribute("data-panel-close") || paneOpen() !== undefined) {
 		closePanel();
 	} else {
 		openOverview();
@@ -160,6 +177,15 @@ document.addEventListener("click", (event) => {
 });
 
 besideQuery.addEventListener("change", syncPanel);
+
+// A view the reader goes from keeps its panel as it is, but for a file or a screen, which would load again: its overview
+// takes their place, or nothing.
+document.addEventListener("view:leave", () => {
+	if (paneOpen() === "viewer" || paneOpen() === "screen") {
+		leaveViewer();
+	}
+	panelOpener = undefined;
+});
 
 /** What the server draws at `path`, for a pane to take in. */
 const markupAt = (path) =>
@@ -198,7 +224,7 @@ function openPanelViewer(link) {
 	const pdf = link.dataset.pdf !== undefined;
 	// A document's history is the server's own markup with buttons that post, which htmx takes in; it has no file.
 	const history = link.dataset.history !== undefined;
-	viewerOnly = openedAlone(link);
+	setAlone(openedAlone(link));
 	historyLink = history ? link.cloneNode(true) : undefined;
 	viewer.querySelector("[data-viewer-title]").textContent = name;
 	const text = viewer.querySelector("[data-viewer-text]");
@@ -275,7 +301,7 @@ function noteLinked(link) {
  * them again unmarked.
  */
 export function markOpenNote() {
-	const open = root.dataset.panel === "note" ? noteRegion()?.dataset.noteId : undefined;
+	const open = paneOpen() === "note" ? noteRegion()?.dataset.noteId : undefined;
 	for (const row of document.querySelectorAll("#notes-main [data-note-row]")) {
 		row.toggleAttribute("data-open", row.dataset.noteRow === open);
 	}
@@ -284,7 +310,8 @@ export function markOpenNote() {
 /** The Notes page's address follows the note open in the panel, without adding a step to the history. */
 function noteAddress(id) {
 	if (notesPage()) {
-		history.replaceState(history.state, "", id === undefined ? "/notes" : `/notes/${id}`);
+		view().dataset.path = id === undefined ? "/notes" : `/notes/${id}`;
+		history.replaceState(history.state, "", view().dataset.path);
 	}
 }
 
@@ -310,7 +337,7 @@ function openNote(id, opener) {
 	if (!pane || !noteRegion()) {
 		return false;
 	}
-	viewerOnly = openedAlone(opener);
+	setAlone(openedAlone(opener));
 	const fromPanel = box.contains(opener);
 	if (noteRegion().dataset.noteId !== id) {
 		noteWanted = id;
@@ -361,7 +388,7 @@ document.addEventListener("click", (event) => {
 
 // A note deleted for good from its own pane closes it.
 document.addEventListener("note-gone", () => {
-	if (root.dataset.panel === "note") {
+	if (paneOpen() === "note") {
 		closePanel();
 	}
 });
@@ -409,7 +436,7 @@ function openScreen(chip) {
 	if (!box) {
 		return;
 	}
-	viewerOnly = openedAlone(chip);
+	setAlone(openedAlone(chip));
 	const title = panel().querySelector("[data-screen-pane-title]");
 	if (title) {
 		title.textContent = chip.dataset.screenTitle ?? "";
@@ -442,15 +469,9 @@ document.addEventListener("click", (event) => {
 	openScreen(chip);
 });
 
-// A turn ended (the page's `data-busy`, which the live part sets, is no longer "true"): an open screen is read again,
-// once per turn rather than at each of its steps.
-let turnRunning = document.body.dataset.busy === "true";
-new MutationObserver(() => {
-	const running = document.body.dataset.busy === "true";
-	const ended = turnRunning && !running;
-	turnRunning = running;
-	const box = screenBox();
-	if (ended && box && root.dataset.panel === "screen") {
-		relayoutScreen(box);
+// An open screen is read again once a turn has ended (app/transcript.js), rather than at each of its steps.
+document.addEventListener("run:ended", () => {
+	if (paneOpen() === "screen") {
+		relayoutScreen(screenBox());
 	}
-}).observe(document.body, { attributes: true, attributeFilter: ["data-busy"] });
+});

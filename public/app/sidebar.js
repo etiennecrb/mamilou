@@ -3,16 +3,17 @@
 
 import { APPLE_KEYS, motion, plainClick, recall, remember } from "./browser.js";
 import { focusComposer } from "./composer.js";
-import { closeDialog, openDialog, openOnLongPress } from "./dialogs.js";
+import { closeDialog, openDialog, openMenus, openOnLongPress } from "./dialogs.js";
 import { succeeded } from "./forms.js";
 import { pageSearch } from "./notes.js";
-import { closePanel, leaveViewer, openOverview, panel, panelBeside, panelCovers, root } from "./panel.js";
+import { closePanel, leaveViewer, openOverview, panel, panelBeside, panelCovers, paneOpen } from "./panel.js";
 import { openSearch } from "./search.js";
 import { stopAnswer } from "./transcript.js";
+import { view } from "./view.js";
 
 // --- New chat -----------------------------------------------------------------------------------------------
-// The home page is a new chat. Asking for another one from there would reload the draft away, losing whatever is
-// typed: keep it and put the caret back in the composer instead.
+// The home page is a new chat. Asking for another one from there keeps what is typed, and puts the caret back in the
+// composer.
 function newChat() {
 	if (location.pathname === "/") {
 		focusComposer();
@@ -21,14 +22,12 @@ function newChat() {
 	}
 }
 
-for (const link of document.querySelectorAll("[data-new-chat]")) {
-	link.addEventListener("click", (event) => {
-		if (plainClick(event)) {
-			event.preventDefault();
-			newChat();
-		}
-	});
-}
+document.addEventListener("click", (event) => {
+	if (event.target.closest?.("[data-new-chat]") && plainClick(event)) {
+		event.preventDefault();
+		newChat();
+	}
+});
 
 // --- Keyboard shortcuts -------------------------------------------------------------------------------------
 // Cmd/Ctrl+N is the keyboard's New chat, whichever page is open. Some browsers reserve it for a new window; when the
@@ -114,9 +113,10 @@ document.addEventListener("click", (event) => {
 		?.focus();
 });
 
-// The server draws the list the same for every page: which row is of what the page shows is the page's to say. The open
-// conversation's, or an open project's, is lit; the project of the open conversation, or of the one being started, has
-// its name marked only.
+// The server draws the list the same for every page, and the page stays as its view changes: which row is of what it
+// shows is the page's to say. The open conversation's, an open project's, or that of the page the open one belongs to
+// (the Notes of a note), is lit; the project of the open conversation, or of the one being started, has its name marked
+// only.
 const DRAFT_IN = /^(\/projects\/\d+)\/new$/;
 
 function markOpenRow() {
@@ -129,6 +129,14 @@ function markOpenRow() {
 			link.setAttribute("aria-current", "page");
 		} else if (href === project) {
 			link.setAttribute("aria-current", "true");
+		} else {
+			link.removeAttribute("aria-current");
+		}
+	}
+	for (const link of document.querySelectorAll(".sidebar-pages a[href]")) {
+		const href = link.getAttribute("href");
+		if (path === href || path.startsWith(`${href}/`)) {
+			link.setAttribute("aria-current", "page");
 		} else {
 			link.removeAttribute("aria-current");
 		}
@@ -364,23 +372,22 @@ document.addEventListener("htmx:afterRequest", (event) => {
 // --- Sidebar ------------------------------------------------------------------------------------------------
 // Basecoat owns the sidebar: its JS exposes open(), close() and toggle() on the .sidebar element.
 const sidebar = document.getElementById("sidebar");
-const sidebarToggles = document.querySelectorAll("[data-sidebar-toggle]");
 export const syncSidebarToggles = () => {
-	const expanded = sidebar?.getAttribute("aria-hidden") === "false";
-	for (const button of sidebarToggles) {
+	const expanded = sidebar.getAttribute("aria-hidden") === "false";
+	for (const button of document.querySelectorAll("[data-sidebar-toggle]")) {
 		button.setAttribute("aria-expanded", expanded ? "true" : "false");
 	}
 };
 
-// Opening a thread loads a new page, whose list would start back at its top: keep it where the reader left it for
-// the tab's session, and bring the open thread into view only when it is out of sight.
+// A page that loads again would have its list back at its top: keep it where the reader left it for the tab's session,
+// and bring the open thread into view only when it is out of sight.
 const SIDEBAR_SCROLL_KEY = "sidebar-scroll";
-const threadPane = () => sidebar?.querySelector(":scope > nav > section");
+const threadPane = () => sidebar.querySelector(":scope > nav > section");
 
 // Noted as it scrolls: asked for as the page goes away, it would have the browser lay the whole page out once more
 // before the next one may start.
 let sidebarScroll = recall(SIDEBAR_SCROLL_KEY) ?? 0;
-threadPane()?.addEventListener(
+threadPane().addEventListener(
 	"scroll",
 	(event) => {
 		sidebarScroll = event.currentTarget.scrollTop;
@@ -390,20 +397,20 @@ threadPane()?.addEventListener(
 addEventListener("pagehide", () => remember(SIDEBAR_SCROLL_KEY, sidebarScroll));
 
 export function restoreSidebarScroll() {
-	const pane = threadPane();
-	if (!pane) {
-		return;
-	}
-	pane.scrollTop = sidebarScroll;
+	threadPane().scrollTop = sidebarScroll;
+}
+
+/** Brings the row of what the page shows into view in the list. */
+export function showOpenRow() {
 	document.querySelector('#threads [aria-current="page"]')?.scrollIntoView({ block: "nearest" });
 }
 
-for (const button of sidebarToggles) {
-	button.addEventListener("click", () => {
-		sidebar?.toggle?.();
+document.addEventListener("click", (event) => {
+	if (event.target.closest?.("[data-sidebar-toggle]")) {
+		sidebar.toggle?.();
 		syncSidebarToggles();
-	});
-}
+	}
+});
 
 const isWide = () => matchMedia("(min-width: 48rem)").matches;
 export const isTyping = (el) =>
@@ -420,7 +427,8 @@ function closeSidebar() {
  * (app/messages.js).
  */
 const escapeTaken = (target) =>
-	document.querySelector("dialog[open], .dropdown-menu > [aria-expanded='true']") !== null ||
+	document.querySelector("dialog[open]") !== null ||
+	openMenus().length > 0 ||
 	(target === pageSearch() && target.value !== "") ||
 	(isTyping(target) && target.closest("#panel, form[data-edit]") !== null);
 
@@ -434,8 +442,8 @@ document.addEventListener(
 		if (event.key !== "Escape" || event.isComposing || escapeTaken(event.target)) {
 			return;
 		}
-		const shown = panel() ? root.dataset.panel : undefined;
-		const open = sidebar?.getAttribute("aria-hidden") === "false";
+		const shown = panel() ? paneOpen() : undefined;
+		const open = sidebar.getAttribute("aria-hidden") === "false";
 		if (shown === "viewer" || shown === "note") {
 			event.preventDefault();
 			leaveViewer();
@@ -444,7 +452,7 @@ document.addEventListener(
 			closePanel();
 		} else if (open && !isWide()) {
 			closeSidebar();
-		} else if (document.body.dataset.busy === "true") {
+		} else if (view().dataset.busy === "true") {
 			event.preventDefault();
 			stopAnswer();
 		} else if (shown !== undefined) {
@@ -475,14 +483,12 @@ document.addEventListener("keydown", (event) => {
 	}
 });
 
-if (sidebar) {
-	new MutationObserver(syncSidebarToggles).observe(sidebar, { attributes: true, attributeFilter: ["aria-hidden"] });
-}
+new MutationObserver(syncSidebarToggles).observe(sidebar, { attributes: true, attributeFilter: ["aria-hidden"] });
 
 // On a phone, where the sidebar slides over the page, a swipe to the right opens it and one to the left closes it, as
 // in a native app; where the panel is a sheet over the page, a swipe to the left opens it and one to the right leaves
 // it, as Escape does: a file or a note goes back to the overview when the reader came from it, and the panel closes
-// otherwise. A page with a parent (`data-back` on the root: an app's page, the Apps page's) goes back to it instead of
+// otherwise. A page with a parent (`data-back` on its view: an app's page, the Apps page's) goes back to it instead of
 // opening the sidebar, as iOS's own back gesture would: the app installed on a phone has no back button. The swipe must
 // be mostly sideways, and not start in a text field, where a sideways drag moves the caret, in something that scrolls
 // sideways itself, such as a code block or a table, or on a page zoomed in, which a drag pans. A screen's frame keeps
@@ -548,13 +554,13 @@ function swiped(direction) {
 }
 
 /** Whether the sidebar is over the page, as it opens on a narrow screen: on a wide one it stays beside it. */
-const sidebarCovers = () => !isWide() && sidebar?.getAttribute("aria-hidden") === "false";
+const sidebarCovers = () => !isWide() && sidebar.getAttribute("aria-hidden") === "false";
 
 /** Leaves what is over the page, else goes back to the parent page, else opens the sidebar. */
 function swipedRight() {
-	const back = root.dataset.back;
+	const { back } = view().dataset;
 	if (panelCovers()) {
-		if (root.dataset.panel === "overview") {
+		if (paneOpen() === "overview") {
 			closePanel();
 		} else {
 			leaveViewer();
@@ -564,7 +570,7 @@ function swipedRight() {
 	} else if (back) {
 		goBack(back);
 	} else if (!isWide()) {
-		sidebar?.open?.();
+		sidebar.open?.();
 	}
 }
 
@@ -574,28 +580,37 @@ function swipedLeft() {
 		return;
 	}
 	if (sidebarCovers()) {
-		sidebar?.close?.();
-	} else if (root.dataset.panel === undefined && panel()?.querySelector("[data-panel-overview]")) {
+		sidebar.close?.();
+	} else if (paneOpen() === undefined && panel()?.querySelector("[data-panel-overview]")) {
 		openOverview();
 	}
 }
 
-// Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then the parent loads;
-// without motion it loads at once. A page the browser keeps and shows again on its own back comes back as it was.
+// Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then gives way to its parent;
+// without motion it does at once. Kept, by this page or by the browser, it comes back as it was.
 const LEAVE_MS = 150;
 
 function goBack(path) {
-	if (root.dataset.leaving !== undefined) {
+	const { dataset } = view();
+	if (dataset.leaving !== undefined) {
 		return;
 	}
 	if (!motion.matches) {
 		location.assign(path);
 		return;
 	}
-	root.dataset.leaving = "";
+	dataset.leaving = "";
 	setTimeout(() => location.assign(path), LEAVE_MS);
 }
 
 window.addEventListener("pageshow", () => {
-	delete root.dataset.leaving;
+	delete view().dataset.leaving;
+});
+
+// The sidebar over the page closes as the reader goes to another, however they do: a link in it closes it by itself.
+document.addEventListener("view:leave", ({ target: left }) => {
+	delete left.dataset.leaving;
+	if (sidebarCovers()) {
+		closeSidebar();
+	}
 });

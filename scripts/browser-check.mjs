@@ -147,8 +147,18 @@ const withApp = (context, work) => {
 	return turn;
 };
 
+/** Once the page shows what is at its address, a moment after that changes, and no answer is being written there. */
 const idle = (page) =>
-	page.waitForFunction(() => document.body.dataset.busy !== "true", null, { timeout: 20_000 }).catch(() => {});
+	page
+		.waitForFunction(
+			() => {
+				const { path, busy } = document.getElementById("view").dataset;
+				return path === location.pathname && busy !== "true";
+			},
+			null,
+			{ timeout: 20_000 },
+		)
+		.catch(() => {});
 
 /** An address and a word with nowhere to break, longer than any phone is wide. */
 const LONG_URL = `https://www.example.com/a/path/that/never/breaks/${"x".repeat(120)}?query=${"y".repeat(60)}`;
@@ -393,7 +403,9 @@ async function seed(browser, base) {
 	for (const text of [`add ${LONG_WORD} to my ${"verylong".repeat(8)} list`, `schedule: ${LONG_WORD} ${LONG_URL}`]) {
 		await long.fill("#composer textarea[name=text]", text);
 		await long.keyboard.press("Enter");
-		await long.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
+		await long
+			.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
+			.catch(() => {});
 		await idle(long);
 	}
 	const withLong = new URL(long.url()).pathname;
@@ -778,14 +790,14 @@ async function startRecording(page) {
 /** Reads the recording controls after finite transitions settle, with one visibility read per element. */
 async function recordingLayout(page) {
 	return page.evaluate(async () => {
-		document.body.dataset.busy = "true";
+		document.getElementById("view").dataset.busy = "true";
 		for (const animation of document.getAnimations()) {
 			if (animation.playState === "running" && animation.effect?.getTiming().iterations !== Infinity) {
 				animation.finish();
 			}
 		}
 		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-		document.body.dataset.busy = "true";
+		document.getElementById("view").dataset.busy = "true";
 		const form = document.getElementById("composer");
 		const box = form.getBoundingClientRect();
 		const visibility = new Map();
@@ -958,7 +970,7 @@ function sleepAndWake(page) {
 		visibility = "visible";
 		const answered = new Promise((resolve) => {
 			for (const type of ["live:open", "live:down"]) {
-				document.addEventListener(type, ({ target }) => target === document.body && resolve());
+				document.addEventListener(type, ({ target }) => target.id === "view" && resolve());
 			}
 		});
 		const drawn = [];
@@ -1132,7 +1144,7 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 			const sidebar = document.getElementById("sidebar");
 			const focused = document.activeElement;
 			return {
-				panel: document.documentElement.dataset.panel,
+				panel: document.getElementById("view").dataset.panel,
 				editing: document.querySelector("#entries [data-editing]") !== null,
 				sidebar: sidebar.inert === (sidebar.getAttribute("aria-hidden") === "true"),
 				open: sidebar.getAttribute("aria-hidden") === "false",
@@ -1491,7 +1503,9 @@ async function checkEditor({ page, name, at, check }) {
 			};
 		});
 	const busy = (state) =>
-		page.waitForFunction((wanted) => document.body.dataset.busy === wanted, state, { timeout: 20_000 });
+		page.waitForFunction((wanted) => document.getElementById("view").dataset.busy === wanted, state, {
+			timeout: 20_000,
+		});
 	// One that takes the faux model a few seconds to answer.
 	const theirs = "Someone else wrote this while the first message was being corrected. ".repeat(3);
 	await page.evaluate(async (text) => {
@@ -1521,6 +1535,7 @@ async function checkEditor({ page, name, at, check }) {
 	await box.fill("other words");
 	await message.locator("form[data-edit] button[type=submit]").evaluate((button) => button.click());
 	await page.waitForURL((url) => /^\/c\/\d+$/.test(url.pathname) && url.pathname !== original, { timeout: 20_000 });
+	await idle(page);
 	const said = await page.locator("#entries .bubble-own").first().textContent();
 	check(`${name}: an edit sent again with other words says them`, said.trim() === "other words", said);
 }
@@ -1849,7 +1864,7 @@ async function sweep(
 				visibility = state;
 				document.dispatchEvent(new Event("visibilitychange"));
 			};
-			const stream = (type) => document.body.dispatchEvent(new CustomEvent(type, { bubbles: true }));
+			const stream = (type) => document.getElementById("view").dispatchEvent(new CustomEvent(type, { bubbles: true }));
 			show("hidden");
 			await sleep(100);
 			show("visible");
@@ -2122,7 +2137,7 @@ async function sweep(
 			const form = document.getElementById("composer");
 			const text = form.elements.text;
 			document.activeElement?.blur();
-			document.body.dataset.busy = "true";
+			document.getElementById("view").dataset.busy = "true";
 			// Empty, as the pill is: a draft kept from another check would open the card.
 			text.value = "";
 			text.placeholder = "Écrire à Grand-mère Louise-Marie";
@@ -2292,7 +2307,7 @@ async function sweep(
 	await viewing.locator("#entries a[data-view-file]").first().click();
 	await viewing.waitForTimeout(1000);
 	const viewer = await viewing.evaluate(() => ({
-		panel: document.documentElement.dataset.panel,
+		panel: document.getElementById("view").dataset.panel,
 		text: document.querySelector(".panel-viewer")?.textContent?.trim().slice(0, 40) ?? "",
 	}));
 	check(
@@ -2427,7 +2442,7 @@ async function sweep(
 				await screening.fill("#composer textarea[name=text]", text);
 				await screening.keyboard.press("Enter");
 				await screening
-					.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 })
+					.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
 					.catch(() => {});
 				await idle(screening);
 				await screening.waitForTimeout(1500);
@@ -2547,7 +2562,7 @@ async function sweep(
 		// The page's own streams as they open, by path.
 		window.openStreams = new Set();
 		document.addEventListener("live:open", ({ target }) => {
-			if (target === document.body) {
+			if (target.id === "view") {
 				window.openStreams.add(target.dataset.stream);
 			}
 		});
@@ -2634,7 +2649,9 @@ async function sweep(
 	} else {
 		await asking.keyboard.press("Enter");
 	}
-	await asking.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 5000 }).catch(() => {});
+	await asking
+		.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
+		.catch(() => {});
 	await idle(asking);
 	await asking.waitForTimeout(1500);
 	asking.off("framenavigated", navigated);
@@ -2707,7 +2724,9 @@ async function sweep(
 	await slow.waitForFunction(() => !document.getElementById("composer").classList.contains("htmx-request"), null, {
 		timeout: 10_000,
 	});
-	await slow.waitForFunction(() => document.body.dataset.busy === "true", null, { timeout: 10_000 }).catch(() => {});
+	await slow
+		.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 10_000 })
+		.catch(() => {});
 	const meanwhile = await sending("and then hi");
 	await slow.waitForFunction(() => document.getElementById("pending-messages").childElementCount === 0, null, {
 		timeout: 20_000,
@@ -2733,7 +2752,9 @@ async function sweep(
 		await route.fulfill({ status: 500, body: "" });
 	});
 	const failing = await sending("this one fails");
-	await slow.waitForFunction(() => document.body.dataset.sendError === "true", null, { timeout: 5000 }).catch(() => {});
+	await slow
+		.waitForFunction(() => document.getElementById("view").dataset.sendError === "true", null, { timeout: 5000 })
+		.catch(() => {});
 	const failed = await slow.evaluate(() => ({
 		pending: document.getElementById("pending-messages").childElementCount,
 		text: document.querySelector("#composer textarea[name=text]").value,
@@ -2868,7 +2889,8 @@ async function sweep(
 					.map((button) => button.getAttribute("aria-label") ?? button.querySelector(".sr-only")?.textContent),
 				read:
 					shown(read) ===
-					(voices.includes(read.dataset.lang) || (html.cloudVoice !== undefined && html.webAudio !== undefined)),
+					(voices.includes(read.dataset.lang) ||
+						(document.getElementById("view").dataset.cloudVoice !== undefined && html.webAudio !== undefined)),
 				note: shown(note) ? note.textContent : "",
 				copied: Boolean(copied) && copied === copy.dataset.copy,
 				marked: copy.dataset.copied === "true",
@@ -3190,6 +3212,7 @@ async function sweep(
 	at("following the arrow back");
 	await tap(editing.locator("#entries .version-arrows a").first());
 	await editing.waitForURL((url) => url.pathname === original, { timeout: 10_000 });
+	await idle(editing);
 	const back = await arrows();
 	check(
 		`${name}: the arrow goes back to the first version`,
@@ -3433,7 +3456,7 @@ async function sweep(
 		await swiping.addInitScript(() => {
 			window.openStreams = new Set();
 			document.addEventListener("live:open", ({ target }) => {
-				if (target === document.body) {
+				if (target.id === "view") {
 					window.openStreams.add(target.dataset.stream);
 				}
 			});
@@ -3792,7 +3815,7 @@ async function safari(base, pages, withFile) {
 		await visit(withFile);
 		await click("#entries a[data-view-file]");
 		const viewing = await until(
-			`return document.documentElement.dataset.panel === "viewer" &&
+			`return document.getElementById("view").dataset.panel === "viewer" &&
 				(document.querySelector(".panel-viewer")?.textContent ?? "").includes("hello")`,
 			5000,
 		);

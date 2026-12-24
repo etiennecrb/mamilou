@@ -14,7 +14,7 @@ import { assistantName, type Language, t } from "../i18n.ts";
 import { AnswerMenu } from "./answer-toolbar.tsx";
 import { Entries, isBusy } from "./chat.tsx";
 import { Composer, SpendWarning } from "./composer.tsx";
-import { ArrowDownIcon, FolderIcon, GitBranchIcon, StopIcon, UsersIcon } from "./icons.tsx";
+import { ArrowDownIcon, FolderIcon, GitBranchIcon, UsersIcon } from "./icons.tsx";
 import { Live } from "./live.tsx";
 import { type Authors, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle } from "./panel.tsx";
@@ -181,30 +181,13 @@ function Transcript({
 	);
 }
 
-/** The two buttons over the composer, each shown by the page's script while it has something to do. */
-function FloatingButtons({ language }: { language: Language }) {
+/** Shown by app/transcript.js while the reader is scrolled up, away from the newest turn. */
+function JumpToLatest({ language }: { language: Language }) {
 	return (
-		<>
-			{/* Shown by app/transcript.js while the reader is scrolled up, away from the newest turn. */}
-			<button id="jump-latest" class="btn jump-latest" data-variant="outline" data-size="sm" type="button" hidden>
-				<ArrowDownIcon />
-				<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
-			</button>
-			{/* Shown by app/speech.js while an answer is read aloud: a phone's menu that started it closes on the click. */}
-			<button
-				id="stop-reading"
-				class="btn stop-reading"
-				data-variant="outline"
-				data-size="sm"
-				type="button"
-				data-started-label={t(language, "readingAloud")}
-				data-stopped-label={t(language, "readingStopped")}
-				data-failed-label={t(language, "voiceSpeakFailed")}
-			>
-				<StopIcon />
-				{t(language, "stopReading")}
-			</button>
-		</>
+		<button id="jump-latest" class="btn jump-latest" data-variant="outline" data-size="sm" type="button" hidden>
+			<ArrowDownIcon />
+			<span class="jump-latest-label">{t(language, "jumpToLatest")}</span>
+		</button>
 	);
 }
 
@@ -275,7 +258,6 @@ export function ConversationPage({
 			stream={at("stream") ?? "/new/stream"}
 			busy={busy}
 			empty={isEmpty}
-			next={base ?? "/"}
 			cloudVoice={cloudVoice}
 			header={<ThreadHeader conversation={listed} language={language} />}
 			menu={<ThreadActions conversation={listed} language={language} />}
@@ -303,6 +285,20 @@ export function ConversationPage({
 						assetVersion={assetVersion}
 					/>
 				)
+			}
+			footer={
+				<footer id="composer-footer" class="composer-bar">
+					<JumpToLatest language={language} />
+					<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
+						{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}
+						{open !== undefined && (
+							<LivePart part="spend" id="spend-warning">
+								<SpendWarning cost={open.spend} language={language} />
+							</LivePart>
+						)}
+						{!isEmpty && composer}
+					</div>
+				</footer>
 			}
 		>
 			<main id="scroller" class="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
@@ -333,19 +329,6 @@ export function ConversationPage({
 					<div id="pending-messages" class="mt-5 space-y-5 empty:hidden" />
 				</div>
 			</main>
-
-			<footer id="composer-footer" class="composer-bar">
-				<FloatingButtons language={language} />
-				<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
-					{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}
-					{open !== undefined && (
-						<LivePart part="spend" id="spend-warning">
-							<SpendWarning cost={open.spend} language={language} />
-						</LivePart>
-					)}
-					{!isEmpty && composer}
-				</div>
-			</footer>
 		</Shell>
 	);
 }

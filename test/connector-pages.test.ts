@@ -323,7 +323,7 @@ test("Settings says whose each connector is, and offers what each person's takes
 			setting("signed", { signIn: true, connected: "signIn" }),
 		],
 	};
-	const en = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const en = await html(SettingsDialog({ language: "en", theme: "system", viewer }));
 	const connect = /hx-post="\/settings\/connectors\/[^/]+\/connect"/;
 	const keyForm = /hx-post="\/settings\/connectors\/[^/]+\/key"/;
 
@@ -351,7 +351,7 @@ test("Settings says whose each connector is, and offers what each person's takes
 	assert.doesNotMatch(row(en, "keyed"), keyForm);
 	assert.match(row(en, "signed"), /<p>Connected with your own account\.<\/p>/);
 
-	const fr = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	const fr = await html(SettingsDialog({ language: "fr", theme: "system", viewer }));
 	assert.match(row(fr, "family"), /<p>À la famille\.<\/p>/);
 	assert.match(row(fr, "types"), /<p>À chacun\.<\/p><p>Saisis ta propre clé pour t’en servir/);
 	assert.match(row(fr, "types"), />Ta clé<\/label>/);
@@ -378,7 +378,6 @@ test("a person saves their own key in Settings: a refused one is said in place i
 	assert.equal(await connected(), undefined, "the owner's key is theirs alone");
 	const own = await html(
 		SettingsDialog({
-			next: "/",
 			language: "en",
 			theme: "system",
 			viewer: { email: ANN, name: "Ann", connectors: await ann.connectors.settings() },
@@ -454,7 +453,7 @@ test("Settings offers a person their own modes once they connected one each pers
 		],
 		modes: { family: tools("family"), types: tools("types"), keyed: tools("keyed") },
 	};
-	const en = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const en = await html(SettingsDialog({ language: "en", theme: "system", viewer }));
 	assert.doesNotMatch(row(en, "family"), /-modes"/, "a family connector's modes are the administrator's alone");
 	assert.doesNotMatch(row(en, "types"), /-modes"/, "not before they connected it");
 	assert.match(
@@ -485,7 +484,7 @@ test("Settings offers a person their own modes once they connected one each pers
 		"never:Never",
 	]);
 
-	const fr = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	const fr = await html(SettingsDialog({ language: "fr", theme: "system", viewer }));
 	assert.match(
 		row(fr, "keyed"),
 		/<span>Tes modes<\/span>[\s\S]*?le plus strict de ton mode et de celui de l’administrateur s’applique\./,

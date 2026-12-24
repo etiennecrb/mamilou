@@ -129,28 +129,24 @@ document.addEventListener("keydown", (event) => {
 // --- Theme ---------------------------------------------------------------------------------------------------
 // Theme is a preference cookie, like language. Changing it is local and immediate: no request and no reload.
 // public/theme.js owns what "system" means; this only records the choice and marks the pressed choice.
-const themeButtons = document.querySelectorAll("[data-theme-set]");
-
 export function applyTheme(mode) {
 	document.documentElement.dataset.theme = mode;
 	window.syncThemeClass?.();
-	for (const button of themeButtons) {
+	for (const button of document.querySelectorAll("[data-theme-set]")) {
 		button.setAttribute("aria-pressed", button.dataset.themeSet === mode ? "true" : "false");
 	}
 }
 
-for (const button of themeButtons) {
-	button.addEventListener("click", () => {
-		const mode = button.dataset.themeSet;
-		if (!mode) {
-			return;
-		}
-		// biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is not available in Safari.
-		document.cookie = `theme=${mode}; Path=/; Max-Age=31536000; SameSite=Lax`;
-		applyTheme(mode);
-		tellServiceWorker();
-	});
-}
+document.addEventListener("click", (event) => {
+	const mode = event.target.closest?.("[data-theme-set]")?.dataset.themeSet;
+	if (!mode) {
+		return;
+	}
+	// biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is not available in Safari.
+	document.cookie = `theme=${mode}; Path=/; Max-Age=31536000; SameSite=Lax`;
+	applyTheme(mode);
+	tellServiceWorker();
+});
 
 // --- Language ------------------------------------------------------------------------------------------------
 // The language is a link the server answers by coming back to `next`, the address the page was opened at. Where the

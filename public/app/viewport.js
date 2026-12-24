@@ -2,6 +2,7 @@
 // transcript puts the keyboard away.
 import { composer } from "./composer.js";
 import { scroller } from "./transcript.js";
+import { view } from "./view.js";
 
 // Safari on iOS lays the keyboard over the page instead of resizing it, and pans the page to the focused field. The
 // page follows the visual viewport instead, the part of the screen left visible: its height and where it starts, so
@@ -52,15 +53,15 @@ if (visible) {
 const DISMISS_DRAG = 24;
 let dragStart;
 
-scroller()?.addEventListener(
+document.addEventListener(
 	"touchstart",
 	(event) => {
-		const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+		const touch = event.touches.length === 1 && scroller()?.contains(event.target) ? event.touches[0] : undefined;
 		dragStart = touch && { x: touch.clientX, y: touch.clientY };
 	},
 	{ passive: true },
 );
-scroller()?.addEventListener(
+document.addEventListener(
 	"touchmove",
 	(event) => {
 		const touch = event.touches[0];
@@ -73,7 +74,7 @@ scroller()?.addEventListener(
 		}
 		dragStart = undefined;
 		const text = composer()?.elements.text;
-		if (text && document.activeElement === text && document.body.dataset.empty !== "true") {
+		if (text && document.activeElement === text && view().dataset.empty !== "true") {
 			text.blur();
 		}
 	},

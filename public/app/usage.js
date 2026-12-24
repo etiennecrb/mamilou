@@ -68,8 +68,10 @@ document.addEventListener("pointerout", (event) => {
 		hide();
 	}
 });
-// Scrolling moves the day away from its tooltip: anything that scrolls, the page's content included.
+// Scrolling moves the day away from its tooltip, anything that scrolls, the page's content included; so does going to
+// another page.
 document.addEventListener("scroll", () => shown && hide(), { capture: true, passive: true });
+document.addEventListener("view:leave", () => shown && hide());
 // A live update morphs the page's content: a day taken out, or no longer under the pointer, loses its tooltip; one
 // kept there may have a new amount, and may have moved.
 document.addEventListener("live:drawn", () => {
@@ -106,14 +108,13 @@ function markCut() {
  * Watches the page's grids, and only them, which marks their names: a live update can bring a new grid in place of the
  * one watched, and drops the marks of one it keeps.
  */
-function watchClips() {
+export function watchClips() {
 	clips.disconnect();
 	for (const clip of document.querySelectorAll(".usage-weeks-clip")) {
 		clips.observe(clip);
 	}
 }
 
-watchClips();
 // The stream's updates and the limits form's answer draw the page's content again.
 document.addEventListener("live:drawn", (event) => {
 	if (event.target.id === "notes-main") {

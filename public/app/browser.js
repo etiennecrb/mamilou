@@ -14,6 +14,9 @@ export const APPLE_KEYS = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.
 /** Matches while things may move on the page: not for a reader who asked their system for less motion. */
 export const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 
+/** Matches for a reader with a mouse, whose keyboard is always there: a caret brings none up over the page. */
+export const mouse = matchMedia("(pointer: fine)");
+
 /** What the tab remembers under `key` (`remember`), or `undefined`. */
 export function recall(key) {
 	try {

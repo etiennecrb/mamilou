@@ -5,7 +5,8 @@
 // tap.
 import { standalone } from "./browser.js";
 import { newRequestId } from "./composer.js";
-import { answered, fetchFailed, onConversationPage, pageStream, serviceWorker } from "./connection.js";
+import { answered, fetchFailed, pageStream, serviceWorker } from "./connection.js";
+import { view } from "./view.js";
 
 const appleMobile =
 	/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -160,19 +161,33 @@ document.addEventListener("click", (event) => {
 });
 
 // --- Being read ----------------------------------------------------------------------------------------------
-// A conversation's page tells the app while it shows, so that its answers notify nobody reading it: when it is shown or
-// hidden, when its stream connects, and every minute while it shows. A page that cannot say so before a phone puts it
-// to sleep stops counting after two minutes.
-const conversationPath = onConversationPage() ? location.pathname : undefined;
+// The page tells the app which conversation it shows, so that its answers notify nobody reading it: when it opens, is
+// shown or hidden, when its stream connects, and every minute while it shows. It shows one at a time: saying the next
+// one says the last one no longer shows. A page that cannot say so before a phone puts it to sleep stops counting after
+// two minutes.
+/** The address of the conversation the page shows, if it shows one. */
+let conversationPath;
 const readingPage = newRequestId();
 const READING_MS = 60_000;
 let readingTimer;
 
+/** Says which conversation the page shows as its view opens. */
+export function syncReading() {
+	const { path } = view().dataset;
+	if (/^\/c\/\d+$/.test(path)) {
+		conversationPath = path;
+		sayReading();
+	} else {
+		sayReading(false);
+		conversationPath = undefined;
+	}
+}
+
 function sayReading(shown = document.visibilityState === "visible") {
+	clearTimeout(readingTimer);
 	if (!conversationPath) {
 		return;
 	}
-	clearTimeout(readingTimer);
 	if (shown) {
 		readingTimer = setTimeout(sayReading, READING_MS);
 		closeNotifications();
@@ -198,7 +213,6 @@ function closeNotifications() {
 	);
 }
 
-sayReading();
 document.addEventListener("visibilitychange", () => sayReading());
 document.addEventListener("live:open", (event) => {
 	if (pageStream(event)) {

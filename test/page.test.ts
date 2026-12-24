@@ -11,17 +11,18 @@ import { AppPage, ConnectorsPage } from "../src/ui/page.tsx";
 import { Sidebar } from "../src/ui/sidebar.tsx";
 import { assistant, chat, html, MINE, user, view } from "./render-fixture.ts";
 
+/** What every page is framed with. */
+const frame = {
+	conversations: [],
+	language: "en",
+	theme: "system",
+	timeZone: "UTC",
+	assetVersion: "test-build",
+} as const;
+
 test("a page with a parent names it for a swipe back, and the pages a swipe opens the sidebar on name none", async () => {
-	const frame = {
-		conversations: [],
-		language: "en",
-		theme: "system",
-		timeZone: "UTC",
-		assetVersion: "test-build",
-	} as const;
 	const app = await html(AppPage({ ...frame, path: "/apps/me/shopping", title: "Shopping", main: "" }));
-	assert.match(app, /<html lang="en" data-theme="system" data-back="\/apps">/);
-	assert.match(app, /<div class="page-column relative flex min-w-0 flex-1 flex-col">/);
+	assert.match(app, /<div id="view" class="view"[^>]* data-back="\/apps"><div class="page-column">/);
 	// A connector's review stores nothing until confirmed: a stray swipe must not drop it.
 	const notes = { notes: [] } as never;
 	const review = await html(
@@ -46,7 +47,7 @@ test("the home page is a new chat draft: no conversation, a stream for its sideb
 		}),
 	);
 	// Its sidebar has the conversations that go on meanwhile: its stream keeps it current.
-	assert.match(page, /<body [^>]*data-stream="\/new\/stream"/);
+	assert.match(page, /<div id="view" class="view" data-stream="\/new\/stream" data-busy="false" data-empty="true">/);
 	assert.match(page, /<div id="threads" data-live="sidebar" data-etag="[^"]+">/);
 	assert.ok(!page.includes('data-live="entries"'));
 	// Every page has the toaster that says when Mamilou cannot be reached, in its own words, and loads its script.
@@ -60,9 +61,8 @@ test("the home page is a new chat draft: no conversation, a stream for its sideb
 	assert.ok(!page.includes('hx-post="/c/1/messages"'));
 	// The empty draft puts the caret in the composer.
 	assert.match(page, /<textarea[^>]*autofocus/);
-	// A draft cannot be stopped, and its preferences return here.
+	// A draft cannot be stopped.
 	assert.ok(!page.includes("/c/1/abort"));
-	assert.match(page, /href="\/lang\/fr\?next=%2F"/);
 	// No row is marked as open in the sidebar, and the header keeps the app name.
 	assert.ok(!page.includes('aria-current="page"'));
 	assert.ok(page.includes("<title>Mamilou</title>"));
@@ -81,7 +81,7 @@ test("the header title is its own snapshot, so a stored title lands without a re
 			assetVersion: "test-build",
 		}),
 	);
-	assert.match(page, /<div id="thread-title" class="min-w-0 flex-1" data-live="title" data-etag="[^"]+">/);
+	assert.match(page, /<div id="thread-title" class="min-w-0 flex-1 outline-none" data-live="title" data-etag="[^"]+">/);
 	assert.ok(page.includes(">Groceries</span>"));
 	// The tab title and the header carry the same name; app/sidebar.js copies the header's into the tab when it changes.
 	assert.ok(page.includes("<title>Groceries · Mamilou</title>"));
@@ -150,7 +150,7 @@ test("a conversation's page names the parts its stream keeps current, by what ea
 			assetVersion: "test-build",
 		}),
 	);
-	assert.match(page, /<body [^>]*hx-ext="morph" data-stream="\/c\/1\/stream"/);
+	assert.match(page, /<div id="view" class="view" data-stream="\/c\/1\/stream" data-busy="false" data-empty="true">/);
 	assert.match(page, /<script defer="" src="\/vendor\/idiomorph-ext\.min\.js\?v=test-build"><\/script>/);
 	assert.match(page, /<div id="entries" data-live="entries"><div class="transcript" data-empty="true"><\/div><\/div>/);
 	const parts = [...page.matchAll(/ data-live="([\w-]+)" data-etag="[\w-]{8}">/g)].map((match) => match[1]);
@@ -252,7 +252,7 @@ test("a cloud voice marks the page, which shows Read aloud with no voice on the 
 			}),
 		);
 	const cloud = await page(true);
-	assert.match(cloud, /<html lang="en" data-theme="system" data-cloud-voice="">/);
+	assert.match(cloud, /<div id="view" class="view"[^>]* data-cloud-voice="">/);
 	// Its Stop reading says why the voice stopped when nothing can take over, in the page's words.
 	assert.match(
 		cloud,

@@ -385,7 +385,15 @@ new MutationObserver(() => {
 	}
 }).observe(root, { attributes: true, attributeFilter: ["class"] });
 
-// A page that opens on a screen, as an app's page does: drawn at once.
-for (const box of document.querySelectorAll(".screen[data-screen-src]")) {
-	mountScreen(box);
-}
+// A page that opens on a screen, as an app's page does: drawn at once. Its frame goes with the page, since a browser
+// loads a frame again once it moved; coming back, the screen is read where the person left it (`layouts`).
+document.addEventListener("view:open", () => {
+	for (const box of document.querySelectorAll(".screen[data-screen-src]")) {
+		mountScreen(box);
+	}
+});
+document.addEventListener("view:leave", () => {
+	for (const box of mounted.keys()) {
+		unmountScreen(box);
+	}
+});

@@ -105,6 +105,14 @@
 }
 
 @layer components {
+	/* What a page is beside the sidebar: its column, and its panel beside it on a wide screen. */
+	.stage,
+	.view {
+		@apply flex min-w-0 flex-1;
+	}
+	.page-column {
+		@apply relative flex min-w-0 flex-1 flex-col;
+	}
 	/* Frosted, over the transcript, which scrolls under it: one row of title and icons, below the notch on a phone and
 	   clear of it in landscape. */
 	.app-header {
@@ -221,16 +229,16 @@
 	.offline-notice {
 		display: none;
 	}
-	body[data-busy="true"] .stop-button {
+	.view[data-busy="true"] .stop-button {
 		display: inline-flex;
 	}
 	/* What makes another version of the conversation, or a branch, waits for the answer being written: the server
 	   refuses it meanwhile. Hidden here rather than left out by the server, so that a run changes nothing of the
 	   answers before it, which then stay as they are on the page. */
-	body[data-busy="true"] [data-at-rest] {
+	.view[data-busy="true"] [data-at-rest] {
 		display: none;
 	}
-	body[data-send-error="true"] .send-error,
+	[data-send-error="true"] .send-error,
 	body[data-offline="true"] .offline-notice {
 		display: block;
 	}
@@ -291,7 +299,7 @@
 
 	/* The home composer is a taller box: with nothing under it, a one-line card leaves the page bare.
 	   data-empty flips on the first message, and the composer shrinks as it moves to the footer. */
-	body[data-empty="true"] .composer-input {
+	.view[data-empty="true"] .composer-input {
 		@apply min-h-16;
 	}
 
@@ -325,8 +333,13 @@
 	/* Stop reading floats over the transcript's end while an answer is read aloud, lined up with the composer's end:
 	   clear of Jump to latest, centred, and of the toolbar a pointer brings up under the last answer, at its start. */
 	.stop-reading {
-		@apply absolute bottom-full mb-2 rounded-full shadow-md;
+		@apply absolute bottom-full z-10 mb-2 rounded-full shadow-md;
 		inset-inline-end: max(1rem, calc(50% - 23rem));
+	}
+	/* With no composer under it, it keeps clear of the home bar. */
+	:last-child > .stop-reading,
+	[data-empty="true"] .stop-reading {
+		margin-bottom: max(1rem, env(safe-area-inset-bottom));
 	}
 	body:not([data-reading]) .stop-reading {
 		display: none;
@@ -453,7 +466,7 @@
 			& > .composer-controls > .composer-lead > .composer-model {
 				@apply hidden;
 			}
-			body[data-busy="true"] & > .composer-controls > .composer-actions {
+			.view[data-busy="true"] & > .composer-controls > .composer-actions {
 				& > .composer-send {
 					@apply hidden;
 				}
@@ -544,7 +557,7 @@
 	}
 
 	/* The empty-state composer lives in the centered hero, so the footer is not rendered there. */
-	body[data-empty="true"] #composer-footer {
+	.view[data-empty="true"] #composer-footer {
 		display: none;
 	}
 
@@ -729,25 +742,25 @@
 	}
 
 	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer, the note pane or the
-	   screen pane, as the page's root says (`data-panel`, app/panel.js). On a wide screen it sits right of the
+	   screen pane, as the view says (`data-panel`, app/panel.js). On a wide screen it sits right of the
 	   transcript, narrow for the overview, wide enough to read a document in the viewer, or a note or a screen in its
 	   pane; on a narrower one it is a sheet over the whole page, inside the notch and the home bar. */
 	.side-panel {
 		@apply hidden flex-col bg-background;
 	}
-	:root[data-panel] .side-panel {
+	.view[data-panel] .side-panel {
 		@apply flex;
 	}
 	.side-panel > .panel-pane {
 		@apply flex min-h-0 flex-1 flex-col;
 	}
 	.side-panel > :is([data-panel-viewer], [data-panel-note], [data-panel-screen]),
-	:root:is([data-panel="viewer"], [data-panel="note"], [data-panel="screen"]) .side-panel > [data-panel-overview] {
+	.view:is([data-panel="viewer"], [data-panel="note"], [data-panel="screen"]) .side-panel > [data-panel-overview] {
 		display: none;
 	}
-	:root[data-panel="viewer"] .side-panel > [data-panel-viewer],
-	:root[data-panel="note"] .side-panel > [data-panel-note],
-	:root[data-panel="screen"] .side-panel > [data-panel-screen] {
+	.view[data-panel="viewer"] .side-panel > [data-panel-viewer],
+	.view[data-panel="note"] .side-panel > [data-panel-note],
+	.view[data-panel="screen"] .side-panel > [data-panel-screen] {
 		display: flex;
 	}
 	@media (min-width: 64rem) {
@@ -755,11 +768,11 @@
 			@apply w-80 shrink-0 border-s border-border;
 			padding-right: env(safe-area-inset-right);
 		}
-		:root[data-panel="viewer"] .side-panel {
+		.view[data-panel="viewer"] .side-panel {
 			width: clamp(28rem, 45vw, 56rem);
 		}
-		:root[data-panel="note"] .side-panel,
-		:root[data-panel="screen"] .side-panel {
+		.view[data-panel="note"] .side-panel,
+		.view[data-panel="screen"] .side-panel {
 			width: clamp(26rem, 38vw, 42rem);
 		}
 	}
@@ -783,7 +796,7 @@
 	/* Going back to the page's parent with a swipe (app/sidebar.js), the page slides a little to the right as it fades,
 	   and stays gone until the parent loads. */
 	@media (prefers-reduced-motion: no-preference) {
-		:root[data-leaving] .page-column {
+		.view[data-leaving] .page-column {
 			animation: leave-back 150ms ease-in forwards;
 		}
 	}
@@ -1549,9 +1562,9 @@
 			margin-top: 0;
 		}
 	}
-	/* Read aloud shows where the server has a cloud voice (data-cloud-voice on <html>) and the browser can play it
-	   (data-web-audio, which app/speech.js sets), or else where the device has a voice of its own for the answer's
-	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. While
+	/* Read aloud shows where the server has a cloud voice (data-cloud-voice on the view) and the browser can play it
+	   (data-web-audio, which app/speech.js sets on <html>), or else where the device has a voice of its own for the
+	   answer's language, which app/speech.js lists on <html> (data-voices). While
 	   an answer is read, its button, with a square, says Stop reading to a screen reader and in its tooltip, and so
 	   does its item in a phone's menu. */
 	.answer-actions [data-speak],
@@ -1562,7 +1575,7 @@
 	[data-speak][data-reading][data-reading-tooltip]::before {
 		content: attr(data-reading-tooltip);
 	}
-	html[data-cloud-voice][data-web-audio] [data-speak],
+	html[data-web-audio] .view[data-cloud-voice] [data-speak],
 	html[data-voices~="en"] [data-speak][data-lang="en"],
 	html[data-voices~="fr"] [data-speak][data-lang="fr"] {
 		display: flex;
@@ -2353,7 +2366,7 @@
 	}
 	/* A name of one long word wraps rather than run past a phone's edge. */
 	.page-title {
-		@apply min-w-0 font-display text-3xl font-semibold tracking-tight wrap-anywhere;
+		@apply min-w-0 font-display text-3xl font-semibold tracking-tight wrap-anywhere outline-none;
 	}
 	.page-lead {
 		@apply text-muted-foreground text-pretty;

@@ -2,6 +2,8 @@
 // and the live region that says an answer finished. What a message and an answer offer is app/messages.js.
 import { motion, recall, remember } from "./browser.js";
 import { focusComposer, wasPending } from "./composer.js";
+import { say } from "./live.js";
+import { view } from "./view.js";
 
 // --- Live region --------------------------------------------------------------------------------------------
 // One polite region for the whole page. The live part changes ten times a second while an answer streams, so it is
@@ -38,7 +40,7 @@ function lastAnswer() {
 // --- Busy state ---------------------------------------------------------------------------------------------
 // The live part says whether a run is going (data-busy); the Stop button in the composer follows it, and so does the
 // Send of an editor left open, since a version is made only of a thread at rest. The moment it stops being busy is when
-// the answer is complete, and the only moment it is announced.
+// the answer is complete, and the only moment it is announced; what else waits for it hears `run:ended`.
 let wasBusy;
 export function syncBusy() {
 	const live = document.querySelector("#live > [data-busy]");
@@ -46,7 +48,7 @@ export function syncBusy() {
 		return;
 	}
 	const busy = live.dataset.busy === "true";
-	document.body.dataset.busy = live.dataset.busy;
+	view().dataset.busy = live.dataset.busy;
 	const send = document.querySelector("#entries [data-editing] > form[data-edit] button[type=submit]");
 	if (send) {
 		send.disabled = busy;
@@ -56,6 +58,7 @@ export function syncBusy() {
 		if (answer !== "") {
 			announce(answer);
 		}
+		say("run:ended", live);
 	}
 	wasBusy = busy;
 }
@@ -84,7 +87,7 @@ document.addEventListener("animationend", (event) => {
 	}
 });
 
-/** What the page shows as it opens, all of it seen. */
+/** What a view shows as it opens, all of it seen. */
 function seeTranscript() {
 	for (const block of blocks(document.getElementById("entries"))) {
 		seenBlocks.add(block);
@@ -95,7 +98,6 @@ function seeTranscript() {
 		}
 	}
 }
-seeTranscript();
 
 /**
  * Marks the blocks of the transcript the reader has not seen: new only at the end, past every block seen, and only
@@ -106,7 +108,7 @@ seeTranscript();
 function enterBlocks(entries) {
 	const all = [...blocks(entries)];
 	const after = all.findLastIndex((block) => seenBlocks.has(block)) + 1;
-	const running = document.body.dataset.busy === "true";
+	const running = view().dataset.busy === "true";
 	for (const [index, block] of all.entries()) {
 		if (!seenBlocks.has(block) && index >= after && (!running || block.matches(".own-message"))) {
 			// A queued message taken by the run is drawn in the transcript before the live part lets it go, and one that
@@ -403,14 +405,56 @@ export function followFrom(rank, smooth = false) {
 	followNew(smooth);
 }
 
-/**
- * Open the transcript at its end. A question still in view there, as on a new chat's first answer, is one to stop at.
- */
-export function openAtEnd() {
-	const transcript = scroller();
-	if (transcript) {
-		scrollTranscript(transcript, endOf(transcript));
+// Where the reader left each page they went from: how far down it was, or in a transcript, short of its end, the block
+// at the top of what it showed and how far under the header that was, since turns drawn anew take their own heights.
+const places = new WeakMap();
+
+/** The place of the reader in `el`, or `undefined` at its end, where it opens anyway. */
+function placeIn(el) {
+	if (endOf(el) - el.scrollTop < NEAR_END) {
+		return undefined;
 	}
+	const top = viewTop(el);
+	const parts = ["entries", "live"].flatMap((id) => [...blocks(document.getElementById(id))]);
+	const block = parts.find((part) => part.getBoundingClientRect().bottom > top);
+	return block && { block, under: block.getBoundingClientRect().top - top };
+}
+
+document.addEventListener("view:leave", ({ target: left }) => {
+	stopGlide();
+	resized.disconnect();
+	const el = scroller();
+	places.set(left, el ? placeIn(el) : { top: left.querySelector("main").scrollTop });
+});
+
+/** The page's content as its view opens, at the place the reader left it: a transcript, all it shows seen, else its end. */
+export function openPlace() {
+	wasBusy = undefined;
+	heldEnd = undefined;
+	touching = false;
+	syncBusy();
+	seeTranscript();
+	const el = scroller();
+	const place = places.get(view());
+	if (el && place && el.contains(place.block)) {
+		stopFollowing();
+		questionCount = questions().length;
+		arrive(() => place.block.getBoundingClientRect().top - viewTop(el) + el.scrollTop - place.under);
+		syncJump();
+		return;
+	}
+	openAtEnd(el);
+	if (place && !el) {
+		view().querySelector("main").scrollTop = place.top;
+	}
+}
+
+/** Opens the transcript at its end. A question still in view there, as on a new chat's first answer, is one to stop at. */
+function openAtEnd(el) {
+	if (el) {
+		scrollTranscript(el, endOf(el));
+	}
+	follow = true;
 	questionCount = questions().length;
 	anchor = questionCount;
 	followNew();
@@ -422,7 +466,7 @@ function syncJump() {
 	const el = scroller();
 	if (jump && el) {
 		const far = endOf(el) - el.scrollTop > el.clientHeight / 2;
-		jump.hidden = !far || document.body.dataset.empty === "true";
+		jump.hidden = !far || view().dataset.empty === "true";
 	}
 }
 
@@ -466,11 +510,15 @@ document.addEventListener(
 
 // A wheel turned up says the reader is leaving before the scroll it causes arrives: an update in between would take
 // them back. Only when there is somewhere to go, or a short page would stop following for good.
-scroller()?.addEventListener(
+document.addEventListener(
 	"wheel",
 	(event) => {
+		const el = scroller();
+		if (!el?.contains(event.target)) {
+			return;
+		}
 		takeOver();
-		if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) {
+		if (event.deltaY < 0 && el.scrollTop > 0) {
 			stopFollowing();
 		}
 	},
@@ -479,9 +527,12 @@ scroller()?.addEventListener(
 // The end of a touch goes to the element it started on. An update may take that element out of the page before the
 // finger lifts, and the end then never reaches the transcript, which would stop following for good: so it is listened
 // for on the element itself, which still gets it.
-scroller()?.addEventListener(
+document.addEventListener(
 	"touchstart",
 	(event) => {
+		if (!scroller()?.contains(event.target)) {
+			return;
+		}
 		takeOver();
 		touching = true;
 		const target = event.target;
@@ -512,7 +563,7 @@ export function holdEnd() {
 	if (!live || !entries) {
 		return;
 	}
-	if (document.body.dataset.busy !== "true") {
+	if (view().dataset.busy !== "true") {
 		heldEnd = undefined;
 		live.style.minHeight = "";
 		return;
@@ -524,7 +575,11 @@ export function holdEnd() {
 	heldEnd = entries.offsetHeight + room;
 }
 
-document.getElementById("jump-latest")?.addEventListener("click", () => followFrom(undefined, true));
+document.addEventListener("click", (event) => {
+	if (event.target.closest?.("#jump-latest")) {
+		followFrom(undefined, true);
+	}
+});
 
 // An answer's "Back to the start" shows it as following does: the question it answers at the top. A turn that follows
 // no question of its own (after a divider) shows from its own top. The reader has left the end, so following stops,
