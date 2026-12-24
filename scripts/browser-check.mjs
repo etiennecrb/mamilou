@@ -97,7 +97,7 @@ function startInstance() {
 async function open(context, url, watch) {
 	steps.set(context, `opening ${new URL(url).pathname}`);
 	const page = await context.newPage();
-	watch?.(page);
+	await watch?.(page);
 	await page.goto(url);
 	await page.waitForLoadState("load");
 	await page.waitForTimeout(300);
@@ -159,6 +159,43 @@ const idle = (page) =>
 			{ timeout: 20_000 },
 		)
 		.catch(() => {});
+
+/** Once an answer is being written on `page`, which a quick one may have been already. */
+const started = (page, timeout = 5000) =>
+	page
+		.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout })
+		.catch(() => {});
+
+/** Sends `text` from the composer of the conversation `page` shows, by Enter, and waits for the answer. */
+async function say(page, text) {
+	await page.fill("#composer textarea[name=text]", text);
+	await page.keyboard.press("Enter");
+	await started(page);
+	await idle(page);
+}
+
+/** Clicks what `locator` finds, wherever it is, and whatever is over it. */
+const press = (locator) => locator.evaluate((element) => element.click());
+
+/** Posts `fields` to `path` of the instance at `base`, as a page of another device would. */
+const post = (base, path, fields = {}) =>
+	fetch(`${base}${path}`, { method: "POST", headers: { "hx-request": "true" }, body: new URLSearchParams(fields) });
+
+/** Adds the connector `fields` describe, and confirms what it offers. */
+async function addConnector(base, fields) {
+	const review = (await post(base, "/connectors", fields)).headers.get("hx-redirect");
+	await post(base, review, { sentence: "yours" });
+}
+
+/** For a page before it loads: notes its own streams as they open, by path. */
+function noteStreams() {
+	window.openStreams = new Set();
+	document.addEventListener("live:open", ({ target }) => {
+		if (target.id === "view") {
+			window.openStreams.add(target.dataset.stream);
+		}
+	});
+}
 
 /** An address and a word with nowhere to break, longer than any phone is wide. */
 const LONG_URL = `https://www.example.com/a/path/that/never/breaks/${"x".repeat(120)}?query=${"y".repeat(60)}`;
@@ -244,20 +281,17 @@ async function send(context, base, text, file, watch) {
  * the owner's own key, which is theirs then. In Settings, the owner disconnects it; a key the server refuses is said
  * under its field, which comes back empty; one it takes connects it, Settings still open on it.
  */
-async function ownKey(context, base, posting) {
-	const review = (
-		await posting("/connectors", {
-			label: "Glossary",
-			sentence: "Looks words up.",
-			address: "https://faux.invalid/key",
-			whose: "person",
-			personalKey: "on",
-			keyHeader: "Authorization",
-			prefix: "Bearer",
-			ownKey: "owner-key",
-		})
-	).headers.get("hx-redirect");
-	await posting(review, { sentence: "yours" });
+async function ownKey(context, base) {
+	await addConnector(base, {
+		label: "Glossary",
+		sentence: "Looks words up.",
+		address: "https://faux.invalid/key",
+		whose: "person",
+		personalKey: "on",
+		keyHeader: "Authorization",
+		prefix: "Bearer",
+		ownKey: "owner-key",
+	});
 	const page = await open(context, `${base}/`);
 	const settings = async () => {
 		await page.locator("#person .person-name").click();
@@ -351,15 +385,10 @@ async function seed(browser, base) {
 	);
 	// The faux Cliquet is the family's apps' built-in connector here, as the development server opens it. Two added
 	// connectors beside it, the faux one twice, so the composer's + holds three switches.
-	const posting = async (path, body) =>
-		fetch(`${base}${path}`, { method: "POST", headers: { "hx-request": "true" }, body: new URLSearchParams(body) });
 	for (const label of ["Words", "Dictionary"]) {
-		const lookup = (
-			await posting("/connectors", { label, sentence: "Looks words up.", address: "https://faux.invalid/mcp" })
-		).headers.get("hx-redirect");
-		await posting(lookup, { sentence: "yours" });
+		await addConnector(base, { label, sentence: "Looks words up.", address: "https://faux.invalid/mcp" });
 	}
-	await ownKey(context, base, posting);
+	await ownKey(context, base);
 	// An added connector's tools are in no request until a search finds them: the faux model searches, then looks the
 	// word up, and the transcript names the search as a step.
 	const looking = await send(context, base, "look up apple");
@@ -401,12 +430,7 @@ async function seed(browser, base) {
 		buffer: Buffer.from("minutes"),
 	});
 	for (const text of [`add ${LONG_WORD} to my ${"verylong".repeat(8)} list`, `schedule: ${LONG_WORD} ${LONG_URL}`]) {
-		await long.fill("#composer textarea[name=text]", text);
-		await long.keyboard.press("Enter");
-		await long
-			.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
-			.catch(() => {});
-		await idle(long);
+		await say(long, text);
 	}
 	const withLong = new URL(long.url()).pathname;
 	await long.close();
@@ -1016,7 +1040,7 @@ async function checkSignedOut({ context, url, name, at, check }) {
 		.then(() => true)
 		.catch(() => false);
 	await page.unroute("**/stream");
-	await Promise.all([page.waitForEvent("load"), toast.locator("a").evaluate((link) => link.click())]);
+	await Promise.all([page.waitForEvent("load"), press(toast.locator("a"))]);
 	const kept = await words.inputValue();
 	check(
 		`${name}: a page whose sign-in ended says so, after a tunnel too, and keeps the draft through the next one`,
@@ -1037,11 +1061,6 @@ async function checkWaking({ page, name, at, check }) {
 	await page.evaluate(() => {
 		window.stayed = true;
 	});
-	const press = (selector) =>
-		page
-			.locator(selector)
-			.first()
-			.evaluate((button) => button.click());
 	const lost = [];
 	const drawn = [];
 	for (const { where, open, field, leave } of [
@@ -1060,7 +1079,7 @@ async function checkWaking({ page, name, at, check }) {
 		},
 	]) {
 		if (open) {
-			await press(open);
+			await press(page.locator(open).first());
 		}
 		const words = page.locator(field).first();
 		await words.fill("typed for a while");
@@ -1069,7 +1088,7 @@ async function checkWaking({ page, name, at, check }) {
 			lost.push(where);
 		}
 		if (leave) {
-			await press(leave);
+			await press(page.locator(leave).first());
 		} else {
 			await words.fill("");
 		}
@@ -1118,7 +1137,7 @@ async function checkCard({ page, name, at, check }) {
 	at("picking on a proposed schedule's card");
 	const card = page.locator("#entries form[data-ask]");
 	await card.locator("select[name=entry]").selectOption({ label: "Deep" });
-	await card.locator("input[name=family][value='1']").evaluate((radio) => radio.click());
+	await press(card.locator("input[name=family][value='1']"));
 	await redrawTranscript(page);
 	const posted = await card.evaluate((form) => {
 		const data = new FormData(form);
@@ -1192,10 +1211,7 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 		);
 	} else {
 		await toggle.click();
-		await page
-			.locator("#entries [data-edit-open]")
-			.first()
-			.evaluate((button) => button.click());
+		await press(page.locator("#entries [data-edit-open]").first());
 		const edited = await pressEscape();
 		check(
 			`${name}: Escape in a message's editor closes the editor alone`,
@@ -1209,7 +1225,7 @@ async function checkKeyboard({ page, unworked, narrow, name, at, check }) {
 	await page.waitForTimeout(300);
 	const viewing = await state();
 	const back = await pressEscape();
-	await toggle.evaluate((button) => button.click());
+	await press(toggle);
 	const left = await state();
 	check(
 		`${name}: Escape in the viewer goes back to the overview, which has the focus`,
@@ -1312,7 +1328,7 @@ async function checkForms({ page, look, name, at, check }) {
 		return (await field.count()) === 1 && (await field.inputValue()) === words;
 	};
 	/** Presses a button once htmx has bound it, 20 ms after an answer drew it: a press before that does nothing. */
-	const press = (within, selector) =>
+	const pressBound = (within, selector) =>
 		within
 			.locator(selector)
 			.first()
@@ -1339,36 +1355,36 @@ async function checkForms({ page, look, name, at, check }) {
 			.catch(() => false);
 		return { closed, typed: closed && (await panel.locator("#note-body").textContent()).includes(words) };
 	};
-	await press(panel, "#note-details [hx-get*='/edit/details']");
-	await press(panel, "#note-body [hx-get$='/edit/body']");
+	await pressBound(panel, "#note-details [hx-get*='/edit/details']");
+	await pressBound(panel, "#note-body [hx-get$='/edit/body']");
 	await title.waitFor({ timeout: 10_000 });
 	await text.waitFor({ timeout: 10_000 });
 	// htmx gives a form the focus 20 ms after an answer drew it: words typed in the other one meanwhile would go there.
 	await page.waitForTimeout(100);
 	await text.fill(words);
 	await title.fill(`${await title.inputValue()}, renamed`);
-	await press(panel, "#note-details button[type=submit]");
+	await pressBound(panel, "#note-details button[type=submit]");
 	await title.waitFor({ state: "detached", timeout: 10_000 });
 	const besideTitle = await kept(text);
 	if (besideTitle) {
-		await press(panel, "#note-body button[type=submit]");
+		await pressBound(panel, "#note-body button[type=submit]");
 	}
 	const saved = await shown();
 	if (!saved.closed) {
-		await press(panel, "#note-body [hx-get$='/main']");
+		await pressBound(panel, "#note-body [hx-get$='/main']");
 	}
-	await press(panel, "#note-body [hx-get$='/edit/body']");
+	await pressBound(panel, "#note-body [hx-get$='/edit/body']");
 	await text.waitFor({ timeout: 10_000 });
 	await readAgain(panel);
 	const justOpened = (await text.count()) === 1;
-	await press(panel, "[hx-post*='/versions/'][hx-post$='/restore']");
+	await pressBound(panel, "[hx-post*='/versions/'][hx-post$='/restore']");
 	const restored = await shown();
 
 	at("filling in a schedule's form");
 	const scheduled = await look("/scheduled");
 	const schedule = scheduled.locator("#notes-main .schedule").first();
-	await press(schedule, ".dropdown-menu > button");
-	await press(schedule, "[hx-get$='/edit']");
+	await pressBound(schedule, ".dropdown-menu > button");
+	await pressBound(schedule, "[hx-get$='/edit']");
 	const prompt = scheduled.locator("#notes-main .schedule-form textarea[name=prompt]");
 	await prompt.fill(words);
 	await readAgain(scheduled.locator("#notes-main"));
@@ -1485,7 +1501,7 @@ async function checkLibrary({ context, base, name, at, check }) {
 async function checkEditor({ page, name, at, check }) {
 	at("correcting a message while an answer runs");
 	const message = page.locator("#entries .own-message").first();
-	await message.locator("[data-edit-open]").evaluate((pencil) => pencil.click());
+	await press(message.locator("[data-edit-open]"));
 	const box = message.locator("form[data-edit] textarea");
 	const words = "typed for a while";
 	await box.fill(words);
@@ -1533,7 +1549,7 @@ async function checkEditor({ page, name, at, check }) {
 		await fetch(form.getAttribute("hx-post"), { method: "POST", headers: { "hx-request": "true" }, body });
 	});
 	await box.fill("other words");
-	await message.locator("form[data-edit] button[type=submit]").evaluate((button) => button.click());
+	await press(message.locator("form[data-edit] button[type=submit]"));
 	await page.waitForURL((url) => /^\/c\/\d+$/.test(url.pathname) && url.pathname !== original, { timeout: 20_000 });
 	await idle(page);
 	const said = await page.locator("#entries .bubble-own").first().textContent();
@@ -2439,12 +2455,7 @@ async function sweep(
 			// The screen keeps what the person did on it, the tap's answer here, through a turn that leaves its app alone,
 			// and is laid out again by one that writes to it.
 			const reply = async (text) => {
-				await screening.fill("#composer textarea[name=text]", text);
-				await screening.keyboard.press("Enter");
-				await screening
-					.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
-					.catch(() => {});
-				await idle(screening);
+				await say(screening, text);
 				await screening.waitForTimeout(1500);
 			};
 			at("answering a turn that leaves the app alone");
@@ -2554,18 +2565,12 @@ async function sweep(
 	// the answer starting, never the blocks already there, nor the message again as the transcript brings it, nor the
 	// answer as it moves from the live part to the transcript.
 	at("watching what rises into place");
+	await asking.addInitScript(noteStreams);
 	await asking.addInitScript(() => {
 		window.entrances = [];
 		// The pending messages marked to enter (`marked`); of those that went before their entrance started, the ones
 		// it was still to start for (`unstarted`), and the ones drawn without one (`missed`).
 		window.pending = { marked: 0, unstarted: 0, missed: 0 };
-		// The page's own streams as they open, by path.
-		window.openStreams = new Set();
-		document.addEventListener("live:open", ({ target }) => {
-			if (target.id === "view") {
-				window.openStreams.add(target.dataset.stream);
-			}
-		});
 		const started = new WeakSet();
 		const still = new WeakSet();
 		document.addEventListener(
@@ -2649,9 +2654,7 @@ async function sweep(
 	} else {
 		await asking.keyboard.press("Enter");
 	}
-	await asking
-		.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 5000 })
-		.catch(() => {});
+	await started(asking);
 	await idle(asking);
 	await asking.waitForTimeout(1500);
 	asking.off("framenavigated", navigated);
@@ -2724,9 +2727,7 @@ async function sweep(
 	await slow.waitForFunction(() => !document.getElementById("composer").classList.contains("htmx-request"), null, {
 		timeout: 10_000,
 	});
-	await slow
-		.waitForFunction(() => document.getElementById("view").dataset.busy === "true", null, { timeout: 10_000 })
-		.catch(() => {});
+	await started(slow, 10_000);
 	const meanwhile = await sending("and then hi");
 	await slow.waitForFunction(() => document.getElementById("pending-messages").childElementCount === 0, null, {
 		timeout: 20_000,
@@ -2773,6 +2774,13 @@ async function sweep(
 	at("waiting for the last answer");
 	await idle(asking);
 	await asking.locator("#entries .turn:last-child > .answer-toolbar").waitFor({ state: "attached", timeout: 20_000 });
+	// What Copy copies, in the place of the clipboard, which a browser under test may refuse.
+	await asking.evaluate(() => {
+		const writeText = async (text) => {
+			window.copied = text;
+		};
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+	});
 	// A phone gathers an answer's actions in a menu. A wide screen shows them as buttons of their own, then when and how
 	// long, while the pointer is on the answer, and no menu: Copy answer copies the text it holds, and Read aloud shows
 	// only where the browser has a voice for the answer's language.
@@ -2819,16 +2827,12 @@ async function sweep(
 		);
 		// An item presses the answer's own button, and closes the menu, the focus back on the button it opened from.
 		const copiedFromMenu = await asking.evaluate(async () => {
-			let copied;
-			Object.defineProperty(navigator, "clipboard", {
-				configurable: true,
-				value: { writeText: async (text) => (copied = text) },
-			});
 			document.querySelector('.answer-menu [role="menuitem"]').click();
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			const button = [...document.querySelectorAll("#entries [data-answer-actions]")].at(-1);
 			return {
-				copied: Boolean(copied) && copied === button.parentElement.querySelector("[data-copy]").dataset.copy,
+				copied:
+					Boolean(window.copied) && window.copied === button.parentElement.querySelector("[data-copy]").dataset.copy,
 				shut: document.querySelector(".answer-menu > [data-popover]").getAttribute("aria-hidden") === "true",
 				expanded: button.getAttribute("aria-expanded"),
 				focused: document.activeElement === button,
@@ -2873,11 +2877,6 @@ async function sweep(
 			const voices = (html.voices ?? "").split(" ");
 			const note = toolbar.querySelector(".answer-note");
 			const copy = toolbar.querySelector("[data-copy]");
-			let copied;
-			Object.defineProperty(navigator, "clipboard", {
-				configurable: true,
-				value: { writeText: async (text) => (copied = text) },
-			});
 			copy.click();
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			const scroller = document.getElementById("scroller");
@@ -2892,7 +2891,7 @@ async function sweep(
 					(voices.includes(read.dataset.lang) ||
 						(document.getElementById("view").dataset.cloudVoice !== undefined && html.webAudio !== undefined)),
 				note: shown(note) ? note.textContent : "",
-				copied: Boolean(copied) && copied === copy.dataset.copy,
+				copied: Boolean(window.copied) && window.copied === copy.dataset.copy,
 				marked: copy.dataset.copied === "true",
 				inside: box.right <= scroller.getBoundingClientRect().right,
 				wide: scroller.scrollWidth - scroller.clientWidth,
@@ -3055,17 +3054,8 @@ async function sweep(
 	}
 	const box = message.locator("form[data-edit] textarea");
 	await box.fill("check the time once");
-	// The transcript as the stream sends it, morphed in as htmx does: the server draws every editor closed and empty.
-	const morphed = await editing.evaluate(async () => {
-		const page = new DOMParser().parseFromString(await (await fetch(location.pathname)).text(), "text/html");
-		const fresh = page.getElementById("entries");
-		if (!window.Idiomorph || !fresh) {
-			return false;
-		}
-		window.Idiomorph.morph(document.getElementById("entries"), fresh.innerHTML, { morphStyle: "innerHTML" });
-		return true;
-	});
-	await editing.waitForTimeout(300);
+	// The server draws every editor closed and empty.
+	await redrawTranscript(editing);
 	const kept = await message.evaluate((node) => ({
 		open: node.hasAttribute("data-editing"),
 		text: node.querySelector("form[data-edit] textarea")?.value,
@@ -3079,8 +3069,8 @@ async function sweep(
 	}));
 	check(
 		`${name}: an open editor keeps its text through the transcript's updates`,
-		morphed && kept.open && kept.text === "check the time once" && kept.request.length >= 8,
-		JSON.stringify({ ...kept, morphed }),
+		kept.open && kept.text === "check the time once" && kept.request.length >= 8,
+		JSON.stringify(kept),
 	);
 	check(`${name}: an open editor slides nothing sideways`, kept.wide <= 0, `${kept.wide}px too wide`);
 	at("closing the editor");
@@ -3232,11 +3222,7 @@ async function sweep(
 	const lastAsked = messages.last();
 	const atEnd = await topIn(lastAsked);
 	await openEditor(lastAsked);
-	await fetch(`${base}${withLength}/rename`, {
-		method: "POST",
-		headers: { "hx-request": "true" },
-		body: new URLSearchParams({ title: `Long, read in ${name}` }),
-	});
+	await post(base, `${withLength}/rename`, { title: `Long, read in ${name}` });
 	await lengthy.waitForFunction((title) => document.title.startsWith(title), `Long, read in ${name}`, {
 		timeout: 10_000,
 	});
@@ -3450,17 +3436,9 @@ async function sweep(
 	if (coarse && appPage) {
 		at("opening an app's page on a phone");
 		const swiping = await open(context, `${base}${appPage}`, watch);
-		// The page's own streams as they open, by path: going back lands on the Apps page, whose stream must be open
-		// before the check leaves it, since WebKit reports a stream left while it connects as a failed access control
-		// check and an SSE error.
-		await swiping.addInitScript(() => {
-			window.openStreams = new Set();
-			document.addEventListener("live:open", ({ target }) => {
-				if (target.id === "view") {
-					window.openStreams.add(target.dataset.stream);
-				}
-			});
-		});
+		// Going back lands on the Apps page, whose stream must be open before the check leaves it, since WebKit reports a
+		// stream left while it connects as a failed access control check and an SSE error.
+		await swiping.addInitScript(noteStreams);
 		// On a phone it opens as the panel does: a thin bar that says App and closes it, then the screen over the rest.
 		const opened = await swiping
 			.waitForSelector(".screen-frame", { timeout: 10_000 })
