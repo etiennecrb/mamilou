@@ -34,9 +34,9 @@ import { openFileStore } from "../src/agent/file-store.ts";
 import { ARTIFACT_TOOL, Files } from "../src/agent/files.ts";
 import { ForkError } from "../src/agent/fork-model.ts";
 import { NotesSeen } from "../src/agent/notes.ts";
+import { offerRunTools } from "../src/agent/routines.ts";
 import { textOfUserEntry } from "../src/agent/said.ts";
 import { sandboxState } from "../src/agent/sandbox.ts";
-import { offerRunTools } from "../src/agent/schedules.ts";
 import { Fork, Thread } from "../src/agent/threads.ts";
 import { viewState, wholeView } from "../src/agent/transcript.ts";
 import { workspaceExtension } from "../src/agent/workspace.ts";
@@ -326,7 +326,7 @@ async function read<T>(conversation: Conversation, look: (tx: Tx) => Promise<T>)
 	return conversation.commit(look, context);
 }
 
-/** Makes `conversation` one of a scheduled run that has not ended, or no longer. */
+/** Makes `conversation` one of a routine's run that has not ended, or no longer. */
 async function holdRun(conversation: Conversation, on: boolean): Promise<void> {
 	await conversation.commit(async (tx) => {
 		const thread = await tx.doc(Thread, conversation.id);
@@ -386,7 +386,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 			(await tx.doc(NotesSeen, id)).notes = { "1": { revision: 1 } as never };
 		}, context);
 
-		// Only its owner branches it, and not while a scheduled run in it has not ended; anyone who reads it edits their
+		// Only its owner branches it, and not while a routine's run in it has not ended; anyone who reads it edits their
 		// own messages, but not then either.
 		assert.deepEqual(await agent.as("other@localhost").forkMarks(id), { branch: false, edit: true });
 		await assert.rejects(agent.as("other@localhost").branch(source, first.id), NotYours);
@@ -743,7 +743,7 @@ test("editing a message makes a version of the thread from it, one row with arro
 		await my.changeThread(id, "pin");
 		await my.share(id, true);
 
-		// Someone else's message is not theirs to edit, and nobody edits while a scheduled run is open.
+		// Someone else's message is not theirs to edit, and nobody edits while a routine's run is open.
 		await assert.rejects(agent.as("other@localhost").edit(root, second.id, "for two", "edit-theirs", "en"), ForkError);
 		await holdRun(root, true);
 		await assert.rejects(my.edit(root, second.id, "for two", "edit-during-run", "en"), ForkError);

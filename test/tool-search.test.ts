@@ -20,8 +20,8 @@ const { lastAnswer } = await import("./answers.ts");
 const { ANN, OWNER, withConnectors } = await import("./connector-fixture.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_MCP_ADDRESS, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 const { ownModes } = await import("../src/agent/modes.ts");
-const { schedulesExtension } = await import("../src/agent/schedule-tools.ts");
-const { RUN_TOOLS } = await import("../src/agent/schedules.ts");
+const { routinesExtension } = await import("../src/agent/routine-tools.ts");
+const { RUN_TOOLS } = await import("../src/agent/routines.ts");
 const { TOOL_SEARCH_TOOL, toolSearchExtension } = await import("../src/agent/tool-search.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
@@ -588,14 +588,14 @@ test("a search gives as many tools as asked for, past the ones its person turned
 	});
 });
 
-test("the app's search never finds a scheduled run's tools, though they wait to be loaded as a connector's do", async () => {
-	const schedules = schedulesExtension({
+test("the app's search never finds the tools of a routine's run, though they wait to be loaded as a connector's do", async () => {
+	const routines = routinesExtension({
 		timeZone: "UTC",
 		now: Date.now,
 		waitsOnAnswer: async () => false,
 		tasks: [],
 	});
-	const runTools = (schedules.tools ?? []).filter((tool) => tool.deferred === true);
+	const runTools = (routines.tools ?? []).filter((tool) => tool.deferred === true);
 	assert.deepEqual(names(runTools), RUN_TOOLS);
 	await withDictionary([entry("dict", [reviewedTool("lookup_word", "always")], {})], async (fixture) => {
 		const conversation = await annsConversation(fixture);

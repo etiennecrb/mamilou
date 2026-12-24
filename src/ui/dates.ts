@@ -30,7 +30,7 @@ export function momentOf(time: number, language: Language, timeZone: string): st
 }
 
 /**
- * A local day, or the day of a local time (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`), as a schedule or an event writes it:
+ * A local day, or the day of a local time (`YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`), as a routine or an event writes it:
  * "Tue 12 Jan 2027". One that is not a day is written as given.
  */
 export function wallDay(local: string, language: Language): string {

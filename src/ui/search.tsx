@@ -85,7 +85,7 @@ function ResultIcon({ name }: { name: SearchIconName }) {
 			return <FolderIcon />;
 		case "document":
 			return <FileTextIcon />;
-		case "schedule":
+		case "routine":
 			return <ClockIcon />;
 		case "app":
 			return <LayoutGridIcon />;

@@ -1,32 +1,37 @@
-// Schedules in a conversation (`agent/schedules.ts`): the card a proposal shows in its turn, the person's decision on
+// Routines in a conversation (`agent/routines.ts`): the card a proposal shows in its turn, the person's decision on
 // it, and a run's first message.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import { nextDue, type Rule } from "../agent/schedule-rules.ts";
-import { actionOf, type ScheduledData, type ScheduleProposal, type SchedulingData } from "../agent/schedules.ts";
+import { nextDue, type Rule } from "../agent/routine-rules.ts";
+import {
+	actionOf,
+	type RoutineDecisionData,
+	type RoutineMessageData,
+	type RoutineProposal,
+} from "../agent/routines.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { ClockIcon, FolderIcon, UsersIcon } from "./icons.tsx";
 import { RelayedBubble, type Waiting } from "./message.tsx";
-import { EntrySelect, several } from "./schedule-entry.tsx";
-import { ruleWords, whenWords } from "./schedule-words.ts";
+import { EntrySelect, several } from "./routine-entry.tsx";
+import { ruleWords, whenWords } from "./routine-words.ts";
 
-/** What a schedule card needs beyond its proposal. */
-type ScheduleDraw = {
+/** What a routine card needs beyond its proposal. */
+type RoutineDraw = {
 	/** Where a decision goes, while the card takes one. */
 	post?: string;
-	answer?: SchedulingData;
+	answer?: RoutineDecisionData;
 	/** Whether the conversation used web tools before the proposal: what it read there may be what asks. */
 	web: boolean;
 	/** The time now, from which an open card counts the next runs. */
 	now?: number;
-	/** The entries of MODELS, and the conversation's, which a new schedule runs on unless they choose another. */
+	/** The entries of MODELS, and the conversation's, which a new routine runs on unless they choose another. */
 	models?: ModelPicker;
 };
 
-/** How many of a proposed schedule's next runs its open card lists. */
+/** How many of a proposed routine's next runs its open card lists. */
 const RUNS_SHOWN = 3;
 
 /** The next `count` times `rule` would run after `now`, fewer when it ends sooner. */
@@ -56,7 +61,7 @@ function changed(before: string | undefined, after: string): Child {
 }
 
 /**
- * The rows a card shows of a proposed schedule: its name, when it runs and next runs, and its project; for a change,
+ * The rows a card shows of a proposed routine: its name, when it runs and next runs, and its project; for a change,
  * what each was where it differs. An open card lists the next few runs (`runs`); a record, the first it had.
  */
 function ProposalFields({
@@ -65,7 +70,7 @@ function ProposalFields({
 	language,
 	timeZone,
 }: {
-	proposal: ScheduleProposal;
+	proposal: RoutineProposal;
 	runs?: readonly number[];
 	language: Language;
 	timeZone: string;
@@ -115,7 +120,7 @@ function ProposalFields({
 }
 
 /** The prompt a card shows, whole; a change's as it was too, struck through, when it changes. */
-function ProposalPrompt({ proposal }: { proposal: ScheduleProposal }) {
+function ProposalPrompt({ proposal }: { proposal: RoutineProposal }) {
 	const before = proposal.before?.prompt;
 	return (
 		<>
@@ -129,8 +134,8 @@ function ProposalPrompt({ proposal }: { proposal: ScheduleProposal }) {
 	);
 }
 
-/** Whose a new schedule is, on its card: theirs or the family's, to choose, unless its project decides. */
-function ProposalWhose({ proposal, language }: { proposal: ScheduleProposal; language: Language }) {
+/** Whose a new routine is, on its card: theirs or the family's, to choose, unless its project decides. */
+function ProposalWhose({ proposal, language }: { proposal: RoutineProposal; language: Language }) {
 	if (proposal.project !== undefined) {
 		return (
 			<p class="note-whose">
@@ -157,7 +162,7 @@ function ProposalWhose({ proposal, language }: { proposal: ScheduleProposal; lan
 }
 
 /**
- * On a new schedule's card, the entry of MODELS its runs answer with: the conversation's as the card was drawn, its
+ * On a new routine's card, the entry of MODELS its runs answer with: the conversation's as the card was drawn, its
  * name posted even when left so, since a choice made in the composer since does not draw the card again; for a
  * conversation that follows `default`, an empty value, which makes the task follow it too.
  */
@@ -182,19 +187,19 @@ function ProposalModel({ id, models, language }: { id: string; models: ModelPick
 	);
 }
 
-const HEADINGS: Record<NonNullable<ScheduleProposal["action"]>, MessageKey> = {
+const HEADINGS: Record<NonNullable<RoutineProposal["action"]>, MessageKey> = {
 	create: "scheduleProposeTitle",
 	update: "scheduleChangeTitle",
 	delete: "scheduleDeleteTitle",
 };
 
 /**
- * A proposed schedule, or a change to one, or deleting one, as a card in its turn: its name, when it runs, the whole
+ * A proposed routine, or a change to one, or deleting one, as a card in its turn: its name, when it runs, the whole
  * prompt, a change's former values struck through, and for a new one whose it is, the person's or the family's, which
  * they choose unless its project decides, and with several entries of MODELS the one its runs answer with. Once
  * decided, or followed by another message, it stays as a record: done, with a link to the page, or not.
  */
-export function ScheduleCard({
+export function RoutineCard({
 	call,
 	proposal,
 	draw,
@@ -202,8 +207,8 @@ export function ScheduleCard({
 	timeZone,
 }: {
 	call: ToolCall;
-	proposal: ScheduleProposal;
-	draw: ScheduleDraw;
+	proposal: RoutineProposal;
+	draw: RoutineDraw;
 	language: Language;
 	timeZone: string;
 }) {
@@ -211,7 +216,7 @@ export function ScheduleCard({
 	const action = actionOf(proposal);
 	const heading = t(language, HEADINGS[action]);
 	if (draw.post === undefined) {
-		const done = draw.answer !== undefined && schedulingDone(draw.answer);
+		const done = draw.answer !== undefined && routineDecisionDone(draw.answer);
 		const what = (
 			<>
 				<ProposalFields proposal={proposal} language={language} timeZone={timeZone} />
@@ -259,43 +264,43 @@ export function ScheduleCard({
 	);
 }
 
-const APPROVE: Record<NonNullable<ScheduleProposal["action"]>, MessageKey> = {
+const APPROVE: Record<NonNullable<RoutineProposal["action"]>, MessageKey> = {
 	create: "scheduleApprove",
 	update: "scheduleChange",
 	delete: "delete",
 };
 
 /** Whether a decision did what its card proposed: approved, and made. */
-function schedulingDone(data: SchedulingData): boolean {
+function routineDecisionDone(data: RoutineDecisionData): boolean {
 	return data.approved && data.missed === undefined && data.routine !== undefined;
 }
 
-const DECISIONS: Record<NonNullable<ScheduleProposal["action"]>, [MessageKey, MessageKey]> = {
+const DECISIONS: Record<NonNullable<RoutineProposal["action"]>, [MessageKey, MessageKey]> = {
 	create: ["scheduleApproved", "scheduleRefused"],
 	update: ["scheduleChangedLine", "scheduleNotChanged"],
 	delete: ["scheduleDeletedLine", "scheduleNotDeleted"],
 };
 
-/** The person's decision on a proposed schedule, in their bubble. */
-export function schedulingLine(data: SchedulingData, language: Language): string {
+/** The person's decision on a proposed routine, in their bubble. */
+export function routineDecisionLine(data: RoutineDecisionData, language: Language): string {
 	if (data.approved && data.missed !== undefined) {
 		return t(language, "scheduleMissed", { title: data.title });
 	}
 	const [done, refused] = DECISIONS[data.action ?? "create"];
-	return t(language, schedulingDone(data) ? done : refused, { title: data.title });
+	return t(language, routineDecisionDone(data) ? done : refused, { title: data.title });
 }
 
 /**
- * A run's first message, where the person's would be: which schedule sent it, or who ran it now, over its prompt.
+ * A run's first message, where the person's would be: which routine sent it, or who ran it now, over its prompt.
  * `by` is the name of who ran it now.
  */
-export function ScheduledBubble({
+export function RoutineBubble({
 	data,
 	by,
 	queued,
 	language,
 }: {
-	data: ScheduledData;
+	data: RoutineMessageData;
 	by?: string;
 	queued?: Waiting;
 	language: Language;

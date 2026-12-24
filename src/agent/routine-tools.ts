@@ -1,6 +1,6 @@
-// The model's schedule tools, a run's own two among them: what reads and writes the stored schedules for a
-// conversation. The schedules themselves are in `schedules.ts`, their rules in `schedule-rules.ts` and the text the
-// model reads of them in `schedule-prompt.ts`, which reach neither the notes' nor the threads' storage, so the
+// The model's routine tools, a run's own two among them: what reads and writes the stored routines for a
+// conversation. The routines themselves are in `routines.ts`, their rules in `routine-rules.ts` and the text the
+// model reads of them in `routine-prompt.ts`, which reach neither the notes' nor the threads' storage, so the
 // interface reads them.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -18,35 +18,35 @@ import { arr, bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-sc
 import { cardResult, waitOnCard } from "./ask.ts";
 import { Notes, notesFor, projectNote } from "./notes.ts";
 import { type Audience, reaches } from "./people.ts";
-import { ruleText, schedulesPrompt, scheduleText } from "./schedule-prompt.ts";
+import { routinesPrompt, routineText, ruleText } from "./routine-prompt.ts";
 import {
 	nextDue,
 	REPEATS,
+	RoutineError,
 	type Rule,
 	type RuleFields,
 	ruleFields,
 	ruleOf,
-	ScheduleError,
 	WEEKDAYS,
-} from "./schedule-rules.ts";
+} from "./routine-rules.ts";
 import {
 	cleanPrompt,
-	cleanScheduleTitle,
+	cleanRoutineTitle,
 	currentRuns,
 	NOTHING_TO_REPORT_TOOL,
-	readSchedules,
+	ROUTINE_MESSAGE,
+	type Routine,
+	type RoutineDetails,
+	type RoutineProposal,
+	RoutineRuns,
+	Routines,
+	readRoutines,
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULE_PAUSE_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
-	SCHEDULED,
-	type Schedule,
-	type ScheduleDetails,
-	type ScheduleProposal,
-	ScheduleRuns,
-	Schedules,
 	TITLE_MAX,
-} from "./schedules.ts";
+} from "./routines.ts";
 import { plain } from "./stored.ts";
 import { audienceOf, Thread, threadState } from "./threads.ts";
 
@@ -73,32 +73,32 @@ const RUN_GUIDE = [
 ].join("\n\n");
 
 /**
- * The schedule `id` as a conversation with `audience` reaches it, inside a commit; throws what the model can do
+ * The routine `id` as a conversation with `audience` reaches it, inside a commit; throws what the model can do
  * instead.
  */
-async function reachedSchedule(tx: Tx, id: number, audience: Audience): Promise<Schedule> {
-	const schedule = (await tx.doc(Schedules)).routines.find((candidate) => candidate.id === id);
-	if (schedule === undefined || !reaches(audience, schedule.owner)) {
-		throw new ScheduleError(`There is no schedule #${id}: your index lists those you can change.`);
+async function reachedRoutine(tx: Tx, id: number, audience: Audience): Promise<Routine> {
+	const routine = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === id);
+	if (routine === undefined || !reaches(audience, routine.owner)) {
+		throw new RoutineError(`There is no schedule #${id}: your index lists those you can change.`);
 	}
-	if (schedule.archived === true) {
-		throw new ScheduleError(`#${id} is archived: only the Scheduled page brings it back.`);
+	if (routine.archived === true) {
+		throw new RoutineError(`#${id} is archived: only the Scheduled page brings it back.`);
 	}
-	return schedule;
+	return routine;
 }
 
 /**
  * Show the card for call `api.callId`, the conversation waiting on it as on a question, and end the turn: `build` makes
  * the proposal inside the commit that records the card, from the conversation's thread and its project.
  */
-async function showScheduleCard(
+async function showRoutineCard(
 	api: Pick<ToolExecutionApi, "conversationId" | "callId" | "commit">,
 	build: (
 		tx: Tx,
 		audience: Audience,
-		project: ScheduleProposal["project"],
+		project: RoutineProposal["project"],
 		shared: boolean,
-	) => Promise<ScheduleProposal> | ScheduleProposal,
+	) => Promise<RoutineProposal> | RoutineProposal,
 	context: Context,
 ) {
 	const proposal = await api.commit(async (tx) => {
@@ -108,11 +108,11 @@ async function showScheduleCard(
 		await waitOnCard(tx, api);
 		return made;
 	}, context);
-	return cardResult(PROPOSED, { routine: proposal } satisfies ScheduleDetails);
+	return cardResult(PROPOSED, { routine: proposal } satisfies RoutineDetails);
 }
 
-/** A schedule's project as a card shows it, from the notes inside a commit. */
-async function projectOf(tx: Tx, id: number | undefined, audience: Audience): Promise<ScheduleProposal["project"]> {
+/** A routine's project as a card shows it, from the notes inside a commit. */
+async function projectOf(tx: Tx, id: number | undefined, audience: Audience): Promise<RoutineProposal["project"]> {
 	const note = projectNote(notesFor(await tx.doc(Notes), audience), id);
 	return note === undefined ? undefined : { id: note.id, title: note.title, family: note.owner === undefined };
 }
@@ -120,7 +120,7 @@ async function projectOf(tx: Tx, id: number | undefined, audience: Audience): Pr
 /**
  * Refuse a run's tool outside a run. The app offers it there alone, but another tool search than its own, such as Pi
  * Durable's, finds it in any conversation, where `nothing_to_report` would end a turn with no answer. The run is told
- * by the message it answers, never by its line in the schedule's list: the list keeps the latest runs by their time,
+ * by the message it answers, never by its line in the routine's list: the list keeps the latest runs by their time,
  * and after a change of the clock may not hold one still under way.
  */
 async function requireRun(api: Pick<ToolExecutionApi, "conversationId" | "commit">, context: Context): Promise<void> {
@@ -128,21 +128,21 @@ async function requireRun(api: Pick<ToolExecutionApi, "conversationId" | "commit
 		const { run } = await tx.doc(LiveDoc, api.conversationId);
 		for (const id of run?.inputs ?? []) {
 			const entry = (await tx.submission(id))?.entry;
-			if (entry !== undefined && (await tx.entry(entry))?.kind === SCHEDULED) {
+			if (entry !== undefined && (await tx.entry(entry))?.kind === ROUTINE_MESSAGE) {
 				return true;
 			}
 		}
 		return false;
 	}, context);
 	if (!inRun) {
-		throw new ScheduleError("Only a scheduled run can use this, until it ends. Answer the person instead.");
+		throw new RoutineError("Only a scheduled run can use this, until it ends. Answer the person instead.");
 	}
 }
 
 /**
  * The two tools of a run, offered in its conversation from its first message until it ends (`settleRun` in
- * `scheduled-runs.ts`). Neither does anything by itself: the app reads their calls once the run's answer is in, and
- * acts on the run's own schedule only.
+ * `routine-runs.ts`). Neither does anything by itself: the app reads their calls once the run's answer is in, and
+ * acts on the run's own routine only.
  */
 const nothingToReport = defineTool({
 	name: NOTHING_TO_REPORT_TOOL,
@@ -168,7 +168,7 @@ const nothingToReport = defineTool({
 	},
 });
 
-const pauseSchedule = defineTool({
+const pauseRoutine = defineTool({
 	name: SCHEDULE_PAUSE_TOOL,
 	deferred: true,
 	description: [
@@ -191,7 +191,7 @@ const pauseSchedule = defineTool({
 	},
 });
 
-type SchedulesOptions = {
+type RoutinesOptions = {
 	timeZone: string;
 	/** The Harness clock. */
 	now(): number;
@@ -202,11 +202,11 @@ type SchedulesOptions = {
 };
 
 /**
- * `schedule_open`, `schedule_propose`, `schedule_delete`, their rules and the index of schedules, which every
+ * `schedule_open`, `schedule_propose`, `schedule_delete`, their rules and the index of routines, which every
  * conversation has; and a run's own tools and rules, which its conversation alone is offered (`RUN_TOOLS`).
  */
-export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: SchedulesOptions): Extension {
-	const proposeSchedule = defineTool({
+export function routinesExtension({ timeZone, now, waitsOnAnswer, tasks }: RoutinesOptions): Extension {
+	const proposeRoutine = defineTool({
 		name: SCHEDULE_PROPOSE_TOOL,
 		description: [
 			"Proposes a scheduled task: a prompt you run at a set time, at most once a day, each run in a new conversation with",
@@ -257,8 +257,8 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 		),
 		// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
 		callers: ["model"],
-		// It only shows what the call holds, and the schedule it changes as it then stands: running it again shows the
-		// same card, or that schedule as it stands then.
+		// It only shows what the call holds, and the routine it changes as it then stands: running it again shows the
+		// same card, or that routine as it stands then.
 		replay: "safe",
 		execute: async (args, api, context) => {
 			const rule = (base: RuleFields): Rule =>
@@ -277,19 +277,19 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 					),
 				});
 			if (args.schedule === undefined) {
-				const title = cleanScheduleTitle(args.title ?? "");
+				const title = cleanRoutineTitle(args.title ?? "");
 				if (title === "") {
-					throw new ScheduleError("A schedule needs a name.");
+					throw new RoutineError("A schedule needs a name.");
 				}
 				if (args.repeat === undefined || args.time === undefined) {
-					throw new ScheduleError("A new schedule needs how it repeats and its time.");
+					throw new RoutineError("A new schedule needs how it repeats and its time.");
 				}
 				const made = { title, prompt: cleanPrompt(args.prompt ?? ""), rule: rule({}) };
 				const next = nextDue(made.rule, now(), timeZone);
 				if (next === undefined) {
-					throw new ScheduleError(`That time has passed: ${ruleText(made.rule)}.`);
+					throw new RoutineError(`That time has passed: ${ruleText(made.rule)}.`);
 				}
-				return showScheduleCard(
+				return showRoutineCard(
 					api,
 					(_tx, _audience, project, shared) => ({
 						...made,
@@ -301,35 +301,35 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 				);
 			}
 			const id = args.schedule;
-			return showScheduleCard(
+			return showRoutineCard(
 				api,
 				async (tx, audience) => {
-					const schedule = await reachedSchedule(tx, id, audience);
+					const routine = await reachedRoutine(tx, id, audience);
 					const after = {
-						title: args.title === undefined ? schedule.title : cleanScheduleTitle(args.title),
-						prompt: args.prompt === undefined ? schedule.prompt : cleanPrompt(args.prompt),
-						rule: rule(ruleFields(schedule.rule)),
+						title: args.title === undefined ? routine.title : cleanRoutineTitle(args.title),
+						prompt: args.prompt === undefined ? routine.prompt : cleanPrompt(args.prompt),
+						rule: rule(ruleFields(routine.rule)),
 					};
 					if (after.title === "") {
-						throw new ScheduleError("A schedule keeps a name: give a new one, or leave it out.");
+						throw new RoutineError("A schedule keeps a name: give a new one, or leave it out.");
 					}
 					// Copied: the draft is gone once the commit is in.
-					const before = { title: schedule.title, prompt: schedule.prompt, rule: plain(schedule.rule) };
+					const before = { title: routine.title, prompt: routine.prompt, rule: plain(routine.rule) };
 					if (JSON.stringify(after) === JSON.stringify(before)) {
-						throw new ScheduleError(`That changes nothing in #${id}.`);
+						throw new RoutineError(`That changes nothing in #${id}.`);
 					}
 					const next = nextDue(after.rule, now(), timeZone);
-					if (next === undefined && schedule.paused !== true) {
-						throw new ScheduleError(`That time has passed: ${ruleText(after.rule)}.`);
+					if (next === undefined && routine.paused !== true) {
+						throw new RoutineError(`That time has passed: ${ruleText(after.rule)}.`);
 					}
-					const project = await projectOf(tx, schedule.project, audience);
+					const project = await projectOf(tx, routine.project, audience);
 					return {
 						action: "update",
 						id,
-						version: schedule.changedAt,
+						version: routine.changedAt,
 						before,
 						...after,
-						family: schedule.owner === undefined,
+						family: routine.owner === undefined,
 						...(next === undefined ? {} : { next }),
 						...(project === undefined ? {} : { project }),
 					};
@@ -338,7 +338,7 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 			);
 		},
 	});
-	const openSchedule = defineTool({
+	const openRoutine = defineTool({
 		name: SCHEDULE_OPEN_TOOL,
 		description: [
 			"Reads one of the scheduled tasks your index lists, whole: when it runs, whether it is paused, its latest runs and",
@@ -353,18 +353,18 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 		// Reading changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args, api, context) => {
-			const { schedule, runs, project } = await api.commit(async (tx) => {
+			const { routine, runs, project } = await api.commit(async (tx) => {
 				const audience = audienceOf(await tx.doc(Thread, api.conversationId));
-				const schedule = await reachedSchedule(tx, args.schedule, audience);
-				const { runs } = await tx.doc(ScheduleRuns, String(schedule.id), null);
-				const project = await projectOf(tx, schedule.project, audience);
-				return { schedule: plain(schedule), runs: plain(runs), project: project?.title };
+				const routine = await reachedRoutine(tx, args.schedule, audience);
+				const { runs } = await tx.doc(RoutineRuns, String(routine.id), null);
+				const project = await projectOf(tx, routine.project, audience);
+				return { routine: plain(routine), runs: plain(runs), project: project?.title };
 			}, context);
-			const text = scheduleText(schedule, await currentRuns(runs, waitsOnAnswer), project, now(), timeZone);
+			const text = routineText(routine, await currentRuns(runs, waitsOnAnswer), project, now(), timeZone);
 			return { output: [{ type: "text" as const, text }] };
 		},
 	});
-	const deleteSchedule = defineTool({
+	const deleteRoutine = defineTool({
 		name: SCHEDULE_DELETE_TOOL,
 		description: [
 			"Proposes deleting a scheduled task, by its id in your index: a card shows it to the person, and it is deleted",
@@ -380,19 +380,19 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 		callers: ["model"],
 		replay: "safe",
 		execute: async (args, api, context) =>
-			showScheduleCard(
+			showRoutineCard(
 				api,
 				async (tx, audience) => {
-					const schedule = await reachedSchedule(tx, args.schedule, audience);
-					const project = await projectOf(tx, schedule.project, audience);
+					const routine = await reachedRoutine(tx, args.schedule, audience);
+					const project = await projectOf(tx, routine.project, audience);
 					return {
 						action: "delete",
-						id: schedule.id,
-						version: schedule.changedAt,
-						title: schedule.title,
-						prompt: schedule.prompt,
-						rule: plain(schedule.rule),
-						family: schedule.owner === undefined,
+						id: routine.id,
+						version: routine.changedAt,
+						title: routine.title,
+						prompt: routine.prompt,
+						rule: plain(routine.rule),
+						family: routine.owner === undefined,
 						...(project === undefined ? {} : { project }),
 					};
 				},
@@ -405,16 +405,16 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: Sche
 			section("schedules", () => guide(timeZone)),
 			section("schedules-index", async (input, context) => {
 				const thread = await threadState(input.read, input.conversationId, context);
-				return schedulesPrompt(await readSchedules(input.read, context), audienceOf(thread));
+				return routinesPrompt(await readRoutines(input.read, context), audienceOf(thread));
 			}),
-			// Of a schedule's conversation only: another tool search than the app's may load a run's tools anywhere.
+			// Of a routine's conversation only: another tool search than the app's may load a run's tools anywhere.
 			section("scheduled-run", async (input, context) => {
 				const offered = input.agent.tools.some((tool) => tool.name === NOTHING_TO_REPORT_TOOL);
 				const thread = offered ? await threadState(input.read, input.conversationId, context) : undefined;
 				return thread?.routine === undefined ? undefined : RUN_GUIDE;
 			}),
 		],
-		tools: [openSchedule, proposeSchedule, deleteSchedule, nothingToReport, pauseSchedule],
+		tools: [openRoutine, proposeRoutine, deleteRoutine, nothingToReport, pauseRoutine],
 		tasks,
 	});
 }

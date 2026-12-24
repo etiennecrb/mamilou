@@ -6,7 +6,7 @@ import { SCREEN_MESSAGE } from "./apps-model.ts";
 import { ANSWER, APPROVAL, GRANT } from "./ask.ts";
 import { CALENDAR_ANSWER } from "./calendar-model.ts";
 import type { StoredFile } from "./files.ts";
-import { SCHEDULED, SCHEDULING } from "./schedules.ts";
+import { ROUTINE_DECISION, ROUTINE_MESSAGE } from "./routines.ts";
 
 /**
  * A message from a person, placed as this entry instead of `pi.user`, so the transcript shows its files under its text
@@ -42,8 +42,8 @@ export type NoteChangeShown = { id: number; title: string; ticked: number; untic
 
 /**
  * Whether an entry is a message from the person, with files or without, or their answer to a question card, to a
- * request to read the library's files, to a proposed change to the calendar, to a proposed schedule or to a call held
- * for approval; or a scheduled run's message, or a screen's, which stand for the person's.
+ * request to read the library's files, to a proposed change to the calendar, to a proposed routine or to a call held
+ * for approval; or a routine's message, or a screen's, which stand for the person's.
  */
 export function isMessageEntry(entry: Pick<EntryRecord, "kind">): boolean {
 	return (
@@ -53,8 +53,8 @@ export function isMessageEntry(entry: Pick<EntryRecord, "kind">): boolean {
 		entry.kind === GRANT ||
 		entry.kind === APPROVAL ||
 		entry.kind === CALENDAR_ANSWER ||
-		entry.kind === SCHEDULED ||
-		entry.kind === SCHEDULING ||
+		entry.kind === ROUTINE_MESSAGE ||
+		entry.kind === ROUTINE_DECISION ||
 		entry.kind === SCREEN_MESSAGE
 	);
 }

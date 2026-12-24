@@ -131,7 +131,7 @@ test("titles are searched on every keystroke, messages only from three character
 	const sources = {
 		conversations,
 		notes: initialNotes(),
-		schedules: [],
+		routines: [],
 		documents: false,
 		textOf: async (id: ConversationId) => {
 			read.push(id);
@@ -162,7 +162,7 @@ test("a title match comes before a body match, and each group shows at most eigh
 		{
 			conversations,
 			notes: initialNotes(),
-			schedules: [],
+			routines: [],
 			documents: false,
 			textOf: async () => written("something about the garden"),
 		},
@@ -189,7 +189,7 @@ test("a snippet maps what matched without accents back to the text as written", 
 	}
 });
 
-test("documents, scheduled tasks and apps are found by name, then by their words, the archived and hidden left out", async () => {
+test("documents, routines and apps are found by name, then by their words, the archived and hidden left out", async () => {
 	const by = { by: "page" as const, at: 0 };
 	const file = (id: number, name: string, description: string) => ({
 		id,
@@ -199,8 +199,8 @@ test("documents, scheduled tasks and apps are found by name, then by their words
 		versions: [],
 		added: by,
 	});
-	const schedule = (id: number, title: string, prompt: string, archived?: true) => ({
-		schedule: {
+	const routine = (id: number, title: string, prompt: string, archived?: true) => ({
+		routine: {
 			id,
 			title,
 			prompt,
@@ -216,7 +216,7 @@ test("documents, scheduled tasks and apps are found by name, then by their words
 	const sources = {
 		conversations: [],
 		notes: initialNotes(),
-		schedules: [schedule(1, "Morning post", "Check the garden"), schedule(2, "Garden watering", "x", true)],
+		routines: [routine(1, "Morning post", "Check the garden"), routine(2, "Garden watering", "x", true)],
 		libraries: [
 			{ note: 4, owner: "Family", data: { next: 3, files: [file(1, "lease.pdf", "The garden flat's lease")] } },
 		],

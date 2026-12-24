@@ -1,5 +1,5 @@
 // The family's time zone and its days: how far its clocks are from UTC, which instant they show a given time at,
-// across its changes of clocks, and which day an instant falls on. Schedules, the calendar, the model's clock and the
+// across its changes of clocks, and which day an instant falls on. Routines, the calendar, the model's clock and the
 // sidebar's days all count in it, so all convert through here. It imports nothing, so the interface may use it too.
 
 export const DAY_MS = 24 * 60 * 60 * 1000;

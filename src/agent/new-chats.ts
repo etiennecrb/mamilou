@@ -67,7 +67,7 @@ export function newChats({ harness, threadOf, models, connectors, setAccess, sen
 			}
 		}
 		// A deleted conversation waits for its purge: it is never a new chat again, even with nothing in it. Nor is one
-		// another person's draft took, whose message may be on its way, or a scheduled run's, whose message is.
+		// another person's draft took, whose message may be on its way, or a routine's, whose message is.
 		if (
 			latest !== undefined &&
 			thread?.visibility === "visible" &&

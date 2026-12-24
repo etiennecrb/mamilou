@@ -1,4 +1,4 @@
-// When a schedule runs: its rule, from what the model or a form gave, and when it is next due.
+// When a routine runs: its rule, from what the model or a form gave, and when it is next due.
 //
 // Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
 // one that exists after it; a time they repeat runs once, at its first occurrence.
@@ -13,7 +13,7 @@ type Weekday = (typeof WEEKDAYS)[number];
 type Span = { from?: string; until?: string };
 
 /**
- * When a schedule runs, at most once a day: once, on a day; every day; on some days of the week (1 for Monday to 7 for
+ * When a routine runs, at most once a day: once, on a day; every day; on some days of the week (1 for Monday to 7 for
  * Sunday); or on a day of the month, 1 to 28 or the last; the repeating ones between two days when they say so. `time`
  * and the days are the family's local `HH:MM` and `YYYY-MM-DD`.
  */
@@ -26,7 +26,7 @@ export type Rule =
 export const REPEATS = ["once", "daily", "weekly", "monthly"] as const;
 
 /** The model's mistake in a proposal, or a form's: an error result it can correct, or the reason the page shows. */
-export class ScheduleError extends Error {}
+export class RoutineError extends Error {}
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -125,14 +125,14 @@ function spanOf(fields: RuleFields): Span {
 	const day = (value: string | undefined, what: string) => {
 		const text = value?.trim() ?? "";
 		if (text !== "" && dayMs(text) === undefined) {
-			throw new ScheduleError(`The ${what} "${value}" is not a day: give it as YYYY-MM-DD.`);
+			throw new RoutineError(`The ${what} "${value}" is not a day: give it as YYYY-MM-DD.`);
 		}
 		return text === "" ? undefined : text;
 	};
 	const from = day(fields.from, "first day");
 	const until = day(fields.until, "last day");
 	if (from !== undefined && until !== undefined && until < from) {
-		throw new ScheduleError(`The last day (${until}) is before the first (${from}).`);
+		throw new RoutineError(`The last day (${until}) is before the first (${from}).`);
 	}
 	return { ...(from === undefined ? {} : { from }), ...(until === undefined ? {} : { until }) };
 }
@@ -141,13 +141,13 @@ function spanOf(fields: RuleFields): Span {
 export function ruleOf(fields: RuleFields): Rule {
 	const time = fields.time?.trim() ?? "";
 	if (!TIME.test(time)) {
-		throw new ScheduleError(`"${fields.time ?? ""}" is not a time: give the family's local time as HH:MM.`);
+		throw new RoutineError(`"${fields.time ?? ""}" is not a time: give the family's local time as HH:MM.`);
 	}
 	switch (fields.repeat) {
 		case "once": {
 			const date = fields.date?.trim() ?? "";
 			if (dayMs(date) === undefined) {
-				throw new ScheduleError(`"${fields.date ?? ""}" is not a day: give it as YYYY-MM-DD.`);
+				throw new RoutineError(`"${fields.date ?? ""}" is not a day: give it as YYYY-MM-DD.`);
 			}
 			return { repeat: "once", date, time };
 		}
@@ -158,19 +158,19 @@ export function ruleOf(fields: RuleFields): Rule {
 				...new Set((fields.days ?? []).map((day) => WEEKDAYS.indexOf(day.trim().toLowerCase() as Weekday) + 1)),
 			];
 			if (days.length === 0 || days.includes(0)) {
-				throw new ScheduleError(`Give the days of the week among ${WEEKDAYS.join(", ")}.`);
+				throw new RoutineError(`Give the days of the week among ${WEEKDAYS.join(", ")}.`);
 			}
 			return { repeat: "weekly", days: days.sort((a, b) => a - b), time, ...spanOf(fields) };
 		}
 		case "monthly": {
 			const day = fields.day === "last" ? "last" : Number(fields.day);
 			if (day !== "last" && !(Number.isInteger(day) && day >= 1 && day <= 28)) {
-				throw new ScheduleError(`A day of the month is 1 to 28, or "last".`);
+				throw new RoutineError(`A day of the month is 1 to 28, or "last".`);
 			}
 			return { repeat: "monthly", day, time, ...spanOf(fields) };
 		}
 		default:
-			throw new ScheduleError(`A schedule repeats ${REPEATS.join(", ")}.`);
+			throw new RoutineError(`A schedule repeats ${REPEATS.join(", ")}.`);
 	}
 }
 

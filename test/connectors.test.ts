@@ -1,5 +1,5 @@
 // Connectors: a conversation has a connector by its own switch, else its person's choice, else on; its agent follows
-// that before each message, keeping the library's switch and a scheduled run's extension; Settings and the composer
+// that before each message, keeping the library's switch and the extension of a run; Settings and the composer
 // show a switch for each connector that is set up, and say when one is not.
 import "./instance.ts";
 import assert from "node:assert/strict";
@@ -32,7 +32,7 @@ import { mapExtension } from "../src/agent/map.ts";
 import { mcpExtensionName } from "../src/agent/mcp-names.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
-import { offerRunTools, RUN_TOOLS } from "../src/agent/schedules.ts";
+import { offerRunTools, RUN_TOOLS } from "../src/agent/routines.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
@@ -309,7 +309,7 @@ test("a shared conversation follows its owner's choices, and anyone who writes t
 	});
 });
 
-test("switching a connector keeps the library's switch and a scheduled run's tools", async () => {
+test("switching a connector keeps the library's switch and the tools of a routine's run", async () => {
 	await withConnectors(new Map(), async (harness, keeper) => {
 		const id = await conversation(harness);
 		await harness.commit((tx) => offerRunTools(tx, id, true), context);
@@ -320,7 +320,7 @@ test("switching a connector keeps the library's switch and a scheduled run's too
 	});
 });
 
-test("a scheduled run starts with what its owner has that day, and its end takes its tools alone", async () => {
+test("a routine's run starts with what its owner has that day, and its end takes its tools alone", async () => {
 	await withConnectors(new Map(), async (harness, keeper) => {
 		await keeper.of("ann@family").choose("web", false);
 		// As `runConversation` does, in the commit that makes it.

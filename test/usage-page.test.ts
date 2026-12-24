@@ -605,7 +605,7 @@ const REMOVAL: Removal = {
 	conversations: { private: 12, shared: 1 },
 	notes: 1,
 	projects: 0,
-	schedules: { own: 2, family: 3 },
+	routines: { own: 2, family: 3 },
 	apps: { own: 2, shared: ["lea/shopping-list"] },
 };
 
@@ -714,7 +714,7 @@ test("the dialog says what removing a person does with that person's figures, wi
 			...REMOVAL,
 			conversations: { private: 0, shared: 0 },
 			notes: 0,
-			schedules: { own: 0, family: 0 },
+			routines: { own: 0, family: 0 },
 			apps: { own: 0, shared: [] },
 		};
 		const bare = await (await get(removing(agent, { removal: nothing }).app, `/usage/removal?email=${LEA}`)).text();

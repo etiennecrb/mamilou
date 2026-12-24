@@ -35,8 +35,8 @@ const { ANSWER, ASK_TOOL } = await import("../src/agent/ask.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { NOTICE } = await import("../src/agent/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
-const { ScheduleList } = await import("../src/ui/scheduled.tsx");
-const { SCHEDULED } = await import("../src/agent/schedules.ts");
+const { RoutineList } = await import("../src/ui/routines.tsx");
+const { ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
 const { UsageMonth } = await import("../src/agent/usage-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
@@ -423,7 +423,7 @@ test("a family task's run queued behind another run is judged against the family
 		const conversation = await idle(agent, id, OTHER);
 		await agent.as(OTHER).send(conversation, { text: "check the time twice", files: [] }, "busy", "en");
 		const data = { routine: 0, title: "Time", prompt: "What time is it?", rule: { repeat: "daily", time: "07:30" } };
-		const entry = { kind: SCHEDULED, data: { ...data, due: 0, family: true, by: OWNER } };
+		const entry = { kind: ROUTINE_MESSAGE, data: { ...data, due: 0, family: true, by: OWNER } };
 		const content = [{ type: "text" as const, text: "What time is it?" }];
 		const run = await conversation.submit({ type: "input", content, requestId: "family-run", entry }, context);
 		assert.equal((await run.status(context)).status, "queued", "it waits behind the run under way");
@@ -431,7 +431,7 @@ test("a family task's run queued behind another run is judged against the family
 		await conversation.waitForIdle(context);
 		const entries = await entriesOf(conversation);
 		assert.deepEqual(limitNotices(entries), []);
-		const message = entries.find((each) => each.kind === SCHEDULED);
+		const message = entries.find((each) => each.kind === ROUTINE_MESSAGE);
 		assert.ok(message?.model !== undefined, "the model reads it");
 		assert.equal(entries.at(-1)?.kind, "pi.assistant");
 	} finally {
@@ -642,13 +642,13 @@ test("a run stops at its conversation's ceiling between requests, says why, and 
 });
 
 /**
- * Asks the dev model to schedule `prompt` and approves the card, for the family or not; the schedule's id. The
- * schedules are the database's: each test schedules a prompt of its own, and takes its schedule away once over, which
+ * Asks the dev model for a routine of `prompt` and approves the card, for the family or not; the routine's id. The
+ * routines are the database's: each test has a prompt of its own, and takes its routine away once over, which
  * would run in the tests after it, on later mornings.
  */
-async function scheduled(agent: Agent, prompt: string, family?: boolean): Promise<number> {
+async function approvedRoutine(agent: Agent, prompt: string, family?: boolean): Promise<number> {
 	const me = agent.as(OWNER);
-	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}-${Math.random()}`, "en");
+	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `routine-${prompt}-${Math.random()}`, "en");
 	await until(async () => (await me.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
 	const conversation = await idle(agent, id);
 	const call = (await entriesOf(conversation))
@@ -656,24 +656,24 @@ async function scheduled(agent: Agent, prompt: string, family?: boolean): Promis
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideSchedule(conversation, call.id, true, family, "en"), "sent");
+	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
 	await idle(agent, id);
-	const made = (await me.schedules.list()).find((item) => item.schedule.prompt === prompt);
-	assert.ok(made, "the schedule is written");
+	const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
+	assert.ok(made, "the routine is written");
 	await agent.usageRecorded();
-	return made.schedule.id;
+	return made.routine.id;
 }
 
-/** Runs schedule `id` now and waits for its run to end; that run, and its line on the Scheduled page. */
+/** Runs routine `id` now and waits for its run to end; that run, and its line on the Scheduled page. */
 async function runNow(agent: Agent, id: number) {
 	const me = agent.as(OWNER);
-	await me.schedules.runNow(id);
-	const latest = async () => (await me.schedules.list()).find((item) => item.schedule.id === id);
+	await me.routines.runNow(id);
+	const latest = async () => (await me.routines.list()).find((item) => item.routine.id === id);
 	await until(async () => !["running", undefined].includes((await latest())?.runs[0]?.state), "the run's end");
 	const item = await latest();
 	assert.ok(item !== undefined);
 	const page = String(
-		await ScheduleList({
+		await RoutineList({
 			items: [item],
 			person: OWNER,
 			names: () => "Me",
@@ -687,12 +687,12 @@ async function runNow(agent: Agent, id: number) {
 	return { run, page };
 }
 
-test("a scheduled run past its payer's cap never reaches the model, says why on its line and in a push, and stays out of the sidebar until someone writes in it", async () => {
+test("a routine's run past its payer's cap never reaches the model, says why on its line and in a push, and stays out of the sidebar until someone writes in it", async () => {
 	const { agent, priced } = await open("2028-07-11T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
 		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
-		const id = await scheduled(agent, "What time is it?");
+		const id = await approvedRoutine(agent, "What time is it?");
 		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
 		const before = priced.length;
 		pushed.length = 0;
@@ -702,7 +702,7 @@ test("a scheduled run past its payer's cap never reaches the model, says why on 
 		assert.match(page, /class="schedule-last" data-state="failed" data-limit="person"/, "amber, not red");
 		const conversation = await idle(agent, run.conversation as ConversationId);
 		const [message, notice] = (await entriesOf(conversation)).slice(-2);
-		assert.equal(message?.kind, SCHEDULED);
+		assert.equal(message?.kind, ROUTINE_MESSAGE);
 		assert.equal(message?.model, undefined, "the model never reads it");
 		assert.ok(notice?.kind === NOTICE);
 		const { limit, owner } = notice.data as NoticeData;
@@ -719,7 +719,7 @@ test("a scheduled run past its payer's cap never reaches the model, says why on 
 		);
 		await agent.usageRecorded();
 		assert.equal(priced.length, before, "nothing reached the model, not even a title");
-		await me.schedules.remove(id);
+		await me.routines.remove(id);
 	} finally {
 		await agent.close();
 	}
@@ -729,7 +729,7 @@ test("a family task's run counts against the family's cap, not its owner's own",
 	const { agent } = await open("2028-08-08T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
-		const id = await scheduled(agent, "What time is it for the family?", true);
+		const id = await approvedRoutine(agent, "What time is it for the family?", true);
 		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
 		assert.equal((await runNow(agent, id)).run.state, "answered", "the owner's cap is theirs alone");
 		await agent.usageRecorded();
@@ -737,18 +737,18 @@ test("a family task's run counts against the family's cap, not its owner's own",
 		const { run } = await runNow(agent, id);
 		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "family" });
 		assert.ok(!(await me.list("en")).some((listed) => listed.id === run.conversation), "out of the sidebar");
-		await me.schedules.remove(id);
+		await me.routines.remove(id);
 	} finally {
 		await agent.close();
 	}
 });
 
-test("a scheduled run stopped at its conversation's ceiling says so on its line and in a push, and stays in the sidebar", async () => {
+test("a routine's run stopped at its conversation's ceiling says so on its line and in a push, and stays in the sidebar", async () => {
 	const { agent, priced } = await open("2028-09-12T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
 		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
-		const id = await scheduled(agent, "make a plan");
+		const id = await approvedRoutine(agent, "make a plan");
 		await me.usage?.setLimits({ ceiling: 0.6 });
 		const before = priced.length;
 		pushed.length = 0;
@@ -770,7 +770,7 @@ test("a scheduled run stopped at its conversation's ceiling says so on its line 
 		assert.equal(pushed[0]?.body, "The scheduled task stopped: its conversation reached its spending limit.");
 		await agent.usageRecorded();
 		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 3);
-		await me.schedules.remove(id);
+		await me.routines.remove(id);
 	} finally {
 		await agent.close();
 	}

@@ -1,5 +1,5 @@
 // What the person sent without typing it in the composer, by the kind of its entry: their answers to the cards, and
-// what a schedule or an app's screen sent where they would have written.
+// what a routine or an app's screen sent where they would have written.
 
 import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
@@ -8,7 +8,12 @@ import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
 import { ANSWER, type AnswerData, APPROVAL, type ApprovalData, GRANT, type GrantData } from "../agent/ask.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar-model.ts";
 import { nameOf } from "../agent/people.ts";
-import { SCHEDULED, SCHEDULING, type ScheduledData, type SchedulingData } from "../agent/schedules.ts";
+import {
+	ROUTINE_DECISION,
+	ROUTINE_MESSAGE,
+	type RoutineDecisionData,
+	type RoutineMessageData,
+} from "../agent/routines.ts";
 import { withoutContext } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { Language } from "../i18n.ts";
@@ -17,7 +22,7 @@ import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";
 import { type GrantDraw, grantLine } from "./library.tsx";
 import { type Authors, authorName, OwnBubble, type Waiting } from "./message.tsx";
-import { ScheduledBubble, schedulingLine } from "./schedule-card.tsx";
+import { RoutineBubble, routineDecisionLine } from "./routine-card.tsx";
 import { textOf } from "./turn.tsx";
 
 export type SentDraw = {
@@ -68,15 +73,15 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 			const data = entry.data as CalendarAnswerData;
 			return said(data.by, calendarLine(data, language));
 		}
-		case SCHEDULING: {
-			const data = entry.data as SchedulingData;
-			return said(data.by, schedulingLine(data, language));
+		case ROUTINE_DECISION: {
+			const data = entry.data as RoutineDecisionData;
+			return said(data.by, routineDecisionLine(data, language));
 		}
-		case SCHEDULED: {
-			const data = entry.data as ScheduledData;
-			// Named even when it is the reader: the line says who ran the schedule now, or nobody when its time came.
+		case ROUTINE_MESSAGE: {
+			const data = entry.data as RoutineMessageData;
+			// Named even when it is the reader: the line says who ran the routine now, or nobody when its time came.
 			const by = data.by === undefined || authors === undefined ? undefined : nameOf(authors.people, data.by);
-			return <ScheduledBubble data={data} by={by} queued={queued} language={language} />;
+			return <RoutineBubble data={data} by={by} queued={queued} language={language} />;
 		}
 		case SCREEN_MESSAGE: {
 			const data = entry.data as ScreenMessageData;

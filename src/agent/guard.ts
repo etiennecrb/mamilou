@@ -12,9 +12,9 @@ import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import type { Charger } from "./charging.ts";
 import { type Charge, completeText } from "./complete.ts";
 import { MESSAGE } from "./message-model.ts";
+import { ROUTINE_MESSAGE, type RoutineMessageData } from "./routines.ts";
 import { textOfUserEntry } from "./said.ts";
 import { entriesOf } from "./scan.ts";
-import { SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { cleanAnswer, cut } from "./text.ts";
 import { addressKey, WEB_FETCH_TOOL, WEB_TOOLS, webSourcesOf } from "./web.ts";
@@ -205,8 +205,8 @@ export function onlyFoundAddresses(args: unknown, found: ReadonlySet<string>, de
 const READ_MAX = 400;
 
 /**
- * Conversation `id` as the guard reads it, from its latest READ_MAX entries: the person's own messages, a scheduled
- * run's prompt among them, oldest first, for the judge; and the pages its searches listed, by `addressKey`, for the
+ * Conversation `id` as the guard reads it, from its latest READ_MAX entries: the person's own messages, a routine's
+ * prompt among them, oldest first, for the judge; and the pages its searches listed, by `addressKey`, for the
  * addresses a call may take as they are. Only what the person typed counts as their words: an answer on a card or a
  * decision carries text the model or the app wrote. Only a search's results count as found: a fetched page's body could
  * list any address it likes.
@@ -219,8 +219,8 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 		return { messages, found };
 	}
 	for await (const entry of entriesOf(conversation, { order: "descending" }, context, READ_MAX)) {
-		if (entry.kind === SCHEDULED) {
-			messages.unshift((entry.data as ScheduledData).prompt);
+		if (entry.kind === ROUTINE_MESSAGE) {
+			messages.unshift((entry.data as RoutineMessageData).prompt);
 		} else if (entry.kind === MESSAGE) {
 			messages.unshift(textOfUserEntry(entry));
 		}

@@ -1,6 +1,6 @@
 // The search of the tools of the connectors the owner added. Their tools are deferred (`mcp.ts`): no request holds them
 // until the assistant looks for them, so a server with many tools costs a conversation only the ones it uses. The
-// built-in connectors' tools and the app's own are sent at every request, as ever, a scheduled run's two aside.
+// built-in connectors' tools and the app's own are sent at every request, as ever, the two of a routine's run aside.
 //
 // The tool is Pi Durable's `tool_search`, which ranks the deferred tools and loads the best matches, eight unless asked
 // otherwise, for the rest of the conversation: after a compaction, and in a branch that starts after the search. The
@@ -10,7 +10,7 @@
 //   word is the connector's id, which every one of its tools' names carries (`mcp__<id>__…`); the label's own words
 //   find nothing, since the id is the label squashed into one word. It changes only with the conversation's
 //   connectors, never when a tool is found, so the prompt's cache holds;
-// - it finds the added connectors' tools alone, never a scheduled run's (`RUN_TOOLS` in `schedules.ts`), which are
+// - it finds the added connectors' tools alone, never those of a run (`RUN_TOOLS` in `routines.ts`), which are
 //   deferred too;
 // - a tool its person turned off for themselves (`modes.ts`) is never found. Pi Durable alone would find it, and take
 //   it out of the conversation's filter (`modelTools.remove`, which `connectors.ts` writes) as it loads it;

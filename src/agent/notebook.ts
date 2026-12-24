@@ -26,7 +26,7 @@ import {
 	undoEdit,
 } from "./notes.ts";
 import { reaches } from "./people.ts";
-import { giveSchedulesOf } from "./scheduling.ts";
+import { giveRoutinesOf } from "./routine-changes.ts";
 import { forEachThread, Thread, versionsOf } from "./threads.ts";
 import { wholeView } from "./transcript.ts";
 
@@ -164,7 +164,7 @@ export function notebook(deps: NotebookDeps) {
 						);
 					},
 					/**
-					 * Give their note to the family, for good: a topic note, or a project with its library, its schedules and its
+					 * Give their note to the family, for good: a topic note, or a project with its library, its routines and its
 					 * conversations, all shared from then on, as a family project's are.
 					 */
 					async share(id: number): Promise<void> {
@@ -178,7 +178,7 @@ export function notebook(deps: NotebookDeps) {
 									thread.shared = true;
 								}
 							});
-							await giveSchedulesOf(tx, id);
+							await giveRoutinesOf(tx, id);
 						}, context);
 					},
 				},

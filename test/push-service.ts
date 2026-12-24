@@ -1,6 +1,6 @@
 // A push service for the tests that check what a notification says (`caps.test.ts`): it stands in for the network at
 // `ENDPOINT`, decrypts each message with the device's private key (RFC 8291's example keys) and logs it. The tests with
-// a stand-in of their own (`notify.test.ts`, `schedules.test.ts`) decrypt with `decrypt`.
+// a stand-in of their own (`notify.test.ts`, `routines.test.ts`) decrypt with `decrypt`.
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, hkdfSync } from "node:crypto";
 

@@ -1,5 +1,5 @@
 // The cards of a turn, where the assistant's call asks the person something: a question, a request to read the library,
-// a change to the calendar or to a schedule, or a step to allow. What each is drawn from, and which still take an
+// a change to the calendar or to a routine, or a step to allow. What each is drawn from, and which still take an
 // answer.
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
@@ -9,7 +9,7 @@ import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/c
 import type { LibraryRequestDetails } from "../agent/library.ts";
 import { isMessageEntry } from "../agent/message-model.ts";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import { SCHEDULING, type SchedulingData, scheduleProposalOf } from "../agent/schedules.ts";
+import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../agent/routines.ts";
 import { type CallStates, type Card, cardOf, firstMessage, isCard, isHeld } from "../agent/steps.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
@@ -17,7 +17,7 @@ import { ApprovalCard } from "./approval.tsx";
 import { QuestionCard } from "./ask.tsx";
 import { CalendarCard } from "./calendar.tsx";
 import { GrantCard, type GrantDraw } from "./library.tsx";
-import { ScheduleCard } from "./schedule-card.tsx";
+import { RoutineCard } from "./routine-card.tsx";
 
 /**
  * What the cards of the transcript are drawn with, by the id of their call. Only the transcript has it: a card the live
@@ -34,13 +34,13 @@ export type Cards = {
 	answers: ReadonlyMap<string, AnswerData>;
 	grants: ReadonlyMap<string, GrantData>;
 	calendar: ReadonlyMap<string, CalendarAnswerData>;
-	schedules: ReadonlyMap<string, SchedulingData>;
+	routines: ReadonlyMap<string, RoutineDecisionData>;
 	/** The library's files, which the requests to read it name. */
 	files: GrantDraw["files"];
-	/** The zone a schedule's times are in, and the time now, from which an open card counts its next runs. */
+	/** The zone a routine's times are in, and the time now, from which an open card counts its next runs. */
 	timeZone: string;
 	now: number;
-	/** The entries of MODELS, and the conversation's, which a new schedule's card offers. */
+	/** The entries of MODELS, and the conversation's, which a new routine's card offers. */
 	models?: ModelPicker;
 };
 
@@ -57,7 +57,7 @@ export function cardsOf(
 		answers: byCall<AnswerData>(entries, ANSWER),
 		grants: byCall<GrantData>(entries, GRANT),
 		calendar: byCall<CalendarAnswerData>(entries, CALENDAR_ANSWER),
-		schedules: byCall<SchedulingData>(entries, SCHEDULING),
+		routines: byCall<RoutineDecisionData>(entries, ROUTINE_DECISION),
 	};
 }
 
@@ -114,15 +114,15 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 				/>
 			);
 		}
-		case "schedule": {
-			const proposal = scheduleProposalOf(details);
+		case "routine": {
+			const proposal = routineProposalOf(details);
 			return proposal === undefined || cards === undefined ? null : (
-				<ScheduleCard
+				<RoutineCard
 					call={call}
 					proposal={proposal}
 					draw={{
 						post: post("schedule"),
-						answer: cards.schedules.get(call.id),
+						answer: cards.routines.get(call.id),
 						web,
 						now: cards.now,
 						models: cards.models,
@@ -139,7 +139,7 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 const OUTSIDE_TOOLS = "mcp__";
 
 /** The cards whose text the model wrote: a request, a proposal. A held call is the tool's own, a question asks only. */
-const STEERED: ReadonlySet<Card["kind"]> = new Set(["grant", "calendar", "schedule"]);
+const STEERED: ReadonlySet<Card["kind"]> = new Set(["grant", "calendar", "routine"]);
 
 /**
  * The requests to read the library and the proposals made after the conversation called an MCP server's tool, by call

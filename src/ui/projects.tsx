@@ -3,7 +3,7 @@
 //
 // A project's page (`/projects/:id`): the layer above its note. Its name and summary beside the button that starts a
 // chat in it, then the top of its note, which Mamilou keeps as the work goes and the person reads whole and corrects in
-// the panel, then its conversations beside its library (with a sandbox), and its schedules when it has any. The
+// the panel, then its conversations beside its library (with a sandbox), and its routines when it has any. The
 // header's menu archives it, or deletes it, keeping its note or moving it to the trash with it (the page's dialog,
 // `ProjectDeleteDialog` in `ui/thread-dialogs.tsx`, which the sidebar's project menus open too).
 
@@ -379,7 +379,7 @@ function ProjectChats({
 
 /**
  * The page's content, which its stream sends again as the project changes: its name, the top of its note, its
- * conversations beside its documents, side by side where the content is wide enough (app.css), and its schedules.
+ * conversations beside its documents, side by side where the content is wide enough (app.css), and its routines.
  */
 export function ProjectView({
 	note,
@@ -387,7 +387,7 @@ export function ProjectView({
 	titles,
 	names,
 	library,
-	schedules,
+	routines,
 	language,
 	timeZone,
 	error,
@@ -401,8 +401,8 @@ export function ProjectView({
 	names?: Names;
 	/** Its library, with a sandbox. */
 	library?: LibraryData;
-	/** Its schedules, as the Scheduled page lists them (`ui/scheduled.tsx`), when it has any. */
-	schedules?: Child;
+	/** Its routines, as the Scheduled page lists them (`ui/routines.tsx`), when it has any. */
+	routines?: Child;
 	language: Language;
 	timeZone: string;
 	error?: string;
@@ -418,12 +418,12 @@ export function ProjectView({
 					<LibrarySection note={note.id} data={library} project compact language={language} timeZone={timeZone} />
 				)}
 			</div>
-			{schedules !== undefined && (
+			{routines !== undefined && (
 				<section class="note-section" aria-labelledby="project-schedules-title">
 					<h2 id="project-schedules-title" class="library-title">
 						{t(language, "scheduled")}
 					</h2>
-					{schedules}
+					{routines}
 				</section>
 			)}
 		</div>

@@ -1,6 +1,6 @@
-// A scheduled run's own tools, `nothing_to_report` and `schedule_pause`, with Pi Durable's own tool search in place of
+// The tools of a routine's run, `nothing_to_report` and `schedule_pause`, with Pi Durable's own tool search in place of
 // the app's: it finds them in any conversation, and they must do nothing but in a run. On a bare Harness, whose
-// schedules hold no list of runs, with answers of the test's own.
+// routines hold no list of runs, with answers of the test's own.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,8 +11,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { AgentDoc, type Conversation, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
-import { schedulesExtension } from "../src/agent/schedule-tools.ts";
-import { offerRunTools, RUN_TOOLS, SCHEDULED } from "../src/agent/schedules.ts";
+import { routinesExtension } from "../src/agent/routine-tools.ts";
+import { offerRunTools, ROUTINE_MESSAGE, RUN_TOOLS } from "../src/agent/routines.ts";
 
 const ANSWER = "Nothing new, but here is what I found.";
 const REFUSED = /Only a scheduled run can use this/;
@@ -21,7 +21,7 @@ const REFUSED = /Only a scheduled run can use this/;
 const calling = (tool: string, args: Record<string, string>) =>
 	fauxAssistantMessage([fauxToolCall(tool, args)], { stopReason: "toolUse" });
 
-/** A conversation with the schedules' extension and Pi Durable's own search, whose model gives `answers` in turn. */
+/** A conversation with the routines' extension and Pi Durable's own search, whose model gives `answers` in turn. */
 async function withStockSearch(
 	answers: Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0],
 	use: (conversation: Conversation, harness: Harness) => Promise<void>,
@@ -31,7 +31,7 @@ async function withStockSearch(
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(schedulesExtension({ timeZone: "UTC", now: Date.now, waitsOnAnswer: async () => false, tasks: [] }));
+	registry.install(routinesExtension({ timeZone: "UTC", now: Date.now, waitsOnAnswer: async () => false, tasks: [] }));
 	registry.install(createToolSearchExtension());
 	const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
 	try {
@@ -46,7 +46,7 @@ async function withStockSearch(
 
 /** Sends `content`, as a run's first message or a person's own, and waits until it is answered. */
 async function send(conversation: Conversation, content: string, run = false): Promise<void> {
-	const entry = run ? { entry: { kind: SCHEDULED, data: {} } } : {};
+	const entry = run ? { entry: { kind: ROUTINE_MESSAGE, data: {} } } : {};
 	const submission = await conversation.submit({ type: "input", content, ...entry }, context);
 	await submission.wait(context);
 }

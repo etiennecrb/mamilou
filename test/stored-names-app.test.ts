@@ -20,7 +20,7 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devCliquet } = await import("../src/agent/dev-apps.ts");
-const { RUN_TOOLS, SCHEDULED } = await import("../src/agent/schedules.ts");
+const { RUN_TOOLS, ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
 const { STORED_NAMES } = await import("../src/agent/stored-names.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
@@ -60,7 +60,7 @@ async function settled(agent: Agent): Promise<void> {
 		return !lists.flat().some((chat) => chat.running);
 	}, "every answer");
 	await until(async () => {
-		const lists = await Promise.all([ALEX, SAM].map((person) => agent.as(person).schedules.list()));
+		const lists = await Promise.all([ALEX, SAM].map((person) => agent.as(person).routines.list()));
 		return !lists.flat().some(({ runs }) => runs.some((run) => run.state === "running"));
 	}, "the end of the runs");
 }
@@ -70,10 +70,10 @@ async function seenBy(agent: Agent, person: string) {
 	const me = agent.as(person);
 	return {
 		conversations: (await me.list("en"))
-			.map((chat) => `${chat.id} ${chat.title}${chat.scheduled === true ? ", a run" : ""}`)
+			.map((chat) => `${chat.id} ${chat.title}${chat.routine === true ? ", a run" : ""}`)
 			.sort(),
 		notes: (await me.notes.read()).notes.map((note) => `${note.title}: ${note.body}`),
-		schedules: (await me.schedules.list()).map(({ schedule }) => schedule.prompt),
+		schedules: (await me.routines.list()).map(({ routine }) => routine.prompt),
 		files: (await me.library.read((await me.library.family()) ?? 0)).files.map((file) => file.name),
 		name: (await me.people()).names[person],
 		limits: await me.usage?.limits(),
@@ -182,16 +182,16 @@ test("a run under way goes on: its message is sent once, it ends as it would hav
 	try {
 		await settled(agent);
 		const me = agent.as(SAM);
-		const [familys, sams] = await me.schedules.list();
+		const [familys, sams] = await me.routines.list();
 		assert.deepEqual([familys?.runs[0]?.conversation, familys?.runs[0]?.state], [ID.familyRun, "quiet"]);
-		assert.equal(familys?.schedule.paused, undefined);
+		assert.equal(familys?.routine.paused, undefined);
 		assert.deepEqual([sams?.runs[0]?.conversation, sams?.runs[0]?.state], [ID.samsRun, "answered"]);
-		assert.deepEqual([sams?.schedule.paused, sams?.schedule.pausedBy?.reason], [true, "Dev: done"]);
+		assert.deepEqual([sams?.routine.paused, sams?.routine.pausedBy?.reason], [true, "Dev: done"]);
 		for (const id of [ID.familyRun, ID.samsRun]) {
 			const conversation = await me.get(id);
 			assert.ok(conversation);
 			const entries = (await conversation.entries({}, 50, undefined, context)).items;
-			assert.equal(entries.filter((entry) => entry.kind === SCHEDULED).length, 1);
+			assert.equal(entries.filter((entry) => entry.kind === ROUTINE_MESSAGE).length, 1);
 			const { tools } = await conversation.agent(context);
 			assert.deepEqual(
 				tools.map((tool) => tool.name).filter((name) => RUN_TOOLS.includes(name)),
@@ -215,11 +215,11 @@ test("a schedule set up before runs at its next time, and its card still says wh
 		assert.equal(page.match(/>Scheduled: Dev schedule</g)?.length, 2, "both approved");
 		const conversation = await me.get(ID.shared);
 		assert.ok(conversation);
-		assert.equal(await me.decideSchedule(conversation, "dev-call-8", true, false, "en"), "sent", "not decided again");
+		assert.equal(await me.decideRoutine(conversation, "dev-call-8", true, false, "en"), "sent", "not decided again");
 
 		const due = Date.parse("2026-12-15T06:30:00Z");
 		clock.advance(due);
-		await until(async () => (await me.schedules.list())[0]?.runs[0]?.due === due, "the next run");
+		await until(async () => (await me.routines.list())[0]?.runs[0]?.due === due, "the next run");
 	} finally {
 		await agent.close();
 	}

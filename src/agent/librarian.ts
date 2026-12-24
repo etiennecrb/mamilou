@@ -78,8 +78,8 @@ type LibrarianDeps = {
 	/** The library's extension, none without a sandbox. */
 	extensions: { library: Extension | undefined };
 	/**
-	 * Give a conversation extensions or take them away inside a commit, keeping its other choices: a scheduled run's
-	 * extension until it settles, and the connectors it has off.
+	 * Give a conversation extensions or take them away inside a commit, keeping its other choices: the extension
+	 * of a routine's run until it settles, and the connectors it has off.
 	 */
 	select: Connectors["select"];
 	conversations: {

@@ -28,8 +28,8 @@ import { TITLE_TIMEOUT_MS } from "./messaging.ts";
 import { Notes, notesOf } from "./notes.ts";
 import { nameOf, People, type PeopleData } from "./people.ts";
 import { RECAP_TIMEOUT_MS } from "./recap.ts";
-import { schedulesOf } from "./schedules.ts";
-import type { Scheduler } from "./scheduling.ts";
+import type { RoutineChanges } from "./routine-changes.ts";
+import { routinesOf } from "./routines.ts";
 import { FLOW_TIMEOUT_MS, type SignIns } from "./signin.ts";
 import { plain } from "./stored.ts";
 import { threadsOf } from "./threads.ts";
@@ -62,8 +62,8 @@ export type Removal =
 			/** Their notes and their projects, which go. */
 			notes: number;
 			projects: number;
-			/** Their own scheduled tasks, which go, and the family's that run as them, which run as the administrator. */
-			schedules: { own: number; family: number };
+			/** Their own routines, which go, and the family's that run as them, which run as the administrator. */
+			routines: { own: number; family: number };
 			/** How many apps of theirs go, as last read, and those they shared, which the family keeps. */
 			apps: LeavingApps;
 	  };
@@ -163,14 +163,14 @@ type RemovalDeps = {
 	apps: Pick<FamilyApps, "leaving" | "left">;
 	/** Whether the deployment has a Cliquet of its own, where a person removed may have an account to delete. */
 	cliquet: boolean;
-	scheduling: Pick<Scheduler, "stopClocks">;
+	routines: Pick<RoutineChanges, "stopClocks">;
 	host: Pick<ConnectorHost, "drop" | "dropCaller">;
 	signIns: Pick<SignIns, "revokeForgotten">;
 };
 
 export function removals(deps: RemovalDeps) {
 	const { harness, context, now, setTimer = timeout, closing, owner, known } = deps;
-	const { peopleNow, costs, apps, cliquet, scheduling, host, signIns } = deps;
+	const { peopleNow, costs, apps, cliquet, routines, host, signIns } = deps;
 	const { threadOf, turnPersonOf } = deps.conversations;
 
 	/** Whether `work` settled before the app closes, and within `ms` when given; it goes on either way. */
@@ -245,7 +245,7 @@ export function removals(deps: RemovalDeps) {
 				name: nameOf(people, email),
 				conversations: (await threadsOf(tx, email)).threads,
 				...notesOf(await tx.doc(Notes), email),
-				schedules: await schedulesOf(tx, email),
+				routines: await routinesOf(tx, email),
 				apps: theirApps,
 			}),
 			context,
@@ -258,7 +258,7 @@ export function removals(deps: RemovalDeps) {
 	 */
 	function stopLeft(leaver: string, left: LeftToDo): Stopping {
 		const stopped = Promise.allSettled([
-			scheduling.stopClocks(left.clocks),
+			routines.stopClocks(left.clocks),
 			...left.deleted.map(async (id) => (await harness.conversation(id, context))?.abort(context)),
 			...left.staying.map((id) => stopTurnsOf(id, leaver)),
 			...Object.keys(left.forgotten).map((connector) => host.drop(connector, leaver)),

@@ -341,7 +341,7 @@ export function describer(options: {
 	const failed = new Set<string>();
 	const queue: { note: number; id: number; key: string }[] = [];
 	let running = 0;
-	let scheduled = false;
+	let planned = false;
 	/** The wait before the next look for files to describe, which `close` stops. */
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -405,13 +405,13 @@ export function describer(options: {
 	}
 
 	/** Look for files waiting for a description, soon: a burst of changes is one look. */
-	function schedule(): void {
-		if (options.sandbox() === undefined || scheduled) {
+	function planLook(): void {
+		if (options.sandbox() === undefined || planned) {
 			return;
 		}
-		scheduled = true;
+		planned = true;
 		timer = setTimeout(() => {
-			scheduled = false;
+			planned = false;
 			timer = undefined;
 			void (async () => {
 				for (const note of (await readNotes(harness, BACKGROUND_CONTEXT)).notes) {
@@ -436,12 +436,12 @@ export function describer(options: {
 					(change) => change.type === "document" && change.record.kind === Library.definition.kind,
 				)
 			) {
-				schedule();
+				planLook();
 			}
 		},
 		end: () => {},
 	});
-	schedule();
+	planLook();
 
 	return {
 		/**

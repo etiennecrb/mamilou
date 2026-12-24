@@ -12,7 +12,7 @@ import { DocumentsView } from "../ui/documents.tsx";
 import { NoteGone, NoteRegion, NoteView } from "../ui/note.tsx";
 import { NotesIndex } from "../ui/notes.tsx";
 import { ProjectsView, ProjectView } from "../ui/projects.tsx";
-import { type ProjectOption, ScheduledView, ScheduleList, type ScheduleListProps } from "../ui/scheduled.tsx";
+import { type ProjectOption, RoutineList, type RoutineListProps, RoutinesView } from "../ui/routines.tsx";
 import { type Context, languageOf, me } from "./http.ts";
 import { onAny, type Subscribe } from "./stream.ts";
 
@@ -98,7 +98,7 @@ export async function noteRegion(c: Context, id: number | undefined): Promise<st
 	return region.toString();
 }
 
-/** The projects a schedule row names and its form offers: those `data` holds, archived ones marked. */
+/** The projects a routine row names and its form offers: those `data` holds, archived ones marked. */
 export function projectOptions(data: NotesData): ProjectOption[] {
 	return data.notes.flatMap((note) => {
 		const project = projectNote(data, note.id);
@@ -108,8 +108,8 @@ export function projectOptions(data: NotesData): ProjectOption[] {
 	});
 }
 
-/** What a list of schedules needs beyond them. */
-async function scheduleProps(c: Context, data: NotesData): Promise<ScheduleListProps> {
+/** What a list of routines needs beyond them. */
+async function routineListProps(c: Context, data: NotesData): Promise<RoutineListProps> {
 	const my = me(c);
 	const people = await my.people();
 	return {
@@ -123,11 +123,11 @@ async function scheduleProps(c: Context, data: NotesData): Promise<ScheduleListP
 }
 
 /** The Scheduled page's content. */
-export async function scheduledView(c: Context, error?: string): Promise<Content> {
+export async function routinesView(c: Context, error?: string): Promise<Content> {
 	const my = me(c);
 	const data = await my.notes.read();
 	const main = await (
-		<ScheduledView items={await my.schedules.list()} error={error} {...(await scheduleProps(c, data))} />
+		<RoutinesView items={await my.routines.list()} error={error} {...(await routineListProps(c, data))} />
 	).toString();
 	return { main, data };
 }
@@ -164,8 +164,8 @@ export async function projectView(
 	if (note === undefined) {
 		return undefined;
 	}
-	const schedules = (await my.schedules.list()).filter(
-		(item) => item.schedule.project === note.id && item.schedule.archived !== true,
+	const routines = (await my.routines.list()).filter(
+		(item) => item.routine.project === note.id && item.routine.archived !== true,
 	);
 	// Only a change made on a page names someone: the note's card says who.
 	const people = note.changed.by === "page" && note.changed.person !== undefined ? await my.people() : undefined;
@@ -176,8 +176,8 @@ export async function projectView(
 			titles={new Map(conversations.map((chat) => [chat.id as number, chat.title]))}
 			names={people === undefined ? undefined : (email: string) => nameOf(people, email)}
 			library={c.get("agent").computer ? await my.library.read(note.id) : undefined}
-			schedules={
-				schedules.length === 0 ? undefined : <ScheduleList items={schedules} {...(await scheduleProps(c, data))} />
+			routines={
+				routines.length === 0 ? undefined : <RoutineList items={routines} {...(await routineListProps(c, data))} />
 			}
 			language={languageOf(c)}
 			timeZone={config.timeZone}
@@ -191,5 +191,5 @@ export async function projectView(
 export const notesChanged = (c: Context): Subscribe =>
 	onAny(c.get("agent").subscribeThreads, c.get("agent").subscribeNotes);
 
-/** Says when the notes, the conversations or the schedules change. */
-export const schedulesChanged = (c: Context): Subscribe => onAny(notesChanged(c), c.get("agent").subscribeSchedules);
+/** Says when the notes, the conversations or the routines change. */
+export const routinesChanged = (c: Context): Subscribe => onAny(notesChanged(c), c.get("agent").subscribeRoutines);

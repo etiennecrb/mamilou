@@ -11,8 +11,8 @@
 // describes a library file by its name. Asked to add something to the calendar, when it has one, it proposes two
 // events, a repeating one and an all-day one, and reads the decision back. Told to "schedule: …", it proposes a daily
 // task at 07:30 whose prompt is what follows; told to "change the schedule" or "delete the schedule", it proposes
-// moving the first one its index lists to 08:00, until a day, or deleting it. A scheduled run told to "say nothing"
-// ends with nothing_to_report, and one told it is "done" pauses its schedule. Told to "look up …", it uses the faux MCP
+// moving the first one its index lists to 08:00, until a day, or deleting it. A routine's run told to "say nothing"
+// ends with nothing_to_report, and one told it is "done" pauses its routine. Told to "look up …", it uses the faux MCP
 // server's tool when a conversation has its connector: it searches for the tool first with tool_search, unless it found
 // it before, then calls it, found or not, and reads the answer back. Told to "look up … without searching", it calls
 // the tool at once, and searches only when the answer says where. With the faux apps service as the family's
@@ -46,7 +46,7 @@ import {
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_PAUSE_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
-} from "./schedules.ts";
+} from "./routines.ts";
 import { SKILL_TOOL } from "./skills.ts";
 import { withoutContext } from "./text.ts";
 import { TITLE_PROMPT } from "./title.ts";
@@ -197,7 +197,7 @@ export function devModelProvider(ids?: readonly string[]) {
 		if (question.startsWith("> ")) {
 			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${question}`)]);
 		}
-		// A decision on a calendar or a schedule card says what became of it (`decisionText`, `schedulingText`).
+		// A decision on a calendar or a routine card says what became of it (`decisionText`, `routineDecisionText`).
 		if (/^I (approved|did not approve)/.test(question)) {
 			return fauxAssistantMessage([fauxThinking("The person decided."), fauxText(`Noted:\n\n${question}`)]);
 		}
@@ -225,10 +225,10 @@ export function devModelProvider(ids?: readonly string[]) {
 				{ stopReason: "toolUse" },
 			);
 		}
-		const schedule = /^schedule:?\s*(.*)$/is.exec(question.trim());
-		if (schedule !== null && systemText(messages).includes(SCHEDULE_PROPOSE_TOOL)) {
+		const routine = /^schedule:?\s*(.*)$/is.exec(question.trim());
+		if (routine !== null && systemText(messages).includes(SCHEDULE_PROPOSE_TOOL)) {
 			calls += 1;
-			const prompt = schedule[1]?.trim() || "What time is it?";
+			const prompt = routine[1]?.trim() || "What time is it?";
 			return fauxAssistantMessage(
 				[
 					fauxThinking("A task at a set time: the person approves it on a card."),
@@ -242,19 +242,19 @@ export function devModelProvider(ids?: readonly string[]) {
 				{ stopReason: "toolUse" },
 			);
 		}
-		const scheduled = /^- #(\d+) /m.exec(systemText(messages))?.[1];
-		const scheduleChange = /\b(change|delete) the schedule\b/i.exec(question)?.[1]?.toLowerCase();
-		if (scheduleChange !== undefined && scheduled !== undefined && last?.role !== "toolResult") {
+		const firstListed = /^- #(\d+) /m.exec(systemText(messages))?.[1];
+		const routineChange = /\b(change|delete) the schedule\b/i.exec(question)?.[1]?.toLowerCase();
+		if (routineChange !== undefined && firstListed !== undefined && last?.role !== "toolResult") {
 			calls += 1;
 			const call =
-				scheduleChange === "delete"
-					? fauxToolCall(SCHEDULE_DELETE_TOOL, { schedule: Number(scheduled) }, { id: `dev-call-${calls}` })
+				routineChange === "delete"
+					? fauxToolCall(SCHEDULE_DELETE_TOOL, { schedule: Number(firstListed) }, { id: `dev-call-${calls}` })
 					: fauxToolCall(
 							SCHEDULE_PROPOSE_TOOL,
-							{ schedule: Number(scheduled), time: "08:00", until: "2099-12-31" },
+							{ schedule: Number(firstListed), time: "08:00", until: "2099-12-31" },
 							{ id: `dev-call-${calls}` },
 						);
-			return fauxAssistantMessage([fauxText(`Here is what I would do to #${scheduled}.`), call], {
+			return fauxAssistantMessage([fauxText(`Here is what I would do to #${firstListed}.`), call], {
 				stopReason: "toolUse",
 			});
 		}

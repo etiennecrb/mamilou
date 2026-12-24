@@ -1,7 +1,7 @@
 // What Pi Durable stored of the app's documents, every revision of them, read beside the app as a second reader: what a
 // deleted conversation leaves must be gone from the older revisions too, not only from the current value.
 import { DatabaseSync } from "node:sqlite";
-import { SCHEDULE_RUN_TASK } from "../src/agent/schedules.ts";
+import { ROUTINE_RUN_TASK } from "../src/agent/routines.ts";
 
 /** The documents whose stored revisions never name a deleted conversation. */
 export const FORGETTING = [
@@ -33,7 +33,7 @@ export function storedRevisions(path: string, kinds: readonly string[] = FORGETT
 
 /**
  * Whether JSON `value`, stored under `key`, names conversation `id`: as a source's or a run's `conversation`, among a
- * note's `conversations`, as the conversation a schedule was proposed in (`from`, a day when it is a rule's), or in a
+ * note's `conversations`, as the conversation a routine was proposed in (`from`, a day when it is a rule's), or in a
  * link to its page. Ids are small numbers, so only those places count.
  */
 function holds(value: unknown, id: number, key?: string | number): boolean {
@@ -90,13 +90,13 @@ export function notWhole(revisions: readonly StoredRevision[]): string[] {
 		.map(([document]) => document);
 }
 
-/** The scheduled runs' tasks in the database at `path`, oldest first: their status and their input, as stored. */
+/** The tasks of the routines' runs in the database at `path`, oldest first: their status and their input, as stored. */
 export function runTasks(
 	path: string,
 ): { status: string; input: { routine: number; conversation?: number; [name: string]: unknown } }[] {
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
-		const rows = db.prepare("SELECT status, record FROM tasks WHERE kind = ? ORDER BY id").all(SCHEDULE_RUN_TASK) as {
+		const rows = db.prepare("SELECT status, record FROM tasks WHERE kind = ? ORDER BY id").all(ROUTINE_RUN_TASK) as {
 			status: string;
 			record: string;
 		}[];

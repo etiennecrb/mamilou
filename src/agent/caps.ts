@@ -40,8 +40,8 @@ import {
 import { t } from "../i18n.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
+import { NOTHING_TO_REPORT_TOOL, ROUTINE_MESSAGE, type RoutineMessageData } from "./routines.ts";
 import { entriesOf } from "./scan.ts";
-import { NOTHING_TO_REPORT_TOOL, SCHEDULED, type ScheduledData } from "./schedules.ts";
 import { callStates, firstMessage, isCard, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { Thread, type ThreadState, threadOwner, threadState } from "./threads.ts";
 import { byOf } from "./transcript.ts";
@@ -197,12 +197,12 @@ export async function limitAfter(
 
 /**
  * Who pays the run input `entry` starts in a conversation of thread `thread`, as the ledger says (`charging.ts`): a
- * scheduled run's task owner, or the family (`undefined`) for a family task's, whoever pressed "Run now"; any other
+ * routine's owner, or the family (`undefined`) for a family routine's, whoever pressed "Run now"; any other
  * input's writer, or the thread's owner.
  */
 export function payerOf(entry: { kind: string; data?: unknown } | undefined, thread: ThreadState): string | undefined {
-	if (entry?.kind === SCHEDULED) {
-		return (entry.data as ScheduledData).family ? undefined : threadOwner(thread);
+	if (entry?.kind === ROUTINE_MESSAGE) {
+		return (entry.data as RoutineMessageData).family ? undefined : threadOwner(thread);
 	}
 	return byOf(entry) ?? threadOwner(thread);
 }

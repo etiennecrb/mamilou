@@ -25,7 +25,7 @@ import { type Audience, FAMILY } from "./people.ts";
  * fell behind their text, a to-do stayed open after the conversation made it moot, and dated plans were never come back
  * to. So a day is written as its date, an opened note is brought up to date, and a passed date is asked about rather
  * than assumed. Nothing brought a dated to-do back at its time, the thing the family most wants of memory: so the
- * answer offers a reminder in words, and the card comes after a yes, which the schedules' guide counts as asking. With
+ * answer offers a reminder in words, and the card comes after a yes, which the routines' guide counts as asking. With
  * the family's apps, a list that stands alone is an app: so the to-do example sits in a topic's note, which it is
  * whatever apps exist. Notes keep little on purpose, so "the place Marie mentioned" was often in no note, and the model
  * could only ask again: so it searches what people wrote in past conversations before it asks, an example shows it

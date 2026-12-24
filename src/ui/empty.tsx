@@ -1,11 +1,11 @@
-// What a list says when it has nothing in it yet, on every page that lists something: the notes, the schedules, the
+// What a list says when it has nothing in it yet, on every page that lists something: the notes, the routines, the
 // apps, the documents, a project's conversations and the connectors the owner added.
 import type { Child } from "hono/jsx";
 import { PlusIcon } from "./icons.tsx";
 
 /**
  * An empty list: its kind's icon in a soft round tile, one sentence, and what to do about it when there is a page for
- * that (`action`), such as starting a conversation. Never a New note or a New schedule: Mamilou starts those.
+ * that (`action`), such as starting a conversation. Never a New note or a New routine: Mamilou starts those.
  */
 export function EmptyState({
 	icon,

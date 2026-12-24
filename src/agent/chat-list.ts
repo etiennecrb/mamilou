@@ -34,8 +34,8 @@ export type ChatSummary = {
 	notes: string[];
 	/** The project it belongs to, while its note is one, and whether that project is the family's. */
 	project?: { id: number; title: string; family?: boolean };
-	/** Whether it is a run of a schedule. */
-	scheduled?: boolean;
+	/** Whether it is a run of a routine. */
+	routine?: boolean;
 	/** A branch made from another conversation's answer, and that conversation while the person reads it. */
 	branch?: { from?: { id: ConversationId; title: string } };
 	/** How many of the threads the person reads are branches made from this one, which stay when it is deleted. */
@@ -140,7 +140,7 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 					row.project = { id: project.id, title: project.title, family: project.owner === undefined };
 				}
 				if (thread.routine !== undefined) {
-					row.scheduled = true;
+					row.routine = true;
 				}
 				const parent = parents.get(root);
 				if (parent !== undefined) {

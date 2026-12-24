@@ -54,9 +54,9 @@ type EntriesProps = {
 	versions?: NoteVersions;
 	/** The request IDs its messages were sent with (`requestIdsOf`). */
 	requests?: RequestIds;
-	/** The time now, which a proposed schedule's next runs count from; the clock's when absent. */
+	/** The time now, which a proposed routine's next runs count from; the clock's when absent. */
 	now?: number;
-	/** The entries of MODELS, and the one the conversation answers with, which a new schedule's card offers. */
+	/** The entries of MODELS, and the one the conversation answers with, which a new routine's card offers. */
 	model?: ModelPicker;
 };
 

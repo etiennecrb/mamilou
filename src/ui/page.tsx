@@ -1,4 +1,4 @@
-// The pages around a list (the notes, the documents, the schedules, the projects and one of them, the apps, the
+// The pages around a list (the notes, the documents, the routines, the projects and one of them, the apps, the
 // connectors, the usage), each morphed in from its stream, and an app's own page.
 
 import type { Child } from "hono/jsx";
@@ -170,10 +170,10 @@ export function DocumentsPage(props: ListPageProps) {
 	);
 }
 
-/** The Scheduled page (`/scheduled`): the reader's schedules and the family's, which change as their runs go. */
-export function ScheduledPage(props: ListPageProps) {
+/** The Scheduled page (`/scheduled`): the reader's routines and the family's, which change as their runs go. */
+export function RoutinesPage(props: ListPageProps) {
 	return (
-		<ListPage {...props} path="/scheduled" open={{ pageOpen: "scheduled" }} lead={t(props.language, "scheduledLead")} />
+		<ListPage {...props} path="/scheduled" open={{ pageOpen: "routines" }} lead={t(props.language, "scheduledLead")} />
 	);
 }
 

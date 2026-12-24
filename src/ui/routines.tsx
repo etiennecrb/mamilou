@@ -1,13 +1,13 @@
-// The Scheduled page (`/scheduled`), which lists the reader's schedules (`agent/schedules.ts`) and then the family's,
+// The Scheduled page (`/scheduled`), which lists the reader's routines (`agent/routines.ts`) and then the family's,
 // each with its latest runs and a menu that runs it now, pauses it, mutes the family's for the reader, edits it in
-// place (`schedule-form.tsx`) or deletes it. A project's page lists its own the same way. There is no New: Mamilou
-// proposes them (`schedule-card.tsx`), as she starts notes.
+// place (`routine-form.tsx`) or deletes it. A project's page lists its own the same way. There is no New: Mamilou
+// proposes them (`routine-card.tsx`), as she starts notes.
 
 import type { Child } from "hono/jsx";
 import type { ModelPicker } from "../agent/model-choice.ts";
-import type { Rule } from "../agent/schedule-rules.ts";
-import type { Run, Schedule } from "../agent/schedules.ts";
-import type { ScheduleItem } from "../agent/scheduling.ts";
+import type { RoutineItem } from "../agent/routine-changes.ts";
+import type { Rule } from "../agent/routine-rules.ts";
+import type { Routine, Run } from "../agent/routines.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
@@ -26,15 +26,15 @@ import {
 	UsersIcon,
 } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
-import { scheduleEntry, several } from "./schedule-entry.tsx";
-import { ruleWords, shortDay, timeWords, whenWords } from "./schedule-words.ts";
+import { routineEntry, several } from "./routine-entry.tsx";
+import { ruleWords, shortDay, timeWords, whenWords } from "./routine-words.ts";
 
-/** What the page shows of the projects: their names, to label a schedule's and fill the form's list. */
+/** What the page shows of the projects: their names, to label a routine's and fill the form's list. */
 export type ProjectOption = { id: number; title: string; archived: boolean };
 
-/** What the rows of a schedule list need beyond the schedules. */
-export type ScheduleListProps = {
-	/** Who reads the page, whose mute a family schedule shows. */
+/** What the rows of a routine list need beyond the routines. */
+export type RoutineListProps = {
+	/** Who reads the page, whose mute a family routine shows. */
 	person: string;
 	/** A person's name from their address. */
 	names: (email: string) => string;
@@ -74,13 +74,13 @@ function runText(run: Run, language: Language, timeZone: string): string {
 		: t(language, plain);
 }
 
-/** The latest runs of a schedule, each opening its conversation when it has one. */
+/** The latest runs of a routine, each opening its conversation when it has one. */
 function RunLines({
 	runs,
 	names,
 	language,
 	timeZone,
-}: { runs: readonly Run[] } & Pick<ScheduleListProps, "names" | "language" | "timeZone">) {
+}: { runs: readonly Run[] } & Pick<RoutineListProps, "names" | "language" | "timeZone">) {
 	return (
 		<ul class="schedule-runs">
 			{runs.slice(0, 5).map((run) => {
@@ -103,27 +103,27 @@ function RunLines({
 	);
 }
 
-/** Who set a family schedule up and last changed it, and when. */
-function whoLine(schedule: Schedule, names: (email: string) => string, language: Language, timeZone: string): string {
-	const day = dateFormat(language, { day: "numeric", month: "short", timeZone }).format(schedule.changedAt);
-	return schedule.changedAt === schedule.setAt
-		? t(language, "scheduleSetUp", { name: names(schedule.setBy), day })
-		: t(language, "scheduleChanged", { name: names(schedule.setBy), changer: names(schedule.changedBy), day });
+/** Who set a family routine up and last changed it, and when. */
+function whoLine(routine: Routine, names: (email: string) => string, language: Language, timeZone: string): string {
+	const day = dateFormat(language, { day: "numeric", month: "short", timeZone }).format(routine.changedAt);
+	return routine.changedAt === routine.setAt
+		? t(language, "scheduleSetUp", { name: names(routine.setBy), day })
+		: t(language, "scheduleChanged", { name: names(routine.setBy), changer: names(routine.changedBy), day });
 }
 
 /**
- * A schedule's menu: run it now, pause or resume it, edit it, mute the family's for the reader, archive it, delete it.
+ * A routine's menu: run it now, pause or resume it, edit it, mute the family's for the reader, archive it, delete it.
  * An archived one's: bring it back, or delete it.
  */
-function ScheduleMenu({ schedule, person, language }: { schedule: Schedule; person: string; language: Language }) {
-	const id = `schedule-menu-${schedule.id}`;
+function RoutineMenu({ routine, person, language }: { routine: Routine; person: string; language: Language }) {
+	const id = `schedule-menu-${routine.id}`;
 	const label = t(language, "scheduleActions");
-	const paused = schedule.paused === true;
-	const archived = schedule.archived === true;
-	const muted = (schedule.muted ?? []).includes(person);
-	const post = (action: string) => `/scheduled/${schedule.id}/${action}`;
+	const paused = routine.paused === true;
+	const archived = routine.archived === true;
+	const muted = (routine.muted ?? []).includes(person);
+	const post = (action: string) => `/scheduled/${routine.id}/${action}`;
 	return (
-		<ActionsMenu id={id} menu={id} label={t(language, "threadActionsFor", { title: schedule.title })} tooltip={label}>
+		<ActionsMenu id={id} menu={id} label={t(language, "threadActionsFor", { title: routine.title })} tooltip={label}>
 			{archived ? (
 				<button type="button" role="menuitem" hx-post={post("unarchive")}>
 					<ArchiveRestoreIcon />
@@ -142,14 +142,14 @@ function ScheduleMenu({ schedule, person, language }: { schedule: Schedule; pers
 					<button
 						type="button"
 						role="menuitem"
-						hx-get={`/scheduled/${schedule.id}/edit`}
-						hx-target={`#schedule-${schedule.id}`}
+						hx-get={`/scheduled/${routine.id}/edit`}
+						hx-target={`#schedule-${routine.id}`}
 						hx-swap="outerHTML"
 					>
 						<PencilIcon />
 						{t(language, "edit")}
 					</button>
-					{schedule.owner === undefined && (
+					{routine.owner === undefined && (
 						<button type="button" role="menuitem" hx-post={post(muted ? "unmute" : "mute")}>
 							{muted ? <BellIcon /> : <BellOffIcon />}
 							{t(language, muted ? "scheduleUnmute" : "scheduleMute")}
@@ -168,7 +168,7 @@ function ScheduleMenu({ schedule, person, language }: { schedule: Schedule; pers
 				role="menuitem"
 				data-variant="destructive"
 				hx-post={post("delete")}
-				hx-confirm={t(language, "scheduleDeleteQuestion", { title: schedule.title })}
+				hx-confirm={t(language, "scheduleDeleteQuestion", { title: routine.title })}
 				data-confirm-label={t(language, "delete")}
 			>
 				<TrashIcon />
@@ -192,14 +192,14 @@ function repeatShort(rule: Rule, language: Language, timeZone: string): string {
 	}
 }
 
-/** The schedule that runs next, atop the page: its time large, its name and prompt, whose it is, and Run now. */
+/** The routine that runs next, atop the page: its time large, its name and prompt, whose it is, and Run now. */
 function NextUp({
-	schedule,
+	routine,
 	next,
 	language,
 	timeZone,
 }: {
-	schedule: Schedule;
+	routine: Routine;
 	next: number;
 	language: Language;
 	timeZone: string;
@@ -217,19 +217,19 @@ function NextUp({
 			</div>
 			<div class="min-w-0">
 				<h2 id="schedule-next-title" class="schedule-next-title">
-					{schedule.title}
+					{routine.title}
 				</h2>
-				<p class="schedule-next-prompt">{schedule.prompt}</p>
+				<p class="schedule-next-prompt">{routine.prompt}</p>
 				<p class="schedule-next-whose">
-					{schedule.owner === undefined ? <UsersIcon /> : <ClockIcon />}
-					{t(language, schedule.owner === undefined ? "scheduledFamilys" : "scheduledYours")}
+					{routine.owner === undefined ? <UsersIcon /> : <ClockIcon />}
+					{t(language, routine.owner === undefined ? "scheduledFamilys" : "scheduledYours")}
 				</p>
 			</div>
 			<button
 				type="button"
 				class="btn justify-self-start sm:justify-self-end"
 				data-variant="outline"
-				hx-post={`/scheduled/${schedule.id}/run`}
+				hx-post={`/scheduled/${routine.id}/run`}
 			>
 				<PlayIcon />
 				{t(language, "scheduleRunNow")}
@@ -238,14 +238,14 @@ function NextUp({
 	);
 }
 
-/** What a row says after a schedule's rule: when it next runs, or why it does not. */
-function upcomingText(item: ScheduleItem, language: Language, timeZone: string): string | undefined {
-	const { schedule, next } = item;
-	if (schedule.archived === true) {
+/** What a row says after a routine's rule: when it next runs, or why it does not. */
+function upcomingText(item: RoutineItem, language: Language, timeZone: string): string | undefined {
+	const { routine, next } = item;
+	if (routine.archived === true) {
 		return undefined;
 	}
-	if (schedule.paused === true) {
-		const by = schedule.pausedBy;
+	if (routine.paused === true) {
+		const by = routine.pausedBy;
 		if (by === undefined) {
 			return t(language, "schedulePausedLine");
 		}
@@ -262,12 +262,12 @@ function upcomingText(item: ScheduleItem, language: Language, timeZone: string):
 		: t(language, "scheduleNext", { when: whenWords(next, language, timeZone) });
 }
 
-/** Whether a schedule has no run to come, though nobody paused or archived it: its rule is over. */
-function hasEnded({ schedule, next }: ScheduleItem): boolean {
-	return schedule.paused !== true && schedule.archived !== true && next === undefined;
+/** Whether a routine has no run to come, though nobody paused or archived it: its rule is over. */
+function hasEnded({ routine, next }: RoutineItem): boolean {
+	return routine.paused !== true && routine.archived !== true && next === undefined;
 }
 
-/** A word on the state a schedule is in, among its marks. */
+/** A word on the state a routine is in, among its marks. */
 function StateBadge({ children }: { children: Child }) {
 	return (
 		<span class="badge" data-variant="secondary">
@@ -277,27 +277,27 @@ function StateBadge({ children }: { children: Child }) {
 }
 
 /**
- * A schedule's marks: its project, with several entries of MODELS the one its runs answer with, or its own said to be
+ * A routine's marks: its project, with several entries of MODELS the one its runs answer with, or its own said to be
  * no longer offered, and whether it is paused, ended, or muted by the reader. Nothing when it has none.
  */
-function ScheduleMarks({
+function RoutineMarks({
 	item,
 	person,
 	projects,
 	models,
 	language,
-}: { item: ScheduleItem } & Pick<ScheduleListProps, "person" | "projects" | "models" | "language">) {
-	const { schedule } = item;
-	const project = projects.find((candidate) => candidate.id === schedule.project);
-	const entry = several(models) ? scheduleEntry(models, schedule.entry) : undefined;
+}: { item: RoutineItem } & Pick<RoutineListProps, "person" | "projects" | "models" | "language">) {
+	const { routine } = item;
+	const project = projects.find((candidate) => candidate.id === routine.project);
+	const entry = several(models) ? routineEntry(models, routine.entry) : undefined;
 	const states: MessageKey[] = [];
-	if (schedule.paused === true) {
+	if (routine.paused === true) {
 		states.push("schedulePaused");
 	}
 	if (hasEnded(item)) {
 		states.push("scheduleEnded");
 	}
-	if (schedule.muted?.includes(person)) {
+	if (routine.muted?.includes(person)) {
 		states.push("scheduleMuted");
 	}
 	if (project === undefined && entry === undefined && states.length === 0) {
@@ -324,7 +324,7 @@ function ScheduleMarks({
 	);
 }
 
-/** How a schedule's latest run went, with a dot of its state's colour. */
+/** How a routine's latest run went, with a dot of its state's colour. */
 function LastRun({ run, language, timeZone }: { run: Run; language: Language; timeZone: string }) {
 	return (
 		<p class="schedule-last" data-state={run.state} data-limit={run.limit}>
@@ -340,44 +340,44 @@ function LastRun({ run, language, timeZone }: { run: Run; language: Language; ti
 }
 
 /**
- * One schedule: its name beside its menu, which a long name never pushes to a line of its own, its marks under it, when
+ * One routine: its name beside its menu, which a long name never pushes to a line of its own, its marks under it, when
  * it runs, who set it up for the family's, its prompt folded, its runs.
  */
-function ScheduleRow({ item, ...props }: { item: ScheduleItem } & ScheduleListProps) {
-	const { schedule, runs } = item;
+function RoutineRow({ item, ...props }: { item: RoutineItem } & RoutineListProps) {
+	const { routine, runs } = item;
 	const { person, names, language, timeZone } = props;
 	const upcoming = upcomingText(item, language, timeZone);
 	const latest = runs[0];
 	return (
 		<article
 			class="schedule"
-			id={`schedule-${schedule.id}`}
-			data-paused={schedule.paused === true || hasEnded(item) ? "true" : undefined}
+			id={`schedule-${routine.id}`}
+			data-paused={routine.paused === true || hasEnded(item) ? "true" : undefined}
 		>
 			<p class="schedule-time">
-				<span class="schedule-clock">{timeWords(schedule.rule.time, language)}</span>
-				<span class="schedule-repeat">{repeatShort(schedule.rule, language, timeZone)}</span>
+				<span class="schedule-clock">{timeWords(routine.rule.time, language)}</span>
+				<span class="schedule-repeat">{repeatShort(routine.rule, language, timeZone)}</span>
 			</p>
 			<div class="schedule-body">
 				<header class="schedule-head">
 					<h3 class="schedule-title">
-						{schedule.owner === undefined && <UsersIcon />}
-						<span>{schedule.title}</span>
+						{routine.owner === undefined && <UsersIcon />}
+						<span>{routine.title}</span>
 					</h3>
-					<ScheduleMenu schedule={schedule} person={person} language={language} />
+					<RoutineMenu routine={routine} person={person} language={language} />
 				</header>
-				<ScheduleMarks item={item} {...props} />
+				<RoutineMarks item={item} {...props} />
 				<p class="schedule-when">
-					{ruleWords(schedule.rule, language, timeZone)}
+					{ruleWords(routine.rule, language, timeZone)}
 					{upcoming !== undefined && ` · ${upcoming}`}
 				</p>
 				{latest !== undefined && <LastRun run={latest} language={language} timeZone={timeZone} />}
-				{schedule.owner === undefined && <p class="schedule-who">{whoLine(schedule, names, language, timeZone)}</p>}
-				<Fold id={`schedule-prompt-${schedule.id}`} label={t(language, "schedulePrompt")} class="schedule-prompt">
-					<p>{schedule.prompt}</p>
+				{routine.owner === undefined && <p class="schedule-who">{whoLine(routine, names, language, timeZone)}</p>}
+				<Fold id={`schedule-prompt-${routine.id}`} label={t(language, "schedulePrompt")} class="schedule-prompt">
+					<p>{routine.prompt}</p>
 				</Fold>
 				{runs.length > 0 && (
-					<Fold id={`schedule-runs-${schedule.id}`} label={t(language, "scheduleRuns")} class="schedule-prompt">
+					<Fold id={`schedule-runs-${routine.id}`} label={t(language, "scheduleRuns")} class="schedule-prompt">
 						<RunLines runs={runs} names={names} language={language} timeZone={timeZone} />
 					</Fold>
 				)}
@@ -386,42 +386,42 @@ function ScheduleRow({ item, ...props }: { item: ScheduleItem } & ScheduleListPr
 	);
 }
 
-/** Schedules as rows, in the order given. */
-export function ScheduleList({ items, ...props }: { items: readonly ScheduleItem[] } & ScheduleListProps) {
+/** Routines as rows, in the order given. */
+export function RoutineList({ items, ...props }: { items: readonly RoutineItem[] } & RoutineListProps) {
 	return (
 		<div class="schedules">
 			{items.map((item) => (
-				<ScheduleRow item={item} {...props} />
+				<RoutineRow item={item} {...props} />
 			))}
 		</div>
 	);
 }
 
 /** The order of a list: the next to run first, then the paused and those with no run to come, by name. */
-function soonestFirst(a: ScheduleItem, b: ScheduleItem): number {
+function soonestFirst(a: RoutineItem, b: RoutineItem): number {
 	return (
 		(a.next ?? Number.POSITIVE_INFINITY) - (b.next ?? Number.POSITIVE_INFINITY) ||
-		a.schedule.title.localeCompare(b.schedule.title)
+		a.routine.title.localeCompare(b.routine.title)
 	);
 }
 
 /**
- * The Scheduled page's content, which its stream sends again as schedules and their runs change: the reader's own,
+ * The Scheduled page's content, which its stream sends again as routines and their runs change: the reader's own,
  * then the family's, each the next to run first, then the archived ones, folded; without any, how to ask Mamilou for
  * one.
  */
-export function ScheduledView({
+export function RoutinesView({
 	items,
 	error,
 	...props
-}: { items: readonly ScheduleItem[]; error?: string } & ScheduleListProps) {
-	const kept = items.filter((item) => item.schedule.archived !== true);
-	const yours = kept.filter((item) => item.schedule.owner !== undefined).sort(soonestFirst);
-	const familys = kept.filter((item) => item.schedule.owner === undefined).sort(soonestFirst);
+}: { items: readonly RoutineItem[]; error?: string } & RoutineListProps) {
+	const kept = items.filter((item) => item.routine.archived !== true);
+	const yours = kept.filter((item) => item.routine.owner !== undefined).sort(soonestFirst);
+	const familys = kept.filter((item) => item.routine.owner === undefined).sort(soonestFirst);
 	const archived = items
-		.filter((item) => item.schedule.archived === true)
-		.sort((a, b) => a.schedule.title.localeCompare(b.schedule.title));
-	const soonest = kept.filter((item) => item.schedule.paused !== true && item.next !== undefined).sort(soonestFirst)[0];
+		.filter((item) => item.routine.archived === true)
+		.sort((a, b) => a.routine.title.localeCompare(b.routine.title));
+	const soonest = kept.filter((item) => item.routine.paused !== true && item.next !== undefined).sort(soonestFirst)[0];
 	return (
 		<div class="notes">
 			<ErrorAlert error={error} />
@@ -433,14 +433,14 @@ export function ScheduledView({
 				/>
 			)}
 			{soonest?.next !== undefined && (
-				<NextUp schedule={soonest.schedule} next={soonest.next} language={props.language} timeZone={props.timeZone} />
+				<NextUp routine={soonest.routine} next={soonest.next} language={props.language} timeZone={props.timeZone} />
 			)}
 			{yours.length > 0 && (
 				<section class="note-section" aria-labelledby="scheduled-yours">
 					<h2 id="scheduled-yours" class="library-title">
 						{t(props.language, "scheduledYours")}
 					</h2>
-					<ScheduleList items={yours} {...props} />
+					<RoutineList items={yours} {...props} />
 				</section>
 			)}
 			{familys.length > 0 && (
@@ -449,12 +449,12 @@ export function ScheduledView({
 						<UsersIcon />
 						{t(props.language, "scheduledFamilys")}
 					</h2>
-					<ScheduleList items={familys} {...props} />
+					<RoutineList items={familys} {...props} />
 				</section>
 			)}
 			{archived.length > 0 && (
 				<Fold id="scheduled-archived" label={t(props.language, "scheduledArchived", { count: archived.length })}>
-					<ScheduleList items={archived} {...props} />
+					<RoutineList items={archived} {...props} />
 				</Fold>
 			)}
 		</div>

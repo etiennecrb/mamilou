@@ -6,8 +6,8 @@
 //
 // A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
 // then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A
-// conversation's person is its owner, a shared one's too, and a scheduled run's the schedule's owner (`runConversation`
-// in `scheduled-runs.ts`). Before each message the conversation's agent is set to what that gives, so a person's later
+// conversation's person is its owner, a shared one's too, and in a routine's run the routine's owner (`runConversation`
+// in `routine-runs.ts`). Before each message the conversation's agent is set to what that gives, so a person's later
 // choice reaches the conversations they already started, except where one has a switch of its own. A conversation that
 // has a connector off has its extensions removed from its `pi.agent` (`extensions: { add, remove }`), as one without
 // the library has the library's (`takesLibraryAway`): its tools leave the next request, and the prompt's sections that
@@ -138,7 +138,7 @@ export function reselect(
 
 /**
  * The filter of the tools a conversation offers the model that leaves out `hidden`, and only them, keeping the ones it
- * adds (its `add`), by name: a scheduled run's (`offerRunTools` in `schedules.ts`), and those a search loaded, so one
+ * adds (its `add`), by name: those of a run (`offerRunTools` in `routines.ts`), and those a search loaded, so one
  * whose connector is off now is offered again once it is back on. `null` for no filter, and `undefined` when the stored
  * one already says so, since a change costs the prompt's cache.
  */

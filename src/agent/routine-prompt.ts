@@ -1,20 +1,20 @@
-// What the model reads of the schedules: a rule in words, the index in its prompt, one whole, a run's message and the
+// What the model reads of the routines: a rule in words, the index in its prompt, one whole, a run's message and the
 // person's decision on a card.
 
 import { type Audience, reaches } from "./people.ts";
-import { localTime, nextDue, type Rule, weekdayOf } from "./schedule-rules.ts";
+import { localTime, nextDue, type Rule, weekdayOf } from "./routine-rules.ts";
 import {
+	type Routine,
+	type RoutineDecisionData,
+	type RoutineMessageData,
+	type RoutineProposal,
+	type RoutinesData,
 	type Run,
 	running,
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
-	type Schedule,
-	type ScheduledData,
-	type ScheduleProposal,
-	type SchedulesData,
-	type SchedulingData,
-} from "./schedules.ts";
+} from "./routines.ts";
 import { withContext } from "./text.ts";
 import { localDay } from "./zone.ts";
 
@@ -52,21 +52,21 @@ function whenText(at: number, timeZone: string): string {
 }
 
 /**
- * The schedules a conversation's readers reach, as its prompt lists them: each by id, with whose it is, when it runs
+ * The routines a conversation's readers reach, as its prompt lists them: each by id, with whose it is, when it runs
  * and whether it is paused, so the model changes one rather than proposing it again. Archived ones are left out. It
- * changes only when a schedule does: never a next run's time, which would break the prompt cache every day.
+ * changes only when a routine does: never a next run's time, which would break the prompt cache every day.
  */
-export function schedulesPrompt(data: SchedulesData, audience: Audience): string | undefined {
-	const listed = data.routines.filter((schedule) => schedule.archived !== true && reaches(audience, schedule.owner));
+export function routinesPrompt(data: RoutinesData, audience: Audience): string | undefined {
+	const listed = data.routines.filter((routine) => routine.archived !== true && reaches(audience, routine.owner));
 	if (listed.length === 0) {
 		return undefined;
 	}
 	return [
 		`The scheduled tasks this conversation's readers have, by id. Read one whole, its prompt and its latest runs, with ${SCHEDULE_OPEN_TOOL}, and before changing its prompt. To change or delete one, use ${SCHEDULE_PROPOSE_TOOL} with its id, or ${SCHEDULE_DELETE_TOOL}: never propose it again as a new one.`,
-		...listed.map((schedule) => {
-			const whose = schedule.owner === undefined ? "the family's" : "the person's own";
-			const paused = schedule.paused === true ? "; paused" : "";
-			return `- #${schedule.id} ${JSON.stringify(schedule.title)} (${whose}): ${ruleText(schedule.rule)}${paused}`;
+		...listed.map((routine) => {
+			const whose = routine.owner === undefined ? "the family's" : "the person's own";
+			const paused = routine.paused === true ? "; paused" : "";
+			return `- #${routine.id} ${JSON.stringify(routine.title)} (${whose}): ${ruleText(routine.rule)}${paused}`;
 		}),
 	].join("\n");
 }
@@ -80,30 +80,30 @@ function runLine(run: Run, timeZone: string): string {
 }
 
 /**
- * A schedule as `schedule_open` returns it: everything about it the model may need to talk about it or change it, its
+ * A routine as `schedule_open` returns it: everything about it the model may need to talk about it or change it, its
  * prompt last and whole.
  */
-export function scheduleText(
-	schedule: Schedule,
+export function routineText(
+	routine: Routine,
 	runs: readonly Run[],
 	project: string | undefined,
 	now: number,
 	timeZone: string,
 ): string {
-	const next = running(schedule) ? nextDue(schedule.rule, now, timeZone) : undefined;
+	const next = running(routine) ? nextDue(routine.rule, now, timeZone) : undefined;
 	let state = next === undefined ? "No run to come: it has ended." : `Next run: ${whenText(next, timeZone)}.`;
-	if (schedule.archived === true) {
+	if (routine.archived === true) {
 		state = "Archived: it runs no more until someone brings it back on its page.";
-	} else if (schedule.paused === true) {
+	} else if (routine.paused === true) {
 		state =
-			schedule.pausedBy === undefined
+			routine.pausedBy === undefined
 				? "Paused: it runs no more until someone resumes it on its page."
-				: `Paused by its run on ${whenText(schedule.pausedBy.at, timeZone)}: ${schedule.pausedBy.reason}`;
+				: `Paused by its run on ${whenText(routine.pausedBy.at, timeZone)}: ${routine.pausedBy.reason}`;
 	}
 	return [
-		`# ${JSON.stringify(schedule.title)} (#${schedule.id})`,
-		`Whose: ${schedule.owner === undefined ? "the family's" : "the person's own"}.`,
-		`Runs ${ruleText(schedule.rule)}.`,
+		`# ${JSON.stringify(routine.title)} (#${routine.id})`,
+		`Whose: ${routine.owner === undefined ? "the family's" : "the person's own"}.`,
+		`Runs ${ruleText(routine.rule)}.`,
 		state,
 		...(project === undefined ? [] : [`Its runs go in the project ${project}.`]),
 		...(runs.length === 0
@@ -111,16 +111,16 @@ export function scheduleText(
 			: ["Latest runs:", ...runs.slice(0, 5).map((run) => runLine(run, timeZone))]),
 		"",
 		"Its prompt:",
-		schedule.prompt,
+		routine.prompt,
 	].join("\n");
 }
 
 /**
  * What the model reads of a run's message, after the sending line and its conversation's page: where it comes from,
- * then the prompt. `owner` is the person's name whose schedule it is, `by` who ran it now.
+ * then the prompt. `owner` is the person's name whose routine it is, `by` who ran it now.
  */
-export function scheduledText(
-	data: ScheduledData,
+export function routineMessageText(
+	data: RoutineMessageData,
 	sent: string,
 	names: { owner?: string; by?: string; page?: string },
 ): string {
@@ -136,10 +136,10 @@ export function scheduledText(
 	return withContext(lines, data.prompt);
 }
 
-/** What the model reads of the person's decision on a proposed schedule. */
-export function schedulingText(
-	data: SchedulingData,
-	proposal: ScheduleProposal,
+/** What the model reads of the person's decision on a proposed routine. */
+export function routineDecisionText(
+	data: RoutineDecisionData,
+	proposal: RoutineProposal,
 	now: number,
 	timeZone: string,
 ): string {

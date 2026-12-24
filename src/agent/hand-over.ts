@@ -8,7 +8,7 @@ import { moveCliquetPerson } from "./cliquet-people.ts";
 import { Notes } from "./notes.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
-import { Schedules } from "./schedules.ts";
+import { Routines } from "./routines.ts";
 import { plain } from "./stored.ts";
 import { forEachThread } from "./threads.ts";
 import { handOverSpend } from "./usage.ts";
@@ -18,7 +18,7 @@ const context = BACKGROUND_CONTEXT;
 
 /**
  * Give the owner's things to `to`, when the owner's address of record is another: `OWNER_EMAIL` changed, as when a
- * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their schedules, their
+ * copy run with the default `me@localhost` is put behind Access. Their notes and projects, their routines, their
  * conversations, the stars and archives in their list, their name, their account in Cliquet, their list of apps and
  * those they hid follow, and so do their cap and their part of this month's spend, as of `at` (`handOverSpend`). What
  * has no owner written down is the owner's whoever that is, so a first start only records the address. Runs at
@@ -44,20 +44,20 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 			}
 		}
 		const swap = (list: readonly string[]) => [...new Set(list.map((email) => (email === from ? to : email)))];
-		const schedules = await tx.doc(Schedules);
-		for (const schedule of schedules.routines) {
-			if (schedule.owner === from) {
-				schedule.owner = to;
+		const routines = await tx.doc(Routines);
+		for (const routine of routines.routines) {
+			if (routine.owner === from) {
+				routine.owner = to;
 				count += 1;
 			}
-			if (schedule.setBy === from) {
-				schedule.setBy = to;
+			if (routine.setBy === from) {
+				routine.setBy = to;
 			}
-			if (schedule.changedBy === from) {
-				schedule.changedBy = to;
+			if (routine.changedBy === from) {
+				routine.changedBy = to;
 			}
-			if (schedule.muted?.includes(from) === true) {
-				schedule.muted = swap(schedule.muted);
+			if (routine.muted?.includes(from) === true) {
+				routine.muted = swap(routine.muted);
 			}
 		}
 		const conversations: ConversationId[] = [];

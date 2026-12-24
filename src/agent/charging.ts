@@ -1,6 +1,6 @@
 // Charging what every request costs (`usage-model.ts`) to who pays it.
 //
-// A conversation's turns, its compactions and scheduled runs are recorded from Pi Durable's own `pi.usage`, which adds
+// A conversation's turns, its compactions and routines' runs are recorded from Pi Durable's own `pi.usage`, which adds
 // every response's usage in the commit that stores it: a watch on the commits charges what `pi.usage` holds beyond
 // what the conversation's `usage.conversation` counted, in a commit of its own, so a request is counted once; a start
 // charges what a crash left uncounted the same way. Counting starts at the deploy: a conversation from before it takes
@@ -8,7 +8,7 @@
 // charged as they answer, to their conversation when they have one, to the family otherwise.
 //
 // Who pays a run is the person whose input started it, its `by` (`transcript.ts`), in a shared conversation too, and a
-// steer that joins the run changes nothing; a scheduled run's is its task's owner, or the family for a family task.
+// steer that joins the run changes nothing; a routine's is its owner, or the family for a family routine.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -23,7 +23,7 @@ import {
 	type UsageState,
 } from "@earendil-works/pi-durable";
 import type { Charge } from "./complete.ts";
-import { SCHEDULED, type ScheduledData } from "./schedules.ts";
+import { ROUTINE_MESSAGE, type RoutineMessageData } from "./routines.ts";
 import { UsageLimits } from "./usage-limits.ts";
 import {
 	ALERT_LEVELS,
@@ -150,9 +150,9 @@ export function charging(deps: ChargingDeps) {
 	/** Who pays the run input `entry` of conversation `id` started; `undefined` when the entry says nobody. */
 	async function payerOfEntry(tx: Tx, id: ConversationId, entry: EntryId): Promise<Payer | undefined> {
 		const record = await tx.entry(entry);
-		if (record?.kind === SCHEDULED) {
+		if (record?.kind === ROUTINE_MESSAGE) {
 			// A family task's run is the family's; any other's is its owner's, whose conversation the run is.
-			return (record.data as ScheduledData).family
+			return (record.data as RoutineMessageData).family
 				? { routine: true }
 				: { person: await deps.ownerOf(tx, id), routine: true };
 		}

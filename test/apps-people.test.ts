@@ -147,7 +147,7 @@ test("two people each make an app in a private conversation, as themselves, and 
 	}
 });
 
-test("each person's prompt names their own apps, saying whether the family has them; no one else's, shared or scheduled, names one", async () => {
+test("each person's prompt names their own apps, saying whether the family has them; no one else's, shared or in a routine's run, names one", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
@@ -172,8 +172,8 @@ test("each person's prompt names their own apps, saying whether the family has t
 		assert.doesNotMatch(await promptsOf(zoe, shared), /diary/, "nor does a shared conversation, though she speaks");
 		assert.match(await promptsOf(zoe, shared), /- family\/shopping: The shopping list/);
 
-		// The family's scheduled run is the family's: it names the family's apps alone.
-		const proposing = await me.start({ text: "schedule: hello", files: [] }, "prompt-schedule", "en");
+		// The run of a family's routine is the family's: it names the family's apps alone.
+		const proposing = await me.start({ text: "schedule: hello", files: [] }, "prompt-routine", "en");
 		await until(async () => (await me.list("en")).find((listed) => listed.id === proposing)?.waiting === true, "card");
 		const card = await me.get(proposing);
 		assert.ok(card);
@@ -182,12 +182,12 @@ test("each person's prompt names their own apps, saying whether the family has t
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideSchedule(card, call.id, true, true, "en"), "sent");
-		await until(async () => (await me.schedules.list()).length === 1, "the schedule");
-		const [schedule] = await me.schedules.list();
-		assert.ok(schedule);
-		await zoe.schedules.runNow(schedule.schedule.id);
-		const ran = async () => (await zoe.schedules.list()).find((item) => item.schedule.id === schedule.schedule.id);
+		assert.equal(await me.decideRoutine(card, call.id, true, true, "en"), "sent");
+		await until(async () => (await me.routines.list()).length === 1, "the routine");
+		const [routine] = await me.routines.list();
+		assert.ok(routine);
+		await zoe.routines.runNow(routine.routine.id);
+		const ran = async () => (await zoe.routines.list()).find((item) => item.routine.id === routine.routine.id);
 		await until(async () => (await ran())?.runs[0]?.state === "answered", "the family's run");
 		const run = (await ran())?.runs[0]?.conversation;
 		assert.ok(run !== undefined);

@@ -60,7 +60,7 @@ const NOTES_OR_APPS = [
 
 /**
  * Whom a conversation's apps section is for: a person, in their private conversation, with whether they share what
- * the assistant makes for them; or the family, in a shared conversation, a family's scheduled run included.
+ * the assistant makes for them; or the family, in a shared conversation, a family routine's run included.
  */
 export type AppsAudience = { person: string; sharesMade: boolean } | { family: true };
 
@@ -139,7 +139,7 @@ export const APPS_UNREACHABLE_PROMPT = [
 /**
  * The extension of the `apps` section, which reads the lists as Mamilou last kept them, for the conversation's
  * audience, as its calls act (`apps-callers.ts`): a private conversation's person, with their setting to share what the
- * assistant makes for them; the family in a shared one, a scheduled run's included. While the service's tools are not
+ * assistant makes for them; the family in a shared one, a routine's run included. While the service's tools are not
  * installed (`installed`), it says only that the apps can't be reached. It calls nothing.
  */
 export function appsExtension(installed: () => boolean = () => true): Extension {

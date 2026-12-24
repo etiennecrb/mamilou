@@ -30,7 +30,7 @@ const { buildModels } = await import("../src/agent/models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import("../src/agent/people.ts");
 const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
 const { sandboxState } = await import("../src/agent/sandbox.ts");
-const { SCHEDULED } = await import("../src/agent/schedules.ts");
+const { ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
 const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/agent/threads.ts");
 const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
 const { foldSpend, ledger } = await import("../src/agent/usage.ts");
@@ -201,7 +201,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 	const sorted = (ids: readonly number[]) => [...ids].sort((a, b) => a - b);
 
 	// Marie's own: a conversation that started a note, with a branch she kept and one she shared; one in her project;
-	// a scheduled run. What she shared: a conversation Léa answered, with a version, and the one her schedules write
+	// a routine's run. What she shared: a conversation Léa answered, with a version, and the one her routines write
 	// in. And her marks on other people's.
 	let agent = await openAgent();
 	const films = await chat(agent.as(MARIE), "Please add Dune to my films list");
@@ -254,10 +254,10 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 	const threads = (ids: readonly ConversationId[]) =>
 		Promise.all(ids.map((id) => harness.snapshot(Thread, id, context)));
 	try {
-		// What a schedule writes when it runs in the conversation she shared: hers names nobody, so its run is the
+		// What a routine writes when it runs in the conversation she shared: hers names nobody, so its run is the
 		// conversation's owner's, and so is the family's (`turnPersonOf` in `conversations.ts`).
-		const scheduled = (family: boolean) => ({
-			kind: SCHEDULED,
+		const runMessage = (family: boolean) => ({
+			kind: ROUTINE_MESSAGE,
 			data: {
 				routine: family ? 2 : 1,
 				title: "Plants",
@@ -268,7 +268,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 			},
 		});
 		const [own, family] = await harness.commit(
-			async (tx) => [await tx.appendEntry(plants, scheduled(false)), await tx.appendEntry(plants, scheduled(true))],
+			async (tx) => [await tx.appendEntry(plants, runMessage(false)), await tx.appendEntry(plants, runMessage(true))],
 			context,
 		);
 		/** Whose a run that `entry` started in the conversation of `thread` is, as each tool call asks. */
@@ -279,7 +279,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 
 		// The run had nothing to report, as `settleRun` leaves one; a run goes on in her project's conversation; and as
 		// the limits count them, a run of hers goes on in Léa's conversation and a message of hers waits in the owner's.
-		// In those she shared, a run Léa's message started goes on in one, and her schedule's in the other.
+		// In those she shared, a run Léa's message started goes on in one, and her routine's in the other.
 		await harness.commit(async (tx) => {
 			Object.assign(await tx.doc(Thread, run), { quiet: true, routine: 7 });
 			(await tx.doc(LiveDoc, boxes)).run = { taskId: 8, inputs: [], turns: 0 } as never;
@@ -315,7 +315,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 			assert.equal(thread?.shared, true);
 			assert.equal(thread?.visibility, "visible");
 		}
-		// The one her schedule's run goes on in stays hers until that run is over: the run is its owner's, and would
+		// The one her routine's run goes on in stays hers until that run is over: the run is its owner's, and would
 		// act as the heir from here on, with the heir's account in the family's apps.
 		const [held] = await threads([plants]);
 		assert.ok(held);
@@ -348,7 +348,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		});
 		assert.deepEqual(await threads(all), once);
 
-		// The same holds for the family's schedule running in her conversation, and for a run of hers still waiting.
+		// The same holds for the family's routine running in her conversation, and for a run of hers still waiting.
 		for (const going of ["family", "waiting"] as const) {
 			await harness.commit(async (tx) => {
 				const live = await tx.doc(LiveDoc, plants);

@@ -270,7 +270,7 @@ export type ChromeSource = {
 	forks(): Promise<ForkMarks>;
 	/** The request IDs of the latest messages, which the page finds the one it shows as pending by. */
 	requests(): Promise<RequestIds>;
-	/** The entries of MODELS, and the one the conversation answers with, which a new schedule's card offers. */
+	/** The entries of MODELS, and the one the conversation answers with, which a new routine's card offers. */
 	model(): Promise<ModelPicker>;
 	/**
 	 * The line above the composer once the conversation has become expensive (`SpendWarning`), empty below its warning's

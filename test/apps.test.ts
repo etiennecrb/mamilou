@@ -773,7 +773,7 @@ test("creating an app is a skill offered only with the family's apps, which brin
 	}
 });
 
-test("a shared conversation's program acts as whoever started the turn, limited to the family's group, and a scheduled run as its person", async () => {
+test("a shared conversation's program acts as whoever started the turn, limited to the family's group, and a routine's run as its person", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
@@ -801,10 +801,10 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 		view.dispose();
 		assert.match(prompt, /family\/shopping: The shopping list/, "the shared conversation's prompt has the apps");
 
-		// A scheduled run of the owner's own task, with nobody watching: as them, with their token for everywhere.
+		// A run of the owner's own routine, with nobody watching: as them, with their token for everywhere.
 		const proposing = await me.start(
 			{ text: "schedule: add milk to the shopping app", files: [] },
-			"apps-schedule",
+			"apps-routine",
 			"en",
 		);
 		await until(async () => (await me.list("en")).find((chat) => chat.id === proposing)?.waiting === true, "the card");
@@ -815,16 +815,14 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideSchedule(card, call.id, true, false, "en"), "sent");
+		assert.equal(await me.decideRoutine(card, call.id, true, false, "en"), "sent");
 		await until(
-			async () => (await me.schedules.list()).some((item) => item.schedule.prompt === "add milk to the shopping app"),
-			"the schedule",
+			async () => (await me.routines.list()).some((item) => item.routine.prompt === "add milk to the shopping app"),
+			"the routine",
 		);
-		const schedule = (await me.schedules.list()).find(
-			(item) => item.schedule.prompt === "add milk to the shopping app",
-		);
-		assert.ok(schedule);
-		await me.schedules.runNow(schedule.schedule.id);
+		const routine = (await me.routines.list()).find((item) => item.routine.prompt === "add milk to the shopping app");
+		assert.ok(routine);
+		await me.routines.runNow(routine.routine.id);
 		await until(() => writes().some((write) => String(write.args.code).includes("milk")), "the run's program");
 		await until(async () => whoWrote().length === 2, "the run's change");
 		assert.deepEqual(whoWrote()[0], [await loginOf(agent, OWNER), "embed: Mamilou"]);
@@ -846,14 +844,14 @@ test("one open transaction per app for each account, as Cliquet gives each calle
 	assert.doesNotMatch(prompt, /for everyone who uses it/);
 });
 
-test("a scheduled run that loads the creating-apps skill is told to make no app, and never gets the builder", async () => {
+test("a routine's run that loads the creating-apps skill is told to make no app, and never gets the builder", async () => {
 	fauxApps.reset();
 	const agent = await openApps();
 	try {
 		const me = agent.as(OWNER);
 		const proposing = await me.start(
 			{ text: "schedule: use the creating-apps skill", files: [] },
-			"apps-schedule-skill",
+			"apps-routine-skill",
 			"en",
 		);
 		await until(async () => (await me.list("en")).find((chat) => chat.id === proposing)?.waiting === true, "the card");
@@ -864,13 +862,13 @@ test("a scheduled run that loads the creating-apps skill is told to make no app,
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideSchedule(card, call.id, true, false, "en"), "sent");
-		const scheduled = async () =>
-			(await me.schedules.list()).find((item) => item.schedule.prompt === "use the creating-apps skill");
-		await until(async () => (await scheduled()) !== undefined, "the schedule");
-		const schedule = await scheduled();
-		assert.ok(schedule);
-		await me.schedules.runNow(schedule.schedule.id);
+		assert.equal(await me.decideRoutine(card, call.id, true, false, "en"), "sent");
+		const made = async () =>
+			(await me.routines.list()).find((item) => item.routine.prompt === "use the creating-apps skill");
+		await until(async () => (await made()) !== undefined, "the routine");
+		const routine = await made();
+		assert.ok(routine);
+		await me.routines.runNow(routine.routine.id);
 		let said = "";
 		await until(async () => {
 			for (const chat of await me.list("en")) {

@@ -1,4 +1,4 @@
-// A run of a schedule, as its clock opens it (`clocks.ts`): its conversation, its message and its answer, what the
+// A run of a routine, as its clock opens it (`clocks.ts`): its conversation, its message and its answer, what the
 // conversation keeps of it, and who hears of it.
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
@@ -12,19 +12,19 @@ import type { modelChoices } from "./model-choice.ts";
 import { Notes, projectNote } from "./notes.ts";
 import { nameOf, type PeopleData } from "./people.ts";
 import { type notifier, Push } from "./push.ts";
-import { scheduledText } from "./schedule-prompt.ts";
+import { routineMessageText } from "./routine-prompt.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
 	offerRunTools,
+	ROUTINE_MESSAGE,
+	type Routine,
+	type RoutineMessageData,
+	Routines,
 	RUN_REQUEST,
-	readSchedules,
+	readRoutines,
 	running,
 	SCHEDULE_PAUSE_TOOL,
-	SCHEDULED,
-	type Schedule,
-	type ScheduledData,
-	Schedules,
-} from "./schedules.ts";
+} from "./routines.ts";
 import { oneLine, PREVIEW_MAX, visible } from "./text.ts";
 import { readable, Thread, type ThreadState, Title } from "./threads.ts";
 import { sentLine } from "./tools.ts";
@@ -34,12 +34,12 @@ import type { Limit } from "./usage-limits.ts";
 const context = BACKGROUND_CONTEXT;
 
 /** What a run works with: the open Harness, and what the agent does in any conversation. */
-type ScheduledRunsDeps = {
+type RoutineRunsDeps = {
 	harness: Harness;
 	/** The Harness clock. */
 	now(): number;
 	timeZone: string;
-	/** Sets a run's conversation on its schedule's entry of MODELS (`model-choice.ts`). */
+	/** Sets a run's conversation on its routine's entry of MODELS (`model-choice.ts`). */
 	models: Pick<ReturnType<typeof modelChoices>, "runIn">;
 	/** Selects the connectors of a run's conversation, as its owner has them. */
 	connectors: Pick<Connectors, "select">;
@@ -51,39 +51,37 @@ type ScheduledRunsDeps = {
 };
 
 /** A run's work, which the clocks reach. */
-export function scheduledRuns(
-	deps: ScheduledRunsDeps,
-): Pick<ClockHost, "conversationFor" | "run" | "settle" | "notify"> {
+export function routineRuns(deps: RoutineRunsDeps): Pick<ClockHost, "conversationFor" | "run" | "settle" | "notify"> {
 	const { harness, now, timeZone, models, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
 	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, keptFromModel } =
 		deps.conversations;
 
-	/** The schedule `input` is a run of, as it is now; none once it was deleted. */
-	const scheduleOf = async (input: RunInput): Promise<Schedule | undefined> =>
-		(await readSchedules(harness, context)).routines.find((schedule) => schedule.id === input.routine);
+	/** The routine `input` is a run of, as it is now; none once it was deleted. */
+	const routineOf = async (input: RunInput): Promise<Routine | undefined> =>
+		(await readRoutines(harness, context)).routines.find((routine) => routine.id === input.routine);
 
 	/**
-	 * The conversation of a run of `schedule`, made inside the commit that opens it: its owner's, or for the family's,
+	 * The conversation of a run of `routine`, made inside the commit that opens it: its owner's, or for the family's,
 	 * shared, and owned by who ran it now (`by`) or last changed it; in its project while that note is one, shared when
 	 * the family's; on its entry of MODELS; named after it, and offered `nothing_to_report` and `schedule_pause`
 	 * until the run ends (`settleRun`).
 	 */
-	async function runConversation(tx: Tx, schedule: Schedule, by: string | undefined): Promise<ConversationId> {
+	async function runConversation(tx: Tx, routine: Routine, by: string | undefined): Promise<ConversationId> {
 		const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
-		const owner = schedule.owner ?? by ?? schedule.changedBy;
-		await models.runIn(tx, record.id, schedule.entry);
+		const owner = routine.owner ?? by ?? routine.changedBy;
+		await models.runIn(tx, record.id, routine.entry);
 		const thread = await tx.doc(Thread, record.id);
 		thread.owner = owner;
-		thread.routine = schedule.id;
-		const project = projectNote(await tx.doc(Notes), schedule.project);
+		thread.routine = routine.id;
+		const project = projectNote(await tx.doc(Notes), routine.project);
 		if (project !== undefined) {
 			thread.project = project.id;
 		}
-		if (schedule.owner === undefined || (project !== undefined && project.owner === undefined)) {
+		if (routine.owner === undefined || (project !== undefined && project.owner === undefined)) {
 			thread.shared = true;
 		}
-		(await tx.doc(Title, record.id)).title = schedule.title;
+		(await tx.doc(Title, record.id)).title = routine.title;
 		// The connectors its owner has today, once it is marked shared: a family's run is offered nobody's own connectors
 		// from its first turn. Its later messages follow the owner's choices as any conversation's do.
 		await connectors.select(tx, record.id, new Map(), owner);
@@ -93,15 +91,15 @@ export function scheduledRuns(
 
 	/**
 	 * A run's work: its message sent, which a retry after a restart finds by its request ID, and its answer waited for;
-	 * then the turn recapped, and how it went. A conversation deleted meanwhile, a schedule deleted before the message
+	 * then the turn recapped, and how it went. A conversation deleted meanwhile, a routine deleted before the message
 	 * went, or a run someone stopped, is stopped.
 	 */
-	async function runScheduled(input: RunInput, runContext: Context): Promise<RunOutcome> {
+	async function runRoutine(input: RunInput, runContext: Context): Promise<RunOutcome> {
 		const conversation = await harness.conversation(input.conversation, runContext);
 		if (conversation === undefined || (await threadOf(input.conversation)).visibility !== "visible") {
 			return { state: "stopped" };
 		}
-		const data: ScheduledData = {
+		const data: RoutineMessageData = {
 			routine: input.routine,
 			title: input.title,
 			prompt: input.prompt,
@@ -111,24 +109,24 @@ export function scheduledRuns(
 			...(input.by === undefined ? {} : { by: input.by }),
 		};
 		const people = await peopleNow();
-		const content = scheduledText(data, sentLine(now(), undefined, timeZone), {
+		const content = routineMessageText(data, sentLine(now(), undefined, timeZone), {
 			page: `/c/${input.conversation}`,
 			...(input.owner === undefined ? {} : { owner: nameOf(people, input.owner) }),
 			...(input.by === undefined ? {} : { by: nameOf(people, input.by) }),
 		});
-		const language = (await scheduleOf(input))?.language ?? "en";
+		const language = (await routineOf(input))?.language ?? "en";
 		const requestId = `${RUN_REQUEST}${input.routine}:${input.due}`;
-		const entry = { kind: SCHEDULED, data };
+		const entry = { kind: ROUTINE_MESSAGE, data };
 		// Its payer's cap reached, the run's message stays in its conversation under a notice, and goes no further.
 		const capped = await keptFromModel(conversation, input.family ? undefined : input.owner, { requestId, entry });
 		if (capped !== undefined) {
 			return { state: "failed", limit: capped };
 		}
-		// Admitted in the commit that reads its schedule: one deleted since the run opened, as when its person left the
+		// Admitted in the commit that reads its routine: one deleted since the run opened, as when its person left the
 		// family, sends nothing, so no run of it starts once it is gone. A message a crashed attempt sent goes on.
 		const admitted = await harness.commit(async (tx) => {
 			const sent = await tx.submissionByRequest(conversation.id, requestId);
-			const kept = (await tx.doc(Schedules)).routines.some((schedule) => schedule.id === input.routine);
+			const kept = (await tx.doc(Routines)).routines.some((routine) => routine.id === input.routine);
 			return sent === undefined && !kept
 				? undefined
 				: conversation.admit(tx, { type: "input", content, requestId, entry });
@@ -183,23 +181,23 @@ export function scheduledRuns(
 	 * from the model by a monthly cap, the family's or a person's, so that it holds only its message, it stays out of the
 	 * lists, reached from its line, unless someone wrote in it meanwhile. One stopped at its conversation's ceiling did
 	 * work, and stays in them. One deleted meanwhile, erased by a start since, keeps nothing. A run that said its job is
-	 * done pauses its own schedule, with its reason; its clock, no longer named, stops when it wakes. Returns what the
+	 * done pauses its own routine, with its reason; its clock, no longer named, stops when it wakes. Returns what the
 	 * run's line says of it.
 	 */
 	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined> {
 		if ((await tx.conversation(input.conversation)) === undefined) {
 			return undefined;
 		}
-		const schedule = (await tx.doc(Schedules)).routines.find((candidate) => candidate.id === input.routine);
+		const routine = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === input.routine);
 		const thread = await tx.doc(Thread, input.conversation);
-		// Others read a schedule given away meanwhile: not what this run said in its owner's own conversation (`giveToFamily`).
-		const told = schedule?.owner === input.owner || thread.shared === true;
-		if (outcome.paused !== undefined && schedule !== undefined && running(schedule)) {
-			schedule.paused = true;
+		// Others read a routine given away meanwhile: not what this run said in its owner's conversation (`giveToFamily`).
+		const told = routine?.owner === input.owner || thread.shared === true;
+		if (outcome.paused !== undefined && routine !== undefined && running(routine)) {
+			routine.paused = true;
 			if (told) {
-				schedule.pausedBy = { reason: outcome.paused, at: now() };
+				routine.pausedBy = { reason: outcome.paused, at: now() };
 			}
-			delete schedule.clock;
+			delete routine.clock;
 		}
 		await offerRunTools(tx, input.conversation, false);
 		const capped = outcome.state === "failed" && (outcome.limit === "family" || outcome.limit === "person");
@@ -219,7 +217,7 @@ export function scheduledRuns(
 
 	/**
 	 * Tell whom a run concerns how it went, on their devices, each in its language. Someone's run now tells them alone; a
-	 * person's schedule tells them; the family's tells everyone who did not mute it, everyone when a card waits for an
+	 * person's routine tells them; the family's tells everyone who did not mute it, everyone when a card waits for an
 	 * answer, and only who last changed it when it failed. Nothing for a run with nothing to report, or stopped, nor for
 	 * one a page of theirs shows.
 	 */
@@ -230,7 +228,7 @@ export function scheduledRuns(
 		}
 		try {
 			const thread = await threadOf(input.conversation);
-			const schedule = await scheduleOf(input);
+			const routine = await routineOf(input);
 			const told = (person: string): boolean => {
 				if (!readable(thread, person) || readers.reads(person, input.conversation)) {
 					return false;
@@ -242,9 +240,9 @@ export function scheduledRuns(
 					return person === input.owner;
 				}
 				if (state === "failed") {
-					return person === (schedule?.changedBy ?? input.changedBy);
+					return person === (routine?.changedBy ?? input.changedBy);
 				}
-				return state === "waiting" || schedule?.muted?.includes(person) !== true;
+				return state === "waiting" || routine?.muted?.includes(person) !== true;
 			};
 			const devices = (await harness.snapshot(Push, context))?.devices.filter((device) => told(device.person)) ?? [];
 			await deliver(devices, (language) => ({
@@ -262,5 +260,5 @@ export function scheduledRuns(
 		}
 	}
 
-	return { conversationFor: runConversation, run: runScheduled, settle: settleRun, notify: notifyRun };
+	return { conversationFor: runConversation, run: runRoutine, settle: settleRun, notify: notifyRun };
 }

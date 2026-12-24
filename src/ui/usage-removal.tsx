@@ -125,7 +125,7 @@ export function RemovalView({
 			</div>
 		);
 	}
-	const { name, conversations, notes, projects, schedules, apps } = removal;
+	const { name, conversations, notes, projects, routines, apps } = removal;
 	const refused = mistyped !== undefined;
 	return (
 		<div>
@@ -147,7 +147,7 @@ export function RemovalView({
 						...counted(language, conversations.private, "usageRemoveChatsOne", "usageRemoveChatsMany"),
 						...counted(language, notes, "usageRemoveNotesOne", "usageRemoveNotesMany"),
 						...counted(language, projects, "usageRemoveProjectsOne", "usageRemoveProjectsMany"),
-						...counted(language, schedules.own, "usageRemoveTasksOne", "usageRemoveTasksMany"),
+						...counted(language, routines.own, "usageRemoveTasksOne", "usageRemoveTasksMany"),
 						...counted(language, apps.own, "usageRemoveAppsOne", "usageRemoveAppsMany"),
 						t(language, "usageRemoveRest"),
 					]}
@@ -156,7 +156,7 @@ export function RemovalView({
 					title={t(language, "usageRemoveYours")}
 					lines={[
 						...counted(language, conversations.shared, "usageRemoveSharedOne", "usageRemoveSharedMany"),
-						...counted(language, schedules.family, "usageRemoveFamilyTasksOne", "usageRemoveFamilyTasksMany"),
+						...counted(language, routines.family, "usageRemoveFamilyTasksOne", "usageRemoveFamilyTasksMany"),
 					]}
 				/>
 				<RemovalPart
