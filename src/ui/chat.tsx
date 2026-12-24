@@ -84,10 +84,10 @@ export function Entries(props: EntriesProps) {
 		});
 	});
 	if (nodes.every((node) => node === null)) {
-		return <div class="space-y-5" data-empty="true" />;
+		return <div class="transcript" data-empty="true" />;
 	}
 	return (
-		<div class="space-y-5" data-empty="false">
+		<div class="transcript" data-empty="false">
 			{nodes}
 		</div>
 	);

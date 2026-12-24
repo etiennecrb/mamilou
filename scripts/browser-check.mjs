@@ -17,7 +17,7 @@
 // as a page comes back to the foreground while its stream reconnects; and a person removed from the family once their
 // address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a finger
 // pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the contexts
-// take turns with (`withApp`).
+// take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -489,6 +489,60 @@ async function ownFixtures(browser, base, slot) {
 	const withLength = new URL(lengthy.url()).pathname;
 	await context.close();
 	return { list, withLength };
+}
+
+/** The most elements a letter typed, or a word more of an answer, may have Chrome style again (`checkCost`). */
+const RESTYLED_MAX = 1200;
+
+/**
+ * What a letter typed and a word more of an answer cost in a long conversation on an emulated phone: how many elements
+ * Chrome styles again for each. Conversation `path` is made long on the page, by copies of its own turns. Counted
+ * rather than timed, so a busy machine changes nothing. A rule of the stylesheet that ties the whole page to any change
+ * in it, as a `:has()` above a `::placeholder` does, fails here: it once froze a phone for seconds as an answer came. So
+ * does a turn far from the screen that is drawn all the same.
+ * Chrome traces one page at a time, so this runs before the contexts.
+ */
+async function checkCost(browser, base, path) {
+	const context = await browser.newContext(devices["Pixel 7"]);
+	const page = await open(context, `${base}${path}`);
+	const elements = await page.evaluate(() => {
+		const list = document.querySelector("#entries > *");
+		const turns = [...list.children];
+		while (document.querySelectorAll("*").length < 8000) {
+			list.prepend(...turns.map((turn) => turn.cloneNode(true)));
+		}
+		document.getElementById("scroller").scrollTop = document.getElementById("scroller").scrollHeight;
+		return document.querySelectorAll("*").length;
+	});
+	await page.locator("#composer textarea[name=text]").tap();
+	await page.keyboard.insertText("a");
+	await page.waitForTimeout(500);
+	const restyled = async (change) => {
+		await browser.startTracing(page, { categories: ["devtools.timeline"] });
+		await change();
+		await page.waitForTimeout(300);
+		const { traceEvents } = JSON.parse((await browser.stopTracing()).toString());
+		return traceEvents
+			.filter((event) => event.name === "UpdateLayoutTree")
+			.reduce((sum, event) => sum + (event.args.elementCount ?? 0), 0);
+	};
+	const letter = await restyled(() => page.keyboard.insertText("b"));
+	const word = await restyled(() =>
+		page.evaluate(() => {
+			const text = document.createElement("p");
+			text.textContent = "word";
+			document.getElementById("live").append(text);
+		}),
+	);
+	const farDrawn = await page.evaluate(() =>
+		document.querySelector("#entries .turn .md").checkVisibility({ contentVisibilityAuto: true }),
+	);
+	await context.close();
+	check(
+		"chromium Pixel: a letter typed and a word of an answer restyle little of a long conversation, whose far turns wait",
+		letter > 0 && letter <= RESTYLED_MAX && word > 0 && word <= RESTYLED_MAX && !farDrawn,
+		`${letter} and ${word} of ${elements} elements, a far turn ${farDrawn ? "drawn" : "not drawn"}`,
+	);
 }
 
 /**
@@ -3068,14 +3122,17 @@ async function sweep(
 	const updated = await topIn(lastAsked);
 	await lastAsked.locator("form[data-edit] textarea").press("Escape");
 	const early = messages.nth(1);
-	await lengthy.evaluate(() => {
-		const scroller = document.getElementById("scroller");
-		const message = document.querySelectorAll("#entries .own-message")[1];
-		if (scroller && message) {
-			scroller.scrollTop += message.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 120;
-		}
-	});
-	await lengthy.waitForTimeout(300);
+	// Again once there: the turns near it then have their own heights, not the ones guessed.
+	for (let times = 0; times < 2; times++) {
+		await lengthy.evaluate(() => {
+			const scroller = document.getElementById("scroller");
+			const message = document.querySelectorAll("#entries .own-message")[1];
+			if (scroller && message) {
+				scroller.scrollTop += message.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 120;
+			}
+		});
+		await lengthy.waitForTimeout(300);
+	}
 	const up = await scrolled();
 	await openEditor(early);
 	await lengthy.waitForTimeout(300);
@@ -3105,6 +3162,10 @@ async function sweep(
 				const start = starts[Math.min(2, starts.length - 1)];
 				if (!start) {
 					return { error: "no answer to go back to the start of" };
+				}
+				let question = start.closest(".turn").previousElementSibling;
+				while (question && !question.matches(".own-message")) {
+					question = question.previousElementSibling;
 				}
 				window.growTranscript = () => {
 					const room = document.createElement("div");
@@ -3140,14 +3201,12 @@ async function sweep(
 						scroller.scrollTop -= 300;
 						wentBack = true;
 					}
-					const top = Math.round(scroller.scrollTop);
+					// Where the reader sees the question, not how far the transcript is scrolled: that changes too, with
+					// nothing moving on the screen, as the turns above it take their own heights.
+					const top = Math.round(question?.getBoundingClientRect().top ?? scroller.scrollTop);
 					still = top === last ? still + 1 : 0;
 					last = top;
 					places.add(top);
-				}
-				let question = start.closest(".turn").previousElementSibling;
-				while (question && !question.matches(".own-message")) {
-					question = question.previousElementSibling;
 				}
 				const header = Number.parseFloat(getComputedStyle(scroller).paddingTop) || 0;
 				const at = question?.getBoundingClientRect().top;
@@ -3662,6 +3721,7 @@ try {
 		seed(seeding, base),
 		...["1280", "390", "phone"].map((slot) => ownFixtures(seeding, base, slot)),
 	]);
+	await checkCost(seeding, base, owned[2].withLength);
 	await seeding.close();
 	const pages = await pagesOf(base);
 	for (const engine of engines) {

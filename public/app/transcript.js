@@ -352,6 +352,26 @@ export function openAtEnd() {
 	questionCount = questions().length;
 	anchor = questionCount;
 	followNew();
+	settle();
+}
+
+// Opened, the transcript's end moves for a moment: the turns near it take their own heights as they are drawn, in the
+// place of the guessed ones (the CSS), and so do its pictures. It stays at its end meanwhile, until the reader touches
+// anything.
+const TAKING_OVER = ["pointerdown", "touchstart", "wheel", "keydown"];
+const settling = new ResizeObserver(() => followNew());
+
+function settle() {
+	settling.disconnect();
+	for (const id of ["entries", "live"]) {
+		const part = document.getElementById(id);
+		if (part) {
+			settling.observe(part);
+		}
+	}
+	for (const type of TAKING_OVER) {
+		addEventListener(type, () => settling.disconnect(), { capture: true, once: true, passive: true });
+	}
 }
 
 function syncJump() {
@@ -388,9 +408,10 @@ document.addEventListener(
 		if (Math.abs(top - lastTop) >= 1) {
 			const distance = endOf(el) - top;
 			// Content that got shorter pulls the position up, to its new end or to where the browser keeps what was in
-			// view (an answered question card folding into its record, say): the browser's doing, not the reader's, so
-			// it neither stops following nor drops the question it stops at.
-			const pulled = top < lastTop && (distance < 1 || el.scrollHeight < lastHeight);
+			// view (an answered question card folding into its record, a turn drawn shorter than guessed): the browser's
+			// doing, not the reader's, so it neither stops following nor drops the question it stops at. With a finger
+			// on the transcript, any move is the reader's.
+			const pulled = !touching && top < lastTop && (distance < 1 || el.scrollHeight < lastHeight);
 			if (!pulled) {
 				// The reader's own scroll: up and away from the end stops following, back at the end resumes it.
 				follow = distance < NEAR_END && !(top < lastTop && distance > 1);
