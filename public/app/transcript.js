@@ -228,30 +228,35 @@ export function reveal(node) {
 // which way they went and where they landed: from a screen short of a far place, so that it is as short however far,
 // and at once when the reader asks for less motion. Until it arrives, or its scroll events stop coming, they are the
 // page's own and following waits; then following catches up with what came meanwhile. Its arrival is watched for, not
-// `scrollend`, which not every browser in use sends and none sends when nothing moved. The reader taking over ends the
-// glide where it is: a wheel or a finger, or any scroll back the other way (the scrollbar, a key, a screen reader, the
-// browser's find), which a glide never makes, unless the content's height changed: the browser keeping what is in view
-// as content changes moves the position too.
+// `scrollend`, which not every browser in use sends and none sends when nothing moved. The turns on its way take their
+// own heights as they are drawn, in the place of the guessed ones (the CSS), which moves the place it goes to: it is
+// asked where that is as it goes, and as it arrives. The reader taking over ends the glide where it is: a wheel or a
+// finger, or any scroll back the other way (the scrollbar, a key, a screen reader, the browser's find), which a glide
+// never makes, unless the content's height changed: the browser keeping what is in view as content changes moves the
+// position too.
 /** Without a scroll event for this long, a glide has stopped short, cut by the browser or the reader. */
 const GLIDE_QUIET_MS = 200;
 /**
- * The glide going on: where it goes, where it last was and how tall the content was then, and the wait for its next
- * scroll event.
+ * The glide going on: what says where it goes (`where`) and where that was, where it last was and how tall the content
+ * was then, and the wait for its next scroll event.
  */
 let gliding;
 
-function glide(el, top) {
+/** Where `where` says, as far as the transcript goes. */
+const within = (el, where) => Math.max(0, Math.min(endOf(el), where(el)));
+
+function glide(el, where) {
 	stopGlide();
-	const target = Math.max(0, Math.min(endOf(el), top));
+	const target = within(el, where);
 	const far = target - el.scrollTop;
 	if (!motion.matches || Math.abs(far) < 1) {
-		scrollTranscript(el, target);
+		arrive(where);
 		return;
 	}
 	if (Math.abs(far) > el.clientHeight) {
 		scrollTranscript(el, target - Math.sign(far) * el.clientHeight);
 	}
-	gliding = { target, last: el.scrollTop, height: el.scrollHeight, quiet: 0 };
+	gliding = { where, target, last: el.scrollTop, height: el.scrollHeight, quiet: 0 };
 	el.scrollTo({ top: target, behavior: "smooth" });
 	glideOn();
 }
@@ -260,6 +265,26 @@ function glide(el, top) {
 function glideOn() {
 	clearTimeout(gliding.quiet);
 	gliding.quiet = setTimeout(endGlide, GLIDE_QUIET_MS);
+}
+
+/** A glide's scroll event: it goes on, it has arrived, or the reader took over. */
+function onGlide(el) {
+	const { where, target, last, height } = gliding;
+	if ((el.scrollTop - last) * (target - last) < 0 && el.scrollHeight === height) {
+		takeOver();
+		return;
+	}
+	const now = within(el, where);
+	if (Math.abs(el.scrollTop - now) < 1) {
+		endGlide();
+		return;
+	}
+	if (Math.abs(now - target) >= 1) {
+		el.scrollTo({ top: now, behavior: "smooth" });
+	}
+	Object.assign(gliding, { target: now, last: el.scrollTop, height: el.scrollHeight });
+	glideOn();
+	syncJump();
 }
 
 /** Forgets the glide, without anything else. */
@@ -272,13 +297,20 @@ function stopGlide() {
 
 /** The glide has arrived, or stopped: following catches up with what came while it went. */
 function endGlide() {
+	const { where } = gliding;
 	stopGlide();
+	arrive(where);
+	followNew();
+}
+
+/** Puts the transcript where `where` says, and holds it there. */
+function arrive(where) {
 	const el = scroller();
 	if (el) {
-		lastTop = el.scrollTop;
-		lastHeight = el.scrollHeight;
+		const put = () => scrollTranscript(el, within(el, where));
+		put();
+		hold(put);
 	}
-	followNew();
 }
 
 /** The reader takes over during a glide: it ends where it is, and following holds only at the end. */
@@ -291,6 +323,28 @@ function takeOver() {
 	lastTop = el.scrollTop;
 	lastHeight = el.scrollHeight;
 	followAtEnd();
+}
+
+// Where the page puts the transcript moves for a moment: the turns near take their own heights as they are drawn, and
+// so do their pictures. As it opens, at its end, and where a glide arrives, it stays there meanwhile, until the reader
+// touches anything or scrolls.
+const TAKING_OVER = ["pointerdown", "touchstart", "wheel", "keydown", "click"];
+let putBack;
+const resized = new ResizeObserver(() => putBack());
+
+/** Has `put` put the transcript in its place each time what it holds changes height, until the reader moves. */
+function hold(put) {
+	putBack = put;
+	resized.disconnect();
+	for (const id of ["entries", "live"]) {
+		const part = document.getElementById(id);
+		if (part) {
+			resized.observe(part);
+		}
+	}
+}
+for (const type of TAKING_OVER) {
+	addEventListener(type, () => resized.disconnect(), { capture: true, passive: true });
 }
 
 // The position that shows `node` at the top, or, when `tall` and it is taller than half the screen, with its end
@@ -307,6 +361,9 @@ function stopOf(el) {
 	return question ? topOf(el, question, true) : Number.POSITIVE_INFINITY;
 }
 
+/** Where following has the transcript: at its end, or where it stops. */
+const followed = (el) => Math.min(endOf(el), stopOf(el));
+
 /**
  * After content changed: a question that appeared while the reader follows becomes the one its answer stops at. A jump
  * the reader asked for glides there, `smooth`.
@@ -322,12 +379,15 @@ export function followNew(smooth) {
 	}
 	questionCount = count;
 	if (follow && !touching && !gliding) {
-		const stop = stopOf(el);
-		if (stop < el.scrollTop - 1) {
+		if (stopOf(el) < el.scrollTop - 1) {
 			// Already past it, as on a page opened at the end of a long answer: follow the end.
 			anchor = undefined;
 		}
-		(smooth === true ? glide : scrollTranscript)(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
+		if (smooth === true) {
+			glide(el, followed);
+		} else {
+			scrollTranscript(el, followed(el));
+		}
 	}
 	syncJump();
 }
@@ -354,26 +414,7 @@ export function openAtEnd() {
 	questionCount = questions().length;
 	anchor = questionCount;
 	followNew();
-	settle();
-}
-
-// Opened, the transcript's end moves for a moment: the turns near it take their own heights as they are drawn, in the
-// place of the guessed ones (the CSS), and so do its pictures. It stays at its end meanwhile, until the reader touches
-// anything.
-const TAKING_OVER = ["pointerdown", "touchstart", "wheel", "keydown"];
-const settling = new ResizeObserver(() => followNew());
-
-function settle() {
-	settling.disconnect();
-	for (const id of ["entries", "live"]) {
-		const part = document.getElementById(id);
-		if (part) {
-			settling.observe(part);
-		}
-	}
-	for (const type of TAKING_OVER) {
-		addEventListener(type, () => settling.disconnect(), { capture: true, once: true, passive: true });
-	}
+	hold(followNew);
 }
 
 function syncJump() {
@@ -393,17 +434,7 @@ document.addEventListener(
 			return;
 		}
 		if (gliding) {
-			const { target, last, height } = gliding;
-			if ((el.scrollTop - last) * (target - last) < 0 && el.scrollHeight === height) {
-				takeOver();
-			} else if (Math.abs(el.scrollTop - target) < 1) {
-				endGlide();
-			} else {
-				gliding.last = el.scrollTop;
-				gliding.height = el.scrollHeight;
-				glideOn();
-				syncJump();
-			}
+			onGlide(el);
 			return;
 		}
 		const top = el.scrollTop;
@@ -416,6 +447,10 @@ document.addEventListener(
 			// they come into view, does. With a finger on the transcript, any move is the reader's.
 			const shrank = lastHeight - el.scrollHeight;
 			const pulled = !touching && top < lastTop && (distance < 1 || lastTop - top <= shrank + 1);
+			if (Math.abs(top - lastTop) - Math.abs(shrank) >= 1) {
+				// Further than any change of height moves it, up or down: the reader leaves where the page holds it.
+				resized.disconnect();
+			}
 			if (!pulled) {
 				// The reader's own scroll: up and away from the end stops following, back at the end resumes it.
 				follow = distance < NEAR_END && !(top < lastTop && distance > 1);
@@ -514,7 +549,7 @@ document.addEventListener("click", (event) => {
 	}
 	stopFollowing();
 	const question = questionBefore(turn);
-	glide(el, question ? topOf(el, question, true) : topOf(el, turn, false));
+	glide(el, () => (question ? topOf(el, question, true) : topOf(el, turn, false)));
 	syncJump();
 });
 
