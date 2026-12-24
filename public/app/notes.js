@@ -1,18 +1,6 @@
-// The Notes page, a project's and the note pane: their live updates while the reader edits, the page search, and
-// checklists.
+// The Notes page, a project's and the note pane: their live updates while the reader edits, and the page search.
 import { unsaved } from "./forms.js";
 import { isTyping } from "./sidebar.js";
-
-// --- Checklists ----------------------------------------------------------------------------------------------
-// A box in a note's view, or in an excerpt the assistant showed, ticks its line at once (`data-note-line`, htmx posts
-// the change). The note's stream then draws it everywhere; a change refused, the line moved or ticked by someone else
-// meanwhile, or lost on the way, puts the box back as the server drew it last, which its attribute says (app/morph.js).
-document.addEventListener("htmx:afterRequest", (event) => {
-	const box = event.detail.elt;
-	if (box.matches?.("input[data-note-line]") && !event.detail.successful) {
-		box.checked = box.defaultChecked;
-	}
-});
 
 // --- Notes ---------------------------------------------------------------------------------------------------
 // The Notes page's content, a project's, and the note in the panel are morphed in from their streams, as a transcript

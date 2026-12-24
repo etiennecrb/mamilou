@@ -271,8 +271,14 @@ function drawTranscript(part, pieces) {
 	}
 }
 
-// What a change of the reader's own answers with takes a part past what its ETag says: it has none until its stream
-// draws it again. One such an answer draws whole says so as one the stream brings does.
+// A change of the reader's own, and what it answers with, take a part past what its ETag says: it has none until its
+// stream draws it again, at the next connection for a change that was lost on the way.
+document.addEventListener("htmx:beforeSend", ({ detail: { elt, requestConfig } }) => {
+	if (requestConfig.verb !== "get") {
+		elt.closest("[data-live]")?.removeAttribute("data-etag");
+	}
+});
+// One such an answer draws whole says so as one the stream brings does.
 document.addEventListener("htmx:afterSwap", (event) => {
 	const { target } = event.detail;
 	target?.closest?.("[data-etag]")?.removeAttribute("data-etag");

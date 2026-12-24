@@ -2,7 +2,7 @@
 // reached or the device is offline.
 import { syncAsk } from "./cards.js";
 import { composer, composing, settlePending, syncEmpty, syncSend } from "./composer.js";
-import { unsaved } from "./forms.js";
+import { succeeded, unsaved } from "./forms.js";
 import { reconnect } from "./live.js";
 import { unfinished } from "./navigate.js";
 import { applyPageFilter, editingNotes } from "./notes.js";
@@ -234,6 +234,26 @@ document.addEventListener("htmx:afterRequest", (event) => {
 		hideUnreachable();
 	}
 });
+// A control that saves as it changes, a switch, a connector's mode or a box of a note's list, shows what holds: a change
+// refused, the line moved or ticked by someone else meanwhile, or lost on the way, puts it back as the server drew it
+// last, which its attributes say (app/morph.js). Where no stream draws it again, in Settings, they say what was saved.
+document.addEventListener("htmx:afterRequest", (event) => {
+	const { elt, requestConfig } = event.detail;
+	if (!elt.matches?.('[hx-trigger="change"]')) {
+		return;
+	}
+	const box = elt.type === "checkbox";
+	if (!succeeded(event)) {
+		if (box) {
+			elt.checked = elt.defaultChecked;
+		}
+		for (const option of elt.options ?? []) {
+			option.selected = option.defaultSelected;
+		}
+	} else if (box && elt.closest("[data-live]") === null) {
+		elt.defaultChecked = requestConfig.formData.has(elt.name);
+	}
+});
 // A stream that reconnects at once, as after a restart or a phone's sleep, says nothing. One that is refused says why.
 document.addEventListener("live:down", (event) => {
 	if (!pageStream(event)) {
@@ -269,7 +289,7 @@ document.addEventListener("live:open", (event) => {
 // --- Offline -------------------------------------------------------------------------------------------------
 // Offline, the composer says so and Send waits: what is typed stays, in the draft too. Back online, the page connects
 // again at once: a stream that is down may wait half a minute for its next try, and one that is not known to be may be
-// all the same.
+// all the same, or know nothing of a change the reader made meanwhile, which was lost.
 export function syncOnline() {
 	document.body.dataset.offline = navigator.onLine ? "false" : "true";
 	syncSend();

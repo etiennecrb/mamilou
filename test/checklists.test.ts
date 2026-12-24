@@ -23,7 +23,7 @@ test("a checklist line is a box in a label with its text, which only a note's vi
 	const view = markdown("- [x] Milk\n- [ ] Bread <b>white</b>\n  - [ ] Sliced\n- Butter", "en", { note: 12 });
 	assert.match(
 		view,
-		/<li class="task"><label><input class="input" type="checkbox" checked name="done" value="true" data-note-line hx-post="\/notes\/12\/lines" hx-trigger="change" hx-swap="none" hx-vals="\{&quot;op&quot;:&quot;check&quot;,&quot;line&quot;:0,&quot;text&quot;:&quot;- \[x\] Milk&quot;\}"><span>Milk<\/span><\/label><\/li>/,
+		/<li class="task"><label><input class="input" type="checkbox" checked name="done" value="true" hx-post="\/notes\/12\/lines" hx-trigger="change" hx-swap="none" hx-vals="\{&quot;op&quot;:&quot;check&quot;,&quot;line&quot;:0,&quot;text&quot;:&quot;- \[x\] Milk&quot;\}"><span>Milk<\/span><\/label><\/li>/,
 	);
 	// The text stays escaped, in the label and in what the box posts; a nested line keeps its indent and its number.
 	assert.match(

@@ -107,7 +107,7 @@ function checkbox(done: boolean, checklist: Checklist | undefined, line: number 
 	}
 	const values = md.utils.escapeHtml(JSON.stringify({ op: "check", line: (checklist.offset ?? 0) + line, text }));
 	return (
-		`<label><input class="input" type="checkbox"${checked} name="done" value="true" data-note-line ` +
+		`<label><input class="input" type="checkbox"${checked} name="done" value="true" ` +
 		`hx-post="/notes/${checklist.note}/lines" hx-trigger="change" hx-swap="none" hx-vals="${values}"><span>`
 	);
 }
