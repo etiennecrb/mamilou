@@ -82,7 +82,7 @@ function PaneHeader({ back, language, children }: { back?: boolean; language: La
 /**
  * The panel: the overview; the viewer, which app/panel.js fills with a text file's preview (rendered by the server) or
  * a PDF's pages (drawn with PDF.js, which it loads only then, from the addresses the panel carries); the note pane; and
- * the screen pane. Which one shows, if any, is `data-panel` on the page's root (app/panel.js; `theme.js` reopens the
+ * the screen pane. Which one shows, if any, is `data-panel` on the page's view (app/panel.js; `theme.js` reopens the
  * overview before the first paint when it was open in this tab). In the app pinned to an iPhone's home screen, a
  * download would strand the reader: the file goes to the share sheet instead, as in the image viewer.
  */

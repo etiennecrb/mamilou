@@ -73,6 +73,8 @@ document.addEventListener("live:before", (event) => {
 });
 document.addEventListener("htmx:afterSettle", refreshNotes);
 document.addEventListener("focusout", () => setTimeout(refreshNotes, 0));
+// What waited on a page the reader went from comes with its stream as they come back to it.
+document.addEventListener("view:leave", () => staleNotes.clear());
 
 // --- Page search ----------------------------------------------------------------------------------------------
 // The Notes page's search and the Documents page's filter what they list by what each row carries (`data-search`: a
@@ -118,4 +120,8 @@ export function applyPageFilter() {
 		empty.hidden = query === "" || shown > 0;
 	}
 }
-pageSearch()?.addEventListener("input", applyPageFilter);
+document.addEventListener("input", (event) => {
+	if (event.target === pageSearch()) {
+		applyPageFilter();
+	}
+});

@@ -233,9 +233,9 @@ function YouSettings({ viewer, language }: { viewer: Viewer; language: Language 
 /**
  * Appearance: the theme and the language, each a segmented control. The theme is applied locally and immediately (a
  * cookie write plus a class change, `aria-pressed` on the choice). The language stays a link: its cookie is HttpOnly,
- * so the server sets it and redirects back to `next`, the page the dialog was opened at.
+ * so the server sets it and redirects back to the page the link is pressed on, which app/settings.js adds to it.
  */
-function AppearanceSettings({ next, language, theme }: { next: string; language: Language; theme: Theme }) {
+function AppearanceSettings({ language, theme }: { language: Language; theme: Theme }) {
 	return (
 		<div class="settings-card">
 			<SettingsRow label={t(language, "theme")} hint={t(language, "themeHint")}>
@@ -260,10 +260,7 @@ function AppearanceSettings({ next, language, theme }: { next: string; language:
 				{/* biome-ignore lint/a11y/useSemanticElements: older Safari lays out no fieldset as a flex box. */}
 				<div class="segmented" role="group" aria-label={t(language, "language")}>
 					{LANGUAGES.map((code) => (
-						<a
-							href={`/lang/${code}?next=${encodeURIComponent(next)}`}
-							aria-current={code === language ? "true" : undefined}
-						>
+						<a href={`/lang/${code}`} aria-current={code === language ? "true" : undefined}>
 							{t(language, code === "en" ? "languageEnglish" : "languageFrench")}
 						</a>
 					))}
@@ -348,17 +345,7 @@ function PushSettings({ pushKey, language }: { pushKey: string; language: Langua
  * A new setting is a row in one of them, or a new section with its tab; the dialog shell, the sidebar's foot and the
  * generic `data-dialog-open` / `data-dialog-close` hooks in `public/app/dialogs.js` stay put.
  */
-export function SettingsDialog({
-	next,
-	language,
-	theme,
-	viewer,
-}: {
-	next: string;
-	language: Language;
-	theme: Theme;
-	viewer?: Viewer;
-}) {
+export function SettingsDialog({ language, theme, viewer }: { language: Language; theme: Theme; viewer?: Viewer }) {
 	const sections: { id: string; title: string; Icon: typeof SunIcon; body: () => Child }[] = [];
 	if (viewer !== undefined) {
 		sections.push({
@@ -372,7 +359,7 @@ export function SettingsDialog({
 		id: "settings-appearance",
 		title: t(language, "appearance"),
 		Icon: SunIcon,
-		body: () => <AppearanceSettings next={next} language={language} theme={theme} />,
+		body: () => <AppearanceSettings language={language} theme={theme} />,
 	});
 	const pushKey = viewer?.pushKey;
 	if (pushKey !== undefined) {

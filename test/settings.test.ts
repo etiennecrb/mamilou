@@ -5,13 +5,13 @@ import { SettingsDialog } from "../src/ui/settings.tsx";
 import { html } from "./render-fixture.ts";
 
 test("the settings dialog holds the language and theme controls", async () => {
-	const out = await html(SettingsDialog({ next: "/c/1", language: "fr", theme: "dark" }));
+	const out = await html(SettingsDialog({ language: "fr", theme: "dark" }));
 	assert.match(out, /<dialog id="settings-dialog" class="dialog settings-dialog" aria-labelledby="settings-title">/);
 	assert.ok(out.includes("Préférences"));
 	assert.ok(out.includes("Apparence"));
-	assert.match(out, /href="\/lang\/en\?next=%2Fc%2F1"/);
-	assert.match(out, /href="\/lang\/fr\?next=%2Fc%2F1"[^>]*aria-current="true"/);
-	assert.doesNotMatch(out, /href="\/lang\/en\?next=%2Fc%2F1" aria-current/);
+	// The page adds itself to the language's link, to come back to (app/settings.js).
+	assert.match(out, /<a href="\/lang\/en">/);
+	assert.match(out, /<a href="\/lang\/fr" aria-current="true">/);
 	// The theme is a segmented control, Light, Dark then System, its choice pressed; the language another, of links.
 	assert.deepEqual(
 		[...out.matchAll(/data-theme-set="([a-z]+)" aria-pressed="(true|false)"/g)].map((match) => [match[1], match[2]]),
@@ -34,7 +34,7 @@ test("the settings dialog holds the language and theme controls", async () => {
 test("Settings tells each person what they spent this month, in dollars written their language's way", async () => {
 	const viewer = { email: "marie@example.org", name: "Marie" };
 	const spendOf = async (spend: number | undefined, language: "en" | "fr") => {
-		const out = await html(SettingsDialog({ next: "/", language, theme: "system", viewer: { ...viewer, spend } }));
+		const out = await html(SettingsDialog({ language, theme: "system", viewer: { ...viewer, spend } }));
 		return /<span class="settings-row-label">(?:Your usage|Ta consommation)<\/span><div class="settings-row-hint">([^<]*)<\/div>/.exec(
 			out,
 		)?.[1];
@@ -55,7 +55,7 @@ test("Settings groups its sections under tabs, one shown at a time when wide, ea
 		connectors: [],
 		owner: true,
 	};
-	const out = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	const out = await html(SettingsDialog({ language: "fr", theme: "system", viewer }));
 	const tabs = [
 		...out.matchAll(
 			/<button type="button" role="tab" id="([a-z-]+)-tab" aria-controls="\1-panel" aria-selected="(true|false)" tabindex="(0|-1)"><svg[^>]*>.*?<\/svg>([^<]+)<\/button>/g,
@@ -95,20 +95,20 @@ test("Settings groups its sections under tabs, one shown at a time when wide, ea
 	);
 	assert.match(
 		out,
-		/<span class="settings-row-label">Langue<\/span>.*?<div class="settings-row-control"><div class="segmented"[^>]*><a href="\/lang\/en\?next=%2F"/s,
+		/<span class="settings-row-label">Langue<\/span>.*?<div class="settings-row-control"><div class="segmented"[^>]*><a href="\/lang\/en"/s,
 	);
 	// The owner's way to the connectors' catalog is a row with its chevron.
 	assert.match(out, /<a class="settings-row settings-row-link" href="\/connectors">.*?Gérer les connecteurs/s);
 
 	// No one signed in: Appearance alone, with no tabs to choose between.
-	const anonymous = await html(SettingsDialog({ next: "/", language: "en", theme: "dark", viewer: undefined }));
+	const anonymous = await html(SettingsDialog({ language: "en", theme: "dark", viewer: undefined }));
 	assert.doesNotMatch(anonymous, /role="tablist"/);
 	assert.match(anonymous, /<section class="settings-panel" id="settings-appearance-panel"[^>]*data-active="true">/);
 });
 
 test("Settings holds the notifications of this device, every line hidden until app/notifications.js knows which applies", async () => {
 	const viewer = { email: "marie@example.org", name: "Marie", pushKey: "BPublicKey" };
-	const settings = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	const settings = await html(SettingsDialog({ language: "fr", theme: "system", viewer }));
 	assert.match(settings, /<h3 id="settings-notifications" class="settings-heading">Notifications<\/h3>/);
 	assert.match(settings, /<div class="settings-panel-body" data-push="BPublicKey">/);
 	// A row for this device, named before app/notifications.js says which state it is in, so its card is never empty.
@@ -134,8 +134,8 @@ test("Settings holds the notifications of this device, every line hidden until a
 	assert.match(settings, /data-push-when="on" data-push-off="true" hidden="">Désactiver<\/button>/);
 	assert.match(settings, /role="status" data-push-result="sent" hidden="">Envoyé/);
 	assert.match(settings, /role="alert" data-push-result="failed" hidden="">Ça n’a pas marché/);
-	const english = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const english = await html(SettingsDialog({ language: "en", theme: "system", viewer }));
 	assert.match(english, /data-push-on="true" hidden="">Turn on<\/button>/);
-	const without = await html(SettingsDialog({ next: "/", language: "en", theme: "system" }));
+	const without = await html(SettingsDialog({ language: "en", theme: "system" }));
 	assert.doesNotMatch(without, /data-push/);
 });

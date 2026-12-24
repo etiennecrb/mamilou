@@ -1,6 +1,7 @@
 // The libraries' sections, the Documents page's and a project's: the files picked or dropped on one join its documents.
 import { requestFailed } from "./connection.js";
 import { chipOf, draggingFiles, sendFile } from "./uploads.js";
+import { viewOf } from "./view.js";
 
 /** One of a section's labels, which names `file`. */
 const labelled = (label, file) => (label ?? "").replace("{name}", () => file.name);
@@ -31,8 +32,10 @@ async function addFile(input, file) {
 		}
 	};
 	document.addEventListener("htmx:afterRequest", listen);
+	// Into its own page, which the person may have left meanwhile.
+	const target = viewOf(input).querySelector("#notes-main");
 	await htmx
-		.ajax("POST", action, { source: input, target: "#notes-main", swap: "morph:innerHTML", values: { file: value } })
+		.ajax("POST", action, { source: input, target, swap: "morph:innerHTML", values: { file: value } })
 		.catch(() => undefined);
 	document.removeEventListener("htmx:afterRequest", listen);
 	if (answer?.successful) {

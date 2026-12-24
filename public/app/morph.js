@@ -43,16 +43,7 @@ const keepsEditor = (name, node) =>
 const isOpenEditor = (node) =>
 	node.matches?.("form[data-edit]") && node.parentElement?.matches(".own-message[data-editing]");
 
-// The answer being read aloud keeps its controls' mark, which makes them say Stop reading (app/speech.js): the
-// server's HTML has none, and the next answer's snapshots morph the turn it is in. Only those controls: <body> names
-// their answer.
-const keepsReading = (name, node, mutation) =>
-	name === "data-reading" &&
-	mutation === "remove" &&
-	node.dataset?.speak !== undefined &&
-	node.dataset.speak === document.body.dataset.reading;
-
-const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor, keepsReading];
+const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor];
 
 // A line the page writes in keeps what it says while it shows, since the server's HTML draws it hidden and empty: why a
 // limit refused a button (app/messages.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in

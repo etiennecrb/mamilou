@@ -2,13 +2,14 @@
 // button's data-lang). Only a voice that runs on the device (localService) reads: Chrome's "Google" voices and Edge's
 // "Online" ones send the text to their maker, and where the family's data goes is the owner's choice, not the
 // browser's. The languages the device has such a voice for are listed on <html> (data-voices), which the stylesheet
-// reads to show each item or not. Where the owner set a cloud voice (data-cloud-voice on <html>) and the browser has
+// reads to show each item or not. Where the owner set a cloud voice (data-cloud-voice on the view) and the browser has
 // Web Audio (data-web-audio, set here), it reads instead, through Mamilou's server, and the device's voice takes over
 // from the first piece that fails. The answer being read is named on <body> (data-reading), which shows Stop reading
-// over the composer: the transcript's snapshots morph #entries whole, and would drop anything set inside it. The
-// answer's button names it (data-speak), and stops it too; a phone's menu presses that button (app/messages.js).
-// One answer is read at a time, the page's (speechSynthesis is), until it ends, is stopped, or the page goes away.
+// at the bottom of whichever page is open. The answer's button names it (data-speak), and stops it too; a phone's menu
+// presses that button (app/messages.js). One answer is read at a time, the page's (speechSynthesis is), until it ends,
+// is stopped, or the app goes away: the reader goes from page to page as they listen.
 import { announce } from "./transcript.js";
+import { addressOf, view } from "./view.js";
 
 const synth = window.speechSynthesis;
 /** The most characters one utterance says: Chrome cuts one off after about 15 seconds. */
@@ -24,8 +25,8 @@ const BLOCK = /^(P|LI|UL|OL|H[1-6]|BLOCKQUOTE|TABLE|TR|TD|TH|DL|DT|DD|DIV|HR|BR)
 /** The device's own voices. */
 let voices = [];
 /**
- * The answer being read: its controls' name for it (data-speak), its utterances, held so Chrome does not collect one
- * before it ends, and with the cloud voice what stops its requests and its audio.
+ * The answer being read: its button's name for it (data-speak), its page's address, its utterances, held so Chrome
+ * does not collect one before it ends, and with the cloud voice what stops its requests and its audio.
  */
 let reading;
 /** The page's one AudioContext, made or woken within a click, as iOS asks. */
@@ -190,10 +191,10 @@ function speakOnDevice(chunks, language, done) {
 /**
  * One request's audio from the cloud voice, decoded; a refusal keeps the server's words when they are for the person.
  */
-async function cloudAudio(lines, signal) {
+async function cloudAudio(lines, { address, controller: { signal } }) {
 	const response = await fetch("/speech", {
 		method: "POST",
-		headers: { "HX-Request": "true", "Content-Type": "application/json", "HX-Current-URL": location.href },
+		headers: { "HX-Request": "true", "Content-Type": "application/json", "HX-Current-URL": address },
 		body: JSON.stringify({ text: lines.join("\n") }),
 		signal,
 	});
@@ -240,7 +241,7 @@ function play(buffer) {
  */
 async function speakInCloud(chunks, language, waking) {
 	const own = session;
-	const { signal } = reading.controller;
+	const about = reading;
 	// Audio that does not run would never end a piece, while each is paid for: nothing is asked for until it does.
 	await Promise.race([waking, new Promise((resolve) => setTimeout(resolve, WAKE_MS))]);
 	if (own !== session) {
@@ -251,7 +252,7 @@ async function speakInCloud(chunks, language, waking) {
 		return;
 	}
 	const fetchAt = (index) => {
-		const fetched = cloudAudio(chunks[index], signal);
+		const fetched = cloudAudio(chunks[index], about);
 		// Dropped unawaited when the reading stops first.
 		fetched.catch(() => {});
 		return fetched;
@@ -307,10 +308,8 @@ function fallBack(chunks, language, reason) {
 
 const stopControl = () => document.getElementById("stop-reading");
 /** Whether the owner set a cloud voice and this browser can play it, as the stylesheet reads it to show the item. */
-const cloudVoice = () => {
-	const { dataset } = document.documentElement;
-	return dataset.cloudVoice !== undefined && dataset.webAudio !== undefined;
-};
+const cloudVoice = () =>
+	view().dataset.cloudVoice !== undefined && document.documentElement.dataset.webAudio !== undefined;
 
 /**
  * Reads `item`'s answer aloud, after stopping any other: with the cloud voice where there is one, else the device's.
@@ -324,7 +323,7 @@ function start(item) {
 	if (blocks.length === 0 || !(cloud || device)) {
 		return;
 	}
-	reading = { answer: item.dataset.speak };
+	reading = { answer: item.dataset.speak, address: addressOf(view()) };
 	if (cloud) {
 		// Within the click, as iOS asks: the audio, and the device's voice, which may have to take over.
 		audio ??= new AudioContext();
@@ -341,20 +340,14 @@ function start(item) {
 			() => stop(),
 		);
 	}
-	markControls();
+	markButton(reading.answer, true);
 	document.body.dataset.reading = reading.answer;
 	announce(stopControl()?.dataset.startedLabel ?? "");
 }
 
-/** The controls that read `answer` aloud: its menu's item and, on a wide screen, its own button. */
-const controlsOf = (answer) => document.querySelectorAll(`[data-speak="${CSS.escape(answer)}"]`);
-
-/** Marks the controls of the answer being read, which then say Stop reading. */
-function markControls() {
-	for (const control of controlsOf(reading.answer)) {
-		control.dataset.reading = "";
-	}
-}
+/** Has the button of `answer`, where the page shows it, say Stop reading while it `isRead`, and Read aloud after. */
+const markButton = (answer, isRead) =>
+	document.querySelector(`[data-speak="${CSS.escape(answer)}"]`)?.toggleAttribute("data-reading", isRead);
 
 /** Ends the reading, if one goes on, at once; `said`, when the reader stopped it, says so. */
 function stop(said = false) {
@@ -367,9 +360,7 @@ function stop(said = false) {
 	controller?.abort();
 	source?.stop();
 	synth?.cancel();
-	for (const control of controlsOf(answer)) {
-		delete control.dataset.reading;
-	}
+	markButton(answer, false);
 	delete document.body.dataset.reading;
 	if (said) {
 		announce(stopControl()?.dataset.stoppedLabel ?? "");
@@ -400,14 +391,17 @@ document.addEventListener("click", (event) => {
 	}
 });
 
-// A snapshot that drew the answer's turn anew, rather than morphing it, brings its controls without the mark.
-document.addEventListener("live:drawn", () => {
-	if (reading !== undefined) {
-		markControls();
-	}
-});
+// The server's HTML knows nothing of the reading: the answer's turn as it is drawn again, and its page as the reader
+// comes back to it, have the button say so at once.
+for (const drawn of ["live:drawn", "view:open"]) {
+	document.addEventListener(drawn, () => {
+		if (reading !== undefined) {
+			markButton(reading.answer, true);
+		}
+	});
+}
 
-// Leaving the page, or hiding it, stops the reading: the browser would read on over another page or app.
+// Closing the app, or hiding it, stops the reading: the browser would read on over another site or app.
 addEventListener("pagehide", () => stop());
 document.addEventListener("visibilitychange", () => {
 	if (document.hidden) {

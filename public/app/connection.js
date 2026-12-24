@@ -8,6 +8,7 @@ import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
 import { syncThreads, syncTitle } from "./sidebar.js";
 import { enterNew, followNew, holdEnd, reopenDetails, syncBusy } from "./transcript.js";
+import { view } from "./view.js";
 
 // --- What the stream brings -----------------------------------------------------------------------------------
 // The server draws a part of the page knowing nothing of what the reader did with it: once drawn (app/live.js), the page
@@ -61,13 +62,8 @@ document.addEventListener("visibilitychange", () => {
 	reconnect({ down: shownAt - hiddenAt < AWAY_MS });
 });
 
-// The page's own stream, on its body; the note pane's has its own, which says nothing of the page's.
-export const pageStream = (event) => event.target === document.body;
-
-/** Whether the page shows a conversation, at `/c/<id>`. */
-export function onConversationPage() {
-	return /^\/c\/\d+$/.test(location.pathname);
-}
+// The page's own stream, on its view; the note pane's has its own, which says nothing of the page's.
+export const pageStream = (event) => event.target === view();
 
 /**
  * Whether reloading would lose what the reader is writing: in the composer, a message's editor, a question's or an
@@ -104,6 +100,8 @@ document.addEventListener("live:outdated", (event) => {
 // refusals, which the page shows where they belong; the composer says itself that a message could not be sent.
 const toaster = () => document.getElementById("toaster");
 const UNANSWERED = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
+/** Whether a request answered with `status` got no answer of Mamilou's: 0 when nothing came back. */
+const unanswered = (status) => UNANSWERED.has(status);
 const STREAM_GRACE_MS = 3000;
 // Coming back to the foreground, a phone wakes its network while the stream reconnects: what fails meanwhile is the
 // wake, not Mamilou. For a while after the page shows again or the device comes back online, nothing says she cannot
@@ -134,6 +132,14 @@ function showToast(kind) {
 		action: action && { label: action, href: location.href },
 	});
 }
+
+// A toast's action signs in again: loading the page asks for it, then comes back here.
+document.addEventListener("click", (event) => {
+	if (event.target.closest?.("#toaster a")) {
+		event.preventDefault();
+		location.reload();
+	}
+});
 
 function showUnreachable() {
 	if (document.visibilityState === "hidden" || resumeTimer !== undefined) {
@@ -177,6 +183,9 @@ let sentElsewhere = false;
 document.addEventListener("htmx:afterRequest", (event) => {
 	sentElsewhere ||= event.detail.keepIndicators === true;
 });
+document.addEventListener("view:open", () => {
+	sentElsewhere = false;
+});
 addEventListener("pageshow", (event) => {
 	if (!event.persisted) {
 		return;
@@ -191,7 +200,7 @@ addEventListener("pageshow", (event) => {
 
 /** A request that failed with `status`, 0 when nothing came back. */
 export function requestFailed(status, own = true) {
-	if (!navigator.onLine || UNANSWERED.has(status)) {
+	if (!navigator.onLine || unanswered(status)) {
 		gatewayFailed ||= resumeTimer !== undefined && status !== 0;
 		showUnreachable();
 		// Once the sign-in ended, nothing gets an answer, while the stream opened before goes on: a new one says why.

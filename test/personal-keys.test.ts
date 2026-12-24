@@ -298,7 +298,6 @@ async function annsSignIn(keys: Keys) {
 async function annsSettings(keys: Keys): Promise<string> {
 	return String(
 		await SettingsDialog({
-			next: "/",
 			language: "en",
 			theme: "system",
 			viewer: { email: ANN, name: "Ann", connectors: await keys.keeper.of(ANN).settings() },

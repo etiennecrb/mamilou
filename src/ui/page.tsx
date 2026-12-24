@@ -112,7 +112,6 @@ function ListPage({
 			{...open}
 			title={title}
 			stream={`${path}/stream`}
-			next={path}
 			header={<NotesHeader title={title} />}
 			menu={menu}
 			panel={panel}
@@ -224,7 +223,6 @@ export function AppPage({
 			pageOpen="apps"
 			title={title}
 			stream={`${path}/stream`}
-			next={path}
 			header={<NotesHeader title={title} />}
 			back="/apps"
 		>

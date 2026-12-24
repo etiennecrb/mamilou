@@ -12,44 +12,38 @@
 	window.syncThemeClass = apply;
 })();
 
-// The panel beside a conversation stays open from one page to the next in this tab, on a screen wide enough to show it
-// beside the transcript: app/panel.js keeps the key, and this opens it before the first paint, so the transcript does not
-// jump. A narrower screen shows it as a sheet over the page, which always starts closed, and so do the pages whose
-// panel is only a viewer (a note's, a project's).
+// What the reader left open in this tab opens as the parser reaches it, before the first paint, where the page's modules
+// would do it a moment later and move what is around it. The panel beside a conversation (app/panel.js keeps the key), on
+// a screen wide enough to show it beside the transcript: a narrower one shows it as a sheet over the page, which always
+// starts closed, and so do the pages whose panel is only a viewer (a note's, a project's). And the sidebar's Projects
+// fold (app/transcript.js's OPEN_KEY), which the server draws open only on a project's page and its conversations.
 (() => {
-	try {
-		const conversation = location.pathname.startsWith("/c/");
-		const open = JSON.parse(sessionStorage.getItem("panel") ?? "null") === "open";
-		if (conversation && open && matchMedia("(min-width: 64rem)").matches) {
-			document.documentElement.dataset.panel = "overview";
+	const recall = (key) => {
+		try {
+			return JSON.parse(sessionStorage.getItem(key) ?? "null");
+		} catch {
+			// Storage can be off, or hold garbage: all then starts as the server draws it.
+			return null;
 		}
-	} catch {
-		// Storage can be off; the panel then starts closed.
-	}
-})();
-
-// The sidebar's Projects fold, when the reader opened it in this tab (app/transcript.js's OPEN_KEY), opens as the
-// parser reaches it, before the first paint. The server draws it open only on a project's page and its conversations,
-// and app/transcript.js reopens it only once the page has run its modules: opening a conversation would show the
-// projects folded for a moment, then push the list down. The other details wait for app/transcript.js.
-(() => {
-	try {
-		const ids = JSON.parse(sessionStorage.getItem("open") ?? "[]");
-		if (!Array.isArray(ids) || !ids.includes("projects-fold")) {
-			return;
-		}
-	} catch {
-		// Storage can be off, or hold garbage: the fold then starts as the server draws it.
+	};
+	const ids = recall("open");
+	const folded = !(Array.isArray(ids) && ids.includes("projects-fold"));
+	const beside = location.pathname.startsWith("/c/") && matchMedia("(min-width: 64rem)").matches;
+	const closed = !(beside && recall("panel") === "open");
+	if (folded && closed) {
 		return;
 	}
 	const observer = new MutationObserver(() => {
 		const fold = document.getElementById("projects-fold");
-		if (fold instanceof HTMLDetailsElement) {
+		if (!folded && fold instanceof HTMLDetailsElement) {
 			fold.open = true;
 		}
-		// Once there, or once past the sidebar (with no active project, it has no fold), it is not waited for, so a long
-		// transcript is parsed unobserved; a page without a sidebar stops at the end of its parse.
-		if (fold instanceof HTMLDetailsElement || document.getElementById("sidebar")?.nextElementSibling) {
+		// The view comes after the sidebar, and its transcript, long as it may be, is parsed unobserved.
+		const view = document.getElementById("view");
+		if (view) {
+			if (!closed) {
+				view.dataset.panel = "overview";
+			}
 			observer.disconnect();
 		}
 	});

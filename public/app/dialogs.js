@@ -34,19 +34,35 @@ document.addEventListener("click", (event) => {
 	}
 });
 
-for (const dialog of document.querySelectorAll("dialog.dialog")) {
-	// Only a press that starts there: one that selects a field's words and ends past the dialog's edge is a click on the
-	// backdrop too, to the browser, and would take the words with the dialog.
-	let pressed;
-	dialog.addEventListener("pointerdown", (event) => {
-		pressed = event.target;
-	});
-	dialog.addEventListener("click", (event) => {
-		if (event.target === dialog && pressed === dialog) {
-			closeDialog(dialog);
-		}
-	});
-}
+// A click on a dialog itself is one on its backdrop, if the press started there too: one that selects a field's words
+// and ends past the dialog's edge is a click on the backdrop to the browser, and would take the words with the dialog.
+let pressed;
+document.addEventListener("pointerdown", (event) => {
+	pressed = event.target;
+});
+document.addEventListener("click", (event) => {
+	if (event.target === pressed && event.target.matches?.("dialog.dialog")) {
+		closeDialog(event.target);
+	}
+});
+
+/** The menus open in `within`, each of which closes itself (`close`). */
+export const openMenus = (within = document) =>
+	[...within.querySelectorAll('.dropdown-menu > [data-popover][aria-hidden="false"]')].map(
+		(popover) => popover.parentElement,
+	);
+
+// Nothing stays open over a page the reader goes from: its own dialogs and menus go with it, and the ones every page has
+// close, but where an answer sends the reader on, who may be in one meanwhile.
+document.addEventListener("view:leave", ({ target: left }) => {
+	const from = left.dataset.over === undefined ? document : left;
+	for (const dialog of from.querySelectorAll("dialog[open]")) {
+		closeDialog(dialog);
+	}
+	for (const menu of openMenus(left)) {
+		menu.close(false);
+	}
+});
 
 // --- Confirmations -------------------------------------------------------------------------------------------
 // A button with hx-confirm asks in the app's own dialog rather than the browser's prompt, which would block the page:

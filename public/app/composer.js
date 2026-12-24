@@ -1,9 +1,14 @@
 // The composer: what is typed and kept as a draft, the files a message takes, a message on its way until the transcript
 // has it, and the composer's place on the page. Its menus are app/composer-menus.js.
+//
+// What comes of a file or a message on its way is done in the composer it was for, `form`, in its own view, and only what
+// shows is done in the one shown.
+import { mouse } from "./browser.js";
 import { requestFailed } from "./connection.js";
 import { isAnswerForm, succeeded } from "./forms.js";
 import { enter, followFrom, questions } from "./transcript.js";
 import { chipOf, draggingFiles, sendFile } from "./uploads.js";
+import { addressOf, view, viewOf } from "./view.js";
 
 export const newRequestId = () =>
 	crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -14,18 +19,12 @@ export const newRequestId = () =>
 export function composer() {
 	return document.getElementById("composer");
 }
+const isComposer = (element) => element?.id === "composer";
 /** Whether `element` is one of the composer's fields: never on a page without one. */
-const inComposer = (element) => {
-	const form = composer();
-	return form !== null && element?.form === form;
-};
-const composerBlock = () => document.getElementById("composer-block");
+const inComposer = (element) => isComposer(element?.form);
 
-export function freshRequestId() {
-	const form = composer();
-	if (form) {
-		form.elements.requestId.value = newRequestId();
-	}
+function freshRequestId(form) {
+	form.elements.requestId.value = newRequestId();
 }
 
 // An unsent message belongs to the page it was typed on, not to the page's HTML: keep it in localStorage under the
@@ -34,7 +33,7 @@ export function freshRequestId() {
 const DRAFT_PREFIX = "draft:";
 /** A draft nobody came back to in this long is dropped, so threads left with one do not pile up in storage. */
 const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-const draftKey = () => `${DRAFT_PREFIX}${location.pathname}`;
+const draftKey = (form) => `${DRAFT_PREFIX}${viewOf(form).dataset.path}`;
 
 /** A stored draft as `{ text, at }`. A bare string is a draft saved before drafts carried their date. */
 function readDraft(raw) {
@@ -51,31 +50,27 @@ function readDraft(raw) {
 
 // A message on its way stays in the draft, before what is typed meanwhile, until the server has it: a page closed or
 // reloaded in between still has it.
-function saveDraft() {
-	const form = composer();
-	if (!form) {
-		return;
-	}
-	const text = withSent(form.elements.text.value);
+function saveDraft(form) {
+	const text = withSent(form);
 	try {
 		if (text.trim() === "") {
-			localStorage.removeItem(draftKey());
+			localStorage.removeItem(draftKey(form));
 		} else {
-			localStorage.setItem(draftKey(), JSON.stringify({ text, at: Date.now() }));
+			localStorage.setItem(draftKey(form), JSON.stringify({ text, at: Date.now() }));
 		}
 	} catch {
 		// Private mode or a full store: the draft is not persisted.
 	}
 }
 
-export function restoreDraft() {
-	const form = composer();
-	// A page restored from the back/forward cache still has its textarea: never overwrite what is newer.
-	if (form?.elements.text.value !== "") {
+function restoreDraft(form) {
+	// A view kept, or a page restored from the back/forward cache, still has its textarea: never overwrite what is newer,
+	// nor put back what is on its way.
+	if (form.elements.text.value !== "" || sent.has(form)) {
 		return;
 	}
 	try {
-		const raw = localStorage.getItem(draftKey());
+		const raw = localStorage.getItem(draftKey(form));
 		if (raw !== null) {
 			form.elements.text.value = readDraft(raw).text;
 		}
@@ -116,22 +111,22 @@ export function pruneDrafts() {
 // server answers with its chip, whose hidden input sends the file with the message, or with a chip that says why it
 // was refused. A file still uploading holds the send back, and its chip says how much has gone up: XMLHttpRequest
 // rather than fetch, which cannot tell.
-const fileList = () => document.getElementById("composer-files");
+const fileList = (form) => form.querySelector("#composer-files");
 const uploadPercent = new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "percent" });
 
 /** The files the message being written carries, and whether one is still uploading. */
-function attachments() {
-	const list = fileList();
+function attachments(form) {
+	const list = fileList(form);
 	return {
-		ready: list?.querySelectorAll("[data-upload]").length ?? 0,
-		uploading: list?.querySelector("[data-uploading]") != null,
+		ready: list.querySelectorAll("[data-upload]").length,
+		uploading: list.querySelector("[data-uploading]") !== null,
 	};
 }
 
-// A different set of files is a different message: it gets a new request ID, as edited text does.
-function attachmentsChanged() {
-	freshRequestId();
-	syncSend();
+// A message changed, its text or its files, is a new one.
+function changed(form) {
+	freshRequestId(form);
+	syncSend(form);
 }
 
 function uploadFailed(chip) {
@@ -147,18 +142,18 @@ function uploadFailed(chip) {
  * What the server checks a message's file against, the model the message would go out on: the page it is written on,
  * whose conversation's entry the server reads, and on a draft the entry picked, once the person picked one.
  */
-function uploadHeaders() {
-	const picked = composer()?.elements.model;
+function uploadHeaders(form) {
+	const picked = form.elements.model;
 	return {
-		"HX-Current-URL": location.href,
+		"HX-Current-URL": addressOf(viewOf(form)),
 		...(picked && !picked.disabled ? { "X-Model": encodeURIComponent(picked.value) } : {}),
 	};
 }
 
 function uploadFiles(files) {
-	const list = fileList();
+	const form = composer();
 	const template = document.getElementById("upload-chip");
-	if (!list || !template) {
+	if (!form || !template) {
 		return;
 	}
 	for (const file of files) {
@@ -172,24 +167,28 @@ function uploadFiles(files) {
 			);
 		}
 		const status = chip.querySelector("[data-status]");
-		list.appendChild(chip);
+		fileList(form).append(chip);
 		// Taking the chip off stops its upload (`uploadRequest`).
 		chip.uploadRequest = sendFile(
 			file,
 			// After the answer, a lost connection or the chip taken off.
 			(request) => {
-				if (chip.isConnected) {
-					// A refusal is a chip too; anything else (a proxy's error page, no answer at all) is a failed upload.
-					const answered = chipOf(request);
-					if (answered) {
-						chip.replaceWith(answered);
-					} else {
-						console.error("upload failed", request.status);
-						uploadFailed(chip);
-						requestFailed(request.status);
-					}
+				// The composer it is in by now, if it was not taken off: a new chat's hands it to its conversation's
+				// (`openComposer`).
+				const taker = chip.closest("#composer");
+				if (!taker) {
+					return;
 				}
-				attachmentsChanged();
+				// A refusal is a chip too; anything else (a proxy's error page, no answer at all) is a failed upload.
+				const answered = chipOf(request);
+				if (answered) {
+					chip.replaceWith(answered);
+				} else {
+					console.error("upload failed", request.status);
+					uploadFailed(chip);
+					requestFailed(request.status);
+				}
+				changed(taker);
 			},
 			// Rounded down, so 100 % means every byte is up and only the server's answer is left.
 			(sent) => {
@@ -198,20 +197,21 @@ function uploadFiles(files) {
 					status.textContent = status.dataset.progressLabel.replace("{percent}", () => uploadPercent.format(share));
 				}
 			},
-			uploadHeaders(),
+			uploadHeaders(form),
 		);
 	}
-	attachmentsChanged();
+	changed(form);
 }
 
 document.addEventListener("click", (event) => {
 	const remove = event.target.closest?.("[data-remove-file]");
 	if (remove) {
 		const chip = remove.closest(".file-chip");
+		const form = chip.closest("#composer");
 		// Off the page first: an aborted request ends at once, and a chip still there would show as failed.
-		chip?.remove();
-		chip?.uploadRequest?.abort();
-		attachmentsChanged();
+		chip.remove();
+		chip.uploadRequest?.abort();
+		changed(form);
 		focusComposer();
 		return;
 	}
@@ -274,20 +274,18 @@ document.addEventListener("drop", (event) => {
  * Whether there is a message to send: text or files, no file still on its way up, no message on its way already (htmx's
  * request class), and a network to send it on.
  */
-function readyToSend() {
-	const form = composer();
-	if (!form || !navigator.onLine || form.classList.contains("htmx-request")) {
+function readyToSend(form) {
+	if (!navigator.onLine || form.classList.contains("htmx-request")) {
 		return false;
 	}
-	const { ready, uploading } = attachments();
+	const { ready, uploading } = attachments(form);
 	return !uploading && (form.elements.text.value.trim() !== "" || ready > 0);
 }
 
 // The arrow stays muted until there is something to send.
-export function syncSend() {
-	const send = composer()?.querySelector("[data-send]");
-	if (send) {
-		send.disabled = !readyToSend();
+export function syncSend(form = composer()) {
+	if (form) {
+		form.querySelector("[data-send]").disabled = !readyToSend(form);
 	}
 }
 
@@ -336,17 +334,22 @@ function syncOpen(event) {
 }
 document.addEventListener("focusin", syncOpen);
 document.addEventListener("focusout", syncOpen);
+document.addEventListener("view:leave", () => {
+	delete composer()?.dataset.open;
+});
 if (document.activeElement === composer()?.elements.text) {
 	composer().dataset.open = "";
 }
 
+/** After the composer's words changed, typed or dictated: they are its draft, and the message is a new one. */
+export function written(form) {
+	saveDraft(form);
+	changed(form);
+}
 document.addEventListener("input", (event) => {
-	if (!inComposer(event.target)) {
-		return;
+	if (inComposer(event.target)) {
+		written(event.target.form);
 	}
-	saveDraft();
-	freshRequestId();
-	syncSend();
 });
 
 document.addEventListener("keydown", (event) => {
@@ -354,109 +357,146 @@ document.addEventListener("keydown", (event) => {
 	if (event.key !== "Enter" || !inComposer(box) || box.tagName !== "TEXTAREA") {
 		return;
 	}
-	if (event.shiftKey || event.isComposing || !matchMedia("(pointer: fine)").matches) {
+	if (event.shiftKey || event.isComposing || !mouse.matches) {
 		return;
 	}
 	event.preventDefault();
-	if (readyToSend()) {
+	if (readyToSend(box.form)) {
 		box.form.requestSubmit();
 	}
 });
 
-// The questions on the page when a message leaves: the one sent comes next, before or after the response. An answer to
-// a question card is a message too.
-let questionsAtSend = 0;
-// What the composer's message carried, its text, its files' chips and its request ID. It leaves the composer as it is
-// sent, for a pending copy at the end of the transcript, so what the reader types or attaches meanwhile is a new
-// message.
-let sentMessage;
-/** `typed` after the text of the message on its way, if there is one: what the composer held before it was sent. */
-const withSent = (typed) => [sentMessage?.text ?? "", typed].filter((text) => text.trim() !== "").join("\n");
-document.addEventListener("htmx:beforeRequest", (event) => {
-	const form = composer();
-	if (event.detail.elt === form || isAnswerForm(event.detail.elt)) {
-		questionsAtSend = questions().length;
+// The questions on the page when a message leaves, by the form it leaves from: the one sent comes next, before or after
+// the response. An answer to a question card is a message too.
+const questionsAtSend = new WeakMap();
+// What each composer's message on its way carried, its text, its files' chips and its request ID. It leaves the
+// composer as it is sent, for a pending copy at the end of the transcript, so what the reader types or attaches
+// meanwhile is a new message.
+const sent = new WeakMap();
+/** The composer's text, after that of the message on its way if there is one: what it held before that was sent. */
+const withSent = (form) =>
+	[sent.get(form)?.text ?? "", form.elements.text.value].filter((text) => text.trim() !== "").join("\n");
+document.addEventListener("htmx:beforeRequest", ({ detail: { elt: form } }) => {
+	if (!isComposer(form) && !isAnswerForm(form)) {
+		return;
 	}
-	if (event.detail.elt !== form) {
+	questionsAtSend.set(form, questions().length);
+	if (isAnswerForm(form)) {
 		return;
 	}
 	// htmx has read the form by now: emptying it changes nothing of what is sent.
-	sentMessage = {
+	const message = {
 		text: form.elements.text.value,
-		chips: [...(fileList()?.children ?? [])],
+		chips: [...fileList(form).children],
 		requestId: form.elements.requestId.value,
 	};
-	showPending(sentMessage);
+	sent.set(form, message);
+	showPending(message);
 	form.elements.text.value = "";
-	for (const chip of sentMessage.chips) {
+	for (const chip of message.chips) {
 		chip.remove();
 	}
-	saveDraft();
-	followFrom(questionsAtSend + 1);
+	saveDraft(form);
+	followFrom(questionsAtSend.get(form) + 1);
 });
 
 // While a message is on its way, Send is a spinner (app.css) that takes no second tap: htmx would queue it, and send
 // the emptied form once the first one is answered.
-document.addEventListener("htmx:beforeSend", (event) => {
-	if (event.detail.elt === composer()) {
-		syncSend();
+document.addEventListener("htmx:beforeSend", ({ detail: { elt } }) => {
+	if (isComposer(elt)) {
+		syncSend(elt);
 	}
 });
 
 document.addEventListener("htmx:afterRequest", (event) => {
-	const form = composer();
-	const answered = isAnswerForm(event.detail.elt);
-	if (event.detail.elt !== form && !answered) {
+	const form = event.detail.elt;
+	if (!isComposer(form) && !isAnswerForm(form)) {
 		return;
 	}
 	const successful = succeeded(event);
-	document.body.dataset.sendError = successful ? "false" : "true";
-	if (!answered) {
-		// A message the stream already brought was sent, whatever the answer says: its pending copy is gone, and it does
-		// not come back to the composer. One that failed does, before what the reader typed or attached meanwhile, as the
-		// composer held it; with something added, it is a new message.
-		if (!successful && dropPending(sentMessage?.requestId)) {
-			const added = isWriting();
-			form.elements.text.value = withSent(form.elements.text.value);
-			fileList()?.prepend(...sentMessage.chips);
-			form.elements.requestId.value = added ? newRequestId() : sentMessage.requestId;
-		} else if (successful) {
-			freshRequestId();
-			// A message sent again that had landed already brings no snapshot: the transcript holds it.
-			settlePending();
-			// Accepted, it shows in the next transcript snapshot, or the notice of a Stop that withdrew it does.
-			if (sentMessage !== undefined) {
-				pendingOf(sentMessage.requestId)?.setAttribute("data-sent", "");
-			}
-		}
-		sentMessage = undefined;
-		saveDraft();
+	viewOf(form).dataset.sendError = successful ? "false" : "true";
+	if (isComposer(form)) {
+		messageAnswered(form, successful);
 	}
-	if (successful) {
-		followFrom(questionsAtSend + 1);
-		if (!answered) {
+	if (successful && viewOf(form) === view()) {
+		followFrom(questionsAtSend.get(form) + 1);
+		if (isComposer(form)) {
 			focusComposer();
 		}
 	}
 	// Sent or not, Send is the arrow again; after the draft page's first message it spins on until the thread opens.
-	if (!answered) {
-		syncSend();
+	if (isComposer(form)) {
+		syncSend(form);
 	}
 });
+
+/** The composer `form` once its message is answered: it is empty of it, or holds it again when it failed. */
+function messageAnswered(form, successful) {
+	const message = sent.get(form);
+	const pending = pendingOf(form, message.requestId);
+	// A message the stream already brought was sent, whatever the answer says: its pending copy is gone, and it does
+	// not come back to the composer. One that failed does, before what the reader typed or attached meanwhile, as the
+	// composer held it; with something added, it is a new message.
+	if (!successful && pending) {
+		pending.remove();
+		const added = isWriting(form);
+		form.elements.text.value = withSent(form);
+		fileList(form).prepend(...message.chips);
+		form.elements.requestId.value = added ? newRequestId() : message.requestId;
+	} else if (successful) {
+		freshRequestId(form);
+		// Accepted, it shows in the next transcript snapshot, or the notice of a Stop that withdrew it does.
+		pending?.setAttribute("data-sent", "");
+	}
+	sent.delete(form);
+	saveDraft(form);
+	if (viewOf(form) === view()) {
+		// A message sent again that had landed already brings no snapshot: the transcript holds it.
+		settlePending();
+		syncEmpty();
+	}
+}
+
+// --- From one page to the next --------------------------------------------------------------------------------
+// The first message of a new chat ends its page, and the conversation it made opens a moment later: what the reader
+// types, attaches or says meanwhile goes on there.
+/** Whether the view `left` was a new chat whose message made the conversation that `opened` shows. */
+export const startedFrom = (left, opened) =>
+	left?.dataset.over !== undefined &&
+	left.dataset.over === opened.dataset.path &&
+	left.querySelector("#composer")?.classList.contains("htmx-request") === true;
+
+/** Has the composer of the view that opens hold what was being written for it: in the new chat `left`, or its draft. */
+export function openComposer(left) {
+	const form = composer();
+	if (!form) {
+		return;
+	}
+	if (startedFrom(left, view())) {
+		const before = left.querySelector("#composer");
+		const { value, selectionStart, selectionEnd } = before.elements.text;
+		form.elements.text.value = value;
+		form.elements.text.setSelectionRange(selectionStart, selectionEnd);
+		fileList(form).append(...fileList(before).children);
+		before.elements.text.value = "";
+		saveDraft(before);
+		saveDraft(form);
+	}
+	restoreDraft(form);
+	if (form.elements.requestId.value === "") {
+		freshRequestId(form);
+	}
+}
 
 // --- Pending messages -----------------------------------------------------------------------------------------
 // A message shows at the end of the transcript as it leaves, faded like a queued one, from the server's template. It
 // stays through every snapshot until one holds a message with its request ID, so an answer streaming meanwhile does not
-// make it flicker; a failed send takes it away. On the draft page, which has no stream, it stays until the thread
-// opens.
-const pendingList = () => document.getElementById("pending-messages");
+// make it flicker; a failed send takes it away. On the draft page, whose stream has no transcript, it stays until the
+// thread opens.
+const pendingIn = (shown) => [...(shown.querySelector("#pending-messages")?.children ?? [])];
 
 function showPending({ text, chips, requestId }) {
-	const list = pendingList();
 	const template = document.getElementById("pending-message");
-	if (!list || !template) {
-		return;
-	}
 	const message = template.content.firstElementChild.cloneNode(true);
 	message.dataset.requestId = requestId;
 	const said = message.querySelector("[data-pending-text]");
@@ -475,40 +515,32 @@ function showPending({ text, chips, requestId }) {
 	if (files.children.length === 0) {
 		files.remove();
 	}
-	list.append(message);
+	document.getElementById("pending-messages").append(message);
 	enter(message);
 	syncEmpty();
 }
 
-/** The pending copy of the message sent with `requestId`, if it still shows. */
-const pendingOf = (requestId) =>
-	[...(pendingList()?.children ?? [])].find((message) => message.dataset.requestId === requestId);
+/** The pending copy of the message `form` sent with `requestId`, if it still shows. */
+const pendingOf = (form, requestId) =>
+	pendingIn(viewOf(form)).find((message) => message.dataset.requestId === requestId);
 
-/** Takes away the pending copy of the message sent with `requestId`; whether it still showed. */
-function dropPending(requestId) {
-	const message = pendingOf(requestId);
-	message?.remove();
-	syncEmpty();
-	return message !== undefined;
-}
-
-/** Whether the reader is writing something: text or files in the composer. */
-function isWriting() {
-	// A page with no composer has nothing being written.
-	const text = composer()?.elements.text.value.trim() ?? "";
-	return text !== "" || (fileList()?.children.length ?? 0) > 0;
-}
+/** Whether something is written in the composer `form`: text or files. */
+const isWriting = (form) => form.elements.text.value.trim() !== "" || fileList(form).children.length > 0;
 
 /**
  * Whether the composer holds what a reload would lose: text or files, a recording until its text lands, or a message on
- * its way, which a failed send puts back. One the server has shows again after a reload.
+ * its way, which a failed send puts back. One the server has shows again after a reload. A page with no composer has
+ * nothing being written.
  */
-export const composing = () => isWriting() || composer()?.dataset.dictating !== undefined || sentMessage !== undefined;
+export function composing() {
+	const form = composer();
+	return form !== null && (isWriting(form) || form.dataset.dictating !== undefined || sent.has(form));
+}
 
 /** Whether `node`, a message a snapshot drew or what holds it, was showing as pending: it is not new to the reader. */
 export function wasPending(node) {
 	const message = node.matches("[data-request-id]") ? node : node.querySelector("[data-request-id]");
-	return message !== null && pendingOf(message.dataset.requestId) !== undefined;
+	return pendingIn(view()).some(({ dataset }) => dataset.requestId === message?.dataset.requestId);
 }
 
 /**
@@ -516,7 +548,7 @@ export function wasPending(node) {
  * transcript snapshot also takes away those the server accepted that it does not show: withdrawn by a Stop, say.
  */
 export function settlePending(region) {
-	for (const message of [...(pendingList()?.children ?? [])]) {
+	for (const message of pendingIn(view())) {
 		const id = CSS.escape(message.dataset.requestId);
 		const shown = document.querySelector(`#entries [data-request-id="${id}"], #live [data-request-id="${id}"]`);
 		if (shown || (region?.id === "entries" && message.dataset.sent !== undefined)) {
@@ -527,21 +559,20 @@ export function settlePending(region) {
 
 // --- Empty state and composer placement ---------------------------------------------------------------------
 // An empty conversation shows the centered hero with the composer; the first message moves it to the footer.
-const welcome = document.getElementById("welcome");
-const welcomeComposer = document.getElementById("welcome-composer");
-const footerComposer = document.getElementById("footer-composer");
-
 export function syncEmpty() {
+	const welcome = document.getElementById("welcome");
+	const welcomeComposer = document.getElementById("welcome-composer");
+	const footerComposer = document.getElementById("footer-composer");
 	// The new chat's draft page has no transcript at all, so it is empty by definition, until a message leaves it.
 	const entries = document.getElementById("entries");
 	const empty =
 		(entries === null || entries.querySelector("[data-empty]")?.dataset.empty === "true") &&
-		!pendingList()?.firstElementChild;
-	document.body.dataset.empty = empty ? "true" : "false";
+		pendingIn(view()).length === 0;
+	view().dataset.empty = empty ? "true" : "false";
 	if (welcome) {
 		welcome.classList.toggle("hidden", !empty);
 	}
-	const block = composerBlock();
+	const block = document.getElementById("composer-block");
 	if (block) {
 		// Moving the block between the hero and the footer re-inserts it, which drops focus: keep the caret in
 		// the textarea across the first send.

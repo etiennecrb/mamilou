@@ -123,7 +123,7 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 	);
 	assert.equal(out.match(/data-dialog-open="settings-dialog"/g)?.length, 1);
 	assert.doesNotMatch(out, /<footer.*data-tooltip/s);
-	const settings = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const settings = await html(SettingsDialog({ language: "en", theme: "system", viewer }));
 	// Her picture's row says her name and address.
 	assert.match(
 		settings,
@@ -159,7 +159,7 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 		/<a class="settings-row settings-row-link" href="\/cdn-cgi\/access\/logout">.*?<span class="settings-row-label">Sign out<\/span><span class="settings-row-hint">On a shared device/,
 	);
 	const local = await html(
-		SettingsDialog({ next: "/", language: "en", theme: "system", viewer: { ...viewer, signOut: undefined } }),
+		SettingsDialog({ language: "en", theme: "system", viewer: { ...viewer, signOut: undefined } }),
 	);
 	assert.doesNotMatch(local, /Sign out/, "without Access there is nothing to sign out of");
 
@@ -175,7 +175,7 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 			`<button id="person" class="person"[^>]*><img class="person-mark object-cover" src="/pictures/${sha}" alt=""/>`,
 		),
 	);
-	const withPicture = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer: pictured }));
+	const withPicture = await html(SettingsDialog({ language: "en", theme: "system", viewer: pictured }));
 	assert.match(
 		withPicture,
 		new RegExp(`<img class="person-mark size-12 text-lg object-cover" src="/pictures/${sha}" alt=""/>`),

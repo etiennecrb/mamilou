@@ -8,7 +8,7 @@ import type { NotesData } from "../agent/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { projectsOf } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
-import { PanelLeftIcon } from "./icons.tsx";
+import { PanelLeftIcon, StopIcon } from "./icons.tsx";
 import { ImageViewer } from "./image-viewer.tsx";
 import { LivePart } from "./parts.tsx";
 import { SearchDialog } from "./search.tsx";
@@ -78,10 +78,55 @@ function ConfirmDialog({ language }: { language: Language }) {
 	);
 }
 
+/** The button every view's header starts with, which opens and closes the sidebar. */
+function SidebarToggle({ language }: { language: Language }) {
+	return (
+		<button
+			class="btn main-sidebar-toggle"
+			data-variant="ghost"
+			data-size="icon-sm"
+			type="button"
+			aria-label={t(language, "showSidebar")}
+			aria-controls="sidebar"
+			aria-expanded="true"
+			data-tooltip={t(language, "showSidebar")}
+			data-side="bottom"
+			data-align="start"
+			data-sidebar-toggle
+		>
+			<PanelLeftIcon />
+		</button>
+	);
+}
+
 /**
- * What every page shares: the head, the sidebar, and the header with its toggle, around a view's own title region and
- * content. The body's attributes say what the view needs: a stream to connect to (`stream`), and for a conversation
- * whether a run is under way and whether it has a message yet.
+ * Stops the answer being read aloud, which goes on from one page to the next: every view has it, over its footer, and
+ * app/speech.js shows it meanwhile. A phone's menu that started it closes on the click.
+ */
+function StopReading({ language }: { language: Language }) {
+	return (
+		<div class="relative h-0">
+			<button
+				id="stop-reading"
+				class="btn stop-reading"
+				data-variant="outline"
+				data-size="sm"
+				type="button"
+				data-started-label={t(language, "readingAloud")}
+				data-stopped-label={t(language, "readingStopped")}
+				data-failed-label={t(language, "voiceSpeakFailed")}
+			>
+				<StopIcon />
+				{t(language, "stopReading")}
+			</button>
+		</div>
+	);
+}
+
+/**
+ * What every page shares, the shell: the head, the sidebar, the dialogs every page has and the toasts, around the
+ * page's view. The view is one element, `#view`, with all that is a page's own: its column, the header's title over the
+ * content, the panel beside it, its dialogs, and in its attributes its stream and its state.
  */
 export function Shell({
 	title,
@@ -100,7 +145,6 @@ export function Shell({
 	stream,
 	busy,
 	empty,
-	next,
 	header,
 	actions,
 	menu,
@@ -111,6 +155,7 @@ export function Shell({
 	back,
 	cloudVoice,
 	children,
+	footer,
 }: Frame & {
 	/** The header's title, which names the browser tab too. */
 	title: string;
@@ -127,8 +172,6 @@ export function Shell({
 	stream?: string;
 	busy?: boolean;
 	empty?: boolean;
-	/** Where the language switch comes back to. */
-	next: string;
 	/** The header's title region, which the stream sends again. */
 	header: Child;
 	/** What the header shows after its title: the panel's button. */
@@ -149,16 +192,11 @@ export function Shell({
 	/** Whether read aloud has a cloud voice (SPEECH): its item shows with no voice on the device (app/speech.js). */
 	cloudVoice?: boolean;
 	children: Child;
+	/** What stays under the content as it scrolls: the composer. */
+	footer?: Child;
 }) {
 	return (
-		<html
-			lang={language}
-			data-theme={theme}
-			class={theme === "dark" ? "dark" : undefined}
-			data-panel={panelOpen}
-			data-back={back}
-			data-cloud-voice={cloudVoice === true ? "" : undefined}
-		>
+		<html lang={language} data-theme={theme} class={theme === "dark" ? "dark" : undefined}>
 			<head>
 				<meta charset="utf-8" />
 				<meta
@@ -197,12 +235,9 @@ export function Shell({
 			    be gone: each in its turn, where htmx would drop all but the first and the last. Only from there. */}
 			<body
 				class="flex bg-background text-foreground antialiased"
-				data-busy={busy === undefined ? undefined : String(busy)}
-				data-empty={empty === undefined ? undefined : String(empty)}
 				hx-sync="this:queue all"
 				hx-disinherit="hx-sync"
 				hx-ext="morph"
-				data-stream={stream}
 				data-service-worker={`/sw.js?v=${assetVersion}`}
 			>
 				<aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
@@ -222,44 +257,46 @@ export function Shell({
 					/>
 				</aside>
 
-				<div class="page-column relative flex min-w-0 flex-1 flex-col">
-					<header class="app-header">
-						<button
-							class="btn main-sidebar-toggle"
-							data-variant="ghost"
-							data-size="icon-sm"
-							type="button"
-							aria-label={t(language, "showSidebar")}
-							aria-controls="sidebar"
-							aria-expanded="true"
-							data-tooltip={t(language, "showSidebar")}
-							data-side="bottom"
-							data-align="start"
-							data-sidebar-toggle
-						>
-							<PanelLeftIcon />
-						</button>
-						<LivePart part="title" id="thread-title" class="min-w-0 flex-1">
-							{header}
-						</LivePart>
-						{actions}
-						{menu !== undefined && (
-							<LivePart part="thread-actions" id="thread-actions" class="flex">
-								{menu}
-							</LivePart>
-						)}
-					</header>
+				{/* Holds the view alone, so that one taking another's place has the browser style nothing else again. */}
+				<div class="stage">
+					<div
+						id="view"
+						class="view"
+						data-stream={stream}
+						data-busy={busy === undefined ? undefined : String(busy)}
+						data-empty={empty === undefined ? undefined : String(empty)}
+						data-panel={panelOpen}
+						data-back={back}
+						data-cloud-voice={cloudVoice === true ? "" : undefined}
+					>
+						<div class="page-column">
+							<header class="app-header">
+								<SidebarToggle language={language} />
+								<LivePart part="title" id="thread-title" class="min-w-0 flex-1 outline-none">
+									{header}
+								</LivePart>
+								{actions}
+								{menu !== undefined && (
+									<LivePart part="thread-actions" id="thread-actions" class="flex">
+										{menu}
+									</LivePart>
+								)}
+							</header>
 
-					{children}
+							{children}
+							<StopReading language={language} />
+							{footer}
+						</div>
+
+						{panel}
+						{dialogs}
+					</div>
 				</div>
 
-				{panel}
-
-				<SettingsDialog next={next} language={language} theme={theme} viewer={viewer} />
+				<SettingsDialog language={language} theme={theme} viewer={viewer} />
 				<SearchDialog language={language} />
 				<ThreadDialogs projects={projectsOf(notes, conversations)} language={language} />
 				<ConfirmDialog language={language} />
-				{dialogs}
 				<ImageViewer language={language} />
 				{/* Where app/connection.js says that Mamilou cannot be reached, that the sign-in ended or that a request
 				    failed: Basecoat's toaster, with the words it uses. */}

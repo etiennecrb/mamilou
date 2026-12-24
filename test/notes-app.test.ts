@@ -91,7 +91,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 			"which never scrolls sideways to reach a pencil's hidden tooltip",
 		);
 		assert.match(index, /<div id="note-panel"><\/div>/, "with none open yet");
-		assert.ok(!index.includes('<html lang="en" data-theme="system" data-panel'), "the panel starts closed");
+		assert.match(index, /<div id="view" class="view" data-stream="\/notes\/stream">/, "the panel starts closed");
 
 		// The chat that started the list shows it in its panel, a link that opens it there.
 		const conversation = await (await app.fetch(new Request(`http://localhost/c/${listed}`))).text();
@@ -128,7 +128,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		// The Notes page's address for a note opens on it in the panel.
 		const french = await app.fetch(new Request("http://localhost/notes/2", { headers: { cookie: "lang=fr" } }));
 		const page = await french.text();
-		assert.match(page, /<html lang="fr" data-theme="system" data-panel="note">/);
+		assert.match(page, /<div id="view" class="view" [^>]*data-panel="note">/);
 		assert.match(page, /<div id="note-panel" data-note-id="2" data-stream="\/notes\/2\/stream"/);
 		assert.ok(page.includes("Famille"));
 		assert.match(page, new RegExp(`Avant les modifications dans <a href="/c/${told}">`), "a version links its chat");

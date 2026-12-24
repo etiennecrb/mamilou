@@ -397,7 +397,7 @@ test("Settings lists the connectors, a switch for each, off and greyed out for o
 		name: "Ann",
 		connectors: [setting("web", true, false), setting("maps", true, true), setting("calendar", false, true)],
 	};
-	const out = await html(SettingsDialog({ next: "/", language: "en", theme: "system", viewer }));
+	const out = await html(SettingsDialog({ language: "en", theme: "system", viewer }));
 	assert.match(out, /<h3 id="settings-connectors"[^>]*>Connectors<\/h3>/);
 	assert.match(
 		out,
@@ -408,11 +408,11 @@ test("Settings lists the connectors, a switch for each, off and greyed out for o
 	assert.match(calendar, /disabled/, "what is not set up has its switch greyed out");
 	assert.doesNotMatch(calendar, /checked/, "off, whatever the person chose");
 
-	const fr = await html(SettingsDialog({ next: "/", language: "fr", theme: "system", viewer }));
+	const fr = await html(SettingsDialog({ language: "fr", theme: "system", viewer }));
 	assert.match(fr, />Connecteurs<\/h3>/);
 	assert.match(fr, /Calendrier familial/);
 
-	const anonymous = await html(SettingsDialog({ next: "/", language: "en", theme: "system" }));
+	const anonymous = await html(SettingsDialog({ language: "en", theme: "system" }));
 	assert.doesNotMatch(anonymous, /settings-connectors/, "no one signed in, no choices to show");
 });
 

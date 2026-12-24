@@ -26,35 +26,65 @@ import "./notifications.js";
 import "./search.js";
 import "./usage.js";
 import "./speech.js";
-import { focusComposer, freshRequestId, pruneDrafts, restoreDraft, syncEmpty } from "./composer.js";
+import { mouse } from "./browser.js";
+import { composer, focusComposer, openComposer, pruneDrafts, syncEmpty } from "./composer.js";
 import { syncOnline } from "./connection.js";
-import { syncStreams } from "./live.js";
+import { say, syncStreams } from "./live.js";
 import { applyPageFilter } from "./notes.js";
-import { markOpenNote, syncPanel } from "./panel.js";
+import { syncReading } from "./notifications.js";
+import { openPanel } from "./panel.js";
 import { applyTheme } from "./settings.js";
-import { restoreSidebarScroll, syncSidebarToggles, syncThreads } from "./sidebar.js";
-import { openAtEnd, reopenDetails, syncBusy } from "./transcript.js";
+import { restoreSidebarScroll, showOpenRow, syncSidebarToggles, syncThreads, syncTitle } from "./sidebar.js";
+import { announce, openPlace, reopenDetails } from "./transcript.js";
+import { watchClips } from "./usage.js";
+import { view } from "./view.js";
 
-// The page as it opens: its theme, the composer's draft and caret, what the stream keeps up to date, the sidebar
-// and the panel as they were, and the transcript at its end.
-document.addEventListener("DOMContentLoaded", () => {
-	applyTheme(document.documentElement.dataset.theme ?? "system");
-	freshRequestId();
-	pruneDrafts();
-	restoreDraft();
-	// Put the caret in the composer on every page: a new chat, or a thread reopened to continue it. preventScroll
-	// keeps the transcript where the reader left it.
-	focusComposer();
-	syncBusy();
-	syncOnline();
+/**
+ * Puts the focus where the reader goes on, in the view that opens after the one it comes `from`. The caret is in the
+ * composer on every page that has one, a new chat or a thread reopened to continue it; but on a phone, whose keyboard
+ * would come up over what the reader came to read, only in a new chat, or if it was there already. Elsewhere the page's
+ * title has it, which tells a screen reader where it is.
+ */
+function focusView(from) {
+	const shown = view();
+	const text = composer()?.elements.text;
+	const writes = shown.dataset.empty === "true" || document.activeElement === text;
+	if (text && (from === undefined || mouse.matches || writes)) {
+		focusComposer();
+		if (from !== undefined) {
+			announce(document.title);
+		}
+	} else if (from !== undefined && document.querySelector("dialog[open]") === null) {
+		const title = shown.querySelector(".page-title") ?? document.getElementById("thread-title");
+		title.tabIndex = -1;
+		title.focus({ preventScroll: true });
+	}
+}
+
+// A view as it opens, the one the page loaded with: the composer's draft and caret, what the stream keeps up to date, the
+// sidebar and the panel as they were, and the transcript at its place.
+document.addEventListener("view:open", ({ detail: { from } }) => {
+	syncTitle();
+	syncThreads();
+	syncSidebarToggles();
+	openComposer(from);
 	syncEmpty();
 	reopenDetails();
-	syncThreads();
 	applyPageFilter();
-	markOpenNote();
-	restoreSidebarScroll();
-	syncSidebarToggles();
-	syncPanel();
-	openAtEnd();
+	openPanel();
+	// From here on, where things are is asked: after all that changes them, so that the browser lays the page out once.
+	openPlace();
+	showOpenRow();
+	focusView(from);
+	watchClips();
+	syncReading();
 	syncStreams();
+});
+
+document.addEventListener("DOMContentLoaded", () => {
+	applyTheme(document.documentElement.dataset.theme ?? "system");
+	pruneDrafts();
+	syncOnline();
+	restoreSidebarScroll();
+	say("view:open", view(), { detail: {} });
 });

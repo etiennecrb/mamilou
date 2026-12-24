@@ -1,8 +1,10 @@
 // What the transcript's messages and answers offer: an answer's sources and its menu, why a limit refused a button,
 // copying, correcting one of the reader's messages, and the menu a touch screen opens on one.
+import { mouse } from "./browser.js";
 import { newRequestId } from "./composer.js";
 import { openOnLongPress } from "./dialogs.js";
 import { announce, followAtEnd, reveal, scroller, stopFollowing, viewTop } from "./transcript.js";
+import { view } from "./view.js";
 
 // --- Sources ------------------------------------------------------------------------------------------------
 // A mark in an answer's text lights its page's chip under the answer while a pointer is on it or it has focus.
@@ -167,7 +169,7 @@ document.addEventListener("keydown", (event) => {
 		cancelEditor(form.closest(".own-message"));
 		return;
 	}
-	if (event.key !== "Enter" || event.shiftKey || event.isComposing || !matchMedia("(pointer: fine)").matches) {
+	if (event.key !== "Enter" || event.shiftKey || event.isComposing || !mouse.matches) {
 		return;
 	}
 	event.preventDefault();
@@ -238,7 +240,7 @@ function openMessageMenu(message, button = false) {
 	// menu's keys skip it.
 	const edit = menu.querySelector("[data-message-edit]");
 	const pencil = message.querySelector(":scope > .message-toolbar > [data-edit-open]");
-	edit.hidden = edit.disabled = pencil === null || document.body.dataset.busy === "true";
+	edit.hidden = edit.disabled = pencil === null || view().dataset.busy === "true";
 	// Where it opens on a screen wide enough for a popover: under the message, or over it where only there it fits; a
 	// message too tall for either has it at the screen's bottom.
 	const box = bubble.getBoundingClientRect();
