@@ -3287,12 +3287,13 @@ async function sweep(
 	// during the glide, following again; scrolled back on the way, they stay where the reader took them. Each is clicked
 	// from the page, so it need not be in view, after a scroll to the transcript's other end, and its places are read
 	// each frame until they hold still: with motion they pass through places between, without it they take one step.
-	// The transcript grows as the stream's updates make it: content in the live part, then their event.
+	// The transcript grows as the stream's updates make it: content in the live part, then their event. On the way back,
+	// what is above the question grows, as turns drawn for the first time do.
 	// A glide goes by the clock, for about 200 ms: a machine whose next frame comes later than that draws none of it.
 	at("gliding back to an answer's start and to the latest");
-	const jump = (what, { twice = false, grow = false, back = false } = {}) =>
+	const jump = (what, { twice = false, grow = false, back = false, above = false } = {}) =>
 		lengthy.evaluate(
-			async ({ what, twice, grow, back }) => {
+			async ({ what, twice, grow, back, above }) => {
 				const scroller = document.getElementById("scroller");
 				const starts = document.querySelectorAll("[data-to-start]");
 				const start = starts[Math.min(2, starts.length - 1)];
@@ -3310,6 +3311,10 @@ async function sweep(
 					document.dispatchEvent(new CustomEvent("live:frame"));
 				};
 				const button = what === "latest" ? document.getElementById("jump-latest") : start;
+				// The reader goes there as something takes another height, as turns do once drawn: they stay there all the same.
+				const taller = document.createElement("div");
+				taller.style.height = "10px";
+				document.getElementById("live").append(taller);
 				scroller.scrollTop = what === "start" ? scroller.scrollHeight : 0;
 				await new Promise((resolve) => setTimeout(resolve, 300));
 				button.click();
@@ -3330,6 +3335,11 @@ async function sweep(
 					}
 					if (frame === 4 && grow) {
 						window.growTranscript();
+					}
+					if (frame === 4 && above) {
+						const grown = document.createElement("div");
+						grown.style.height = "100px";
+						question.parentElement.prepend(grown);
 					}
 					// Back on the glide's first step, not after a count of frames: a busy machine draws fewer of them, and the
 					// glide, which goes by the clock, would be near its end.
@@ -3354,7 +3364,7 @@ async function sweep(
 					jumpShown: !document.getElementById("jump-latest").hidden,
 				};
 			},
-			{ what, twice, grow, back },
+			{ what, twice, grow, back, above },
 		);
 	// How far an update that grows the transcript moves it: to its end while following, nowhere otherwise.
 	const afterGrowth = () =>
@@ -3379,7 +3389,7 @@ async function sweep(
 		}
 		return went;
 	};
-	const backTwice = await glide("start", { twice: true });
+	const backTwice = await glide("start", { twice: true, above: true });
 	const heldBack = await afterGrowth();
 	check(
 		`${name}: "Back to the start", clicked twice, glides to the question its answer follows and stops following`,
