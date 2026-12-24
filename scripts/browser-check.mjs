@@ -3241,6 +3241,43 @@ async function sweep(
 		JSON.stringify({ atEnd, updated, up, whileEditing, cancelled }),
 	);
 
+	// Going back with the keyboard or the scrollbar right after the transcript got shorter, by a block of steps the reader
+	// closed say, is the reader's doing, not the browser's, and the next update leaves them there. The block is the
+	// check's own, above the messages.
+	at("going back to the start of a long conversation");
+	const shorter = await open(context, `${base}${withLength}`, watch);
+	// The page holds the end as it opens, until the reader touches anything.
+	await shorter.keyboard.press("Shift");
+	const wentBack = await shorter.evaluate(async () => {
+		const scroller = document.getElementById("scroller");
+		const settle = async () => {
+			for (let frame = 0; frame < 5; frame++) {
+				await new Promise((resolve) => requestAnimationFrame(resolve));
+			}
+			// Out of the frame, as a reader's scroll is: the stream may draw later in it, before the scroll's own event.
+			await new Promise((resolve) => setTimeout(resolve));
+		};
+		const updated = async () => {
+			document.dispatchEvent(new CustomEvent("live:frame"));
+			await settle();
+			return Math.round(scroller.scrollTop);
+		};
+		const steps = document.createElement("div");
+		steps.style.height = "2000px";
+		document.querySelector("#entries > .transcript").prepend(steps);
+		const atEnd = await updated();
+		steps.style.height = "1900px";
+		scroller.scrollTop = 0;
+		await settle();
+		return { atEnd, back: await updated() };
+	});
+	check(
+		`${name}: a reader who goes back to the start of a long conversation stays there`,
+		wentBack.atEnd > 1000 && wentBack.back === 0,
+		JSON.stringify(wentBack),
+	);
+	await shorter.close();
+
 	// An answer's "Back to the start" and "Jump to latest" glide where they go, from a screen short of a far place, and
 	// land as a cut would: the question the answer follows at the top, following stopped, or the end with what came
 	// during the glide, following again; scrolled back on the way, they stay where the reader took them. Each is clicked
