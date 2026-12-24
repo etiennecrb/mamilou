@@ -274,7 +274,7 @@ export function messenger(deps: MessengerDeps) {
 			}
 			// A run's conversation is in the lists once someone writes in it, however its run went or will end.
 			const thread = await tx.doc(Thread, conversation.id);
-			if (thread.schedule !== undefined && thread.quiet !== false) {
+			if (thread.routine !== undefined && thread.quiet !== false) {
 				for (const version of await versionsOf(tx, conversation.id)) {
 					(await tx.doc(Thread, version)).quiet = false;
 				}

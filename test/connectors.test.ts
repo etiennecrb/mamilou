@@ -32,6 +32,7 @@ import { mapExtension } from "../src/agent/map.ts";
 import { mcpExtensionName } from "../src/agent/mcp-names.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { modeIn } from "../src/agent/modes.ts";
+import { offerRunTools, RUN_TOOLS } from "../src/agent/schedules.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { createApp } from "../src/server/app.tsx";
@@ -43,13 +44,14 @@ const html = async (node: { toString(): string | Promise<string> }) => String(aw
 
 const web = defineExtension({ name: "mcp-exa" });
 const maps = defineExtension({ name: "mcp-maps" });
-const map = defineExtension({ name: "map" });
+const map = defineExtension({ name: "maps" });
 const library = defineExtension({ name: "library" });
-const run = defineExtension({ name: "scheduled-run" });
-const all = [web, maps, map, library, run];
+/** The extension of a connector the owner added. */
+const dictionary = defineExtension({ name: "mcp-dictionary" });
+const all = [web, maps, map, library, dictionary];
 const byName = (name: string) => all.find((extension) => extension.name === name);
-/** The host's default list: every one but the scheduled run's, which a run adds. */
-const defaults = new Set(["mcp-exa", "mcp-maps", "map", "library"]);
+/** The host's default list: every one but the added connector's, which a conversation adds while it is on. */
+const defaults = new Set(["mcp-exa", "mcp-maps", "maps", "library"]);
 
 test("a conversation has a connector by its own switch, else its person's choice, else on", () => {
 	const choices = { people: { "ann@family": { web: false } } };
@@ -71,18 +73,18 @@ function namesOf(change: ReturnType<typeof reselect>) {
 }
 
 test("a selection change removes a default extension when off and adds another when on, keeping every other choice", () => {
-	const stored = { add: ["scheduled-run"], remove: ["library"] };
+	const stored = { add: ["mcp-dictionary"], remove: ["library"] };
 	assert.deepEqual(
 		namesOf(reselect(stored, new Map([[web, false]]), defaults, byName)),
-		{ add: ["scheduled-run"], remove: ["library", "mcp-exa"] },
-		"the run's extension and the library's switch stay",
+		{ add: ["mcp-dictionary"], remove: ["library", "mcp-exa"] },
+		"the added connector's extension and the library's switch stay",
 	);
 	assert.equal(reselect(stored, new Map([[library, false]]), defaults, byName), undefined, "already so: no change");
 	assert.equal(reselect({ remove: ["mcp-exa"] }, new Map([[web, true]]), defaults, byName), null, "nothing left");
 	assert.deepEqual(
-		namesOf(reselect(stored, new Map([[run, false]]), defaults, byName)),
+		namesOf(reselect(stored, new Map([[dictionary, false]]), defaults, byName)),
 		{ add: [], remove: ["library"] },
-		"a run that settles keeps the library's switch",
+		"the added connector turned off keeps the library's switch",
 	);
 });
 
@@ -107,8 +109,8 @@ test("every built-in connector's tools keep the interface's copy in both languag
 });
 
 /**
- * A Harness with `installed` (by default the web's and Maps' extensions, the library's and a run's), conversations
- * owned by `owners`, and the connectors' keeper.
+ * A Harness with `installed` (by default the web's and Maps' extensions, the library's and an added connector's),
+ * conversations owned by `owners`, and the connectors' keeper.
  */
 async function withConnectors(
 	owners: Map<ConversationId, string>,
@@ -172,7 +174,7 @@ test("a conversation follows its person's choice at its next message, unless it 
 		assert.equal(await ann.choose("maps", false), true);
 		assert.deepEqual(await removed(harness, id), [], "a choice waits for the conversation's next message");
 		await keeper.sync(id);
-		assert.deepEqual(await removed(harness, id), ["map", "mcp-maps"], "Maps takes its map with it");
+		assert.deepEqual(await removed(harness, id), ["maps", "mcp-maps"], "Maps takes its map with it");
 
 		// Its own switch: the web off here alone, and Maps back on whatever Ann chooses.
 		await ann.toggle(id, "web", false);
@@ -185,7 +187,7 @@ test("a conversation follows its person's choice at its next message, unless it 
 		assert.deepEqual(await harness.snapshot(Allowed, id, context), { connectors: { web: false, maps: true } });
 
 		await keeper.sync(other);
-		assert.deepEqual(await removed(harness, other), ["map", "mcp-maps"], "the others follow the choice");
+		assert.deepEqual(await removed(harness, other), ["maps", "mcp-maps"], "the others follow the choice");
 		assert.deepEqual(
 			(await ann.conversation(other)).map(({ connector, on }) => [connector.id, on]),
 			[
@@ -215,7 +217,7 @@ test("a connector the owner added is added to a conversation while on, and start
 			const id = await conversation(harness);
 			const ann = keeper.of("ann@family");
 			await keeper.sync(id);
-			assert.deepEqual(await removed(harness, id), ["map", "mcp-maps"], "the owner's default for Maps is off");
+			assert.deepEqual(await removed(harness, id), ["maps", "mcp-maps"], "the owner's default for Maps is off");
 			assert.deepEqual(
 				(await ann.settings()).map(({ connector, on }) => [connector.id, connector.builtIn, on]),
 				[
@@ -307,38 +309,33 @@ test("a shared conversation follows its owner's choices, and anyone who writes t
 	});
 });
 
-test("switching a connector keeps the library's switch and a scheduled run's extension", async () => {
+test("switching a connector keeps the library's switch and a scheduled run's tools", async () => {
 	await withConnectors(new Map(), async (harness, keeper) => {
 		const id = await conversation(harness);
-		await harness.commit((tx) => keeper.select(tx, id, new Map([[run, true]])), context);
+		await harness.commit((tx) => offerRunTools(tx, id, true), context);
 		await harness.commit((tx) => keeper.select(tx, id, new Map([[library, false]])), context);
 		await keeper.of("ann@family").toggle(id, "web", false);
-		const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-		assert.ok(stored !== undefined && !Array.isArray(stored));
-		assert.deepEqual(stored.add, ["scheduled-run"]);
-		assert.deepEqual(stored.remove, ["library", "mcp-exa"]);
+		assert.deepEqual(await removed(harness, id), ["library", "mcp-exa"]);
+		assert.deepEqual((await harness.snapshot(AgentDoc, id, context))?.modelTools, { add: [...RUN_TOOLS] });
 	});
 });
 
-test("a scheduled run starts with what its owner has that day, beside its own extension", async () => {
+test("a scheduled run starts with what its owner has that day, and its end takes its tools alone", async () => {
 	await withConnectors(new Map(), async (harness, keeper) => {
 		await keeper.of("ann@family").choose("web", false);
 		// As `runConversation` does, in the commit that makes it.
 		const id = await harness.commit(async (tx) => {
 			const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
-			await keeper.select(tx, record.id, new Map([[run, true]]), "ann@family");
+			await keeper.select(tx, record.id, new Map(), "ann@family");
+			await offerRunTools(tx, record.id, true);
 			return record.id;
 		}, context);
-		const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-		assert.ok(stored !== undefined && !Array.isArray(stored));
-		assert.deepEqual(stored.add, ["scheduled-run"]);
-		assert.deepEqual(stored.remove, ["mcp-exa"]);
-		// As `settleRun` does: the run's extension goes, Ann's choice stays.
-		await harness.commit((tx) => keeper.select(tx, id, new Map([[run, false]])), context);
-		const settled = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-		assert.ok(settled !== undefined && !Array.isArray(settled));
-		assert.deepEqual(settled.add, []);
-		assert.deepEqual(settled.remove, ["mcp-exa"]);
+		assert.deepEqual(await removed(harness, id), ["mcp-exa"]);
+		assert.deepEqual((await harness.snapshot(AgentDoc, id, context))?.modelTools, { add: [...RUN_TOOLS] });
+		// As `settleRun` does: the run's tools go, Ann's choice stays.
+		await harness.commit((tx) => offerRunTools(tx, id, false), context);
+		assert.deepEqual(await removed(harness, id), ["mcp-exa"]);
+		assert.equal((await harness.snapshot(AgentDoc, id, context))?.modelTools, undefined);
 	});
 });
 
@@ -350,10 +347,10 @@ test("a draft's switches that differ from the person's choices become the new co
 		await ann.start(id, { web: false, maps: false });
 		assert.deepEqual(await harness.snapshot(Allowed, id, context), { connectors: { maps: false } });
 		await keeper.sync(id);
-		assert.deepEqual(await removed(harness, id), ["map", "mcp-exa", "mcp-maps"]);
+		assert.deepEqual(await removed(harness, id), ["maps", "mcp-exa", "mcp-maps"]);
 		await ann.choose("web", true);
 		await keeper.sync(id);
-		assert.deepEqual(await removed(harness, id), ["map", "mcp-maps"], "the web followed Ann's choice, as drafted");
+		assert.deepEqual(await removed(harness, id), ["maps", "mcp-maps"], "the web followed Ann's choice, as drafted");
 	});
 });
 
@@ -381,7 +378,7 @@ test("a connector that is not set up shows as unavailable and takes no choice or
 				"the composer has a switch only for what is set up",
 			);
 		},
-		[web, library, run],
+		[web, library],
 	);
 });
 
@@ -551,11 +548,11 @@ test("the prompt promises the calendar and maps only to a conversation that has 
 		const sections =
 			assistantExtension({ timeZone: "UTC", computer: false, connectors: () => connectors }).sections ?? [];
 		// The map's tool comes with its extension.
-		const tools = names.includes("map") ? [{ name: "show_map" }] : [];
+		const tools = names.includes("maps") ? [{ name: "show_map" }] : [];
 		const input = { agent: { extensions: names.map((name) => ({ name })), tools } } as never;
 		return String(await sections.find((section) => section.key === "app")?.render(input, {} as never));
 	};
-	const all = await app("calendar", "map");
+	const all = await app("calendar", "maps");
 	assert.match(all, /The family calendar you read freely/);
 	assert.match(all, /show_images and show_map show/);
 	assert.match(all, /connectors/, "the model knows a conversation may have none of them");

@@ -22,7 +22,7 @@ const TOOLS_PREFIX = "mcp__family_apps__";
  * The prompt's section on the family's apps (`appsExtension` in `apps-prompt.ts`), which goes with the connector's
  * switch.
  */
-export const APPS_EXTENSION = "apps";
+export const APPS_EXTENSION = "cliquet-apps";
 /**
  * The extension of the builder's tools, apart from the endpoint's (`McpPart`), which only a conversation that is
  * making an app has: the connector brings it there (`apps-making.ts`).

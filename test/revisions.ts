@@ -5,11 +5,11 @@ import { SCHEDULE_RUN_TASK } from "../src/agent/schedules.ts";
 
 /** The documents whose stored revisions never name a deleted conversation. */
 export const FORGETTING = [
-	"app.notes",
-	"app.note-history",
-	"app.library",
-	"app.schedules",
-	"app.schedule-runs",
+	"notes.notebook",
+	"notes.versions",
+	"library.files",
+	"routines.definitions",
+	"routines.latest-runs",
 ] as const;
 
 /** One stored revision: its document's kind and key, whether it is a whole value or a change, and its JSON. */
@@ -93,7 +93,7 @@ export function notWhole(revisions: readonly StoredRevision[]): string[] {
 /** The scheduled runs' tasks in the database at `path`, oldest first: their status and their input, as stored. */
 export function runTasks(
 	path: string,
-): { status: string; input: { schedule: number; conversation?: number; [name: string]: unknown } }[] {
+): { status: string; input: { routine: number; conversation?: number; [name: string]: unknown } }[] {
 	const db = new DatabaseSync(path, { readOnly: true });
 	try {
 		const rows = db.prepare("SELECT status, record FROM tasks WHERE kind = ? ORDER BY id").all(SCHEDULE_RUN_TASK) as {

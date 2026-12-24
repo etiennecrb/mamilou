@@ -43,6 +43,7 @@ import {
 import type { McpServerOptions } from "./mcp-connection.ts";
 import { mcpToolName } from "./mcp-names.ts";
 import { type AskWhen, approvalExtension, modeIn } from "./modes.ts";
+import { RUN_TOOLS } from "./schedules.ts";
 import type { ToolLabels } from "./tool-labels.ts";
 
 /** The family calendar's key and calendar, as the client is built from them. */
@@ -131,6 +132,10 @@ export function connectorHost(deps: HostDeps) {
 		return server.extensions.filter((extension) => extension !== server.extension);
 	}
 
+	/** The tools of `extensions` that have a mode: a scheduled run's have none, since they do nothing but in a run. */
+	const toolsOf = (extensions: readonly Extension[]) =>
+		extensions.flatMap((extension) => extension.tools ?? []).filter((tool) => !RUN_TOOLS.includes(tool.name));
+
 	/** Install `approvals` again over every tool there is now, with the catalog's modes, and make the default list. */
 	function reinstallApprovals(): void {
 		const connectors = BUILT_IN_CONNECTORS.flatMap(extensionsOf);
@@ -139,9 +144,8 @@ export function connectorHost(deps: HostDeps) {
 		// catalog connector's.
 		const apart = [...builtIn.values()].flatMap(({ server }) => apartOf(server));
 		const catalogExtensions = [...added.values()].flatMap(({ server }) => server.extensions);
-		const tools = [...extensions, ...apart, ...catalogExtensions].flatMap((extension) => extension.tools ?? []);
 		const approvals = approvalExtension(
-			tools,
+			toolsOf([...extensions, ...apart, ...catalogExtensions]),
 			deps.guard,
 			(name) => modeIn(state, name),
 			(name) => deps.asksWhen?.(name),
@@ -359,7 +363,7 @@ export function connectorHost(deps: HostDeps) {
 		/** The tools the owner's page lists: each built-in connector's, then the app's own, by name. */
 		tools: () => ({
 			builtIn: Object.fromEntries(BUILT_IN_CONNECTORS.map((connector) => [connector.id, builtInTools(connector)])),
-			own: [...deps.head, ...deps.tail].flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)),
+			own: toolsOf([...deps.head, ...deps.tail]).map((tool) => tool.name),
 		}),
 		/**
 		 * Where the key built-in connector `id` goes with comes from: typed in the catalog, the deployment's, or none. One

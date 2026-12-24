@@ -88,7 +88,7 @@ test("the panel lists a conversation's plan, files, notes and web pages, newest 
 	const entries = [
 		{
 			id: nextId(),
-			kind: "app.message",
+			kind: "conversations.message",
 			data: { text: "Here", files: [photo, memo] },
 			model: [{ role: "user", content: "Here", timestamp: 0 }],
 		},

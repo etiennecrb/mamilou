@@ -1,16 +1,17 @@
 // The search of the tools of the connectors the owner added. Their tools are deferred (`mcp.ts`): no request holds them
 // until the assistant looks for them, so a server with many tools costs a conversation only the ones it uses. The
-// built-in connectors' tools and the app's own are sent at every request, as ever.
+// built-in connectors' tools and the app's own are sent at every request, as ever, a scheduled run's two aside.
 //
-// The extension is Pi Durable's `tool-search`, with its `tool_search` tool: the names are its own, and conversations
-// store them. The tool is Pi Durable's too, which ranks the deferred tools and loads the best matches, eight unless
-// asked otherwise, for the rest of the conversation: after a compaction, and in a branch that starts after the search.
-// The app adds four things:
+// The tool is Pi Durable's `tool_search`, which ranks the deferred tools and loads the best matches, eight unless asked
+// otherwise, for the rest of the conversation: after a compaction, and in a branch that starts after the search. The
+// extension is the app's own, `connectors`. The app adds five things:
 // - the tool's description and its section in the prompt, in plain words. The section lists each added connector the
 //   conversation has on with a tool to find: the owner's label, the word to search with and the owner's sentence. The
 //   word is the connector's id, which every one of its tools' names carries (`mcp__<id>__…`); the label's own words
 //   find nothing, since the id is the label squashed into one word. It changes only with the conversation's
 //   connectors, never when a tool is found, so the prompt's cache holds;
+// - it finds the added connectors' tools alone, never a scheduled run's (`RUN_TOOLS` in `schedules.ts`), which are
+//   deferred too;
 // - a tool its person turned off for themselves (`modes.ts`) is never found. Pi Durable alone would find it, and take
 //   it out of the conversation's filter (`modelTools.remove`, which `connectors.ts` writes) as it loads it;
 // - a tool's whole name finds that tool alone. Every added tool's name shares words with it, so Pi Durable alone would
@@ -128,12 +129,14 @@ export function toolSearchExtension(catalog: () => CatalogState | undefined): Ex
 		...base,
 		description: DESCRIPTION,
 		parameters,
-		// Pi Durable's search, over the tools its person did not turn off: it would load one of them otherwise, and they
-		// would take the places of the tools it may find.
+		// Pi Durable's search, over the added connectors' tools its person did not turn off: it would load another
+		// otherwise, and the others would take the places of the tools it may find.
 		execute: async (args, api, context) => {
 			const agent = await api.agent(context);
 			const hidden = leftOut(await api.snapshot(AgentDoc, api.conversationId, context));
-			const deferred = agent.deferred.filter((tool) => !hidden.has(tool.name));
+			const deferred = agent.deferred.filter(
+				(tool) => !hidden.has(tool.name) && catalogToolOf(catalog(), tool.name) !== undefined,
+			);
 			const name = args.query.trim();
 			if (agent.tools.some((tool) => tool.deferred === true && tool.name === name)) {
 				return { output: [{ type: "text", text: `You have ${name} already: call it.` }], details: { loaded: [] } };
@@ -149,7 +152,7 @@ export function toolSearchExtension(catalog: () => CatalogState | undefined): Ex
 	return defineExtension({
 		name: TOOL_SEARCH_EXTENSION,
 		sections: [
-			section(TOOL_SEARCH_EXTENSION, async (input, context) => {
+			section("tool-search", async (input, context) => {
 				const stored = await input.read.snapshot(AgentDoc, input.conversationId, context);
 				return searchGuide(searchable(catalog(), input.agent, leftOut(stored)));
 			}),

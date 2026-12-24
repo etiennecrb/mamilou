@@ -14,7 +14,7 @@ import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { entriesOf, entryOf, firstEntry } from "./scan.ts";
-import { SCHEDULED_RUN_EXTENSION, SCHEDULING } from "./schedules.ts";
+import { offersRunTools, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
@@ -61,8 +61,9 @@ export function forkings(deps: ForkDeps) {
 
 	/** Whether a scheduled run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
 	async function onSchedule(id: ConversationId): Promise<boolean> {
-		const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
-		return !Array.isArray(stored) && (stored?.add ?? []).includes(SCHEDULED_RUN_EXTENSION);
+		// Of a schedule's conversation only: another tool search than the app's may load a run's tools anywhere.
+		const { routine } = await deps.threadOf(id);
+		return routine !== undefined && offersRunTools(await harness.snapshot(AgentDoc, id, context));
 	}
 
 	const busy = async (id: ConversationId) => (await answering(id)) || (await onSchedule(id));

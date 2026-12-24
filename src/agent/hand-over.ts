@@ -45,7 +45,7 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 		}
 		const swap = (list: readonly string[]) => [...new Set(list.map((email) => (email === from ? to : email)))];
 		const schedules = await tx.doc(Schedules);
-		for (const schedule of schedules.schedules) {
+		for (const schedule of schedules.routines) {
 			if (schedule.owner === from) {
 				schedule.owner = to;
 				count += 1;

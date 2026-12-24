@@ -11,9 +11,9 @@
 // (CLOSED_TOOLS): a calendar change, asking for a document and a schedule already wait on their own cards.
 //
 // A connector each person's (`isPersonal`) is the exception: each person may make each of its tools stricter for
-// themselves (`ownModes`), kept in `app.connections` (`connector-model.ts`), and the stricter of the owner's mode and
-// theirs applies, so the owner's stays the most anyone has. A family connector's and a built-in tool's are the owner's
-// alone.
+// themselves (`ownModes`), kept in `connectors.choices` (`connector-model.ts`), and the stricter of the owner's mode
+// and theirs applies, so the owner's stays the most anyone has. A family connector's and a built-in tool's are the
+// owner's alone.
 //
 // The `approvals` extension wraps every tool whose mode is not Always, and every tool of a connector each person's, and
 // is installed again whenever the owner changes a mode or the catalog changes. A person's own mode is read at each
@@ -21,11 +21,11 @@
 // shows the card as the owner's does, their Auto asks the guard, and their Never refuses the call, the tool besides
 // left out of what their conversations offer the model from their next message (`select` in `connectors.ts`).
 //
-// A call held for an answer is recorded in the conversation's `app.allowed` (`connector-model.ts`), with its arguments
-// as the tool received them, then shows the card and ends the turn, as a question does. The person's answer goes there
-// too, written by the app from the card's POST, never from the model, and only for a call the app held: this call once,
-// the tool for the rest of the conversation (not when auto mode asked, about that call alone), or neither. Their answer
-// is their next message; the model then calls again, and an allowed call goes through.
+// A call held for an answer is recorded in the conversation's `connectors.allowed` (`connector-model.ts`), with its
+// arguments as the tool received them, then shows the card and ends the turn, as a question does. The person's answer
+// goes there too, written by the app from the card's POST, never from the model, and only for a call the app held: this
+// call once, the tool for the rest of the conversation (not when auto mode asked, about that call alone), or neither.
+// Their answer is their next message; the model then calls again, and an allowed call goes through.
 
 import type { Context } from "@earendil-works/chord/context";
 import {

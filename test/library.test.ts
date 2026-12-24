@@ -111,7 +111,7 @@ test("Mamilou's description lands only on the file it was written for, and tidie
 	const basis = { id: 1, sha: sha("a"), description: "" };
 	data = applyDescription(data, basis, "  « Bail de l’appartement, signé en 2024. »  ") ?? data;
 	assert.equal(data.files[0]?.description, "« Bail de l’appartement, signé en 2024. »");
-	assert.equal(data.files[0]?.describedBy, "claudine");
+	assert.equal(data.files[0]?.describedBy, "assistant");
 	assert.equal(data.files[0]?.describing, undefined);
 
 	data = setDescription(data, 1, "bail appart", "fr");
@@ -121,7 +121,7 @@ test("Mamilou's description lands only on the file it was written for, and tidie
 	assert.equal(stale, undefined, "a description written from an earlier text is dropped");
 	data = applyDescription(data, { id: 1, sha: sha("a"), description: "bail appart" }, "Bail de l’appartement.") ?? data;
 	assert.equal(data.files[0]?.description, "Bail de l’appartement.");
-	assert.equal(data.files[0]?.describedBy, "claudine");
+	assert.equal(data.files[0]?.describedBy, "assistant");
 	assert.equal(data.files[0]?.yours, "bail appart", "theirs stays beside it, which says it was tidied");
 	const versioned = addToLibrary(data, { ...lease, sha: sha("b") }, page(2_000), "version").data;
 	assert.equal(versioned.files[0]?.describing, undefined, "a new version does not lose what they wrote");
@@ -603,7 +603,7 @@ test("an open request card offers each file ticked with what it is, and says whe
 
 test("a library's section lists its files, each with its description alone, and says when Mamilou describes one", async () => {
 	const data = families();
-	data.files[0] = { ...(data.files[0] as LibraryData["files"][number]), describedBy: "claudine", yours: "bail" };
+	data.files[0] = { ...(data.files[0] as LibraryData["files"][number]), describedBy: "assistant", yours: "bail" };
 	const section = await html(LibrarySection({ note: 2, data, language: "en", timeZone: "UTC" }));
 	assert.match(
 		section,

@@ -41,7 +41,7 @@ export type ThreadState = {
 	visibility: Visibility;
 	project?: number;
 	/** The schedule it is a run of (`schedules.ts`). */
-	schedule?: number;
+	routine?: number;
 	/**
 	 * Whether a run stays out of the lists: one that had nothing to report, or that a monthly cap kept from the model,
 	 * does until someone writes in it; `false` once someone has, even before the run ended.
@@ -78,7 +78,7 @@ export function threadFromV2(old: ThreadV2): ThreadState {
  * by another instance or an older version still appears; only the title is app metadata.
  */
 export const Title = defineDoc<{ title: string }>({
-	kind: "app.title",
+	kind: "conversations.title",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
@@ -104,7 +104,7 @@ export async function storedTitle(
  * and added the owner and the sharing (`threadFromV2`).
  */
 export const Thread = defineDoc<ThreadState>({
-	kind: "app.thread",
+	kind: "conversations.access",
 	version: 3,
 	scope: "conversation",
 	history: "latest",
@@ -112,8 +112,8 @@ export const Thread = defineDoc<ThreadState>({
 	initial: () => ({ pinnedBy: [], archivedBy: [], visibility: "visible" }),
 	migrate: (value, fromVersion) =>
 		fromVersion >= 3 ? (value as unknown as ThreadState) : threadFromV2(value as unknown as ThreadV2),
-	// A few bytes, like `app.title`: every change is stored whole. The startup purge reads it with Pi Durable's own
-	// storage API either way, at whatever version it was stored: "deleted" means the same in both.
+	// A few bytes, like `conversations.title`: every change is stored whole. The startup purge reads it with Pi Durable's
+	// own storage API either way, at whatever version it was stored: "deleted" means the same in both.
 	checkpointWhen: () => true,
 });
 
@@ -146,7 +146,7 @@ export type ForkState = {
 };
 
 export const Fork = defineDoc<ForkState>({
-	kind: "app.fork",
+	kind: "conversations.lineage",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
@@ -460,8 +460,8 @@ function doomedOf(records: readonly ConversationRecord[], marked: ReadonlySet<Co
 }
 
 /**
- * The Pi Durable schema the purge below was written against. Its SQL names Pi Durable's tables and columns, which is
- * the one place the app reaches under Pi Durable's API: a release that migrates the schema stops the purge (deleted
+ * The Pi Durable schema the purge below was written against. Its SQL names Pi Durable's tables and columns, under Pi
+ * Durable's API, as only `stored-names.ts` does besides: a release that migrates the schema stops the purge (deleted
  * threads stay hidden, and their data stays) until this code is checked against the new schema.
  */
 const PURGE_SCHEMA_VERSION = 3;

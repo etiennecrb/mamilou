@@ -12,8 +12,8 @@
 // shared (`notesFor`). Only the person who owns a note gives it to the family, on its page or from its chip under the
 // answer that started it, and nothing takes it back.
 //
-// Notes are Session-wide documents beside the transcripts, backed up with them: `app.notes` holds every note, and
-// `app.note-history` one document per note with its last versions, which the page restores. Nothing the assistant does
+// Notes are Session-wide documents beside the transcripts, backed up with them: `notes.notebook` holds every note, and
+// `notes.versions` one document per note with its last versions, which the page restores. Nothing the assistant does
 // to a note is lost for good: archiving, merging and the trash keep it, and only a person deletes a note for good.
 // The tools run in this process and reach nothing but these documents and the conversations' records, which a link to
 // a conversation is checked against.
@@ -77,7 +77,7 @@ const VERSION_GAP_MS = 10 * 60 * 1000;
  * version 4 renamed Household to Family (`noteToV4`); version 5 gave notes their owner and ended You (`notesToV5`).
  */
 export const Notes = defineDoc<NotesData>({
-	kind: "app.notes",
+	kind: "notes.notebook",
 	version: 5,
 	scope: "session",
 	initial: initialNotes,
@@ -94,7 +94,7 @@ type History = { versions: Version[]; erasures: number };
 
 /** One note's past versions, oldest first, by the note's id. */
 export const NoteHistory = defineDocFamily<History, null>({
-	kind: "app.note-history",
+	kind: "notes.versions",
 	version: 5,
 	scope: "session",
 	family: true,
@@ -123,13 +123,13 @@ export const NoteHistory = defineDocFamily<History, null>({
  * text then is not known.
  */
 export const NotesSeen = defineDoc<{ notes: Record<string, Seen> }>({
-	kind: "app.notes-seen",
+	kind: "notes.seen",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	fork: "current",
 	initial: () => ({ notes: {} }),
-	// A short list of small records: stored whole at every change, like `app.files`.
+	// A short list of small records: stored whole at every change, like `conversations.files`.
 	checkpointWhen: () => true,
 });
 

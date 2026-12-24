@@ -158,7 +158,8 @@ test("in a shared conversation each turn is paid by whoever sent its message, an
 			await conversation.waitForIdle(context);
 			const entries = (await entriesOf(conversation)).slice(before);
 			return (
-				entries.filter((entry) => entry.kind === "app.message").length === 2 && entries.at(-1)?.kind === "pi.assistant"
+				entries.filter((entry) => entry.kind === "conversations.message").length === 2 &&
+				entries.at(-1)?.kind === "pi.assistant"
 			);
 		}, "both answered");
 		await agent.usageRecorded();
@@ -166,9 +167,9 @@ test("in a shared conversation each turn is paid by whoever sent its message, an
 		const answers = (from: number, to: number) =>
 			entries.slice(from, to === -1 ? undefined : to).filter((entry) => entry.kind === "pi.assistant").length;
 		const second = entries.findIndex(
-			(entry) => entry.kind === "app.message" && (entry.data as { by?: string }).by === OTHER,
+			(entry) => entry.kind === "conversations.message" && (entry.data as { by?: string }).by === OTHER,
 		);
-		const first = entries.findIndex((entry) => entry.kind === "app.message");
+		const first = entries.findIndex((entry) => entry.kind === "conversations.message");
 		assert.ok(first < second);
 		assert.equal(await you.spend(), answers(second, -1) * PRICES["faux-chat"], "theirs: the answers to their message");
 		assert.equal((await you.conversationSpend(id)).spent, (await me.conversationSpend(id)).spent, "one spend for both");
@@ -229,7 +230,7 @@ test("a scheduled run is paid by its task's owner, and a family task's by the fa
 		await agent.close();
 	}
 	const records = await recordsOf("2027-03-09");
-	const runs = records.filter((record) => record.kind === "scheduled");
+	const runs = records.filter((record) => record.kind === "routine");
 	assert.ok(
 		runs.some((record) => record.person === OWNER),
 		"the owner's task's run",
@@ -239,7 +240,7 @@ test("a scheduled run is paid by its task's owner, and a family task's by the fa
 		"the family task's run",
 	);
 	assert.ok(
-		records.filter((record) => record.person === undefined).every((record) => record.kind === "scheduled"),
+		records.filter((record) => record.person === undefined).every((record) => record.kind === "routine"),
 		"nothing else is the family's",
 	);
 });
@@ -375,7 +376,7 @@ test("a version and a branch carry what their source cost, and count their own a
 		const source = await idle(agent, id);
 		const before = (await me.conversationSpend(id)).spent;
 		const entries = await entriesOf(source);
-		const asked = entries.find((entry) => entry.kind === "app.message");
+		const asked = entries.find((entry) => entry.kind === "conversations.message");
 		const answer = entries.filter((entry) => entry.kind === "pi.assistant").at(-1);
 		assert.ok(asked && answer);
 

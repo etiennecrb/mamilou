@@ -29,12 +29,12 @@ import {
 	type NotesData,
 } from "./note-model.ts";
 import { NoteError, noteOf, numberOf, quote } from "./note-names.ts";
-import { notesPrompt, noteText, peoplePrompt, projectPrompt } from "./note-prompt.ts";
+import { notesPrompt, noteText, projectPrompt } from "./note-prompt.ts";
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
 import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";
 import { type Audience, People } from "./people.ts";
 import { plain } from "./stored.ts";
-import { audienceOf, chatSource, Thread, threadOwner, threadState } from "./threads.ts";
+import { audienceOf, chatSource, Thread, threadState } from "./threads.ts";
 
 const NOTE_REF =
 	"The note: its title, another of its names, or its #number, as the index gives them. Family is a note too.";
@@ -348,18 +348,13 @@ const editNote = defineTool({
 });
 
 /**
- * The `people` section, who the model talks with; the `notes` section, with the notes the conversation's audience sees;
- * the `project` section of a conversation in a project; and the note tools. Every conversation selects it: notes need
- * no sandbox.
+ * The `notes` section, with the notes the conversation's audience sees; the `project` section of a conversation in a
+ * project; and the note tools. Every conversation selects it: notes need no sandbox.
  */
 export function notesExtension(): Extension {
 	return defineExtension({
 		name: "notes",
 		sections: [
-			section("people", async (input, context) => {
-				const thread = await threadState(input.read, input.conversationId, context);
-				return peoplePrompt(audienceOf(thread), threadOwner(thread), await input.read.snapshot(People, context));
-			}),
 			section("notes", async (input, context) => {
 				const audience = await conversationAudience(input.read, input.conversationId, context);
 				return notesPrompt(notesFor(await readNotes(input.read, context), audience), audience);

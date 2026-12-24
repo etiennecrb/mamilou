@@ -110,7 +110,7 @@ test("what was sent without typing waits as the transcript will draw it, never a
 			shown: "Added to the calendar: Dentist",
 		},
 		{
-			entry: { kind: SCHEDULING, data: { call: "plan", approved: true, title: "Weather", schedule: 1, by } },
+			entry: { kind: SCHEDULING, data: { call: "plan", approved: true, title: "Weather", routine: 1, by } },
 			shown: "Scheduled: Weather",
 		},
 		{
@@ -151,7 +151,7 @@ test("a message that waits names who wrote it, and only the reader's own may be 
 		id,
 		mode: "followUp",
 		content: "x",
-		entry: { kind: "app.message", data: { text: `From ${by}`, files: [], by } },
+		entry: { kind: "conversations.message", data: { text: `From ${by}`, files: [], by } },
 	});
 	const items = [typed(1, "me@x"), typed(2, "marie@x")];
 	const out = await html(
@@ -177,7 +177,9 @@ test("a message that waits names who wrote it, and only the reader's own may be 
 test("a notice is shown to the reader", async () => {
 	const out = await html(
 		Entries({
-			view: view([{ id: nextId(), kind: "app.notice", data: { text: "No answer: the model returned an error." } }]),
+			view: view([
+				{ id: nextId(), kind: "conversations.notice", data: { text: "No answer: the model returned an error." } },
+			]),
 			language: "en",
 		}),
 	);
@@ -188,7 +190,7 @@ test("a message that went out on another model entry has a line above it, naming
 	// The entry's name is the owner's free text.
 	const message = (text: string, by?: string) => ({
 		id: nextId(),
-		kind: "app.message",
+		kind: "conversations.message",
 		data: { text, files: [], by: "me@x", model: { entry: "<b>Deep</b>", ...(by === undefined ? {} : { by }) } },
 		model: [{ role: "user", content: text, timestamp: 0 }],
 	});
@@ -657,7 +659,11 @@ test("the last answer offers to ask its message again when the reader may, and n
 });
 
 test("a last turn that failed before answering offers to ask its message again under its error", async () => {
-	const notice = { id: nextId(), kind: "app.notice", data: { text: "No answer: the model returned an error." } };
+	const notice = {
+		id: nextId(),
+		kind: "conversations.notice",
+		data: { text: "No answer: the model returned an error." },
+	};
 	const draw = async (last: unknown[], forks: unknown, language: "en" | "fr" = "en", busy = false) =>
 		html(
 			Entries({
@@ -709,7 +715,7 @@ test("a last turn that failed before answering offers to ask its message again u
 test("the reader's own messages open an editor, and a message with other versions has arrows to them", async () => {
 	const message = (text: string, by: string) => ({
 		id: nextId(),
-		kind: "app.message",
+		kind: "conversations.message",
 		data: { text, files: [], by },
 		model: [{ role: "user", content: text, timestamp: 0 }],
 	});

@@ -2,7 +2,7 @@
 // it. A change is a proposal: `calendar_create`, `calendar_update` and `calendar_delete` check it, read the event it
 // changes as it stands, and show the person a card (`ui/calendar.tsx`), ending the turn as a question does. Their
 // Approve makes the app write what the card showed (`calendar-decisions.ts`), never the model, so a hostile page can at
-// most make a card appear. Their decision, an `app.calendar` entry, is their next message.
+// most make a card appear. Their decision, a `calendar.decision` entry, is their next message.
 
 import type { Context } from "@earendil-works/chord/context";
 import {

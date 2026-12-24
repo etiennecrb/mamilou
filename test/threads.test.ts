@@ -38,7 +38,11 @@ async function sandboxForgetList(): Promise<number[]> {
 		await openNodeSqliteDatabase(join(process.env.DATA_DIR ?? "", "app.sqlite")),
 	);
 	try {
-		const found = await storage.findDocument({ kind: "app.sandbox", scope: { kind: "session" } }, "current", context);
+		const found = await storage.findDocument(
+			{ kind: "sandbox.ownership", scope: { kind: "session" } },
+			"current",
+			context,
+		);
 		const stored = found === undefined ? undefined : await storage.document(found.id, "current", context);
 		return (stored?.value.forget as number[] | undefined) ?? [];
 	} finally {
@@ -244,7 +248,7 @@ test("once every thread is erased, the app's own conversation stays, so no id co
  * still under way.
  */
 const Run = defineTask<
-	{ schedule: number; conversation?: number; ends: boolean; [name: string]: string | number | boolean | undefined },
+	{ routine: number; conversation?: number; ends: boolean; [name: string]: string | number | boolean | undefined },
 	{ phase: "run" },
 	null
 >({
@@ -274,7 +278,7 @@ test("a purge takes an erased conversation, who asked and what out of every fini
 		opened.resume();
 		return opened;
 	};
-	const tasks = () => runTasks(path).map(({ status, input }) => [input.schedule, status, input.conversation]);
+	const tasks = () => runTasks(path).map(({ status, input }) => [input.routine, status, input.conversation]);
 	const deleting = async (harness: Harness, id: ConversationId) =>
 		harness.commit(async (tx) => {
 			(await tx.doc(Thread, id)).visibility = "deleted";
@@ -303,11 +307,11 @@ test("a purge takes an erased conversation, who asked and what out of every fini
 	harness = await open();
 	await harness.commit(async (tx) => {
 		const runs = [
-			{ schedule: 1, conversation: earlier, ends: true },
-			{ schedule: 2, conversation: earlier, ends: false },
-			{ schedule: 3, conversation: kept, ends: true },
-			{ schedule: 4, conversation: doomed, ends: true },
-			{ schedule: 5, ends: true },
+			{ routine: 1, conversation: earlier, ends: true },
+			{ routine: 2, conversation: earlier, ends: false },
+			{ routine: 3, conversation: kept, ends: true },
+			{ routine: 4, conversation: doomed, ends: true },
+			{ routine: 5, ends: true },
 		];
 		for (const input of runs) {
 			await tx.createTask(Run, { ...input, ...said }, { ownership: { kind: "conversation" }, conversationId: app });
@@ -343,11 +347,11 @@ test("a purge takes an erased conversation, who asked and what out of every fini
 	assert.deepEqual(
 		runTasks(path).map(({ input: { conversation: _, ...input } }) => input),
 		[
-			{ schedule: 1, ends: true },
-			{ schedule: 2, ends: false, ...said },
-			{ schedule: 3, ends: true, ...said },
-			{ schedule: 4, ends: true },
-			{ schedule: 5, ends: true },
+			{ routine: 1, ends: true },
+			{ routine: 2, ends: false, ...said },
+			{ routine: 3, ends: true, ...said },
+			{ routine: 4, ends: true },
+			{ routine: 5, ends: true },
 		],
 		"with who asked and what, which goes as the conversation does",
 	);

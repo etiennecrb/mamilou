@@ -40,7 +40,7 @@ export function makingApps({ conversations, host, select, mayBuild }: MakingApps
 		}
 		const id = api.conversationId;
 		const thread = await conversations.threadOf(id);
-		if (thread.schedule !== undefined) {
+		if (thread.routine !== undefined) {
 			return "This conversation is a scheduled run, with nobody watching: make no app here. Say in your answer which app you would make, and what for; a person makes it from a conversation.";
 		}
 		const service = host.appsService();

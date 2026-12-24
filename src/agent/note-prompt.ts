@@ -1,9 +1,9 @@
-// What the notes say in a prompt: how to keep them, Family whole, the index, the people, a project; and a note as
-// `note_open` returns it.
+// What the notes say in a prompt: how to keep them, Family whole, the index, a project; and a note as `note_open`
+// returns it.
 
 import { type Note, type NotesData, notePath, SPECIAL_LIMITS, SPECIAL_TITLES, type SpecialNote } from "./note-model.ts";
 import { indexed } from "./note-names.ts";
-import { type Audience, FAMILY, nameOf, type PeopleData } from "./people.ts";
+import { type Audience, FAMILY } from "./people.ts";
 
 /**
  * How to keep notes. A smaller model read a remark about the person as small talk, and one that did mean to save wrote
@@ -105,21 +105,6 @@ export function notesPrompt(data: NotesData, audience: Audience = FAMILY): strin
 		"## Index",
 		index.length === 0 ? "(No notes yet.)" : index.join("\n"),
 	].join("\n");
-}
-
-/**
- * The `people` section: who the model is talking with. A private conversation is its owner's; a shared one is the
- * family's, and each message comes after its writer's name (`framed` in `framing.ts`).
- */
-export function peoplePrompt(audience: Audience, owner: string, people: PeopleData | undefined): string {
-	const name = nameOf(people, owner);
-	if ("person" in audience) {
-		return `You are talking with ${name}, in a conversation only they read. Family's section about ${name} is about them, and a note of their own is theirs alone.`;
-	}
-	return [
-		`This conversation is shared with the family: everyone in it reads it and may write in it, and each of their messages gives their name after its <context> block. ${name} started it; a message with no name is theirs.`,
-		"Everything you write here is read by the whole family, so you see only the family's notes and none of anyone's own, and every note you start here is the family's.",
-	].join(" ");
 }
 
 /** A note as `note_open` returns it: everything in it, with the revision a whole new text names. */

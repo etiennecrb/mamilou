@@ -18,6 +18,7 @@ import {
 	AgentDoc,
 	type ConversationId,
 	createRegistry,
+	defineExtension,
 	Harness,
 	type TaskId,
 	type Tx,
@@ -38,6 +39,7 @@ const { openAgent } = await import("../src/agent/agent.ts");
 const {
 	addSchedule,
 	NOTHING_TO_REPORT_TOOL,
+	RUN_TOOLS,
 	removeFromSchedules,
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULED,
@@ -207,7 +209,7 @@ test("an open card shows the schedule whole, its next three runs, and whose it i
 });
 
 test("a decided card is a record with the page's link, the decision is the person's bubble, and a run says its schedule", async () => {
-	const answer = { call: "p1", approved: true, title: "Morning summary", family: false, schedule: 7 };
+	const answer = { call: "p1", approved: true, title: "Morning summary", family: false, routine: 7 };
 	const closed = await html(
 		ScheduleCard({ call: proposeCall("p1"), proposal, draw: { answer, web: false }, language: "en", timeZone: TZ }),
 	);
@@ -218,7 +220,7 @@ test("a decided card is a record with the page's link, the decision is the perso
 	assert.equal(schedulingLine({ ...answer, approved: false }, "fr"), "Pas programmée : Morning summary");
 
 	const data = {
-		schedule: 7,
+		routine: 7,
 		title: "Morning summary",
 		prompt: "Look <b>here</b>",
 		rule: proposal.rule,
@@ -433,10 +435,6 @@ test("a schedule approved on its card runs at its time in a conversation of its 
 		);
 		assert.match(push?.body ?? "", /right now/);
 		assert.equal((await me.schedules.list())[0]?.next, Date.parse("2027-01-12T06:30:00Z"), "tomorrow at 07:30");
-
-		// The run's conversation no longer offers nothing_to_report once its run is over.
-		const conversation = await me.get(run?.conversation as ConversationId);
-		assert.ok(conversation);
 	} finally {
 		await agent.close();
 	}
@@ -472,6 +470,53 @@ test("a run with nothing to report tells nobody and stays out of the list until 
 			async () => (await me.list("en")).find((chat) => chat.id === run?.conversation)?.running === false,
 			"the answer",
 		);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a run is offered its two tools until it ends, and no other conversation is, nor a branch of its own", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const ending = Promise.withResolvers<AssistantMessage>();
+	const agent = await openAgent(clock, scriptedModels({ "Anything in the post?": ending.promise }));
+	try {
+		const me = agent.as(OWNER);
+		/** The tools conversation `id` adds to every conversation's, and which of a run's its next request holds. */
+		const offeredIn = async (id: ConversationId) => {
+			const conversation = await me.get(id);
+			assert.ok(conversation);
+			const added = await conversation.commit(
+				async (tx) => JSON.parse(JSON.stringify((await tx.doc(AgentDoc, id)).modelTools ?? null)),
+				BACKGROUND_CONTEXT,
+			);
+			const { tools } = await conversation.agent(BACKGROUND_CONTEXT);
+			return { added, offered: tools.map((tool) => tool.name).filter((name) => RUN_TOOLS.includes(name)) };
+		};
+		const id = await scheduled(agent, "Anything in the post?");
+		await me.schedules.runNow(id);
+		const running = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+		assert.deepEqual(await offeredIn(running), {
+			added: { add: ["nothing_to_report", "schedule_pause"] },
+			offered: ["nothing_to_report", "schedule_pause"],
+		});
+		const ordinary = (await me.list("en")).find((chat) => chat.id !== running);
+		assert.ok(ordinary);
+		assert.deepEqual(await offeredIn(ordinary.id), { added: null, offered: [] });
+		const page = JSON.stringify(await me.catalog?.page());
+		assert.match(page, /schedule_propose/, "the Connectors page lists the app's own tools");
+		assert.doesNotMatch(page, /nothing_to_report|schedule_pause/, "but not a run's");
+
+		ending.resolve(fauxAssistantMessage("Nothing much."));
+		await until(async () => (await runsOf(agent, id))[0]?.state === "answered", "the run");
+		assert.deepEqual(await offeredIn(running), { added: null, offered: [] });
+		// The branch starts at the run's answer, where the conversation was still offered them.
+		const conversation = await me.get(running);
+		assert.ok(conversation);
+		const answer = (await conversation.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items.findLast(
+			(entry) => entry.kind === "pi.assistant",
+		);
+		assert.ok(answer);
+		assert.deepEqual(await offeredIn(await me.branch(conversation, answer.id)), { added: null, offered: [] });
 	} finally {
 		await agent.close();
 	}
@@ -574,8 +619,43 @@ test("a run whose conversation is deleted keeps its line on the Scheduled page w
 		await agent.close();
 	}
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
-	assert.ok(storedRevisions(path, ["app.schedule-runs"]).length > 0);
-	assert.deepEqual(naming(path, deleted, ["app.schedule-runs"]), []);
+	assert.ok(storedRevisions(path, ["routines.latest-runs"]).length > 0);
+	assert.deepEqual(naming(path, deleted, ["routines.latest-runs"]), []);
+});
+
+test("a run a restart cut short tells its person once: its message is never watched as one they wrote", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const prompt = "Is it market day?";
+	const agent = await openAgent(clock, scriptedModels({ [prompt]: new Promise(() => {}) }));
+	let id = 0;
+	let conversation: number | undefined;
+	try {
+		const me = agent.as(OWNER);
+		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+		id = await scheduled(agent, prompt);
+		await me.schedules.runNow(id);
+		conversation = (await runsOf(agent, id))[0]?.conversation;
+		await until(
+			async () => (await me.list("en")).find((chat) => chat.id === conversation)?.running === true,
+			"the run",
+		);
+	} finally {
+		await agent.close();
+	}
+	pushed.length = 0;
+
+	const restarted = await openAgent(clock);
+	try {
+		await until(async () => (await runsOf(restarted, id))[0]?.state === "answered", "the run's end");
+		await until(() => pushed.length > 0, "the notification");
+		await sleep(200);
+		assert.deepEqual(
+			pushed.map((push) => push.tag),
+			[`c${conversation}`],
+		);
+	} finally {
+		await restarted.close();
+	}
 });
 
 test("a run whose conversation is erased before it ends is stopped, and its schedule can run again", async () => {
@@ -633,7 +713,7 @@ test("a start that erases a run's conversation leaves nothing naming it: not its
 	}
 	assert.deepEqual(
 		[...new Set(naming(path, deleted).map((revision) => revision.kind))].sort(),
-		["app.schedule-runs", "app.schedules"],
+		["routines.definitions", "routines.latest-runs"],
 		"older revisions still name them until the next start",
 	);
 
@@ -645,11 +725,11 @@ test("a start that erases a run's conversation leaves nothing naming it: not its
 		await restarted.close();
 	}
 	assert.deepEqual(naming(path, deleted), []);
-	const [task, ...others] = runTasks(path).filter((candidate) => candidate.input.schedule === id);
+	const [task, ...others] = runTasks(path).filter((candidate) => candidate.input.routine === id);
 	assert.deepEqual([task?.status, others.length], ["terminal", 0]);
 	assert.deepEqual(
 		Object.keys(task?.input ?? {}).sort(),
-		["due", "family", "rule", "schedule"],
+		["due", "family", "routine", "rule"],
 		"nor what it was asked, nor who asked",
 	);
 	assert.ok(!readFileSync(path).includes(prompt), "nor does anything else in the file");
@@ -677,10 +757,10 @@ test("approving a schedule card in a conversation that was already deleted creat
 	}
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
 	assert.ok(
-		storedRevisions(path, ["app.schedules"]).some((revision) => revision.content.includes(prompt)),
+		storedRevisions(path, ["routines.definitions"]).some((revision) => revision.content.includes(prompt)),
 		"the schedule is stored",
 	);
-	assert.deepEqual(naming(path, [id ?? 0], ["app.schedules"]), []);
+	assert.deepEqual(naming(path, [id ?? 0], ["routines.definitions"]), []);
 });
 
 test("a clock that wakes more than six hours late skips its run, says so, and runs at the next time after", async () => {
@@ -1083,7 +1163,7 @@ test("Mamilou's index lists the schedules her conversation's readers reach, by i
 	const base = { prompt: "x", setBy: OWNER, setAt: 0, changedBy: OWNER, changedAt: 0 };
 	const data = {
 		next: 5,
-		schedules: [
+		routines: [
 			{ ...base, id: 1, title: "Mine", owner: OWNER, rule: ruleOf({ repeat: "daily", time: "07:00" }) },
 			{ ...base, id: 2, title: "Theirs", owner: OTHER, rule: ruleOf({ repeat: "daily", time: "07:00" }) },
 			{ ...base, id: 3, title: "Bins", paused: true, rule: ruleOf({ repeat: "weekly", days: ["tue"], time: "19:00" }) },
@@ -1099,7 +1179,7 @@ test("Mamilou's index lists the schedules her conversation's readers reach, by i
 		/Mine/,
 		"a shared conversation sees the family's alone",
 	);
-	assert.equal(schedulesPrompt({ next: 1, schedules: [] }, { person: OWNER }), undefined);
+	assert.equal(schedulesPrompt({ next: 1, routines: [] }, { person: OWNER }), undefined);
 });
 
 /** The latest card call of `tool` in conversation `id`, once its card waits: another than `seen`, the one before it. */
@@ -1131,7 +1211,7 @@ async function idle(agent: Agent, id: number) {
 test("the model reads when a schedule it changed next runs, or why no run is to come", () => {
 	const rule = ruleOf({ repeat: "once", date: "2027-01-12", time: "08:00" });
 	const proposal = { action: "update" as const, title: "Bins", prompt: "Take them out", rule, family: false };
-	const decided = { call: "c1", action: "update" as const, approved: true, title: "Bins", schedule: 4 };
+	const decided = { call: "c1", action: "update" as const, approved: true, title: "Bins", routine: 4 };
 	const said = (data: typeof decided & { paused?: true }, now: string) =>
 		schedulingText(data, proposal, Date.parse(now), TZ);
 	const changed = 'I approved the change: the schedule #4 "Bins" now runs once, on Tuesday 2027-01-12 at 08:00';
@@ -1174,7 +1254,7 @@ test("Mamilou changes a schedule on a card, or deletes one, and only as the card
 		assert.equal(await me.decideSchedule(paused.conversation, paused.call.id, true, undefined, "en"), "sent");
 		await idle(agent, chat);
 		const { items } = await paused.conversation.entries({}, 5, undefined, BACKGROUND_CONTEXT);
-		assert.match(JSON.stringify(items.find((entry) => entry.kind === "app.scheduling")?.model), /but it is paused/);
+		assert.match(JSON.stringify(items.find((entry) => entry.kind === "routines.decision")?.model), /but it is paused/);
 		await me.schedules.pause(id, false);
 
 		// The same change again changes nothing, so it is no card; a card shown before the schedule changed elsewhere
@@ -1190,7 +1270,7 @@ test("Mamilou changes a schedule on a card, or deletes one, and only as the card
 		assert.equal(await me.decideSchedule(stale.conversation, stale.call.id, true, undefined, "en"), "sent");
 		assert.equal((await itemOf(agent, id))?.schedule.rule.time, "09:30", "left as it is");
 		const missed = (await stale.conversation.entries({}, 5, undefined, BACKGROUND_CONTEXT)).items.find(
-			(entry) => entry.kind === "app.scheduling",
+			(entry) => entry.kind === "routines.decision",
 		);
 		assert.equal((missed?.data as { missed?: string } | undefined)?.missed, "stale");
 		await idle(agent, chat);
@@ -1299,7 +1379,7 @@ test("a change card strikes out what changes, a delete card is destructive, and 
 		/data-variant="destructive" data-size="sm" type="submit" name="decision" value="approve">Supprimer</,
 	);
 
-	const answer = { call: "p3", action: "update" as const, approved: true, title: "Morning summary", schedule: 1 };
+	const answer = { call: "p3", action: "update" as const, approved: true, title: "Morning summary", routine: 1 };
 	assert.equal(schedulingLine(answer, "en"), "Changed: Morning summary");
 	assert.equal(
 		schedulingLine({ ...answer, missed: "stale" }, "en"),
@@ -1474,11 +1554,11 @@ test("once a person left, their own task never runs again, a restart included, a
 		await agent.close();
 	}
 	// No stored revision keeps their prompt, and their runs' document holds one whole value, with no line.
-	const revisions = storedRevisions(path, ["app.schedules", "app.schedule-runs"]);
+	const revisions = storedRevisions(path, ["routines.definitions", "routines.latest-runs"]);
 	assert.ok(!revisions.some((revision) => revision.content.includes("for the one who leaves")));
 	assert.deepEqual(
 		revisions
-			.filter((revision) => revision.kind === "app.schedule-runs" && revision.key === String(own))
+			.filter((revision) => revision.kind === "routines.latest-runs" && revision.key === String(own))
 			.map((revision) => [revision.revision, revision.content]),
 		[["base", '{"runs":[],"erasures":1}']],
 	);
@@ -1493,7 +1573,7 @@ test("once a person left, their own task never runs again, a restart included, a
 	} finally {
 		await agent.close();
 	}
-	assert.equal(runTasks(path).filter((task) => task.input.schedule === own).length, 1, "only the run they asked for");
+	assert.equal(runTasks(path).filter((task) => task.input.routine === own).length, 1, "only the run they asked for");
 });
 
 test("a run of a task deleted before its message went sends nothing, as when its person left just as it opened", async () => {
@@ -1515,7 +1595,7 @@ test("a run of a task deleted before its message went sends nothing, as when its
 		assert.ok(conversation);
 		// What the removal does next: nothing to stop yet, since nothing was sent.
 		await conversation.abort(BACKGROUND_CONTEXT);
-		const task = () => runTasks(path).find((candidate) => candidate.input.schedule === own);
+		const task = () => runTasks(path).find((candidate) => candidate.input.routine === own);
 		await until(() => task()?.status === "terminal", "the run's task ended");
 		const entries = (await conversation.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items;
 		assert.ok(!entries.some((entry) => entry.kind === SCHEDULED), "its message was never sent");
@@ -1540,7 +1620,8 @@ test("the clocks of the schedules a removal dropped are stopped, and stopping th
 		notify: never,
 	});
 	const registry = createRegistry();
-	registry.install(Clock.extension);
+	registry.install(Clock.jobs);
+	registry.install(defineExtension({ name: "routines", tasks: Clock.scheduleTasks }));
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels(FAUX_MODELS).models, registry, now },
@@ -1567,7 +1648,7 @@ test("the clocks of the schedules a removal dropped are stopped, and stopping th
 		}, BACKGROUND_CONTEXT);
 		const statusOf = async (clock: number | undefined) =>
 			(await harness.getTask(clock as TaskId, BACKGROUND_CONTEXT))?.state.status;
-		const staying = (await harness.snapshot(Schedules, BACKGROUND_CONTEXT))?.schedules[1]?.clock;
+		const staying = (await harness.snapshot(Schedules, BACKGROUND_CONTEXT))?.routines[1]?.clock;
 		await until(async () => (await statusOf(staying)) === "sleeping", "the clocks asleep");
 
 		const dropped = await harness.commit((tx) => removeFromSchedules(tx, OTHER, OWNER), BACKGROUND_CONTEXT);

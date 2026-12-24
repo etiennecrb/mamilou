@@ -283,7 +283,7 @@ test("a call of the family's apps service shows as a step named from its argumen
 
 test("the family's apps connector brings the apps section with its switch, and a conversation without it has none", async () => {
 	const service = defineExtension({ name: "mcp-family-apps" });
-	const apps = defineExtension({ name: "apps" });
+	const apps = defineExtension({ name: "cliquet-apps" });
 	const builder = defineExtension({ name: "mcp-family-apps-builder" });
 	let installed = [service, apps, builder];
 	const state: CatalogState = { entries: {}, builtIn: {}, modes: {}, reviews: {} };
@@ -312,13 +312,21 @@ test("the family's apps connector brings the apps section with its switch, and a
 			return Array.isArray(stored) ? stored : (stored?.add ?? []);
 		};
 		await keeper.sync(id);
-		assert.deepEqual(await added(), ["mcp-family-apps", "apps"], "the builder's tools only once it makes an app");
+		assert.deepEqual(
+			await added(),
+			["mcp-family-apps", "cliquet-apps"],
+			"the builder's tools only once it makes an app",
+		);
 		await harness.commit(async (tx) => {
 			const own = await tx.doc(Allowed, id);
 			own.brought = ["mcp-family-apps-builder"];
 			await keeper.select(tx, id, new Map(), OWNER);
 		}, context);
-		assert.deepEqual(await added(), ["mcp-family-apps", "apps", "mcp-family-apps-builder"], "brought by making an app");
+		assert.deepEqual(
+			await added(),
+			["mcp-family-apps", "cliquet-apps", "mcp-family-apps-builder"],
+			"brought by making an app",
+		);
 		await keeper.of(OWNER).toggle(id, FAMILY_APPS, false);
 		assert.deepEqual(await added(), [], "switched off, the section and the builder go with it");
 
@@ -696,7 +704,7 @@ test("the apps section says what goes in a note and what in an app, with example
 		);
 	assert.match(await guide(), /a list to tick, such as shopping, packing/, "without the apps, notes keep the lists");
 	assert.match(await guide(), /I'm packing tonight/);
-	const withApps = await guide("apps");
+	const withApps = await guide("cliquet-apps");
 	assert.match(
 		withApps,
 		/A list that stands alone is an app instead, as the apps section says\. One someone in the family must not see, such as presents, never goes in an app the family has: it goes in an app of the asker's alone where that section allows one, and in their own note anywhere else/,

@@ -397,7 +397,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		const now = await inCommit(agent, async (tx) => ({
 			people: await tx.doc(People),
 			notes: (await tx.doc(Notes)).notes.map((note) => note.id),
-			schedules: (await tx.doc(Schedules)).schedules.map((schedule) => [schedule.id, schedule.changedBy]),
+			schedules: (await tx.doc(Schedules)).routines.map((schedule) => [schedule.id, schedule.changedBy]),
 			signIns: await tx.doc(SignInsDoc),
 			connections: await tx.doc(Connections),
 			devices: (await tx.doc(Push)).devices.map((device) => device.person),
@@ -490,7 +490,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		assert.equal((await listed(agent, OWNER, conversation))?.owner.email, OWNER, "it ran as the administrator");
 		await until(() => push.pushed.some((sent) => sent.device === "leo"), "Léo hears of it");
 		assert.ok(!push.pushed.some((sent) => sent.device === "zoe"));
-		assert.equal(runTasks(DATABASE).filter((task) => task.input.schedule === own).length, 0, "hers never did");
+		assert.equal(runTasks(DATABASE).filter((task) => task.input.routine === own).length, 0, "hers never did");
 		await until(modelIdle, "the run's recap");
 		await agent.usageRecorded();
 		totals[1] = (await agent.as(OWNER).usage?.report())?.total ?? 0;
@@ -505,9 +505,14 @@ test("a person who left loses everything of theirs at once, the administrator ha
 			[true, true],
 			"erased",
 		);
-		const texts = storedRevisions(DATABASE, ["app.notes", "app.note-history", "app.schedules", "app.schedule-runs"]);
+		const texts = storedRevisions(DATABASE, [
+			"notes.notebook",
+			"notes.versions",
+			"routines.definitions",
+			"routines.latest-runs",
+		]);
 		assert.ok(!texts.some((revision) => /a secret line|for Zoé/.test(revision.content)));
-		const usage = storedRevisions(DATABASE, ["app.usage-month", "app.usage-day"]);
+		const usage = storedRevisions(DATABASE, ["usage.month", "usage.day"]);
 		assert.ok(usage.some((revision) => revision.content.includes(LEO)));
 		assert.ok(!usage.some((revision) => revision.content.includes(ZOE)), "no month or day names her");
 
@@ -640,7 +645,7 @@ test("a scheduled message waiting in a conversation they own goes, the run it wa
 				entry: {
 					kind: SCHEDULED,
 					data: {
-						schedule: 99,
+						routine: 99,
 						title: "Plums",
 						prompt: "add plums to the shopping app",
 						rule: { repeat: "daily", time: "08:00" },

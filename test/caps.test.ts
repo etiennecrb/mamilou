@@ -422,7 +422,7 @@ test("a family task's run queued behind another run is judged against the family
 		const id = await chat(agent, "hello", OTHER);
 		const conversation = await idle(agent, id, OTHER);
 		await agent.as(OTHER).send(conversation, { text: "check the time twice", files: [] }, "busy", "en");
-		const data = { schedule: 0, title: "Time", prompt: "What time is it?", rule: { repeat: "daily", time: "07:30" } };
+		const data = { routine: 0, title: "Time", prompt: "What time is it?", rule: { repeat: "daily", time: "07:30" } };
 		const entry = { kind: SCHEDULED, data: { ...data, due: 0, family: true, by: OWNER } };
 		const content = [{ type: "text" as const, text: "What time is it?" }];
 		const run = await conversation.submit({ type: "input", content, requestId: "family-run", entry }, context);

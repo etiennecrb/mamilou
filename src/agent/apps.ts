@@ -11,10 +11,10 @@
 //   of its apps, named `family/<name>`, from a private one. So Cliquet's history names who made each change, and the
 //   app adds no name to a program's remark.
 // - The prompt's `apps` section names the apps the conversation reaches, as Mamilou last read the service's lists
-//   (`app.apps`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own apps and
-//   the family's; in a shared one, the family's alone, never anyone's own. Mamilou reads the family's list as the
-//   family's account, and a person's as them. The section changes only when a list does, so the prompt's cache holds.
-//   An app's own words, its instructions, come only in `describe_app`'s answer.
+//   (`cliquet-apps.lists`, `AppsDoc`), with the guidance on notes and apps: in a private conversation, its person's own
+//   apps and the family's; in a shared one, the family's alone, never anyone's own. Mamilou reads the family's list as
+//   the family's account, and a person's as them. The section changes only when a list does, so the prompt's cache
+//   holds. An app's own words, its instructions, come only in `describe_app`'s answer.
 // - A screen acts as whoever looks at it, limited as the conversation it is in is.
 //
 // Each part has its module: the prompt's section (`apps-prompt.ts`), asking the service as the app itself

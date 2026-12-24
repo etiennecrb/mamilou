@@ -1,6 +1,7 @@
-// The lists of apps Mamilou keeps (`app.apps`, `AppsDoc`), as it last read them from the family's apps service: the
-// family's, read as the family's account, and each person's own, read as them, with the apps each hid from Mamilou. The
-// prompt (`apps-prompt.ts`) and the Apps page show them, and a screen's roles come from what its viewer reaches now.
+// The lists of apps Mamilou keeps (`cliquet-apps.lists`, `AppsDoc`), as it last read them from the family's apps
+// service: the family's, read as the family's account, and each person's own, read as them, with the apps each hid from
+// Mamilou. The prompt (`apps-prompt.ts`) and the Apps page show them, and a screen's roles come from what its viewer
+// reaches now.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";

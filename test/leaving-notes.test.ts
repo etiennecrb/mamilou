@@ -28,7 +28,7 @@ const MARIE = "marie@localhost";
 const LEA = "lea@localhost";
 
 /** The documents the notes' part of a removal changes. */
-const KINDS = ["app.notes", "app.note-history", "app.library"] as const;
+const KINDS = ["notes.notebook", "notes.versions", "library.files"] as const;
 
 const HOUR_MS = 60 * 60 * 1000;
 /** A change `person` makes on a page, `hours` in: far enough from the one before to make a version. */
@@ -256,14 +256,14 @@ test("a person who left with no note of their own leaves no line they deleted be
 	await withDatabase(async (harness, path) => {
 		const jam = await jamRecipes(harness);
 		assert.deepEqual([...new Set(holding(path, "medlar-private-line").map((revision) => revision.kind))].sort(), [
-			"app.note-history",
-			"app.notes",
+			"notes.notebook",
+			"notes.versions",
 		]);
 
 		assert.deepEqual(await harness.commit((tx) => removeNotesOf(tx, MARIE), context), []);
 
 		assert.deepEqual(holding(path, "medlar-private-line"), []);
-		const changed = new Set(["app.notes ", `app.note-history ${jam}`]);
+		const changed = new Set(["notes.notebook ", `notes.versions ${jam}`]);
 		assert.deepEqual(
 			notWhole(storedRevisions(path, KINDS)).filter((document) => changed.has(document)),
 			[],
@@ -295,7 +295,7 @@ test("a document a person who left had removed from their project is in no store
 
 		assert.deepEqual(holding(path, "marie-bank-letter.pdf"), []);
 		assert.deepEqual(
-			notWhole(storedRevisions(path, ["app.library"])).filter((document) => document === `app.library ${shed}`),
+			notWhole(storedRevisions(path, ["library.files"])).filter((document) => document === `library.files ${shed}`),
 			[],
 		);
 	});

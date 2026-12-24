@@ -3,12 +3,20 @@
 // (`schedule_delete`): a card shows the person the whole prompt, the rule in words and the first run, and their
 // approval makes the app write it (`decideSchedule` in `scheduling.ts`), as for the calendar. The model sees the
 // schedules its conversation's readers reach in its prompt, by id. Each schedule's clock is a Pi Durable task that
-// sleeps until it is due (`clocks.ts`); each run is a new conversation, whose first message is an `app.scheduled`
+// sleeps until it is due (`clocks.ts`); each run is a new conversation, whose first message is a `routines.message`
 // entry, and which alone offers `nothing_to_report` and `schedule_pause`, which pauses its own schedule once its job is
 // done.
 
 import type { Context } from "@earendil-works/chord/context";
-import { type ConversationId, defineDoc, defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
+import {
+	AgentDoc,
+	type AgentState,
+	type ConversationId,
+	defineDoc,
+	defineDocFamily,
+	type Harness,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import type { Language } from "../i18n.ts";
 import { isRule, nextDue, type Rule, ScheduleError } from "./schedule-rules.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "./stored.ts";
@@ -25,12 +33,47 @@ export const SCHEDULE_PAUSE_TOOL = "schedule_pause";
 export const SCHEDULE_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([SCHEDULE_PROPOSE_TOOL, SCHEDULE_DELETE_TOOL]);
 
 /** A run's first message: what its schedule asks, sent by no one. */
-export const SCHEDULED = "app.scheduled";
+export const SCHEDULED = "routines.message";
 /** A message that decides on a proposed schedule: approved or not, and the schedule it made. */
-export const SCHEDULING = "app.scheduling";
+export const SCHEDULING = "routines.decision";
+/**
+ * How the request ID of a run's first message starts: a retry of the run finds the message by it, and a restart tells
+ * it from a person's, which it watches for its writer.
+ */
+export const RUN_REQUEST = "routine-run:";
 
-/** The name of the extension only a run's conversation selects, while its run goes on. */
-export const SCHEDULED_RUN_EXTENSION = "scheduled-run";
+/**
+ * The tools a run's conversation alone is offered, until the run ends. They are deferred, so no request holds them but
+ * where the conversation's filter names them (`modelTools.add` in `pi.agent`), as it names the tools a search loaded.
+ */
+export const RUN_TOOLS: readonly string[] = [NOTHING_TO_REPORT_TOOL, SCHEDULE_PAUSE_TOOL];
+
+/** Whether the conversation whose agent is `stored` is offered a run's tools: its run has not ended. */
+export function offersRunTools(stored: AgentState | undefined): boolean {
+	const filter = stored?.modelTools;
+	return !Array.isArray(filter) && RUN_TOOLS.some((name) => filter?.add?.includes(name) === true);
+}
+
+/**
+ * Offer conversation `id` a run's tools, or withdraw them, inside a commit. The other tools its filter names stay:
+ * those a search loaded, and those its person turned off.
+ */
+export async function offerRunTools(tx: Tx, id: ConversationId, on: boolean): Promise<void> {
+	const stored = await tx.doc(AgentDoc, id);
+	const filter = stored.modelTools;
+	// The app never stores a list of its own.
+	if (Array.isArray(filter)) {
+		return;
+	}
+	const others = (filter?.add ?? []).filter((name) => !RUN_TOOLS.includes(name));
+	const add = on ? [...others, ...RUN_TOOLS] : others;
+	const remove = [...(filter?.remove ?? [])];
+	if (add.length === 0 && remove.length === 0) {
+		delete stored.modelTools;
+	} else {
+		stored.modelTools = { ...(remove.length === 0 ? {} : { remove }), ...(add.length === 0 ? {} : { add }) };
+	}
+}
 
 export const TITLE_MAX = 80;
 export const PROMPT_MAX = 4000;
@@ -76,15 +119,15 @@ export type Schedule = {
 
 export type SchedulesData = {
 	next: number;
-	schedules: Schedule[];
+	routines: Schedule[];
 } & Erasable;
 
 /** Every schedule: a few, changed when someone sets one up or changes it, and when a clock is armed. */
 export const Schedules = defineDoc<SchedulesData>({
-	kind: "app.schedules",
+	kind: "routines.definitions",
 	version: 1,
 	scope: "session",
-	initial: () => ({ next: 1, schedules: [] }),
+	initial: () => ({ next: 1, routines: [] }),
 	checkpointWhen: wholeOnErasure(50),
 });
 
@@ -135,11 +178,11 @@ export function currentRuns(
 }
 
 /** The kind of a run's task (`clocks.ts`), which the purge reads too (`purgeDeleted` in `threads.ts`). */
-export const SCHEDULE_RUN_TASK = "app.schedule-run";
+export const SCHEDULE_RUN_TASK = "routines.run";
 
 /** A schedule's latest runs, latest first, by the schedule's id. */
 export const ScheduleRuns = defineDocFamily<{ runs: Run[] } & Erasable, null>({
-	kind: "app.schedule-runs",
+	kind: "routines.latest-runs",
 	version: 1,
 	scope: "session",
 	family: true,
@@ -155,7 +198,7 @@ export const ScheduleRuns = defineDocFamily<{ runs: Run[] } & Erasable, null>({
  */
 export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promise<void> {
 	const data = await tx.doc(Schedules);
-	const before = plain(data.schedules);
+	const before = plain(data.routines);
 	const schedules = changed(before, (schedule) => {
 		if (schedule.from === undefined || !ids.has(schedule.from)) {
 			return schedule;
@@ -164,7 +207,7 @@ export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promi
 		return kept;
 	});
 	if (schedules !== undefined) {
-		data.schedules = schedules;
+		data.routines = schedules;
 		markErased(data);
 	}
 	for (const schedule of before) {
@@ -189,10 +232,10 @@ export async function forgetInSchedules(tx: Tx, ids: ReadonlySet<number>): Promi
  * and run as the heir from then on. Inside a commit, which it changes nothing in.
  */
 export async function schedulesOf(tx: Tx, leaver: string): Promise<{ own: number; family: number }> {
-	const { schedules } = await tx.doc(Schedules);
+	const { routines } = await tx.doc(Schedules);
 	return {
-		own: schedules.filter((schedule) => schedule.owner === leaver).length,
-		family: schedules.filter((schedule) => schedule.owner === undefined && schedule.changedBy === leaver).length,
+		own: routines.filter((schedule) => schedule.owner === leaver).length,
+		family: routines.filter((schedule) => schedule.owner === undefined && schedule.changedBy === leaver).length,
 	};
 }
 
@@ -214,7 +257,7 @@ export type DroppedSchedules = { clocks: { schedule: number; clock: number }[]; 
  */
 export async function removeFromSchedules(tx: Tx, leaver: string, heir: string): Promise<DroppedSchedules> {
 	const data = await tx.doc(Schedules);
-	const before = plain(data.schedules);
+	const before = plain(data.routines);
 	const dropped: DroppedSchedules = { clocks: [], running: [] };
 	for (const schedule of before) {
 		if (schedule.owner !== leaver) {
@@ -241,7 +284,7 @@ export async function removeFromSchedules(tx: Tx, leaver: string, heir: string):
 		...(schedule.muted === undefined ? {} : { muted: schedule.muted.filter((person) => person !== leaver) }),
 	}));
 	if (handed !== undefined || kept.length !== before.length) {
-		data.schedules = handed ?? kept;
+		data.routines = handed ?? kept;
 		markErased(data);
 	}
 	return dropped;
@@ -316,7 +359,7 @@ export function addSchedule(
 	now: number,
 	origin: { from?: ConversationId; call?: string; language?: Language } = {},
 ): Schedule {
-	const made = data.schedules.find(
+	const made = data.routines.find(
 		(schedule) => origin.call !== undefined && schedule.call === origin.call && schedule.from === origin.from,
 	);
 	if (made !== undefined) {
@@ -339,8 +382,8 @@ export function addSchedule(
 		...(fields.entry === undefined ? {} : { entry: fields.entry }),
 	};
 	data.next += 1;
-	data.schedules.push(schedule);
-	const added = data.schedules.at(-1);
+	data.routines.push(schedule);
+	const added = data.routines.at(-1);
 	if (added === undefined) {
 		throw new Error("the schedule was not added");
 	}
@@ -367,14 +410,14 @@ export type ScheduleProposal = {
 	next?: number;
 };
 
-export type ScheduleDetails = { schedule: ScheduleProposal };
+export type ScheduleDetails = { routine: ScheduleProposal };
 
 /** What a proposal does. */
 export const actionOf = (proposal: ScheduleProposal) => proposal.action ?? "create";
 
 /** The proposal a card's result carries, read with care: whatever is not one is no card to decide on. */
 export function scheduleProposalOf(details: unknown): ScheduleProposal | undefined {
-	const proposal = (details as Partial<ScheduleDetails> | undefined)?.schedule;
+	const proposal = (details as Partial<ScheduleDetails> | undefined)?.routine;
 	if (
 		typeof proposal?.title !== "string" ||
 		typeof proposal.prompt !== "string" ||
@@ -407,7 +450,7 @@ export type SchedulingData = {
 	approved: boolean;
 	title: string;
 	family?: boolean;
-	schedule?: number;
+	routine?: number;
 	paused?: true;
 	missed?: "stale" | "gone";
 	by?: string;
@@ -418,7 +461,7 @@ export type SchedulingData = {
  * when someone ran it now.
  */
 export type ScheduledData = {
-	schedule: number;
+	routine: number;
 	title: string;
 	prompt: string;
 	rule: Rule;

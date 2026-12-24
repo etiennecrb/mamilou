@@ -259,7 +259,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		const scheduled = (family: boolean) => ({
 			kind: SCHEDULED,
 			data: {
-				schedule: family ? 2 : 1,
+				routine: family ? 2 : 1,
 				title: "Plants",
 				prompt: "Say whose turn it is.",
 				rule: { repeat: "daily", time: "08:00" },
@@ -281,7 +281,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		// the limits count them, a run of hers goes on in Léa's conversation and a message of hers waits in the owner's.
 		// In those she shared, a run Léa's message started goes on in one, and her schedule's in the other.
 		await harness.commit(async (tx) => {
-			Object.assign(await tx.doc(Thread, run), { quiet: true, schedule: 7 });
+			Object.assign(await tx.doc(Thread, run), { quiet: true, routine: 7 });
 			(await tx.doc(LiveDoc, boxes)).run = { taskId: 8, inputs: [], turns: 0 } as never;
 			(await tx.doc(LiveDoc, garden)).run = { taskId: 9, inputs: [], turns: 0, first: hers } as never;
 			(await tx.doc(LiveDoc, dinner)).run = { taskId: 10, inputs: [], turns: 0, first: fish } as never;
@@ -535,7 +535,7 @@ test("what a leaver spent stays in the family's months under no name, their cap 
 		assert.equal(march.family + march.people.reduce((sum, person) => sum + person.spent, 0) + (march.left ?? 0), 6);
 		const usage = (...kinds: string[]) => storedRevisions(path, kinds);
 		const namesHer = (kind: string) => usage(kind).filter((revision) => revision.content.includes(MARIE));
-		assert.deepEqual(namesHer("app.usage-month"), [], "no older revision of a month names her");
+		assert.deepEqual(namesHer("usage.month"), [], "no older revision of a month names her");
 		const february = await costs.report(names, "2029-02");
 		assert.deepEqual([february.total, february.left], [8, 5], "an earlier month too");
 		assert.deepEqual(
@@ -572,7 +572,7 @@ test("what a leaver spent stays in the family's months under no name, their cap 
 		});
 
 		// Nor do the days name her, in any revision: her requests stay, as someone's who left.
-		assert.deepEqual([...namesHer("app.usage-month"), ...namesHer("app.usage-day")], []);
+		assert.deepEqual([...namesHer("usage.month"), ...namesHer("usage.day")], []);
 		const asked = (await harness.snapshot(UsageDay, "2029-03-06", context))?.requests;
 		assert.deepEqual(
 			asked?.map(({ kind, cost, person, left }) => ({ kind, cost, person, left })),
@@ -587,10 +587,10 @@ test("what a leaver spent stays in the family's months under no name, their cap 
 		costs.charge("title", { conversation: garden })(answer(0.25));
 		await costs.flush();
 		assert.deepEqual((await month("2029-03")).people, { [OWNER]: 2.25 });
-		const stored = usage("app.usage-month", "app.usage-day");
+		const stored = usage("usage.month", "usage.day");
 		await costs.foldLate(MARIE, OWNER, [garden]);
 		assert.equal((await month("2029-03")).left, 4.5, "again, nothing changes");
-		assert.deepEqual(usage("app.usage-month", "app.usage-day"), stored, "nor is anything more stored");
+		assert.deepEqual(usage("usage.month", "usage.day"), stored, "nor is anything more stored");
 	} finally {
 		await costs.close();
 		await harness.close(context);

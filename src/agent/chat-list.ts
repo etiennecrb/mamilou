@@ -139,7 +139,7 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 				if (project !== undefined) {
 					row.project = { id: project.id, title: project.title, family: project.owner === undefined };
 				}
-				if (thread.schedule !== undefined) {
+				if (thread.routine !== undefined) {
 					row.scheduled = true;
 				}
 				const parent = parents.get(root);

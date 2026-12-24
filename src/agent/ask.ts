@@ -1,10 +1,17 @@
 // Questions the assistant puts to the person. `ask_user` shows them as a card of options and ends the turn; the
-// person's answer is their next message, an `app.answer` entry that the model reads as text. Nothing waits in between:
-// the conversation is idle while a question is open, a restart loses nothing, and writing back in one's own words
-// answers it too.
+// person's answer is their next message, a `questions.answer` entry that the model reads as text. Nothing waits in
+// between: the conversation is idle while a question is open, a restart loses nothing, and writing back in one's own
+// words answers it too.
 
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, defineTool, type ToolExecutionApi, type Tx } from "@earendil-works/pi-durable";
+import {
+	defineDoc,
+	defineExtension,
+	defineTool,
+	type Extension,
+	type ToolExecutionApi,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
 import type { MessageKey } from "../i18n.ts";
 
@@ -12,13 +19,13 @@ import type { MessageKey } from "../i18n.ts";
 export const ASK_TOOL = "ask_user";
 
 /** A message that answers a question card, with what was picked and typed for each question. */
-export const ANSWER = "app.answer";
+export const ANSWER = "questions.answer";
 
 /**
  * A message that answers a request to read the family library's files (`library_request`): the files the person
  * allowed in this conversation, which the app listed for it before sending this, and those they did not, by path.
  */
-export const GRANT = "app.grant";
+export const GRANT = "library.grant";
 
 /**
  * An answer to a request to read the library: what was allowed and refused, what left the library while the card was
@@ -38,7 +45,7 @@ export function isApprovalRequest(details: unknown): boolean {
 }
 
 /** The person's answer on an approval card, as their next message. */
-export const APPROVAL = "app.approval";
+export const APPROVAL = "approvals.decision";
 
 /** How the person answered: this call once, the tool for the rest of the conversation, or not. */
 export type ApprovalAnswer = "once" | "always" | "refuse";
@@ -75,14 +82,14 @@ export type Reply = { picked: readonly (readonly number[])[]; texts: readonly st
  * empty). The sidebar marks a thread by it, checked against the transcript, which the card reads alone.
  */
 export const Asking = defineDoc<{ call: string }>({
-	kind: "app.asking",
+	kind: "questions.pending",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	// A fork starts from an earlier entry, where the question may not be asked yet.
 	fork: "initial",
 	initial: () => ({ call: "" }),
-	// A few bytes: store every change whole, as `app.title` does.
+	// A few bytes: store every change whole, as `conversations.title` does.
 	checkpointWhen: () => true,
 });
 
@@ -112,7 +119,7 @@ export async function showCard<Details>(
 	return cardResult(text, details);
 }
 
-export const askTool = defineTool({
+const askTool = defineTool({
 	name: ASK_TOOL,
 	description: [
 		"Ask the person to choose before you go on: one to four questions, each with two to four options, shown as a card",
@@ -155,6 +162,11 @@ export const askTool = defineTool({
 	execute: (_args, api, context) =>
 		showCard(api, "The person sees your questions. Their answer comes as their next message.", undefined, context),
 });
+
+/** `ask_user`: every conversation has it. */
+export function questionsExtension(): Extension {
+	return defineExtension({ name: "questions", tools: [askTool] });
+}
 
 const text = (value: unknown): string | undefined =>
 	typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;

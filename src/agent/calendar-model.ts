@@ -15,7 +15,7 @@ export const CALENDAR_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** A message that decides on a proposed change: what became of each event the card showed. */
-export const CALENDAR_ANSWER = "app.calendar";
+export const CALENDAR_ANSWER = "calendar.decision";
 
 /** How many events one proposal adds at most. */
 export const CREATE_MAX = 10;

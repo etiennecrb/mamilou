@@ -46,7 +46,7 @@ export type PeopleData = {
  * version 1 document has none of.
  */
 export const People = defineDoc<PeopleData>({
-	kind: "app.people",
+	kind: "people.profiles",
 	version: 2,
 	scope: "session",
 	initial: () => ({ names: {} }),

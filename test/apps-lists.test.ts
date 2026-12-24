@@ -128,7 +128,7 @@ test("the apps kept before each person had their own move to the family's list, 
 		);
 	const first = await open();
 	const AppsV1 = defineDoc<JsonObject>({
-		kind: "app.apps",
+		kind: "cliquet-apps.lists",
 		version: 1,
 		scope: "session",
 		initial: () => ({}),

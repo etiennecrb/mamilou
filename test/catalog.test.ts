@@ -700,7 +700,7 @@ test("a stored catalog with an entry marked as the family's apps service migrate
 		context,
 	);
 	const CatalogV1 = defineDoc<JsonObject>({
-		kind: "app.connectors",
+		kind: "connectors.catalog",
 		version: 1,
 		scope: "session",
 		initial: () => ({}),

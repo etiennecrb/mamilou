@@ -2,16 +2,16 @@
 // found again by the request that made it.
 //
 // What Pi Durable copies is not all right for a fork: a conversation's documents as they are now (its files, the notes
-// it saw, the calls held for approval), and its extensions as they were where the fork starts. The fork commit puts
-// each right. The same commit lists a branch on the conversation it was made from (`app.fork`'s `branches`,
-// `threads.ts`), which finds it again.
+// it saw, the calls held for approval), and its extensions and its tools as they were where the fork starts. The fork
+// commit puts each right. The same commit lists a branch on the conversation it was made from
+// (`conversations.lineage`'s `branches`, `threads.ts`), which finds it again.
 //
 // A fork's workspace in the sandbox is a folder of its own, which starts empty. The fork commit lists the files its
 // history handed over, and the stored copy of each is put back there before the fork's first command
 // (`placing.ts`): what its transcript shows as a card, and none of the other working files.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, EntryId, EntryRecord, Extension, Harness, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, EntryId, EntryRecord, Harness, Tx } from "@earendil-works/pi-durable";
 import { handOvers, inWorkspace } from "./artifacts.ts";
 import { Allowed } from "./connector-model.ts";
 import { Files, type HandedOver, stillListed } from "./files.ts";
@@ -20,6 +20,7 @@ import { MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
 import { entriesOf } from "./scan.ts";
+import { offerRunTools } from "./schedules.ts";
 import { plain } from "./stored.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage-model.ts";
@@ -34,10 +35,8 @@ export type ForkMakingDeps = {
 	 * last switch up to there names, if any.
 	 */
 	configureModel(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void>;
-	/** Inside the fork commit, give the fork its parent's extensions as they are now, with a change (`connectors.ts`). */
-	inherit(tx: Tx, from: ConversationId, to: ConversationId, change: ReadonlyMap<Extension, boolean>): Promise<void>;
-	/** The scheduled run's extension, which a fork never has. */
-	run: Extension;
+	/** Inside the fork commit, give the fork its parent's extensions as they are now (`connectors.ts`). */
+	inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void>;
 };
 
 export function forkMaking(deps: ForkMakingDeps) {
@@ -69,7 +68,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 * - of its files, the library's and those its history up to `at` names; and to put back in its workspace, which
 	 *   starts empty, those that history handed over (`historyOf`), but the ones deleted since;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
-	 * - its extensions as they are now, without a scheduled run's;
+	 * - its extensions as they are now, and the tools a search loaded, without a scheduled run's;
 	 * - its entry of MODELS, and the model it gives;
 	 * - what it cost (`usage-model.ts`), whose ceiling it is held to.
 	 */
@@ -106,7 +105,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 				const thread = await tx.doc(Thread, id);
 				thread.pinnedBy = [];
 				thread.archivedBy = [];
-				delete thread.schedule;
+				delete thread.routine;
 				delete thread.quiet;
 			}
 			const allowed = await tx.doc(Allowed, id);
@@ -133,7 +132,8 @@ export function forkMaking(deps: ForkMakingDeps) {
 				files.restore = restore;
 			}
 			await tx.retireDoc(NotesSeen, id);
-			await deps.inherit(tx, source, id, new Map([[deps.run, false]]));
+			await deps.inherit(tx, source, id);
+			await offerRunTools(tx, id, false);
 			await deps.configureModel(tx, id, history);
 			return id;
 		}, context);
