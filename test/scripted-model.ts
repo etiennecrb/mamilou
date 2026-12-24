@@ -2,13 +2,25 @@
 // held for approval beside one that runs.
 import { type AssistantMessage, contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { devModelProvider } from "../src/agent/dev-model.ts";
 import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
 import { withoutContext } from "../src/agent/text.ts";
 
-/** An answer of the test's own; a promise holds it back until the test gives it. */
+/** An answer of the test's own; a promise holds it back until the test gives it, or its request is aborted. */
 type Scripted = AssistantMessage | Promise<AssistantMessage>;
+
+/** What a provider ends an answer with once `signal` aborts, as when the app closes, which waits for it. */
+function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
+	return new Promise((resolve) => {
+		const end = () => resolve(fauxAssistantMessage("", { stopReason: "aborted", errorMessage: "Request was aborted" }));
+		if (signal?.aborted === true) {
+			end();
+		}
+		signal?.addEventListener("abort", end, { once: true });
+	});
+}
 
 /**
  * The models for `openAgent`: a message is answered first with what `answers` holds under its text (after its writer's
@@ -33,12 +45,13 @@ export function scriptedModels(answers: Readonly<Record<string, Scripted>>): Bui
 			left.delete(said);
 			const stream = createAssistantMessageEventStream();
 			void (async () => {
-				const message = { ...(await answer), api: model.api, provider: model.provider, model: model.id };
+				const given = await Promise.race([abortedBy(options?.signal), answer]);
+				const message = { ...given, api: model.api, provider: model.provider, model: model.id };
 				const { stopReason } = message;
 				stream.push({ type: "start", partial: message });
 				stream.push(
-					stopReason === "error"
-						? { type: "error", reason: "error", error: message }
+					stopReason === "error" || stopReason === "aborted"
+						? { type: "error", reason: stopReason, error: message }
 						: { type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message },
 				);
 				stream.end(message);
