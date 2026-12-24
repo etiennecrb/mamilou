@@ -3,10 +3,20 @@
 
 import { type Language, locale } from "../i18n.ts";
 
+// A formatter takes far longer to make than to use, and a long conversation's page writes hundreds of times: each is made
+// once.
+const formats = new Map<string, Intl.DateTimeFormat>();
+
 /** A formatter in the reader's language, on a 24-hour clock whenever it writes the time. */
 export function dateFormat(language: Language, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-	const time = options.hour !== undefined || options.timeStyle !== undefined;
-	return new Intl.DateTimeFormat(locale(language), time ? { hourCycle: "h23", ...options } : options);
+	const key = JSON.stringify([language, options]);
+	let format = formats.get(key);
+	if (format === undefined) {
+		const time = options.hour !== undefined || options.timeStyle !== undefined;
+		format = new Intl.DateTimeFormat(locale(language), time ? { hourCycle: "h23", ...options } : options);
+		formats.set(key, format);
+	}
+	return format;
 }
 
 /** A day, as a note's versions or a document's history date it: 13 Nov 2026. */
