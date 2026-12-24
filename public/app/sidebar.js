@@ -344,14 +344,24 @@ export const syncSidebarToggles = () => {
 const SIDEBAR_SCROLL_KEY = "sidebar-scroll";
 const threadPane = () => sidebar?.querySelector(":scope > nav > section");
 
-addEventListener("pagehide", () => remember(SIDEBAR_SCROLL_KEY, threadPane()?.scrollTop ?? 0));
+// Noted as it scrolls: asked for as the page goes away, it would have the browser lay the whole page out once more
+// before the next one may start.
+let sidebarScroll = recall(SIDEBAR_SCROLL_KEY) ?? 0;
+threadPane()?.addEventListener(
+	"scroll",
+	(event) => {
+		sidebarScroll = event.currentTarget.scrollTop;
+	},
+	{ passive: true },
+);
+addEventListener("pagehide", () => remember(SIDEBAR_SCROLL_KEY, sidebarScroll));
 
 export function restoreSidebarScroll() {
 	const pane = threadPane();
 	if (!pane) {
 		return;
 	}
-	pane.scrollTop = recall(SIDEBAR_SCROLL_KEY) ?? 0;
+	pane.scrollTop = sidebarScroll;
 	document.querySelector('#threads [aria-current="page"]')?.scrollIntoView({ block: "nearest" });
 }
 
