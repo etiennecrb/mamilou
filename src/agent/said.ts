@@ -1,4 +1,4 @@
-// What an input says in the person's words, whatever it is in the transcript: a message, a card's answer, a schedule, a
+// What an input says in the person's words, whatever it is in the transcript: a message, a card's answer, a routine, a
 // screen's message. For a title, a notice that quotes it, a search, and the guard.
 
 import { contentText } from "@earendil-works/pi-ai";
@@ -18,7 +18,7 @@ import {
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "./calendar-model.ts";
 import { toolLabelKey } from "./connector-model.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
-import { SCHEDULED, SCHEDULING, type ScheduledData, type SchedulingData } from "./schedules.ts";
+import { ROUTINE_DECISION, ROUTINE_MESSAGE, type RoutineDecisionData, type RoutineMessageData } from "./routines.ts";
 import { firstMessage } from "./steps.ts";
 import { withoutContext } from "./text.ts";
 import { titleFrom } from "./title.ts";
@@ -29,15 +29,15 @@ export function summaryOf(message: { text: string; files: readonly { name: strin
 }
 
 /**
- * What a person's entry says: a message's text, or its files' names; a scheduled run's title; else what the model reads
+ * What a person's entry says: a message's text, or its files' names; a routine's title; else what the model reads
  * of it, but for the context the app put before.
  */
 export function textOfUserEntry(entry: EntryRecord): string {
 	if (entry.kind === MESSAGE) {
 		return summaryOf(entry.data as MessageData);
 	}
-	if (entry.kind === SCHEDULED || entry.kind === SCHEDULING) {
-		return (entry.data as ScheduledData | SchedulingData).title;
+	if (entry.kind === ROUTINE_MESSAGE || entry.kind === ROUTINE_DECISION) {
+		return (entry.data as RoutineMessageData | RoutineDecisionData).title;
 	}
 	if (entry.kind === SCREEN_MESSAGE) {
 		return (entry.data as ScreenMessageData).text;
@@ -65,7 +65,7 @@ export const inputOf = ({ entry, content }: Extract<InboxItem, { content: unknow
 
 /**
  * What the person said with an input, for a notice that quotes it, in their words or the page's: a message's text, the
- * options picked on a card, the files or the events it was about, a schedule's title.
+ * options picked on a card, the files or the events it was about, a routine's title.
  */
 export function quoteOf({ entry, content }: Input, language: Language): string {
 	switch (entry?.kind) {
@@ -84,9 +84,9 @@ export function quoteOf({ entry, content }: Input, language: Language): string {
 		}
 		case CALENDAR_ANSWER:
 			return (entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");
-		case SCHEDULED:
-		case SCHEDULING:
-			return (entry.data as ScheduledData | SchedulingData).title;
+		case ROUTINE_MESSAGE:
+		case ROUTINE_DECISION:
+			return (entry.data as RoutineMessageData | RoutineDecisionData).title;
 		case SCREEN_MESSAGE:
 			return (entry.data as ScreenMessageData).text;
 		default:

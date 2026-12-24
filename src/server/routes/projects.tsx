@@ -6,7 +6,7 @@ import { t } from "../../i18n.ts";
 import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";
 import { changed, detailsEdit, type NoteForm, noteForm, saveForm } from "../changes.tsx";
-import { notesChanged, projectsView, projectView, schedulesChanged } from "../contents.tsx";
+import { notesChanged, projectsView, projectView, routinesChanged } from "../contents.tsx";
 import { renderPage } from "../conversation-page.tsx";
 import { frameOf, renderThreads, threadsResponse } from "../frame.tsx";
 import {
@@ -111,7 +111,7 @@ export function projectRoutes(app: Hono<Env>): void {
 					"thread-actions": await (<ProjectMenu note={view.note} language={languageOf(c)} />).toString(),
 				};
 			},
-			subscribe: schedulesChanged(c),
+			subscribe: routinesChanged(c),
 		});
 	});
 	// A new chat in a project: the draft page, whose first message starts the conversation there.

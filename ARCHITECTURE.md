@@ -32,7 +32,7 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 - **The model proposes, a person decides.** An action with lasting effects waits on a card, and the app acts on the person's answer, never on the model's arguments.
 - **Each tool has a mode,** and a call never goes by default: when a judge cannot decide, a person is asked.
 - **Third-party services come in through MCP,** so their tools track the provider. A hand-written integration is the exception, kept only where no MCP server fits, and its credential reaches nothing else.
-- **The tools of a service the owner added are found by search,** not sent at every request, so a server with many tools costs a conversation only the ones it uses. A found tool stays for the rest of the conversation. The built-in connectors' tools and the app's own are always sent, except the two that only a scheduled run uses, which its conversation has until the run ends.
+- **The tools of a service the owner added are found by search,** not sent at every request, so a server with many tools costs a conversation only the ones it uses. A found tool stays for the rest of the conversation. The built-in connectors' tools and the app's own are always sent, except the two that only a routine's run uses, which its conversation has until the run ends.
 - **What the app adds to a call is what the model must not choose,** such as who is asking.
 - **Keys stay out of the model's reach,** and out of any page or log.
 

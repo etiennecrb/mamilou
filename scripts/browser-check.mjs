@@ -1,5 +1,5 @@
 // The page's modules in real browsers: starts a faux-model instance of the built app (dist/) on a fresh data dir and a
-// free port, seeds it through its pages (a conversation with a file, a list, an approved schedule, a project, an app of
+// free port, seeds it through its pages (a conversation with a file, a list, an approved routine, a project, an app of
 // the person's own shared with the family from the Apps page once its dialog asked, and a list and a long conversation
 // for each context below), then in each engine named (chromium, webkit; both by default), at desktop and phone width
 // and on an emulated phone, each in a context of its own and the three at once, loads every page and fails on any page
@@ -378,25 +378,25 @@ async function seed(browser, base) {
 		.catch(() => {});
 	await listed.close();
 	for (const text of ["schedule: say hello", "schedule: check the post"]) {
-		const scheduling = await send(context, base, text);
-		await scheduling.locator("button[value=approve]").first().click();
-		await idle(scheduling);
+		const proposing = await send(context, base, text);
+		await proposing.locator("button[value=approve]").first().click();
+		await idle(proposing);
 	}
-	// A row's menu still opens once a morph has moved it: pausing the first schedule moves it below the other, and
+	// A row's menu still opens once a morph has moved it: pausing the first routine moves it below the other, and
 	// a menu whose set-up marks the morph dropped would open and close again on one click.
-	const scheduled = await open(context, `${base}/scheduled`);
-	const rows = scheduled.locator("#notes-main article");
+	const routines = await open(context, `${base}/scheduled`);
+	const rows = routines.locator("#notes-main article");
 	const first = await rows.first().getAttribute("id");
 	await rows.first().locator(".dropdown-menu > button").click();
 	await rows.first().getByRole("menuitem", { name: /pause/i }).click();
-	await scheduled.waitForFunction((id) => document.querySelector("#notes-main article")?.id !== id, first, {
+	await routines.waitForFunction((id) => document.querySelector("#notes-main article")?.id !== id, first, {
 		timeout: 10_000,
 	});
 	// The stream's snapshot of the change follows the answer's: let it land, as a reader's next click would.
-	await scheduled.waitForTimeout(1500);
+	await routines.waitForTimeout(1500);
 	const moved = rows.first().locator(".dropdown-menu > button");
 	await moved.click();
-	await scheduled.waitForTimeout(300);
+	await routines.waitForTimeout(300);
 	check(
 		"chromium: a row's menu still opens once a morph has moved it",
 		(await moved.getAttribute("aria-expanded")) === "true",
@@ -865,7 +865,7 @@ async function checkCost(browser, base, path) {
 }
 
 /**
- * Every page the seeded instance has: the new chat, each conversation, the notes, the schedules, the projects, each
+ * Every page the seeded instance has: the new chat, each conversation, the notes, the routines, the projects, each
  * project, and the owner's connectors and usage pages, which everyone is without Access.
  */
 async function pagesOf(base) {
@@ -1429,11 +1429,11 @@ async function redrawTranscript(page) {
 }
 
 /**
- * A card that waits keeps what the reader picked on it when the transcript is drawn again: on a proposed schedule's,
+ * A card that waits keeps what the reader picked on it when the transcript is drawn again: on a proposed routine's,
  * which `page` shows, the model it answers with and that it is the family's.
  */
 async function checkCard({ page, name, at, check }) {
-	at("picking on a proposed schedule's card");
+	at("picking on a proposed routine's card");
 	const card = page.locator("#entries form[data-ask]");
 	await card.locator("select[name=entry]").selectOption({ label: "Deep" });
 	await press(card.locator("input[name=family][value='1']"));
@@ -1443,7 +1443,7 @@ async function checkCard({ page, name, at, check }) {
 		return { entry: data.get("entry"), family: data.get("family") };
 	});
 	check(
-		`${name}: a schedule's card keeps the model and the family picked on it as the transcript is drawn again`,
+		`${name}: a routine's card keeps the model and the family picked on it as the transcript is drawn again`,
 		posted.entry === "Deep" && posted.family === "1",
 		JSON.stringify(posted),
 	);
@@ -1614,7 +1614,7 @@ async function checkRefusedTick({ context, base, note, name, at, check }) {
 
 /**
  * A form being filled in keeps its words, whatever is drawn around it, until it is closed: a note's text, on the note's
- * page `page` shows, as its title is changed from the form beside it, and a schedule's prompt as its page is read
+ * page `page` shows, as its title is changed from the form beside it, and a routine's prompt as its page is read
  * again. That text is then saved, under the new title. A form nothing was typed in stays open as the note is read
  * again, and gives way to an earlier version put back.
  */
@@ -1679,16 +1679,16 @@ async function checkForms({ page, look, name, at, check }) {
 	await pressBound(panel, "[hx-post*='/versions/'][hx-post$='/restore']");
 	const restored = await shown();
 
-	at("filling in a schedule's form");
-	const scheduled = await look("/scheduled");
-	const schedule = scheduled.locator("#notes-main .schedule").first();
-	await pressBound(schedule, ".dropdown-menu > button");
-	await pressBound(schedule, "[hx-get$='/edit']");
-	const prompt = scheduled.locator("#notes-main .schedule-form textarea[name=prompt]");
+	at("filling in a routine's form");
+	const routines = await look("/scheduled");
+	const routine = routines.locator("#notes-main .schedule").first();
+	await pressBound(routine, ".dropdown-menu > button");
+	await pressBound(routine, "[hx-get$='/edit']");
+	const prompt = routines.locator("#notes-main .schedule-form textarea[name=prompt]");
 	await prompt.fill(words);
-	await readAgain(scheduled.locator("#notes-main"));
+	await readAgain(routines.locator("#notes-main"));
 	const besideRead = await kept(prompt);
-	await scheduled.close();
+	await routines.close();
 	check(
 		`${name}: a form being filled in keeps its words, whatever is drawn around it`,
 		besideTitle && besideRead,

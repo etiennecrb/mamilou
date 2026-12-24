@@ -15,8 +15,8 @@ import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlit
 import { config } from "../config.ts";
 import { type Source, unnamed } from "./note-model.ts";
 import { type Audience, FAMILY } from "./people.ts";
+import { ROUTINE_RUN_TASK } from "./routines.ts";
 import { everyItem } from "./scan.ts";
-import { SCHEDULE_RUN_TASK } from "./schedules.ts";
 
 /**
  * Whether a thread is there, deleted for everyone until its data is purged, or the app's own, which nobody reads: the
@@ -40,7 +40,7 @@ export type ThreadState = {
 	archivedBy: string[];
 	visibility: Visibility;
 	project?: number;
-	/** The schedule it is a run of (`schedules.ts`). */
+	/** The routine it is a run of (`routines.ts`). */
 	routine?: number;
 	/**
 	 * Whether a run stays out of the lists: one that had nothing to report, or that a monthly cap kept from the model,
@@ -475,7 +475,7 @@ const PURGE_SCHEMA_VERSION = 3;
  * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the
  * file.
  *
- * A scheduled run's task, which lives in the app's own conversation (`clocks.ts`), stays, but once it is over and its
+ * A run's task, which lives in the app's own conversation (`clocks.ts`), stays, but once it is over and its
  * conversation erased it keeps nothing that names the conversation or a person, or says what was asked: a run under way
  * still needs that, and nothing reads the input of one that is over. One that ended after its conversation was erased,
  * as when the app stopped mid-run, or that an older version of the app only took the conversation out of, loses the
@@ -543,7 +543,7 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 				DELETE FROM conversations WHERE id IN (SELECT id FROM doomed);
 				UPDATE tasks SET record = json_remove(record, '$.input.conversation', '$.input.title', '$.input.prompt',
 						'$.input.by', '$.input.changedBy', '$.input.owner')
-					WHERE kind = '${SCHEDULE_RUN_TASK}' AND status = 'terminal'
+					WHERE kind = '${ROUTINE_RUN_TASK}' AND status = 'terminal'
 						AND NOT EXISTS (
 							SELECT 1 FROM conversations WHERE id = json_extract(tasks.record, '$.input.conversation'));
 			`);

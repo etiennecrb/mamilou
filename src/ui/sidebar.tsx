@@ -72,7 +72,7 @@ export function Person({ viewer, language, oob }: { viewer?: Viewer; language: L
 }
 
 /** The pages under the search, as rows above the list; the Projects page's row is the list's first (`ProjectGroup`). */
-export type PageOpen = "notes" | "documents" | "scheduled" | "apps" | "projects" | "connectors" | "usage";
+export type PageOpen = "notes" | "documents" | "routines" | "apps" | "projects" | "connectors" | "usage";
 
 /**
  * Static sidebar chrome: the button that hides it, New chat and the way into the search (`search.tsx`), then the Notes
@@ -194,7 +194,7 @@ export function Sidebar({
 						</li>
 					)}
 					<li>
-						<a href="/scheduled" aria-current={pageOpen === "scheduled" ? "page" : undefined}>
+						<a href="/scheduled" aria-current={pageOpen === "routines" ? "page" : undefined}>
 							<ClockIcon />
 							<span>{t(language, "scheduled")}</span>
 						</a>
@@ -470,7 +470,7 @@ export function ThreadList({
 									title={conversation.title}
 									data-hold
 								>
-									{conversation.scheduled === true && (
+									{conversation.routine === true && (
 										<span class="thread-scheduled" role="img" aria-label={t(language, "scheduledRun")}>
 											<ClockIcon />
 										</span>

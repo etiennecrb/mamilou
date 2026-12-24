@@ -1,13 +1,13 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { ruleOf, WEEKDAYS } from "../../agent/schedule-rules.ts";
-import { PROMPT_MAX, type ScheduleFields, TITLE_MAX } from "../../agent/schedules.ts";
+import { ruleOf, WEEKDAYS } from "../../agent/routine-rules.ts";
+import { PROMPT_MAX, type RoutineFields, TITLE_MAX } from "../../agent/routines.ts";
 import { config } from "../../config.ts";
 import { t } from "../../i18n.ts";
-import { ScheduledPage } from "../../ui/page.tsx";
-import { ScheduleForm } from "../../ui/schedule-form.tsx";
+import { RoutinesPage } from "../../ui/page.tsx";
+import { RoutineForm } from "../../ui/routine-form.tsx";
 import { changed, changeResponse, refusalOf } from "../changes.tsx";
-import { projectOptions, scheduledView, schedulesChanged } from "../contents.tsx";
+import { projectOptions, routinesChanged, routinesView } from "../contents.tsx";
 import { frameOf, renderThreads } from "../frame.tsx";
 import {
 	type Context,
@@ -23,69 +23,69 @@ import {
 import { streamSnapshots } from "../stream.ts";
 
 /**
- * The Scheduled page (`ui/scheduled.tsx`): the person's schedules and the family's. Its rows behave like a project's
+ * The Scheduled page (`ui/routines.tsx`): the person's routines and the family's. Its rows behave like a project's
  * page's: every change answers with the content of the page it came from, this one or a project's, which htmx morphs
- * into `#notes-main`, and its stream sends it again as schedules change and their runs go. An edit's form answers in
+ * into `#notes-main`, and its stream sends it again as routines change and their runs go. An edit's form answers in
  * place while it is refused.
  */
-export function scheduledRoutes(app: Hono<Env>): void {
-	/** Make a change to the schedule a route names, and answer with the page it came from, saying why when refused. */
-	function change(c: Context, make: (schedules: Me["schedules"], id: number) => Promise<unknown>) {
+export function routineRoutes(app: Hono<Env>): void {
+	/** Make a change to the routine a route names, and answer with the page it came from, saying why when refused. */
+	function change(c: Context, make: (routines: Me["routines"], id: number) => Promise<unknown>) {
 		const id = numberParam(c, "id");
-		return id === undefined ? c.notFound() : changed(c, () => make(me(c).schedules, id));
+		return id === undefined ? c.notFound() : changed(c, () => make(me(c).routines, id));
 	}
 
 	app.get("/scheduled", async (c) => {
-		const view = await scheduledView(c);
+		const view = await routinesView(c);
 		const title = t(languageOf(c), "scheduled");
 		return pageResponse(
 			c,
-			<ScheduledPage {...(await frameOf(c))} notes={view.data} title={title} main={raw(view.main)} />,
+			<RoutinesPage {...(await frameOf(c))} notes={view.data} title={title} main={raw(view.main)} />,
 		);
 	});
-	app.get("/scheduled/main", async (c) => c.html((await scheduledView(c)).main));
+	app.get("/scheduled/main", async (c) => c.html((await routinesView(c)).main));
 	app.post("/scheduled/stream", (c) =>
 		streamSnapshots(c, "the schedules", {
-			render: async () => ({ sidebar: await renderThreads(c), notes: (await scheduledView(c)).main }),
-			subscribe: schedulesChanged(c),
+			render: async () => ({ sidebar: await renderThreads(c), notes: (await routinesView(c)).main }),
+			subscribe: routinesChanged(c),
 		}),
 	);
-	app.post("/scheduled/:id{[0-9]+}/run", (c) => change(c, (schedules, id) => schedules.runNow(id)));
-	app.post("/scheduled/:id{[0-9]+}/pause", (c) => change(c, (schedules, id) => schedules.pause(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/resume", (c) => change(c, (schedules, id) => schedules.pause(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/mute", (c) => change(c, (schedules, id) => schedules.mute(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/unmute", (c) => change(c, (schedules, id) => schedules.mute(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/archive", (c) => change(c, (schedules, id) => schedules.archive(id, true)));
-	app.post("/scheduled/:id{[0-9]+}/unarchive", (c) => change(c, (schedules, id) => schedules.archive(id, false)));
-	app.post("/scheduled/:id{[0-9]+}/delete", (c) => change(c, (schedules, id) => schedules.remove(id)));
+	app.post("/scheduled/:id{[0-9]+}/run", (c) => change(c, (routines, id) => routines.runNow(id)));
+	app.post("/scheduled/:id{[0-9]+}/pause", (c) => change(c, (routines, id) => routines.pause(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/resume", (c) => change(c, (routines, id) => routines.pause(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/mute", (c) => change(c, (routines, id) => routines.mute(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/unmute", (c) => change(c, (routines, id) => routines.mute(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/archive", (c) => change(c, (routines, id) => routines.archive(id, true)));
+	app.post("/scheduled/:id{[0-9]+}/unarchive", (c) => change(c, (routines, id) => routines.archive(id, false)));
+	app.post("/scheduled/:id{[0-9]+}/delete", (c) => change(c, (routines, id) => routines.remove(id)));
 
 	/** What a refused save had typed: all of it, but its times when those were what was refused. */
-	type Typed = Omit<ScheduleFields, "rule"> & { rule?: ScheduleFields["rule"] };
+	type Typed = Omit<RoutineFields, "rule"> & { rule?: RoutineFields["rule"] };
 
 	/**
-	 * Schedule `id`'s edit form, as the page it is on shows it, saying why the last save was refused when it was;
-	 * `undefined` once the schedule is gone.
+	 * Routine `id`'s edit form, as the page it is on shows it, saying why the last save was refused when it was;
+	 * `undefined` once the routine is gone.
 	 */
-	async function scheduleForm(c: Context, id: number, error?: string, typed?: Typed): Promise<string | undefined> {
+	async function routineForm(c: Context, id: number, error?: string, typed?: Typed): Promise<string | undefined> {
 		const my = me(c);
-		const item = (await my.schedules.list()).find((listed) => listed.schedule.id === id);
+		const item = (await my.routines.list()).find((listed) => listed.routine.id === id);
 		if (item === undefined) {
 			return undefined;
 		}
-		const schedule =
+		const routine =
 			typed === undefined
-				? item.schedule
+				? item.routine
 				: {
-						...item.schedule,
+						...item.routine,
 						title: typed.title,
 						prompt: typed.prompt,
-						rule: typed.rule ?? item.schedule.rule,
+						rule: typed.rule ?? item.routine.rule,
 						...(typed.family ? { owner: undefined } : { owner: my.person }),
 						...(typed.project === undefined ? { project: undefined } : { project: typed.project }),
 					};
 		const form = (
-			<ScheduleForm
-				schedule={schedule}
+			<RoutineForm
+				routine={routine}
 				projects={projectOptions(await my.notes.read())}
 				models={await my.model.draft()}
 				entry={typed?.entry}
@@ -107,11 +107,11 @@ export function scheduledRoutes(app: Hono<Env>): void {
 
 	app.get("/scheduled/:id{[0-9]+}/edit", async (c) => {
 		const id = numberParam(c, "id");
-		const form = id === undefined ? undefined : await scheduleForm(c, id);
+		const form = id === undefined ? undefined : await routineForm(c, id);
 		return form === undefined ? c.notFound() : c.html(form);
 	});
 	// A save answers with the page's content in place of the form; refused, with the form again, as it was typed, unless
-	// the schedule is gone. Its entry of MODELS comes only when another than the schedule's was chosen, whose value is
+	// the routine is gone. Its entry of MODELS comes only when another than the routine's was chosen, whose value is
 	// empty.
 	app.post("/scheduled/:id{[0-9]+}", async (c) => {
 		const id = numberParam(c, "id");
@@ -144,10 +144,10 @@ export function scheduledRoutes(app: Hono<Env>): void {
 				from: text("from", 16),
 				until: text("until", 16),
 			});
-			await me(c).schedules.edit(id, { ...typed, rule: typed.rule }, languageOf(c));
+			await me(c).routines.edit(id, { ...typed, rule: typed.rule }, languageOf(c));
 		} catch (refusal) {
 			const error = refusalOf(c, refusal);
-			const again = await scheduleForm(c, id, error, typed);
+			const again = await routineForm(c, id, error, typed);
 			return again === undefined ? saved(c, error) : c.html(again);
 		}
 		return saved(c);

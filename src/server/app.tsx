@@ -15,7 +15,7 @@ import { ForkError } from "../agent/fork-model.ts";
 import { LibraryError } from "../agent/library.ts";
 import { UnknownEntry } from "../agent/model-choice.ts";
 import { NoteError } from "../agent/note-names.ts";
-import { ScheduleError } from "../agent/schedule-rules.ts";
+import { RoutineError } from "../agent/routine-rules.ts";
 import { refusalKey } from "../agent/steps.ts";
 import { config } from "../config.ts";
 import { isLanguage, t } from "../i18n.ts";
@@ -48,7 +48,7 @@ import { libraryRoutes } from "./routes/library.tsx";
 import { messageRoutes } from "./routes/messages.tsx";
 import { noteRoutes } from "./routes/notes.tsx";
 import { projectRoutes } from "./routes/projects.tsx";
-import { scheduledRoutes } from "./routes/scheduled.tsx";
+import { routineRoutes } from "./routes/routines.tsx";
 import { searchRoutes } from "./routes/search.tsx";
 import { settingsRoutes } from "./routes/settings.tsx";
 import { usageRoutes } from "./routes/usage.tsx";
@@ -242,7 +242,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	fileRoutes(app);
 	noteRoutes(app);
 	libraryRoutes(app);
-	scheduledRoutes(app);
+	routineRoutes(app);
 	searchRoutes(app);
 	projectRoutes(app);
 	settingsRoutes(app);
@@ -261,12 +261,12 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		if (error instanceof UnknownEntry) {
 			return c.text("Unknown model", 400);
 		}
-		// A change the notes, a library, the schedules or a fork refuse, with the reason to show, where a route does not
+		// A change the notes, a library, the routines or a fork refuse, with the reason to show, where a route does not
 		// say it its own way.
 		if (
 			error instanceof NoteError ||
 			error instanceof LibraryError ||
-			error instanceof ScheduleError ||
+			error instanceof RoutineError ||
 			error instanceof ForkError
 		) {
 			return c.text(error.message, 409);

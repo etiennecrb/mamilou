@@ -186,10 +186,10 @@ test("in a shared conversation each turn is paid by whoever sent its message, an
 	}
 });
 
-/** Asks the dev model to schedule `prompt` and approves the card, for the family or not; the schedule's id. */
-async function scheduled(agent: Agent, prompt: string, family?: boolean): Promise<number> {
+/** Asks the dev model for a routine of `prompt` and approves the card, for the family or not; the routine's id. */
+async function approvedRoutine(agent: Agent, prompt: string, family?: boolean): Promise<number> {
 	const me = agent.as(OWNER);
-	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}`, "en");
+	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `routine-${prompt}`, "en");
 	await until(async () => (await me.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
 	const conversation = await idle(agent, id);
 	const call = (await entriesOf(conversation))
@@ -197,26 +197,26 @@ async function scheduled(agent: Agent, prompt: string, family?: boolean): Promis
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideSchedule(conversation, call.id, true, family, "en"), "sent");
+	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
 	await idle(agent, id);
-	const made = (await me.schedules.list()).find((item) => item.schedule.prompt === prompt);
-	assert.ok(made, "the schedule is written");
-	return made.schedule.id;
+	const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
+	assert.ok(made, "the routine is written");
+	return made.routine.id;
 }
 
-test("a scheduled run is paid by its task's owner, and a family task's by the family", async () => {
+test("a routine's run is paid by its owner, and a family routine's by the family", async () => {
 	const { agent } = await open("2027-03-09T09:00:00Z");
 	try {
 		const me = agent.as(OWNER);
-		const own = await scheduled(agent, "What time is it?");
-		const family = await scheduled(agent, "What day is it?", true);
+		const own = await approvedRoutine(agent, "What time is it?");
+		const family = await approvedRoutine(agent, "What day is it?", true);
 		await agent.usageRecorded();
 		const before = (await me.usage?.report())?.family;
 		assert.equal(before, 0, "the proposals were the owner's turns");
 		for (const id of [own, family]) {
-			await me.schedules.runNow(id);
+			await me.routines.runNow(id);
 			await until(
-				async () => (await me.schedules.list()).find((item) => item.schedule.id === id)?.runs[0]?.state === "answered",
+				async () => (await me.routines.list()).find((item) => item.routine.id === id)?.runs[0]?.state === "answered",
 				"the run's answer",
 			);
 		}
@@ -224,7 +224,7 @@ test("a scheduled run is paid by its task's owner, and a family task's by the fa
 		assert.ok(((await me.usage?.report())?.family ?? 0) >= PRICES["faux-chat"], "the family's run is the family's");
 		// Left on, they would run in the tests after this one, which open the app on later mornings.
 		for (const id of [own, family]) {
-			await me.schedules.remove(id);
+			await me.routines.remove(id);
 		}
 	} finally {
 		await agent.close();

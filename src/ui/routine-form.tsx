@@ -1,16 +1,16 @@
-// A schedule being edited, in place of its row on the Scheduled page or a project's.
+// A routine being edited, in place of its row on the Scheduled page or a project's.
 
 import type { ModelPicker } from "../agent/model-choice.ts";
-import { REPEATS, type Rule, WEEKDAYS } from "../agent/schedule-rules.ts";
-import { PROMPT_MAX, type Schedule, TITLE_MAX } from "../agent/schedules.ts";
+import { REPEATS, type Rule, WEEKDAYS } from "../agent/routine-rules.ts";
+import { PROMPT_MAX, type Routine, TITLE_MAX } from "../agent/routines.ts";
 import { localDay } from "../agent/zone.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { weekdayName } from "./dates.ts";
 import { EditFooter, ErrorAlert, Field } from "./form.tsx";
-import { EntrySelect, scheduleEntry, several } from "./schedule-entry.tsx";
-import type { ProjectOption } from "./scheduled.tsx";
+import { EntrySelect, routineEntry, several } from "./routine-entry.tsx";
+import type { ProjectOption } from "./routines.tsx";
 
-/** A schedule's entry of MODELS on its form: what its runs answer with, and when its own is gone, that it is. */
+/** A routine's entry of MODELS on its form: what its runs answer with, and when its own is gone, that it is. */
 function EntryField({
 	id,
 	models,
@@ -24,7 +24,7 @@ function EntryField({
 	picked?: string;
 	language: Language;
 }) {
-	const { current, missing } = scheduleEntry(models, entry);
+	const { current, missing } = routineEntry(models, entry);
 	// What it has: a gone name listed as such, so saving the form as it was keeps it, and the default, by its name,
 	// replaces it.
 	const kept = missing ?? current;
@@ -55,13 +55,13 @@ const REPEAT_LABELS: Record<Rule["repeat"], MessageKey> = {
 };
 
 /**
- * A schedule being edited, in place of its row: its name and prompt, how it repeats, with the fields of that rule only
+ * A routine being edited, in place of its row: its name and prompt, how it repeats, with the fields of that rule only
  * (app.css shows them by the choice), its time, its project and whose it is, which a project decides, and with several
  * entries of MODELS the one its runs answer with, saying so when its own is no longer offered. Saved, the page's
  * content comes back; refused, the form again with why. `cancel` fetches the page's content again.
  */
-export function ScheduleForm({
-	schedule,
+export function RoutineForm({
+	routine,
 	projects,
 	models,
 	entry,
@@ -70,27 +70,27 @@ export function ScheduleForm({
 	language,
 	timeZone,
 }: {
-	schedule: Schedule;
+	routine: Routine;
 	projects: readonly ProjectOption[];
 	/** The entries of MODELS, offered when there are several. */
 	models?: ModelPicker;
-	/** The entry a refused save had chosen, when another than the schedule's. */
+	/** The entry a refused save had chosen, when another than the routine's. */
 	entry?: string;
 	cancel: string;
 	error?: string;
 	language: Language;
 	timeZone: string;
 }) {
-	const { rule } = schedule;
-	const field = (name: string) => `schedule-${schedule.id}-${name}`;
-	const offered = projects.filter((project) => !project.archived || project.id === schedule.project);
+	const { rule } = routine;
+	const field = (name: string) => `schedule-${routine.id}-${name}`;
+	const offered = projects.filter((project) => !project.archived || project.id === routine.project);
 	return (
-		<article class="schedule schedule-form" id={`schedule-${schedule.id}`}>
+		<article class="schedule schedule-form" id={`schedule-${routine.id}`}>
 			<form
 				class="form"
 				data-note-form
-				hx-post={`/scheduled/${schedule.id}`}
-				hx-target={`#schedule-${schedule.id}`}
+				hx-post={`/scheduled/${routine.id}`}
+				hx-target={`#schedule-${routine.id}`}
 				hx-swap="outerHTML"
 			>
 				<ErrorAlert error={error} />
@@ -99,7 +99,7 @@ export function ScheduleForm({
 						class="input"
 						id={field("title")}
 						name="title"
-						value={schedule.title}
+						value={routine.title}
 						required
 						maxlength={TITLE_MAX}
 						autocomplete="off"
@@ -107,7 +107,7 @@ export function ScheduleForm({
 				</Field>
 				<Field id={field("prompt")} label={t(language, "schedulePrompt")}>
 					<textarea class="textarea" id={field("prompt")} name="prompt" rows={4} required maxlength={PROMPT_MAX}>
-						{schedule.prompt}
+						{routine.prompt}
 					</textarea>
 				</Field>
 				<fieldset class="schedule-chips">
@@ -182,11 +182,11 @@ export function ScheduleForm({
 				</Field>
 				<Field id={field("project")} label={t(language, "scheduleProject")}>
 					<select class="select w-auto" id={field("project")} name="project">
-						<option value="" selected={schedule.project === undefined}>
+						<option value="" selected={routine.project === undefined}>
 							{t(language, "scheduleNoProject")}
 						</option>
 						{offered.map((project) => (
-							<option value={String(project.id)} selected={project.id === schedule.project}>
+							<option value={String(project.id)} selected={project.id === routine.project}>
 								{project.title}
 							</option>
 						))}
@@ -196,16 +196,16 @@ export function ScheduleForm({
 				<fieldset class="schedule-whose schedule-chips">
 					<legend class="schedule-chips-label">{t(language, "scheduleFor")}</legend>
 					<label>
-						<input type="radio" name="family" value="" checked={schedule.owner !== undefined} />
+						<input type="radio" name="family" value="" checked={routine.owner !== undefined} />
 						{t(language, "scheduleForYou")}
 					</label>
 					<label>
-						<input type="radio" name="family" value="1" checked={schedule.owner === undefined} />
+						<input type="radio" name="family" value="1" checked={routine.owner === undefined} />
 						{t(language, "scheduleForFamily")}
 					</label>
 				</fieldset>
 				{several(models) && (
-					<EntryField id={field("entry")} models={models} entry={schedule.entry} picked={entry} language={language} />
+					<EntryField id={field("entry")} models={models} entry={routine.entry} picked={entry} language={language} />
 				)}
 				<EditFooter
 					cancel={cancel}

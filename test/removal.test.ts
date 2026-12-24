@@ -49,7 +49,7 @@ const { People } = await import("../src/agent/people.ts");
 const { Push } = await import("../src/agent/push.ts");
 const { RECAP, RECAP_PROMPT } = await import("../src/agent/recap.ts");
 const { RemovalRefused, Removals } = await import("../src/agent/removal.ts");
-const { SCHEDULED, Schedules } = await import("../src/agent/schedules.ts");
+const { ROUTINE_MESSAGE, Routines } = await import("../src/agent/routines.ts");
 const { forEachThread, Thread } = await import("../src/agent/threads.ts");
 const { UsageLimits } = await import("../src/agent/usage-limits.ts");
 const { UsageMonth } = await import("../src/agent/usage-model.ts");
@@ -133,10 +133,10 @@ async function send(agent: Agent, person: string, id: ConversationId, text: stri
 const listed = async (agent: Agent, person: string, id: ConversationId) =>
 	(await agent.as(person).list("en")).find((row) => row.id === id);
 
-/** Asks the dev model for a schedule of `prompt` and approves its card as `person`, for the family or not: its id. */
-async function scheduled(agent: Agent, person: string, prompt: string, family: boolean): Promise<number> {
+/** Asks the dev model for a routine of `prompt` and approves its card as `person`, for the family or not: its id. */
+async function approvedRoutine(agent: Agent, person: string, prompt: string, family: boolean): Promise<number> {
 	const me = agent.as(person);
-	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `schedule-${prompt}`, "en");
+	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `routine-${prompt}`, "en");
 	await until(async () => (await listed(agent, person, id))?.waiting === true, "the card");
 	const conversation = await me.get(id);
 	assert.ok(conversation);
@@ -145,21 +145,21 @@ async function scheduled(agent: Agent, person: string, prompt: string, family: b
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideSchedule(conversation, call.id, true, family, "en"), "sent");
+	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
 	await conversation.waitForIdle(context);
-	const made = (await me.schedules.list()).find((item) => item.schedule.prompt === prompt);
-	assert.ok(made, "the schedule is written");
-	return made.schedule.id;
+	const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
+	assert.ok(made, "the routine is written");
+	return made.routine.id;
 }
 
-/** Schedule `id` as `person` lists it. */
-const scheduleOf = async (me: Me, id: number) => (await me.schedules.list()).find((item) => item.schedule.id === id);
+/** Routine `id` as `person` lists it. */
+const routineOf = async (me: Me, id: number) => (await me.routines.list()).find((item) => item.routine.id === id);
 
 /**
- * Delete schedule `id`, the administrator's since its person was removed: the agent a later test opens on the same
+ * Delete routine `id`, the administrator's since its person was removed: the agent a later test opens on the same
  * data, weeks on, would run the latest time it missed.
  */
-const endSchedule = (agent: Agent, id: number) => agent.as(OWNER).schedules.remove(id);
+const endRoutine = (agent: Agent, id: number) => agent.as(OWNER).routines.remove(id);
 
 /** What the administrator does to remove someone. */
 function removalBy(agent: Agent) {
@@ -343,8 +343,8 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	const given = (await zoe.notes.edit({ note: "Recipes", create: true, summary: "Dishes", append: "- fish soup" })).note
 		.id;
 	await zoe.notes.share(given);
-	const own = await scheduled(agent, ZOE, "What time is it, for Zoé?", false);
-	const family = await scheduled(agent, ZOE, "What time is it, for the family?", true);
+	const own = await approvedRoutine(agent, ZOE, "What time is it, for Zoé?", false);
+	const family = await approvedRoutine(agent, ZOE, "What time is it, for the family?", true);
 	// The connector each person signs in to, which Léo uses too.
 	assert.ok(me.catalog);
 	const review = await me.catalog.propose(OWNER, {
@@ -384,7 +384,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		conversations: { private: zoesChats.filter((row) => !row.shared).length, shared: 1 },
 		notes: 1,
 		projects: 1,
-		schedules: { own: 1, family: 1 },
+		routines: { own: 1, family: 1 },
 		apps: { own: 1, shared: [`${login}/recipes`] },
 	});
 	assert.ok((await removal.people()).some((person) => person.email === ZOE && person.name === "Zoé"));
@@ -397,7 +397,7 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		const now = await inCommit(agent, async (tx) => ({
 			people: await tx.doc(People),
 			notes: (await tx.doc(Notes)).notes.map((note) => note.id),
-			schedules: (await tx.doc(Schedules)).routines.map((schedule) => [schedule.id, schedule.changedBy]),
+			routines: (await tx.doc(Routines)).routines.map((routine) => [routine.id, routine.changedBy]),
 			signIns: await tx.doc(SignInsDoc),
 			connections: await tx.doc(Connections),
 			devices: (await tx.doc(Push)).devices.map((device) => device.person),
@@ -413,8 +413,8 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		assert.equal(now.people.names[ZOE], undefined);
 		assert.equal(now.people.pictures?.[ZOE], undefined);
 		assert.ok(now.notes.includes(given) && !now.notes.includes(mine) && !now.notes.includes(project));
-		assert.ok(now.schedules.some(([id, by]) => id === family && by === OWNER));
-		assert.ok(!now.schedules.some(([id]) => id === own));
+		assert.ok(now.routines.some(([id, by]) => id === family && by === OWNER));
+		assert.ok(!now.routines.some(([id]) => id === own));
 		assert.equal(now.signIns.people[ZOE], undefined);
 		assert.ok(!Object.values(now.signIns.pending).some((under) => under.person === ZOE));
 		assert.equal(now.signIns.cliquet?.[login], undefined);
@@ -478,12 +478,12 @@ test("a person who left loses everything of theirs at once, the administrator ha
 	await assert.rejects(removal.remove(ZOE), (error) => error instanceof RemovalRefused && error.reason === "unknown");
 	await agent.close();
 
-	// The next day, on the same data: the start erased what was deleted, and only the family's schedule runs.
+	// The next day, on the same data: the start erased what was deleted, and only the family's routine runs.
 	const later = fakeClock(Date.parse("2030-02-13T05:00:00Z"));
 	agent = await open(later);
 	try {
 		later.advance(Date.parse("2030-02-13T06:30:01Z"));
-		const ran = async () => (await scheduleOf(agent.as(LEO), family))?.runs[0];
+		const ran = async () => (await routineOf(agent.as(LEO), family))?.runs[0];
 		await until(async () => (await ran())?.state === "answered", "the family's run");
 		const conversation = (await ran())?.conversation;
 		assert.ok(conversation);
@@ -587,7 +587,7 @@ test("a run under way in their private conversation stops, never as the administ
 	}
 });
 
-test("a scheduled run in a conversation they own acts as them until it is over, and only then is the conversation the administrator's", async () => {
+test("a routine's run in a conversation they own acts as them until it is over, and only then is the conversation the administrator's", async () => {
 	const NINA = "nina@localhost";
 	fauxApps.reset();
 	const clock = fakeClock(Date.parse("2030-04-09T10:00:00Z"));
@@ -598,15 +598,15 @@ test("a scheduled run in a conversation they own acts as them until it is over, 
 		await chat(agent, OWNER, "hello");
 		await nina.setName("Nina");
 		const login = await loginOf(agent, NINA);
-		const family = await scheduled(agent, NINA, "add pears to the shopping app", true);
-		await nina.schedules.runNow(family);
+		const family = await approvedRoutine(agent, NINA, "add pears to the shopping app", true);
+		await nina.routines.runNow(family);
 		await until(() => callersOf("execute").length === 1, "the run's call");
-		const run = (await scheduleOf(nina, family))?.runs[0]?.conversation;
+		const run = (await routineOf(nina, family))?.runs[0]?.conversation;
 		assert.ok(run);
 		assert.equal((await listed(agent, OWNER, run))?.owner.email, NINA);
 		const asked = removalBy(agent).remove(NINA);
 		await until(async () => (await pending(agent)).includes(NINA), "the removal's commit");
-		assert.equal((await scheduleOf(agent.as(OWNER), family))?.schedule.changedBy, OWNER);
+		assert.equal((await routineOf(agent.as(OWNER), family))?.routine.changedBy, OWNER);
 		// Its tools ask whose turn it is at each call, and it is the conversation's owner's.
 		const held = await listed(agent, OWNER, run);
 		assert.deepEqual([held?.owner.email, held?.running], [NINA, true]);
@@ -615,14 +615,14 @@ test("a scheduled run in a conversation they own acts as them until it is over, 
 		await over(agent, clock);
 		assert.equal((await listed(agent, OWNER, run))?.owner.email, OWNER);
 		assert.deepEqual(callersOf("execute"), [login], "nothing was called as the administrator");
-		await endSchedule(agent, family);
+		await endRoutine(agent, family);
 	} finally {
 		release();
 		await agent.close();
 	}
 });
 
-test("a scheduled message waiting in a conversation they own goes, the run it waits behind goes on, and the conversation is then the administrator's", async () => {
+test("a routine's message waiting in a conversation they own goes, the run it waits behind goes on, and the conversation is then the administrator's", async () => {
 	const PIA = "pia@localhost";
 	fauxApps.reset();
 	const clock = fakeClock(Date.parse("2030-05-14T10:00:00Z"));
@@ -643,7 +643,7 @@ test("a scheduled message waiting in a conversation they own goes, the run it wa
 				content: "add plums to the shopping app",
 				requestId: "removal-waiting",
 				entry: {
-					kind: SCHEDULED,
+					kind: ROUTINE_MESSAGE,
 					data: {
 						routine: 99,
 						title: "Plums",
@@ -686,10 +686,10 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 		const uma = agent.as(UMA);
 		await chat(agent, OWNER, "hello");
 		await uma.setName("Uma");
-		family = await scheduled(agent, UMA, "add leeks to the shopping app", true);
-		await uma.schedules.runNow(family);
+		family = await approvedRoutine(agent, UMA, "add leeks to the shopping app", true);
+		await uma.routines.runNow(family);
 		await until(() => callersOf("execute").length === 1, "the run's call");
-		run = (await scheduleOf(uma, family))?.runs[0]?.conversation;
+		run = (await routineOf(uma, family))?.runs[0]?.conversation;
 		assert.ok(run);
 		// A private conversation a branch the family has reads through: it stays, hidden, with a run under way.
 		source = await chat(agent, UMA, "a private word");
@@ -727,7 +727,7 @@ test("a removal the app stopped in the middle of is finished at the next start, 
 		assert.ok(!(await agent.as(OWNER).list("en")).some((chat) => chat.owner.email === UMA));
 		const login = await loginOf(agent, OWNER);
 		assert.ok(!callersOf("execute").includes(login), "nothing was called as the administrator");
-		await endSchedule(agent, family);
+		await endRoutine(agent, family);
 	} finally {
 		await agent.close();
 	}

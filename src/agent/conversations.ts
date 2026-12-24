@@ -131,7 +131,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 	/**
 	 * The person whose turn conversation `id` answers now: a private one's owner; in a shared one, whoever wrote the
 	 * input that started the run under way (`LiveDoc`), as the ledger counts it (`payerOf` in `caps.ts`), and for a
-	 * scheduled run, its owner. The conversation's owner when no run is under way.
+	 * routine's run, its owner. The conversation's owner when no run is under way.
 	 */
 	async function turnPersonOf(id: ConversationId): Promise<string> {
 		const thread = await threadOf(id);

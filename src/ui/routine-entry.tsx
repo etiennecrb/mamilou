@@ -1,4 +1,4 @@
-// The entry of MODELS a schedule's runs answer with, as its card, its row and its form offer or name it.
+// The entry of MODELS a routine's runs answer with, as its card, its row and its form offer or name it.
 
 import type { ModelPicker } from "../agent/model-choice.ts";
 import { type Language, t } from "../i18n.ts";
@@ -7,10 +7,10 @@ import { type Language, t } from "../i18n.ts";
 export const several = (models: ModelPicker | undefined): models is ModelPicker => (models?.options.length ?? 0) > 1;
 
 /**
- * The entry of MODELS a schedule's runs answer with, as `models` resolve name `entry`: itself, or the default when
+ * The entry of MODELS a routine's runs answer with, as `models` resolve name `entry`: itself, or the default when
  * there is none or MODELS no longer has it (`missing`).
  */
-export function scheduleEntry(models: ModelPicker, entry: string | undefined): { current: string; missing?: string } {
+export function routineEntry(models: ModelPicker, entry: string | undefined): { current: string; missing?: string } {
 	if (entry === undefined || models.options.some((option) => option.name === entry)) {
 		return { current: entry ?? models.current };
 	}

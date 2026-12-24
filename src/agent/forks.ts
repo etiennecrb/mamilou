@@ -13,17 +13,17 @@ import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
+import { offersRunTools, ROUTINE_DECISION } from "./routines.ts";
 import { entriesOf, entryOf, firstEntry } from "./scan.ts";
-import { offersRunTools, SCHEDULING } from "./schedules.ts";
 import { firstMessage } from "./steps.ts";
 import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
 
 /**
  * The entries that decide on a card: an answer to a question, a library grant, a connector's approval, a calendar or
- * schedule decision. Each is a message that closes the cards before it.
+ * routine decision. Each is a message that closes the cards before it.
  */
-const DECISIONS: ReadonlySet<string> = new Set([ANSWER, GRANT, APPROVAL, CALENDAR_ANSWER, SCHEDULING]);
+const DECISIONS: ReadonlySet<string> = new Set([ANSWER, GRANT, APPROVAL, CALENDAR_ANSWER, ROUTINE_DECISION]);
 
 /**
  * The app's tools that change something beyond their conversation: an answer that called one is not asked again,
@@ -59,14 +59,14 @@ export function forkings(deps: ForkDeps) {
 	/** Whether an answer is being written in conversation `id`. */
 	const answering = async (id: ConversationId) => (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
 
-	/** Whether a scheduled run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
-	async function onSchedule(id: ConversationId): Promise<boolean> {
-		// Of a schedule's conversation only: another tool search than the app's may load a run's tools anywhere.
+	/** Whether a routine's run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
+	async function inRun(id: ConversationId): Promise<boolean> {
+		// Of a routine's conversation only: another tool search than the app's may load a run's tools anywhere.
 		const { routine } = await deps.threadOf(id);
 		return routine !== undefined && offersRunTools(await harness.snapshot(AgentDoc, id, context));
 	}
 
-	const busy = async (id: ConversationId) => (await answering(id)) || (await onSchedule(id));
+	const busy = async (id: ConversationId) => (await answering(id)) || (await inRun(id));
 
 	/**
 	 * The entry a branch from answer `entry` of `conversation` starts after: the last one before the next message, so
@@ -126,7 +126,7 @@ export function forkings(deps: ForkDeps) {
 	/**
 	 * The last message of `conversation`, when `person` may ask it again: it is theirs, and nothing after it changed
 	 * anything beyond the conversation (`CHANGING_TOOLS`). `undefined` otherwise, or when what comes last is not a
-	 * message of theirs (a card's answer, a scheduled run's prompt).
+	 * message of theirs (a card's answer, a routine's prompt).
 	 */
 	async function retryable(conversation: Conversation, person: string): Promise<EntryId | undefined> {
 		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
@@ -255,7 +255,7 @@ export function forkings(deps: ForkDeps) {
 		},
 		/** What `person` may fork in conversation `id`, which they read, and the versions beside its messages. */
 		async marks(id: ConversationId, person: string): Promise<ForkMarks> {
-			const free = !(await onSchedule(id));
+			const free = !(await inRun(id));
 			const marks: ForkMarks = { branch: free && threadOwner(await deps.threadOf(id)) === person, edit: free };
 			const conversation = free && !(await answering(id)) ? await harness.conversation(id, context) : undefined;
 			const retry = conversation === undefined ? undefined : await retryable(conversation, person);

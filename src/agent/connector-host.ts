@@ -43,7 +43,7 @@ import {
 import type { McpServerOptions } from "./mcp-connection.ts";
 import { mcpToolName } from "./mcp-names.ts";
 import { type AskWhen, approvalExtension, modeIn } from "./modes.ts";
-import { RUN_TOOLS } from "./schedules.ts";
+import { RUN_TOOLS } from "./routines.ts";
 import type { ToolLabels } from "./tool-labels.ts";
 
 /** The family calendar's key and calendar, as the client is built from them. */
@@ -132,7 +132,7 @@ export function connectorHost(deps: HostDeps) {
 		return server.extensions.filter((extension) => extension !== server.extension);
 	}
 
-	/** The tools of `extensions` that have a mode: a scheduled run's have none, since they do nothing but in a run. */
+	/** The tools of `extensions` that have a mode: those of a routine's run have none, being of no use elsewhere. */
 	const toolsOf = (extensions: readonly Extension[]) =>
 		extensions.flatMap((extension) => extension.tools ?? []).filter((tool) => !RUN_TOOLS.includes(tool.name));
 

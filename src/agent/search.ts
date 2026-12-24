@@ -11,9 +11,9 @@ import type { ChatSummary } from "./chat-list.ts";
 import type { LibraryData } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
 import type { NotesData } from "./note-model.ts";
+import type { RoutineItem } from "./routine-changes.ts";
 import { textOfUserEntry } from "./said.ts";
 import { entriesOf } from "./scan.ts";
-import type { ScheduleItem } from "./scheduling.ts";
 import { firstMessage } from "./steps.ts";
 import { unaccented, wholeEnds } from "./text.ts";
 
@@ -26,7 +26,7 @@ type SearchAction = "settings" | "theme-light" | "theme-dark";
 
 /** What a result's icon shows. */
 export type SearchIconName =
-	"conversation" | "note" | "project" | "document" | "schedule" | "app" | "new" | "settings" | "light" | "dark";
+	"conversation" | "note" | "project" | "document" | "routine" | "app" | "new" | "settings" | "light" | "dark";
 
 /**
  * One result: its title, where it opens (`href`) or what the page does (`action`), and its line of context: the text
@@ -57,7 +57,7 @@ export type SearchResults = {
 export type SearchSources = {
 	conversations: readonly ChatSummary[];
 	notes: NotesData;
-	schedules: readonly ScheduleItem[];
+	routines: readonly RoutineItem[];
 	/** Each library they read, by its note, with what its page names it after; absent without a sandbox. */
 	libraries?: readonly { note: number; owner: string; data: LibraryData }[];
 	/** The family's apps, when there is an apps service. */
@@ -242,24 +242,24 @@ function documents(sources: SearchSources, words: readonly string[]): SearchResu
 	return best(ranked, () => 0);
 }
 
-/** Their schedules and the family's, archived ones aside: by title, then by prompt. */
-function scheduled(sources: SearchSources, words: readonly string[]): SearchResult[] {
+/** Their routines and the family's, archived ones aside: by title, then by prompt. */
+function routines(sources: SearchSources, words: readonly string[]): SearchResult[] {
 	const ranked: { rank: number; item: SearchResult }[] = [];
-	for (const { schedule } of sources.schedules) {
-		const prompt = written(schedule.prompt);
-		const rank = schedule.archived === true ? undefined : rankOf(words, schedule.title, prompt);
+	for (const { routine } of sources.routines) {
+		const prompt = written(routine.prompt);
+		const rank = routine.archived === true ? undefined : rankOf(words, routine.title, prompt);
 		if (rank === undefined) {
 			continue;
 		}
 		ranked.push({
 			rank,
 			item: {
-				key: `s${schedule.id}`,
-				icon: "schedule",
-				title: schedule.title,
-				href: `/scheduled#schedule-${schedule.id}`,
+				key: `s${routine.id}`,
+				icon: "routine",
+				title: routine.title,
+				href: `/scheduled#schedule-${routine.id}`,
 				snippet: rank === 2 ? snippetOf(prompt, words) : undefined,
-				detail: rank === 2 ? undefined : schedule.prompt,
+				detail: rank === 2 ? undefined : routine.prompt,
 			},
 		});
 	}
@@ -308,7 +308,7 @@ function actions(sources: SearchSources, words: readonly string[], language: Lan
 		...(sources.documents
 			? [{ key: "documents", icon: "document", title: t(language, "library"), href: "/library" } as const]
 			: []),
-		{ key: "scheduled", icon: "schedule", title: t(language, "scheduled"), href: "/scheduled" },
+		{ key: "scheduled", icon: "routine", title: t(language, "scheduled"), href: "/scheduled" },
 		...(sources.apps === undefined
 			? []
 			: [{ key: "apps", icon: "app", title: t(language, "apps"), href: "/apps" } as const]),
@@ -347,7 +347,7 @@ export async function find(sources: SearchSources, query: string, language: Lang
 		conversations: await conversations(sources, words, fold(typed).length >= TEXT_FROM),
 		notes: notes(sources, words, language),
 		documents: documents(sources, words),
-		scheduled: scheduled(sources, words),
+		scheduled: routines(sources, words),
 		apps: apps(sources, words),
 		actions: actions(sources, words, language),
 	};

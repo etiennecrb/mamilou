@@ -1277,7 +1277,7 @@
 	.calendar-link {
 		@apply text-sm text-primary underline-offset-2 hover:underline;
 	}
-	/* A proposed schedule's next runs, one after the other, wrapping as they must. */
+	/* A proposed routine's next runs, one after the other, wrapping as they must. */
 	.schedule-next-runs {
 		@apply flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums;
 	}
@@ -2533,7 +2533,7 @@
 		@apply hidden;
 	}
 
-	/* Scheduled tasks (`ui/scheduled.tsx`): one list per owner, a row each, its time and repeat in a column of their own
+	/* Routines (`ui/routines.tsx`): one list per owner, a row each, its time and repeat in a column of their own
 	   beside its name, marks, when it runs, how it last ran, who set up the family's, its prompt and runs folded. */
 	.schedules {
 		@apply flex flex-col divide-y rounded-xl border bg-card;
@@ -2595,7 +2595,7 @@
 	.schedule-last[data-limit] .schedule-dot {
 		@apply bg-attention;
 	}
-	/* The schedule that runs next, atop the page: its time large, what it does, and Run now. */
+	/* The routine that runs next, atop the page: its time large, what it does, and Run now. */
 	.schedule-next {
 		@apply grid items-center gap-x-8 gap-y-3 rounded-xl border bg-card px-6 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto];
 		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
@@ -2622,7 +2622,7 @@
 	.schedule-who {
 		@apply text-sm text-muted-foreground;
 	}
-	/* A schedule's prompt opens just under its line, as it was written. */
+	/* A routine's prompt opens just under its line, as it was written. */
 	.schedule-prompt > summary {
 		@apply font-normal;
 	}
@@ -2656,7 +2656,7 @@
 	.schedule-run-by {
 		@apply text-muted-foreground;
 	}
-	/* A proposed schedule's prompt, whole, on its card; and a run's, in its first message. */
+	/* A proposed routine's prompt, whole, on its card; and a run's, in its first message. */
 	.schedule-proposed-prompt,
 	.scheduled-prompt {
 		@apply break-words whitespace-pre-wrap;
@@ -2669,7 +2669,7 @@
 	.thread-branch {
 		@apply flex shrink-0 text-muted-foreground [&>svg]:size-3.5;
 	}
-	/* Choices as a row of chips, the radio or box itself hidden: whose a schedule is, how it repeats, its days. */
+	/* Choices as a row of chips, the radio or box itself hidden: whose a routine is, how it repeats, its days. */
 	.schedule-chips {
 		@apply flex min-w-0 flex-wrap items-center gap-2 text-sm;
 	}

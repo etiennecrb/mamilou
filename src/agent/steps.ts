@@ -12,7 +12,7 @@ import { ARTIFACT_TOOL } from "./files.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { MAP_TOOL } from "./map.ts";
 import { isMessageEntry } from "./message-model.ts";
-import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
+import { ROUTINE_PROPOSAL_TOOLS } from "./routines.ts";
 import type { Limit } from "./usage-limits.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
@@ -161,11 +161,11 @@ export function isCalendarProposal(part: Part, failed: ReadonlySet<string>): par
 }
 
 /**
- * Whether a part proposes a scheduled task, a change to one or deleting one: a call that shows as a card the person
+ * Whether a part proposes a routine, a change to one or deleting one: a call that shows as a card the person
  * approves or not. One that failed is a step like any other call, so the failure shows.
  */
-export function isScheduleProposal(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && SCHEDULE_PROPOSAL_TOOLS.has(part.name) && !failed.has(part.id);
+export function isRoutineProposal(part: Part, failed: ReadonlySet<string>): part is ToolCall {
+	return part.type === "toolCall" && ROUTINE_PROPOSAL_TOOLS.has(part.name) && !failed.has(part.id);
 }
 
 /**
@@ -199,9 +199,9 @@ export function isScreen(part: Part, calls: CallStates): part is ToolCall {
 
 /**
  * A call that shows as a card the person answers in its turn: one held for approval, a question, a request to read the
- * library, or a proposed change to the calendar or to a schedule.
+ * library, or a proposed change to the calendar or to a routine.
  */
-export type Card = { kind: "approval" | "question" | "grant" | "calendar" | "schedule"; call: ToolCall };
+export type Card = { kind: "approval" | "question" | "grant" | "calendar" | "routine"; call: ToolCall };
 
 /** The card a part is, if it is one: a held call first, whatever its tool. The page and its open cards ask here. */
 export function cardOf(part: Part, calls: CallStates): Card | undefined {
@@ -217,7 +217,7 @@ export function cardOf(part: Part, calls: CallStates): Card | undefined {
 	if (isCalendarProposal(part, calls.failed)) {
 		return { kind: "calendar", call: part };
 	}
-	return isScheduleProposal(part, calls.failed) ? { kind: "schedule", call: part } : undefined;
+	return isRoutineProposal(part, calls.failed) ? { kind: "routine", call: part } : undefined;
 }
 
 /** Whether a part is a card the person answers in its turn (`cardOf`). */

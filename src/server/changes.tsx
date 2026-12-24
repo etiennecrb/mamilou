@@ -1,15 +1,15 @@
-// What a change to a note, a library, a project or a schedule answers with: what it came from, drawn again, saying why
+// What a change to a note, a library, a project or a routine answers with: what it came from, drawn again, saying why
 // when it could not be made.
 
 import { LibraryError } from "../agent/library.ts";
 import type { NoteEdit } from "../agent/note-edit.ts";
 import type { Note } from "../agent/note-model.ts";
 import { NoteError } from "../agent/note-names.ts";
-import { ScheduleError } from "../agent/schedule-rules.ts";
+import { RoutineError } from "../agent/routine-rules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/note.tsx";
-import { documentsView, notesIndex, noteView, projectsView, projectView, scheduledView } from "./contents.tsx";
+import { documentsView, notesIndex, noteView, projectsView, projectView, routinesView } from "./contents.tsx";
 import { threadsResponse } from "./frame.tsx";
 import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";
 
@@ -26,7 +26,7 @@ export type NoteForm = {
 const REFUSALS: readonly [new (...args: never[]) => Error, MessageKey][] = [
 	[NoteError, "noteSaveFailed"],
 	[LibraryError, "librarySaveFailed"],
-	[ScheduleError, "scheduleFailed"],
+	[RoutineError, "scheduleFailed"],
 ];
 
 /** The content of the page a request comes from, the Notes page's by default; `undefined` once its project is gone. */
@@ -41,7 +41,7 @@ async function contentOn(c: Context, error?: string): Promise<string | undefined
 		case "/projects":
 			return (await projectsView(c, await me(c).list(languageOf(c)), error)).main;
 		case "/scheduled":
-			return (await scheduledView(c, error)).main;
+			return (await routinesView(c, error)).main;
 		default:
 			return (await notesIndex(c, error)).main;
 	}

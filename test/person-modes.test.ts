@@ -2,7 +2,7 @@
 // the two applying at each call, as the person the conversation acts as set it. Their Ask holds the call on a card,
 // their Auto asks the guard, their Never refuses the call and leaves the tool out of what their conversations offer the
 // model; another person, a shared conversation and a family connector are unchanged. Through the app, the card shows
-// in their private conversation and in their own scheduled run, their modes outlast a Disconnect, and go with the
+// in their private conversation and in their own routine's run, their modes outlast a Disconnect, and go with the
 // connector. The faux server that takes a key (`dev-mcp.ts`) is reached through a `fetch` that hears every request.
 import "./instance.ts";
 import assert from "node:assert/strict";
@@ -451,15 +451,15 @@ test("through the app, a person's own Ask shows the card in their conversation, 
 	}
 });
 
-test("a person's own scheduled run goes by the mode they set for themselves", async () => {
+test("a person's own routine's run goes by the mode they set for themselves", async () => {
 	const agent = await openAgent();
 	try {
 		const id = await addDictionary(agent);
 		const lookup = `mcp__${id}__lookup_word`;
 		const me = agent.as(OWNER);
-		// The owner, as a person, makes the look-up ask them first, then schedules one.
+		// The owner, as a person, makes the look-up ask them first, then makes a routine of one.
 		await me.connectors.setMode(id, lookup, "ask");
-		const asking = await me.start({ text: "schedule: look up cat", files: [] }, "schedule-look-up", "en");
+		const asking = await me.start({ text: "schedule: look up cat", files: [] }, "routine-look-up", "en");
 		await until(async () => (await me.list("en")).find((chat) => chat.id === asking)?.waiting === true, "the card");
 		const conversation = await me.get(asking);
 		assert.ok(conversation);
@@ -469,18 +469,18 @@ test("a person's own scheduled run goes by the mode they set for themselves", as
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideSchedule(conversation, call.id, true, false, "en"), "sent");
-		await until(async () => (await me.schedules.list()).length === 1, "the schedule");
-		const schedule = (await me.schedules.list())[0]?.schedule.id;
-		assert.ok(schedule !== undefined);
-		const runs = async () => (await me.schedules.list())[0]?.runs ?? [];
+		assert.equal(await me.decideRoutine(conversation, call.id, true, false, "en"), "sent");
+		await until(async () => (await me.routines.list()).length === 1, "the routine");
+		const routine = (await me.routines.list())[0]?.routine.id;
+		assert.ok(routine !== undefined);
+		const runs = async () => (await me.routines.list())[0]?.runs ?? [];
 
-		await me.schedules.runNow(schedule);
+		await me.routines.runNow(routine);
 		await until(async () => ["waiting", "answered"].includes((await runs())[0]?.state ?? ""), "the run");
 		assert.equal((await runs())[0]?.state, "waiting", "its call waits on their card, as an Ask does in a run");
 
 		await me.connectors.setMode(id, lookup, undefined);
-		await me.schedules.runNow(schedule);
+		await me.routines.runNow(routine);
 		await until(async () => (await runs()).length === 2 && (await runs())[0]?.state !== "running", "the next run");
 		assert.equal((await runs())[0]?.state, "answered", "the owner's Always again");
 	} finally {

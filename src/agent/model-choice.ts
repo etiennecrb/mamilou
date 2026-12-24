@@ -11,7 +11,7 @@
 // a conversation goes on with the entry its last message went out on, so a card answered meanwhile is answered as its
 // question was asked.
 //
-// A scheduled task keeps an entry the same way (`Schedule.entry`): each run's conversation starts on it, as if nobody
+// A routine keeps an entry the same way (`Routine.entry`): each run's conversation starts on it, as if nobody
 // had picked it and its first message had gone out on it, so a restart and the composer see the same entry.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -140,7 +140,7 @@ export function modelChoices(deps: {
 			return (await tx.doc(ModelChoice, id)).entry;
 		},
 		/**
-		 * Inside commit `tx`, which made a scheduled run's conversation `id`, set it on its task's entry `name`, none
+		 * Inside commit `tx`, which made conversation `id` of a routine's run, set it on the routine's entry `name`, none
 		 * following `default`: its agent from the entry, the name kept as picked by nobody, and the entry its first
 		 * message goes out on, which the run sends itself, so a later message on another one says so.
 		 */

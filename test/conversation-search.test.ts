@@ -28,7 +28,7 @@ import { isMessageEntry, MESSAGE } from "../src/agent/message-model.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { CONVERSATION_SEARCH_TOOL } from "../src/agent/note-model.ts";
 import { People } from "../src/agent/people.ts";
-import { SCHEDULED } from "../src/agent/schedules.ts";
+import { ROUTINE_MESSAGE } from "../src/agent/routines.ts";
 import { firstMessage } from "../src/agent/steps.ts";
 import { Fork, Thread, Title } from "../src/agent/threads.ts";
 import { viewState } from "../src/agent/transcript.ts";
@@ -319,7 +319,7 @@ test("an answer, a tool's result, a panel's message, a card's answer, a run's pr
 			data: { call: "c", answers: [{ question: "Which?", picked: [quokka] }], by: PAUL },
 		} as EntryDraft);
 		await append(harness, other, {
-			kind: SCHEDULED,
+			kind: ROUTINE_MESSAGE,
 			data: {
 				routine: 1,
 				title: quokka,

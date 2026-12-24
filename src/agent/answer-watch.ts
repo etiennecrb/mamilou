@@ -21,9 +21,9 @@ import { Allowed } from "./connector-model.ts";
 import { LIBRARY_REQUEST_TOOL } from "./library.ts";
 import { type notifier, Push } from "./push.ts";
 import type { recaps } from "./recap.ts";
+import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "./routines.ts";
 import { type Input, inputOf, quoteOf } from "./said.ts";
 import { entryOf, firstEntry } from "./scan.ts";
-import { RUN_REQUEST, SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
 import { firstMessage, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { oneLine, PREVIEW_MAX } from "./text.ts";
 import { readable, type ThreadState, threadOwner } from "./threads.ts";
@@ -37,8 +37,8 @@ const UNANSWERED: Partial<Record<string, MessageKey>> = {
 	model_error: "noticeModelError",
 };
 
-/** The tools whose calls show as a card the person approves or not: changes to the calendar, and schedules. */
-const PROPOSAL_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...SCHEDULE_PROPOSAL_TOOLS]);
+/** The tools whose calls show as a card the person approves or not: changes to the calendar, and routines. */
+const PROPOSAL_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...ROUTINE_PROPOSAL_TOOLS]);
 
 /** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
 export const steerRequest = (id: SubmissionId) => `steer:${id}`;
@@ -120,8 +120,8 @@ export function answerWatch(deps: AnswerWatchDeps) {
 
 	/**
 	 * After a restart, watch again the answers the last process was waiting for, which `harness.resume()` carries on, so
-	 * their writers still hear how each ended and the turns still get their notices and recaps. A scheduled run's first
-	 * message is its task's to report (`runScheduled` in `scheduled-runs.ts`). The language a message was sent in is not
+	 * their writers still hear how each ended and the turns still get their notices and recaps. A routine's first
+	 * message is its task's to report (`runRoutine` in `routine-runs.ts`). The language a message was sent in is not
 	 * kept: its writer's device's stands in, English without one.
 	 */
 	async function watchResumed(): Promise<void> {

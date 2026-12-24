@@ -1,4 +1,4 @@
-// What the notes, the libraries and the schedules forget: a deleted conversation, document or note is named by nothing
+// What the notes, the libraries and the routines forget: a deleted conversation, document or note is named by nothing
 // stored, in no older revision either.
 import "./instance.ts";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ import { NOTE_EDIT_TOOL, type Source, TRASH_DAYS } from "../src/agent/note-model
 import { NoteError } from "../src/agent/note-names.ts";
 import { emptyTrash } from "../src/agent/notebook.ts";
 import { editNotes, notesChangedBy, purgeNotes, readNotes, readVersions, restoreVersion } from "../src/agent/notes.ts";
-import { type Schedule, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
+import { type Routine, RoutineRuns, Routines } from "../src/agent/routines.ts";
 import { plain } from "../src/agent/stored.ts";
 import { openDatabase, Thread } from "../src/agent/threads.ts";
 import {
@@ -36,7 +36,7 @@ import {
 } from "./notes-fixture.ts";
 import { FORGETTING, names, naming, notWhole, storedRevisions } from "./revisions.ts";
 
-/** A schedule as the Scheduled page sets one up, the owner's. */
+/** A routine as the Scheduled page sets one up, the owner's. */
 const MORNING = {
 	id: 1,
 	title: "Morning",
@@ -46,7 +46,7 @@ const MORNING = {
 	setAt: 1,
 	changedBy: OWNER,
 	changedAt: 1,
-} satisfies Schedule;
+} satisfies Routine;
 
 /** A plan the assistant handed over, and a photo the person sent. */
 const PLAN: StoredFile = {
@@ -155,15 +155,15 @@ test("deleting a conversation drops every stored revision that named it, and a n
 		await collect(gone, PLAN, { ...chat(gone, 5_000), person: OWNER });
 		await collect(kept, { ...PLAN, sha: "f".repeat(64) }, chat(kept, 6_000));
 
-		// A schedule proposed in it, and its run in it after one in the conversation that stays.
+		// A routine proposed in it, and its run in it after one in the conversation that stays.
 		const run = (due: number, conversation: number, text: string) =>
 			({ due, at: due, conversation, state: "answered", text }) as never;
 		await harness.commit(async (tx) => {
-			(await tx.doc(Schedules)).routines = [{ ...MORNING, from: gone, call: "call-1" }];
-			(await tx.doc(ScheduleRuns, "1", null)).runs = [run(1_000, kept, "Nothing on")];
+			(await tx.doc(Routines)).routines = [{ ...MORNING, from: gone, call: "call-1" }];
+			(await tx.doc(RoutineRuns, "1", null)).runs = [run(1_000, kept, "Nothing on")];
 		}, context);
 		await harness.commit(async (tx) => {
-			const runs = await tx.doc(ScheduleRuns, "1", null);
+			const runs = await tx.doc(RoutineRuns, "1", null);
 			runs.runs = [run(2_000, gone, "Three things today"), ...plain(runs.runs)];
 		}, context);
 
@@ -199,9 +199,9 @@ test("deleting a conversation drops every stored revision that named it, and a n
 			file.versions.map((version) => version.by),
 			[added],
 		);
-		const schedule = (await harness.snapshot(Schedules, context))?.routines[0];
-		assert.deepEqual([schedule?.title, schedule?.from, schedule?.call], ["Morning", undefined, "call-1"]);
-		const runs = (await harness.snapshot(ScheduleRuns, "1", context))?.runs ?? [];
+		const routine = (await harness.snapshot(Routines, context))?.routines[0];
+		assert.deepEqual([routine?.title, routine?.from, routine?.call], ["Morning", undefined, "call-1"]);
+		const runs = (await harness.snapshot(RoutineRuns, "1", context))?.runs ?? [];
 		assert.deepEqual(
 			runs.map((listed) => [listed.text, listed.conversation]),
 			[
@@ -250,11 +250,11 @@ test("a document deleted from a library, or with its project's note, leaves its 
 	});
 });
 
-test("a start that erased a conversation stores every note, library and schedule whole, dropping what still named it", async () => {
+test("a start that erased a conversation stores every note, library and routine whole, dropping what still named it", async () => {
 	await withDatabase(async (harness, { path, storage }) => {
 		const [kept, gone] = await twoConversations(harness);
 		// What it wrote, each gone from the current value before it was deleted, by a change that was not marked as one
-		// that erases: a file of the library, the runs of a schedule, and that schedule, which it proposed.
+		// that erases: a file of the library, the runs of a routine, and that routine, which it proposed.
 		await harness.commit(
 			(tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, PHOTO, chat(kept), "separate").data),
 			context,
@@ -264,20 +264,20 @@ test("a start that erased a conversation stores every note, library and schedule
 			context,
 		);
 		await harness.commit(async (tx) => {
-			Object.assign(await tx.doc(Schedules), { next: 3, routines: [MORNING] });
-			(await tx.doc(ScheduleRuns, "1", null)).runs = [];
+			Object.assign(await tx.doc(Routines), { next: 3, routines: [MORNING] });
+			(await tx.doc(RoutineRuns, "1", null)).runs = [];
 		}, context);
 		await harness.commit(async (tx) => {
-			(await tx.doc(Schedules)).routines = [{ ...MORNING, id: 2, from: gone, call: "call-2" }];
-			(await tx.doc(ScheduleRuns, "1", null)).runs = [
+			(await tx.doc(Routines)).routines = [{ ...MORNING, id: 2, from: gone, call: "call-2" }];
+			(await tx.doc(RoutineRuns, "1", null)).runs = [
 				{ due: 2_000, at: 2_000, conversation: gone, state: "answered", text: "Three things today" },
 			];
 		}, context);
 		await harness.commit(async (tx) => {
 			const library = await tx.doc(Library, "2", null);
 			library.files = plain(library.files).filter((file) => file.name !== PLAN.name);
-			(await tx.doc(Schedules)).routines = [];
-			(await tx.doc(ScheduleRuns, "1", null)).runs = [];
+			(await tx.doc(Routines)).routines = [];
+			(await tx.doc(RoutineRuns, "1", null)).runs = [];
 		}, context);
 
 		// Its deletion changes none of them, so their older revisions still name it.

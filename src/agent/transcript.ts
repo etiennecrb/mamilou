@@ -1,5 +1,5 @@
 // What a conversation's transcript says, read from its latest entries: when someone last wrote, the cards still open,
-// and how a turn ended. Reads only, for the sidebar's marks, the notifications and the scheduled runs. Also the whole
+// and how a turn ended. Reads only, for the sidebar's marks, the notifications and the routines' runs. Also the whole
 // transcript the page draws, with what a compaction took out of the model's view.
 
 import { type Context, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -314,7 +314,7 @@ export async function openCall(conversation: Conversation, call: string, tool: s
 }
 
 /**
- * The proposals of `tools` whose cards are open, latest first: changes to the calendar or schedules, shown since the
+ * The proposals of `tools` whose cards are open, latest first: changes to the calendar or routines, shown since the
  * person's last message, each with what its result carries.
  */
 export async function openProposals(

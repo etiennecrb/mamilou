@@ -10,7 +10,7 @@ import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { CREATE_MAX } from "../src/agent/calendar-model.ts";
 import { FILE_MAX } from "../src/agent/files.ts";
 import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/agent/note-model.ts";
-import { LATE_MS } from "../src/agent/schedules.ts";
+import { LATE_MS } from "../src/agent/routines.ts";
 import {
 	loadSkills,
 	offeredSkills,

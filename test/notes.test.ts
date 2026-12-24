@@ -37,7 +37,7 @@ import {
 } from "../src/agent/notes.ts";
 import { type Audience, FAMILY } from "../src/agent/people.ts";
 import { peoplePrompt } from "../src/agent/people-prompt.ts";
-import { SCHEDULE_PROPOSE_TOOL } from "../src/agent/schedules.ts";
+import { SCHEDULE_PROPOSE_TOOL } from "../src/agent/routines.ts";
 import { visible, visibleLine } from "../src/agent/text.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { chat, DAY_MS, films, filmsOf, ME, notesAfter, OWNER, page, withHarness } from "./notes-fixture.ts";

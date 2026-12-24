@@ -64,10 +64,10 @@ import { notesFor, projectNote, readNotes } from "./notes.ts";
 import { isPicture, People, type PeopleData, profileOf } from "./people.ts";
 import { notifier } from "./push.ts";
 import { type PersonRemovals, Removals, removals } from "./removal.ts";
+import { routineChanges } from "./routine-changes.ts";
+import type { Rule } from "./routine-rules.ts";
+import { routineRuns } from "./routine-runs.ts";
 import { type Sandbox, sandboxState } from "./sandbox.ts";
-import type { Rule } from "./schedule-rules.ts";
-import { scheduledRuns } from "./scheduled-runs.ts";
-import { scheduler } from "./scheduling.ts";
 import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { type SignIns, signIns } from "./signin.ts";
@@ -144,7 +144,7 @@ export async function openAgent(
 	// with a sandbox, which gets every skill's files (`skills.ts`).
 	const skills = await loadSkills(SKILLS_DIR);
 	const offered = offeredSkills(skills, computer);
-	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
+	// The clocks of the routines and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
 	// What a run does (`runs`) is made once the Harness is open, before a clock can wake.
 	const Clock = clocks({
 		timeZone: config.timeZone,
@@ -172,7 +172,7 @@ export async function openAgent(
 				},
 			},
 		],
-		conversationFor: (tx, schedule, by) => runs.conversationFor(tx, schedule, by),
+		conversationFor: (tx, routine, by) => runs.conversationFor(tx, routine, by),
 		run: (input, runContext) => runs.run(input, runContext),
 		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
 		notify: (input, outcome) => runs.notify(input, outcome),
@@ -185,7 +185,7 @@ export async function openAgent(
 		computer,
 		familyApps: cliquet !== undefined,
 		skills: offered,
-		scheduleTasks: Clock.scheduleTasks,
+		routineTasks: Clock.routineTasks,
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
@@ -539,9 +539,9 @@ export async function openAgent(
 		sendDecision,
 		withheld,
 	});
-	// The schedules' runs, which the clocks reach (`scheduled-runs.ts`): made before `startClocks` and `resume()` can
+	// The routines' runs, which the clocks reach (`routine-runs.ts`): made before `startClocks` and `resume()` can
 	// wake one.
-	const runs = scheduledRuns({
+	const runs = routineRuns({
 		harness,
 		now,
 		timeZone: config.timeZone,
@@ -558,8 +558,8 @@ export async function openAgent(
 			keptFromModel,
 		},
 	});
-	// The decision on a schedule's card, and what a person changes on the Scheduled page (`scheduling.ts`).
-	const scheduling = scheduler({
+	// The decision on a routine's card, and what a person changes on the Scheduled page (`routine-changes.ts`).
+	const routines = routineChanges({
 		harness,
 		clock: Clock,
 		now,
@@ -585,7 +585,7 @@ export async function openAgent(
 		costs,
 		apps,
 		cliquet: cliquet !== undefined,
-		scheduling,
+		routines,
 		host,
 		signIns: signing,
 	});
@@ -723,13 +723,13 @@ export async function openAgent(
 			 */
 			notes: theirNotes.notes,
 			projects: theirNotes.projects,
-			/** Their schedules and the family's (`scheduling.ts`). */
-			schedules: scheduling.of(person, visibleNotes),
+			/** Their routines and the family's (`routine-changes.ts`). */
+			routines: routines.of(person, visibleNotes),
 			/** The libraries they read (`librarian.ts`). */
 			library: libraries.of(person, visibleNotes, by),
 			/**
 			 * What the global search finds of what they read (`search.ts`): their conversations, archived ones too, the
-			 * notes, schedules, libraries and apps they reach, and the page's actions.
+			 * notes, routines, libraries and apps they reach, and the page's actions.
 			 */
 			async search(query: string, language: Language): Promise<SearchResults> {
 				const notes = await visibleNotes();
@@ -740,7 +740,7 @@ export async function openAgent(
 				const sources: SearchSources = {
 					conversations: await list(language),
 					notes,
-					schedules: await scheduling.of(person, visibleNotes).list(),
+					routines: await routines.of(person, visibleNotes).list(),
 					libraries: computer
 						? await Promise.all(
 								libraryNotes.map(async (note) => ({
@@ -820,17 +820,17 @@ export async function openAgent(
 			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
 				calendarCards.decide(conversation, call, picked, language, person),
 			/**
-			 * Decide on a proposed schedule's card: a new one for them or the family, on the entry of MODELS the card
+			 * Decide on a proposed routine's card: a new one for them or the family, on the entry of MODELS the card
 			 * posted, `null` to follow `default`, the conversation's without one (UnknownEntry for a name that is none).
 			 */
-			decideSchedule: (
+			decideRoutine: (
 				conversation: Conversation,
 				call: string,
 				approved: boolean,
 				family: boolean | undefined,
 				language: Language,
 				entry?: string | null,
-			) => scheduling.decide(conversation, call, approved, family, language, person, entry),
+			) => routines.decide(conversation, call, approved, family, language, person, entry),
 			/** What the chips of an answer do with the note it changed (`notebook.ts`). */
 			...theirNotes.chips,
 			/**

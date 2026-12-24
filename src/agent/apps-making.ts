@@ -30,7 +30,7 @@ type MakingAppsDeps = {
 
 /**
  * What loading a skill brings into its conversation: the one about making apps brings the family's builder's tools
- * there, from the model's next request, while the family's apps service is on in it; in a scheduled run, with nobody
+ * there, from the model's next request, while the family's apps service is on in it; in a routine's run, with nobody
  * watching, it brings nothing, and the model only proposes the app.
  */
 export function makingApps({ conversations, host, select, mayBuild }: MakingAppsDeps): SkillBrings {

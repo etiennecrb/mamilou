@@ -179,7 +179,7 @@ test("a local day or time is the instant it names in the family's zone, either s
 	assert.equal(instantOf("2026-11-04", ZONE), "2026-11-03T23:00:00.000Z");
 	assert.equal(instantOf("2026-07-01", ZONE), "2026-06-30T22:00:00.000Z");
 	assert.equal(instantOf("2026-03-29T03:30", ZONE), "2026-03-29T01:30:00.000Z");
-	// As a schedule's time: a time the clocks skip is the first that exists after it, one they repeat the first of two.
+	// As a routine's time: a time the clocks skip is the first that exists after it, one they repeat the first of two.
 	assert.equal(instantOf("2026-03-29T02:30", ZONE), "2026-03-29T01:00:00.000Z");
 	assert.equal(instantOf("2026-10-25T02:30", ZONE), "2026-10-25T00:30:00.000Z");
 });

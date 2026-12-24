@@ -1,5 +1,5 @@
 // What a limit of the family's (`usage-limits.ts`) keeps from the model before an input goes to a conversation: a
-// card's decision, a scheduled run, a message moved up, and what a failed run left queued. A message's own is judged in
+// card's decision, a routine's run, a message moved up, and what a failed run left queued. A message's own is judged in
 // the commit that admits it (`messaging.ts`), and one queued behind a run when that run ends (`caps.ts`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";

@@ -1,5 +1,5 @@
 // Forgetting a deleted conversation: what it wrote stays, in the notes and their versions, the libraries' files, the
-// schedules and their runs, but nothing names it any more, and a note's link to it becomes plain text. Each document
+// routines and their runs, but nothing names it any more, and a note's link to it becomes plain text. Each document
 // this changes is stored whole, and Pi Durable then drops its older revisions, which still named it: these documents
 // keep no history of their own, and undoing or putting a version back reads the versions they hold. A write that
 // commits after the deletion names it no more (`chatSource` in `threads.ts`). An older revision of a document the
@@ -20,14 +20,14 @@ import {
 import { payerOf } from "./caps.ts";
 import { forgetInLibraries, Library } from "./library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "./notes.ts";
+import { forgetInRoutines, RoutineRuns, Routines } from "./routines.ts";
 import { forgetInSandbox } from "./sandbox.ts";
 import { everyItem } from "./scan.ts";
-import { forgetInSchedules, ScheduleRuns, Schedules } from "./schedules.ts";
 import { markErased } from "./stored.ts";
 import { deletionOf, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
 
 /**
- * Forget conversations `ids` in the notes, the libraries, the schedules and their runs. Runs in the commit that marks
+ * Forget conversations `ids` in the notes, the libraries, the routines and their runs. Runs in the commit that marks
  * a thread deleted, for the thread and the conversations that live off it (`deletionOf`), and again at startup for
  * those the purge erased (`forgetAtStart`).
  */
@@ -37,7 +37,7 @@ export async function forgetConversations(tx: Tx, ids: readonly number[]): Promi
 	}
 	const forgotten = new Set(ids);
 	await forgetInLibraries(tx, await forgetInNotes(tx, forgotten), forgotten);
-	await forgetInSchedules(tx, forgotten);
+	await forgetInRoutines(tx, forgotten);
 }
 
 /**
@@ -60,7 +60,7 @@ export async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Pro
 /**
  * Whose each thing going on in conversation `id` is, were `owner` the conversation's: the run under way, which is its
  * input's writer's and else the owner's, as `turnPersonOf` in `conversations.ts` says whose turn it is; and each input
- * waiting for its turn (`payerOf`). A scheduled run and an input that names nobody fall back on the owner.
+ * waiting for its turn (`payerOf`). A routine's run and an input that names nobody fall back on the owner.
  */
 async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => string | undefined)[]> {
 	const as = (owner: string): ThreadState => ({ owner, pinnedBy: [], archivedBy: [], visibility: "visible" });
@@ -88,7 +88,7 @@ async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => 
  * it, or for as long as a branch that stays reads through it: a run still under way there acts as its owner until the
  * caller aborts it, and must never act as the heir, in whose notes it would write. Nobody reads a deleted conversation,
  * its owner included (`readable`). And a shared one stays theirs while a run or a waiting input there is theirs only
- * because the conversation is, as a scheduled run is: its tools ask whose turn it is at each call, and would act as
+ * because the conversation is, as a routine's run is: its tools ask whose turn it is at each call, and would act as
  * the heir from this commit on.
  *
  * Returns what the caller does once the commit is stored. `stopped` are the conversations it deleted, and `running`
@@ -149,7 +149,7 @@ async function withDeltas(storage: Storage, kind: string, context: Context): Pro
 /**
  * At a start whose purge erased conversations `purged`, before the root opens: forget them, as their deletion did,
  * which catches a conversation that came to live off one since; and, in the same commit, store every note, note
- * history, library, the schedules and every schedule's runs whole, by counting an erasure on each that holds a delta.
+ * history, library, the routines and every routine's runs whole, by counting an erasure on each that holds a delta.
  * Pi Durable then drops their older revisions, which may still name one in a document its deletion did not change: a
  * library file or a run since removed, a note's version or writer past what it keeps. Forgetting comes before the root
  * opens because the root's id comes back once every conversation is gone, and an old link must not open it.
@@ -163,15 +163,15 @@ export async function forgetAtStart(
 	const notes = await withDeltas(storage, Notes.definition.kind, context);
 	const histories = await withDeltas(storage, NoteHistory.definition.kind, context);
 	const libraries = await withDeltas(storage, Library.definition.kind, context);
-	const schedules = await withDeltas(storage, Schedules.definition.kind, context);
-	const runs = await withDeltas(storage, ScheduleRuns.definition.kind, context);
+	const routines = await withDeltas(storage, Routines.definition.kind, context);
+	const runs = await withDeltas(storage, RoutineRuns.definition.kind, context);
 	await harness.commit(async (tx) => {
 		await forgetConversations(tx, purged);
 		if (notes.length > 0) {
 			markErased(await tx.doc(Notes));
 		}
-		if (schedules.length > 0) {
-			markErased(await tx.doc(Schedules));
+		if (routines.length > 0) {
+			markErased(await tx.doc(Routines));
 		}
 		for (const key of histories) {
 			markErased(await tx.doc(NoteHistory, key, null));
@@ -180,7 +180,7 @@ export async function forgetAtStart(
 			markErased(await tx.doc(Library, key, null));
 		}
 		for (const key of runs) {
-			markErased(await tx.doc(ScheduleRuns, key, null));
+			markErased(await tx.doc(RoutineRuns, key, null));
 		}
 	}, context);
 }

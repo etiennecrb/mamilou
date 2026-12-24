@@ -1,5 +1,5 @@
-// A part of a page that opens in place: a note's earlier versions, the archive, the trash, archived schedules, a
-// schedule's prompt, a connector's tools, a long argument on a card.
+// A part of a page that opens in place: a note's earlier versions, the archive, the trash, archived routines, a
+// routine's prompt, a connector's tools, a long argument on a card.
 
 import type { Child } from "hono/jsx";
 import { ChevronRightIcon } from "./icons.tsx";

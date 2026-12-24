@@ -37,7 +37,7 @@ function readAnswer(form: Record<string, unknown>): { call: string; reply: Reply
 
 /**
  * What the person answers in a turn, which becomes their next message: a question's card, a request to read the
- * library, a held step, a change to the calendar, a schedule. And the chips under an answer, for the notes it changed.
+ * library, a held step, a change to the calendar, a routine. And the chips under an answer, for the notes it changed.
  */
 export function cardRoutes(app: Hono<Env>): void {
 	// An answer to a question card, which becomes the person's next message. A question no longer open (answered
@@ -132,8 +132,8 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// A decision on a proposed schedule: approved, for the person or the family, on an entry of MODELS, or not. The app
-	// writes the schedule itself, as the card showed it, never the model. A card no longer open is a conflict, as for a
+	// A decision on a proposed routine: approved, for the person or the family, on an entry of MODELS, or not. The app
+	// writes the routine itself, as the card showed it, never the model. A card no longer open is a conflict, as for a
 	// question. The entry is the one the card showed or the person chose, empty to follow `default`; a card without one
 	// takes the conversation's.
 	app.post(
@@ -147,7 +147,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const family = form.family === undefined ? undefined : form.family === "1";
 			const entry = form.entry === undefined ? undefined : field(form, "entry") || null;
-			const result = await me(c).decideSchedule(
+			const result = await me(c).decideRoutine(
 				conversation,
 				call,
 				decision === "approve",

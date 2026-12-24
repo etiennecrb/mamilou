@@ -102,7 +102,7 @@ function WaitingLine({ queued, under, language }: { queued: Waiting; under: bool
 }
 
 /**
- * A message sent where the person would have written, a schedule's or an app's screen's: its text, under a line that
+ * A message sent where the person would have written, a routine's or an app's screen's: its text, under a line that
  * says whose it is, after its icon.
  */
 export function RelayedBubble({

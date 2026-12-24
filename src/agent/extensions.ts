@@ -18,7 +18,7 @@ import { notesExtension } from "./note-tools.ts";
 import { peopleExtension } from "./people-prompt.ts";
 import { planExtension } from "./plan.ts";
 import { notificationsExtension } from "./push.ts";
-import { schedulesExtension } from "./schedule-tools.ts";
+import { routinesExtension } from "./routine-tools.ts";
 import { type Skill, type SkillBrings, skillsExtension } from "./skills.ts";
 import { assistantExtension } from "./tools.ts";
 import { workspaceExtension } from "./workspace.ts";
@@ -34,8 +34,8 @@ type AppExtensionsDeps = {
 	familyApps: boolean;
 	/** The skills conversations are offered. */
 	skills: readonly Skill[];
-	/** The tasks of the schedules' clocks and runs (`clocks.ts`). */
-	scheduleTasks: Extension["tasks"];
+	/** The tasks of the routines' clocks and runs (`clocks.ts`). */
+	routineTasks: Extension["tasks"];
 	/** What the extensions read once the Harness is open: when a prompt is built, or a tool runs. */
 	later: {
 		/** Whether any connector is installed. */
@@ -56,7 +56,7 @@ type AppExtensionsDeps = {
  * between them, and with a connector its `extras`.
  */
 export function appExtensions(deps: AppExtensionsDeps) {
-	const { settings, store, now, computer, familyApps, skills, scheduleTasks, later } = deps;
+	const { settings, store, now, computer, familyApps, skills, routineTasks, later } = deps;
 	const { timeZone } = settings;
 	const registry = createRegistry();
 	const install = (extension: Extension): Extension => {
@@ -69,15 +69,15 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	const questions = install(questionsExtension());
 	const plan = install(planExtension());
 	const people = install(peopleExtension());
-	// Notes and schedules need nothing but their documents, so every conversation has them, with or without a sandbox.
+	// Notes and routines need nothing but their documents, so every conversation has them, with or without a sandbox.
 	const notes = install(notesExtension());
 	const search = install(conversationSearchExtension(later.search));
-	const schedules = install(
-		schedulesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer, tasks: scheduleTasks }),
+	const routines = install(
+		routinesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer, tasks: routineTasks }),
 	);
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
 	const limits = install(limitsExtension({ owner: settings.ownerEmail, timeZone }));
-	const head = [assistant, questions, plan, people, notes, search, schedules, limits];
+	const head = [assistant, questions, plan, people, notes, search, routines, limits];
 	// No conversation has it: it only names what is stored.
 	install(notificationsExtension());
 

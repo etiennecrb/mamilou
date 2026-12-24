@@ -4,7 +4,7 @@
 //
 // It reads only what people typed: their messages and the names of their files (`conversations.message`, and the older
 // plain `pi.user`). Never the assistant's answers or the tools' results, which may carry what a card allowed, a
-// person's own connector or a hostile page; never a panel's message, a scheduled run's prompt or an answer on a card,
+// person's own connector or a hostile page; never a panel's message, a routine's prompt or an answer on a card,
 // which are not a person's own words or mean nothing without their card; and never a message a limit kept from the
 // model.
 //

@@ -22,7 +22,7 @@ export type OneShotKind = "title" | "recap" | "guard" | "labels" | "connector" |
 export type ServiceKind = "transcription" | "speech";
 
 /**
- * What a request was for: a conversation's turn (compaction included), a scheduled run's, a one-shot request, or a
+ * What a request was for: a conversation's turn (compaction included), a routine's, a one-shot request, or a
  * service's.
  */
 export type RequestKind = "conversation" | "routine" | OneShotKind | ServiceKind;
@@ -81,7 +81,7 @@ export const UsageMonth = defineDocFamily<MonthTotals, null>({
 	checkpointWhen: wholeOnErasure(50),
 });
 
-/** Who pays a run: a person, by address, or the family without one; and whether it is a scheduled run. */
+/** Who pays a run: a person, by address, or the family without one; and whether it is a routine's run. */
 export type Payer = { person?: string; routine?: true };
 
 /** `pi.usage` as counted: each key's tokens and cost, copied exactly, never added up. */

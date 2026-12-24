@@ -12,7 +12,7 @@ import { removeNotesOf } from "./notebook.ts";
 import { Notes } from "./notes.ts";
 import { forgetProfile, People } from "./people.ts";
 import { forgetDevices, Push } from "./push.ts";
-import { type DroppedSchedules, removeFromSchedules, Schedules } from "./schedules.ts";
+import { type DroppedRoutines, Routines, removeFromRoutines } from "./routines.ts";
 import { forEachThread } from "./threads.ts";
 import { foldSpend } from "./usage.ts";
 import { UsageLimits } from "./usage-limits.ts";
@@ -22,8 +22,8 @@ import { UsageMonth } from "./usage-model.ts";
 export type LeftToDo = {
 	/** Whether something of theirs went on until now: `deleted` or `staying` names a conversation. */
 	going: boolean;
-	/** The clocks of the schedules that went, to stop. */
-	clocks: DroppedSchedules["clocks"];
+	/** The clocks of the routines that went, to stop. */
+	clocks: DroppedRoutines["clocks"];
 	/** Their conversations this deleted, and those deleted before in which something still goes on. */
 	deleted: ConversationId[];
 	/** The conversations that stay in which something under way is theirs. */
@@ -35,14 +35,14 @@ export type LeftToDo = {
 };
 
 /**
- * Inside a commit, before its first table write, take `leaver` out of the family: their schedules, private
+ * Inside a commit, before its first table write, take `leaver` out of the family: their routines, private
  * conversations, notes, name, picture, devices, connections, cap and account in Cliquet go, and what they shared is
- * `heir`'s. `months` are those with records of spend. Schedules go first: forgetting the conversations takes them out
+ * `heir`'s. `months` are those with records of spend. Routines go first: forgetting the conversations takes them out
  * of the runs this reads. Run again, it takes out only what was made as them since, and hands on the conversations it
  * left theirs because something of theirs went on there (`removeThreadsOf`).
  */
 export async function removePerson(tx: Tx, leaver: string, heir: string, months: readonly string[]): Promise<LeftToDo> {
-	const { clocks, running } = await removeFromSchedules(tx, leaver, heir);
+	const { clocks, running } = await removeFromRoutines(tx, leaver, heir);
 	const threads = await removeThreadsOf(tx, leaver, heir);
 	await removeNotesOf(tx, leaver);
 	await foldSpend(tx, leaver, heir, months, threads.kept);
@@ -70,7 +70,7 @@ export async function removePerson(tx: Tx, leaver: string, heir: string, months:
  * Inside a commit, before its first table write: the address of everyone something is kept for that `removePerson`
  * takes out, the administrator included, `months` being those with records of spend. Each source here is one a writer
  * there clears, so nobody removed is found again. Not who only wrote in what is someone else's, as a message, a note's
- * history or a schedule they set up says: that stays.
+ * history or a routine they set up says: that stays.
  */
 export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<string>> {
 	const found = new Set<string>();
@@ -101,7 +101,7 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 		}
 	});
 	addAll((await tx.doc(Notes)).notes.map((note) => note.owner));
-	for (const { owner, changedBy, muted } of (await tx.doc(Schedules)).routines) {
+	for (const { owner, changedBy, muted } of (await tx.doc(Routines)).routines) {
 		addAll([owner ?? changedBy, ...(muted ?? [])]);
 	}
 	const signIns = await tx.doc(SignInsDoc);

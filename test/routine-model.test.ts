@@ -1,4 +1,4 @@
-// A scheduled task's own entry of MODELS: taken from the conversation it was proposed in unless the card chose another,
+// A routine's own entry of MODELS: taken from the conversation it was proposed in unless the card chose another,
 // kept by a change the assistant proposes, changed on the Scheduled page, and `default` while MODELS lacks it. Each
 // run's conversation answers from it and its composer reads it. Two names of the dev model stand in for two models,
 // and an answer records the model it came from. One scenario on one database, in order.
@@ -18,7 +18,7 @@ const { devModelProvider } = await import("../src/agent/dev-model.ts");
 const { entriesOf } = await import("../src/agent/models.ts");
 const { MESSAGE } = await import("../src/agent/message-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { ScheduleCard } = await import("../src/ui/schedule-card.tsx");
+const { RoutineCard } = await import("../src/ui/routine-card.tsx");
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
 const OWNER = "me@localhost";
@@ -87,21 +87,21 @@ async function decided(agent: Agent, id: ConversationId): Promise<void> {
 	await until(async () => (await me.list("en")).find((chat) => chat.id === id)?.running === false, "the decision read");
 }
 
-/** Schedule `id` as stored. */
-async function scheduleOf(agent: Agent, id: number) {
-	const item = (await agent.as(OWNER).schedules.list()).find((listed) => listed.schedule.id === id);
-	assert.ok(item, `schedule ${id} is there`);
-	return item.schedule;
+/** Routine `id` as stored. */
+async function routineOf(agent: Agent, id: number) {
+	const item = (await agent.as(OWNER).routines.list()).find((listed) => listed.routine.id === id);
+	assert.ok(item, `routine ${id} is there`);
+	return item.routine;
 }
 
-/** Runs schedule `id` now and waits for its answer: its conversation, and the models its answers came from. */
+/** Runs routine `id` now and waits for its answer: its conversation, and the models its answers came from. */
 async function runNow(agent: Agent, id: number): Promise<{ conversation: ConversationId; models: string[] }> {
 	const me = agent.as(OWNER);
-	const before = (await me.schedules.list()).find((item) => item.schedule.id === id)?.runs.length ?? 0;
-	await me.schedules.runNow(id);
+	const before = (await me.routines.list()).find((item) => item.routine.id === id)?.runs.length ?? 0;
+	await me.routines.runNow(id);
 	let conversation: ConversationId | undefined;
 	await until(async () => {
-		const runs = (await me.schedules.list()).find((item) => item.schedule.id === id)?.runs ?? [];
+		const runs = (await me.routines.list()).find((item) => item.routine.id === id)?.runs ?? [];
 		conversation = runs.length > before && runs[0]?.state === "answered" ? runs[0].conversation : undefined;
 		return conversation !== undefined;
 	}, "the run's answer");
@@ -112,9 +112,9 @@ async function runNow(agent: Agent, id: number): Promise<{ conversation: Convers
 	return { conversation, models: await answers(run) };
 }
 
-/** The newest schedule, which the card just approved made. */
+/** The newest routine, which the card just approved made. */
 async function newest(agent: Agent): Promise<number> {
-	const ids = (await agent.as(OWNER).schedules.list()).map((item) => item.schedule.id);
+	const ids = (await agent.as(OWNER).routines.list()).map((item) => item.routine.id);
 	return Math.max(...ids);
 }
 
@@ -133,7 +133,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	agent = await open(BOTH);
 	const app = createApp(agent);
 	const me = agent.as(OWNER);
-	const chat = await me.start({ text: "schedule: say hello", files: [] }, "schedule-deep", "en", { model: "Deep" });
+	const chat = await me.start({ text: "schedule: say hello", files: [] }, "routine-deep", "en", { model: "Deep" });
 	deepChat = chat;
 	const call = await cardOf(agent, chat);
 	// The card offers every entry, the conversation's ticked, which it posts left so.
@@ -146,7 +146,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	assert.equal(response.status, 204);
 	await decided(agent, chat);
 	deep = await newest(agent);
-	assert.equal((await scheduleOf(agent, deep)).entry, "Deep");
+	assert.equal((await routineOf(agent, deep)).entry, "Deep");
 
 	const run = await runNow(agent, deep);
 	assert.deepEqual(run.models, ["faux-2"]);
@@ -165,9 +165,9 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	assert.doesNotMatch(changePage, /name="entry"/, "a change's card offers no entry");
 	const opened = await me.get(other);
 	assert.ok(opened);
-	assert.equal(await me.decideSchedule(opened, change, true, undefined, "en"), "sent");
+	assert.equal(await me.decideRoutine(opened, change, true, undefined, "en"), "sent");
 	await decided(agent, other);
-	const changed = await scheduleOf(agent, deep);
+	const changed = await routineOf(agent, deep);
 	assert.equal(changed.rule.time, "08:00");
 	assert.equal(changed.entry, "Deep");
 });
@@ -175,7 +175,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 test("a task approved untouched from a conversation nobody switched follows the default, its runs on it", async () => {
 	const app = createApp(agent);
 	const me = agent.as(OWNER);
-	const chat = await me.start({ text: "schedule: say hi", files: [] }, "schedule-plain", "en");
+	const chat = await me.start({ text: "schedule: say hi", files: [] }, "routine-plain", "en");
 	const call = await cardOf(agent, chat);
 	// The default is ticked with an empty value: the task follows it, as the card showed, even once the conversation
 	// switched to another entry in the composer, which does not draw the card again.
@@ -186,7 +186,7 @@ test("a task approved untouched from a conversation nobody switched follows the 
 	assert.equal(response.status, 204);
 	await decided(agent, chat);
 	plain = await newest(agent);
-	assert.equal((await scheduleOf(agent, plain)).entry, undefined, "no entry stored: it follows the default");
+	assert.equal((await routineOf(agent, plain)).entry, undefined, "no entry stored: it follows the default");
 	const run = await runNow(agent, plain);
 	assert.deepEqual(run.models, ["faux-1"]);
 	assert.deepEqual(await me.model.of(run.conversation), {
@@ -211,7 +211,7 @@ test("a task approved untouched from a conversation nobody switched follows the 
 test("an entry chosen on the card is stored and its runs use it, and a name that is no entry is refused", async () => {
 	const app = createApp(agent);
 	const me = agent.as(OWNER);
-	const chat = await me.start({ text: "schedule: say hey", files: [] }, "schedule-chosen", "en");
+	const chat = await me.start({ text: "schedule: say hey", files: [] }, "routine-chosen", "en");
 	const call = await cardOf(agent, chat);
 	const forged = await app.fetch(
 		post(`/c/${chat}/schedule`, { call, decision: "approve", entry: "Nope" }, `/c/${chat}`),
@@ -228,7 +228,7 @@ test("an entry chosen on the card is stored and its runs use it, and a name that
 	assert.equal(response.status, 204);
 	await decided(agent, chat);
 	const chosen = await newest(agent);
-	assert.equal((await scheduleOf(agent, chosen)).entry, "Deep");
+	assert.equal((await routineOf(agent, chosen)).entry, "Deep");
 	assert.deepEqual((await runNow(agent, chosen)).models, ["faux-2"]);
 	assert.equal((await me.model.of(chat)).current, "Quick", "the conversation itself stays on its entry");
 });
@@ -248,14 +248,14 @@ test("the page names a task's entry, and its form changes it, a form saved as it
 	const fields = { title: "Dev schedule", prompt: "say hi", repeat: "daily", time: "07:30", family: "" };
 	const kept = await app.fetch(post(`/scheduled/${plain}`, { ...fields, entry: "" }));
 	assert.equal(kept.headers.get("hx-retarget"), "#notes-main");
-	assert.equal((await scheduleOf(agent, plain)).entry, undefined, "saved as it was, it still follows the default");
+	assert.equal((await routineOf(agent, plain)).entry, undefined, "saved as it was, it still follows the default");
 	assert.deepEqual((await runNow(agent, plain)).models, ["faux-1"]);
 
 	assert.equal((await app.fetch(post(`/scheduled/${plain}`, { ...fields, entry: "Nope" }))).status, 400);
-	assert.equal((await scheduleOf(agent, plain)).entry, undefined);
+	assert.equal((await routineOf(agent, plain)).entry, undefined);
 	const saved = await app.fetch(post(`/scheduled/${plain}`, { ...fields, entry: "Deep" }));
 	assert.equal(saved.headers.get("hx-retarget"), "#notes-main");
-	assert.equal((await scheduleOf(agent, plain)).entry, "Deep");
+	assert.equal((await routineOf(agent, plain)).entry, "Deep");
 	assert.deepEqual((await runNow(agent, plain)).models, ["faux-2"]);
 });
 
@@ -271,7 +271,7 @@ test("a task whose entry left MODELS runs on the default, keeps the name, and it
 		current: "Quick",
 		missing: "Deep",
 	});
-	assert.equal((await scheduleOf(agent, deep)).entry, "Deep");
+	assert.equal((await routineOf(agent, deep)).entry, "Deep");
 
 	// Its row names the entry it keeps, as no longer offered.
 	const listed = await (await app.fetch(new Request("http://localhost/scheduled"))).text();
@@ -280,7 +280,7 @@ test("a task whose entry left MODELS runs on the default, keeps the name, and it
 	// A card in a conversation whose entry left MODELS shows it as no longer offered, and posts it left so.
 	const conversation = await me.get(deepChat);
 	assert.ok(conversation);
-	await me.send(conversation, { text: "schedule: say bye", files: [] }, "schedule-gone", "en");
+	await me.send(conversation, { text: "schedule: say bye", files: [] }, "routine-gone", "en");
 	const call = await cardOf(agent, deepChat);
 	const page = await (await app.fetch(new Request(`http://localhost/c/${deepChat}`))).text();
 	assert.match(
@@ -292,7 +292,7 @@ test("a task whose entry left MODELS runs on the default, keeps the name, and it
 	);
 	assert.equal(approved.status, 204);
 	await decided(agent, deepChat);
-	assert.equal((await scheduleOf(agent, await newest(agent))).entry, "Deep");
+	assert.equal((await routineOf(agent, await newest(agent))).entry, "Deep");
 
 	const form = await (
 		await app.fetch(new Request(`http://localhost/scheduled/${deep}/edit`, { headers: { "hx-request": "true" } }))
@@ -305,9 +305,9 @@ test("a task whose entry left MODELS runs on the default, keeps the name, and it
 	// Saved as it was, it keeps the name for when Deep comes back; the default chosen by its name replaces it.
 	const fields = { title: "Dev schedule", prompt: "say hello", repeat: "daily", time: "08:00", family: "" };
 	await app.fetch(post(`/scheduled/${deep}`, { ...fields, entry: "" }));
-	assert.equal((await scheduleOf(agent, deep)).entry, "Deep");
+	assert.equal((await routineOf(agent, deep)).entry, "Deep");
 	await app.fetch(post(`/scheduled/${deep}`, { ...fields, entry: "Quick" }));
-	assert.equal((await scheduleOf(agent, deep)).entry, "Quick");
+	assert.equal((await routineOf(agent, deep)).entry, "Quick");
 });
 
 test("a card shows no choice of entry when MODELS has one", async () => {
@@ -320,7 +320,7 @@ test("a card shows no choice of entry when MODELS has one", async () => {
 	} as const;
 	const card = (options: { name: string; model: string; thinking: "off"; default?: true }[]) =>
 		String(
-			ScheduleCard({
+			RoutineCard({
 				call: { type: "toolCall", id: "call-1", name: "schedule_propose", arguments: {} },
 				proposal,
 				draw: { post: "/c/1/schedule", web: false, now: START, models: { options, current: "Quick" } },

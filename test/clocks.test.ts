@@ -1,5 +1,5 @@
 // The app's clocks on a Harness that has nothing else, closed and opened again as a deploy or a crash does: the times
-// missed meanwhile, a change of time zone, and what a run that breaks leaves on its schedule.
+// missed meanwhile, a change of time zone, and what a run that breaks leaves on its routine.
 
 import "./instance.ts";
 import assert from "node:assert/strict";
@@ -11,8 +11,8 @@ import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { clocks } from "../src/agent/clocks.ts";
 import { buildModels } from "../src/agent/models.ts";
-import { ruleOf } from "../src/agent/schedule-rules.ts";
-import { addSchedule, ScheduleRuns, Schedules } from "../src/agent/schedules.ts";
+import { ruleOf } from "../src/agent/routine-rules.ts";
+import { addRoutine, RoutineRuns, Routines } from "../src/agent/routines.ts";
 import { openDatabase } from "../src/agent/threads.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
@@ -37,7 +37,7 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 	});
 	const registry = createRegistry();
 	registry.install(Clock.jobs);
-	registry.install(defineExtension({ name: "routines", tasks: Clock.scheduleTasks }));
+	registry.install(defineExtension({ name: "routines", tasks: Clock.routineTasks }));
 	const { storage } = await openDatabase(pathOf(name));
 	const { now, setTimer } = clock;
 	const reports: string[] = [];
@@ -48,16 +48,16 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 	);
 	await Clock.startClocks(harness, context);
 	harness.resume();
-	/** Waits until the schedule's own clock sleeps until a time to come, and returns that time. */
+	/** Waits until the routine's own clock sleeps until a time to come, and returns that time. */
 	async function asleep(): Promise<number> {
 		let due = 0;
 		await until(async () => {
-			const own = (await harness.snapshot(Schedules, context))?.routines[0]?.clock;
+			const own = (await harness.snapshot(Routines, context))?.routines[0]?.clock;
 			const { items } = await harness.commit((tx) => tx.scanTasks({ status: "sleeping" }, 10), context);
 			const task = items.find((candidate) => candidate.id === own);
 			due = (task?.state.status === "sleeping" ? task.state.until : undefined) ?? 0;
 			return due > now();
-		}, "the schedule's clock asleep");
+		}, "the routine's clock asleep");
 		return due;
 	}
 	return {
@@ -65,18 +65,18 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 		/** What Pi Durable reported, by kind. */
 		reports,
 		close: () => harness.close(context),
-		/** Adds a schedule, every day at 07:30 unless said, as a person's approval does; its clock is asleep once done. */
+		/** Adds a routine, every day at 07:30 unless said, as a person's approval does; its clock is asleep once done. */
 		async add(rule = ruleOf({ repeat: "daily", time: "07:30" })) {
 			await harness.commit(async (tx) => {
 				const fields = { title: "Morning", prompt: "What is on today?", rule, family: false };
-				await Clock.arm(tx, addSchedule(await tx.doc(Schedules), fields, "me@localhost", now()));
+				await Clock.arm(tx, addRoutine(await tx.doc(Routines), fields, "me@localhost", now()));
 			}, context);
 			await asleep();
 		},
 		asleep,
 		/** Its runs, latest first: when each was due, and how it went. */
 		runs: async () =>
-			((await harness.snapshot(ScheduleRuns, "1", context))?.runs ?? []).map(
+			((await harness.snapshot(RoutineRuns, "1", context))?.runs ?? []).map(
 				({ due, state }) => `${new Date(due).toISOString().slice(0, 16)} ${state}`,
 			),
 	};
@@ -102,13 +102,13 @@ test("after a long stop, the latest time due runs if it is not too late, and the
 	}
 });
 
-test("a schedule keeps its hour in the family's new time zone after a change of TZ", async () => {
+test("a routine keeps its hour in the family's new time zone after a change of TZ", async () => {
 	const before = await start("moved", "2027-01-11T10:00:00Z");
 	await before.add();
 	await before.close();
 	const after = await start("moved", "2027-01-11T10:01:00Z", { timeZone: "America/New_York" });
 	try {
-		// 07:30 in Paris is no time of the schedule's any more, 07:30 in New York is: its new clock, beside the old one.
+		// 07:30 in Paris is no time of the routine's any more, 07:30 in New York is: its new clock, beside the old one.
 		assert.equal(await after.asleep(), Date.parse("2027-01-11T12:30:00Z"));
 		after.clock.advance(Date.parse("2027-01-11T12:30:00Z"));
 		await until(async () => (await after.runs()).length > 0, "the first run");
@@ -153,7 +153,7 @@ test("a run whose time is past in the new time zone is not lost to a change of T
 	}
 });
 
-test("a schedule for once whose time a change of TZ leaves behind still runs, when it would have", async () => {
+test("a routine for once whose time a change of TZ leaves behind still runs, when it would have", async () => {
 	const before = await start("once", "2027-01-11T10:00:00Z");
 	await before.add(ruleOf({ repeat: "once", date: "2027-01-12", time: "08:00" }));
 	await before.close();

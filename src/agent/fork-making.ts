@@ -19,8 +19,8 @@ import { ForkError } from "./fork-model.ts";
 import { MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NotesSeen } from "./notes.ts";
+import { offerRunTools } from "./routines.ts";
 import { entriesOf } from "./scan.ts";
-import { offerRunTools } from "./schedules.ts";
 import { plain } from "./stored.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 import { carrySpend } from "./usage-model.ts";
@@ -61,14 +61,14 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 * already: a request sent twice makes one fork. Without `at`, a version of the first message, which has nothing
 	 * before it to fork at, is a new conversation that takes what a fork would. What the fork keeps of its source:
 	 *
-	 * - its thread, but a branch is starred and archived by nobody, and is no scheduled run;
+	 * - its thread, but a branch is starred and archived by nobody, and is no routine's run;
 	 * - its connectors' switches, but of the calls held for approval only those still open where it starts (`open`),
 	 *   whose cards it shows, and for a branch none of the tools allowed for the rest of the conversation: they were
 	 *   allowed there;
 	 * - of its files, the library's and those its history up to `at` names; and to put back in its workspace, which
 	 *   starts empty, those that history handed over (`historyOf`), but the ones deleted since;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
-	 * - its extensions as they are now, and the tools a search loaded, without a scheduled run's;
+	 * - its extensions as they are now, and the tools a search loaded, without those of a routine's run;
 	 * - its entry of MODELS, and the model it gives;
 	 * - what it cost (`usage-model.ts`), whose ceiling it is held to.
 	 */

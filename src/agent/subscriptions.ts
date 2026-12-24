@@ -21,7 +21,7 @@ import { isMessageEntry } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
 import { NoteHistory, Notes } from "./notes.ts";
 import { People } from "./people.ts";
-import { ScheduleRuns, Schedules } from "./schedules.ts";
+import { RoutineRuns, Routines } from "./routines.ts";
 import { Thread, Title } from "./threads.ts";
 
 /**
@@ -129,9 +129,9 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 					[Catalog, Connections, SignInsDoc].map(({ definition }) => definition.kind),
 					listener,
 				),
-			/** Call `listener` when a schedule or its runs are stored. */
-			subscribeSchedules: (listener: () => void) =>
-				subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),
+			/** Call `listener` when a routine or its runs are stored. */
+			subscribeRoutines: (listener: () => void) =>
+				subscribeDocuments([Routines.definition.kind, RoutineRuns.definition.kind], listener),
 			/** Call `listener` when a note, its history or a library is stored. */
 			subscribeNotes: (listener: () => void) =>
 				subscribeDocuments([Notes.definition.kind, NoteHistory.definition.kind, Library.definition.kind], listener),

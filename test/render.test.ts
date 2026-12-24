@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
 import { APPROVAL, GRANT } from "../src/agent/ask.ts";
 import { CALENDAR_ANSWER } from "../src/agent/calendar-model.ts";
-import { SCHEDULING } from "../src/agent/schedules.ts";
+import { ROUTINE_DECISION } from "../src/agent/routines.ts";
 import { t } from "../src/i18n.ts";
 import { AnswerMenu } from "../src/ui/answer-toolbar.tsx";
 import { Entries } from "../src/ui/chat.tsx";
@@ -110,7 +110,7 @@ test("what was sent without typing waits as the transcript will draw it, never a
 			shown: "Added to the calendar: Dentist",
 		},
 		{
-			entry: { kind: SCHEDULING, data: { call: "plan", approved: true, title: "Weather", routine: 1, by } },
+			entry: { kind: ROUTINE_DECISION, data: { call: "plan", approved: true, title: "Weather", routine: 1, by } },
 			shown: "Scheduled: Weather",
 		},
 		{
@@ -617,7 +617,7 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 		french,
 		/hx-confirm="Commencer une nouvelle conversation à partir de cette réponse \?" data-confirm-detail="La nouvelle conversation reprend d’ici, et celle-ci reste telle qu’elle est." data-confirm-label="Créer la branche"/,
 	);
-	// Someone else's conversation, or one a scheduled run is in, offers none.
+	// Someone else's conversation, or one a routine's run is in, offers none.
 	assert.ok(!(await branched({ branch: false })).includes("/branch"));
 	assert.ok(!(await branched(undefined)).includes("/branch"));
 });

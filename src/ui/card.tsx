@@ -110,7 +110,7 @@ export function OfferedList({
 	);
 }
 
-/** A closed card of changes, to the calendar or to a schedule: each as it was proposed, those done marked. */
+/** A closed card of changes, to the calendar or to a routine: each as it was proposed, those done marked. */
 export function ChangeRecord({
 	id,
 	title,

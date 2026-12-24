@@ -140,7 +140,7 @@ export type Offers = {
 	library?: boolean;
 	/** The connectors that are set up, and whether it has each (`connectors.ts`). */
 	connectors?: readonly ConnectorSwitch[];
-	/** The entries of MODELS, and the one it answers with: a new schedule's card offers them too. */
+	/** The entries of MODELS, and the one it answers with: a new routine's card offers them too. */
 	model?: ModelPicker;
 };
 

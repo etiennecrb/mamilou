@@ -1,6 +1,6 @@
 // Thread state: pinned and archived threads, names given by hand, and deletion, which erases a thread's data at the
 // next start. One scenario on one database, in order, since the app reads DATA_DIR once. Last, on a file of its own, a
-// purge takes erased conversations out of the scheduled runs' finished tasks.
+// purge takes erased conversations out of the finished tasks of the routines' runs.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/models.ts";
-import { SCHEDULE_RUN_TASK } from "../src/agent/schedules.ts";
+import { ROUTINE_RUN_TASK } from "../src/agent/routines.ts";
 import { changeThread, openDatabase, purgeDeleted, Thread, threadFromV2 } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { runTasks } from "./revisions.ts";
@@ -252,7 +252,7 @@ const Run = defineTask<
 	{ phase: "run" },
 	null
 >({
-	name: SCHEDULE_RUN_TASK,
+	name: ROUTINE_RUN_TASK,
 	version: 1,
 	initial: () => ({ phase: "run" }),
 	phases: {
