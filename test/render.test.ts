@@ -12,7 +12,7 @@ import { AnswerMenu } from "../src/ui/answer-toolbar.tsx";
 import { Entries } from "../src/ui/chat.tsx";
 import { Live } from "../src/ui/live.tsx";
 import { linkLabel } from "../src/ui/markdown.ts";
-import { MessageMenu } from "../src/ui/message.tsx";
+import { MessageEditorTemplate, MessageMenu } from "../src/ui/message.tsx";
 import { panelOf } from "../src/ui/panel-overview.tsx";
 import { assistant, calls, escaped, html, nextId, toolCall, toolResult, user, view } from "./render-fixture.ts";
 
@@ -734,11 +734,15 @@ test("the reader's own messages open an editor, and a message with other version
 		[theirs.id]: { index: 1, count: 2, next: 8 },
 	};
 	const out = await draw({ branch: true, edit: true, versions });
-	// One editor, on the reader's message, which posts its entry; its text escaped like the bubble's. Its pencil opens
-	// it. On a touch screen, which shows no pencil, holding a message, or its button for a screen reader, opens the
-	// page's message menu, which copies the text its bubble keeps as written, and edits a message that has a pencil:
-	// someone else's message is held too, to copy it.
-	assert.equal([...out.matchAll(/data-edit-open/g)].length, 1);
+	// One pencil, under the reader's message, which says where a version of it goes; the page has the editor it opens. On
+	// a touch screen, which shows no pencil, holding a message, or its button for a screen reader, opens the page's
+	// message menu, which copies the text its bubble keeps as written, and edits a message that has a pencil: someone
+	// else's message is held too, to copy it.
+	assert.deepEqual(
+		[...out.matchAll(/data-edit-open="([^"]*)"/g)].map(([, post]) => post),
+		[`/c/4/messages/${mine.id}/edit`],
+	);
+	assert.ok(!out.includes("<form"));
 	for (const [entry, text] of [
 		[mine.id, "for &lt;six&gt;"],
 		[theirs.id, "for two"],
@@ -750,16 +754,6 @@ test("the reader's own messages open an editor, and a message with other version
 			),
 		);
 	}
-	assert.match(
-		out,
-		new RegExp(
-			`<div id="message-${mine.id}" data-etag="[^"]+" class="own-message flex flex-col items-end gap-2 ">[\\s\\S]*?<form class="message-editor" data-edit="true" hx-post="/c/4/messages/${mine.id}/edit" hx-disabled-elt="find button\\[type=submit\\]"><textarea class="textarea" name="text" rows="3" required="" aria-label="Edit message">for &lt;six&gt;</textarea><input type="hidden" name="requestId" value=""/>`,
-		),
-	);
-	assert.match(
-		out,
-		/data-edit-cancel="true">Cancel<\/button><button class="btn" data-size="sm" type="submit">Send<\/button>/,
-	);
 	// The arrows: the version before and after, and where this one stands; the first has no way back.
 	assert.match(
 		out,
@@ -784,7 +778,7 @@ test("the reader's own messages open an editor, and a message with other version
 	const plain = await draw({ branch: true, edit: false });
 	assert.match(plain, /<div class="message-toolbar"><button type="button" class="message-actions"/);
 	assert.ok(!plain.includes("data-edit"));
-	// A message of files alone may be edited into one with no text, as the composer sends one.
+	// A message of files alone has no bubble to hold, so no menu: its pencil, which a touch screen shows too, edits it.
 	const files = {
 		...mine,
 		id: nextId(),
@@ -801,10 +795,18 @@ test("the reader's own messages open an editor, and a message with other version
 			language: "en",
 		}),
 	);
-	assert.match(alone, /<textarea class="textarea" name="text" rows="3" aria-label="Edit message"><\/textarea>/);
-	// It has no bubble to hold, so no menu: its pencil, which a touch screen shows too, edits it.
 	assert.match(alone, /<div class="message-toolbar"><button class="btn"[^>]*data-edit-open/);
 	assert.ok(!alone.includes("data-hold") && !alone.includes("data-message-actions"));
+});
+
+test("the page's one editor corrects a message, in both languages", async () => {
+	assert.equal(
+		await html(MessageEditorTemplate({ language: "en" })),
+		'<template id="message-editor"><form class="message-editor" data-edit="true" hx-disabled-elt="find button[type=submit]"><textarea class="textarea" name="text" rows="3" aria-label="Edit message"></textarea><input type="hidden" name="requestId" value=""/><p class="message-editor-hint">Sending starts a new version from here. What the earlier answer changed stays changed.</p><div class="message-editor-actions"><button class="btn" data-variant="ghost" data-size="sm" type="button" data-edit-cancel="true">Cancel</button><button class="btn" data-size="sm" type="submit">Send</button></div></form></template>',
+	);
+	const french = await html(MessageEditorTemplate({ language: "fr" }));
+	assert.match(french, /aria-label="Modifier le message"/);
+	assert.match(french, />Annuler<[\s\S]*>Envoyer</);
 });
 
 test("the page's one message menu copies a message and edits it, in both languages", async () => {

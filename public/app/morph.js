@@ -29,21 +29,15 @@ const keepsMenu = (name, node) =>
 	node.parentElement?.matches?.("[data-dropdown-menu-initialized]");
 
 // What the page itself marks keeps its mark, of which the server's HTML has none: what rises into place until it is
-// there (`data-enter`), as the live part's snapshots land ten times a second, and a fold the page's search opened,
-// which it closes in the end (`data-search-opened`).
-const MARKS = new Set(["data-enter", "data-search-opened"]);
+// there (`data-enter`), as the live part's snapshots land ten times a second, a message being corrected
+// (`data-editing`), and a fold the page's search opened, which it closes in the end (`data-search-opened`).
+const MARKS = new Set(["data-enter", "data-editing", "data-search-opened"]);
 const keepsMark = (name, _node, mutation) => mutation === "remove" && MARKS.has(name);
 
-// A message's editor stays open, with what was typed and the request it sends, through every update: the server's
-// HTML draws it closed, and a recap lands seconds after an answer, just when its message gets corrected. While an
-// answer runs, to someone else's message say, that HTML has no editor at all: the open one is not taken away.
-const keepsEditor = (name, node) =>
-	(name === "data-editing" && node.classList?.contains("own-message")) ||
-	(name === "value" && node.closest?.("form[data-edit]"));
-const isOpenEditor = (node) =>
-	node.matches?.("form[data-edit]") && node.parentElement?.matches(".own-message[data-editing]");
+// Nor does the server know of the editor the page put in that message (app/messages.js): it stays, with what was typed.
+const isEditor = (node) => node.matches?.("form[data-edit]");
 
-const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark, keepsEditor];
+const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark];
 
 // A line the page writes in keeps what it says while it shows, since the server's HTML draws it hidden and empty: why a
 // limit refused a button (app/messages.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
@@ -115,7 +109,7 @@ if (window.Idiomorph) {
 	document.documentElement.append(Object.assign(document.createElement("div"), { hidden: true }));
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
-	callbacks.beforeNodeRemoved = (node) => !isOpenEditor(node);
+	callbacks.beforeNodeRemoved = (node) => !isEditor(node);
 	callbacks.beforeNodeMorphed = (node, next) => {
 		if (isCurrent(node, next) || isPlace(next) || showsWords(node) || holdsForm(node)) {
 			return false;

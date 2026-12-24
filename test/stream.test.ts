@@ -458,7 +458,7 @@ test("a run that starts or ends draws no message again but the turn it is in: wh
 	try {
 		await stream.until("live", 1);
 		const { data } = stream.last("entries");
-		assert.match(data, /data-edit-open="true" data-at-rest="true"/);
+		assert.match(data, /data-edit-open="[^"]+" data-at-rest="true"/);
 		assert.match(data, /hx-post="\/c\/undefined\/branch"[^>]*data-at-rest="true"/);
 		const drawn = () => drawnIn(stream.last("entries").data);
 
