@@ -11,6 +11,7 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { RequestIds } from "../agent/transcript.ts";
 import type { ConversationCost } from "../agent/usage.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
+import { AnswerMenu } from "./answer-toolbar.tsx";
 import { Entries, isBusy } from "./chat.tsx";
 import { Composer, SpendWarning } from "./composer.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, StopIcon, UsersIcon } from "./icons.tsx";
@@ -277,7 +278,14 @@ export function ConversationPage({
 			header={<ThreadHeader conversation={listed} language={language} />}
 			menu={<ThreadActions conversation={listed} language={language} />}
 			actions={panel !== undefined && <PanelToggle plan={panel.plan} language={language} />}
-			dialogs={open !== undefined && <MessageMenu language={language} />}
+			dialogs={
+				open !== undefined && (
+					<>
+						<MessageMenu language={language} />
+						<AnswerMenu language={language} />
+					</>
+				)
+			}
 			// The draft has nothing to show beside it yet.
 			panel={
 				open !== undefined &&
