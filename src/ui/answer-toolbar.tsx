@@ -24,10 +24,17 @@ export type Retry = { post: string; entry: number };
 /** An answer's responses: its first, its last, and the entry the last was committed as. */
 export type Answer = { first: AssistantMessage; last: AssistantMessage; entry: number };
 
+// Each made once, as those of dates are (dates.ts).
+const units = new Map<string, Intl.NumberFormat>();
+
 /** `ms` as the interface says a length of time: "34 seconds", "2 minutes", "2 min 5 sec". */
 function durationOf(ms: number, language: Language): string {
-	const unit = (value: number, name: string, unitDisplay: "long" | "short") =>
-		new Intl.NumberFormat(language, { style: "unit", unit: name, unitDisplay }).format(value);
+	const unit = (value: number, name: string, unitDisplay: "long" | "short") => {
+		const key = `${language} ${name} ${unitDisplay}`;
+		const format = units.get(key) ?? new Intl.NumberFormat(language, { style: "unit", unit: name, unitDisplay });
+		units.set(key, format);
+		return format.format(value);
+	};
 	const seconds = Math.max(1, Math.round(ms / 1000));
 	if (seconds < 60) {
 		return unit(seconds, "second", "long");
