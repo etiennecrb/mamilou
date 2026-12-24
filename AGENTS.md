@@ -128,5 +128,6 @@ Both keep to these rules:
 ## Data and writing
 
 - Never commit real personal data. Tests and examples use made-up people.
+- Never mention anyone's own deployment or real personal data in the code, the docs, a commit, an issue, a pull request or a comment: this repository is public and open source, and a deployment lives elsewhere (`ARCHITECTURE.md`). Say "a deployment", never which one, where it is or what it runs.
 - Write docs in plain, short English sentences.
 - The software is Mamilou in docs, logs and paths. The assistant, in the interface and the prompt, has the family's name.
