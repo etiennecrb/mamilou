@@ -253,6 +253,8 @@ function transcriptSender(stream: SSEStreamingApi, shown: Shown) {
 export type ChromeSource = {
 	/** The rendered conversation list, header title and the conversation's actions menu, all from one listing. */
 	render(): Promise<{ threads: string; title: string; actions: string }>;
+	/** The rendered menus of its composer. */
+	composer(): Promise<string>;
 	/** The notes, which name those the panel lists. */
 	notes(): Promise<NotesData>;
 	/**
@@ -302,6 +304,8 @@ function shownKey(view: ConversationView, notes: NotesData): string {
  * - `live` carries what is happening now (the answer being written, running tools, queued messages).
  * - `sidebar` carries the conversation list, and `title` the header title, so a stored title appears in both at once;
  *   `thread-actions` the header's actions menu, which says whether the conversation is starred or archived.
+ * - `composer` carries the composer's menus, its switches and the model the next message goes out on, sent with the
+ *   chrome, so as a connector is set up, or something picked there on another device.
  * - `spend` carries the line above the composer once the conversation has become expensive, sent with the chrome, so
  *   as a run starts and ends.
  * - `panel` carries the panel's overview (the plan, files, notes and sources), and `progress` the plan's count on the
@@ -397,6 +401,7 @@ export function streamConversation(
 			await sendPart("sidebar", threads);
 			await sendPart("title", title);
 			await sendPart("thread-actions", actions);
+			await sendPart("composer", await chrome.composer());
 			await sendPart("spend", await chrome.spend());
 			const value = await wholeView(conversation, view.value);
 			const removed = (await chrome.panel()).removed.join("\n");

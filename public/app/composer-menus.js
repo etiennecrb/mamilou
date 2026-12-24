@@ -1,6 +1,14 @@
 // The composer's menus: the switches of its "+", and the model picker right of it.
 import { composer } from "./composer.js";
 
+// The page's stream draws them again as what they offer changes elsewhere, but not over what the reader just picked: for
+// a new chat, whose first message brings it, or in a conversation, while it is on its way.
+document.addEventListener("live:before", (event) => {
+	if (event.target.id === "composer-lead" && event.target.querySelector("[type=hidden]:enabled, .htmx-request")) {
+		event.preventDefault();
+	}
+});
+
 // --- The composer's switches ----------------------------------------------------------------------------------
 // The "+" menu's switches, such as the library's: a draft's sets the hidden field its first message carries, sent only
 // once flipped so an untouched one follows Settings, and a conversation's (`data-post`) posts at once. A switch is a

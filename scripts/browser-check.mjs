@@ -681,6 +681,62 @@ async function checkAhead(browser, options, base, name) {
 			await comes(await elsewhere("/new/messages", { text: "what time is it", requestId: randomUUID() }), 0);
 			await page.waitForTimeout(500);
 		};
+		steps.set(context, "setting up a connector on another device");
+		const almanac = '#composer [data-composer-switch="connector-almanac"]';
+		/** Waits for the composer's menu to have the connector's switch `state`: on, off, or none. */
+		const shows = (state) =>
+			page
+				.waitForFunction(
+					([item, wanted]) => {
+						const checked = document.querySelector(item)?.getAttribute("aria-checked");
+						return (
+							wanted === { true: "on", false: "off" }[checked ?? ""] || (wanted === "none" && checked === undefined)
+						);
+					},
+					[almanac, state],
+					{ timeout: 5000 },
+				)
+				.then(() => true)
+				.catch(() => false);
+		const none = await shows("none");
+		await addConnector(base, { label: "Almanac", sentence: "Looks dates up.", address: "https://faux.invalid/mcp" });
+		const here = await shows("on");
+		await elsewhere(`${first}/connectors/almanac`, { "connector-almanac": "off" });
+		const off = await shows("off");
+		await goTo(second);
+		await page.waitForFunction((path) => document.getElementById("view").dataset.path === path, second);
+		const there = await shows("on");
+		check(
+			`${name}: a connector set up or turned off on another device is so in the chat open, and in one gone to`,
+			none && here && off && there,
+			JSON.stringify({ none, here, off, there }),
+		);
+		steps.set(context, "saving a setting on another device");
+		// Its Settings then have the connector.
+		await page.goto(`${base}${second}`);
+		/** Whether Settings has the connector's switch on, and what it says of notifications on this device. */
+		const settings = () =>
+			page.evaluate(() => ({
+				on: document.querySelector('#settings-dialog [hx-post="/settings/connectors/almanac"]').checked,
+				device: document.querySelector("#settings-dialog p[data-push-when]:not([hidden])")?.textContent,
+			}));
+		const was = await settings();
+		await elsewhere("/settings/connectors/almanac");
+		await come();
+		const now = await settings();
+		await elsewhere("/settings/connectors/almanac", { on: "on" });
+		check(
+			`${name}: a setting saved on another device comes with the next page, and Settings still speak of this device`,
+			was.on && !now.on && now.device !== undefined,
+			JSON.stringify({ was, now }),
+		);
+		steps.set(context, "picking for a new chat as a connector goes");
+		await page.goto(`${base}/`);
+		await press(page.locator(almanac));
+		const picked = await shows("off");
+		await elsewhere("/connectors/almanac/remove");
+		await page.waitForTimeout(1000);
+		check(`${name}: a new chat keeps what its reader picked for it`, picked && (await shows("off")));
 		steps.set(context, "choosing a project as pages come");
 		const offered = () => page.locator('#project-pick-listbox [role="option"]').allTextContents();
 		const dialog = page.locator("#project-dialog");

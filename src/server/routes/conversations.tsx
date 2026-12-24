@@ -4,7 +4,7 @@ import type { ChatSummary } from "../../agent/chat-list.ts";
 import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
 import { SpendWarning } from "../../ui/composer.tsx";
-import { authorsOf, renderChrome, renderPage, versionsOf } from "../conversation-page.tsx";
+import { authorsOf, renderChrome, renderMenus, renderPage, versionsOf } from "../conversation-page.tsx";
 import { renderThreads, threadsResponse } from "../frame.tsx";
 import {
 	type Env,
@@ -30,13 +30,15 @@ export function conversationRoutes(app: Hono<Env>): void {
 	// in the sidebar, and reopening the app starts another one.
 	app.get("/", (c) => renderPage(c));
 
-	// The draft's stream, whichever project it starts in: the conversations that go on meanwhile.
-	app.post("/new/stream", (c) =>
-		streamSnapshots(c, "a new chat", {
-			render: async () => ({ sidebar: await renderThreads(c) }),
-			subscribe: c.get("agent").subscribeThreads,
-		}),
-	);
+	// The draft's stream, whichever project it starts in: the conversations that go on meanwhile, and what its composer
+	// offers.
+	app.post("/new/stream", (c) => {
+		const { subscribeConnectors, subscribeThreads } = c.get("agent");
+		return streamSnapshots(c, "a new chat", {
+			render: async () => ({ sidebar: await renderThreads(c), composer: await renderMenus(c) }),
+			subscribe: onAny(subscribeThreads, subscribeConnectors),
+		});
+	});
 
 	app.get(
 		"/c/:id",
@@ -60,6 +62,7 @@ export function conversationRoutes(app: Hono<Env>): void {
 			const my = me(c);
 			return streamConversation(c, conversation, language, agent.toolLabels, {
 				render: () => renderChrome(c, conversation.id),
+				composer: () => renderMenus(c, conversation.id),
 				notes: () => my.notes.read(),
 				panel: () => my.library.context(conversation.id),
 				authors: () => authorsOf(my, conversation.id),
@@ -74,7 +77,9 @@ export function conversationRoutes(app: Hono<Env>): void {
 				},
 				// Made private, or deleted, while the page was open: the stream ends, and its next connection 404s.
 				allowed: async () => (await my.get(conversation.id)) !== undefined,
-				subscribe: onAny(agent.subscribeThreads, (listener) => agent.subscribeFiles(conversation.id, listener)),
+				subscribe: onAny(agent.subscribeThreads, agent.subscribeConnectors, (listener) =>
+					agent.subscribeConversation(conversation.id, listener),
+				),
 			});
 		}),
 	);

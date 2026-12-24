@@ -29,7 +29,7 @@ const WAIT_MS = 100;
 const AGAIN_MS = 3000;
 /**
  * How many views are kept, and for how long: the few a reader goes back and forth between. Each is as heavy as its page,
- * and what no stream refreshes, such as the models its composer offers, ages with it.
+ * and the little no stream refreshes, such as the name of the project a new chat starts in, ages with it.
  */
 const KEPT_MAX = 4;
 const KEPT_MS = 10 * 60 * 1000;

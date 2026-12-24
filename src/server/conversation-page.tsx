@@ -2,10 +2,19 @@
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import type { PageView } from "../agent/fork-model.ts";
+import type { PanelContext } from "../agent/librarian.ts";
 import type { NoteVersions } from "../agent/note-model.ts";
 import { editsIn, projectNote } from "../agent/notes.ts";
 import { config } from "../config.ts";
-import { ConversationPage, type OpenConversation, ThreadActions, ThreadHeader } from "../ui/conversation-page.tsx";
+import { ComposerMenus } from "../ui/composer.tsx";
+import {
+	ConversationPage,
+	menusOf,
+	type Offers,
+	type OpenConversation,
+	ThreadActions,
+	ThreadHeader,
+} from "../ui/conversation-page.tsx";
 import type { Authors } from "../ui/message.tsx";
 import { frameOf, renderThreads } from "./frame.tsx";
 import { type Context, languageOf, type Me, me, pageResponse } from "./http.ts";
@@ -26,6 +35,29 @@ export async function renderChrome(
 		title: await (<ThreadHeader conversation={open} language={language} />).toString(),
 		actions: await (<ThreadActions conversation={open} language={language} />).toString(),
 	};
+}
+
+/** What the conversation `open` offers in its composer, or a new chat, which reads the library unless it is told not to. */
+async function offersOf(c: Context, open?: { id: ConversationId; panel?: PanelContext }): Promise<Offers> {
+	const my = me(c);
+	if (open === undefined) {
+		return {
+			library: c.get("agent").computer ? true : undefined,
+			connectors: await my.connectors.draft(),
+			model: await my.model.draft(),
+		};
+	}
+	return {
+		library: open.panel?.library?.access,
+		connectors: await my.connectors.conversation(open.id),
+		model: await my.model.of(open.id),
+	};
+}
+
+/** The composer's menus of conversation `id`, or of a new chat: what they offer may have changed since the page came. */
+export async function renderMenus(c: Context, id?: ConversationId): Promise<string> {
+	const open = id === undefined ? undefined : { id, panel: await me(c).library.context(id) };
+	return (<ComposerMenus {...menusOf(id, await offersOf(c, open), languageOf(c))} />).toString();
 }
 
 /**
@@ -65,20 +97,17 @@ export async function renderPage(c: Context, open?: { id: ConversationId; view: 
 	const conversations = await my.list(languageOf(c), open?.id);
 	const notes = await my.notes.read();
 	const inProject = projectNote(notes, project);
+	const shown = open === undefined ? undefined : await openConversation(my, open.id, open.view);
 	return pageResponse(
 		c,
 		<ConversationPage
 			{...(await frameOf(c, conversations))}
-			open={open === undefined ? undefined : await openConversation(my, open.id, open.view)}
+			open={shown}
+			project={inProject === undefined ? undefined : { id: inProject.id, title: inProject.title }}
+			offers={await offersOf(c, shown)}
 			notes={notes}
-			connectors={open === undefined ? await my.connectors.draft() : await my.connectors.conversation(open.id)}
-			model={open === undefined ? await my.model.draft() : await my.model.of(open.id)}
 			dictation={my.transcribe !== undefined}
 			cloudVoice={my.speak !== undefined}
-			draft={{
-				project: inProject === undefined ? undefined : { id: inProject.id, title: inProject.title },
-				library: agent.computer,
-			}}
 			labels={agent.toolLabels}
 			mapsKey={config.googleMapsEmbedKey}
 		/>,

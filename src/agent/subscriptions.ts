@@ -14,10 +14,11 @@ import { AppsDoc } from "./apps-model.ts";
 import { Asking } from "./ask.ts";
 import { Catalog } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
-import { Allowed } from "./connector-model.ts";
+import { Allowed, Connections, SignInsDoc } from "./connector-model.ts";
 import { Files } from "./files.ts";
 import { Library } from "./library.ts";
 import { isMessageEntry } from "./message-model.ts";
+import { ModelChoice } from "./model-choice.ts";
 import { NoteHistory, Notes } from "./notes.ts";
 import { People } from "./people.ts";
 import { ScheduleRuns, Schedules } from "./schedules.ts";
@@ -59,6 +60,16 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 				listener();
 			}
 		});
+	}
+
+	/** Call `listener` when a document of `kinds` is stored, and again once what the catalog says is in use. */
+	function subscribeInstalled(kinds: readonly string[], listener: () => void): () => void {
+		const stopStored = subscribeDocuments(kinds, listener);
+		const stopInUse = host.subscribe(listener);
+		return () => {
+			stopStored();
+			stopInUse();
+		};
 	}
 
 	return {
@@ -103,22 +114,21 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 				});
 			},
 			/**
-			 * Call `listener` when conversation `id`'s list of files changes, a file the person deleted, which its
-			 * transcript shows as gone, or what it was allowed, which its panel lists.
+			 * Call `listener` when something of conversation `id`'s own changes: its files, one the person deleted, which its
+			 * transcript shows as gone; what it was allowed, which its panel and its composer list; the model picked for it.
 			 */
-			subscribeFiles: (id: ConversationId, listener: () => void) =>
-				subscribeDocuments([Files.definition.kind, Allowed.definition.kind], listener, id),
+			subscribeConversation: (id: ConversationId, listener: () => void) =>
+				subscribeDocuments([Files.definition.kind, Allowed.definition.kind, ModelChoice.definition.kind], listener, id),
 			/** Call `listener` when the family's apps' list is stored. */
 			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
 			/** Call `listener` when the connectors' catalog is stored, and again once what it says is in use. */
-			subscribeCatalog(listener: () => void): () => void {
-				const stopStored = subscribeDocuments([Catalog.definition.kind], listener);
-				const stopInUse = host.subscribe(listener);
-				return () => {
-					stopStored();
-					stopInUse();
-				};
-			},
+			subscribeCatalog: (listener: () => void) => subscribeInstalled([Catalog.definition.kind], listener),
+			/** Call `listener` when what a composer offers changes: the catalog, who connected what, and what each chose. */
+			subscribeConnectors: (listener: () => void) =>
+				subscribeInstalled(
+					[Catalog, Connections, SignInsDoc].map(({ definition }) => definition.kind),
+					listener,
+				),
 			/** Call `listener` when a schedule or its runs are stored. */
 			subscribeSchedules: (listener: () => void) =>
 				subscribeDocuments([Schedules.definition.kind, ScheduleRuns.definition.kind], listener),

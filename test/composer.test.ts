@@ -27,7 +27,7 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(text !== -1 && text < attach && attach < send, "the text, then attach, then send");
 	assert.match(
 		composer,
-		/<textarea[^>]*><\/textarea><div class="composer-controls"><div class="composer-lead">.*?data-attach/s,
+		/<textarea[^>]*><\/textarea><div class="composer-controls"><div id="composer-lead" class="composer-lead"[^>]*>.*?data-attach/s,
 	);
 
 	// While a file uploads, its chip spins and app/composer.js fills in how much has gone up; Send spins while the
@@ -107,7 +107,7 @@ test("the composer's model picker names the entry right of the +, ticks it among
 	);
 	assert.match(
 		draft,
-		/<div class="composer-lead">.*?<div class="dropdown-menu composer-menu">.*?<\/div><\/div><\/div><div class="dropdown-menu composer-model"[^>]*><button[^>]*id="composer-model-trigger"[^>]*aria-label="Model: Quick"[^>]*><span class="truncate" data-model-name="true">Quick<\/span>/s,
+		/<div id="composer-lead" class="composer-lead"[^>]*>.*?<div class="dropdown-menu composer-menu">.*?<\/div><\/div><\/div><div class="dropdown-menu composer-model"[^>]*><button[^>]*id="composer-model-trigger"[^>]*aria-label="Model: Quick"[^>]*><span class="truncate" data-model-name="true">Quick<\/span>/s,
 		"right after the +, a button that names the entry",
 	);
 	assert.match(draft, /<input type="hidden" name="model" value="Quick" disabled=""\/>/, "sent once picked");
