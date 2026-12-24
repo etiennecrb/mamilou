@@ -1,5 +1,6 @@
 // The composer's menus: the switches of its "+", and the model picker right of it.
 import { composer } from "./composer.js";
+import { succeeded } from "./forms.js";
 
 // The page's stream draws them again as what they offer changes elsewhere, but not over what the reader just picked: for
 // a new chat, whose first message brings it, or in a conversation, while it is on its way.
@@ -30,6 +31,14 @@ function flip(item) {
 		htmx.ajax("POST", item.dataset.post, { source: item, values: { [name]: on ? "on" : "off" }, swap: "none" });
 	}
 }
+// One whose change was refused, or lost on the way, goes back: a conversation never has more than its menu shows.
+document.addEventListener("htmx:afterRequest", (event) => {
+	const { elt: item, requestConfig } = event.detail;
+	if (item.matches?.("[data-composer-switch]") && !succeeded(event)) {
+		const asked = requestConfig.formData.get(item.dataset.composerSwitch);
+		item.setAttribute("aria-checked", asked === "on" ? "false" : "true");
+	}
+});
 
 document.addEventListener(
 	"click",

@@ -711,9 +711,49 @@ async function checkAhead(browser, options, base, name) {
 			none && here && off && there,
 			JSON.stringify({ none, here, off, there }),
 		);
-		steps.set(context, "saving a setting on another device");
-		// Its Settings then have the connector.
+		steps.set(context, "changing with no network what saves at once");
 		await page.goto(`${base}${second}`);
+		const setting = "#settings-dialog [role=switch][hx-post]:enabled";
+		const controls = () =>
+			page.evaluate(
+				([item, box]) => ({
+					connector: document.querySelector(item).getAttribute("aria-checked"),
+					setting: document.querySelector(box).checked,
+					model: document.querySelector("#composer [data-model-name]").textContent,
+				}),
+				[almanac, setting],
+			);
+		const saved = await controls();
+		await context.setOffline(true);
+		await page.evaluate(
+			([item, box]) => {
+				document.querySelector(item).click();
+				document.querySelector(box).click();
+			},
+			[almanac, setting],
+		);
+		await page.locator("#composer-model-trigger").click();
+		await page.locator('#composer [data-model-option]:not([aria-checked="true"])').click();
+		await page.waitForTimeout(500);
+		const lost = await controls();
+		await context.setOffline(false);
+		await page
+			.waitForFunction(
+				(model) => document.querySelector("#composer [data-model-name]").textContent === model,
+				saved.model,
+				{ timeout: 5000 },
+			)
+			.catch(() => {});
+		const backOnline = await controls();
+		check(
+			`${name}: a switch turned with no network goes back, and so does a model picked, once there is one`,
+			lost.connector === saved.connector &&
+				lost.setting === saved.setting &&
+				lost.model !== saved.model &&
+				JSON.stringify(backOnline) === JSON.stringify(saved),
+			JSON.stringify({ saved, lost, backOnline }),
+		);
+		steps.set(context, "saving a setting on another device");
 		/** Whether Settings has the connector's switch on, and what it says of notifications on this device. */
 		const settings = () =>
 			page.evaluate(() => ({
@@ -1509,7 +1549,7 @@ async function checkTicks({ context, base, note, watch, name, at, check }) {
 		await sleep(2000);
 		await route.fallback();
 	});
-	const box = page.locator("#note-panel input[data-note-line]").first();
+	const box = page.locator("#note-panel li.task input").first();
 	const before = await box.isChecked();
 	const saved = page.waitForResponse("**/lines", { timeout: 10_000 });
 	await box.click();
@@ -1551,7 +1591,7 @@ async function checkTicks({ context, base, note, watch, name, at, check }) {
 async function checkRefusedTick({ context, base, note, name, at, check }) {
 	at("ticking a box someone else ticks first");
 	const page = await open(context, `${base}/notes/${note}`);
-	const box = page.locator("#note-panel input[data-note-line]").first();
+	const box = page.locator("#note-panel li.task input").first();
 	const before = await box.isChecked();
 	await page.route("**/lines", async (route) => {
 		// Someone else's change of the line, sent first and drawn while the reader's is on its way.
