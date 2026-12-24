@@ -595,7 +595,14 @@ async function checkCost(browser, base, path) {
 	const farDrawn = await page.evaluate(() =>
 		document.querySelector("#entries .turn .md").checkVisibility({ contentVisibilityAuto: true }),
 	);
+	// Nor is what the browser searches to answer such a rule, which tracing does not count.
+	const searching = await page.evaluate(() => {
+		const selectors = ({ selectorText = "", cssRules = [] }) => [selectorText, ...[...cssRules].flatMap(selectors)];
+		const whole = /(^|[\s,(])(html|body|:root|\.stage|\.view|\.page-column)(?![\w-])[^\s,>+~]*:has\(/;
+		return [...document.styleSheets].flatMap(selectors).filter((selector) => whole.test(selector));
+	});
 	await context.close();
+	check("chromium Pixel: no rule has the browser search the whole page", searching.length === 0, searching.join(" | "));
 	check(
 		"chromium Pixel: a letter typed and a word of an answer restyle little of a long conversation, whose far turns wait",
 		letter > 0 && letter <= RESTYLED_MAX && word > 0 && word <= RESTYLED_MAX && !farDrawn,
