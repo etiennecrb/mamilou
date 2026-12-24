@@ -150,7 +150,7 @@ export function OwnBubble({
 	since,
 	edit,
 	slot,
-	entry,
+	placed = false,
 	language,
 }: {
 	text?: string;
@@ -172,22 +172,18 @@ export function OwnBubble({
 	/** Where it stands among the versions of it, when the thread has others. */
 	slot?: VersionSlot;
 	/**
-	 * The entry it is, when it is a message of the transcript, which names it on the page: on a touch screen, which has
-	 * no hover to show its pencil, holding it opens the page's message menu (`MessageMenu`) to copy it, and to edit it
-	 * when that is the reader's to do. The bubble keeps its text as written for the copy, since links show shortened.
+	 * Whether it is a message of the transcript: on a touch screen, which has no hover to show its pencil, holding it
+	 * opens the page's message menu (`MessageMenu`) to copy it, and to edit it when that is the reader's to do. The
+	 * bubble keeps its text as written for the copy, since links show shortened.
 	 */
-	entry?: number;
+	placed?: boolean;
 	language: Language;
 }) {
 	const said = text !== "" || answer !== undefined;
 	// A message of files alone has no text to hold: its pencil shows on a touch screen too (the CSS).
-	const held = entry !== undefined && text !== "";
+	const held = placed && text !== "";
 	return (
-		<div
-			class={messageClass(queued)}
-			id={entry === undefined ? undefined : `message-${entry}`}
-			data-request-id={requestId}
-		>
+		<div class={messageClass(queued)} data-request-id={requestId}>
 			{since !== undefined && since.length > 0 && (
 				<p class="message-since">
 					{t(language, "notesChangedMeanwhile", {

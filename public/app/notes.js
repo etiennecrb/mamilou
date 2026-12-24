@@ -1,7 +1,6 @@
 // The Notes page, a project's and the note pane: their live updates while the reader edits, the page search, and
 // checklists.
 import { unsaved } from "./forms.js";
-import { markOpenNote } from "./panel.js";
 import { isTyping } from "./sidebar.js";
 
 // --- Checklists ----------------------------------------------------------------------------------------------
@@ -66,7 +65,7 @@ function refreshNotes() {
 	}
 }
 
-document.addEventListener("htmx:sseBeforeMessage", (event) => {
+document.addEventListener("live:before", (event) => {
 	if (LIVE_NOTES.includes(event.target.id) && editingIn(event.target)) {
 		event.preventDefault();
 		staleNotes.add(event.target.id);
@@ -74,13 +73,6 @@ document.addEventListener("htmx:sseBeforeMessage", (event) => {
 });
 document.addEventListener("htmx:afterSettle", refreshNotes);
 document.addEventListener("focusout", () => setTimeout(refreshNotes, 0));
-// What a change on the Notes page answers with comes back unfiltered and unmarked, as its snapshots do.
-document.addEventListener("htmx:afterSwap", (event) => {
-	if (event.detail.target?.id === "notes-main") {
-		applyPageFilter();
-		markOpenNote();
-	}
-});
 
 // --- Page search ----------------------------------------------------------------------------------------------
 // The Notes page's search and the Documents page's filter what they list by what each row carries (`data-search`: a

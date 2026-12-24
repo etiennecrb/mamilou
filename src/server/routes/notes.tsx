@@ -47,7 +47,7 @@ export function noteRoutes(app: Hono<Env>): void {
 
 	app.get("/notes", (c) => renderNotesPage(c));
 	app.get("/notes/main", async (c) => c.html((await notesIndex(c)).main));
-	app.get("/notes/stream", (c) =>
+	app.post("/notes/stream", (c) =>
 		streamSnapshots(c, "the notes", {
 			render: async () => ({ sidebar: await renderThreads(c), notes: (await notesIndex(c)).main }),
 			subscribe: notesChanged(c),
@@ -66,7 +66,7 @@ export function noteRoutes(app: Hono<Env>): void {
 		const view = await noteView(c, numberParam(c, "id"));
 		return view === undefined ? c.notFound() : c.html(view);
 	});
-	app.get("/notes/:id{[0-9]+}/stream", (c) => {
+	app.post("/notes/:id{[0-9]+}/stream", (c) => {
 		const id = numberParam(c, "id");
 		if (id === undefined) {
 			return c.notFound();

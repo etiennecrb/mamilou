@@ -7,6 +7,7 @@ import { t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
 import { SearchIcon, XIcon } from "./icons.tsx";
 import { ViewerPanel } from "./panel.tsx";
+import { LivePart } from "./parts.tsx";
 import { NewProjectButton } from "./projects.tsx";
 import { documentTitle, type Frame, Shell } from "./shell.tsx";
 import type { PageOpen } from "./sidebar.tsx";
@@ -296,16 +297,16 @@ function NotesMain({
 		<main id="notes-scroller" class="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
 			{heading}
 			{search}
-			<div
+			<LivePart
+				part="notes"
 				id="notes-main"
 				class={`mx-auto w-full ${wide === true ? "max-w-4xl" : "max-w-3xl"} px-4 py-6`}
-				sse-swap="notes"
 				hx-target="this"
 				hx-swap="morph:innerHTML"
 				data-refresh={refresh}
 			>
 				{main}
-			</div>
+			</LivePart>
 		</main>
 	);
 }

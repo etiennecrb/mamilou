@@ -1,5 +1,5 @@
-// The SSE streams: a transcript snapshot per new entry, the costly conversation listing only when it can change, and a
-// page's parts only when they differ.
+// The SSE streams: a transcript snapshot per new entry, the costly conversation listing only when it can change, a
+// page's parts only when they differ, and nothing a page says it shows as it connects.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { Duplex } from "node:stream";
@@ -11,6 +11,7 @@ import { type Context, Hono } from "hono";
 import { NotYours } from "../src/agent/conversations.ts";
 import { initialNotes } from "../src/agent/note-model.ts";
 import type { ToolLabels } from "../src/agent/tool-labels.ts";
+import { assetVersion } from "../src/server/assets.ts";
 import {
 	type ChromeSource,
 	keptUntil,
@@ -121,19 +122,32 @@ const plan = (steps: string[], done: number) => ({
 	],
 });
 
-/** Opens the conversation's stream and reads its events as they arrive. */
-function open(fixtures: ReturnType<typeof fixture>, encoding?: "br" | "gzip", labels: ToolLabels = {}) {
-	return openStream((c) => streamConversation(c, fixtures.conversation, "en", labels, fixtures.chrome), encoding);
+/** Opens the conversation's stream, from a page that `shows` what it says, and reads its events as they arrive. */
+function open(
+	fixtures: ReturnType<typeof fixture>,
+	{ encoding, labels = {}, shows }: { encoding?: "br" | "gzip"; labels?: ToolLabels; shows?: string } = {},
+) {
+	const handler = (c: Context) => streamConversation(c, fixtures.conversation, "en", labels, fixtures.chrome);
+	return openStream(handler, encoding, shows);
 }
 
 /**
- * Opens the stream `handler` answers with and reads its events as they arrive: compressed with `encoding` when given,
- * and then decompressed chunk by chunk, so an event is read only once the server has flushed it.
+ * Opens the stream `handler` answers with, from a page that `shows` what it says, and reads its events as they arrive:
+ * compressed with `encoding` when given, and then decompressed chunk by chunk, so an event is read only once the server
+ * has flushed it.
  */
-async function openStream(handler: (c: Context) => Response | Promise<Response>, encoding?: "br" | "gzip") {
+async function openStream(
+	handler: (c: Context) => Response | Promise<Response>,
+	encoding?: "br" | "gzip",
+	shows?: string,
+) {
 	const app = new Hono();
-	app.get("/stream", handler);
-	const response = await app.request("/stream", encoding && { headers: { "Accept-Encoding": encoding } });
+	app.post("/stream", handler);
+	const response = await app.request("/stream", {
+		method: "POST",
+		headers: encoding && { "Accept-Encoding": encoding },
+		body: new URLSearchParams(shows),
+	});
 	assert.ok(response.body);
 	assert.equal(response.headers.get("content-encoding"), encoding ?? null);
 	const body =
@@ -164,6 +178,17 @@ async function openStream(handler: (c: Context) => Response | Promise<Response>,
 			}
 		},
 		count,
+		/** The last event named `event`: its data, and the ETag it came with. */
+		last(event: string) {
+			const message = text.split("\n\n").findLast((candidate) => candidate.startsWith(`event: ${event}\n`));
+			const field = (name: string) =>
+				message
+					?.split("\n")
+					.filter((line) => line.startsWith(`${name}: `))
+					.map((line) => line.slice(name.length + 2))
+					.join("\n");
+			return { data: field("data") ?? "", etag: field("id") ?? "" };
+		},
 		/** Whether the stream has ended, after reading what comes next. */
 		async ended() {
 			const { value, done } = await reader.read();
@@ -242,8 +267,50 @@ test("the first entry of an empty transcript sends the sidebar again, for its fi
 	}
 });
 
+/** The transcript's blocks in `html`, by the id of each: its ETag, and whether it is drawn or only named. */
+const blocksIn = (html: string) =>
+	new Map(
+		[...html.matchAll(/<div id="((?:message|turn|divider)-\d+)" data-etag="([^"]+)"(><\/div>)?/g)].map(
+			([, id, etag, named]) => [id, { etag: etag ?? "", drawn: named === undefined }] as const,
+		),
+	);
+
+/** The blocks drawn in `html`, by their ids: the others are only named. */
+const drawnIn = (html: string) => [...blocksIn(html)].flatMap(([id, block]) => (block.drawn ? [id] : []));
+
+/** The events `stream` sent, by name. */
+const eventsOf = (stream: { text(): string }) =>
+	[...stream.text().matchAll(/^event: (.+)$/gm)].map((match) => match[1] ?? "");
+
+/** What a page says it shows, of what `stream` sent last: the ETag of each part, and those of the transcript's blocks. */
+function shownBy(stream: { text(): string; last(event: string): { data: string; etag: string } }): string {
+	const parts = new Set(eventsOf(stream));
+	const shown = new URLSearchParams();
+	for (const part of parts) {
+		const { data, etag } = stream.last(part);
+		shown.set(part, part === "entries" ? [...blocksIn(data).values()].map((block) => block.etag).join(".") : etag);
+	}
+	return shown.toString();
+}
+
+/** A person's message, as the composer sends one. */
+const typed = (text: string) => ({
+	id: nextId++,
+	kind: "app.message",
+	data: { text, files: [], by: "me@localhost" },
+	model: [{ role: "user", content: text, timestamp: 0 }],
+});
+
+const answer = (text: string) => ({
+	id: nextId++,
+	kind: "pi.assistant",
+	model: [{ role: "assistant", content: [{ type: "text", text }], stopReason: "stop", timestamp: 0 }],
+});
+
+const RUNNING = { "pi.live": { run: { id: 1 } } };
+
 test("what the reader may fork is read with the chrome, not per entry, and a change to it sends the transcript again", async () => {
-	const fixtures = fixture([user("hello")]);
+	const fixtures = fixture([typed("hello"), answer("Hi!")]);
 	let reads = 0;
 	let marks: unknown = { branch: true };
 	fixtures.chrome.forks = async () => {
@@ -271,38 +338,91 @@ test("what the reader may fork is read with the chrome, not per entry, and a cha
 		changed?.();
 		await sleep(50);
 		assert.equal(stream.count("entries"), sent);
-		// A version made in another tab: the transcript goes again, with its marks.
-		marks = { branch: true, edit: true };
+		// A version made in another tab: the transcript goes again, with its marks, the rest of it by name.
+		const [message] = blocksIn(stream.last("entries").data).keys();
+		marks = { branch: true, versions: { [Number(message?.split("-")[1])]: { index: 1, count: 2, next: 9 } } };
 		changed?.();
 		await stream.until("entries", sent + 1);
+		assert.deepEqual(drawnIn(stream.last("entries").data), [message]);
 	} finally {
 		await stream.close();
 	}
 });
 
-test("the transcript that ends a turn draws the message's edit button, so nothing moves beside it a frame later", async () => {
-	const message = {
-		id: nextId++,
-		kind: "app.message",
-		data: { text: "check the time", files: [], by: "me@localhost" },
-		model: [{ role: "user", content: "check the time", timestamp: 0 }],
-	};
-	const fixtures = fixture([message]);
-	// No edit while a turn runs, as Pi Durable's live document says; the chrome does not hear that it ended.
-	let running = true;
-	fixtures.chrome.forks = async () => ({ branch: !running, edit: !running });
-	const view = (await fixtures.conversation.watch({} as never)).value;
-	Object.assign(view, { conversation: { id: 1 }, docs: { "pi.live": { run: { id: 1 } } } });
+test("a page that connects gets only what it does not show: nothing when it is current, the new alone when it is not", async () => {
+	const fixtures = fixture([typed("hello"), answer("Hi!")]);
+	// The list is the same at every listing, as when nothing changed.
+	const { render } = fixtures.chrome;
+	fixtures.chrome.render = async () => ({ ...(await render()), threads: "<ul></ul>" });
+	const first = await open(fixtures);
+	await first.until("live", 1);
+	const shows = shownBy(first);
+	await first.close();
+
+	const second = await open(fixtures, { shows });
+	try {
+		fixtures.add(typed("and again"));
+		await second.until("entries", 1);
+		assert.deepEqual(eventsOf(second), ["entries"], "only the transcript, once it had something new");
+		assert.deepEqual(
+			[...blocksIn(second.last("entries").data).values()].map((block) => block.drawn),
+			[false, false, true],
+			"the blocks the page shows by their names, the new message drawn",
+		);
+	} finally {
+		await second.close();
+	}
+});
+
+test("a page that shows an older transcript, or none it can name, gets the blocks it lacks", async () => {
+	const fixtures = fixture([typed("hello"), answer("Hi!")]);
+	const first = await open(fixtures);
+	await first.until("entries", 1);
+	const [message, turn] = [...blocksIn(first.last("entries").data).values()];
+	await first.close();
+	assert.ok(message && turn);
+	for (const [shows, drawn] of [
+		[`entries=${message.etag}`, [false, true]],
+		[`entries=${message.etag}.outdated`, [false, true]],
+		["entries=", [true, true]],
+		["", [true, true]],
+	] as const) {
+		const stream = await open(fixtures, { shows });
+		await stream.until("entries", 1);
+		const sent = [...blocksIn(stream.last("entries").data).values()].map((block) => block.drawn);
+		assert.deepEqual(sent, drawn, shows);
+		await stream.close();
+	}
+	const none = fixture([]);
+	const empty = await open(none, { shows: "entries=" });
+	await empty.until("live", 1);
+	assert.equal(empty.count("entries"), 0, "an empty transcript is what an empty page shows");
+	await empty.close();
+});
+
+test("a run that starts or ends draws no message again but the turn it is in: what waits for its end is hidden by the page", async () => {
+	const [question, first, next] = [typed("hello"), answer("Hi!"), typed("and again")];
+	const fixtures = fixture([question, first]);
+	fixtures.chrome.forks = async () => ({ branch: true, edit: true });
 	const stream = await open(fixtures);
 	try {
-		await stream.until("progress", 1);
-		assert.doesNotMatch(stream.text(), /data-edit-open/, "no edit while the turn runs");
+		await stream.until("live", 1);
+		const { data } = stream.last("entries");
+		assert.match(data, /data-edit-open="true" data-at-rest="true"/);
+		assert.match(data, /hx-post="\/c\/undefined\/branch"[^>]*data-at-rest="true"/);
+		const drawn = () => drawnIn(stream.last("entries").data);
 
-		running = false;
-		Object.assign(view, { docs: {} });
-		fixtures.add({ id: nextId++, kind: "pi.assistant", model: [{ role: "assistant", content: [], timestamp: 0 }] });
+		fixtures.setDocs(RUNNING);
+		fixtures.add(next);
 		await stream.until("entries", 2);
-		assert.match(stream.text().split("event: entries").at(-1) ?? "", /data-edit-open/);
+		assert.deepEqual(drawn(), [`message-${next.id}`], "the message that starts it");
+		const said = answer("Hi again!");
+		fixtures.add(said);
+		await stream.until("entries", 3);
+		assert.deepEqual(drawn(), [`turn-${said.id}`], "the answer to it");
+		fixtures.setDocs({});
+		await stream.until("entries", 4);
+		assert.deepEqual(drawn(), [`turn-${said.id}`], "the answer again, now that it is over");
 	} finally {
 		await stream.close();
 	}
@@ -362,7 +482,7 @@ test("the panel it sends names an allowed tool of a connector as the connector's
 	const tool = "mcp__todoist__create_task";
 	const chrome = { ...fixtures.chrome, panel: async () => ({ removed: [], allowed: [tool] }) };
 	const labels = { [tool]: { en: "Creating a task", fr: "Création d’une tâche" } };
-	const stream = await open({ ...fixtures, chrome }, undefined, labels);
+	const stream = await open({ ...fixtures, chrome }, { labels });
 	try {
 		await stream.until("panel", 1);
 		assert.match(stream.text(), /<span class="panel-item-name">Creating a task<\/span>/);
@@ -449,25 +569,18 @@ for (const next of ["reads again", "goes"] as const) {
 	});
 }
 
-test("a HEAD of a stream says what it is and opens none", async () => {
-	let listening = false;
-	const app = new Hono();
-	app.get("/stream", (c) =>
-		streamSnapshots(c, "the test page", {
-			render: async () => ({ part: "" }),
-			subscribe() {
-				listening = true;
-				return () => {
-					listening = false;
-				};
-			},
-		}),
-	);
-	const response = await app.request("/stream", { method: "HEAD" });
-	assert.equal(response.status, 200);
-	assert.equal(response.headers.get("content-type"), "text/event-stream");
-	await sleep(20);
-	assert.equal(listening, false);
+test("a page from another build than the server's is told so first, and followed still", async () => {
+	const source = { render: async () => ({ part: "<p>1</p>" }), subscribe: () => () => {} };
+	const page = (build: string) =>
+		openStream((c) => streamSnapshots(c, "the test page", source), undefined, `build=${build}`);
+	const older = await page("another");
+	await older.until("part", 1);
+	assert.match(older.text(), /^event: outdated\ndata: \n\nevent: part\n/);
+	await older.close();
+	const current = await page(assetVersion());
+	await current.until("part", 1);
+	assert.equal(current.count("outdated"), 0);
+	await current.close();
 });
 
 test("a part kept until its source changes is rendered again after a change that came while it rendered", async () => {
@@ -499,7 +612,7 @@ test("a part kept until its source changes is rendered again after a change that
 });
 
 test("the queued messages' request IDs are read once each, not at every frame, and never for an entry the inbox writes", async () => {
-	const fixtures = fixture([user("hello")]);
+	const fixtures = fixture([typed("hello"), answer("Hi!")]);
 	let reads = 0;
 	fixtures.chrome.requests = async () => {
 		reads += 1;
@@ -602,7 +715,7 @@ for (const encoding of ["br", "gzip"] as const) {
 test("a compressed stream the server ends ends whole, every event before it decoded", async () => {
 	const fixtures = fixture([user("hello")]);
 	fixtures.chrome.allowed = async () => false;
-	const stream = await open(fixtures, "br");
+	const stream = await open(fixtures, { encoding: "br" });
 	await stream.until("entries", 1);
 	while (!(await stream.ended())) {}
 	assert.match(stream.text(), /\n\n$/, "the last event whole");

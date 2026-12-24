@@ -19,6 +19,7 @@ import { Live } from "./live.tsx";
 import { type Authors, MessageMenu } from "./message.tsx";
 import { Panel, PanelToggle } from "./panel.tsx";
 import { panelOf } from "./panel-overview.tsx";
+import { LivePart } from "./parts.tsx";
 import { PersonMark } from "./person.tsx";
 import { documentTitle, type Frame, Shell } from "./shell.tsx";
 import { ThreadMenu } from "./thread-menu.tsx";
@@ -156,7 +157,8 @@ function Transcript({
 	const library = panel?.library?.family.data;
 	return (
 		<>
-			<div id="entries" sse-swap="entries" hx-swap="morph:innerHTML">
+			{/* Its blocks have an ETag each, rather than the whole of it one. */}
+			<div id="entries" data-live="entries">
 				<Entries
 					view={view}
 					language={language}
@@ -172,9 +174,9 @@ function Transcript({
 					model={model}
 				/>
 			</div>
-			<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">
+			<LivePart part="live" id="live" class="mt-5">
 				<Live view={view} language={language} labels={labels} requests={requests} authors={authors} library={library} />
-			</div>
+			</LivePart>
 		</>
 	);
 }
@@ -269,8 +271,8 @@ export function ConversationPage({
 			notes={notes}
 			active={open?.id}
 			projectIn={open === undefined ? draft?.project?.id : undefined}
-			// The draft page has nothing to stream and no conversation to stream it from.
-			stream={at("stream")}
+			// The draft page's keeps its sidebar current, which has the conversations going on.
+			stream={at("stream") ?? "/new/stream"}
 			busy={busy}
 			empty={isEmpty}
 			next={base ?? "/"}
@@ -337,9 +339,9 @@ export function ConversationPage({
 				<div id="footer-composer" class="mx-auto w-full max-w-3xl px-4">
 					{/* Sent again by the stream as runs start and end (`spend`), outside the composer, which moves. */}
 					{open !== undefined && (
-						<div id="spend-warning" sse-swap="spend">
+						<LivePart part="spend" id="spend-warning">
 							<SpendWarning cost={open.spend} language={language} />
-						</div>
+						</LivePart>
 					)}
 					{!isEmpty && composer}
 				</div>

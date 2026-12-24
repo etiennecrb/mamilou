@@ -148,7 +148,7 @@ export function appRoutes(app: Hono<Env>): void {
 		return pageResponse(c, <AppsPage {...frame} notes={notes} title={t(languageOf(c), "apps")} main={raw(main)} />);
 	});
 	app.get("/apps/main", async (c) => c.html(await appsMain(c)));
-	app.get("/apps/stream", (c) => {
+	app.post("/apps/stream", (c) => {
 		const { subscribeApps, subscribeThreads } = c.get("agent");
 		// The list as kept: reading the service again is for opening the page, not for every change.
 		const content = keptUntil(subscribeApps, () => appsMain(c));
@@ -195,7 +195,7 @@ export function appRoutes(app: Hono<Env>): void {
 			<AppPage {...(await frameOf(c))} path={`/apps/${shown}`} title={appName(shown)} main={raw(main)} />,
 		);
 	});
-	app.get("/apps/:owner/:name/stream", (c) =>
+	app.post("/apps/:owner/:name/stream", (c) =>
 		streamSnapshots(c, "an app", {
 			render: async () => ({ sidebar: await renderThreads(c) }),
 			subscribe: c.get("agent").subscribeThreads,

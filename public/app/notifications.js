@@ -200,7 +200,7 @@ function closeNotifications() {
 
 sayReading();
 document.addEventListener("visibilitychange", () => sayReading());
-document.addEventListener("htmx:sseOpen", (event) => {
+document.addEventListener("live:open", (event) => {
 	if (pageStream(event)) {
 		sayReading();
 	}

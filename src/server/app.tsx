@@ -279,9 +279,26 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		console.error(error);
 		return errorPage(c, 500) ?? c.text("Internal Server Error", 500);
 	});
-	app.notFound((c) => errorPage(c, 404) ?? c.text("404 Not Found", 404));
+	app.notFound((c) => reloadsOlder(c) ?? errorPage(c, 404) ?? c.text("404 Not Found", 404));
 
 	return app;
+}
+
+/**
+ * Has a page that was open as Mamilou was updated load again: its stream was a GET, which nothing answers any more, and
+ * it would say that she cannot be reached. Its sidebar's list is sent an element that asks for the draft page's stream
+ * in turn, whose answer has the page load. To remove once no such page can still be open.
+ */
+function reloadsOlder(c: Context<Env>): Response | undefined {
+	if (c.req.method !== "GET" || !c.req.path.endsWith("/stream")) {
+		return undefined;
+	}
+	return c.req.header("HX-Request") === "true"
+		? c.body(null, 204, { "HX-Refresh": "true" })
+		: c.body('event: sidebar\ndata: <i hx-get="/new/stream" hx-trigger="load"></i>\n\n', 200, {
+				"Content-Type": "text/event-stream",
+				"Cache-Control": "no-store",
+			});
 }
 
 /**

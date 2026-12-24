@@ -8,16 +8,17 @@
 // search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a list ticked
 // while someone else changes it, forms kept as the page is drawn around them, the archive a page's search opened, a
 // document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
-// rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page back
-// online that loads again unless the reader is writing on it, the draft page the browser kept, which starts again, a
-// menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its timing,
-// as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long press on
-// a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the composer's
-// pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways, and no toast
-// as a page comes back to the foreground while its stream reconnects; and a person removed from the family once their
-// address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a finger
-// pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the contexts
-// take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs (`checkCost`).
+// rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page shown
+// again after a while, which catches up and stays as its reader left it, the draft page the browser kept, which starts
+// again, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
+// timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
+// press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
+// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
+// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
+// once their address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a
+// finger pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the
+// contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs
+// (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -944,36 +945,52 @@ async function checkRecording({ page, engine, narrow, name, at, check }) {
 }
 
 /**
- * A page whose stream gave up loads again once the device is back online, unless the reader is writing on it: in the
- * open question's card `page` shows, in a message's editor or in a dialog. A dialog merely open does not hold it back.
+ * Hides `page`, then shows it a minute later by its clock, as a phone that slept does: the parts of it that its stream
+ * drew once it was answered again, whatever the answer.
  */
-async function checkReload({ page, name, at, check }) {
-	at("coming back online while writing");
-	/** Whether the page loads again, which it is given `within` ms to do: enough of them where it must. */
-	const reloads = async (within = 500) => {
-		// The stream's error has the page ask whether the conversation is still there: answered before the reload, which
-		// would cut it short.
-		const asked = page.waitForResponse(page.url());
-		await page.evaluate(() => {
-			window.stayed = true;
-			const detail = { source: { readyState: EventSource.CLOSED } };
-			document.body.dispatchEvent(new CustomEvent("htmx:sseError", { bubbles: true, detail }));
+function sleepAndWake(page) {
+	return page.evaluate(async () => {
+		const now = Date.now;
+		let visibility = "hidden";
+		Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+		document.dispatchEvent(new Event("visibilitychange"));
+		Date.now = () => now() + 60_000;
+		visibility = "visible";
+		const answered = new Promise((resolve) => {
+			for (const type of ["live:open", "live:down"]) {
+				document.addEventListener(type, ({ target }) => target === document.body && resolve());
+			}
 		});
-		await asked;
-		await page.evaluate(() => dispatchEvent(new Event("online")));
-		const again = await page
-			.waitForFunction(() => window.stayed !== true, null, { timeout: within })
-			.then(() => true)
-			.catch(() => false);
-		await page.waitForLoadState("load");
-		return again;
-	};
+		const drawn = [];
+		const note = ({ target }) => drawn.push(target.dataset.live);
+		document.addEventListener("live:drawn", note);
+		document.dispatchEvent(new Event("visibilitychange"));
+		await answered;
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		document.removeEventListener("live:drawn", note);
+		Date.now = now;
+		delete document.visibilityState;
+		return drawn;
+	});
+}
+
+/**
+ * A page shown again after a while, on a phone that slept say, connects again for what it missed and stays as the
+ * reader left it: what they were writing in the open question's card `page` shows, in a message's editor or in a
+ * dialog, and an open dialog itself. The transcript it shows is not sent again.
+ */
+async function checkWaking({ page, name, at, check }) {
+	at("coming back after a while, writing");
+	await page.evaluate(() => {
+		window.stayed = true;
+	});
 	const press = (selector) =>
 		page
 			.locator(selector)
 			.first()
 			.evaluate((button) => button.click());
 	const lost = [];
+	const drawn = [];
 	for (const { where, open, field, leave } of [
 		{ where: "a question's card", field: "#entries form.ask-own input[type=text]" },
 		{
@@ -994,37 +1011,46 @@ async function checkReload({ page, name, at, check }) {
 		}
 		const words = page.locator(field).first();
 		await words.fill("typed for a while");
-		if (await reloads()) {
+		drawn.push(...(await sleepAndWake(page)));
+		if ((await words.inputValue()) !== "typed for a while") {
 			lost.push(where);
-		} else if (leave) {
+		}
+		if (leave) {
 			await press(leave);
 		} else {
 			await words.fill("");
 		}
 	}
-	const atRest = await reloads(10_000);
-	const held = [];
+	const closed = [];
 	for (const opener of ["[data-rename]", "[data-project-pick]"]) {
 		await page.locator("header [aria-haspopup=menu]").first().click();
 		await page.locator(`[data-popover][aria-hidden=false] ${opener}`).first().click();
 		await page.locator("dialog[open]").waitFor({ state: "attached", timeout: 10_000 });
-		if (!(await reloads(10_000))) {
-			held.push(opener);
-			await page.reload();
+		drawn.push(...(await sleepAndWake(page)));
+		if ((await page.locator("dialog[open]").count()) === 0) {
+			closed.push(opener);
 		}
+		await page.evaluate(() => document.querySelector("dialog[open]")?.close());
 	}
+	const stayed = await page.evaluate(() => window.stayed === true);
 	check(
-		`${name}: a page back online loads again, unless the reader is writing on it`,
-		lost.length === 0 && atRest && held.length === 0,
-		JSON.stringify({ lost, atRest, held }),
+		`${name}: a page shown again after a while catches up and stays as the reader left it`,
+		stayed && lost.length === 0 && closed.length === 0 && !drawn.includes("entries"),
+		JSON.stringify({ stayed, lost, closed, drawn }),
 	);
 }
 
-/** Draws the transcript `page` shows again from what the server has now, as the stream's next snapshot would. */
+/**
+ * Draws the transcript `page` shows again from what the server has now, as the stream's next snapshot would if every
+ * block of it had changed.
+ */
 async function redrawTranscript(page) {
 	await page.evaluate(async () => {
 		const drawn = new DOMParser().parseFromString(await (await fetch(location.href)).text(), "text/html");
 		const entries = document.getElementById("entries");
+		for (const block of entries.querySelectorAll("[data-etag]")) {
+			block.dataset.etag = "changed";
+		}
 		const swap = { swapStyle: "morph:innerHTML", swapDelay: 0, settleDelay: 0 };
 		htmx.swap(entries, drawn.getElementById("entries").innerHTML, swap, { contextElement: entries });
 	});
@@ -1778,17 +1804,13 @@ async function sweep(
 				visibility = state;
 				document.dispatchEvent(new Event("visibilitychange"));
 			};
-			// Trying again, not closed: a closed stream would reload the page once back online.
-			const stream = (type) =>
-				document.body.dispatchEvent(
-					new CustomEvent(type, { bubbles: true, detail: { source: { readyState: EventSource.CONNECTING } } }),
-				);
+			const stream = (type) => document.body.dispatchEvent(new CustomEvent(type, { bubbles: true }));
 			show("hidden");
 			await sleep(100);
 			show("visible");
-			stream("htmx:sseError");
+			stream("live:down");
 			await sleep(4000);
-			stream("htmx:sseOpen");
+			stream("live:open");
 			await sleep(200);
 			const back = said.length;
 			show("hidden");
@@ -1800,7 +1822,9 @@ async function sweep(
 			const waiting = said.length;
 			await sleep(4500);
 			const offline = [...new Set(said)];
-			// Back online, a gateway answers a request in Mamilou's place: said once the wait ends.
+			// Back online, a gateway answers a request in Mamilou's place, and nothing the page's stream, which connects
+			// again: said once the wait ends.
+			window.fetch = () => new Promise(() => {});
 			online = true;
 			dispatchEvent(new Event("online"));
 			said.length = 0;
@@ -1837,8 +1861,11 @@ async function sweep(
 	// The usage page's year grid cuts its oldest weeks on a narrow screen, and the names of their months hide rather
 	// than show their end at the edge (app/usage.js). Which name the edge cuts depends on the day and the width, so the
 	// grid narrows a pixel at a time over more than a month of weeks; at a phone's width it cuts some, wide it cuts none.
+	// First as an update leaves it, which draws the names without their marks.
 	at("narrowing the usage page's year grid");
 	const usage = await look("/usage");
+	await usage.evaluate(() => document.getElementById("notes-main").removeAttribute("data-etag"));
+	const drawn = await sleepAndWake(usage);
 	const grid = await usage.evaluate(async () => {
 		const year = document.querySelector(".usage-year");
 		const wrong = [];
@@ -1867,8 +1894,8 @@ async function sweep(
 	await usage.close();
 	check(
 		`${name}: the usage grid hides the month names it cuts, ${narrow ? "some" : "none"} at this width`,
-		grid.wrong.length === 0 && (narrow ? grid.cut > 0 : grid.cut === 0),
-		JSON.stringify({ cut: grid.cut, wrong: grid.wrong.slice(0, 3) }),
+		drawn.includes("notes") && grid.wrong.length === 0 && (narrow ? grid.cut > 0 : grid.cut === 0),
+		JSON.stringify({ drawn, cut: grid.cut, wrong: grid.wrong.slice(0, 3) }),
 	);
 
 	const typed = await look("/");
@@ -2454,7 +2481,7 @@ async function sweep(
 	const asking = await send(context, base, "ask me", undefined, watch);
 	const option = asking.locator("#entries form[data-ask] button.ask-option").first();
 	await option.waitFor({ timeout: 15_000 });
-	await checkReload({ page: asking, name, at, check });
+	await checkWaking({ page: asking, name, at, check });
 	await option.waitFor({ timeout: 15_000 });
 	await option.click();
 	await idle(asking);
@@ -2473,9 +2500,9 @@ async function sweep(
 		window.pending = { marked: 0, unstarted: 0, missed: 0 };
 		// The page's own streams as they open, by path.
 		window.openStreams = new Set();
-		document.addEventListener("htmx:sseOpen", (event) => {
-			if (event.target === document.body && event.detail.source) {
-				window.openStreams.add(new URL(event.detail.source.url).pathname);
+		document.addEventListener("live:open", ({ target }) => {
+			if (target === document.body) {
+				window.openStreams.add(target.dataset.stream);
 			}
 		});
 		const started = new WeakSet();
@@ -2572,6 +2599,32 @@ async function sweep(
 		`${name}: only a new message and answer rise into place, once`,
 		onLoad === 0 && entrances === "live block, pending-messages message" && marked === 0,
 		JSON.stringify({ onLoad, entrances, marked, pending, streamOpen, wired, navigations }),
+	);
+	// A busy phone draws at once all that came meanwhile, the transcript's last change after the live part's: an answer
+	// that ended would count as new, and rise again, were it drawn in that order. The page is told so by a stream of the
+	// check's own, which ends, and the page then connects to its own again.
+	const drawnFirst = await asking.evaluate(async () => {
+		const order = [];
+		document.addEventListener("live:drawn", ({ target }) => order.push(target.id));
+		const event = (id) => {
+			const lines = document.getElementById(id).innerHTML.split("\n");
+			return [`event: ${id}`, "id: again", ...lines.map((line) => `data: ${line}`), "", ""].join("\n");
+		};
+		const own = window.fetch;
+		window.fetch = async () => {
+			window.fetch = own;
+			return new Response(event("live") + event("entries"));
+		};
+		const opened = () => new Promise((resolve) => document.addEventListener("live:open", resolve, { once: true }));
+		dispatchEvent(new Event("online"));
+		await opened();
+		await Promise.race([opened(), new Promise((resolve) => setTimeout(resolve, 5000))]);
+		return order.slice(0, 2).join();
+	});
+	check(
+		`${name}: the transcript is drawn before the live part, whichever came last`,
+		drawnFirst === "entries,live",
+		drawnFirst,
 	);
 
 	// On a slow network, a message shows faded as it leaves and the composer clears at once; it stays put through the
@@ -3171,7 +3224,7 @@ async function sweep(
 					const room = document.createElement("div");
 					room.style.height = "400px";
 					document.getElementById("live").append(room);
-					document.getElementById("entries").dispatchEvent(new CustomEvent("htmx:sseMessage", { bubbles: true }));
+					document.dispatchEvent(new CustomEvent("live:frame"));
 				};
 				const button = what === "latest" ? document.getElementById("jump-latest") : start;
 				scroller.scrollTop = what === "start" ? scroller.scrollHeight : 0;
@@ -3286,9 +3339,9 @@ async function sweep(
 		// check and an SSE error.
 		await swiping.addInitScript(() => {
 			window.openStreams = new Set();
-			document.addEventListener("htmx:sseOpen", (event) => {
-				if (event.target === document.body && event.detail.source) {
-					window.openStreams.add(new URL(event.detail.source.url).pathname);
+			document.addEventListener("live:open", ({ target }) => {
+				if (target === document.body) {
+					window.openStreams.add(target.dataset.stream);
 				}
 			});
 		});

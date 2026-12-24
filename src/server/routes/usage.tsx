@@ -208,7 +208,7 @@ export function usageRoutes(app: Hono<Env>): void {
 
 	app.get("/usage", async (c) => page(c, "/usage", (await usageMain(c)) ?? ""));
 	app.get("/usage/main", async (c) => c.html((await usageMain(c)) ?? ""));
-	app.get("/usage/stream", (c) => stream(c));
+	app.post("/usage/stream", (c) => stream(c));
 	app.get(`/usage/${MONTH}`, async (c) => {
 		const month = c.req.param("month");
 		const main = await usageMain(c, month);
@@ -218,7 +218,7 @@ export function usageRoutes(app: Hono<Env>): void {
 		const main = await usageMain(c, c.req.param("month"));
 		return main === undefined ? c.notFound() : c.html(main);
 	});
-	app.get(`/usage/${MONTH}/stream`, (c) => stream(c, c.req.param("month")));
+	app.post(`/usage/${MONTH}/stream`, (c) => stream(c, c.req.param("month")));
 
 	// The limits form: the family's limits, then each person's cap, and with the deployment's own Cliquet whether each
 	// person may have the assistant make apps. Every number is read and checked before anything changes; a refusal says

@@ -25,6 +25,7 @@ import {
 	SettingsIcon,
 	UsersIcon,
 } from "./icons.tsx";
+import { etagOf, htmlOf, LivePart } from "./parts.tsx";
 import { PersonMark } from "./person.tsx";
 import { ProjectRowMenu } from "./project-menu.tsx";
 import type { Viewer } from "./settings.tsx";
@@ -114,6 +115,7 @@ export function Sidebar({
 	/** The version on the brand mark's URL, so a new icon is not hidden by the browser cache. */
 	assetVersion: string;
 }) {
+	const list = { conversations, notes, language, timeZone };
 	return (
 		<nav aria-label={t(language, "sidebarLabel")}>
 			<header class="px-3 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -206,17 +208,16 @@ export function Sidebar({
 						</li>
 					)}
 				</ul>
-				<div id="threads" sse-swap="sidebar">
+				{/* Its stream draws it the same whatever page it is on, and the page marks the open row (app/sidebar.js): drawn
+				    marked here, it shows so from the first paint. */}
+				<LivePart part="sidebar" id="threads" etag={etagOf(htmlOf(<ThreadList {...list} />))}>
 					<ThreadList
-						conversations={conversations}
+						{...list}
 						active={active}
 						projectOpen={pageOpen === "projects" ? "all" : projectOpen}
 						projectIn={projectIn}
-						notes={notes}
-						language={language}
-						timeZone={timeZone}
 					/>
-				</div>
+				</LivePart>
 			</section>
 			{/* The border marks where the list, which scrolls under it, ends. */}
 			<footer class="border-t px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -459,6 +460,7 @@ export function ThreadList({
 								data-archived={conversation.archived ? true : undefined}
 								data-starred={conversation.pinned ? true : undefined}
 								data-waiting={conversation.waiting && !conversation.archived ? true : undefined}
+								data-project={conversation.archived ? undefined : conversation.project?.id}
 								hidden={hidden.has(conversation.id)}
 							>
 								<a

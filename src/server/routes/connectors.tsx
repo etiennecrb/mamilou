@@ -99,7 +99,7 @@ export function connectorRoutes(app: Hono<Env>): void {
 
 	app.get("/connectors", async (c) => page(c, "/connectors", t(languageOf(c), "connectors"), await connectorsMain(c)));
 	app.get("/connectors/main", async (c) => c.html(await connectorsMain(c)));
-	app.get("/connectors/stream", (c) => stream(c, () => connectorsMain(c)));
+	app.post("/connectors/stream", (c) => stream(c, () => connectorsMain(c)));
 
 	// A new connector: its server is read, and its review opens, or, for one each person signs in to that the owner did
 	// not type a key of their own for, their sign-in to read it first. Only the fields of whose it is count: the
@@ -168,7 +168,7 @@ export function connectorRoutes(app: Hono<Env>): void {
 		const review = await owned(c).review(c.req.param("id"));
 		return review === undefined ? c.notFound() : c.html(await reviewMain(c, review));
 	});
-	app.get("/connectors/reviews/:id/stream", (c) =>
+	app.post("/connectors/reviews/:id/stream", (c) =>
 		stream(c, async () => {
 			const review = await owned(c).review(c.req.param("id"));
 			return review === undefined ? "" : reviewMain(c, review);

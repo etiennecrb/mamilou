@@ -62,7 +62,7 @@ test("a person's conversations and notes are theirs until they share them, and a
 		assert.equal((await marie.list("en")).length, 0);
 		assert.equal(await marie.get(id), undefined);
 		assert.equal((await app.fetch(from("marie", `/c/${id}`))).status, 404);
-		assert.equal((await app.fetch(from("marie", `/c/${id}/stream`))).status, 404);
+		assert.equal((await app.fetch(from("marie", `/c/${id}/stream`, true))).status, 404);
 		assert.equal((await app.fetch(from("marie", `/notes/${films?.id}`))).status, 404);
 		assert.ok(!(await marie.notes.read()).notes.some((note) => note.id === films?.id));
 		assert.equal((await app.fetch(from("marie", `/c/${id}/delete`, true))).status, 404);

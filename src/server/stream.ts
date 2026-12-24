@@ -19,15 +19,20 @@ import type { ToolLabels } from "../agent/tool-labels.ts";
 import { inboxOf, type RequestIds, viewState, wholeView } from "../agent/transcript.ts";
 import { config } from "../config.ts";
 import type { Language } from "../i18n.ts";
-import { Entries, entriesKey, isBusy } from "../ui/chat.tsx";
+import { entriesKey, isBusy, type TranscriptBlock, transcriptBlocks, transcriptOf } from "../ui/chat.tsx";
 import { Live } from "../ui/live.tsx";
 import type { Authors } from "../ui/message.tsx";
 import { PanelBody, PanelCount, panelOf } from "../ui/panel-overview.tsx";
+import { etagOf } from "../ui/parts.tsx";
+import { assetVersion } from "./assets.ts";
 
 /** How often the page is updated while an answer streams in. Pi Durable commits partials every 100 ms. */
 const FRAME_MS = 100;
 /** Comment sent on idle streams, so proxies (about 100 s) and mobile networks keep them open. */
 const KEEPALIVE_MS = 20_000;
+
+/** What a page says it shows as it connects: the ETag of each part of it, and those of its transcript's blocks. */
+type Shown = ReadonlyMap<string, string>;
 
 /** What a stream's body sets up with: its one chain of sends, and what to undo when the stream ends. */
 type Frames = {
@@ -90,12 +95,20 @@ function compressed(response: Response, encoding: ReturnType<typeof streamEncodi
  * An SSE stream whose `body` sets up its sends and returns: the stream then stays open, with a keepalive, until the
  * browser goes, and every timer and `cleanup` is undone. `what` names it in the log when a send fails. It is
  * compressed as the browser allows (`compressed`).
+ *
+ * The page asks for it with a POST whose fields say what it shows, `body`'s `shown`, and the `build` it came from: they
+ * have no limit there that an address has, and stay out of every log. A page from another build than this server's is
+ * told so first, by an `outdated` event: it follows still, and loads again when it can.
  */
-function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, frames: Frames) => Promise<void>) {
-	// Hono answers HEAD by running the GET route and dropping its body unread, which would leave the stream open.
-	if (c.req.method === "HEAD") {
-		return c.body(null, 200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" });
-	}
+async function runStream(
+	c: Context,
+	what: string,
+	body: (stream: SSEStreamingApi, frames: Frames, shown: Shown) => Promise<void>,
+): Promise<Response> {
+	const { build, ...fields } = await c.req.parseBody();
+	const shown = new Map(
+		Object.entries(fields).flatMap(([part, etag]) => (typeof etag === "string" ? [[part, etag]] : [])),
+	);
 	const encoding = streamEncoding(c.req.header("Accept-Encoding"));
 	const response = streamSSE(c, async (stream) => {
 		// Register the disconnect handler before any await: Hono only notifies handlers registered at that moment,
@@ -138,7 +151,10 @@ function runStream(c: Context, what: string, body: (stream: SSEStreamingApi, fra
 			void stream.write(": keepalive\n\n").catch(fail);
 		}, KEEPALIVE_MS);
 		try {
-			await body(stream, { run, coalesce, cleanup: (step) => undo.push(step) });
+			if (build !== undefined && build !== assetVersion()) {
+				void run(() => stream.writeSSE({ event: "outdated", data: "" }));
+			}
+			await body(stream, { run, coalesce, cleanup: (step) => undo.push(step) }, shown);
 			await closed;
 		} finally {
 			clearInterval(keepalive);
@@ -187,16 +203,32 @@ export function keptUntil(changed: Subscribe, render: () => Promise<string>) {
 }
 
 /**
- * Sends a part of a page as its event, when it differs from what was sent last. The first time it is sent whatever it
- * holds, nothing too: a page that reconnects may show an older one.
+ * Sends a part of a page as its event, with its ETag, unless the page shows it already: as it was sent last, or as the
+ * page said when it connected. One it did not name goes whatever it holds, nothing too.
  */
-function partSender(stream: SSEStreamingApi) {
-	const last = new Map<string, string>();
+function partSender(stream: SSEStreamingApi, shown: Shown) {
+	const sent = new Map(shown);
 	return async (event: string, data: string) => {
-		if (last.get(event) !== data) {
-			last.set(event, data);
-			await stream.writeSSE({ event, data });
+		const etag = etagOf(data);
+		if (sent.get(event) !== etag) {
+			sent.set(event, etag);
+			await stream.writeSSE({ event, data, id: etag });
 		}
+	};
+}
+
+/**
+ * Sends a conversation's transcript as its `entries` event, the blocks the page shows already by their names alone, and
+ * nothing at all when it shows them all, in order. The page names those it has as it connects, with a dot between.
+ */
+function transcriptSender(stream: SSEStreamingApi, shown: Shown) {
+	let sent = shown.get("entries");
+	return async (blocks: readonly TranscriptBlock[]) => {
+		const etags = blocks.map((block) => block.etag).join(".");
+		if (etags !== sent) {
+			await stream.writeSSE({ event: "entries", data: transcriptOf(blocks, new Set(sent?.split("."))) });
+		}
+		sent = etags;
 	};
 }
 
@@ -252,7 +284,8 @@ function shownKey(view: ConversationView, notes: NotesData): string {
 /**
  * Streams one conversation to a browser as rendered HTML snapshots.
  *
- * - `entries` carries the whole committed transcript, sent when an entry is added.
+ * - `entries` carries the committed transcript, sent when an entry is added: the blocks the page has already by their
+ *   names alone (`transcriptOf`).
  * - `live` carries what is happening now (the answer being written, running tools, queued messages).
  * - `sidebar` carries the conversation list, and `title` the header title, so a stored title appears in both at once;
  *   `thread-actions` the header's actions menu, which says whether the conversation is starred or archived.
@@ -262,11 +295,11 @@ function shownKey(view: ConversationView, notes: NotesData): string {
  *   header's button: sent when an entry is added or a run starts or ends, with the transcript, and when the notes may
  *   have changed, with the chrome. A file the person deleted sends the transcript again too, which shows it gone.
  *
- * Every event is a complete snapshot of its part, never a delta: a dropped event costs nothing, and a client that
- * reconnects simply receives the current state first. That is also how Pi Durable's views work. Each is drawn from the
- * whole transcript, the entries before a compaction included, which are read once (`wholeView`). The stream's one
- * compressor (`compressed`) keeps what it sent, so a snapshot nearly the same as the one before costs little more than
- * what changed.
+ * Every event is a complete snapshot of its part, never a delta, and a page that connects says what it shows, by its
+ * ETags: it receives what differs from the current state first, nothing when it is up to date, whether it has just
+ * opened or slept for a day. That is also how Pi Durable's views work. Each is drawn from the whole transcript, the
+ * entries before a compaction included, which are read once (`wholeView`). The stream's one compressor (`compressed`)
+ * keeps what it sent, so a snapshot nearly the same as the one before costs little more than what changed.
  */
 export function streamConversation(
 	c: Context,
@@ -275,13 +308,14 @@ export function streamConversation(
 	labels: ToolLabels,
 	chrome: ChromeSource,
 ) {
-	return runStream(c, `conversation ${conversation.id}`, async (stream, frames) => {
+	return runStream(c, `conversation ${conversation.id}`, async (stream, frames, shown) => {
 		const view = await viewState(conversation, context);
 		frames.cleanup(() => view.dispose());
 		if (stream.aborted) {
 			return;
 		}
-		const sendPart = partSender(stream);
+		const sendPart = partSender(stream, shown);
+		const sendTranscript = transcriptSender(stream, shown);
 		let lastEntries = "";
 		// The files the person deleted, which the transcript draws as gone: when they change, it is sent again.
 		let lastRemoved: string | undefined;
@@ -353,16 +387,16 @@ export function streamConversation(
 			await sendPart("spend", await chrome.spend());
 			const value = await wholeView(conversation, view.value);
 			const removed = (await chrome.panel()).removed.join("\n");
-			const shown = shownKey(value, await chrome.notes());
+			const excerpts = shownKey(value, await chrome.notes());
 			forks = await chrome.forks();
 			const forked = JSON.stringify(forks);
 			if (
 				(lastRemoved !== undefined && removed !== lastRemoved) ||
-				(lastShown !== undefined && shown !== lastShown) ||
+				(lastShown !== undefined && excerpts !== lastShown) ||
 				(lastForks !== undefined && forked !== lastForks)
 			) {
 				lastRemoved = removed;
-				lastShown = shown;
+				lastShown = excerpts;
 				lastForks = forked;
 				lastEntries = "";
 				await send(value);
@@ -370,7 +404,7 @@ export function streamConversation(
 			}
 			lastForks = forked;
 			lastRemoved = removed;
-			lastShown = shown;
+			lastShown = excerpts;
 			await sendPanel(value);
 		};
 
@@ -382,9 +416,8 @@ export function streamConversation(
 				const notes = await chrome.notes();
 				lastShown = shownKey(value, notes);
 				drawn = { authors: await chrome.authors(), library: context.library?.family.data };
-				await stream.writeSSE({
-					event: "entries",
-					data: await Entries({
+				await sendTranscript(
+					transcriptBlocks({
 						view: { ...value, forks: await forksNow(isBusy(value)) },
 						language,
 						labels,
@@ -396,8 +429,8 @@ export function streamConversation(
 						versions: await chrome.versions(value.entries),
 						requests: await requestsNow(value, true),
 						model: await chrome.model(),
-					}).toString(),
-				});
+					}),
+				);
 				// Listing every conversation is the costly part of a frame. This transcript only changes the list
 				// through its first-message title, which appears with the first entry; stored titles arrive through
 				// `chrome.subscribe`. So the chrome goes with the first snapshot (it may have changed while the page
@@ -423,17 +456,17 @@ export function streamConversation(
 
 /**
  * Streams a page that is not a conversation (the Notes page, a project's) or a note in the panel, as rendered HTML
- * snapshots: `render` gives every part by its event name, and each part is sent when it differs from what was sent
- * last. `subscribe` says when they may have changed. Like a conversation's stream, a reconnecting client gets every
- * part first.
+ * snapshots: `render` gives every part by its event name, and each part is sent when it differs from what the page
+ * shows. `subscribe` says when they may have changed. Like a conversation's stream, a page that connects gets first
+ * what it does not have.
  */
 export function streamSnapshots(
 	c: Context,
 	what: string,
 	source: { render(): Promise<Record<string, string>>; subscribe: Subscribe },
 ) {
-	return runStream(c, what, async (stream, frames) => {
-		const sendPart = partSender(stream);
+	return runStream(c, what, async (stream, frames, shown) => {
+		const sendPart = partSender(stream, shown);
 		const send = async () => {
 			for (const [event, data] of Object.entries(await source.render())) {
 				await sendPart(event, data);

@@ -51,8 +51,8 @@ test("a message with files shows them above its text: an image opens in the view
 	assert.ok(filesOnly.includes("facture été.docx"));
 	assert.ok(!filesOnly.includes("bubble-own"), "a message of files alone has no empty bubble");
 	// The page follows a new message only until its top, files included, reaches the top of the screen.
-	assert.match(out, /<div class="own-message [^"]*" id="message-\d+"><ul class="message-files"/);
-	assert.match(filesOnly, /<div class="own-message [^"]*" id="message-\d+"><ul class="message-files"/);
+	assert.match(out, /<div id="message-\d+" [^>]*class="own-message [^"]*"><ul class="message-files"/);
+	assert.match(filesOnly, /<div id="message-\d+" [^>]*class="own-message [^"]*"><ul class="message-files"/);
 });
 
 test("a file the assistant handed over is a card where it handed it over, between what it wrote before and after", async () => {

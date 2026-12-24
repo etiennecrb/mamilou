@@ -13,6 +13,7 @@ import { type Language, t } from "../i18n.ts";
 import { ArrowLeftIcon, DownloadIcon, ListIcon, ShareIcon, XIcon } from "./icons.tsx";
 import { NoteRegion } from "./note.tsx";
 import { PanelBody, PanelCount, type PanelData } from "./panel-overview.tsx";
+import { LivePart } from "./parts.tsx";
 
 /**
  * The header's button that opens and closes the panel, left of the conversation's menu: a list, with the plan's
@@ -35,9 +36,9 @@ export function PanelToggle({ plan, language }: { plan?: readonly PlanStep[]; la
 		>
 			<ListIcon />
 			<span class="sr-only">{label}</span>
-			<span id="panel-progress" class="contents" sse-swap="progress">
+			<LivePart part="progress" tag="span" id="panel-progress" class="contents">
 				<PanelCount plan={plan} language={language} />
-			</span>
+			</LivePart>
 		</button>
 	);
 }
@@ -110,7 +111,7 @@ export function Panel({
 				<PaneHeader language={language}>
 					<h2 class="panel-title">{t(language, "details")}</h2>
 				</PaneHeader>
-				<div id="panel-body" class="panel-scroll" sse-swap="panel" hx-swap="morph:innerHTML">
+				<LivePart part="panel" id="panel-body" class="panel-scroll">
 					<PanelBody
 						conversation={conversation}
 						data={data}
@@ -120,7 +121,7 @@ export function Panel({
 						labels={labels}
 						language={language}
 					/>
-				</div>
+				</LivePart>
 			</div>
 			<PanelViewer language={language} back />
 			<NotePane language={language} back />

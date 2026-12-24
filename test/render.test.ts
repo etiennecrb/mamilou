@@ -746,14 +746,14 @@ test("the reader's own messages open an editor, and a message with other version
 		assert.match(
 			out,
 			new RegExp(
-				`id="message-${entry}">[\\s\\S]*?<div class="bubble-own" data-hold="true" data-text="${text}">[\\s\\S]*?<button type="button" class="message-actions" data-message-actions="true" aria-haspopup="menu" aria-controls="message-menu" aria-expanded="false" aria-label="Message actions"></button>`,
+				`id="message-${entry}" [^>]*>[\\s\\S]*?<div class="bubble-own" data-hold="true" data-text="${text}">[\\s\\S]*?<button type="button" class="message-actions" data-message-actions="true" aria-haspopup="menu" aria-controls="message-menu" aria-expanded="false" aria-label="Message actions"></button>`,
 			),
 		);
 	}
 	assert.match(
 		out,
 		new RegExp(
-			`<div class="own-message flex flex-col items-end gap-2 " id="message-${mine.id}">[\\s\\S]*?<form class="message-editor" data-edit="true" hx-post="/c/4/messages/${mine.id}/edit" hx-disabled-elt="find button\\[type=submit\\]"><textarea class="textarea" name="text" rows="3" required="" aria-label="Edit message">for &lt;six&gt;</textarea><input type="hidden" name="requestId" value=""/>`,
+			`<div id="message-${mine.id}" data-etag="[^"]+" class="own-message flex flex-col items-end gap-2 ">[\\s\\S]*?<form class="message-editor" data-edit="true" hx-post="/c/4/messages/${mine.id}/edit" hx-disabled-elt="find button\\[type=submit\\]"><textarea class="textarea" name="text" rows="3" required="" aria-label="Edit message">for &lt;six&gt;</textarea><input type="hidden" name="requestId" value=""/>`,
 		),
 	);
 	assert.match(
@@ -892,7 +892,7 @@ test("an answered turn ends with a toolbar: back to its start, then its actions 
 	assert.match(
 		out,
 		new RegExp(
-			`<div class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="answer-actions"><button class="btn copy-button" data-variant="ghost" data-size="icon-sm" type="button" data-copy="Looking\\.\n\nDone\\." aria-label="Copy answer" data-tooltip="Copy answer" data-copied-label="Copied" data-side="top"><svg[^>]*>.*?</svg><svg[^>]*>.*?</svg></button><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-read" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\." data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"><span class="speak-start"><svg[^>]*>.*?</svg><span class="sr-only">Read aloud</span></span><span class="speak-stop"><svg[^>]*>.*?</svg><span class="sr-only">Stop reading</span></span></button><p class="answer-note">Worked for 36 seconds · 23 Oct, 22:29</p></div><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-more" data-answer-actions="true" aria-haspopup="menu" aria-controls="answer-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button></div></div>`,
+			`<div id="turn-\\d+" data-etag="[^"]+" class="turn space-y-3">.*<div class="answer-toolbar"><button[^>]*data-to-start[^>]*aria-label="Back to the start" data-tooltip="Back to the start" data-side="top" data-align="start">.*?</button><div class="answer-actions"><button class="btn copy-button" data-variant="ghost" data-size="icon-sm" type="button" data-copy="Looking\\.\n\nDone\\." aria-label="Copy answer" data-tooltip="Copy answer" data-copied-label="Copied" data-side="top"><svg[^>]*>.*?</svg><svg[^>]*>.*?</svg></button><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-read" data-speak="answer-${done.id}" data-lang="en" data-code-label="Code block\\." data-tooltip="Read aloud" data-reading-tooltip="Stop reading" data-side="top"><span class="speak-start"><svg[^>]*>.*?</svg><span class="sr-only">Read aloud</span></span><span class="speak-stop"><svg[^>]*>.*?</svg><span class="sr-only">Stop reading</span></span></button><p class="answer-note">Worked for 36 seconds · 23 Oct, 22:29</p></div><button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${done.id}-more" data-answer-actions="true" aria-haspopup="menu" aria-controls="answer-menu" aria-expanded="false" aria-label="More" data-tooltip="More" data-side="top" data-align="start"><svg[^>]*>.*?</svg></button></div></div>`,
 			"s",
 		),
 	);
@@ -956,7 +956,9 @@ const compaction = () => ({
 });
 
 /** The summary's divider, which a transcript drawn before the compaction did not have. */
-const SUMMARIZED = new RegExp(`<div class="[^"]*"><hr[^>]*><span>${t("en", "summarized")}</span><hr[^>]*></div>`);
+const SUMMARIZED = new RegExp(
+	`<div id="divider-\\d+" data-etag="[^"]+" class="[^"]*"><hr[^>]*><span>${t("en", "summarized")}</span><hr[^>]*></div>`,
+);
 
 test("the messages before a compaction stay above its divider, and a turn it cut stays one turn after it", async () => {
 	const report = { sha: "c".repeat(64), name: "Trip.pdf", size: 5300, type: "application/pdf", origin: "artifact" };

@@ -28,10 +28,11 @@ import "./usage.js";
 import "./speech.js";
 import { focusComposer, freshRequestId, pruneDrafts, restoreDraft, syncEmpty } from "./composer.js";
 import { syncOnline } from "./connection.js";
+import { syncStreams } from "./live.js";
 import { applyPageFilter } from "./notes.js";
 import { markOpenNote, syncPanel } from "./panel.js";
 import { applyTheme } from "./settings.js";
-import { restoreSidebarScroll, syncSidebarToggles, syncThreadList } from "./sidebar.js";
+import { restoreSidebarScroll, syncSidebarToggles, syncThreads } from "./sidebar.js";
 import { openAtEnd, reopenDetails, syncBusy } from "./transcript.js";
 
 // The page as it opens: its theme, the composer's draft and caret, what the stream keeps up to date, the sidebar
@@ -48,11 +49,12 @@ document.addEventListener("DOMContentLoaded", () => {
 	syncOnline();
 	syncEmpty();
 	reopenDetails();
-	syncThreadList();
+	syncThreads();
 	applyPageFilter();
 	markOpenNote();
 	restoreSidebarScroll();
 	syncSidebarToggles();
 	syncPanel();
 	openAtEnd();
+	syncStreams();
 });

@@ -366,6 +366,18 @@ test("the routes kept for pages opened before the draft page existed are gone", 
 	assert.equal((await app.fetch(post)).status, 404);
 });
 
+test("a page open since before its stream was a POST is sent an element that has it load again", async () => {
+	const app = createApp(fakeAgent().agent);
+	const get = (path: string, headers: Record<string, string>) =>
+		app.fetch(new Request(`http://localhost${path}`, { headers }));
+	const stream = await get("/c/7/stream", { Accept: "text/event-stream" });
+	assert.equal(stream.headers.get("content-type"), "text/event-stream");
+	const [, asked = ""] =
+		/^event: sidebar\ndata: <i hx-get="([^"]+)" hx-trigger="load"><\/i>\n\n$/.exec(await stream.text()) ?? [];
+	assert.equal((await get(asked, { "HX-Request": "true" })).headers.get("hx-refresh"), "true");
+	assert.equal((await get("/c/7/abort", { "HX-Request": "true" })).status, 404);
+});
+
 test("the draft page renders, and a conversation route 404s for a malformed or unknown id", async () => {
 	const asked: unknown[] = [];
 	const agent = fake({
@@ -385,11 +397,12 @@ test("the draft page renders, and a conversation route 404s for a malformed or u
 	assert.equal(draft.headers.get("cache-control"), "no-store");
 	assert.match(await draft.text(), /hx-post="\/new\/messages"/);
 
-	for (const path of ["/c/abc", "/c/0", "/c/7", "/c/7/stream"]) {
+	for (const path of ["/c/abc", "/c/0", "/c/7"]) {
 		assert.equal((await app.fetch(new Request(`http://localhost${path}`))).status, 404, path);
 	}
-	const abort = new Request("http://localhost/c/7/abort", { method: "POST", headers: { "hx-request": "true" } });
-	assert.equal((await app.fetch(abort)).status, 404);
+	for (const path of ["/c/7/stream", "/c/7/abort"]) {
+		assert.equal((await app.fetch(action(path))).status, 404, path);
+	}
 	assert.deepEqual(asked, [7, 7, 7], "a malformed id never reaches the agent");
 });
 
@@ -416,7 +429,8 @@ test("a page's stream comes compressed with brotli, each event decoded as it arr
 	);
 	const response = await app.fetch(
 		new Request("http://localhost/notes/stream", {
-			headers: { Accept: "text/event-stream", "Accept-Encoding": "gzip, deflate, br, zstd" },
+			method: "POST",
+			headers: { "HX-Request": "true", "Accept-Encoding": "gzip, deflate, br, zstd" },
 		}),
 	);
 	assert.equal(response.headers.get("content-encoding"), "br");
@@ -499,8 +513,9 @@ test("pin, unpin, archive and unarchive change the thread and answer with the li
 		assert.equal(response.status, 200, change);
 		const list = await response.text();
 		assert.match(list, /^<div class="thread-list/);
-		// The page the request came from keeps its open row marked.
-		assert.match(list, /href="\/c\/2" aria-current="page"/);
+		// The same for every page, which marks its open row itself.
+		assert.match(list, /href="\/c\/2"/);
+		assert.doesNotMatch(list, /aria-current/);
 	}
 	assert.deepEqual(calls, [
 		["change", 2, "pin"],
@@ -958,7 +973,7 @@ test("the Documents page lists every library with a sandbox, and a description e
 			}),
 		);
 	const page = await (await app.fetch(new Request("http://localhost/library"))).text();
-	assert.match(page, /<div id="notes-main"[^>]*sse-swap="notes"[^>]*data-refresh="\/library\/main"/);
+	assert.match(page, /<div id="notes-main"[^>]*data-refresh="\/library\/main" data-live="notes"/);
 	assert.match(page, /<input id="page-search" type="search" placeholder="Search documents"/);
 	assert.match(page, /id="library-title-2"/);
 	assert.match(page, /<a href="\/projects\/9">Kitchen<\/a>/);

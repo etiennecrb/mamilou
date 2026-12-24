@@ -77,10 +77,9 @@ function holdsForm(node) {
 	return form !== undefined && form !== answered && ((refreshing && open !== undefined) || unsaved(form));
 }
 
-// A snapshot can morph one menu item into another: an answer's menu loses Ask again and Branch from here while a run
-// goes on, and the ids Basecoat gave its items when it opened throw the matching off, so Copy answer can be drawn from
-// what was Ask again. htmx bound that item's request to the node, and a click would send it: htmx looks at the node
-// again, which drops a request its attributes no longer name.
+// A morph can make one button of another: a conversation's menu loses Star as it is archived, and the item after it can
+// be drawn from what was Star. htmx bound that item's request to the node, and a click would send it: htmx looks at the
+// node again, which drops a request its attributes no longer name.
 const REQUEST = "[hx-get], [hx-post], [hx-put], [hx-patch], [hx-delete]";
 function dropRequest(node, next) {
 	if (node.matches?.(REQUEST) && !next.matches?.(REQUEST)) {
@@ -98,16 +97,34 @@ function noteDrawn(node, next) {
 	}
 }
 
+// What the page shows as the server draws it now stays as it is, with all the reader did in it: a block of the
+// transcript whose ETag has not changed, which the stream names without drawing it again (src/server/stream.ts).
+const isCurrent = (node, next) => node.dataset?.etag !== undefined && node.dataset.etag === next.dataset.etag;
+
+/**
+ * Adds to `node`, a text, what `next` has after the same words, and says so: an answer being written grows so, and
+ * the words the reader selected in it stay selected.
+ */
+function grows(node, next) {
+	if (node.nodeType !== Node.TEXT_NODE || !next.data.startsWith(node.data)) {
+		return false;
+	}
+	if (next.data.length > node.data.length) {
+		node.appendData(next.data.slice(node.data.length));
+	}
+	return true;
+}
+
 if (window.Idiomorph) {
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
 	callbacks.beforeNodeRemoved = (node) => !isOpenEditor(node);
 	callbacks.beforeNodeMorphed = (node, next) => {
-		if (showsWords(node) || holdsForm(node)) {
+		if (isCurrent(node, next) || showsWords(node) || holdsForm(node)) {
 			return false;
 		}
 		dropRequest(node, next);
 		noteDrawn(node, next);
-		return true;
+		return !grows(node, next);
 	};
 }

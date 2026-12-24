@@ -142,7 +142,7 @@ test("the usage page lists this month by person and by day, its budget alerts, a
 		const page = shown(await (await get(owner, "/usage/main")).text());
 		// This month's own address, which a budget alert opens, is its live page, forms and all.
 		assert.equal(shown(await (await get(owner, "/usage/2027-06/main")).text()), page);
-		assert.match(await (await get(owner, "/usage/2027-06")).text(), /sse-connect="\/usage\/2027-06\/stream"/);
+		assert.match(await (await get(owner, "/usage/2027-06")).text(), /data-stream="\/usage\/2027-06\/stream"/);
 		assert.match(page, /This month passed 80% of the budget on 3 June\./);
 		assert.match(page, /This month passed 100% of the budget on 3 June\./);
 		assert.match(page, /<span id="usage-month">June 2027<\/span>/);
@@ -383,7 +383,7 @@ test("a conversation that has cost its warning's amount says so above its compos
 		await me.share(id, true);
 		const { spent } = await me.conversationSpend(id);
 		assert.ok(spent > 0);
-		const warning = (html: string) => /<div id="spend-warning" sse-swap="spend">(.*?)<\/div>/s.exec(html)?.[1];
+		const warning = (html: string) => /<div id="spend-warning"[^>]*>(.*?)<\/div>/s.exec(html)?.[1];
 
 		await usage.setLimits({ warnAt: spent });
 		for (const person of [OWNER, OTHER]) {

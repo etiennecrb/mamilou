@@ -35,6 +35,7 @@ import {
 } from "./icons.tsx";
 import { markdown } from "./markdown.ts";
 import { ActionsMenu } from "./menu.tsx";
+import { LivePart } from "./parts.tsx";
 
 /** The conversations a version can name, by id: their titles. One missing from it was deleted. */
 export type Titles = ReadonlyMap<number, string>;
@@ -489,16 +490,16 @@ export function NoteRegion({ id, children }: { id?: number; children: Child }) {
 		return <div id="note-panel">{children}</div>;
 	}
 	return (
-		<div
+		<LivePart
+			part="note"
 			id="note-panel"
 			data-note-id={String(id)}
-			sse-connect={`${notePath(id)}/stream`}
-			sse-swap="note"
+			data-stream={`${notePath(id)}/stream`}
 			hx-target="this"
 			hx-swap="morph:innerHTML"
 		>
 			{children}
-		</div>
+		</LivePart>
 	);
 }
 

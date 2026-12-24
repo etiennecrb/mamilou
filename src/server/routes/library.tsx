@@ -40,7 +40,7 @@ export function libraryRoutes(app: Hono<Env>): void {
 		);
 	});
 	app.get("/library/main", async (c) => c.html((await documentsView(c)).main));
-	app.get("/library/stream", (c) =>
+	app.post("/library/stream", (c) =>
 		streamSnapshots(c, "the documents", {
 			render: async () => ({ sidebar: await renderThreads(c), notes: (await documentsView(c)).main }),
 			subscribe: notesChanged(c),

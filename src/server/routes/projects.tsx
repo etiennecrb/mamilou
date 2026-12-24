@@ -39,12 +39,12 @@ export function projectRoutes(app: Hono<Env>): void {
 		return pageResponse(c, <ProjectsPage {...frame} notes={view.data} title={title} main={raw(view.main)} />);
 	});
 	app.get("/projects/main", async (c) => c.html((await projectsView(c, await listOf(c))).main));
-	app.get("/projects/stream", (c) =>
+	app.post("/projects/stream", (c) =>
 		streamSnapshots(c, "the projects", {
 			render: async () => {
 				const conversations = await listOf(c);
 				return {
-					sidebar: await renderThreads(c, { project: "all" }, conversations),
+					sidebar: await renderThreads(c, conversations),
 					notes: (await projectsView(c, conversations)).main,
 				};
 			},
@@ -91,7 +91,7 @@ export function projectRoutes(app: Hono<Env>): void {
 		const view = await projectView(c, numberParam(c, "id"), await listOf(c));
 		return view === undefined ? c.notFound() : c.html(view.main);
 	});
-	app.get("/projects/:id{[0-9]+}/stream", (c) => {
+	app.post("/projects/:id{[0-9]+}/stream", (c) => {
 		const id = numberParam(c, "id");
 		if (id === undefined) {
 			return c.notFound();
@@ -99,7 +99,7 @@ export function projectRoutes(app: Hono<Env>): void {
 		return streamSnapshots(c, `project ${id}`, {
 			render: async (): Promise<Record<string, string>> => {
 				const conversations = await listOf(c);
-				const sidebar = await renderThreads(c, { project: id }, conversations);
+				const sidebar = await renderThreads(c, conversations);
 				const view = await projectView(c, id, conversations);
 				if (view === undefined) {
 					return { sidebar };
