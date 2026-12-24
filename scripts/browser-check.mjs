@@ -975,6 +975,47 @@ function sleepAndWake(page) {
 }
 
 /**
+ * When the sign-in ended while the phone slept, the page says so to a reader who is writing, with a link to sign in
+ * again, and what they wrote in the composer is there once they did. `context` is one whose requests can be answered.
+ */
+async function checkSignedOut({ context, url, name, at, check }) {
+	at("coming back once the sign-in ended");
+	const page = await open(context, url);
+	const words = page.locator("#composer textarea");
+	await words.fill("written before the sign-in ended");
+	await page.route("**/stream", (route) => route.fulfill({ status: 401 }));
+	await sleepAndWake(page);
+	const toast = page.locator("#toaster .toast:not([aria-hidden=true])");
+	const said = await toast
+		.locator("h2")
+		.textContent({ timeout: 5000 })
+		.catch(() => undefined);
+	const title = await page.locator("#toaster").getAttribute("data-signed-out-title");
+	await page.evaluate(() => {
+		let online = false;
+		Object.defineProperty(navigator, "onLine", { configurable: true, get: () => online });
+		window.dispatchEvent(new Event("offline"));
+		online = true;
+		window.dispatchEvent(new Event("online"));
+	});
+	const again = await toast
+		.getByText(title)
+		.waitFor({ timeout: 5000 })
+		.then(() => true)
+		.catch(() => false);
+	await page.unroute("**/stream");
+	await Promise.all([page.waitForEvent("load"), toast.locator("a").evaluate((link) => link.click())]);
+	const kept = await words.inputValue();
+	check(
+		`${name}: a page whose sign-in ended says so, after a tunnel too, and keeps the draft through the next one`,
+		said?.trim() === title && again && kept === "written before the sign-in ended",
+		JSON.stringify({ said, again, kept }),
+	);
+	await words.fill("");
+	await page.close();
+}
+
+/**
  * A page shown again after a while, on a phone that slept say, connects again for what it missed and stays as the
  * reader left it: what they were writing in the open question's card `page` shows, in a message's editor or in a
  * dialog, and an open dialog itself. The transcript it shows is not sent again.
@@ -2482,6 +2523,7 @@ async function sweep(
 	const option = asking.locator("#entries form[data-ask] button.ask-option").first();
 	await option.waitFor({ timeout: 15_000 });
 	await checkWaking({ page: asking, name, at, check });
+	await checkSignedOut({ context: unworked, url: asking.url(), name, at, check });
 	await option.waitFor({ timeout: 15_000 });
 	await option.click();
 	await idle(asking);
