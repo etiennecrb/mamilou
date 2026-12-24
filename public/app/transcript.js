@@ -411,9 +411,11 @@ document.addEventListener(
 			const distance = endOf(el) - top;
 			// Content that got shorter pulls the position up, to its new end or to where the browser keeps what was in
 			// view (an answered question card folding into its record, a turn drawn shorter than guessed): the browser's
-			// doing, not the reader's, so it neither stops following nor drops the question it stops at. With a finger
-			// on the transcript, any move is the reader's.
-			const pulled = !touching && top < lastTop && (distance < 1 || el.scrollHeight < lastHeight);
+			// doing, not the reader's, so it neither stops following nor drops the question it stops at. It never moves
+			// further than the content shrank: a reader who jumps back to turns drawn for the first time, which shrink as
+			// they come into view, does. With a finger on the transcript, any move is the reader's.
+			const shrank = lastHeight - el.scrollHeight;
+			const pulled = !touching && top < lastTop && (distance < 1 || lastTop - top <= shrank + 1);
 			if (!pulled) {
 				// The reader's own scroll: up and away from the end stops following, back at the end resumes it.
 				follow = distance < NEAR_END && !(top < lastTop && distance > 1);
