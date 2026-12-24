@@ -217,16 +217,29 @@ function partSender(stream: SSEStreamingApi, shown: Shown) {
 	};
 }
 
+/** How many blocks of a transcript an event draws at most, so that a phone stays free as it draws a long one. */
+const PIECE = 20;
+
 /**
  * Sends a conversation's transcript as its `entries` event, the blocks the page shows already by their names alone, and
- * nothing at all when it shows them all, in order. The page names those it has as it connects, with a dot between.
+ * nothing at all when it shows them all, in order. The page names those it has as it connects, with a dot between. A
+ * page that lacks many, as one that just opened on the end of a long conversation, gets them a piece at a time, the
+ * last first: an event for each, whole too, with the places of those that come after.
  */
 function transcriptSender(stream: SSEStreamingApi, shown: Shown) {
 	let sent = shown.get("entries");
 	return async (blocks: readonly TranscriptBlock[]) => {
 		const etags = blocks.map((block) => block.etag).join(".");
 		if (etags !== sent) {
-			await stream.writeSSE({ event: "entries", data: transcriptOf(blocks, new Set(sent?.split("."))) });
+			const had = new Set(sent?.split("."));
+			const lacking = blocks.filter(({ etag }) => !had.has(etag));
+			do {
+				const piece = new Set(lacking.splice(-PIECE));
+				await stream.writeSSE({ event: "entries", data: transcriptOf(blocks, had, piece) });
+				for (const { etag } of piece) {
+					had.add(etag);
+				}
+			} while (lacking.length > 0);
 		}
 		sent = etags;
 	};

@@ -10,15 +10,16 @@
 // document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
 // rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page shown
 // again after a while, which catches up and stays as its reader left it, the draft page the browser kept, which starts
-// again, what goes on and what waits as the reader goes from page to page, a menu as a popover or, on a touch screen, a
-// sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on
-// a phone, and a message's editor, opened from its menu by a long press on a touch screen, and kept while an answer
-// runs; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop,
-// a conversation with long content that slides nothing sideways, and no toast as a page comes back to the foreground
-// while its stream reconnects; and a person removed from the family once their address was typed, in a dialog whose
-// list shows when more is below, and the notice that says so, which a finger pushes up and away. What a context changes
-// is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`). Before them, it
-// counts what a letter typed in a long conversation costs (`checkCost`).
+// again, what goes on and what waits as the reader goes from page to page, a long conversation that opens on its last
+// words, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
+// timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
+// press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
+// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
+// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
+// once their address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a
+// finger pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the
+// contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs
+// (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -101,9 +102,16 @@ async function open(context, url, watch) {
 	await page.goto(url);
 	await page.waitForLoadState("load");
 	await page.waitForTimeout(300);
+	await whole(page);
 	steps.set(context, `on ${new URL(url).pathname}`);
 	return page;
 }
+
+/** Once `page` has its whole transcript: the first turns of a long conversation come after its page. */
+const whole = (page, timeout = 5000) =>
+	page
+		.waitForFunction(() => document.querySelector("#entries .transcript > :empty") === null, null, { timeout })
+		.catch(() => {});
 
 /** What each context was last doing, so a sweep that never settles says where it stopped. */
 const steps = new WeakMap();
@@ -509,6 +517,9 @@ async function seed(browser, base) {
 	return { withFile, withScreen, withLong, overflowing: await overflowingEntries() };
 }
 
+/** How many messages the long conversation of each context has: more than its page opens with (src/ui/chat.tsx). */
+const LONG = 12;
+
 /**
  * What a context checked at once with others changes, of its own so that it never meets theirs: a list whose box it
  * ticks, and a long conversation it renames and edits in, whose messages in the middle get corrected. The last asks
@@ -520,8 +531,8 @@ async function ownFixtures(browser, base, slot) {
 	const list = `${slot} errands list`;
 	await (await send(context, base, `add eggs to my ${list}`)).close();
 	const lengthy = await send(context, base, "message 1 of a long conversation");
-	for (let index = 2; index <= 8; index++) {
-		const text = index === 8 ? "and what time is it?" : `message ${index} of a long conversation`;
+	for (let index = 2; index <= LONG; index++) {
+		const text = index === LONG ? "and what time is it?" : `message ${index} of a long conversation`;
 		await lengthy.fill("#composer textarea[name=text]", text);
 		await lengthy.keyboard.press("Enter");
 		await lengthy.waitForFunction(
@@ -1712,6 +1723,115 @@ function silentVoice() {
 	});
 	Object.defineProperty(window, "speechSynthesis", { configurable: true, value: synth });
 	window.SpeechSynthesisUtterance = class extends EventTarget {};
+}
+
+/** Makes a page keep nothing in view in place by itself as what is above changes height, as Safari does before 27. */
+const withoutAnchoring = () => {
+	const { supports } = CSS;
+	CSS.supports = (...asked) => !asked[0].includes("overflow-anchor") && supports.apply(CSS, asked);
+	const sheet = new CSSStyleSheet();
+	sheet.replaceSync("* { overflow-anchor: none !important; content-visibility: visible !important; }");
+	document.adoptedStyleSheets = [sheet];
+};
+
+/**
+ * Goes up `page`'s transcript a little at a time, from its end to its start: how far what the reader sees moved at each
+ * step but by their own scroll, for the turns above that take their own heights as they come near.
+ */
+const jumpsGoingUp = (page) =>
+	page.evaluate(async () => {
+		const el = document.getElementById("scroller");
+		const drawn = () =>
+			new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))));
+		el.scrollTop = el.scrollHeight;
+		await drawn();
+		const jumps = [];
+		while (el.scrollTop > 0) {
+			const middle = innerHeight / 2;
+			const seen = [...document.querySelectorAll("#entries .transcript > *")].find(
+				(block) => block.getBoundingClientRect().bottom > middle,
+			);
+			const before = seen.getBoundingClientRect().top;
+			const by = Math.min(150, el.scrollTop);
+			el.scrollTop -= by;
+			await drawn();
+			jumps.push(Math.round(seen.getBoundingClientRect().top - before - by));
+		}
+		return jumps;
+	});
+
+/**
+ * The context's own long conversation, `path`, opens on its last words, the others' places above them. Its stream, held
+ * back here, then brings those before in their places, and what the reader sees stays where it is, at the end or
+ * further up, whether the browser sees to that or the page does. So it does as they go up to the start.
+ */
+async function checkOpening({ context, base, path, name, at, check }) {
+	at("opening a long conversation");
+	const rounds = [];
+	let jumps;
+	for (const { up, anchoring } of [
+		{ up: 0, anchoring: true },
+		{ up: 150, anchoring: true },
+		{ up: 150, anchoring: false },
+	]) {
+		const page = await context.newPage();
+		if (!anchoring) {
+			await page.addInitScript(withoutAnchoring);
+		}
+		let bring;
+		const held = new Promise((resolve) => {
+			bring = resolve;
+		});
+		await page.route(`${base}${path}/stream`, async (route) => {
+			await held;
+			await route.continue();
+		});
+		await page.goto(`${base}${path}`);
+		await page.waitForTimeout(300);
+		// The page holds the end as it opens, until the reader touches anything.
+		await page.keyboard.press("Shift");
+		await page.evaluate((by) => {
+			document.getElementById("scroller").scrollTop -= by;
+		}, up);
+		await page.waitForTimeout(100);
+		const seen = () =>
+			page.evaluate(() => {
+				const messages = document.querySelectorAll("#entries .own-message");
+				return {
+					messages: messages.length,
+					first: messages[0].textContent.includes("message 1 of a long conversation"),
+					places: document.querySelectorAll("#entries .transcript > :empty").length,
+					last: messages[messages.length - 1].textContent.includes("and what time is it?"),
+					at: Math.round(messages[messages.length - 1].getBoundingClientRect().top),
+				};
+			});
+		const opened = await seen();
+		bring();
+		await whole(page, 10_000);
+		await page.waitForTimeout(200);
+		rounds.push({ opened, whole: await seen() });
+		jumps ??= await jumpsGoingUp(page);
+		await page.close();
+	}
+	check(
+		`${name}: a long conversation opens on its last words, and those before come above without moving them`,
+		rounds.every(
+			({ opened, whole }) =>
+				opened.last &&
+				opened.places > 0 &&
+				!opened.first &&
+				whole.first &&
+				whole.places === 0 &&
+				whole.messages === opened.messages &&
+				Math.abs(whole.at - opened.at) <= 1,
+		),
+		JSON.stringify(rounds),
+	);
+	check(
+		`${name}: a reader who goes up a long conversation sees it move by their own scroll alone`,
+		jumps.length > 3 && jumps.every((jump) => Math.abs(jump) <= 1),
+		JSON.stringify(jumps),
+	);
 }
 
 /**
@@ -2970,6 +3090,7 @@ async function sweep(
 	await checkPageSearch({ page: noting, base, name, at, check });
 	await checkLibrary({ context: unworked, base, name, at, check });
 	await checkKept({ context: unworked, base, name, at, check });
+	await checkOpening({ context: unworked, base, path: withLength, name, at, check });
 	await checkGoing({
 		context: unworked,
 		engine,

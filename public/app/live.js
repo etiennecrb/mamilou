@@ -216,7 +216,13 @@ function draw() {
 		one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
 	);
 	arrived.clear();
+	// A long transcript comes in pieces, and is drawn one a frame while the live part, which goes with it, has nothing new.
+	const whole = document.hidden || parts.some(([part]) => part.dataset.live === "live");
 	for (const [part, versions] of parts) {
+		const later = whole ? [] : versions.splice(1);
+		if (later.length > 0) {
+			arrived.set(part, later);
+		}
 		// One of a view left meanwhile comes again as that view shows again: its ETag says what it has.
 		if (document.contains(part) && say("live:before", part, { cancelable: true })) {
 			if (isTranscript(part)) {
@@ -232,6 +238,9 @@ function draw() {
 	// rather than spend all its time on the answer being written.
 	setTimeout(() => {
 		restUntil = performance.now() + 2 * (performance.now() - started);
+		if (arrived.size > 0) {
+			drawSoon();
+		}
 	});
 }
 

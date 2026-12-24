@@ -157,6 +157,21 @@ test("a conversation's page names the parts its stream keeps current, by what ea
 	assert.deepEqual(parts, ["sidebar", "title", "progress", "thread-actions", "live", "spend", "panel"]);
 });
 
+test("a long conversation's page opens on its last messages and answers, with the places of those before", async () => {
+	const entries = Array.from({ length: 15 }, (_, index) => [user(`question ${index}`), assistant(`answer ${index}`)]);
+	const open = { id: 1 as ChatSummary["id"], view: view(entries.flat()) };
+	const page = await html(ConversationPage({ ...frame, labels: {}, open }));
+	const [transcript = ""] = /<div class="transcript".*?<div id="live"/s.exec(page) ?? [];
+	const places = [...transcript.matchAll(/<div id="(message|turn)-\d+" class="(own-message|turn)"><\/div>/g)];
+	assert.deepEqual(
+		places.map(([, kind, name]) => `${kind} ${name}`),
+		Array.from({ length: 5 }, () => ["message own-message", "turn turn"]).flat(),
+	);
+	assert.equal(transcript.match(/ data-etag="/g)?.length, 20, "the stream knows the others are lacking: none is named");
+	assert.doesNotMatch(transcript, /question 4|answer 4/);
+	assert.match(transcript, /question 5.*answer 5.*question 14.*answer 14/s);
+});
+
 test("a page says what is around its view, the same on each page until the reader or the language changes, and its build", async () => {
 	const around = {
 		...frame,
