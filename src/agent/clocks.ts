@@ -4,15 +4,18 @@
 // app's own, made at the first start, which is never listed, never taken as a new chat and never purged
 // (`visibility: "app"`).
 //
-// A schedule's clock (`app.schedule-clock`) opens each run in the commit that arms its next sleep: the run's
-// conversation, its line on the Scheduled page, and its task (`app.schedule-run`), which sends the schedule's message,
+// A schedule's clock (`routines.clock`) opens each run in the commit that arms its next sleep: the run's
+// conversation, its line on the Scheduled page, and its task (`routines.run`), which sends the schedule's message,
 // waits for the answer, after a restart too, records how it went and tells whom it concerns. A run more than LATE_MS
 // late, the app down meanwhile, is skipped and says so: a clock never runs twice to catch up. A schedule changed or
 // paused gets a new clock in the commit that changes it, and its old one, which finds another clock named on waking,
 // stops; the caller aborts it too, so it does not sleep on.
 //
-// The app's own jobs (`app.job`) are code, not conversations: each changes its documents in the commit that arms its
+// The app's own jobs (`jobs.clock`) are code, not conversations: each changes its documents in the commit that arms its
 // next sleep, as emptying the notes' trash does.
+//
+// A task is named after its extension: a schedule's two go in the schedules' (`schedule-tools.ts`), and the jobs' in
+// `jobs`, made here, which also names the document that holds the clocks' conversation (`jobs.home`).
 
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -21,7 +24,6 @@ import {
 	defineDoc,
 	defineExtension,
 	defineTask,
-	type Extension,
 	type Harness,
 	type NextTaskState,
 	type TaskId,
@@ -47,7 +49,7 @@ import { DAY_MS } from "./zone.ts";
 
 /** The app's own conversation, which owns the clocks, by its id, once made. */
 const Clocks = defineDoc<{ conversation?: number }>({
-	kind: "app.clocks",
+	kind: "jobs.home",
 	version: 1,
 	scope: "session",
 	initial: () => ({}),
@@ -119,7 +121,10 @@ function isBroken({ state, restarts = 0 }: TaskRecord<unknown, unknown, unknown>
 		: restarts >= DEFAULT_RESTART_LIMIT;
 }
 
-/** The app's clocks over `host`: their tasks, to install, and what arms them. */
+/**
+ * The app's clocks over `host`, and what arms them: `jobs`, the extension of the app's own jobs, and `scheduleTasks`,
+ * a schedule's clock and its runs, which go in the extension of the schedules (`schedule-tools.ts`).
+ */
 export function clocks(host: ClockHost) {
 	const { timeZone } = host;
 
@@ -127,7 +132,7 @@ export function clocks(host: ClockHost) {
 	async function openRun(tx: Tx, schedule: Schedule, due: number, now: number, by?: string): Promise<void> {
 		const conversation = await host.conversationFor(tx, schedule, by);
 		const input: RunInput = {
-			schedule: schedule.id,
+			routine: schedule.id,
 			title: schedule.title,
 			prompt: schedule.prompt,
 			rule: schedule.rule,
@@ -168,23 +173,23 @@ export function clocks(host: ClockHost) {
 	 * clock.
 	 */
 	async function scheduleOf(tx: Tx, id: number, taskId: TaskId): Promise<Schedule | undefined> {
-		const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === id);
+		const schedule = (await tx.doc(Schedules)).routines.find((candidate) => candidate.id === id);
 		return schedule?.clock === taskId && running(schedule) ? schedule : undefined;
 	}
 
-	const ScheduleClock = defineTask<{ schedule: number }, ClockState, null>({
-		name: "app.schedule-clock",
+	const ScheduleClock = defineTask<{ routine: number }, ClockState, null>({
+		name: "routines.clock",
 		version: 1,
 		initial: () => ({ phase: "arm" }),
 		phases: {
 			arm: (task, runtime, context) =>
 				runtime.commit(async (tx) => {
-					const schedule = await scheduleOf(tx, task.input.schedule, runtime.taskId);
+					const schedule = await scheduleOf(tx, task.input.routine, runtime.taskId);
 					return schedule === undefined ? terminal : sleepAfter(schedule, runtime.now());
 				}, context),
 			fire: (task, runtime, context) =>
 				runtime.commit(async (tx) => {
-					const schedule = await scheduleOf(tx, task.input.schedule, runtime.taskId);
+					const schedule = await scheduleOf(tx, task.input.routine, runtime.taskId);
 					if (schedule === undefined) {
 						return terminal;
 					}
@@ -220,12 +225,12 @@ export function clocks(host: ClockHost) {
 					if (runtime.signal.aborted) {
 						throw error;
 					}
-					console.error(`a run of schedule ${task.input.schedule} failed`, error);
+					console.error(`a run of schedule ${task.input.routine} failed`, error);
 					return { state: "failed" };
 				});
 				await runtime.commit(async (tx) => {
 					const text = await host.settle(tx, task.input, outcome);
-					const runs = await tx.doc(ScheduleRuns, String(task.input.schedule), null);
+					const runs = await tx.doc(ScheduleRuns, String(task.input.routine), null);
 					const run = runs.runs.find((listed) => listed.due === task.input.due);
 					if (run !== undefined) {
 						runs.runs = withRun(runs.runs, {
@@ -249,7 +254,7 @@ export function clocks(host: ClockHost) {
 	});
 
 	const JobClock = defineTask<{ job: string }, ClockState, null>({
-		name: "app.job",
+		name: "jobs.clock",
 		version: 1,
 		initial: () => ({ phase: "arm" }),
 		phases: {
@@ -283,7 +288,7 @@ export function clocks(host: ClockHost) {
 		if (running(schedule) && nextDue(schedule.rule, host.now(), timeZone) !== undefined) {
 			const id = await tx.createTask(
 				ScheduleClock,
-				{ schedule: schedule.id },
+				{ routine: schedule.id },
 				{ ownership: { kind: "conversation" }, conversationId: await appConversation(tx), background: true },
 			);
 			schedule.clock = id;
@@ -325,7 +330,7 @@ export function clocks(host: ClockHost) {
 		await harness.commit(async (tx) => {
 			const live = new Map<number, { due?: number }>();
 			const jobs = new Set<string>();
-			const broken: Pick<RunInput, "schedule" | "due">[] = [];
+			const broken: Pick<RunInput, "routine" | "due">[] = [];
 			const owned = { conversationId: conversation };
 			for await (const task of everyItem((cursor, limit) => tx.scanTasks(owned, limit, cursor))) {
 				if (task.state.status !== "terminal" && task.state.status !== "completing") {
@@ -348,13 +353,13 @@ export function clocks(host: ClockHost) {
 				}
 			}
 			const schedules = await tx.doc(Schedules);
-			for (const schedule of schedules.schedules) {
+			for (const schedule of schedules.routines) {
 				if (running(schedule) && !isArmed(schedule, live)) {
 					await arm(tx, schedule);
 				}
 			}
-			for (const { schedule, due } of broken) {
-				const { runs } = await tx.doc(ScheduleRuns, String(schedule), null);
+			for (const { routine, due } of broken) {
+				const { runs } = await tx.doc(ScheduleRuns, String(routine), null);
 				const line = runs.find((run) => run.due === due && run.state === "running");
 				if (line !== undefined) {
 					line.state = "failed";
@@ -364,7 +369,8 @@ export function clocks(host: ClockHost) {
 	}
 
 	return {
-		extension: defineExtension({ name: "clocks", tasks: [ScheduleClock, ScheduleRun, JobClock] }) as Extension,
+		jobs: defineExtension({ name: "jobs", tasks: [JobClock] }),
+		scheduleTasks: [ScheduleClock, ScheduleRun],
 		arm,
 		openRun,
 		startClocks,

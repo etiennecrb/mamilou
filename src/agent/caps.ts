@@ -307,7 +307,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 
 	/** Withdraws the queued inputs its hook judged, those still queued, once the run ends. */
 	const Withhold = defineTask<Withheld, { phase: "withdraw" }, null>({
-		name: "app.withhold",
+		name: "usage.blocked-messages",
 		version: 1,
 		initial: () => ({ phase: "withdraw" }),
 		phases: {
@@ -327,7 +327,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 	 * payer is the owner, and the inputs queued behind it are withdrawn, since none could start a run there.
 	 */
 	const CeilingStop = defineTask<{ owner: boolean }, { phase: "stop" }, AfterToolsDecision>({
-		name: "app.ceiling-stop",
+		name: "usage.ceiling-stop",
 		version: 1,
 		initial: () => ({ phase: "stop" }),
 		phases: {
@@ -349,7 +349,7 @@ export function limitsExtension(deps: { owner: string; timeZone: string }): Exte
 	});
 
 	return defineExtension({
-		name: "limits",
+		name: "usage",
 		tasks: [Withhold, CeilingStop],
 		hooks: [
 			hook(GenerationTask, {

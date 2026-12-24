@@ -1,4 +1,4 @@
-// The model's schedule tools and the extension a run adds: what reads and writes the stored schedules for a
+// The model's schedule tools, a run's own two among them: what reads and writes the stored schedules for a
 // conversation. The schedules themselves are in `schedules.ts`, their rules in `schedule-rules.ts` and the text the
 // model reads of them in `schedule-prompt.ts`, which reach neither the notes' nor the threads' storage, so the
 // interface reads them.
@@ -9,6 +9,7 @@ import {
 	defineExtension,
 	defineTool,
 	type Extension,
+	LiveDoc,
 	section,
 	type ToolExecutionApi,
 	type Tx,
@@ -38,7 +39,7 @@ import {
 	SCHEDULE_OPEN_TOOL,
 	SCHEDULE_PAUSE_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
-	SCHEDULED_RUN_EXTENSION,
+	SCHEDULED,
 	type Schedule,
 	type ScheduleDetails,
 	type ScheduleProposal,
@@ -76,7 +77,7 @@ const RUN_GUIDE = [
  * instead.
  */
 async function reachedSchedule(tx: Tx, id: number, audience: Audience): Promise<Schedule> {
-	const schedule = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === id);
+	const schedule = (await tx.doc(Schedules)).routines.find((candidate) => candidate.id === id);
 	if (schedule === undefined || !reaches(audience, schedule.owner)) {
 		throw new ScheduleError(`There is no schedule #${id}: your index lists those you can change.`);
 	}
@@ -107,7 +108,7 @@ async function showScheduleCard(
 		await waitOnCard(tx, api);
 		return made;
 	}, context);
-	return cardResult(PROPOSED, { schedule: proposal } satisfies ScheduleDetails);
+	return cardResult(PROPOSED, { routine: proposal } satisfies ScheduleDetails);
 }
 
 /** A schedule's project as a card shows it, from the notes inside a commit. */
@@ -116,16 +117,95 @@ async function projectOf(tx: Tx, id: number | undefined, audience: Audience): Pr
 	return note === undefined ? undefined : { id: note.id, title: note.title, family: note.owner === undefined };
 }
 
+/**
+ * Refuse a run's tool outside a run. The app offers it there alone, but another tool search than its own, such as Pi
+ * Durable's, finds it in any conversation, where `nothing_to_report` would end a turn with no answer. The run is told
+ * by the message it answers, never by its line in the schedule's list: the list keeps the latest runs by their time,
+ * and after a change of the clock may not hold one still under way.
+ */
+async function requireRun(api: Pick<ToolExecutionApi, "conversationId" | "commit">, context: Context): Promise<void> {
+	const inRun = await api.commit(async (tx) => {
+		const { run } = await tx.doc(LiveDoc, api.conversationId);
+		for (const id of run?.inputs ?? []) {
+			const entry = (await tx.submission(id))?.entry;
+			if (entry !== undefined && (await tx.entry(entry))?.kind === SCHEDULED) {
+				return true;
+			}
+		}
+		return false;
+	}, context);
+	if (!inRun) {
+		throw new ScheduleError("Only a scheduled run can use this, until it ends. Answer the person instead.");
+	}
+}
+
+/**
+ * The two tools of a run, offered in its conversation from its first message until it ends (`settleRun` in
+ * `scheduled-runs.ts`). Neither does anything by itself: the app reads their calls once the run's answer is in, and
+ * acts on the run's own schedule only.
+ */
+const nothingToReport = defineTool({
+	name: NOTHING_TO_REPORT_TOOL,
+	deferred: true,
+	description: [
+		"Ends this scheduled run without notifying anyone, when there is nothing worth telling. Give the reason in a few",
+		"words: the run's line on the Scheduled page shows it.",
+	].join(" "),
+	parameters: obj(
+		{
+			reason: str({ description: "Why there is nothing to tell, in a few words, in the family's language." }),
+		},
+		{ open: true },
+	),
+	callers: ["model"],
+	replay: "safe",
+	execute: async (_args, api, context) => {
+		await requireRun(api, context);
+		return {
+			output: [{ type: "text" as const, text: "Nobody is notified." }],
+			control: { terminate: true },
+		};
+	},
+});
+
+const pauseSchedule = defineTool({
+	name: SCHEDULE_PAUSE_TOOL,
+	deferred: true,
+	description: [
+		"Pauses this run's own schedule once the run ends, when its job is done, such as what it watched for having",
+		"happened. Give the reason in a few words: the Scheduled page shows it. Then answer as usual.",
+	].join(" "),
+	parameters: obj(
+		{
+			reason: str({ description: "Why its job is done, in a few words, in the family's language." }),
+		},
+		{ open: true },
+	),
+	callers: ["model"],
+	replay: "safe",
+	execute: async (_args, api, context) => {
+		await requireRun(api, context);
+		return {
+			output: [{ type: "text" as const, text: "The schedule pauses once this run ends. Now answer as usual." }],
+		};
+	},
+});
+
 type SchedulesOptions = {
 	timeZone: string;
 	/** The Harness clock. */
 	now(): number;
 	/** Whether a conversation, a run's, waits on the person's answer to a card. */
 	waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
+	/** The tasks of the clocks and the runs (`clocks.ts`). */
+	tasks: Extension["tasks"];
 };
 
-/** `schedule_propose`, `schedule_delete`, their rules and the index of schedules: every conversation has them. */
-export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOptions): Extension {
+/**
+ * `schedule_open`, `schedule_propose`, `schedule_delete`, their rules and the index of schedules, which every
+ * conversation has; and a run's own tools and rules, which its conversation alone is offered (`RUN_TOOLS`).
+ */
+export function schedulesExtension({ timeZone, now, waitsOnAnswer, tasks }: SchedulesOptions): Extension {
 	const proposeSchedule = defineTool({
 		name: SCHEDULE_PROPOSE_TOOL,
 		description: [
@@ -320,64 +400,21 @@ export function schedulesExtension({ timeZone, now, waitsOnAnswer }: SchedulesOp
 			),
 	});
 	return defineExtension({
-		name: "schedules",
+		name: "routines",
 		sections: [
 			section("schedules", () => guide(timeZone)),
 			section("schedules-index", async (input, context) => {
 				const thread = await threadState(input.read, input.conversationId, context);
 				return schedulesPrompt(await readSchedules(input.read, context), audienceOf(thread));
 			}),
+			// Of a schedule's conversation only: another tool search than the app's may load a run's tools anywhere.
+			section("scheduled-run", async (input, context) => {
+				const offered = input.agent.tools.some((tool) => tool.name === NOTHING_TO_REPORT_TOOL);
+				const thread = offered ? await threadState(input.read, input.conversationId, context) : undefined;
+				return thread?.routine === undefined ? undefined : RUN_GUIDE;
+			}),
 		],
-		tools: [openSchedule, proposeSchedule, deleteSchedule],
-	});
-}
-
-/**
- * `nothing_to_report`, `schedule_pause` and the rules of a run: only a run's conversation selects this extension, from
- * its first message until the run ends (`settleRun` in `scheduled-runs.ts`). Neither does anything by itself: the app
- * reads their calls once the run's answer is in, and acts on the run's own schedule only.
- */
-export function scheduledRunExtension(): Extension {
-	const nothingToReport = defineTool({
-		name: NOTHING_TO_REPORT_TOOL,
-		description: [
-			"Ends this scheduled run without notifying anyone, when there is nothing worth telling. Give the reason in a few",
-			"words: the run's line on the Scheduled page shows it.",
-		].join(" "),
-		parameters: obj(
-			{
-				reason: str({ description: "Why there is nothing to tell, in a few words, in the family's language." }),
-			},
-			{ open: true },
-		),
-		callers: ["model"],
-		replay: "safe",
-		execute: async () => ({
-			output: [{ type: "text" as const, text: "Nobody is notified." }],
-			control: { terminate: true },
-		}),
-	});
-	const pauseSchedule = defineTool({
-		name: SCHEDULE_PAUSE_TOOL,
-		description: [
-			"Pauses this run's own schedule once the run ends, when its job is done, such as what it watched for having",
-			"happened. Give the reason in a few words: the Scheduled page shows it. Then answer as usual.",
-		].join(" "),
-		parameters: obj(
-			{
-				reason: str({ description: "Why its job is done, in a few words, in the family's language." }),
-			},
-			{ open: true },
-		),
-		callers: ["model"],
-		replay: "safe",
-		execute: async () => ({
-			output: [{ type: "text" as const, text: "The schedule pauses once this run ends. Now answer as usual." }],
-		}),
-	});
-	return defineExtension({
-		name: SCHEDULED_RUN_EXTENSION,
-		sections: [section("scheduled-run", () => RUN_GUIDE)],
-		tools: [nothingToReport, pauseSchedule],
+		tools: [openSchedule, proposeSchedule, deleteSchedule, nothingToReport, pauseSchedule],
+		tasks,
 	});
 }

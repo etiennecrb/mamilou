@@ -63,7 +63,7 @@ test("Send now has the running answer read a queued message after its tool round
 		assert.equal(said.length, 1, "the message was placed once");
 		// Placed after a tool round, inside the run, rather than after its answer.
 		assert.equal(entries[(said[0] ?? 0) - 1]?.kind, "pi.tool-result");
-		assert.ok(!entries.some((entry) => entry.kind === "app.notice"), "the withdrawn follow-up left a notice");
+		assert.ok(!entries.some((entry) => entry.kind === "conversations.notice"), "the withdrawn follow-up left a notice");
 	} finally {
 		await conversation?.abort(context);
 		await agent.close();

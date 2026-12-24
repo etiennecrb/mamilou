@@ -6,9 +6,9 @@
 //
 // Every conversation's prompt holds the family library's index, each file's path and what it is, and a conversation
 // reads one of its files only once the person allowed it there: `library_request` shows them a card, and their answer,
-// an `app.grant` entry the app writes when they tap it (`grant` in `librarian.ts`), lists the files they allowed in the
-// conversation's `app.files`. A conversation reads its project's files without asking (`library_open`), and nothing of
-// another project's. The model never grants anything: a hostile page can at most make a card appear.
+// a `library.grant` entry the app writes when they tap it (`grant` in `librarian.ts`), lists the files they allowed in
+// the conversation's `conversations.files`. A conversation reads its project's files without asking (`library_open`),
+// and nothing of another project's. The model never grants anything: a hostile page can at most make a card appear.
 //
 // A granted file is copied into the conversation's own directory before its next command (`placing.ts`), as an
 // attachment is, so the sandbox boundary does not change. A library's bytes are in DATA_DIR/files with every other
@@ -56,17 +56,16 @@ export type LibraryVersion = { sha: string; size: number; type: string; at: numb
 
 /**
  * A file in a library. Its name is unique there, and is its path in `library/` or `project/`. Its description says what
- * it is, for the index: written by the person (`you`), or by the assistant from the file (`claudine`, the value it was
- * stored with before the app was Mamilou), who also tidies the person's once, keeping theirs in `yours`. `describing`
- * marks one the assistant is to write, in `language` when the person's is known, and stays until it is written: a
- * description that failed is tried again at the next start.
+ * it is, for the index: written by the person (`you`), or by the assistant from the file, who also tidies the person's
+ * once, keeping theirs in `yours`. `describing` marks one the assistant is to write, in `language` when the person's is
+ * known, and stays until it is written: a description that failed is tried again at the next start.
  */
 export type LibraryFile = {
 	/** Never given twice in its library. */
 	id: number;
 	name: string;
 	description: string;
-	describedBy?: "you" | "claudine";
+	describedBy?: "you" | "assistant";
 	yours?: string;
 	describing?: { language?: Language };
 	/**
@@ -90,7 +89,7 @@ export type LibraryData = {
  * whole copy now and then, and at each change that erases something.
  */
 export const Library = defineDocFamily<LibraryData, null>({
-	kind: "app.library",
+	kind: "library.files",
 	version: 1,
 	scope: "session",
 	family: true,
@@ -249,7 +248,7 @@ export function applyDescription(data: LibraryData, basis: DescriptionBasis, wri
 		file.yours = file.description;
 	}
 	file.description = description;
-	file.describedBy = "claudine";
+	file.describedBy = "assistant";
 	return next;
 }
 
@@ -470,7 +469,7 @@ export async function dropOtherProjects(tx: Tx, id: ConversationId, project: num
 	doc.files = doc.files.filter((file) => !fromOtherProject(file, project)).map((file) => ({ ...file }));
 }
 
-/** Grant conversation `id` `files` inside a commit: listed in its `app.files`, so its workspace gets them. */
+/** Grant conversation `id` `files` inside a commit: listed in its `conversations.files`, so its workspace gets them. */
 export async function grantFiles(tx: Tx, id: ConversationId, files: readonly StoredFile[]): Promise<void> {
 	if (files.length === 0) {
 		return;

@@ -23,7 +23,7 @@ import { type notifier, Push } from "./push.ts";
 import type { recaps } from "./recap.ts";
 import { type Input, inputOf, quoteOf } from "./said.ts";
 import { entryOf, firstEntry } from "./scan.ts";
-import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
+import { RUN_REQUEST, SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
 import { firstMessage, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
 import { oneLine, PREVIEW_MAX } from "./text.ts";
 import { readable, type ThreadState, threadOwner } from "./threads.ts";
@@ -64,8 +64,8 @@ export function answerWatch(deps: AnswerWatchDeps) {
 	const watched = new Set<SubmissionId>();
 
 	/**
-	 * Whether a conversation waits on the person's answer: the question it records (`app.asking`) is still open in the
-	 * transcript. That check catches a message that was queued while the question was being asked, and so cleared the
+	 * Whether a conversation waits on the person's answer: the question it records (`questions.pending`) is still open in
+	 * the transcript. That check catches a message that was queued while the question was being asked, and so cleared the
 	 * record before it was written. A conversation that records none is not read.
 	 */
 	async function waitsOnAnswer(id: ConversationId): Promise<boolean> {
@@ -128,7 +128,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		const { submissions } = await harness.inspect(context);
 		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
 		for (const record of submissions) {
-			if (record.type !== "input" || record.requestId?.startsWith("schedule:") === true) {
+			if (record.type !== "input" || record.requestId?.startsWith(RUN_REQUEST) === true) {
 				continue;
 			}
 			const conversation = await harness.conversation(record.conversationId, context);

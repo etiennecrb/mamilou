@@ -71,7 +71,7 @@ async function giveToFamily(tx: Tx, schedule: Schedule): Promise<void> {
 
 /** Project `project`'s schedules follow it to the family, inside the commit that gives it with its conversations. */
 export async function giveSchedulesOf(tx: Tx, project: number): Promise<void> {
-	for (const schedule of (await tx.doc(Schedules)).schedules) {
+	for (const schedule of (await tx.doc(Schedules)).routines) {
 		if (schedule.project === project && schedule.owner !== undefined) {
 			await giveToFamily(tx, schedule);
 		}
@@ -103,7 +103,7 @@ export function scheduler(deps: SchedulerDeps) {
 		person: string,
 		entry?: string | null,
 	): Promise<"sent" | "closed"> {
-		const requestId = `scheduling:${call}`;
+		const requestId = `routine:${call}`;
 		if (await sentBefore(harness, conversation.id, requestId)) {
 			return "sent";
 		}
@@ -134,7 +134,7 @@ export function scheduler(deps: SchedulerDeps) {
 				title: proposal.title,
 				by: person,
 				...(making ? { family: whose } : {}),
-				...(schedule === undefined ? {} : { schedule }),
+				...(schedule === undefined ? {} : { routine: schedule }),
 				...changed,
 			};
 			return sendDecision(conversation, person, language, {
@@ -193,7 +193,7 @@ export function scheduler(deps: SchedulerDeps) {
 	): Promise<Pick<SchedulingData, "paused" | "missed">> {
 		type Applied = Pick<SchedulingData, "paused" | "missed"> & { clock?: number };
 		const { clock, ...told } = await harness.commit(async (tx): Promise<Applied> => {
-			const found = (await tx.doc(Schedules)).schedules.find((candidate) => candidate.id === proposal.id);
+			const found = (await tx.doc(Schedules)).routines.find((candidate) => candidate.id === proposal.id);
 			if (found === undefined || !reachable(found, person) || found.archived === true) {
 				return { missed: "gone" };
 			}
@@ -216,8 +216,8 @@ export function scheduler(deps: SchedulerDeps) {
 	 */
 	async function dropSchedule(tx: Tx, id: number): Promise<number | undefined> {
 		const doc = await tx.doc(Schedules);
-		const clock = doc.schedules.find((candidate) => candidate.id === id)?.clock;
-		doc.schedules = doc.schedules.filter((kept) => kept.id !== id).map((kept) => ({ ...kept }));
+		const clock = doc.routines.find((candidate) => candidate.id === id)?.clock;
+		doc.routines = doc.routines.filter((kept) => kept.id !== id).map((kept) => ({ ...kept }));
 		(await tx.doc(ScheduleRuns, String(id), null)).runs = [];
 		return clock;
 	}
@@ -236,8 +236,8 @@ export function scheduler(deps: SchedulerDeps) {
 	}
 
 	/** Schedule `id` of `doc`, when `person` reaches it; a ScheduleError otherwise. */
-	function reached(doc: { schedules: Schedule[] }, id: number, person: string): Schedule {
-		const schedule = doc.schedules.find((candidate) => candidate.id === id);
+	function reached(doc: { routines: Schedule[] }, id: number, person: string): Schedule {
+		const schedule = doc.routines.find((candidate) => candidate.id === id);
 		if (schedule === undefined || !reachable(schedule, person)) {
 			throw new ScheduleError("There is no such schedule.");
 		}
@@ -305,7 +305,7 @@ export function scheduler(deps: SchedulerDeps) {
 				 */
 				async list(): Promise<ScheduleItem[]> {
 					const items: ScheduleItem[] = [];
-					for (const schedule of (await readSchedules(harness, context)).schedules) {
+					for (const schedule of (await readSchedules(harness, context)).routines) {
 						if (!reachable(schedule, person)) {
 							continue;
 						}

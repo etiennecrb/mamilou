@@ -8,7 +8,7 @@
 // and less than ten minutes old; Mamilou exchanges the code and keeps what the sign-in gave. The callback signs nobody
 // in to Mamilou: Access says who every request is.
 //
-// What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `app.sign-ins`
+// What a sign-in keeps (its tokens, its PKCE verifier, the server's metadata) lives in `connectors.credentials`
 // (`SignInsDoc`), per person and connector, sealed with CONNECTOR_KEY (`seal.ts`): a backup alone cannot act for
 // anyone. This module writes the sign-ins there, and `cliquet-tokens.ts` the Cliquet tokens; the same slot holds
 // instead a key a person typed for a connector that takes one (`keepPersonalKey`), which a sign-in begun replaces, and
@@ -55,7 +55,7 @@ export type SignInTarget = { person: string; connector: string; review?: string 
 /** Where a sign-in is made: the server's address, and the client Mamilou is there. */
 type SignInServer = { address: string; client: SignInClient };
 
-/** The sign-ins under way, as `app.sign-ins` keeps them. */
+/** The sign-ins under way, as `connectors.credentials` keeps them. */
 type Pending = Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
 
 /** What the sign-in works with. */

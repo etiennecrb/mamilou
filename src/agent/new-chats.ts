@@ -71,7 +71,7 @@ export function newChats({ harness, threadOf, models, connectors, setAccess, sen
 		if (
 			latest !== undefined &&
 			thread?.visibility === "visible" &&
-			thread.schedule === undefined &&
+			thread.routine === undefined &&
 			(thread.owner === undefined || thread.owner === person) &&
 			// Nor is a version of a thread whose message never went: a retried edit finds it again.
 			(await harness.snapshot(Fork, latest.id, context))?.kind === undefined

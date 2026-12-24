@@ -85,7 +85,7 @@ type RemovalsData = { people: Record<string, { at: number }> };
 
 /** A line or two, for a minute after a removal: every change is stored whole. */
 export const Removals = defineDoc<RemovalsData>({
-	kind: "app.removals",
+	kind: "people.removals",
 	version: 1,
 	scope: "session",
 	initial: () => ({ people: {} }),

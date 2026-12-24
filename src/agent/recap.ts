@@ -29,9 +29,9 @@ const context = BACKGROUND_CONTEXT;
 /**
  * A recap entry: the phrase that names a finished group of steps in its collapsed header, by the group's id
  * (`groupId` in steps.ts). Written after the turn, with no model messages, so the reader sees it and the model never
- * does, like `app.notice`.
+ * does, like `conversations.notice`.
  */
-export const RECAP = "app.recap";
+export const RECAP = "conversations.steps-recap";
 export type RecapData = { group: string; text: string };
 
 /**
@@ -177,11 +177,11 @@ function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
 export function recaps({ models, model, charge, payerLeaves, closing, logFailure }: RecapsDeps) {
 	/**
 	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
-	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as an `app.recap`
-	 * entry, which the transcript snapshot then carries to the page. A failed request is only logged, and the group keeps
-	 * naming its latest step; the entry's request ID makes it land once. The requests go one after the other, for a long
-	 * turn longer than a removal waits (LATE_MS in `removal.ts`): none is asked for once the person it would be charged
-	 * to is being removed.
+	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as a
+	 * `conversations.steps-recap` entry, which the transcript snapshot then carries to the page. A failed request is only
+	 * logged, and the group keeps naming its latest step; the entry's request ID makes it land once. The requests go one
+	 * after the other, for a long turn longer than a removal waits (LATE_MS in `removal.ts`): none is asked for once the
+	 * person it would be charged to is being removed.
 	 */
 	async function recapTurn(conversation: Conversation, from: EntryId, to: EntryId, language: Language) {
 		const read = await turnEntries(conversation, from, to);

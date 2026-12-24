@@ -8,8 +8,8 @@
 // `project/`: the sandbox has no network, so a file from elsewhere reaches it only through the app, which lists it
 // first.
 //
-// The bytes are in `file-store.ts`. Which files a conversation has is its `app.files` document, so a fork inherits them
-// and a deleted thread's list goes with the rest of its data at the purge.
+// The bytes are in `file-store.ts`. Which files a conversation has is its `conversations.files` document, so a fork
+// inherits them and a deleted thread's list goes with the rest of its data at the purge.
 
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type ToolExecutionApi } from "@earendil-works/pi-durable";
@@ -97,14 +97,14 @@ type ConversationFiles = { files: StoredFile[]; removed?: RemovedFile[]; restore
  * without it has nothing to put back.
  */
 export const Files = defineDoc<ConversationFiles>({
-	kind: "app.files",
+	kind: "conversations.files",
 	version: 2,
 	scope: "conversation",
 	history: "latest",
 	fork: "current",
 	initial: () => ({ files: [] }),
 	migrate: (value) => value as unknown as ConversationFiles,
-	// A short list of small records: stored whole at every change, like `app.title`.
+	// A short list of small records: stored whole at every change, like `conversations.title`.
 	checkpointWhen: () => true,
 });
 

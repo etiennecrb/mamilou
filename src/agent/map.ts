@@ -110,5 +110,5 @@ const MAP_GUIDE = `${MAP_TOOL} puts an interactive Google map in your answer whe
 
 /** The `show_map` tool and its guidance. Installed only with a key to draw maps with (`config.googleMapsEmbedKey`). */
 export function mapExtension(): Extension {
-	return defineExtension({ name: "map", sections: [section("map", () => MAP_GUIDE)], tools: [showMap] });
+	return defineExtension({ name: "maps", sections: [section("map", () => MAP_GUIDE)], tools: [showMap] });
 }

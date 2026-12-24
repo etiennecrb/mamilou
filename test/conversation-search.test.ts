@@ -321,7 +321,7 @@ test("an answer, a tool's result, a panel's message, a card's answer, a run's pr
 		await append(harness, other, {
 			kind: SCHEDULED,
 			data: {
-				schedule: 1,
+				routine: 1,
 				title: quokka,
 				prompt: `Look for a ${quokka}`,
 				rule: { kind: "daily" },

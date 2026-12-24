@@ -16,7 +16,7 @@ import { SCHEDULE_PROPOSAL_TOOLS } from "./schedules.ts";
 import type { Limit } from "./usage-limits.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
-export const NOTICE = "app.notice";
+export const NOTICE = "conversations.notice";
 /**
  * A notice's words. One a limit wrote (`caps.ts`) names it, and the page words it in the reader's language, calmly,
  * `text` being its English; `owner` when it is addressed to the owner, who can raise the limit on the usage page;

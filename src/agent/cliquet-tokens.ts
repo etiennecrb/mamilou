@@ -1,11 +1,11 @@
 // The tokens that act as the accounts of the deployment's own Cliquet (`cliquet-accounts.ts`). Each account has one of
 // each scope it uses: `own`, for everywhere it may go, and `family`, limited to the family's group, which a person's
 // calls in a shared conversation carry. Mamilou mints it through the embed API, and keeps its secret sealed with
-// CONNECTOR_KEY (`seal.ts`) in `app.sign-ins`, by login then scope, sealed for that pair alone, and sends it nowhere
-// but Cliquet's address: never to the model, a page or the log. It is minted again only when none is kept, or when
-// Cliquet refuses the one kept with a 401, as after a dev restart, when the faux Cliquet forgot everything: the account
-// and its place in the group are made again first. Without CONNECTOR_KEY, which only a dev instance runs without, the
-// secret is kept in memory alone.
+// CONNECTOR_KEY (`seal.ts`) in `connectors.credentials`, by login then scope, sealed for that pair alone, and sends it
+// nowhere but Cliquet's address: never to the model, a page or the log. It is minted again only when none is kept, or
+// when Cliquet refuses the one kept with a 401, as after a dev restart, when the faux Cliquet forgot everything: the
+// account and its place in the group are made again first. Without CONNECTOR_KEY, which only a dev instance runs
+// without, the secret is kept in memory alone.
 //
 // A token is minted under a name of its own scope, since Cliquet replaces a person's token of the same name: two scopes
 // of one login never revoke each other's.

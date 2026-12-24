@@ -182,7 +182,7 @@ test("a branch keeps the entry, and so does a version of a first message, with n
 
 	// Quick picked but not sent yet: the version of the first message is a new conversation that starts on it.
 	await me.model.choose(deep, "Quick");
-	const message = (await transcript(source)).find((entry) => entry.kind === "app.message");
+	const message = (await transcript(source)).find((entry) => entry.kind === "conversations.message");
 	assert.ok(message);
 	const version = await settled(agent, await me.edit(source, message.id as EntryId, "think less", "edit-1", "en"));
 	assert.deepEqual(await answers(version), ["faux-1"]);
@@ -198,12 +198,12 @@ test("a message asked again after a pick goes out on the new entry, with its lin
 	const id = await me.start({ text: "one", files: [] }, "again-1", "en");
 	const source = await send(agent, id, "two", "again-2");
 	await me.model.choose(id, "Deep");
-	const second = (await transcript(source)).findLast((entry) => entry.kind === "app.message");
+	const second = (await transcript(source)).findLast((entry) => entry.kind === "conversations.message");
 	assert.ok(second);
 	const version = await settled(agent, await me.retry(source, second.id as EntryId, "en"));
 	assert.deepEqual(await answers(version), ["faux-1", "faux-2"]);
 	assert.deepEqual(await switches(version), [{ entry: "Deep", by: OWNER }]);
-	const asked = (await transcript(version)).findLast((entry) => entry.kind === "app.message");
+	const asked = (await transcript(version)).findLast((entry) => entry.kind === "conversations.message");
 	assert.ok(asked);
 	assert.deepEqual((await me.forkMarks(version.id)).versions, {
 		[asked.id]: { index: 2, count: 2, previous: id },

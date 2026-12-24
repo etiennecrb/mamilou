@@ -210,7 +210,7 @@ function catalogToV2(value: JsonObject): CatalogState {
 
 /** Changed only on the owner's page: every change is stored whole. Version 2 ended marking an entry (`catalogToV2`). */
 export const Catalog = defineDoc<CatalogState>({
-	kind: "app.connectors",
+	kind: "connectors.catalog",
 	version: 2,
 	scope: "session",
 	initial: () => ({ entries: {}, builtIn: {}, modes: {}, reviews: {} }),

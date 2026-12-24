@@ -450,7 +450,7 @@ export function commonsExtension(
 	});
 
 	return defineExtension({
-		name: "commons",
+		name: "images",
 		sections: [section("commons", () => (computer ? `${SHOW_GUIDE}\n\n${SAVE_GUIDE}` : SHOW_GUIDE))],
 		tools: computer ? [findImages, showImages, saveImage] : [findImages, showImages],
 	});

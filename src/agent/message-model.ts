@@ -12,7 +12,7 @@ import { SCHEDULED, SCHEDULING } from "./schedules.ts";
  * A message from a person, placed as this entry instead of `pi.user`, so the transcript shows its files under its text
  * and who wrote it. The model still gets a user message: the text, and a line per file.
  */
-export const MESSAGE = "app.message";
+export const MESSAGE = "conversations.message";
 /**
  * A message from a person: its text, its files, who wrote it (`by`, an address), the notes changed meanwhile that it
  * told the model of (`since`), and the entry of MODELS it went out on when that changed (`model`). One without `by`,

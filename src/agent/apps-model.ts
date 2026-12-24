@@ -100,7 +100,7 @@ function appsToV2(value: JsonObject): KeptApps {
  * (`appsToV2`).
  */
 export const AppsDoc = defineDoc<KeptApps>({
-	kind: "app.apps",
+	kind: "cliquet-apps.lists",
 	version: 2,
 	scope: "session",
 	initial: () => ({ family: [], people: {}, hidden: {} }),
@@ -181,7 +181,7 @@ export function flatView(view: AppsView): AppsData {
  * as the app's, and the model reads it as the app's, never as the person's words. `call` is the chip's call, `by` the
  * person who used the screen.
  */
-export const SCREEN_MESSAGE = "app.screenMessage";
+export const SCREEN_MESSAGE = "cliquet-apps.screen-message";
 export type ScreenMessageData = { call: string; app: string; text: string; by?: string };
 
 /** The longest message a screen may send: a few lines. */

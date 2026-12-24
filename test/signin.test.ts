@@ -393,8 +393,11 @@ test("no stored revision of the sign-ins or the switches keeps anything of a per
 			undefined,
 			storage,
 		);
-		const revisions = storedRevisions(path, ["app.sign-ins", "app.connections"]);
-		assert.deepEqual(revisions.map((revision) => revision.kind).sort(), ["app.connections", "app.sign-ins"]);
+		const revisions = storedRevisions(path, ["connectors.credentials", "connectors.choices"]);
+		assert.deepEqual(revisions.map((revision) => revision.kind).sort(), [
+			"connectors.choices",
+			"connectors.credentials",
+		]);
 		assert.deepEqual(notWhole(revisions), [], "each is one whole value");
 		assert.ok(revisions.every((revision) => revision.content.includes("bob@family")));
 		assert.ok(!revisions.some((revision) => revision.content.includes("ann@family")));

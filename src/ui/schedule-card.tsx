@@ -267,7 +267,7 @@ const APPROVE: Record<NonNullable<ScheduleProposal["action"]>, MessageKey> = {
 
 /** Whether a decision did what its card proposed: approved, and made. */
 function schedulingDone(data: SchedulingData): boolean {
-	return data.approved && data.missed === undefined && data.schedule !== undefined;
+	return data.approved && data.missed === undefined && data.routine !== undefined;
 }
 
 const DECISIONS: Record<NonNullable<ScheduleProposal["action"]>, [MessageKey, MessageKey]> = {

@@ -2,10 +2,11 @@
 // a pattern as `note_search` takes it, with who wrote each message, when and where. When someone refers to something
 // said before that no note holds, the model finds it here rather than ask them to say it again.
 //
-// It reads only what people typed: their messages and the names of their files (`app.message`, and the older plain
-// `pi.user`). Never the assistant's answers or the tools' results, which may carry what a card allowed, a person's own
-// connector or a hostile page; never a panel's message, a scheduled run's prompt or an answer on a card, which are not
-// a person's own words or mean nothing without their card; and never a message a limit kept from the model.
+// It reads only what people typed: their messages and the names of their files (`conversations.message`, and the older
+// plain `pi.user`). Never the assistant's answers or the tools' results, which may carry what a card allowed, a
+// person's own connector or a hostile page; never a panel's message, a scheduled run's prompt or an answer on a card,
+// which are not a person's own words or mean nothing without their card; and never a message a limit kept from the
+// model.
 //
 // Which conversations: those all of the searching conversation's readers may see, read when the call runs, so one
 // shared since searches only the family's. A private conversation sees its owner's and the shared ones, a shared one
@@ -470,5 +471,5 @@ export function conversationSearchExtension(deps: () => ConversationSearchDeps):
 			return { output: [{ type: "text", text }] };
 		},
 	});
-	return defineExtension({ name: "conversation-search", tools: [tool] });
+	return defineExtension({ name: "conversations", tools: [tool] });
 }

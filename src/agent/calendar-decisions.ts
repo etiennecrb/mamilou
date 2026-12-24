@@ -26,7 +26,7 @@ const context = BACKGROUND_CONTEXT;
  * interrupted, and may or may not have been made. A few call IDs: stored whole, the latest ones only.
  */
 const CalendarWrites = defineDoc<{ calls: string[] }>({
-	kind: "app.calendar-writes",
+	kind: "calendar.writes",
 	version: 1,
 	scope: "conversation",
 	history: "latest",

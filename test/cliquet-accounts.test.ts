@@ -1,7 +1,7 @@
 // The accounts the app keeps in the deployment's own Cliquet (`cliquet-accounts.ts`): the family's and each person's,
 // made at the first need with a login from the address, kept, in the family's group; their tokens of each scope minted
-// once however many ask, kept sealed in `app.sign-ins`, and minted again only when Cliquet refuses one; who may build;
-// and an account deleted in Cliquet by hand. The faux Cliquet (`dev-apps.ts`) stands in for the network.
+// once however many ask, kept sealed in `connectors.credentials`, and minted again only when Cliquet refuses one; who
+// may build; and an account deleted in Cliquet by hand. The faux Cliquet (`dev-apps.ts`) stands in for the network.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";

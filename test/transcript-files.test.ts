@@ -21,7 +21,7 @@ const invoice = {
 test("a message with files shows them above its text: an image opens in the viewer, another file downloads", async () => {
 	const message = (text: string, files: unknown[]) => ({
 		id: nextId(),
-		kind: "app.message",
+		kind: "conversations.message",
 		data: { text, files },
 		model: [{ role: "user", content: text, timestamp: 0 }],
 	});

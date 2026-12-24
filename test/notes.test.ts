@@ -24,7 +24,7 @@ import {
 	TRASH_DAYS,
 } from "../src/agent/note-model.ts";
 import { NoteError } from "../src/agent/note-names.ts";
-import { notesPrompt, noteText, peoplePrompt } from "../src/agent/note-prompt.ts";
+import { notesPrompt, noteText } from "../src/agent/note-prompt.ts";
 import { notesExtension } from "../src/agent/note-tools.ts";
 import {
 	editNotes,
@@ -36,6 +36,7 @@ import {
 	restoreVersion,
 } from "../src/agent/notes.ts";
 import { type Audience, FAMILY } from "../src/agent/people.ts";
+import { peoplePrompt } from "../src/agent/people-prompt.ts";
 import { SCHEDULE_PROPOSE_TOOL } from "../src/agent/schedules.ts";
 import { visible, visibleLine } from "../src/agent/text.ts";
 import { FAUX_MODELS } from "../src/config.ts";
@@ -377,8 +378,8 @@ test("notes stored as lists of items open as Markdown, with their versions, and 
 	const storage = async () => SqliteStorage.open(await openNodeSqliteDatabase(join(dir, "app.sqlite")));
 	const v1 = <T extends object>(kind: string, family?: true) =>
 		({ kind, version: 1, scope: "session", initial: () => ({}), checkpointWhen: () => false, family }) as never as T;
-	const OldNotes = defineDoc<JsonObject>(v1("app.notes"));
-	const OldHistory = defineDocFamily<JsonObject, null>(v1("app.note-history", true));
+	const OldNotes = defineDoc<JsonObject>(v1("notes.notebook"));
+	const OldHistory = defineDocFamily<JsonObject, null>(v1("notes.versions", true));
 	const item = (text: string, conversation: number) => ({ id: conversation * 10, text, created: chat(conversation) });
 	// You as version 1 kept it, beside Family: the person's own special note, before there were people.
 	const nobody = { by: "page", at: 0 };

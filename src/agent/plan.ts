@@ -3,7 +3,7 @@
 // that did not fail is the plan. Nothing is stored beside the transcript: a restart loses nothing, a fork has the plan
 // of the entry it starts from, and the panel and the header's count read the transcript like the rest of the page.
 
-import { defineTool, type EntryRecord } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, type EntryRecord, type Extension } from "@earendil-works/pi-durable";
 import { arr, obj, str, unsafe } from "@earendil-works/pi-schema";
 import { firstMessage } from "./steps.ts";
 import { oneLine } from "./text.ts";
@@ -18,7 +18,7 @@ export type PlanStep = { step: string; status: PlanStatus };
 export const PLAN_STEPS_MAX = 12;
 const STEP_MAX = 120;
 
-export const planTool = defineTool({
+const planTool = defineTool({
 	name: PLAN_TOOL,
 	description: [
 		"Show the person your plan for a task of several steps, beside the conversation, and keep it current as you work.",
@@ -56,6 +56,11 @@ export const planTool = defineTool({
 		};
 	},
 });
+
+/** `update_plan`: every conversation has it. */
+export function planExtension(): Extension {
+	return defineExtension({ name: "plan", tools: [planTool] });
+}
 
 /**
  * The steps in a call's arguments. Read with care: the arguments of a call the Harness refused were never checked, so

@@ -101,9 +101,9 @@ function connectedBy(signIns: SignInsData | undefined, person: string, id: strin
 
 /**
  * The selection change that gives a conversation each extension of `wanted` or takes it away, keeping every other
- * choice it stored, a scheduled run's extension and the library's switch among them: one in the host's default list
- * (`defaults`) is removed when off, any other added when on. `undefined` when the stored selection already says so,
- * since a change costs the prompt's cache.
+ * choice it stored, the library's switch among them: one in the host's default list (`defaults`) is removed when off,
+ * any other added when on. `undefined` when the stored selection already says so, since a change costs the prompt's
+ * cache.
  */
 export function reselect(
 	stored: AgentState["extensions"] | null | undefined,
@@ -137,10 +137,10 @@ export function reselect(
 }
 
 /**
- * The filter of the tools a conversation offers the model that leaves out `hidden`, and only them, keeping the tools a
- * search loaded (its `add`, which Pi Durable writes), by name: one whose connector is off now is offered again once it
- * is back on. `null` for no filter, and `undefined` when the stored one already says so, since a change costs the
- * prompt's cache.
+ * The filter of the tools a conversation offers the model that leaves out `hidden`, and only them, keeping the ones it
+ * adds (its `add`), by name: a scheduled run's (`offerRunTools` in `schedules.ts`), and those a search loaded, so one
+ * whose connector is off now is offered again once it is back on. `null` for no filter, and `undefined` when the stored
+ * one already says so, since a change costs the prompt's cache.
  */
 function hiding(
 	stored: AgentState["modelTools"] | null | undefined,
@@ -271,8 +271,7 @@ export function connectors(deps: ConnectorDeps) {
 	 * Inside commit `tx`, select or drop each extension of `change` for conversation `id` and, given its `person`, each
 	 * connector's as its own switches and that person's choices say, and the search of the added connectors' tools
 	 * while one of them is on with a tool to find; nothing when the stored selection already says so. Every change to a
-	 * conversation's extensions goes through here, so the library's switch, a scheduled run's extension and the
-	 * connectors keep each other.
+	 * conversation's extensions goes through here, so the library's switch and the connectors keep each other.
 	 */
 	async function select(
 		tx: Tx,
@@ -298,25 +297,18 @@ export function connectors(deps: ConnectorDeps) {
 	}
 
 	/**
-	 * Inside the commit that makes fork `to` of conversation `from`, give it `from`'s extensions as they are now, with
-	 * `change` made: Pi Durable copies them as they were where the fork starts, a scheduled run's or a library switched
-	 * since among them.
+	 * Inside the commit that makes fork `to` of conversation `from`, give it `from`'s extensions as they are now: Pi
+	 * Durable copies them as they were where the fork starts, before a connector or the library was switched since.
 	 */
-	async function inherit(
-		tx: Tx,
-		from: ConversationId,
-		to: ConversationId,
-		change: ReadonlyMap<Extension, boolean>,
-	): Promise<void> {
+	async function inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void> {
 		const stored = (await tx.doc(AgentDoc, from)).extensions;
 		if (Array.isArray(stored)) {
 			return;
 		}
 		const selection =
-			reselect(stored, change, defaults(), byName) ??
-			(stored === null || stored === undefined
+			stored === undefined
 				? null
-				: { add: installedOf(stored.add ?? [], byName), remove: installedOf(stored.remove ?? [], byName) });
+				: { add: installedOf(stored.add ?? [], byName), remove: installedOf(stored.remove ?? [], byName) };
 		await configure(tx, to, { extensions: selection });
 	}
 

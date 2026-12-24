@@ -218,9 +218,9 @@ export function notebook(deps: NotebookDeps) {
 					},
 				},
 				/**
-				 * Projects: a layer over a note, which conversations belong to (`notes.ts`, `app.thread`). A person makes them,
-				 * from the sidebar or a thread's menu, moves their conversations into and out of them, and deletes them on
-				 * their page; a family project is everyone's to change.
+				 * Projects: a layer over a note, which conversations belong to (`notes.ts`, `conversations.access`). A person
+				 * makes them, from the sidebar or a thread's menu, moves their conversations into and out of them, and deletes
+				 * them on their page; a family project is everyone's to change.
 				 */
 				projects: {
 					/**

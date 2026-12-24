@@ -28,7 +28,7 @@ type LimitsData = {
 
 /** The owner's limits, set on the usage page. */
 export const UsageLimits = defineDoc<LimitsData>({
-	kind: "app.usage-limits",
+	kind: "usage.limits",
 	version: 1,
 	scope: "session",
 	initial: () => ({ personCaps: {} }),

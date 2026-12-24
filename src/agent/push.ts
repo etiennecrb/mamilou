@@ -24,7 +24,7 @@ import {
 	sign,
 } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { defineDoc, defineExtension, type Extension, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { cut, visibleLine } from "./text.ts";
 
@@ -49,12 +49,17 @@ type PushData = { key?: PushKey; devices: Device[] };
 
 /** The key pair and every device: a few, changed when someone turns notifications on or off. Stored whole each time. */
 export const Push = defineDoc<PushData>({
-	kind: "app.push",
+	kind: "notifications.devices",
 	version: 1,
 	scope: "session",
 	initial: () => ({ devices: [] }),
 	checkpointWhen: () => true,
 });
+
+/** Nothing for a conversation: it only gives its name to what notifications store. */
+export function notificationsExtension(): Extension {
+	return defineExtension({ name: "notifications" });
+}
 
 /**
  * The push services a message may go to, by host; a leading dot takes every host under that domain. Apple's for Safari,

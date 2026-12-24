@@ -297,7 +297,7 @@ function shownBy(stream: { text(): string; last(event: string): { data: string; 
 /** A person's message, as the composer sends one. */
 const typed = (text: string) => ({
 	id: nextId++,
-	kind: "app.message",
+	kind: "conversations.message",
 	data: { text, files: [], by: "me@localhost" },
 	model: [{ role: "user", content: text, timestamp: 0 }],
 });
@@ -695,7 +695,7 @@ test("the queued messages' request IDs are read once each, not at every frame, a
 	try {
 		await stream.until("live", 1);
 		assert.equal(reads, 1, "read with the transcript");
-		const write = { id: 50, mode: "write", entry: { kind: "app.recap", data: {} } };
+		const write = { id: 50, mode: "write", entry: { kind: "conversations.steps-recap", data: {} } };
 		await frame([write], 1);
 		await frame([write], 2);
 		assert.equal(reads, 1, "an entry the inbox writes has no request ID to read");

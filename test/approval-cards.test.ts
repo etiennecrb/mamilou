@@ -30,7 +30,7 @@ test("a call held for approval is a card with what it would send, and once answe
 
 	const answered = {
 		id: nextId(),
-		kind: "app.approval",
+		kind: "approvals.decision",
 		data: { call: "held", tool: "mcp__exa__web_fetch_exa", answer: "once", by: "ann@family" },
 		model: [{ role: "user", content: "I allowed this call once.", timestamp: 0 }],
 	};

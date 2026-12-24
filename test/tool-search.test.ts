@@ -18,9 +18,10 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { ANN, OWNER, withConnectors } = await import("./connector-fixture.ts");
-const { TOOL_SEARCH_EXTENSION } = await import("../src/agent/connector-model.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_MCP_ADDRESS, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
 const { ownModes } = await import("../src/agent/modes.ts");
+const { schedulesExtension } = await import("../src/agent/schedule-tools.ts");
+const { RUN_TOOLS } = await import("../src/agent/schedules.ts");
 const { TOOL_SEARCH_TOOL, toolSearchExtension } = await import("../src/agent/tool-search.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
@@ -136,7 +137,7 @@ test("with an added connector on, a conversation's first request holds none of i
 		const { tools, sections } = await requestOf(conversation);
 		assert.deepEqual(ofDictionary(tools), [], "none of the connector's tools");
 		assert.ok(tools.includes(TOOL_SEARCH_TOOL), "the search tool");
-		const section = sections[TOOL_SEARCH_EXTENSION] ?? "";
+		const section = sections["tool-search"] ?? "";
 		assert.match(section, /^- Dictionnaire d’Ann \(word: dictionnairedann\): Words and what they mean\.$/m);
 		assert.match(section, /search with its word and a few words for what you want to do/);
 		assert.match(section, /usually in English, whatever language the person writes in/);
@@ -163,9 +164,7 @@ test("the assistant searches, the found tool is offered from its next step, and 
 		assert.ok(request.tools.includes(lookup), "offered from the next step");
 		// Finding a tool changes no section: the prompt's cache holds.
 		const context1 = (await first.conversation.context(context)).messages as Message[];
-		const sent = context1.filter(
-			(message) => message.role === "system" && TOOL_SEARCH_EXTENSION in (message.sections ?? {}),
-		);
+		const sent = context1.filter((message) => message.role === "system" && "tool-search" in (message.sections ?? {}));
 		assert.equal(sent.length, 1, "the section is sent once");
 
 		// On Ask, the found tool's call waits on its card.
@@ -234,7 +233,7 @@ test("a run a restart cut off goes on with the search, though it began without o
 		await lastAnswer(agent, OWNER, id);
 		const { tools, sections } = await requestOf(resumed);
 		assert.ok(tools.includes(TOOL_SEARCH_TOOL), "its next steps have the search, without a new message");
-		assert.match(sections[TOOL_SEARCH_EXTENSION] ?? "", /\(word: dictionary\d*\)/);
+		assert.match(sections["tool-search"] ?? "", /\(word: dictionary\d*\)/);
 	} finally {
 		await removeAll(agent);
 		await agent.close();
@@ -294,9 +293,9 @@ test("switching a connector off takes its tools away, and the search with them w
 		const me = agent.as(OWNER);
 		const { conversation } = await ask(agent, OWNER, "look up cat");
 		const listed = async () =>
-			[
-				...((await requestOf(conversation)).sections[TOOL_SEARCH_EXTENSION] ?? "").matchAll(/\(word: ([a-z0-9]+)\)/g),
-			].map((match) => match[1]);
+			[...((await requestOf(conversation)).sections["tool-search"] ?? "").matchAll(/\(word: ([a-z0-9]+)\)/g)].map(
+				(match) => match[1],
+			);
 		assert.deepEqual(await listed(), [id, other]);
 
 		// The search found the other connector's tools that match too.
@@ -321,7 +320,7 @@ test("switching a connector off takes its tools away, and the search with them w
 		request = await requestOf(conversation);
 		assert.deepEqual(ofDictionary(request.tools), []);
 		assert.ok(!request.tools.includes(TOOL_SEARCH_TOOL), "the search tool goes with the last added connector");
-		assert.equal(request.sections[TOOL_SEARCH_EXTENSION], undefined);
+		assert.equal(request.sections["tool-search"], undefined);
 
 		// Back on: the tool found before is offered again, with no new search.
 		await me.connectors.toggle(conversation.id, id, true);
@@ -352,7 +351,7 @@ test("a conversation with no added connector on has no search tool and no such s
 		const without = async (conversation: Conversation, what: string) => {
 			const request = await requestOf(conversation);
 			assert.ok(!request.tools.includes(TOOL_SEARCH_TOOL), `no search tool ${what}`);
-			assert.equal(request.sections[TOOL_SEARCH_EXTENSION], undefined, `no section ${what}`);
+			assert.equal(request.sections["tool-search"], undefined, `no section ${what}`);
 			assert.deepEqual(ofDictionary(request.tools), []);
 		};
 
@@ -586,5 +585,37 @@ test("a search gives as many tools as asked for, past the ones its person turned
 		assert.ok(!("kind" in again && again.kind !== undefined));
 		assert.equal(again.control, undefined, "nothing loaded");
 		assert.equal(contentText(again.output ?? []), "You have mcp__dict__tool_9 already: call it.");
+	});
+});
+
+test("the app's search never finds a scheduled run's tools, though they wait to be loaded as a connector's do", async () => {
+	const schedules = schedulesExtension({
+		timeZone: "UTC",
+		now: Date.now,
+		waitsOnAnswer: async () => false,
+		tasks: [],
+	});
+	const runTools = (schedules.tools ?? []).filter((tool) => tool.deferred === true);
+	assert.deepEqual(names(runTools), RUN_TOOLS);
+	await withDictionary([entry("dict", [reviewedTool("lookup_word", "always")], {})], async (fixture) => {
+		const conversation = await annsConversation(fixture);
+		const agent = await conversation.agent(context);
+		const search = toolSearchExtension(() => fixture.host.state()).tools?.[0];
+		assert.ok(search);
+		const api = {
+			conversationId: conversation.id,
+			agent: async () => ({ ...agent, deferred: [...runTools, ...agent.deferred] }),
+			snapshot: fixture.harness.snapshot.bind(fixture.harness),
+		} as unknown as ToolExecutionApi;
+		for (const [query, found] of [
+			["schedule_pause", []],
+			["nothing_to_report", []],
+			["this scheduled run, nothing to report", []],
+			["lookup_word", ["mcp__dict__lookup_word"]],
+		] as const) {
+			const result = await search.execute({ query } as never, api, context);
+			assert.ok(!("kind" in result && result.kind !== undefined));
+			assert.deepEqual(result.control?.addTools ?? [], found, query);
+		}
 	});
 });

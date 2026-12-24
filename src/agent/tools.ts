@@ -1,16 +1,16 @@
-// The assistant herself: who she is, how she works and what the app is for, as her prompt says it, and the tools every
-// conversation has whatever its connectors, her clock among them.
+// The assistant herself: who she is, how she works and what the app is for, as her prompt says it, and her clock, which
+// every conversation has whatever its connectors.
 
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
 import { APPS_EXTENSION } from "./apps-service.ts";
-import { ASK_TOOL, askTool } from "./ask.ts";
+import { ASK_TOOL } from "./ask.ts";
 import { SHOW_IMAGES_TOOL } from "./commons.ts";
 import { connectorExtensions, connectorServerExtension } from "./connector-model.ts";
 import { SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { MAP_TOOL } from "./map.ts";
-import { PLAN_TOOL, planTool } from "./plan.ts";
+import { PLAN_TOOL } from "./plan.ts";
 import { dayNumber } from "./zone.ts";
 
 // Tools run inside this process, next to your API keys and the database, so only add tools here
@@ -202,20 +202,19 @@ function hasOf(input: PromptInput): Has {
 }
 
 /**
- * The assistant's soul and working rules, plus the local tools. Every conversation selects it. What it says of the web,
+ * The assistant's soul and working rules, plus `current_time`. Every conversation selects it. What it says of the web,
  * maps and the calendar follows the extensions the request has: their declarations reach the model as tools, so the
  * preamble only adds their policy, not their names.
  */
 export function assistantExtension(options: AssistantOptions): Extension {
 	return defineExtension({
-		// Stored by name in every conversation's extensions: it keeps the name it had before the app was Mamilou.
-		name: "claudine",
+		name: "mamilou",
 		sections: [
 			section("preamble", (input) => [soul(), rules(hasOf(input))].join("\n\n"), { tag: false }),
 			section("context", () => CONTEXT_GUIDE),
 			section("app", (input) => appGuide(options, hasOf(input))),
 			section("sources", (input) => (hasOf(input).web ? SOURCES_GUIDE : undefined)),
 		],
-		tools: [currentTimeTool(options.timeZone), askTool, planTool],
+		tools: [currentTimeTool(options.timeZone)],
 	});
 }

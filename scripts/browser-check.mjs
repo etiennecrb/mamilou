@@ -241,7 +241,7 @@ async function overflowingEntries() {
 	});
 	const message = (text) => ({
 		id: id++,
-		kind: "app.message",
+		kind: "conversations.message",
 		data: { text, files: [] },
 		model: [model("user", text)],
 	});

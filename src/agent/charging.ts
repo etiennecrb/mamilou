@@ -2,10 +2,10 @@
 //
 // A conversation's turns, its compactions and scheduled runs are recorded from Pi Durable's own `pi.usage`, which adds
 // every response's usage in the commit that stores it: a watch on the commits charges what `pi.usage` holds beyond
-// what the conversation's `app.spend` counted, in a commit of its own, so a request is counted once; a start charges
-// what a crash left uncounted the same way. Counting starts at the deploy: a conversation from before it takes its
-// `pi.usage` as counted without charging it. The one-shot requests beside the transcript (`complete.ts`) are charged
-// as they answer, to their conversation when they have one, to the family otherwise.
+// what the conversation's `usage.conversation` counted, in a commit of its own, so a request is counted once; a start
+// charges what a crash left uncounted the same way. Counting starts at the deploy: a conversation from before it takes
+// its `pi.usage` as counted without charging it. The one-shot requests beside the transcript (`complete.ts`) are
+// charged as they answer, to their conversation when they have one, to the family otherwise.
 //
 // Who pays a run is the person whose input started it, its `by` (`transcript.ts`), in a shared conversation too, and a
 // steer that joins the run changes nothing; a scheduled run's is its task's owner, or the family for a family task.
@@ -153,8 +153,8 @@ export function charging(deps: ChargingDeps) {
 		if (record?.kind === SCHEDULED) {
 			// A family task's run is the family's; any other's is its owner's, whose conversation the run is.
 			return (record.data as ScheduledData).family
-				? { scheduled: true }
-				: { person: await deps.ownerOf(tx, id), scheduled: true };
+				? { routine: true }
+				: { person: await deps.ownerOf(tx, id), routine: true };
 		}
 		const by = (record?.data as { by?: unknown } | undefined)?.by;
 		return typeof by === "string" ? { person: by } : undefined;
@@ -230,7 +230,7 @@ export function charging(deps: ChargingDeps) {
 			const reached: BudgetAlert[] = [];
 			for (const request of found) {
 				spend.spent += request.counts.cost;
-				reached.push(...(await record(tx, request, payer.scheduled ? "scheduled" : "conversation", payer)));
+				reached.push(...(await record(tx, request, payer.routine ? "routine" : "conversation", payer)));
 			}
 			return reached;
 		}, context);

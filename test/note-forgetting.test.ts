@@ -159,7 +159,7 @@ test("deleting a conversation drops every stored revision that named it, and a n
 		const run = (due: number, conversation: number, text: string) =>
 			({ due, at: due, conversation, state: "answered", text }) as never;
 		await harness.commit(async (tx) => {
-			(await tx.doc(Schedules)).schedules = [{ ...MORNING, from: gone, call: "call-1" }];
+			(await tx.doc(Schedules)).routines = [{ ...MORNING, from: gone, call: "call-1" }];
 			(await tx.doc(ScheduleRuns, "1", null)).runs = [run(1_000, kept, "Nothing on")];
 		}, context);
 		await harness.commit(async (tx) => {
@@ -199,7 +199,7 @@ test("deleting a conversation drops every stored revision that named it, and a n
 			file.versions.map((version) => version.by),
 			[added],
 		);
-		const schedule = (await harness.snapshot(Schedules, context))?.schedules[0];
+		const schedule = (await harness.snapshot(Schedules, context))?.routines[0];
 		assert.deepEqual([schedule?.title, schedule?.from, schedule?.call], ["Morning", undefined, "call-1"]);
 		const runs = (await harness.snapshot(ScheduleRuns, "1", context))?.runs ?? [];
 		assert.deepEqual(
@@ -234,7 +234,8 @@ test("a document deleted from a library, or with its project's note, leaves its 
 		const kitchen = (await edit({ note: "Kitchen", create: true, summary: "The kitchen.", project: true }, 1_000)).note;
 		const change = (by: Parameters<typeof writeLibrary>[2]) =>
 			harness.commit((tx) => writeLibrary(tx, kitchen.id, by), context);
-		const kept = (name: string) => storedRevisions(path, ["app.library"]).some(({ content }) => content.includes(name));
+		const kept = (name: string) =>
+			storedRevisions(path, ["library.files"]).some(({ content }) => content.includes(name));
 		await change((data) => addToLibrary(data, { ...PLAN, name: "Quote.pdf" }, page(2_000), "version").data);
 		await change((data) => addToLibrary(data, { ...PHOTO, name: "Tiles.jpg" }, page(3_000), "version").data);
 		assert.ok(kept("Quote.pdf") && kept("Tiles.jpg"));
@@ -263,11 +264,11 @@ test("a start that erased a conversation stores every note, library and schedule
 			context,
 		);
 		await harness.commit(async (tx) => {
-			Object.assign(await tx.doc(Schedules), { next: 3, schedules: [MORNING] });
+			Object.assign(await tx.doc(Schedules), { next: 3, routines: [MORNING] });
 			(await tx.doc(ScheduleRuns, "1", null)).runs = [];
 		}, context);
 		await harness.commit(async (tx) => {
-			(await tx.doc(Schedules)).schedules = [{ ...MORNING, id: 2, from: gone, call: "call-2" }];
+			(await tx.doc(Schedules)).routines = [{ ...MORNING, id: 2, from: gone, call: "call-2" }];
 			(await tx.doc(ScheduleRuns, "1", null)).runs = [
 				{ due: 2_000, at: 2_000, conversation: gone, state: "answered", text: "Three things today" },
 			];
@@ -275,7 +276,7 @@ test("a start that erased a conversation stores every note, library and schedule
 		await harness.commit(async (tx) => {
 			const library = await tx.doc(Library, "2", null);
 			library.files = plain(library.files).filter((file) => file.name !== PLAN.name);
-			(await tx.doc(Schedules)).schedules = [];
+			(await tx.doc(Schedules)).routines = [];
 			(await tx.doc(ScheduleRuns, "1", null)).runs = [];
 		}, context);
 
@@ -286,7 +287,7 @@ test("a start that erased a conversation stores every note, library and schedule
 		}, context);
 		assert.deepEqual(
 			[...new Set(naming(path, [gone]).map((revision) => revision.kind))].sort(),
-			["app.library", "app.schedule-runs", "app.schedules"],
+			["library.files", "routines.definitions", "routines.latest-runs"],
 			"older revisions still name it",
 		);
 
@@ -295,7 +296,7 @@ test("a start that erased a conversation stores every note, library and schedule
 		assert.deepEqual(naming(path, [gone]), []);
 		assert.ok(naming(path, [kept]).length > 0, "what stays is kept");
 		const documents = new Set(after.map((revision) => `${revision.kind} ${revision.key}`));
-		for (const document of ["app.notes ", "app.library 2", "app.schedules ", "app.schedule-runs 1"]) {
+		for (const document of ["notes.notebook ", "library.files 2", "routines.definitions ", "routines.latest-runs 1"]) {
 			assert.ok(documents.has(document), document);
 		}
 		assert.deepEqual(notWhole(after), [], "every one is stored whole");

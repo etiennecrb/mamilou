@@ -268,7 +268,7 @@ function memoryEnv(workspace: Map<string, Uint8Array>, image: { printed?: string
 	};
 }
 
-/** A tool call's API around one conversation's `app.files` document. */
+/** A tool call's API around one conversation's `conversations.files` document. */
 function toolApi(
 	env: ReturnType<typeof memoryEnv>,
 	doc: {

@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { clocks } from "../src/agent/clocks.ts";
 import { buildModels } from "../src/agent/models.ts";
 import { ruleOf } from "../src/agent/schedule-rules.ts";
@@ -36,7 +36,8 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 		...host,
 	});
 	const registry = createRegistry();
-	registry.install(Clock.extension);
+	registry.install(Clock.jobs);
+	registry.install(defineExtension({ name: "routines", tasks: Clock.scheduleTasks }));
 	const { storage } = await openDatabase(pathOf(name));
 	const { now, setTimer } = clock;
 	const reports: string[] = [];
@@ -51,7 +52,7 @@ async function start(name: string, at: string, host: Partial<ClockHost> = {}) {
 	async function asleep(): Promise<number> {
 		let due = 0;
 		await until(async () => {
-			const own = (await harness.snapshot(Schedules, context))?.schedules[0]?.clock;
+			const own = (await harness.snapshot(Schedules, context))?.routines[0]?.clock;
 			const { items } = await harness.commit((tx) => tx.scanTasks({ status: "sleeping" }, 10), context);
 			const task = items.find((candidate) => candidate.id === own);
 			due = (task?.state.status === "sleeping" ? task.state.until : undefined) ?? 0;
@@ -228,7 +229,7 @@ test("a run the app stopped in the middle goes on at the next start, and one it 
 
 	// What five crashes in a row leave: Pi Durable ends such a task (`restartLimit`) rather than run it once more.
 	const db = new DatabaseSync(pathOf("stops"));
-	db.exec("UPDATE tasks SET record = json_set(record, '$.restarts', 5) WHERE kind = 'app.schedule-run'");
+	db.exec("UPDATE tasks SET record = json_set(record, '$.restarts', 5) WHERE kind = 'routines.run'");
 	db.close();
 	const third = await start("stops", "2027-01-11T06:32:00Z", host);
 	try {

@@ -101,7 +101,7 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 		}
 	});
 	addAll((await tx.doc(Notes)).notes.map((note) => note.owner));
-	for (const { owner, changedBy, muted } of (await tx.doc(Schedules)).schedules) {
+	for (const { owner, changedBy, muted } of (await tx.doc(Schedules)).routines) {
 		addAll([owner ?? changedBy, ...(muted ?? [])]);
 	}
 	const signIns = await tx.doc(SignInsDoc);

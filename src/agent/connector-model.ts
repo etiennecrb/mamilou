@@ -78,7 +78,7 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 			header: "x-goog-api-key",
 			key: "googleMapsApiKey",
 		},
-		extensions: ["map"],
+		extensions: ["maps"],
 		tools: {
 			mcp__maps__search_places: "toolMapsPlaces",
 			mcp__maps__lookup_weather: "toolMapsWeather",
@@ -114,10 +114,10 @@ export const BUILT_IN_CONNECTORS: readonly BuiltInConnector[] = [
 ];
 
 /**
- * The name of the extension that searches the added connectors' tools (`tool-search.ts`), Pi Durable's own: fixed,
- * conversations name it.
+ * The name of the extension that searches the added connectors' tools (`tool-search.ts`), after which what the
+ * connectors store is named: fixed, conversations store it.
  */
-export const TOOL_SEARCH_EXTENSION = "tool-search";
+export const TOOL_SEARCH_EXTENSION = "connectors";
 
 /** Built-in connector `connector`'s MCP server's name, when it has one. */
 export function builtInServer(connector: BuiltInConnector): string | undefined {
@@ -177,7 +177,7 @@ type ConnectionsData = {
 
 /** A few switches, changed now and then: every change is stored whole. */
 export const Connections = defineDoc<ConnectionsData>({
-	kind: "app.connections",
+	kind: "connectors.choices",
 	version: 1,
 	scope: "session",
 	initial: () => ({ people: {} }),
@@ -228,7 +228,7 @@ export type SignInsData = {
 export type Connection = { sealed: Sealed; connected: boolean; key?: true };
 
 export const SignInsDoc = defineDoc<SignInsData>({
-	kind: "app.sign-ins",
+	kind: "connectors.credentials",
 	version: 1,
 	scope: "session",
 	initial: () => ({ people: {}, pending: {} }),
@@ -339,7 +339,7 @@ type AllowedData = {
 type HeldCall = { tool: string; arguments: string; auto?: boolean; as?: string };
 
 export const Allowed = defineDoc<AllowedData>({
-	kind: "app.allowed",
+	kind: "connectors.allowed",
 	version: 1,
 	scope: "conversation",
 	history: "latest",

@@ -11,7 +11,6 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
-	AgentDoc,
 	AssistantEntry,
 	CompactionEntry,
 	type Conversation,
@@ -37,6 +36,7 @@ import { ForkError } from "../src/agent/fork-model.ts";
 import { NotesSeen } from "../src/agent/notes.ts";
 import { textOfUserEntry } from "../src/agent/said.ts";
 import { sandboxState } from "../src/agent/sandbox.ts";
+import { offerRunTools } from "../src/agent/schedules.ts";
 import { Fork, Thread } from "../src/agent/threads.ts";
 import { viewState, wholeView } from "../src/agent/transcript.ts";
 import { workspaceExtension } from "../src/agent/workspace.ts";
@@ -49,8 +49,8 @@ const OWNER = "me@localhost";
 const DATABASE = join(process.env.DATA_DIR ?? "", "app.sqlite");
 
 /**
- * The startup purge as the version of the app before forks has it, word for word but for its schema check: what a
- * revert would run on the data this version wrote.
+ * The startup purge as the version of the app before forks has it, word for word but for its schema check and the name
+ * of the document it reads, renamed since: a purge that knows nothing of forks loses nothing of them.
  */
 async function mainPurge(path: string): Promise<ConversationId[]> {
 	const context = BACKGROUND_CONTEXT;
@@ -68,7 +68,7 @@ async function mainPurge(path: string): Promise<ConversationId[]> {
 					continue;
 				}
 				const scope = { kind: "conversation", conversationId: record.id } as const;
-				const found = await storage.findDocument({ kind: "app.thread", scope }, "current", context);
+				const found = await storage.findDocument({ kind: "conversations.access", scope }, "current", context);
 				if (found === undefined) {
 					continue;
 				}
@@ -326,6 +326,19 @@ async function read<T>(conversation: Conversation, look: (tx: Tx) => Promise<T>)
 	return conversation.commit(look, context);
 }
 
+/** Makes `conversation` one of a scheduled run that has not ended, or no longer. */
+async function holdRun(conversation: Conversation, on: boolean): Promise<void> {
+	await conversation.commit(async (tx) => {
+		const thread = await tx.doc(Thread, conversation.id);
+		if (on) {
+			thread.routine = 1;
+		} else {
+			delete thread.routine;
+		}
+		await offerRunTools(tx, conversation.id, on);
+	}, context);
+}
+
 /** A text file uploaded as a person would, without a sandbox: it goes in the message. */
 async function uploaded(agent: Agent, text: string, name: string) {
 	const file = await agent.upload(
@@ -377,15 +390,10 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		// own messages, but not then either.
 		assert.deepEqual(await agent.as("other@localhost").forkMarks(id), { branch: false, edit: true });
 		await assert.rejects(agent.as("other@localhost").branch(source, first.id), NotYours);
-		const extensions = await read(source, async (tx) => plain((await tx.doc(AgentDoc, id)).extensions));
-		const run = async (on: boolean) =>
-			source.commit(async (tx) => {
-				(await tx.doc(AgentDoc, id)).extensions = on ? { add: ["scheduled-run"] } : extensions;
-			}, context);
-		await run(true);
+		await holdRun(source, true);
 		assert.deepEqual(await my.forkMarks(id), { branch: false, edit: false });
 		await assert.rejects(my.branch(source, first.id), ForkError);
-		await run(false);
+		await holdRun(source, false);
 		const { branch, edit } = await my.forkMarks(id);
 		assert.deepEqual({ branch, edit }, { branch: true, edit: true });
 		await assert.rejects(my.branch(source, (first.id - 1) as EntryId), ForkError, "only an answer is branched from");
@@ -511,7 +519,7 @@ test("a fork is to put back the files its own history handed over, each at its p
 		const assistants = async (conversation: Conversation) =>
 			(await entriesOf(conversation)).filter((entry) => entry.kind === "pi.assistant").length;
 		const messages = async (conversation: Conversation) =>
-			(await entriesOf(conversation)).filter((entry) => entry.kind === "app.message");
+			(await entriesOf(conversation)).filter((entry) => entry.kind === "conversations.message");
 		const id = await my.start({ text: "make me the slides", files: [] }, "put-back-source", "en");
 		const source = await my.get(id);
 		assert.ok(source);
@@ -712,7 +720,9 @@ test("a branch made after a compaction shows the whole history before it, and th
 
 /** The text of each of the person's messages in `entries`, in order. */
 function said(entries: readonly { kind: string; data?: unknown }[]): string[] {
-	return entries.filter((entry) => entry.kind === "app.message").map((entry) => (entry.data as { text: string }).text);
+	return entries
+		.filter((entry) => entry.kind === "conversations.message")
+		.map((entry) => (entry.data as { text: string }).text);
 }
 
 test("editing a message makes a version of the thread from it, one row with arrows to the others, and one thread to delete", async () => {
@@ -735,14 +745,9 @@ test("editing a message makes a version of the thread from it, one row with arro
 
 		// Someone else's message is not theirs to edit, and nobody edits while a scheduled run is open.
 		await assert.rejects(agent.as("other@localhost").edit(root, second.id, "for two", "edit-theirs", "en"), ForkError);
-		const extensions = await read(root, async (tx) => plain((await tx.doc(AgentDoc, id)).extensions));
-		const run = async (on: boolean) =>
-			root.commit(async (tx) => {
-				(await tx.doc(AgentDoc, id)).extensions = on ? { add: ["scheduled-run"] } : extensions;
-			}, context);
-		await run(true);
+		await holdRun(root, true);
 		await assert.rejects(my.edit(root, second.id, "for two", "edit-during-run", "en"), ForkError);
-		await run(false);
+		await holdRun(root, false);
 		await assert.rejects(my.edit(root, second.id, " ", "edit-empty", "en"), ForkError, "with no text and no file");
 
 		// The version reads the history before the message, then the new one and its answer.
@@ -794,7 +799,7 @@ test("editing a message makes a version of the thread from it, one row with arro
 		assert.ok(lunch);
 		const lunchEntries = await answered(lunch, 1);
 		assert.deepEqual(said(lunchEntries), ["plan a lunch"]);
-		const opening = lunchEntries.find((entry) => entry.kind === "app.message");
+		const opening = lunchEntries.find((entry) => entry.kind === "conversations.message");
 		assert.ok(opening);
 		assert.deepEqual((await my.forkMarks(lunchId)).versions, {
 			[opening.id]: { index: 2, count: 2, previous: versionId },
@@ -877,7 +882,7 @@ test("an edit whose message could not go is found again by its retry, and is no 
 		const alone = await my.get(await my.edit(root, withFile.id, "", "edit-files-alone", "en"));
 		assert.ok(alone);
 		const sentAlone = (await answered(alone, 2)).find(
-			(entry) => entry.kind === "app.message" && (entry.data as { text: string }).text === "",
+			(entry) => entry.kind === "conversations.message" && (entry.data as { text: string }).text === "",
 		);
 		assert.deepEqual(
 			(sentAlone?.data as { files: { name: string }[] } | undefined)?.files.map((listed) => listed.name),
@@ -898,7 +903,7 @@ test("the last message is asked again in a new version, unless what answered it 
 		const source = await my.get(id);
 		assert.ok(source);
 		const entries = await answered(source, 1);
-		const asked = entries.find((entry) => entry.kind === "app.message");
+		const asked = entries.find((entry) => entry.kind === "conversations.message");
 		assert.ok(asked);
 
 		// Reading the clock changed nothing: the message may be asked again, by the one who wrote it.
@@ -927,12 +932,12 @@ test("the last message is asked again in a new version, unless what answered it 
 		// A message saved to a note: asking it again would save it twice.
 		await my.send(again, { text: "remember that we like tea", files: [] }, "retry-note", "en");
 		await answered(again, 2);
-		const remembered = (await entriesOf(again)).filter((entry) => entry.kind === "app.message").at(-1);
+		const remembered = (await entriesOf(again)).filter((entry) => entry.kind === "conversations.message").at(-1);
 		assert.ok(remembered);
 		assert.equal((await my.forkMarks(againId)).retry, undefined);
 		await assert.rejects(my.retry(again, remembered.id, "en"), ForkError);
 		// Nor is an earlier message asked again: only the last one is.
-		const first = (await entriesOf(again)).find((entry) => entry.kind === "app.message");
+		const first = (await entriesOf(again)).find((entry) => entry.kind === "conversations.message");
 		assert.ok(first);
 		await assert.rejects(my.retry(again, first.id, "en"), ForkError);
 
@@ -964,7 +969,7 @@ test("a last message whose answer failed may be asked again by its writer, in a 
 			.filter((entry) => entry.kind === "pi.assistant")
 			.map((entry) => entry.model?.find((message) => message.role === "assistant"));
 		assert.ok(failed.length > 0 && failed.every((message) => message?.stopReason === "error"), "it failed");
-		const asked = entries.find((entry) => entry.kind === "app.message");
+		const asked = entries.find((entry) => entry.kind === "conversations.message");
 		assert.ok(asked);
 
 		// Nothing before the error changed anything: its writer may ask it again, and nobody else.

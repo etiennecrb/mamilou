@@ -49,7 +49,7 @@ type CliquetPeopleData = { people: Record<string, KeptPerson>; deleting?: Record
 
 /** A few lines, changed when a person first needs Cliquet or a setting changes: every change is stored whole. */
 export const CliquetPeople = defineDoc<CliquetPeopleData>({
-	kind: "app.cliquet-people",
+	kind: "cliquet-apps.accounts",
 	version: 1,
 	scope: "session",
 	initial: () => ({ people: {} }),

@@ -90,7 +90,7 @@ export async function flushDir(
  * directory may still be in the sandbox; a document written before it existed has none.
  */
 const SandboxState = defineDoc<{ owner: string; forget?: number[] }>({
-	kind: "app.sandbox",
+	kind: "sandbox.ownership",
 	version: 1,
 	scope: "session",
 	initial: () => ({ owner: "", forget: [] }),

@@ -57,7 +57,7 @@ function whenText(at: number, timeZone: string): string {
  * changes only when a schedule does: never a next run's time, which would break the prompt cache every day.
  */
 export function schedulesPrompt(data: SchedulesData, audience: Audience): string | undefined {
-	const listed = data.schedules.filter((schedule) => schedule.archived !== true && reaches(audience, schedule.owner));
+	const listed = data.routines.filter((schedule) => schedule.archived !== true && reaches(audience, schedule.owner));
 	if (listed.length === 0) {
 		return undefined;
 	}
@@ -128,7 +128,7 @@ export function scheduledText(
 	const lines = [
 		sent,
 		...(names.page === undefined ? [] : [`This conversation: ${names.page}`]),
-		`This message is a run of the scheduled task #${data.schedule} ${JSON.stringify(data.title)}, ${whose}, which runs ${ruleText(data.rule)}.`,
+		`This message is a run of the scheduled task #${data.routine} ${JSON.stringify(data.title)}, ${whose}, which runs ${ruleText(data.rule)}.`,
 		names.by === undefined
 			? "Nobody is watching as you answer: they read it later."
 			: `${names.by} asked for this run now, to see what it gives.`,
@@ -143,7 +143,7 @@ export function schedulingText(
 	now: number,
 	timeZone: string,
 ): string {
-	const named = `${data.schedule === undefined ? "" : `#${data.schedule} `}${JSON.stringify(data.title)}`;
+	const named = `${data.routine === undefined ? "" : `#${data.routine} `}${JSON.stringify(data.title)}`;
 	const action = data.action ?? "create";
 	if (!data.approved) {
 		return {
@@ -161,7 +161,7 @@ export function schedulingText(
 	if (action === "delete") {
 		return `I approved deleting the schedule ${named}: it is deleted, and the conversations of its runs stay.`;
 	}
-	if (data.schedule === undefined) {
+	if (data.routine === undefined) {
 		return `I approved the schedule ${named}, but its time has passed: nothing is scheduled.`;
 	}
 	const next = nextDue(proposal.rule, now, timeZone);

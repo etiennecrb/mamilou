@@ -125,7 +125,7 @@ export function workspaceExtension(store: FileStore): Extension {
 	});
 
 	return defineExtension({
-		name: "workspace",
+		name: "sandbox",
 		sections: [section("files", () => FILES_GUIDE)],
 		tools: [createArtifact],
 		wraps: WORKSPACE_TOOLS.map((name) => ({

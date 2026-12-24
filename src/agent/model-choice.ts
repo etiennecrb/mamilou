@@ -39,7 +39,7 @@ type ModelChoiceData = { entry?: string; by?: string; sent?: string | false; swi
 
 /** Changed by a person now and then, and by a message when it goes on another entry: every change is stored whole. */
 export const ModelChoice = defineDoc<ModelChoiceData>({
-	kind: "app.model",
+	kind: "conversations.model",
 	version: 1,
 	scope: "conversation",
 	history: "latest",

@@ -416,11 +416,11 @@ test("a skill about the family's apps is listed and loaded only in a conversatio
 		({ agent: { extensions: names.map((name) => ({ name })), tools: [] } }) as never;
 	const section = (...names: string[]) => extension.sections?.[0]?.render(input(...names), {} as never);
 	assert.doesNotMatch(String(await section()), /making/);
-	assert.match(String(await section("apps")), /^- making: Make an app\.$/m);
+	assert.match(String(await section("cliquet-apps")), /^- making: Make an app\.$/m);
 	const tool = extension.tools?.find((candidate) => candidate.name === SKILL_TOOL) as ToolRegistration;
 	const api = (...names: string[]) =>
 		({ agent: async () => ({ extensions: names.map((name) => ({ name })), tools: [] }) }) as never;
 	await assert.rejects(tool.execute({ name: "making" }, api(), {} as never), /There is no skill named "making"/);
-	const loaded = await tool.execute({ name: "making" }, api("apps"), {} as never);
+	const loaded = await tool.execute({ name: "making" }, api("cliquet-apps"), {} as never);
 	assert.match(JSON.stringify(loaded.output), /# Make/);
 });

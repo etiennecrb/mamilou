@@ -73,6 +73,7 @@ import { conversationTexts, find, type SearchResults, type SearchSources } from 
 import { type SignIns, signIns } from "./signin.ts";
 import { loadSkills, offeredSkills, SKILLS_DIR } from "./skills.ts";
 import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
+import { renameStored } from "./stored-names.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { threadActions } from "./thread-actions.ts";
 import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "./threads.ts";
@@ -130,6 +131,8 @@ export async function openAgent(
 	mkdirSync(config.dataDir, { recursive: true });
 	const store = openFileStore(config.filesDir);
 
+	// First of all: the purge finds the deleted conversations by a stored name, and would find none under an older one.
+	await renameStored(config.databasePath);
 	// Deleted threads are erased now, before the Harness opens and caches anything (see threads.ts).
 	const purged = await purgeDeleted(config.databasePath);
 	if (purged.length > 0) {
@@ -141,14 +144,48 @@ export async function openAgent(
 	// with a sandbox, which gets every skill's files (`skills.ts`).
 	const skills = await loadSkills(SKILLS_DIR);
 	const offered = offeredSkills(skills, computer);
+	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
+	// What a run does (`runs`) is made once the Harness is open, before a clock can wake.
+	const Clock = clocks({
+		timeZone: config.timeZone,
+		now,
+		jobs: [
+			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
+			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
+			// the commit that arms the next sleep: a read reaches the apps service. Who may build is told again where
+			// Cliquet may not have it. And the removals interrupted are finished, for the same reason and with the accounts
+			// left to delete.
+			{
+				name: "apps",
+				rule: NIGHTLY,
+				run: async () => {
+					setImmediate(() => {
+						void appsAgain();
+						void host.relist();
+						void apps.refreshPeople();
+						removing.finishInterrupted().catch((error) => {
+							if (!closing.signal.aborted) {
+								console.error("finishing the removals interrupted failed", error);
+							}
+						});
+					});
+				},
+			},
+		],
+		conversationFor: (tx, schedule, by) => runs.conversationFor(tx, schedule, by),
+		run: (input, runContext) => runs.run(input, runContext),
+		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
+		notify: (input, outcome) => runs.notify(input, outcome),
+	} satisfies ClockHost);
 	// What a conversation can do besides its connectors (`extensions.ts`).
-	const { registry, head, tail, extras, scheduledRun, library } = appExtensions({
+	const { registry, head, tail, extras, library } = appExtensions({
 		settings: config,
 		store,
 		now,
 		computer,
 		familyApps: cliquet !== undefined,
 		skills: offered,
+		scheduleTasks: Clock.scheduleTasks,
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
@@ -252,41 +289,8 @@ export async function openAgent(
 	// The search of the added connectors' tools, which are in no request until found (`tool-search.ts`). Outside the
 	// default list: a conversation adds it while it has such a connector on (`connectors.ts`).
 	registry.install(toolSearchExtension(() => host.state()));
-
-	// The clocks of the schedules and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
-	// What a run does (`runs`) is made once the Harness is open, before a clock can wake.
-	const Clock = clocks({
-		timeZone: config.timeZone,
-		now,
-		jobs: [
-			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
-			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
-			// the commit that arms the next sleep: a read reaches the apps service. Who may build is told again where
-			// Cliquet may not have it. And the removals interrupted are finished, for the same reason and with the accounts
-			// left to delete.
-			{
-				name: "apps",
-				rule: NIGHTLY,
-				run: async () => {
-					setImmediate(() => {
-						void appsAgain();
-						void host.relist();
-						void apps.refreshPeople();
-						removing.finishInterrupted().catch((error) => {
-							if (!closing.signal.aborted) {
-								console.error("finishing the removals interrupted failed", error);
-							}
-						});
-					});
-				},
-			},
-		],
-		conversationFor: (tx, schedule, by) => runs.conversationFor(tx, schedule, by),
-		run: (input, runContext) => runs.run(input, runContext),
-		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
-		notify: (input, outcome) => runs.notify(input, outcome),
-	} satisfies ClockHost);
-	registry.install(Clock.extension);
+	// The app's own jobs: no conversation selects them, and Pi Durable runs a task without that.
+	registry.install(Clock.jobs);
 
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
@@ -373,7 +377,6 @@ export async function openAgent(
 		records: allConversations,
 		lastMessageOf,
 		inherit: keeper.inherit,
-		run: scheduledRun,
 	});
 	// The accounts in the deployment's own Cliquet (`cliquet-accounts.ts`), each made at its first need.
 	if (cliquet !== undefined) {
@@ -543,7 +546,6 @@ export async function openAgent(
 		now,
 		timeZone: config.timeZone,
 		models: choices,
-		extensions: { run: scheduledRun },
 		connectors: keeper,
 		notifications,
 		conversations: {

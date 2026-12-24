@@ -53,7 +53,7 @@ const tools = (fetch: typeof globalThis.fetch, computer = true, contact?: string
 	return { store, find, show, save, names: extension.tools?.map((tool) => tool.name), guide: extension.sections?.[0] };
 };
 
-/** A tool call's API around one conversation's `app.files` document, with a workspace or without. */
+/** A tool call's API around one conversation's `conversations.files` document, with a workspace or without. */
 function toolApi(doc: { files: StoredFile[] }, workspace = true) {
 	return {
 		conversationId: 3,

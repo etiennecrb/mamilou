@@ -3,9 +3,9 @@
 // (`voice.ts`), kept by the family's day, totalled by the family's month, and counted for each conversation.
 //
 // The family's records name no conversation, so a conversation erased (`purgeDeleted`) leaves no number behind: its
-// own `app.spend` goes with it, and its spend stays in the month. A person removed from the family leaves what they
-// spent in each month and their requests in each day too, under no name, and whoever takes over what they shared pays
-// what they paid (`foldSpend`, `foldLate`).
+// own `usage.conversation` goes with it, and its spend stays in the month. A person removed from the family leaves what
+// they spent in each month and their requests in each day too, under no name, and whoever takes over what they shared
+// pays what they paid (`foldSpend`, `foldLate`).
 
 import { type ConversationId, defineDoc, defineDocFamily, type Tx, type UsageState } from "@earendil-works/pi-durable";
 import { type Erasable, wholeOnErasure } from "./stored.ts";
@@ -25,7 +25,7 @@ export type ServiceKind = "transcription" | "speech";
  * What a request was for: a conversation's turn (compaction included), a scheduled run's, a one-shot request, or a
  * service's.
  */
-export type RequestKind = "conversation" | "scheduled" | OneShotKind | ServiceKind;
+export type RequestKind = "conversation" | "routine" | OneShotKind | ServiceKind;
 
 /** A request's tokens and its cost in dollars. */
 type Counts = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
@@ -33,14 +33,15 @@ type Counts = { input: number; output: number; cacheRead: number; cacheWrite: nu
 /**
  * One request: when it was recorded, who pays it (the family without `person`), what for, its model as
  * `provider/model` (`tool:<name>` for a tool that reported usage, `<service>:<model>` for a service's, with no
- * tokens), its tokens and its cost. No conversation: the conversation's own `app.spend` holds what it cost. Someone who
- * left the family since is no longer named: `left` says the request was a person's, not the family's own (`foldLate`).
+ * tokens), its tokens and its cost. No conversation: the conversation's own `usage.conversation` holds what it cost.
+ * Someone who left the family since is no longer named: `left` says the request was a person's, not the family's own
+ * (`foldLate`).
  */
 export type UsageRecord = Counts & { at: number; person?: string; left?: true; kind: RequestKind; model: string };
 
 /** The requests of one day of the family's time zone, by the day, `YYYY-MM-DD`, in the order they were recorded. */
 export const UsageDay = defineDocFamily<{ requests: UsageRecord[] } & Erasable, null>({
-	kind: "app.usage-day",
+	kind: "usage.day",
 	version: 1,
 	scope: "session",
 	family: true,
@@ -72,7 +73,7 @@ export type MonthTotals = {
  * before each message.
  */
 export const UsageMonth = defineDocFamily<MonthTotals, null>({
-	kind: "app.usage-month",
+	kind: "usage.month",
 	version: 1,
 	scope: "session",
 	family: true,
@@ -81,7 +82,7 @@ export const UsageMonth = defineDocFamily<MonthTotals, null>({
 });
 
 /** Who pays a run: a person, by address, or the family without one; and whether it is a scheduled run. */
-export type Payer = { person?: string; scheduled?: true };
+export type Payer = { person?: string; routine?: true };
 
 /** `pi.usage` as counted: each key's tokens and cost, copied exactly, never added up. */
 type Counted = { models: Record<string, Counts>; tools: Record<string, Counts> };
@@ -97,7 +98,7 @@ type SpendState = { spent: number; counted?: Counted; payer?: Payer };
  * from zero (`startSpend`). Erased with its conversation by `purgeDeleted`, like every conversation document.
  */
 export const ConversationSpend = defineDoc<SpendState>({
-	kind: "app.spend",
+	kind: "usage.conversation",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
