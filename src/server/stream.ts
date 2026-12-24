@@ -292,9 +292,9 @@ export function streamConversation(
 		// What the reader may fork, which the transcript's buttons and arrows draw. It changes only with what the chrome
 		// hears of (a message anywhere, a run starting or ending), so it is read with the chrome, never per entry; when
 		// it changes, the transcript is sent again: a version made in another tab gets its arrows here too. The transcript
-		// that says a run started or ended reads them itself, since they change with it (no edit while a turn runs): a
-		// message's edit button then comes with the end of the turn, not a frame later, when it would push the version
-		// arrows beside it from under a pointer on its way to them.
+		// that says a run started or ended reads them itself, since they change with it (no Ask again while an answer is
+		// being written): it then comes with the end of the turn, not a frame later, beside buttons a pointer is on its way
+		// to.
 		let forks: ForkMarks | undefined;
 		let forksBusy: boolean | undefined;
 		let lastForks: string | undefined;
