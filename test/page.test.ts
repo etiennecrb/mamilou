@@ -258,14 +258,13 @@ test("a cloud voice marks the page, which shows Read aloud with no voice on the 
 		cloud,
 		/<button id="stop-reading"[^>]*data-failed-label="The voice didn&#39;t load\. Try again in a moment\."><svg/,
 	);
-	// The item is the same either way: the stylesheet shows it from the mark.
-	const item = (out: string) =>
-		/<button type="button" role="menuitem" id="answer-\d+-speak".*?<\/button>/s.exec(out)?.[0];
-	assert.ok(item(cloud));
+	// The button is the same either way: the stylesheet shows it from the mark.
+	const button = (out: string) => /<button class="btn"[^>]* id="answer-\d+-read".*?<\/button>/s.exec(out)?.[0];
+	assert.ok(button(cloud));
 	for (const out of [await page(false), await page(undefined)]) {
 		assert.match(out, /<html lang="en" data-theme="system">/);
 		assert.ok(!out.includes("data-cloud-voice"));
-		assert.equal(item(out), item(cloud));
+		assert.equal(button(out), button(cloud));
 	}
 });
 

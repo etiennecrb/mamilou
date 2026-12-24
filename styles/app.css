@@ -623,15 +623,21 @@
 			@apply gap-3;
 		}
 	}
-	/* The page's one menu for the reader's messages (app/messages.js), whose own button never shows. A phone's opens
-	   as a sheet; on a wider touch screen it opens at the message, under it or over it, where it fits. */
-	.dropdown-menu.message-menu {
+	/* The page's menus for the reader's messages and for the answers (app/messages.js), whose own buttons never show. A
+	   phone's opens as a sheet; elsewhere it opens where it was asked for: under the message or the answer's button, or
+	   over it, where it fits. */
+	.dropdown-menu.held-menu {
 		position: fixed;
 		top: var(--held-y, 0);
-		right: var(--held-end, 0);
 		z-index: 50;
 	}
-	.message-menu > .btn {
+	.held-menu.message-menu {
+		right: var(--held-end, 0);
+	}
+	.held-menu.answer-menu {
+		left: var(--held-start, 0);
+	}
+	.held-menu > .btn {
 		display: none;
 	}
 	/* The editor takes the bubble's place while it is open (`data-editing`, which app/messages.js sets). */
@@ -1482,7 +1488,7 @@
 	.answer-actions {
 		@apply contents max-md:hidden;
 	}
-	.answer-toolbar > .dropdown-menu {
+	.answer-toolbar > [data-answer-actions] {
 		@apply md:hidden;
 	}
 	/* While the toolbar says why Ask again was refused, the line has the note's room. While an answer is read aloud,
@@ -1514,11 +1520,9 @@
 	}
 	/* Read aloud shows where the server has a cloud voice (data-cloud-voice on <html>) and the browser can play it
 	   (data-web-audio, which app/speech.js sets), or else where the device has a voice of its own for the answer's
-	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. The
-	   hiding rule outranks Basecoat's item, and app/speech.js keeps the menu's keys off a hidden one. While an answer
-	   is read, its item says Stop reading, and its button, with a square, says so to a screen reader and in its
-	   tooltip. */
-	.dropdown-menu [data-speak],
+	   language, which app/speech.js lists on <html> (data-voices), outside what the transcript's morphs reset. While
+	   an answer is read, its button, with a square, says Stop reading to a screen reader and in its tooltip, and so
+	   does its item in a phone's menu. */
 	.answer-actions [data-speak],
 	[data-speak] .speak-stop,
 	[data-speak][data-reading] .speak-start {

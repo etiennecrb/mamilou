@@ -343,7 +343,12 @@ function VersionArrows({ slot, language }: { slot: VersionSlot; language: Langua
  */
 export function MessageMenu({ language }: { language: Language }) {
 	return (
-		<ActionsMenu id="message-actions" menu="message-menu" label={t(language, "messageActions")} class="message-menu">
+		<ActionsMenu
+			id="message-actions"
+			menu="message-menu"
+			label={t(language, "messageActions")}
+			class="held-menu message-menu"
+		>
 			<button type="button" role="menuitem" data-copy="" data-copied-label={t(language, "copied")}>
 				<CopyIcon />
 				{t(language, "copyMessage")}

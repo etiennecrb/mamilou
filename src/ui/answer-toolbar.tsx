@@ -9,6 +9,7 @@ import {
 	ArrowUpToLineIcon,
 	CheckIcon,
 	CopyIcon,
+	EllipsisIcon,
 	GitBranchIcon,
 	RotateCcwIcon,
 	StopIcon,
@@ -57,7 +58,7 @@ function workNote({ first, last }: Answer, since: number | undefined, language: 
 		: [when.format(ended)];
 }
 
-/** An action of an answer that comes and goes, the same as a button of its own and as an item of a phone's menu. */
+/** An action of an answer that comes and goes. */
 type Action = { id: string; label: string; icon: () => Child; attributes: Record<string, string> };
 
 const askAgain = (entry: number, retry: Retry, language: Language): Action => ({
@@ -85,13 +86,13 @@ const branchFrom = (entry: number, post: string, language: Language): Action => 
 /**
  * Under an answered turn: a button back to its start (app/transcript.js puts the question it answers at the top, where
  * following stops), then the answer's actions. A wide screen shows each as a button of its own, then a note of when the
- * answer was written and how long the work took; a phone, which has the room for two buttons, gathers them in a menu,
- * with that note (`workNote`) atop it (the CSS shows one or the other). The actions: Copy answer, which copies its text
- * (app/messages.js), Read aloud, which reads it with a voice of the device in the language it is written in
- * (app/speech.js), Ask again, under the last answer, and Branch from here. The menu, and the buttons' tooltips, open
- * above their button, over the answer, so the last answer's do not run past the transcript's end, where the composer
- * cuts them; on a phone the menu is a sheet. With a pointer the toolbar shows on hover; a touch screen, which has no
- * hover, always shows it. Ask again refused for a limit says why beside the toolbar (`RefusalLine`).
+ * answer was written and how long the work took; a phone, which has the room for two buttons, shows one that opens the
+ * page's menu for them, with that note (`workNote`) atop it (`AnswerMenu`; the CSS shows one or the other). The
+ * actions: Copy answer, which copies its text (app/messages.js), Read aloud, which reads it with a voice of the device
+ * in the language it is written in (app/speech.js), Ask again, under the last answer, and Branch from here. The
+ * buttons' tooltips open above them, over the answer, so the last answer's do not run past the transcript's end, where
+ * the composer cuts them. With a pointer the toolbar shows on hover; a touch screen, which has no hover, always shows
+ * it. Ask again refused for a limit says why beside the toolbar (`RefusalLine`).
  */
 export function AnswerToolbar({
 	answer,
@@ -102,7 +103,7 @@ export function AnswerToolbar({
 	language,
 	timeZone,
 }: {
-	/** Its responses: the last one's entry names its menu on the page and is where a branch from it starts. */
+	/** Its responses: the last one's entry names its buttons on the page and is where a branch from it starts. */
 	answer: Answer;
 	text: string;
 	/** When the person's message was taken up. */
@@ -117,12 +118,6 @@ export function AnswerToolbar({
 	const { entry } = answer;
 	const spoken = spokenLanguage(text, language);
 	const parts = workNote(answer, since, language, timeZone);
-	// The same as a button and as a menu item: it names the answer it reads.
-	const speakAttributes = {
-		"data-speak": `answer-${entry}`,
-		"data-lang": spoken,
-		"data-code-label": t(spoken, "spokenCodeBlock"),
-	};
 	const actions = [
 		...(retry === undefined ? [] : [askAgain(entry, retry, language)]),
 		...(branch === undefined ? [] : [branchFrom(entry, branch, language)]),
@@ -142,16 +137,15 @@ export function AnswerToolbar({
 			>
 				<ArrowUpToLineIcon />
 			</button>
-			{/* Copy answer takes the text from the menu's item, which holds it. Read aloud names its answer as the menu's
-			    item does (data-speak), so either stops it (app/speech.js); Ask again and Branch from here come and go,
-			    and their ids let the morphs match them. */}
+			{/* Each button's tooltip is what a phone's menu says for it. Ask again and Branch from here come and go, and
+			    their ids let the morphs match them. */}
 			<div class="answer-actions">
 				<button
 					class="btn copy-button"
 					data-variant="ghost"
 					data-size="icon-sm"
 					type="button"
-					data-copy-answer
+					data-copy={text}
 					aria-label={t(language, "copyAnswer")}
 					data-tooltip={t(language, "copyAnswer")}
 					data-copied-label={t(language, "copied")}
@@ -166,7 +160,9 @@ export function AnswerToolbar({
 					data-size="icon-sm"
 					type="button"
 					id={`answer-${entry}-read`}
-					{...speakAttributes}
+					data-speak={`answer-${entry}`}
+					data-lang={spoken}
+					data-code-label={t(spoken, "spokenCodeBlock")}
 					data-tooltip={t(language, "readAloud")}
 					data-reading-tooltip={t(language, "stopReading")}
 					data-side="top"
@@ -197,34 +193,46 @@ export function AnswerToolbar({
 				))}
 				{parts.length > 0 && <p class="answer-note">{parts.join(" · ")}</p>}
 			</div>
-			<ActionsMenu
-				id={`answer-${entry}`}
-				menu={`answer-${entry}-menu`}
-				label={t(language, "answerActions")}
-				tooltip={t(language, "answerActions")}
-				align="start"
-				side="top"
-				note={parts.length > 0 ? parts.join("\n") : undefined}
+			<button
+				class="btn"
+				data-variant="ghost"
+				data-size="icon-sm"
+				type="button"
+				id={`answer-${entry}-more`}
+				data-answer-actions
+				aria-haspopup="menu"
+				aria-controls="answer-menu"
+				aria-expanded="false"
+				aria-label={t(language, "answerActions")}
+				data-tooltip={t(language, "answerActions")}
+				data-side="top"
+				data-align="start"
 			>
-				<button type="button" role="menuitem" data-copy={text} data-copied-label={t(language, "copied")}>
-					<CopyIcon />
-					{t(language, "copyAnswer")}
-				</button>
-				{/* Hidden until the device has a voice of its own for the answer's language (app/speech.js, app.css). */}
-				<button type="button" role="menuitem" id={`answer-${entry}-speak`} {...speakAttributes}>
-					<Volume2Icon />
-					<span class="speak-start">{t(language, "readAloud")}</span>
-					<span class="speak-stop">{t(language, "stopReading")}</span>
-				</button>
-				{actions.map(({ label, icon: Icon, attributes }) => (
-					<button type="button" role="menuitem" {...attributes}>
-						<Icon />
-						{label}
-					</button>
-				))}
-			</ActionsMenu>
+				<EllipsisIcon />
+			</button>
 			{retry !== undefined && <RefusalLine id={refusalId(retry)} />}
 		</div>
+	);
+}
+
+/**
+ * The page's one menu for the answers' actions on a phone, beside the transcript rather than under each answer, where
+ * it would be drawn once for every answer of the conversation. app/messages.js fills it from the buttons of the answer
+ * it opens on, and each item presses its button.
+ */
+export function AnswerMenu({ language }: { language: Language }) {
+	return (
+		<ActionsMenu
+			id="answer-actions"
+			menu="answer-menu"
+			label={t(language, "answerActions")}
+			class="held-menu answer-menu"
+			align="start"
+			side="top"
+			note=""
+		>
+			{null}
+		</ActionsMenu>
 	);
 }
 

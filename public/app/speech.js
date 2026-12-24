@@ -1,12 +1,12 @@
 // Read aloud: an answer's text, spoken by a voice of the device in the language the server found it written in (its
-// item's data-lang). Only a voice that runs on the device (localService) reads: Chrome's "Google" voices and Edge's
+// button's data-lang). Only a voice that runs on the device (localService) reads: Chrome's "Google" voices and Edge's
 // "Online" ones send the text to their maker, and where the family's data goes is the owner's choice, not the
 // browser's. The languages the device has such a voice for are listed on <html> (data-voices), which the stylesheet
 // reads to show each item or not. Where the owner set a cloud voice (data-cloud-voice on <html>) and the browser has
 // Web Audio (data-web-audio, set here), it reads instead, through Mamilou's server, and the device's voice takes over
 // from the first piece that fails. The answer being read is named on <body> (data-reading), which shows Stop reading
-// over the composer: the transcript's snapshots morph #entries whole, and would drop anything set inside it. An
-// answer's controls, its menu's item and a wide screen's button, name it alike (data-speak), so either stops it.
+// over the composer: the transcript's snapshots morph #entries whole, and would drop anything set inside it. The
+// answer's button names it (data-speak), and stops it too; a phone's menu presses that button (app/messages.js).
 // One answer is read at a time, the page's (speechSynthesis is), until it ends, is stopped, or the page goes away.
 import { announce } from "./transcript.js";
 
@@ -375,18 +375,6 @@ function stop(said = false) {
 		announce(stopControl()?.dataset.stoppedLabel ?? "");
 	}
 }
-
-// Basecoat's menu moves its keys onto every item it does not find disabled, hidden or not: a menu about to open
-// (which lists its items again) marks a hidden Read aloud so, whether or not the browser speaks at all.
-document.addEventListener("basecoat:popover", (event) => {
-	for (const item of event.detail?.source?.querySelectorAll?.("[data-speak]") ?? []) {
-		if (getComputedStyle(item).display === "none") {
-			item.setAttribute("aria-disabled", "true");
-		} else {
-			item.removeAttribute("aria-disabled");
-		}
-	}
-});
 
 // The cloud voice plays through Web Audio: a browser without it shows Read aloud only for the device's voices.
 if (window.AudioContext !== undefined) {

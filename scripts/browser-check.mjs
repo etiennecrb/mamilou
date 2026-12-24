@@ -2392,7 +2392,7 @@ async function sweep(
 	// The run that answers the refusal starts a moment after the press, and takes the message's pencil away till its end:
 	// it is over once that answer, the second one here, is drawn and nothing runs.
 	await proposing.locator("#entries button[value=refuse]").click();
-	await proposing.locator("#entries [data-copy-answer]").nth(1).waitFor({ state: "attached", timeout: 20_000 });
+	await proposing.locator("#entries .answer-toolbar").nth(1).waitFor({ state: "attached", timeout: 20_000 });
 	await idle(proposing);
 	await checkEditor({ page: proposing, name, at, check });
 	await proposing.close();
@@ -2595,9 +2595,13 @@ async function sweep(
 		await unworked.close();
 	}
 
+	// The answer to what the other tab sent last may still be on its way to this one, and would be the last instead.
+	at("waiting for the last answer");
+	await idle(asking);
+	await asking.locator("#entries .turn:last-child > .answer-toolbar").waitFor({ state: "attached", timeout: 20_000 });
 	// A phone gathers an answer's actions in a menu. A wide screen shows them as buttons of their own, then when and how
-	// long, while the pointer is on the answer, and no menu: Copy answer copies the text the menu's item holds, and Read
-	// aloud shows only where the browser has a voice for the answer's language.
+	// long, while the pointer is on the answer, and no menu: Copy answer copies the text it holds, and Read aloud shows
+	// only where the browser has a voice for the answer's language.
 	if (narrow) {
 		// An answer's menu says when and how long atop its items, and opens above its button, over the answer, sliding
 		// nothing sideways: a sheet on a touch screen.
@@ -2609,7 +2613,7 @@ async function sweep(
 		 */
 		const answerMenuOf = (button) =>
 			button.evaluate((node) => {
-				const popover = node.parentElement.querySelector("[data-popover]");
+				const popover = document.querySelector(".answer-menu > [data-popover]");
 				const scroller = document.getElementById("scroller");
 				const box = popover.getBoundingClientRect();
 				const view = scroller.getBoundingClientRect();
@@ -2621,6 +2625,8 @@ async function sweep(
 					below: box.top >= node.getBoundingClientRect().bottom,
 					inside: box.top >= view.top + header - 1 && box.bottom <= view.bottom + 1,
 					note: popover.querySelector(".menu-note")?.textContent ?? "",
+					items: [...popover.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+					expanded: node.getAttribute("aria-expanded"),
 					wide: scroller.scrollWidth - scroller.clientWidth,
 				};
 			});
@@ -2632,11 +2638,33 @@ async function sweep(
 			answerMenu.shown &&
 				(answerMenu.sheet || (answerMenu.above && answerMenu.inside)) &&
 				answerMenu.note.includes("Worked for") &&
+				answerMenu.items[0] === "Copy answer" &&
+				answerMenu.expanded === "true" &&
 				answerMenu.wide <= 0,
 			JSON.stringify(answerMenu),
 		);
-		await more.focus();
-		await asking.keyboard.press("Escape");
+		// An item presses the answer's own button, and closes the menu, the focus back on the button it opened from.
+		const copiedFromMenu = await asking.evaluate(async () => {
+			let copied;
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText: async (text) => (copied = text) },
+			});
+			document.querySelector('.answer-menu [role="menuitem"]').click();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			const button = [...document.querySelectorAll("#entries [data-answer-actions]")].at(-1);
+			return {
+				copied: Boolean(copied) && copied === button.parentElement.querySelector("[data-copy]").dataset.copy,
+				shut: document.querySelector(".answer-menu > [data-popover]").getAttribute("aria-hidden") === "true",
+				expanded: button.getAttribute("aria-expanded"),
+				focused: document.activeElement === button,
+			};
+		});
+		check(
+			`${name}: Copy answer in an answer's menu copies its text and closes the menu`,
+			copiedFromMenu.copied && copiedFromMenu.shut && copiedFromMenu.expanded === "false" && copiedFromMenu.focused,
+			JSON.stringify(copiedFromMenu),
+		);
 		await asking.waitForTimeout(400);
 		if (!answerMenu.sheet) {
 			// An answer just under the header has too little of the transcript above it: its menu opens below instead.
@@ -2655,7 +2683,6 @@ async function sweep(
 				nearTop.shown && (nearTop.above || nearTop.below) && nearTop.inside,
 				JSON.stringify(nearTop),
 			);
-			await first.focus();
 			await asking.keyboard.press("Escape");
 			await asking.waitForTimeout(400);
 		}
@@ -2671,7 +2698,7 @@ async function sweep(
 			const html = document.documentElement.dataset;
 			const voices = (html.voices ?? "").split(" ");
 			const note = toolbar.querySelector(".answer-note");
-			const copy = toolbar.querySelector("[data-copy-answer]");
+			const copy = toolbar.querySelector("[data-copy]");
 			let copied;
 			Object.defineProperty(navigator, "clipboard", {
 				configurable: true,
@@ -2682,7 +2709,7 @@ async function sweep(
 			const scroller = document.getElementById("scroller");
 			const box = toolbar.getBoundingClientRect();
 			return {
-				menu: shown(toolbar.querySelector(":scope > .dropdown-menu")),
+				menu: shown(toolbar.querySelector(":scope > [data-answer-actions]")),
 				shown: [...toolbar.querySelectorAll(".answer-actions > .btn")]
 					.filter(shown)
 					.map((button) => button.getAttribute("aria-label") ?? button.querySelector(".sr-only")?.textContent),
@@ -2690,7 +2717,7 @@ async function sweep(
 					shown(read) ===
 					(voices.includes(read.dataset.lang) || (html.cloudVoice !== undefined && html.webAudio !== undefined)),
 				note: shown(note) ? note.textContent : "",
-				copied: Boolean(copied) && copied === toolbar.querySelector("[data-copy]").dataset.copy,
+				copied: Boolean(copied) && copied === copy.dataset.copy,
 				marked: copy.dataset.copied === "true",
 				inside: box.right <= scroller.getBoundingClientRect().right,
 				wide: scroller.scrollWidth - scroller.clientWidth,
