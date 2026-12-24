@@ -13,7 +13,7 @@ import type { ConversationCost } from "../agent/usage.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AnswerMenu } from "./answer-toolbar.tsx";
 import { Entries, isBusy } from "./chat.tsx";
-import { Composer, SpendWarning } from "./composer.tsx";
+import { Composer, type Menus, SpendWarning } from "./composer.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, UsersIcon } from "./icons.tsx";
 import { Live } from "./live.tsx";
 import { type Authors, MessageEditorTemplate, MessageMenu } from "./message.tsx";
@@ -132,10 +132,15 @@ type Drawing = {
 	mapsKey?: string;
 	/** The notes, whose projects the sidebar lists too. */
 	notes?: NotesData;
-	/**
-	 * The entries of MODELS, and the one the open conversation, or the draft, answers with: the composer offers them, and
-	 * so does a new schedule's card.
-	 */
+};
+
+/** What a chat may read and use, as its composer's menus offer it: an open conversation, or a new one. */
+export type Offers = {
+	/** Whether it reads the library, with a sandbox. */
+	library?: boolean;
+	/** The connectors that are set up, and whether it has each (`connectors.ts`). */
+	connectors?: readonly ConnectorSwitch[];
+	/** The entries of MODELS, and the one it answers with: a new schedule's card offers them too. */
 	model?: ModelPicker;
 };
 
@@ -152,7 +157,7 @@ function Transcript({
 	model,
 	language,
 	timeZone,
-}: Drawing & { open: OpenConversation; language: Language; timeZone: string }) {
+}: Drawing & Pick<Offers, "model"> & { open: OpenConversation; language: Language; timeZone: string }) {
 	const { view, panel, authors, versions, requests } = open;
 	const library = panel?.library?.family.data;
 	return (
@@ -191,35 +196,40 @@ function JumpToLatest({ language }: { language: Language }) {
 	);
 }
 
-/** What a draft's chat starts in: a project, and, with a sandbox, the switch that starts it without the library. */
-type Draft = { project?: { id: number; title: string }; library: boolean };
+/** Where conversation `id` takes `what`; none for a new chat, whose choices go with its first message instead. */
+const at = (id: ConversationId | undefined, what: string) => (id === undefined ? undefined : `/c/${id}/${what}`);
 
-/** Whether the composer's library switch is on, which only a sandbox gives: in a draft, as its chat will start. */
-function libraryAccess(open: OpenConversation | undefined, draft: Draft | undefined): boolean | undefined {
-	if (open === undefined) {
-		return draft?.library === true ? true : undefined;
-	}
-	return open.panel?.library?.access;
+/** The composer's menus, of what conversation `id`, or a new chat, offers. */
+export function menusOf(
+	id: ConversationId | undefined,
+	{ library, connectors, model }: Offers,
+	language: Language,
+): Menus {
+	return {
+		library: library === undefined ? undefined : { on: library, post: at(id, "library/access") },
+		connectors: connectors === undefined ? undefined : { switches: connectors, post: at(id, "connectors") },
+		model: model === undefined ? undefined : { picker: model, post: at(id, "model") },
+		language,
+	};
 }
 
 /** A conversation's page, or without one `open`, the draft's: a chat that has no message yet. */
 export function ConversationPage({
 	open,
-	draft,
+	project,
+	offers = {},
 	notes,
 	labels,
 	mapsKey,
-	connectors,
-	model,
 	dictation,
 	cloudVoice,
 	...frame
 }: Frame &
 	Drawing & {
 		open?: OpenConversation;
-		draft?: Draft;
-		/** The set-up connectors and whether the open conversation, or the draft, has each (`connectors.ts`). */
-		connectors?: readonly ConnectorSwitch[];
+		/** The project a new chat starts in. */
+		project?: { id: number; title: string };
+		offers?: Offers;
 		/** Whether TRANSCRIPTION is set: the composer has a mic. */
 		dictation?: boolean;
 		/** Whether read aloud has a cloud voice (SPEECH). */
@@ -229,19 +239,12 @@ export function ConversationPage({
 	const listed = conversations.find((conversation) => conversation.id === open?.id);
 	const isEmpty = open === undefined || open.view.entries.length === 0;
 	const busy = open !== undefined && isBusy(open.view);
-	const base = open === undefined ? undefined : `/c/${open.id}`;
-	/** Where the open conversation takes `what`; a draft's choices go with its first message instead. */
-	const at = (what: string) => (base === undefined ? undefined : `${base}/${what}`);
-	const access = libraryAccess(open, draft);
 	const composer = (
 		<Composer
-			post={at("messages") ?? "/new/messages"}
-			abort={at("abort")}
-			project={open === undefined ? draft?.project : undefined}
-			library={access === undefined ? undefined : { on: access, post: at("library/access") }}
-			connectors={connectors === undefined ? undefined : { switches: connectors, post: at("connectors") }}
-			model={model === undefined ? undefined : { picker: model, post: at("model") }}
-			language={language}
+			post={at(open?.id, "messages") ?? "/new/messages"}
+			abort={at(open?.id, "abort")}
+			project={project}
+			{...menusOf(open?.id, offers, language)}
 			// A page that stays puts the caret where the reader goes on itself (app/main.js).
 			autofocus={frame.kept !== true}
 			dictation={dictation}
@@ -254,9 +257,9 @@ export function ConversationPage({
 			title={listed?.title ?? assistantName()}
 			notes={notes}
 			active={open?.id}
-			projectIn={open === undefined ? draft?.project?.id : undefined}
+			projectIn={project?.id}
 			// The draft page's keeps its sidebar current, which has the conversations going on.
-			stream={at("stream") ?? "/new/stream"}
+			stream={at(open?.id, "stream") ?? "/new/stream"}
 			busy={busy}
 			empty={isEmpty}
 			cloudVoice={cloudVoice}
@@ -321,7 +324,7 @@ export function ConversationPage({
 							labels={labels}
 							mapsKey={mapsKey}
 							notes={notes}
-							model={model}
+							model={offers.model}
 							language={language}
 							timeZone={timeZone}
 						/>

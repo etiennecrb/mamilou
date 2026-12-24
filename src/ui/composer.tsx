@@ -20,33 +20,11 @@ import {
 } from "./icons.tsx";
 import { PendingMessageTemplate } from "./message.tsx";
 import { moneyOf } from "./money.ts";
+import { LivePart } from "./parts.tsx";
 import { UploadTemplate } from "./uploads.tsx";
 
-/**
- * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
- * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is
- * picked, dropped or pasted, and puts the server's chip for it in the list; the chip's hidden input sends it with the
- * message. Its "+" opens a menu: attach files, then the chat's switches, each ticked while it is on, the library first
- * and then the connectors, which a new chat's draft sends with its first message and a conversation's posts at once
- * (app/composer-menus.js). Right of the "+", with more than one entry of MODELS, the model picker names the entry the
- * next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in. With dictation, a
- * mic left of Send records what the person says and puts its text in the composer (`Dictation`).
- */
-export function Composer({
-	post,
-	abort,
-	project,
-	library,
-	connectors,
-	model,
-	language,
-	autofocus,
-	dictation,
-}: {
-	post: string;
-	abort?: string;
-	/** The project a new chat's draft starts in. */
-	project?: { id: number; title: string };
+/** What the composer's menus offer a chat: one open, or a new one's draft. */
+export type Menus = {
 	/**
 	 * The library switch, with a sandbox: whether the chat reads the library, and where a conversation's switch posts
 	 * (none on a draft, whose first message carries it).
@@ -63,6 +41,30 @@ export function Composer({
 	 */
 	model?: { picker: ModelPicker; post?: string };
 	language: Language;
+};
+
+/**
+ * The message composer: one rounded card, the files attached to the message on top, then the text, then a row of its
+ * buttons, which a phone's composer at rest shares with the text (app.css). app/composer.js uploads each file as it is
+ * picked, dropped or pasted, and puts the server's chip for it in the list; the chip's hidden input sends it with the
+ * message. Its "+" opens a menu: attach files, then the chat's switches, each ticked while it is on, the library first
+ * and then the connectors, which a new chat's draft sends with its first message and a conversation's posts at once
+ * (app/composer-menus.js). Right of the "+", with more than one entry of MODELS, the model picker names the entry the
+ * next message goes out on (`ModelMenu`). On a draft it also says which project the chat starts in. With dictation, a
+ * mic left of Send records what the person says and puts its text in the composer (`Dictation`).
+ */
+export function Composer({
+	post,
+	abort,
+	project,
+	autofocus,
+	dictation,
+	...menus
+}: Menus & {
+	post: string;
+	abort?: string;
+	/** The project a new chat's draft starts in. */
+	project?: { id: number; title: string };
 	/**
 	 * Focus on load: the composer is the next action, on the draft and on a reopened thread. iOS still needs a tap before
 	 * it raises the keyboard.
@@ -71,21 +73,7 @@ export function Composer({
 	/** Whether TRANSCRIPTION is set: the mic shows, where the browser can record (app/dictation.js). */
 	dictation?: boolean;
 }) {
-	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message
-	// carries.
-	const switches: { name: string; on: boolean; post?: string; icon: Child; label: string }[] = [
-		...(library === undefined
-			? []
-			: [{ name: "library", ...library, icon: <FileTextIcon />, label: t(language, "useLibrary") }]),
-		...(connectors?.switches ?? []).map(({ connector, on }) => ({
-			name: `connector-${connector.id}`,
-			on,
-			post: connectors?.post === undefined ? undefined : `${connectors.post}/${connector.id}`,
-			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} />,
-			label: connectorCopy(language, connector).label,
-		})),
-	];
-	const picking = model !== undefined && model.picker.options.length > 1 ? model : undefined;
+	const { language } = menus;
 	return (
 		<div id="composer-block" class="w-full">
 			<form id="composer" class="composer" hx-post={post} hx-swap="none">
@@ -99,16 +87,6 @@ export function Composer({
 						</p>
 					</>
 				)}
-				{switches
-					.filter((item) => item.post === undefined)
-					.map((item) => (
-						// Sent only once the person flips it (app/composer-menus.js): until then, the new chat follows Settings.
-						<input type="hidden" name={item.name} value={item.on ? "on" : "off"} disabled />
-					))}
-				{picking !== undefined && picking.post === undefined && (
-					// Sent only once the person picks (app/composer-menus.js): until then, the new chat follows `default`.
-					<input type="hidden" name="model" value={picking.picker.current} disabled />
-				)}
 				<ul id="composer-files" class="composer-files" />
 				<textarea
 					class="composer-input"
@@ -120,56 +98,9 @@ export function Composer({
 				/>
 				<div class="composer-controls">
 					{/* Attach sits at the start, away from Send, so a thumb aiming for one never hits the other. */}
-					<div class="composer-lead">
-						{/* No name: the picked files are uploaded one by one, never sent with the form. */}
-						<input id="composer-file-input" type="file" multiple hidden />
-						{/* One menu for what a message can bring and the chat's switches, so another switch has its place. */}
-						<div class="dropdown-menu composer-menu">
-							<button
-								class="btn composer-attach"
-								data-variant="ghost"
-								type="button"
-								id="composer-menu-trigger"
-								aria-haspopup="menu"
-								aria-controls="composer-menu"
-								aria-expanded="false"
-								aria-label={t(language, "composerMenu")}
-								data-tooltip={t(language, "composerMenu")}
-								data-side="top"
-								data-align="start"
-							>
-								<PlusIcon />
-							</button>
-							<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
-								<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
-									<button type="button" role="menuitem" data-attach>
-										<PaperclipIcon />
-										{t(language, "attachFiles")}
-									</button>
-									{switches.length > 0 && (
-										// biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role.
-										<hr role="separator" />
-									)}
-									{switches.map((item) => (
-										<button
-											type="button"
-											role="menuitemcheckbox"
-											aria-checked={item.on ? "true" : "false"}
-											data-composer-switch={item.name}
-											data-post={item.post}
-										>
-											{item.icon}
-											<span class="flex-1">{item.label}</span>
-											<span class="composer-switch-mark">
-												<CheckIcon />
-											</span>
-										</button>
-									))}
-								</div>
-							</div>
-						</div>
-						{picking !== undefined && <ModelMenu {...picking} language={language} />}
-					</div>
+					<LivePart part="composer" id="composer-lead" class="composer-lead">
+						<ComposerMenus {...menus} />
+					</LivePart>
 					<div class="composer-actions">
 						{/* Outside the live part on purpose: a button replaced 10 times a second is hard to tap on a phone. */}
 						{abort !== undefined && (
@@ -217,6 +148,90 @@ export function Composer({
 				/>
 			)}
 		</div>
+	);
+}
+
+/**
+ * The composer's "+" menu and its model picker. What they offer changes elsewhere too, a connector set up or a switch
+ * flipped on another device: the page's stream sends them again (`composer`).
+ */
+export function ComposerMenus({ library, connectors, model, language }: Menus) {
+	// The chat's switches, the library's first: each a menu item, and on a draft a hidden field its first message
+	// carries.
+	const switches: { name: string; on: boolean; post?: string; icon: Child; label: string }[] = [
+		...(library === undefined
+			? []
+			: [{ name: "library", ...library, icon: <FileTextIcon />, label: t(language, "useLibrary") }]),
+		...(connectors?.switches ?? []).map(({ connector, on }) => ({
+			name: `connector-${connector.id}`,
+			on,
+			post: connectors?.post === undefined ? undefined : `${connectors.post}/${connector.id}`,
+			icon: <ConnectorIcon id={connector.id} builtIn={connector.builtIn} />,
+			label: connectorCopy(language, connector).label,
+		})),
+	];
+	const picking = model !== undefined && model.picker.options.length > 1 ? model : undefined;
+	return (
+		<>
+			{switches
+				.filter((item) => item.post === undefined)
+				.map((item) => (
+					// Sent only once the person flips it (app/composer-menus.js): until then, the new chat follows Settings.
+					<input type="hidden" name={item.name} value={item.on ? "on" : "off"} disabled />
+				))}
+			{picking !== undefined && picking.post === undefined && (
+				// Sent only once the person picks (app/composer-menus.js): until then, the new chat follows `default`.
+				<input type="hidden" name="model" value={picking.picker.current} disabled />
+			)}
+			{/* No name: the picked files are uploaded one by one, never sent with the form. */}
+			<input id="composer-file-input" type="file" multiple hidden />
+			{/* One menu for what a message can bring and the chat's switches, so another switch has its place. */}
+			<div class="dropdown-menu composer-menu">
+				<button
+					class="btn composer-attach"
+					data-variant="ghost"
+					type="button"
+					id="composer-menu-trigger"
+					aria-haspopup="menu"
+					aria-controls="composer-menu"
+					aria-expanded="false"
+					aria-label={t(language, "composerMenu")}
+					data-tooltip={t(language, "composerMenu")}
+					data-side="top"
+					data-align="start"
+				>
+					<PlusIcon />
+				</button>
+				<div data-popover id="composer-menu-popover" aria-hidden="true" data-side="top" data-align="start">
+					<div role="menu" id="composer-menu" aria-labelledby="composer-menu-trigger">
+						<button type="button" role="menuitem" data-attach>
+							<PaperclipIcon />
+							{t(language, "attachFiles")}
+						</button>
+						{switches.length > 0 && (
+							// biome-ignore lint/a11y/noRedundantRoles: Basecoat styles the menu's separator by its role.
+							<hr role="separator" />
+						)}
+						{switches.map((item) => (
+							<button
+								type="button"
+								role="menuitemcheckbox"
+								aria-checked={item.on ? "true" : "false"}
+								data-composer-switch={item.name}
+								data-post={item.post}
+							>
+								{item.icon}
+								<span class="flex-1">{item.label}</span>
+								<span class="composer-switch-mark">
+									<CheckIcon />
+								</span>
+							</button>
+						))}
+					</div>
+				</div>
+			</div>
+			{picking !== undefined && <ModelMenu {...picking} language={language} />}
+		</>
 	);
 }
 

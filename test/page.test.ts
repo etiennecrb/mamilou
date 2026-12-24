@@ -154,7 +154,7 @@ test("a conversation's page names the parts its stream keeps current, by what ea
 	assert.match(page, /<script defer="" src="\/vendor\/idiomorph-ext\.min\.js\?v=test-build"><\/script>/);
 	assert.match(page, /<div id="entries" data-live="entries"><div class="transcript" data-empty="true"><\/div><\/div>/);
 	const parts = [...page.matchAll(/ data-live="([\w-]+)" data-etag="[\w-]{8}">/g)].map((match) => match[1]);
-	assert.deepEqual(parts, ["sidebar", "title", "progress", "thread-actions", "live", "spend", "panel"]);
+	assert.deepEqual(parts, ["sidebar", "title", "progress", "thread-actions", "composer", "live", "spend", "panel"]);
 });
 
 test("a long conversation's page opens on its last messages and answers, with the places of those before", async () => {

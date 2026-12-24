@@ -49,7 +49,7 @@ function fixture(entries: unknown[]) {
 		}),
 	} as unknown as Conversation;
 	let listings = 0;
-	let spend = "";
+	const drawn = { spend: "", composer: "<div>Attach files</div>" };
 	const chromeListeners = new Set<() => void>();
 	const chrome: ChromeSource = {
 		panel: async () => ({ removed: [] }),
@@ -68,7 +68,8 @@ function fixture(entries: unknown[]) {
 		forks: async () => ({ branch: true }),
 		requests: async () => ({ entries: new Map(), queued: new Map() }),
 		model: async () => ({ options: [], current: "Normal" }),
-		spend: async () => spend,
+		composer: async () => drawn.composer,
+		spend: async () => drawn.spend,
 		allowed: async () => true,
 		subscribe: (listener) => {
 			chromeListeners.add(listener);
@@ -89,14 +90,14 @@ function fixture(entries: unknown[]) {
 			void listener({ kind: "value", value, ops: [], retired: false });
 		}
 	};
-	/** Sets the line above the composer, then says the chrome changed, as a run starting or ending does. */
-	const setSpend = (line: string) => {
-		spend = line;
+	/** Sets the line above the composer, or its menus, then says the chrome changed, as a run starting or ending does. */
+	const setChrome = (parts: Partial<typeof drawn>) => {
+		Object.assign(drawn, parts);
 		for (const listener of chromeListeners) {
 			listener();
 		}
 	};
-	return { conversation, chrome, add, setDocs, setSpend, listings: () => listings };
+	return { conversation, chrome, add, setDocs, setChrome, listings: () => listings };
 }
 
 /** A committed response that sets a plan of `steps`, the first `done` of them completed. */
@@ -485,12 +486,12 @@ test("the line above the composer goes with the first snapshot, empty too, then 
 		await stream.until("spend", 1);
 		assert.match(stream.text(), /^event: spend\ndata: $/m, "nothing is sent too, over an older line");
 
-		fixtures.setSpend('<p class="spend-warning">Expensive</p>');
+		fixtures.setChrome({ spend: '<p class="spend-warning">Expensive</p>' });
 		await stream.until("spend", 2);
 		assert.match(stream.text(), /^event: spend\ndata: <p class="spend-warning">Expensive<\/p>$/m);
 
 		const listed = fixtures.listings();
-		fixtures.setSpend('<p class="spend-warning">Expensive</p>');
+		fixtures.setChrome({ spend: '<p class="spend-warning">Expensive</p>' });
 		const deadline = Date.now() + 3_000;
 		while (fixtures.listings() === listed) {
 			assert.ok(Date.now() < deadline, "the chrome is sent again");
@@ -498,6 +499,24 @@ test("the line above the composer goes with the first snapshot, empty too, then 
 		}
 		await sleep(50);
 		assert.equal(stream.count("spend"), 2, "the same line is not sent again");
+	} finally {
+		await stream.close();
+	}
+});
+
+test("the composer's menus go with the first snapshot, then only as what they offer changes", async () => {
+	const fixtures = fixture([user("hello")]);
+	const stream = await open(fixtures);
+	try {
+		await stream.until("spend", 1);
+		assert.equal(stream.count("composer"), 1);
+		fixtures.setChrome({ spend: '<p class="spend-warning">Expensive</p>' });
+		await stream.until("spend", 2);
+		assert.equal(stream.count("composer"), 1, "the same menus are not sent again");
+
+		fixtures.setChrome({ composer: "<div>Attach files, Almanac</div>" });
+		await stream.until("composer", 2);
+		assert.match(stream.text(), /^event: composer\ndata: <div>Attach files, Almanac<\/div>$/m);
 	} finally {
 		await stream.close();
 	}
