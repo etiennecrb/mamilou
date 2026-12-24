@@ -1293,7 +1293,8 @@ async function checkRefusedTick({ context, base, note, name, at, check }) {
  */
 async function checkForms({ page, look, name, at, check }) {
 	at("filling in two of a note's forms at once");
-	const words = "typed for a while";
+	// The width's own: the other widths fill in the same note's, and words it holds already are nothing to keep.
+	const words = `typed for a while on ${name}`;
 	const kept = async (field) => {
 		await field.page().waitForTimeout(500);
 		return (await field.count()) === 1 && (await field.inputValue()) === words;
@@ -1328,8 +1329,11 @@ async function checkForms({ page, look, name, at, check }) {
 	};
 	await press(panel, "#note-details [hx-get*='/edit/details']");
 	await press(panel, "#note-body [hx-get$='/edit/body']");
-	await text.fill(words);
 	await title.waitFor({ timeout: 10_000 });
+	await text.waitFor({ timeout: 10_000 });
+	// htmx gives a form the focus 20 ms after an answer drew it: words typed in the other one meanwhile would go there.
+	await page.waitForTimeout(100);
+	await text.fill(words);
 	await title.fill(`${await title.inputValue()}, renamed`);
 	await press(panel, "#note-details button[type=submit]");
 	await title.waitFor({ state: "detached", timeout: 10_000 });
