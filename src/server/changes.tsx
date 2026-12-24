@@ -26,7 +26,7 @@ export type NoteForm = {
 const REFUSALS: readonly [new (...args: never[]) => Error, MessageKey][] = [
 	[NoteError, "noteSaveFailed"],
 	[LibraryError, "librarySaveFailed"],
-	[RoutineError, "scheduleFailed"],
+	[RoutineError, "routineFailed"],
 ];
 
 /** The content of the page a request comes from, the Notes page's by default; `undefined` once its project is gone. */

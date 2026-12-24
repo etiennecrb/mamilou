@@ -44,7 +44,7 @@ export function EntrySelect({
 		<select class={compact === true ? "select h-8 w-auto" : "select w-auto"} id={id} name="entry">
 			{names.map((name) => (
 				<option value={posted(name)} selected={name === selected}>
-					{name === gone ? t(language, "scheduleModelGoneOption", { name }) : name}
+					{name === gone ? t(language, "routineModelGoneOption", { name }) : name}
 				</option>
 			))}
 		</select>

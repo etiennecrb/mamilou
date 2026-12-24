@@ -82,15 +82,15 @@ function RunLines({
 	timeZone,
 }: { runs: readonly Run[] } & Pick<RoutineListProps, "names" | "language" | "timeZone">) {
 	return (
-		<ul class="schedule-runs">
+		<ul class="routine-runs">
 			{runs.slice(0, 5).map((run) => {
 				const line = (
 					<>
-						<span class="schedule-run-when">{whenWords(run.due, language, timeZone)}</span>
-						<span class="schedule-run-text" data-state={run.state} data-limit={run.limit}>
+						<span class="routine-run-when">{whenWords(run.due, language, timeZone)}</span>
+						<span class="routine-run-text" data-state={run.state} data-limit={run.limit}>
 							{runText(run, language, timeZone)}
 							{run.by !== undefined && (
-								<span class="schedule-run-by"> · {t(language, "runBy", { name: names(run.by) })}</span>
+								<span class="routine-run-by"> · {t(language, "runBy", { name: names(run.by) })}</span>
 							)}
 						</span>
 					</>
@@ -107,8 +107,8 @@ function RunLines({
 function whoLine(routine: Routine, names: (email: string) => string, language: Language, timeZone: string): string {
 	const day = dateFormat(language, { day: "numeric", month: "short", timeZone }).format(routine.changedAt);
 	return routine.changedAt === routine.setAt
-		? t(language, "scheduleSetUp", { name: names(routine.setBy), day })
-		: t(language, "scheduleChanged", { name: names(routine.setBy), changer: names(routine.changedBy), day });
+		? t(language, "routineSetUp", { name: names(routine.setBy), day })
+		: t(language, "routineChanged", { name: names(routine.setBy), changer: names(routine.changedBy), day });
 }
 
 /**
@@ -116,8 +116,8 @@ function whoLine(routine: Routine, names: (email: string) => string, language: L
  * An archived one's: bring it back, or delete it.
  */
 function RoutineMenu({ routine, person, language }: { routine: Routine; person: string; language: Language }) {
-	const id = `schedule-menu-${routine.id}`;
-	const label = t(language, "scheduleActions");
+	const id = `routine-menu-${routine.id}`;
+	const label = t(language, "routineActions");
 	const paused = routine.paused === true;
 	const archived = routine.archived === true;
 	const muted = (routine.muted ?? []).includes(person);
@@ -133,11 +133,11 @@ function RoutineMenu({ routine, person, language }: { routine: Routine; person: 
 				<>
 					<button type="button" role="menuitem" hx-post={post("run")}>
 						<PlayIcon />
-						{t(language, "scheduleRunNow")}
+						{t(language, "routineRunNow")}
 					</button>
 					<button type="button" role="menuitem" hx-post={post(paused ? "resume" : "pause")}>
 						{paused ? <ClockIcon /> : <PauseIcon />}
-						{t(language, paused ? "scheduleResume" : "schedulePause")}
+						{t(language, paused ? "routineResume" : "routinePause")}
 					</button>
 					<button
 						type="button"
@@ -152,7 +152,7 @@ function RoutineMenu({ routine, person, language }: { routine: Routine; person: 
 					{routine.owner === undefined && (
 						<button type="button" role="menuitem" hx-post={post(muted ? "unmute" : "mute")}>
 							{muted ? <BellIcon /> : <BellOffIcon />}
-							{t(language, muted ? "scheduleUnmute" : "scheduleMute")}
+							{t(language, muted ? "routineUnmute" : "routineMute")}
 						</button>
 					)}
 					<button type="button" role="menuitem" hx-post={post("archive")}>
@@ -168,7 +168,7 @@ function RoutineMenu({ routine, person, language }: { routine: Routine; person: 
 				role="menuitem"
 				data-variant="destructive"
 				hx-post={post("delete")}
-				hx-confirm={t(language, "scheduleDeleteQuestion", { title: routine.title })}
+				hx-confirm={t(language, "routineDeleteQuestion", { title: routine.title })}
 				data-confirm-label={t(language, "delete")}
 			>
 				<TrashIcon />
@@ -207,22 +207,22 @@ function NextUp({
 	const day = dateFormat(language, { weekday: "long", day: "numeric", month: "long", timeZone }).format(next);
 	const time = dateFormat(language, { hour: "2-digit", minute: "2-digit", timeZone }).format(next);
 	return (
-		<section class="schedule-next" aria-labelledby="schedule-next-title">
+		<section class="routine-next" aria-labelledby="routine-next-title">
 			<div>
-				<p class="schedule-next-label">
+				<p class="routine-next-label">
 					<ClockIcon />
-					{t(language, "scheduleNextUp", { day })}
+					{t(language, "routineNextUp", { day })}
 				</p>
-				<p class="schedule-next-time">{time}</p>
+				<p class="routine-next-time">{time}</p>
 			</div>
 			<div class="min-w-0">
-				<h2 id="schedule-next-title" class="schedule-next-title">
+				<h2 id="routine-next-title" class="routine-next-title">
 					{routine.title}
 				</h2>
-				<p class="schedule-next-prompt">{routine.prompt}</p>
-				<p class="schedule-next-whose">
+				<p class="routine-next-prompt">{routine.prompt}</p>
+				<p class="routine-next-whose">
 					{routine.owner === undefined ? <UsersIcon /> : <ClockIcon />}
-					{t(language, routine.owner === undefined ? "scheduledFamilys" : "scheduledYours")}
+					{t(language, routine.owner === undefined ? "routinesFamilys" : "routinesYours")}
 				</p>
 			</div>
 			<button
@@ -232,7 +232,7 @@ function NextUp({
 				hx-post={`/scheduled/${routine.id}/run`}
 			>
 				<PlayIcon />
-				{t(language, "scheduleRunNow")}
+				{t(language, "routineRunNow")}
 			</button>
 		</section>
 	);
@@ -247,7 +247,7 @@ function upcomingText(item: RoutineItem, language: Language, timeZone: string): 
 	if (routine.paused === true) {
 		const by = routine.pausedBy;
 		if (by === undefined) {
-			return t(language, "schedulePausedLine");
+			return t(language, "routinePausedLine");
 		}
 		const day = dateFormat(language, {
 			weekday: "short",
@@ -255,11 +255,11 @@ function upcomingText(item: RoutineItem, language: Language, timeZone: string): 
 			month: "short",
 			timeZone,
 		}).format(by.at);
-		return t(language, "schedulePausedByRun", { day, reason: by.reason });
+		return t(language, "routinePausedByRun", { day, reason: by.reason });
 	}
 	return next === undefined
-		? t(language, "scheduleEndedLine")
-		: t(language, "scheduleNext", { when: whenWords(next, language, timeZone) });
+		? t(language, "routineEndedLine")
+		: t(language, "routineNext", { when: whenWords(next, language, timeZone) });
 }
 
 /** Whether a routine has no run to come, though nobody paused or archived it: its rule is over. */
@@ -292,29 +292,27 @@ function RoutineMarks({
 	const entry = several(models) ? routineEntry(models, routine.entry) : undefined;
 	const states: MessageKey[] = [];
 	if (routine.paused === true) {
-		states.push("schedulePaused");
+		states.push("routinePaused");
 	}
 	if (hasEnded(item)) {
-		states.push("scheduleEnded");
+		states.push("routineEnded");
 	}
 	if (routine.muted?.includes(person)) {
-		states.push("scheduleMuted");
+		states.push("routineMuted");
 	}
 	if (project === undefined && entry === undefined && states.length === 0) {
 		return null;
 	}
 	return (
-		<p class="schedule-marks">
+		<p class="routine-marks">
 			{project !== undefined && (
 				<a class="badge" data-variant="outline" href={`/projects/${project.id}`}>
 					{project.title}
 				</a>
 			)}
 			{entry !== undefined && (
-				<span class="badge" data-variant="outline" title={t(language, "scheduleModel")}>
-					{entry.missing === undefined
-						? entry.current
-						: t(language, "scheduleModelGoneOption", { name: entry.missing })}
+				<span class="badge" data-variant="outline" title={t(language, "routineModel")}>
+					{entry.missing === undefined ? entry.current : t(language, "routineModelGoneOption", { name: entry.missing })}
 				</span>
 			)}
 			{states.map((state) => (
@@ -327,10 +325,10 @@ function RoutineMarks({
 /** How a routine's latest run went, with a dot of its state's colour. */
 function LastRun({ run, language, timeZone }: { run: Run; language: Language; timeZone: string }) {
 	return (
-		<p class="schedule-last" data-state={run.state} data-limit={run.limit}>
-			<span class="schedule-dot" aria-hidden="true" />
-			<span class="schedule-last-text">
-				{t(language, "scheduleLastRun", {
+		<p class="routine-last" data-state={run.state} data-limit={run.limit}>
+			<span class="routine-dot" aria-hidden="true" />
+			<span class="routine-last-text">
+				{t(language, "routineLastRun", {
 					when: whenWords(run.due, language, timeZone),
 					how: runText(run, language, timeZone),
 				})}
@@ -350,34 +348,34 @@ function RoutineRow({ item, ...props }: { item: RoutineItem } & RoutineListProps
 	const latest = runs[0];
 	return (
 		<article
-			class="schedule"
+			class="routine"
 			id={`schedule-${routine.id}`}
 			data-paused={routine.paused === true || hasEnded(item) ? "true" : undefined}
 		>
-			<p class="schedule-time">
-				<span class="schedule-clock">{timeWords(routine.rule.time, language)}</span>
-				<span class="schedule-repeat">{repeatShort(routine.rule, language, timeZone)}</span>
+			<p class="routine-time">
+				<span class="routine-clock">{timeWords(routine.rule.time, language)}</span>
+				<span class="routine-repeat">{repeatShort(routine.rule, language, timeZone)}</span>
 			</p>
-			<div class="schedule-body">
-				<header class="schedule-head">
-					<h3 class="schedule-title">
+			<div class="routine-body">
+				<header class="routine-head">
+					<h3 class="routine-title">
 						{routine.owner === undefined && <UsersIcon />}
 						<span>{routine.title}</span>
 					</h3>
 					<RoutineMenu routine={routine} person={person} language={language} />
 				</header>
 				<RoutineMarks item={item} {...props} />
-				<p class="schedule-when">
+				<p class="routine-when">
 					{ruleWords(routine.rule, language, timeZone)}
 					{upcoming !== undefined && ` · ${upcoming}`}
 				</p>
 				{latest !== undefined && <LastRun run={latest} language={language} timeZone={timeZone} />}
-				{routine.owner === undefined && <p class="schedule-who">{whoLine(routine, names, language, timeZone)}</p>}
-				<Fold id={`schedule-prompt-${routine.id}`} label={t(language, "schedulePrompt")} class="schedule-prompt">
+				{routine.owner === undefined && <p class="routine-who">{whoLine(routine, names, language, timeZone)}</p>}
+				<Fold id={`routine-prompt-${routine.id}`} label={t(language, "routinePrompt")} class="routine-prompt">
 					<p>{routine.prompt}</p>
 				</Fold>
 				{runs.length > 0 && (
-					<Fold id={`schedule-runs-${routine.id}`} label={t(language, "scheduleRuns")} class="schedule-prompt">
+					<Fold id={`routine-runs-${routine.id}`} label={t(language, "routineRuns")} class="routine-prompt">
 						<RunLines runs={runs} names={names} language={language} timeZone={timeZone} />
 					</Fold>
 				)}
@@ -389,7 +387,7 @@ function RoutineRow({ item, ...props }: { item: RoutineItem } & RoutineListProps
 /** Routines as rows, in the order given. */
 export function RoutineList({ items, ...props }: { items: readonly RoutineItem[] } & RoutineListProps) {
 	return (
-		<div class="schedules">
+		<div class="routines">
 			{items.map((item) => (
 				<RoutineRow item={item} {...props} />
 			))}
@@ -428,7 +426,7 @@ export function RoutinesView({
 			{items.length === 0 && (
 				<EmptyState
 					icon={<ClockIcon />}
-					text={t(props.language, "scheduledEmpty")}
+					text={t(props.language, "routinesEmpty")}
 					action={{ href: "/", label: t(props.language, "startConversation") }}
 				/>
 			)}
@@ -436,24 +434,24 @@ export function RoutinesView({
 				<NextUp routine={soonest.routine} next={soonest.next} language={props.language} timeZone={props.timeZone} />
 			)}
 			{yours.length > 0 && (
-				<section class="note-section" aria-labelledby="scheduled-yours">
-					<h2 id="scheduled-yours" class="library-title">
-						{t(props.language, "scheduledYours")}
+				<section class="note-section" aria-labelledby="routines-yours">
+					<h2 id="routines-yours" class="library-title">
+						{t(props.language, "routinesYours")}
 					</h2>
 					<RoutineList items={yours} {...props} />
 				</section>
 			)}
 			{familys.length > 0 && (
-				<section class="note-section" aria-labelledby="scheduled-familys">
-					<h2 id="scheduled-familys" class="library-title">
+				<section class="note-section" aria-labelledby="routines-familys">
+					<h2 id="routines-familys" class="library-title">
 						<UsersIcon />
-						{t(props.language, "scheduledFamilys")}
+						{t(props.language, "routinesFamilys")}
 					</h2>
 					<RoutineList items={familys} {...props} />
 				</section>
 			)}
 			{archived.length > 0 && (
-				<Fold id="scheduled-archived" label={t(props.language, "scheduledArchived", { count: archived.length })}>
+				<Fold id="routines-archived" label={t(props.language, "routinesArchived", { count: archived.length })}>
 					<RoutineList items={archived} {...props} />
 				</Fold>
 			)}

@@ -82,7 +82,7 @@ function ProposalFields({
 	return (
 		<dl class="calendar-event">
 			<div>
-				<dt>{t(language, "scheduleName")}</dt>
+				<dt>{t(language, "routineName")}</dt>
 				<dd>{changed(before?.title, proposal.title)}</dd>
 			</div>
 			<div>
@@ -94,14 +94,14 @@ function ProposalFields({
 					)}
 					{when !== undefined &&
 						proposal.rule.repeat !== "once" &&
-						` · ${t(language, action === "create" ? "scheduleFirstRun" : "scheduleNext", { when })}`}
+						` · ${t(language, action === "create" ? "routineFirstRun" : "routineNext", { when })}`}
 				</dd>
 			</div>
 			{runs !== undefined && runs.length > 0 && (
 				<div>
-					<dt>{t(language, "scheduleNextRuns")}</dt>
+					<dt>{t(language, "routineNextRuns")}</dt>
 					<dd>
-						<ul class="schedule-next-runs">
+						<ul class="routine-next-runs">
 							{runs.map((at) => (
 								<li>{whenWords(at, language, timeZone)}</li>
 							))}
@@ -111,7 +111,7 @@ function ProposalFields({
 			)}
 			{proposal.project !== undefined && (
 				<div>
-					<dt>{t(language, "scheduleProject")}</dt>
+					<dt>{t(language, "routineProject")}</dt>
 					<dd>{proposal.project.title}</dd>
 				</div>
 			)}
@@ -125,11 +125,11 @@ function ProposalPrompt({ proposal }: { proposal: RoutineProposal }) {
 	return (
 		<>
 			{before !== undefined && before !== proposal.prompt && (
-				<p class="schedule-proposed-prompt">
+				<p class="routine-proposed-prompt">
 					<del>{before}</del>
 				</p>
 			)}
-			<p class="schedule-proposed-prompt">{proposal.prompt}</p>
+			<p class="routine-proposed-prompt">{proposal.prompt}</p>
 		</>
 	);
 }
@@ -140,21 +140,21 @@ function ProposalWhose({ proposal, language }: { proposal: RoutineProposal; lang
 		return (
 			<p class="note-whose">
 				{proposal.project.family ? <UsersIcon /> : <FolderIcon />}
-				{t(language, "scheduleInProject", { title: proposal.project.title })}
+				{t(language, "routineInProject", { title: proposal.project.title })}
 			</p>
 		);
 	}
 	return (
-		<div class="schedule-chips" role="radiogroup" aria-label={t(language, "scheduleFor")}>
-			<span class="schedule-chips-label">{t(language, "scheduleFor")}</span>
+		<div class="choice-chips" role="radiogroup" aria-label={t(language, "routineFor")}>
+			<span class="choice-chips-label">{t(language, "routineFor")}</span>
 			<span class="segmented">
 				<label>
 					<input type="radio" name="family" value="" checked={!proposal.family} />
-					{t(language, "scheduleForYou")}
+					{t(language, "routineForYou")}
 				</label>
 				<label>
 					<input type="radio" name="family" value="1" checked={proposal.family} />
-					{t(language, "scheduleForFamily")}
+					{t(language, "routineForFamily")}
 				</label>
 			</span>
 		</div>
@@ -172,7 +172,7 @@ function ProposalModel({ id, models, language }: { id: string; models: ModelPick
 	return (
 		<div class="flex flex-wrap items-center gap-2 text-sm">
 			<label class="text-muted-foreground" for={id}>
-				{t(language, "scheduleModel")}
+				{t(language, "routineModel")}
 			</label>
 			<EntrySelect
 				id={id}
@@ -188,9 +188,9 @@ function ProposalModel({ id, models, language }: { id: string; models: ModelPick
 }
 
 const HEADINGS: Record<NonNullable<RoutineProposal["action"]>, MessageKey> = {
-	create: "scheduleProposeTitle",
-	update: "scheduleChangeTitle",
-	delete: "scheduleDeleteTitle",
+	create: "routineProposeTitle",
+	update: "routineChangeTitle",
+	delete: "routineDeleteTitle",
 };
 
 /**
@@ -212,7 +212,7 @@ export function RoutineCard({
 	language: Language;
 	timeZone: string;
 }) {
-	const id = `scheduling-${call.id}`;
+	const id = `routine-decision-${call.id}`;
 	const action = actionOf(proposal);
 	const heading = t(language, HEADINGS[action]);
 	if (draw.post === undefined) {
@@ -222,7 +222,7 @@ export function RoutineCard({
 				<ProposalFields proposal={proposal} language={language} timeZone={timeZone} />
 				{done && action !== "delete" && (
 					<a class="calendar-link" href="/scheduled">
-						{t(language, "scheduleOpen")}
+						{t(language, "routineOpen")}
 					</a>
 				)}
 			</>
@@ -236,9 +236,9 @@ export function RoutineCard({
 			call={call.id}
 			post={draw.post}
 			title={heading}
-			hint={t(language, action === "create" ? "scheduleHint" : "scheduleChangeHint")}
+			hint={t(language, action === "create" ? "routineHint" : "routineChangeHint")}
 			web={draw.web}
-			refuse={{ value: "refuse", label: t(language, action === "create" ? "scheduleRefuse" : "scheduleKeep") }}
+			refuse={{ value: "refuse", label: t(language, action === "create" ? "routineRefuse" : "routineKeep") }}
 			approve={{ value: "approve", label: t(language, APPROVE[action]) }}
 			destructive={action === "delete"}
 			language={language}
@@ -265,8 +265,8 @@ export function RoutineCard({
 }
 
 const APPROVE: Record<NonNullable<RoutineProposal["action"]>, MessageKey> = {
-	create: "scheduleApprove",
-	update: "scheduleChange",
+	create: "routineApprove",
+	update: "routineChange",
 	delete: "delete",
 };
 
@@ -276,15 +276,15 @@ function routineDecisionDone(data: RoutineDecisionData): boolean {
 }
 
 const DECISIONS: Record<NonNullable<RoutineProposal["action"]>, [MessageKey, MessageKey]> = {
-	create: ["scheduleApproved", "scheduleRefused"],
-	update: ["scheduleChangedLine", "scheduleNotChanged"],
-	delete: ["scheduleDeletedLine", "scheduleNotDeleted"],
+	create: ["routineApproved", "routineRefused"],
+	update: ["routineChangedLine", "routineNotChanged"],
+	delete: ["routineDeletedLine", "routineNotDeleted"],
 };
 
 /** The person's decision on a proposed routine, in their bubble. */
 export function routineDecisionLine(data: RoutineDecisionData, language: Language): string {
 	if (data.approved && data.missed !== undefined) {
-		return t(language, "scheduleMissed", { title: data.title });
+		return t(language, "routineMissed", { title: data.title });
 	}
 	const [done, refused] = DECISIONS[data.action ?? "create"];
 	return t(language, routineDecisionDone(data) ? done : refused, { title: data.title });
@@ -310,8 +310,8 @@ export function RoutineBubble({
 			icon={<ClockIcon />}
 			from={
 				by === undefined
-					? t(language, "scheduledBubble", { title: data.title })
-					: t(language, "scheduledBubbleBy", { title: data.title, name: by })
+					? t(language, "routineBubble", { title: data.title })
+					: t(language, "routineBubbleBy", { title: data.title, name: by })
 			}
 			text={data.prompt}
 			queued={queued}

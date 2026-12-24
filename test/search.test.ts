@@ -238,7 +238,7 @@ test("documents, routines and apps are found by name, then by their words, the a
 		[["lease.pdf", "/library#library-file-4-1", "The garden flat's lease", "Family"]],
 	);
 	assert.deepEqual(
-		group("scheduled").map((result) => [result.title, result.href]),
+		group("routines").map((result) => [result.title, result.href]),
 		[["Morning post", "/scheduled#schedule-1"]],
 		"by its prompt; the archived one is left out",
 	);

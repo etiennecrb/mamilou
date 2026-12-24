@@ -18,7 +18,7 @@ import { firstMessage } from "./steps.ts";
 import { unaccented, wholeEnds } from "./text.ts";
 
 /** The groups of results, in the order the dialog shows them. */
-const SEARCH_GROUPS = ["conversations", "notes", "documents", "scheduled", "apps", "actions"] as const;
+const SEARCH_GROUPS = ["conversations", "notes", "documents", "routines", "apps", "actions"] as const;
 export type SearchGroup = (typeof SEARCH_GROUPS)[number];
 
 /** What the page does for an action that opens no page. */
@@ -308,7 +308,7 @@ function actions(sources: SearchSources, words: readonly string[], language: Lan
 		...(sources.documents
 			? [{ key: "documents", icon: "document", title: t(language, "library"), href: "/library" } as const]
 			: []),
-		{ key: "scheduled", icon: "routine", title: t(language, "scheduled"), href: "/scheduled" },
+		{ key: "routines", icon: "routine", title: t(language, "routines"), href: "/scheduled" },
 		...(sources.apps === undefined
 			? []
 			: [{ key: "apps", icon: "app", title: t(language, "apps"), href: "/apps" } as const]),
@@ -347,7 +347,7 @@ export async function find(sources: SearchSources, query: string, language: Lang
 		conversations: await conversations(sources, words, fold(typed).length >= TEXT_FROM),
 		notes: notes(sources, words, language),
 		documents: documents(sources, words),
-		scheduled: routines(sources, words),
+		routines: routines(sources, words),
 		apps: apps(sources, words),
 		actions: actions(sources, words, language),
 	};

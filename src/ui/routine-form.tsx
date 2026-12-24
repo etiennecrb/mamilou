@@ -29,7 +29,7 @@ function EntryField({
 	// replaces it.
 	const kept = missing ?? current;
 	return (
-		<Field id={id} label={t(language, "scheduleModel")}>
+		<Field id={id} label={t(language, "routineModel")}>
 			<EntrySelect
 				id={id}
 				models={models}
@@ -40,7 +40,7 @@ function EntryField({
 			/>
 			{missing !== undefined && (
 				<p class="text-sm text-muted-foreground">
-					{t(language, "scheduleModelGone", { name: missing, entry: current })}
+					{t(language, "routineModelGone", { name: missing, entry: current })}
 				</p>
 			)}
 		</Field>
@@ -82,10 +82,10 @@ export function RoutineForm({
 	timeZone: string;
 }) {
 	const { rule } = routine;
-	const field = (name: string) => `schedule-${routine.id}-${name}`;
+	const field = (name: string) => `routine-${routine.id}-${name}`;
 	const offered = projects.filter((project) => !project.archived || project.id === routine.project);
 	return (
-		<article class="schedule schedule-form" id={`schedule-${routine.id}`}>
+		<article class="routine routine-form" id={`schedule-${routine.id}`}>
 			<form
 				class="form"
 				data-note-form
@@ -94,7 +94,7 @@ export function RoutineForm({
 				hx-swap="outerHTML"
 			>
 				<ErrorAlert error={error} />
-				<Field id={field("title")} label={t(language, "scheduleName")}>
+				<Field id={field("title")} label={t(language, "routineName")}>
 					<input
 						class="input"
 						id={field("title")}
@@ -105,13 +105,13 @@ export function RoutineForm({
 						autocomplete="off"
 					/>
 				</Field>
-				<Field id={field("prompt")} label={t(language, "schedulePrompt")}>
+				<Field id={field("prompt")} label={t(language, "routinePrompt")}>
 					<textarea class="textarea" id={field("prompt")} name="prompt" rows={4} required maxlength={PROMPT_MAX}>
 						{routine.prompt}
 					</textarea>
 				</Field>
-				<fieldset class="schedule-chips">
-					<legend class="schedule-chips-label">{t(language, "scheduleRepeats")}</legend>
+				<fieldset class="choice-chips">
+					<legend class="choice-chips-label">{t(language, "routineRepeats")}</legend>
 					{REPEATS.map((repeat) => (
 						<label>
 							<input type="radio" name="repeat" value={repeat} checked={rule.repeat === repeat} />
@@ -119,7 +119,7 @@ export function RoutineForm({
 						</label>
 					))}
 				</fieldset>
-				<Field id={field("date")} label={t(language, "scheduleDate")} class="schedule-once">
+				<Field id={field("date")} label={t(language, "routineDate")} class="routine-once">
 					<input
 						class="input w-auto"
 						type="date"
@@ -128,8 +128,8 @@ export function RoutineForm({
 						value={rule.repeat === "once" ? rule.date : localDay(Date.now(), timeZone)}
 					/>
 				</Field>
-				<fieldset class="schedule-weekly schedule-chips">
-					<legend class="schedule-chips-label">{t(language, "scheduleDays")}</legend>
+				<fieldset class="routine-weekly choice-chips">
+					<legend class="choice-chips-label">{t(language, "routineDays")}</legend>
 					{WEEKDAYS.map((day, index) => (
 						<label>
 							<input
@@ -142,7 +142,7 @@ export function RoutineForm({
 						</label>
 					))}
 				</fieldset>
-				<Field id={field("day")} label={t(language, "scheduleDayOfMonth")} class="schedule-monthly">
+				<Field id={field("day")} label={t(language, "routineDayOfMonth")} class="routine-monthly">
 					<select class="select w-auto" id={field("day")} name="day">
 						{Array.from({ length: 28 }, (_, index) => index + 1).map((day) => (
 							<option value={String(day)} selected={rule.repeat === "monthly" && rule.day === day}>
@@ -150,13 +150,13 @@ export function RoutineForm({
 							</option>
 						))}
 						<option value="last" selected={rule.repeat === "monthly" && rule.day === "last"}>
-							{t(language, "scheduleLastDay")}
+							{t(language, "routineLastDay")}
 						</option>
 					</select>
 				</Field>
-				<div class="schedule-field schedule-span">
-					<div class="schedule-span-days">
-						<Field id={field("from")} label={t(language, "scheduleFrom")}>
+				<div class="form-field routine-span">
+					<div class="routine-span-days">
+						<Field id={field("from")} label={t(language, "routineFrom")}>
 							<input
 								class="input w-auto"
 								type="date"
@@ -165,7 +165,7 @@ export function RoutineForm({
 								value={rule.repeat === "once" ? undefined : rule.from}
 							/>
 						</Field>
-						<Field id={field("until")} label={t(language, "scheduleUntil")}>
+						<Field id={field("until")} label={t(language, "routineUntil")}>
 							<input
 								class="input w-auto"
 								type="date"
@@ -175,15 +175,15 @@ export function RoutineForm({
 							/>
 						</Field>
 					</div>
-					<p class="text-sm text-muted-foreground">{t(language, "scheduleSpanHint")}</p>
+					<p class="text-sm text-muted-foreground">{t(language, "routineSpanHint")}</p>
 				</div>
-				<Field id={field("time")} label={t(language, "scheduleAt")}>
+				<Field id={field("time")} label={t(language, "routineAt")}>
 					<input class="input w-auto" type="time" id={field("time")} name="time" value={rule.time} required />
 				</Field>
-				<Field id={field("project")} label={t(language, "scheduleProject")}>
+				<Field id={field("project")} label={t(language, "routineProject")}>
 					<select class="select w-auto" id={field("project")} name="project">
 						<option value="" selected={routine.project === undefined}>
-							{t(language, "scheduleNoProject")}
+							{t(language, "routineNoProject")}
 						</option>
 						{offered.map((project) => (
 							<option value={String(project.id)} selected={project.id === routine.project}>
@@ -191,17 +191,17 @@ export function RoutineForm({
 							</option>
 						))}
 					</select>
-					<p class="schedule-project-hint text-sm text-muted-foreground">{t(language, "scheduleProjectHint")}</p>
+					<p class="routine-project-hint text-sm text-muted-foreground">{t(language, "routineProjectHint")}</p>
 				</Field>
-				<fieldset class="schedule-whose schedule-chips">
-					<legend class="schedule-chips-label">{t(language, "scheduleFor")}</legend>
+				<fieldset class="routine-whose choice-chips">
+					<legend class="choice-chips-label">{t(language, "routineFor")}</legend>
 					<label>
 						<input type="radio" name="family" value="" checked={routine.owner !== undefined} />
-						{t(language, "scheduleForYou")}
+						{t(language, "routineForYou")}
 					</label>
 					<label>
 						<input type="radio" name="family" value="1" checked={routine.owner === undefined} />
-						{t(language, "scheduleForFamily")}
+						{t(language, "routineForFamily")}
 					</label>
 				</fieldset>
 				{several(models) && (

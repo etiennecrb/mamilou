@@ -196,7 +196,7 @@ export function Sidebar({
 					<li>
 						<a href="/scheduled" aria-current={pageOpen === "routines" ? "page" : undefined}>
 							<ClockIcon />
-							<span>{t(language, "scheduled")}</span>
+							<span>{t(language, "routines")}</span>
 						</a>
 					</li>
 					{apps && (
@@ -471,7 +471,7 @@ export function ThreadList({
 									data-hold
 								>
 									{conversation.routine === true && (
-										<span class="thread-scheduled" role="img" aria-label={t(language, "scheduledRun")}>
+										<span class="thread-routine" role="img" aria-label={t(language, "routineRun")}>
 											<ClockIcon />
 										</span>
 									)}

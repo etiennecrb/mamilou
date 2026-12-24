@@ -419,9 +419,9 @@ export function ProjectView({
 				)}
 			</div>
 			{routines !== undefined && (
-				<section class="note-section" aria-labelledby="project-schedules-title">
-					<h2 id="project-schedules-title" class="library-title">
-						{t(language, "scheduled")}
+				<section class="note-section" aria-labelledby="project-routines-title">
+					<h2 id="project-routines-title" class="library-title">
+						{t(language, "routines")}
 					</h2>
 					{routines}
 				</section>

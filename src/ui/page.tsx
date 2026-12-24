@@ -173,7 +173,7 @@ export function DocumentsPage(props: ListPageProps) {
 /** The Scheduled page (`/scheduled`): the reader's routines and the family's, which change as their runs go. */
 export function RoutinesPage(props: ListPageProps) {
 	return (
-		<ListPage {...props} path="/scheduled" open={{ pageOpen: "routines" }} lead={t(props.language, "scheduledLead")} />
+		<ListPage {...props} path="/scheduled" open={{ pageOpen: "routines" }} lead={t(props.language, "routinesLead")} />
 	);
 }
 

@@ -699,7 +699,7 @@ test("a routine's run past its payer's cap never reaches the model, says why on 
 		const { run, page } = await runNow(agent, id);
 		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "person" });
 		assert.match(page, /Not run: this month&#39;s limit is reached/);
-		assert.match(page, /class="schedule-last" data-state="failed" data-limit="person"/, "amber, not red");
+		assert.match(page, /class="routine-last" data-state="failed" data-limit="person"/, "amber, not red");
 		const conversation = await idle(agent, run.conversation as ConversationId);
 		const [message, notice] = (await entriesOf(conversation)).slice(-2);
 		assert.equal(message?.kind, ROUTINE_MESSAGE);
@@ -755,7 +755,7 @@ test("a routine's run stopped at its conversation's ceiling says so on its line 
 		const { run, page } = await runNow(agent, id);
 		assert.deepEqual({ state: run.state, limit: run.limit }, { state: "failed", limit: "ceiling" });
 		assert.match(page, /Stopped: its conversation reached its spending limit/);
-		assert.match(page, /class="schedule-run-text" data-state="failed" data-limit="ceiling"/, "amber, not red");
+		assert.match(page, /class="routine-run-text" data-state="failed" data-limit="ceiling"/, "amber, not red");
 		const entries = await entriesOf(await idle(agent, run.conversation as ConversationId));
 		const [stop] = limitNotices(entries);
 		assert.ok(stop !== undefined);
