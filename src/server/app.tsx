@@ -5,6 +5,7 @@ import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { setCookie } from "hono/cookie";
 import type { Agent } from "../agent/agent.ts";
 import { LimitReached } from "../agent/caps.ts";
@@ -101,6 +102,10 @@ function identityOf(signIn: typeof config.signIn): Identify {
 export function createApp(agent: Agent, options: { identify?: Identify } = {}): Hono<Env> {
 	const app = new Hono<Env>();
 	const identify = options.identify ?? identityOf(config.signIn);
+	// Pages, styles and scripts go out at about a tenth of their size. What stands in front does not do it in time:
+	// Tailscale Serve compresses nothing, and Cloudflare only at its edge, once they went up the slow side of a home's
+	// line. The streams compress their own (`stream.ts`).
+	app.use("*", compress());
 	app.use("*", async (c, next) => {
 		c.set("agent", agent);
 		await next();

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Duplex } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createBrotliDecompress } from "node:zlib";
+import { createBrotliDecompress, gunzipSync } from "node:zlib";
 import type { Agent } from "../src/agent/agent.ts";
 import { LimitReached } from "../src/agent/caps.ts";
 import { NotYours } from "../src/agent/conversations.ts";
@@ -134,6 +134,19 @@ test("the page's modules are served from the versioned folder their relative imp
 	const missing = await app.fetch(new Request(`http://localhost/app/${assetVersion()}/none.js`));
 	assert.equal(missing.status, 404);
 	assert.doesNotMatch(missing.headers.get("cache-control") ?? "", /immutable/);
+});
+
+test("pages, styles and scripts come compressed to a browser that accepts it, and whole to any other", async () => {
+	const app = createApp(fake({ list: async () => [], toolLabels: {}, notes: { read: async () => initialNotes() } }));
+	for (const path of ["/", `/app/${assetVersion()}/main.js`, `/icon.svg?v=${assetVersion()}`]) {
+		const get = (headers: Record<string, string>) => app.fetch(new Request(`http://localhost${path}`, { headers }));
+		const whole = await get({});
+		assert.equal(whole.headers.get("content-encoding"), null, path);
+		const small = await get({ "Accept-Encoding": "gzip, deflate, br, zstd" });
+		assert.equal(small.headers.get("content-encoding"), "gzip", path);
+		assert.match(small.headers.get("vary") ?? "", /Accept-Encoding/, path);
+		assert.equal(gunzipSync(await small.arrayBuffer()).toString(), await whole.text(), path);
+	}
 });
 
 test("the language switch is a page's link: a picture in an answer that points at it switches nothing", async () => {
@@ -849,7 +862,7 @@ test("the manifest is in the language the cookie picks, and says it varies with 
 		new Request("http://localhost/manifest.webmanifest", { headers: { cookie: "lang=fr" } }),
 	);
 	assert.equal(response.headers.get("content-type"), "application/manifest+json");
-	assert.equal(response.headers.get("vary"), "Cookie, Accept-Language");
+	assert.equal(response.headers.get("vary"), "Cookie, Accept-Language, Accept-Encoding");
 	const manifest = await response.json();
 	assert.equal(manifest.lang, "fr");
 	assert.equal(manifest.icons[1].src, `/icon-192.png?v=${assetVersion()}`);
