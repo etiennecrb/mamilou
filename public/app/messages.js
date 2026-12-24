@@ -65,11 +65,19 @@ document.addEventListener("htmx:afterRequest", (event) => {
 // An answer's button, or a message's menu item, carries its text in data-copy; a code block's copies the code beside it.
 const COPIED_MS = 1500;
 
-/** Marks `button` copied for a moment: its tooltip, if it has one, says so (the CSS), and so does the live region. */
+/**
+ * Marks `button` copied for a moment: its tooltip, if it has one, says so (the CSS), and so does the live region. A
+ * menu's item goes with its menu, and a phone does not show the button its answer menu presses: a toast says it there.
+ */
 function showCopied(button) {
+	const { copiedLabel } = button.dataset;
+	if (copiedLabel && (button.matches('[role="menuitem"]') || button.getClientRects().length === 0)) {
+		document.getElementById("toaster")?.toast?.({ category: "success", title: copiedLabel, duration: COPIED_MS });
+		return;
+	}
 	button.dataset.copied = "true";
-	if (button.dataset.copiedLabel) {
-		announce(button.dataset.copiedLabel);
+	if (copiedLabel) {
+		announce(copiedLabel);
 	}
 	clearTimeout(button.copiedTimer);
 	button.copiedTimer = setTimeout(() => delete button.dataset.copied, COPIED_MS);

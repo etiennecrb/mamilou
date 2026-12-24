@@ -3564,11 +3564,16 @@ async function sweep(
 				shut: document.querySelector(".answer-menu > [data-popover]").getAttribute("aria-hidden") === "true",
 				expanded: button.getAttribute("aria-expanded"),
 				focused: document.activeElement === button,
+				said: document.querySelector('#toaster .toast:not([aria-hidden="true"])')?.textContent.trim(),
 			};
 		});
 		check(
-			`${name}: Copy answer in an answer's menu copies its text and closes the menu`,
-			copiedFromMenu.copied && copiedFromMenu.shut && copiedFromMenu.expanded === "false" && copiedFromMenu.focused,
+			`${name}: Copy answer in an answer's menu copies its text, closes the menu and says so`,
+			copiedFromMenu.copied &&
+				copiedFromMenu.shut &&
+				copiedFromMenu.expanded === "false" &&
+				copiedFromMenu.focused &&
+				copiedFromMenu.said === "Copied",
 			JSON.stringify(copiedFromMenu),
 		);
 		await asking.waitForTimeout(400);
