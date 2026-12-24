@@ -10,6 +10,7 @@ import { projectsOf } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { PanelLeftIcon } from "./icons.tsx";
 import { ImageViewer } from "./image-viewer.tsx";
+import { LivePart } from "./parts.tsx";
 import { SearchDialog } from "./search.tsx";
 import { SettingsDialog, type Viewer } from "./settings.tsx";
 import { type PageOpen, Sidebar } from "./sidebar.tsx";
@@ -182,7 +183,6 @@ export function Shell({
 				{/* Applies the light/dark preference before first paint, so the page never flashes white. */}
 				<script src={`/theme.js?v=${assetVersion}`} />
 				<script defer src={`/vendor/htmx.min.js?v=${assetVersion}`} />
-				<script defer src={`/vendor/htmx-sse.min.js?v=${assetVersion}`} />
 				<script defer src={`/vendor/idiomorph-ext.min.js?v=${assetVersion}`} />
 				<script defer src={`/vendor/basecoat.min.js?v=${assetVersion}`} />
 				<script defer src={`/vendor/basecoat-sidebar.min.js?v=${assetVersion}`} />
@@ -201,8 +201,8 @@ export function Shell({
 				data-empty={empty === undefined ? undefined : String(empty)}
 				hx-sync="this:queue all"
 				hx-disinherit="hx-sync"
-				hx-ext={stream === undefined ? undefined : "sse,morph"}
-				sse-connect={stream}
+				hx-ext="morph"
+				data-stream={stream}
 				data-service-worker={`/sw.js?v=${assetVersion}`}
 			>
 				<aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
@@ -239,14 +239,14 @@ export function Shell({
 						>
 							<PanelLeftIcon />
 						</button>
-						<div id="thread-title" class="min-w-0 flex-1" sse-swap="title">
+						<LivePart part="title" id="thread-title" class="min-w-0 flex-1">
 							{header}
-						</div>
+						</LivePart>
 						{actions}
 						{menu !== undefined && (
-							<div id="thread-actions" class="flex" sse-swap="thread-actions">
+							<LivePart part="thread-actions" id="thread-actions" class="flex">
 								{menu}
-							</div>
+							</LivePart>
 						)}
 					</header>
 

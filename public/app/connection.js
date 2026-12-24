@@ -3,64 +3,64 @@
 import { syncAsk } from "./cards.js";
 import { composer, composing, settlePending, syncEmpty, syncSend } from "./composer.js";
 import { unsaved } from "./forms.js";
+import { reconnect } from "./live.js";
 import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
-import { syncThreadList, syncTitle } from "./sidebar.js";
-import { enterNew, followSoon, holdEnd, reopenDetails, syncBusy } from "./transcript.js";
+import { syncThreads, syncTitle } from "./sidebar.js";
+import { enterNew, followNew, holdEnd, reopenDetails, syncBusy } from "./transcript.js";
 
-// --- SSE updates --------------------------------------------------------------------------------------------
-document.addEventListener("htmx:sseMessage", (event) => {
+// --- What the stream brings -----------------------------------------------------------------------------------
+// The server draws a part of the page knowing nothing of what the reader did with it: once drawn (app/live.js), the page
+// puts that back, and follows what the part says.
+const FOLLOWS = {
+	entries() {
+		syncAsk();
+		syncEmpty();
+	},
+	live() {
+		syncAsk();
+		syncBusy();
+		holdEnd();
+	},
+	"thread-title": syncTitle,
+	threads: syncThreads,
+	"notes-main"() {
+		applyPageFilter();
+		markOpenNote();
+	},
+};
+document.addEventListener("live:drawn", ({ target: part }) => {
 	reopenDetails();
-	enterNew(event.target);
-	settlePending(event.target);
-	syncAsk();
-	syncBusy();
-	holdEnd(event.target);
-	syncEmpty();
-	syncTitle();
-	syncThreadList();
-	applyPageFilter();
-	markOpenNote();
-	followSoon();
+	enterNew(part);
+	settlePending(part);
+	FOLLOWS[part.id]?.();
 });
+document.addEventListener("live:frame", followNew);
 
-// A thread action answers with the list itself, outside the stream: the draft page has none. On a thread's page the
-// stream sends the same list too, before or after the answer; swapping it in again would only close a menu opened in
-// the meantime, so whichever arrives second is skipped when it is the list the page already shows.
-let shownThreads;
+// A thread action answers with the list itself, which the stream sends too, before or after: each is morphed in, so a
+// menu opened in the meantime stays open.
 document.addEventListener("htmx:beforeSwap", (event) => {
-	if (event.detail.target?.id !== "threads" || !event.detail.shouldSwap) {
-		return;
+	if (event.detail.target?.id === "threads") {
+		event.detail.swapOverride = "morph:innerHTML";
 	}
-	if (event.detail.serverResponse === shownThreads) {
-		event.detail.shouldSwap = false;
-	} else {
-		shownThreads = event.detail.serverResponse;
-	}
-});
-document.addEventListener("htmx:sseBeforeMessage", (event) => {
-	if (event.target.id !== "threads") {
-		return;
-	}
-	if (event.detail.data === shownThreads) {
-		event.preventDefault();
-	} else {
-		shownThreads = event.detail.data;
-	}
-});
-document.addEventListener("htmx:afterSwap", (event) => {
-	if (event.detail.target?.id !== "threads") {
-		return;
-	}
-	reopenDetails();
-	syncThreadList();
 });
 
 // --- Sleeping phones ----------------------------------------------------------------------------------------
-// Phones suspend background tabs, and the stream's reconnect backoff can grow long meanwhile. Coming back after
-// a while, reload if the stream is down, so the reader never looks at a stale conversation. The SSE extension's
-// own events say so: an error that left the connection closed, until a connection opens again. The draft page has
-// no stream, so it is never down.
+// Phones suspend background tabs, and what kept the page current may be gone without a word. Coming back after a while,
+// or at once when the stream is down, the page connects again, saying what it shows: the reader is up to date a moment
+// later, with all they had left there.
+const AWAY_MS = 30_000;
+let hiddenAt = 0;
+let shownAt = 0;
+document.addEventListener("visibilitychange", () => {
+	if (document.visibilityState === "hidden") {
+		hiddenAt = Date.now();
+		return;
+	}
+	shownAt = Date.now();
+	reconnect({ down: shownAt - hiddenAt < AWAY_MS });
+});
+
 // The page's own stream, on its body; the note pane's has its own, which says nothing of the page's.
 export const pageStream = (event) => event.target === document.body;
 
@@ -68,17 +68,6 @@ export const pageStream = (event) => event.target === document.body;
 export function onConversationPage() {
 	return /^\/c\/\d+$/.test(location.pathname);
 }
-let streamDown = false;
-document.addEventListener("htmx:sseOpen", (event) => {
-	if (pageStream(event)) {
-		streamDown = false;
-	}
-});
-document.addEventListener("htmx:sseError", (event) => {
-	if (pageStream(event)) {
-		streamDown = event.detail.source?.readyState === EventSource.CLOSED;
-	}
-});
 
 /**
  * Whether reloading would lose what the reader is writing: in the composer, a message's editor, a question's or an
@@ -89,14 +78,22 @@ const wouldLose = () =>
 	editingNotes() ||
 	[...document.querySelectorAll("form[data-edit], form[data-ask], dialog[open] form")].some(unsaved);
 
-let hiddenAt = 0;
-document.addEventListener("visibilitychange", () => {
-	if (document.visibilityState === "hidden") {
-		hiddenAt = Date.now();
-		return;
-	}
-	if (hiddenAt && Date.now() - hiddenAt > 30_000 && streamDown && !wouldLose()) {
+// A page loads again by itself only as the reader comes back to it, and never while they are writing something: when
+// Mamilou was updated since it opened, and draws for a newer page than it is, or when the sign-in ended meanwhile,
+// which asks for a new one and comes back here.
+/** How long after the page shows again a reload is still part of coming back. */
+const BACK_MS = 5000;
+/** Loads the page again if the reader just came back to it and has nothing to lose: says whether it does. */
+function reloadOnReturn() {
+	const returning = hiddenAt > 0 && Date.now() - shownAt < BACK_MS && !wouldLose();
+	if (returning) {
 		location.reload();
+	}
+	return returning;
+}
+document.addEventListener("live:outdated", (event) => {
+	if (pageStream(event)) {
+		reloadOnReturn();
 	}
 });
 
@@ -111,8 +108,8 @@ const STREAM_GRACE_MS = 3000;
 // Coming back to the foreground, a phone wakes its network while the stream reconnects: what fails meanwhile is the
 // wake, not Mamilou. For a while after the page shows again or the device comes back online, nothing says she cannot
 // be reached; then the toast shows only if the device is still offline, the stream still down, or a gateway answered
-// in her place meanwhile and nothing has answered since. Eight seconds cover the SSE extension's first four tries of a
-// closed stream (0.5, 1, 2 and 4 s apart) and a browser's own reconnect, and an offline composer says so meanwhile.
+// in her place meanwhile and nothing has answered since. Eight seconds cover the first four tries of a stream that is
+// down (0.5, 1, 2 and 4 s apart, app/live.js), and an offline composer says so meanwhile.
 const RESUME_GRACE_MS = 8000;
 let unreachableToast;
 let streamTimer;
@@ -220,15 +217,24 @@ document.addEventListener("htmx:afterRequest", (event) => {
 		hideUnreachable();
 	}
 });
-// A stream that reconnects at once, as after a restart or a phone's sleep, says nothing.
-document.addEventListener("htmx:sseError", (event) => {
-	if (pageStream(event)) {
+// A stream that reconnects at once, as after a restart or a phone's sleep, says nothing. One that is refused says why.
+document.addEventListener("live:down", (event) => {
+	if (!pageStream(event)) {
+		return;
+	}
+	const { status } = event.detail ?? {};
+	if (status === 404) {
+		// What the page shows is gone for this reader: deleted, or a conversation its owner made private.
+		location.assign("/");
+	} else if (status === 401 || status === 403) {
+		reloadOnReturn();
+	} else {
 		streamFailing = true;
 		clearTimeout(streamTimer);
 		streamTimer = setTimeout(showUnreachable, STREAM_GRACE_MS);
 	}
 });
-document.addEventListener("htmx:sseOpen", (event) => {
+document.addEventListener("live:open", (event) => {
 	if (pageStream(event)) {
 		streamFailing = false;
 		gatewayFailed = false;
@@ -237,25 +243,10 @@ document.addEventListener("htmx:sseOpen", (event) => {
 		hideUnreachable();
 	}
 });
-// A conversation that is gone for this reader ends its stream: deleted, or made private by its owner while it was open
-// here. Its address then answers 404, and the page goes to a new chat rather than say Mamilou cannot be reached.
-document.addEventListener("htmx:sseError", (event) => {
-	if (!pageStream(event) || !onConversationPage()) {
-		return;
-	}
-	fetch(location.pathname, { cache: "no-store" })
-		.then((response) => {
-			if (response.status === 404) {
-				clearTimeout(streamTimer);
-				location.assign("/");
-			}
-		})
-		.catch(() => undefined);
-});
-
 // --- Offline -------------------------------------------------------------------------------------------------
-// Offline, the composer says so and Send waits: what is typed stays, in the draft too. Back online, a stream that
-// gave up meanwhile may wait a minute for its next try, so the page reloads at once, unless the reader is writing.
+// Offline, the composer says so and Send waits: what is typed stays, in the draft too. Back online, the page connects
+// again at once: a stream that is down may wait half a minute for its next try, and one that is not known to be may be
+// all the same.
 export function syncOnline() {
 	document.body.dataset.offline = navigator.onLine ? "false" : "true";
 	syncSend();
@@ -270,9 +261,7 @@ addEventListener("online", () => {
 	syncOnline();
 	resumed();
 	hideUnreachable();
-	if (streamDown && !wouldLose()) {
-		location.reload();
-	}
+	reconnect();
 });
 
 // public/sw.js shows an offline page when a page cannot load at all. Every page tells it the language and theme it

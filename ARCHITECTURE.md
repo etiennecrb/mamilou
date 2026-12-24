@@ -6,7 +6,8 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 
 - **One process, one database.** Mamilou serves the few people of one family. One process on one SQLite file is enough, so there is no queue, no cache and no second server to run or understand.
 - **One writer.** The database and the agent runtime assume one owning process: never two instances on one database.
-- **Pages are rendered on the server,** and kept live by sending whole HTML snapshots, never deltas. Each stream is compressed by one compressor for its whole life, so a snapshot costs on the wire only what changed. Client code stays small and progressive, so there is no client state to lose.
+- **Pages are rendered on the server,** and kept live by sending whole HTML snapshots, never deltas. Client code stays small and progressive, so there is no client state to lose.
+- **A page says what it shows, and gets what it lacks.** Each part of a page, and each block of a transcript, goes by an ETag, the hash of its HTML. A page names those it has as it connects, and a snapshot names, rather than draws, what the page has already. So an update costs a phone what changed, not the length of the conversation, and a phone that slept catches up without loading the page again. A part therefore says nothing of what is around it: which row is open, or what waits for an answer to end, the page marks itself. Each stream is compressed by one compressor for its whole life, so what is sent again costs little on the wire too.
 
 ## Durability
 

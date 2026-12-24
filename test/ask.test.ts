@@ -172,7 +172,7 @@ test("an answered card is a record of what it offered, the picked options ticked
 	// Two questions: each answer under its question, and a question left blank says so.
 	assert.match(
 		out,
-		/<div class="own-message[^"]*"><div class="bubble-own"><div class="space-y-2"><div><div class="text-xs opacity-80">Which room first\?<\/div><div class="whitespace-pre-wrap break-words">Bathroom<\/div><\/div><div><div class="text-xs opacity-80">Which days\?<\/div><div class="whitespace-pre-wrap break-words">No answer<\/div>/,
+		/<div [^>]*class="own-message[^"]*"><div class="bubble-own"><div class="space-y-2"><div><div class="text-xs opacity-80">Which room first\?<\/div><div class="whitespace-pre-wrap break-words">Bathroom<\/div><\/div><div><div class="text-xs opacity-80">Which days\?<\/div><div class="whitespace-pre-wrap break-words">No answer<\/div>/,
 	);
 });
 

@@ -44,7 +44,7 @@ export function scheduledRoutes(app: Hono<Env>): void {
 		);
 	});
 	app.get("/scheduled/main", async (c) => c.html((await scheduledView(c)).main));
-	app.get("/scheduled/stream", (c) =>
+	app.post("/scheduled/stream", (c) =>
 		streamSnapshots(c, "the schedules", {
 			render: async () => ({ sidebar: await renderThreads(c), notes: (await scheduledView(c)).main }),
 			subscribe: schedulesChanged(c),

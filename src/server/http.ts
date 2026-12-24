@@ -76,8 +76,8 @@ export function parseId<T extends ConversationId | EntryId | SubmissionId>(value
 }
 
 /**
- * The conversation open on the page a request comes from, read from htmx's `HX-Current-URL`: the sidebar marks it,
- * and deleting it moves the page elsewhere.
+ * The conversation open on the page a request comes from, read from htmx's `HX-Current-URL`: the row of a thread with
+ * several versions is the one open there, and deleting it moves the page elsewhere.
  */
 export function openOn(c: Context): ConversationId | undefined {
 	const match = /^\/c\/(\d+)$/.exec(pathOn(c) ?? "");
@@ -177,11 +177,5 @@ export function pageMain(c: Context): string {
 /** The project open on the page a request comes from; none on another page. */
 export function projectOn(c: Context): number | undefined {
 	const match = /^\/projects\/(\d{1,15})$/.exec(pathOn(c) ?? "");
-	return match?.[1] === undefined ? undefined : Number(match[1]);
-}
-
-/** The project whose draft page (`/projects/:id/new`) a request comes from, where a new conversation starts in it. */
-export function draftProjectOn(c: Context): number | undefined {
-	const match = /^\/projects\/(\d{1,15})\/new$/.exec(pathOn(c) ?? "");
 	return match?.[1] === undefined ? undefined : Number(match[1]);
 }

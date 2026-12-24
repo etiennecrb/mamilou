@@ -2,6 +2,7 @@
 // in the app installed on a phone.
 import { plainClick, remember, standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
+import { syncStreams } from "./live.js";
 import { showPdf, stopPdf } from "./pdf.js";
 import { mountScreen, relayoutScreen, showLine, unmountScreen } from "./screens.js";
 import { enter } from "./transcript.js";
@@ -287,11 +288,17 @@ function noteAddress(id) {
 	}
 }
 
-/** Closes the note's region, and its stream with it: htmx's swap cleans the old one up. */
+/** Puts `html` in the place of the note's region, whose stream goes with it, and the new one's comes. */
+function swapNote(html) {
+	htmx.swap(noteRegion(), html, { swapStyle: "outerHTML" });
+	syncStreams();
+}
+
+/** Closes the note's region, and its stream with it. */
 function closeNote() {
 	noteWanted = undefined;
 	if (noteRegion()?.dataset.noteId !== undefined) {
-		htmx.swap(noteRegion(), '<div id="note-panel"></div>', { swapStyle: "outerHTML" });
+		swapNote('<div id="note-panel"></div>');
 	}
 	noteAddress(undefined);
 	markOpenNote();
@@ -309,11 +316,11 @@ function openNote(id, opener) {
 		noteWanted = id;
 		// The note open until now leaves with its stream and its id, as closing it does, so no snapshot of it comes in
 		// while the next one loads, and a failed load does not pass for it.
-		htmx.swap(noteRegion(), '<div id="note-panel"></div>', { swapStyle: "outerHTML" });
+		swapNote('<div id="note-panel"></div>');
 		markupAt(`/notes/${id}/panel`).then(
 			(html) => {
 				if (noteWanted === id) {
-					htmx.swap(noteRegion(), html, { swapStyle: "outerHTML" });
+					swapNote(html);
 					markOpenNote();
 				}
 			},

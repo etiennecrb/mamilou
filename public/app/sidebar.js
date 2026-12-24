@@ -114,8 +114,41 @@ document.addEventListener("click", (event) => {
 		?.focus();
 });
 
+// The server draws the list the same for every page: which row is of what the page shows is the page's to say. The open
+// conversation's, or an open project's, is lit; the project of the open conversation, or of the one being started, has
+// its name marked only.
+const DRAFT_IN = /^(\/projects\/\d+)\/new$/;
+
+function markOpenRow() {
+	const path = location.pathname;
+	const row = document.querySelector(`#threads li[data-thread] > a[href="${path}"]`)?.parentElement;
+	const project = row?.dataset.project ? `/projects/${row.dataset.project}` : DRAFT_IN.exec(path)?.[1];
+	for (const link of document.querySelectorAll("#threads a[href]")) {
+		const href = link.getAttribute("href");
+		if (href === path) {
+			link.setAttribute("aria-current", "page");
+		} else if (href === project) {
+			link.setAttribute("aria-current", "true");
+		} else {
+			link.removeAttribute("aria-current");
+		}
+	}
+	const fold = document.querySelector("#projects-fold > summary");
+	if (path === "/projects") {
+		fold?.setAttribute("data-active", "true");
+	} else {
+		fold?.removeAttribute("data-active");
+	}
+}
+
+/** After the server drew the list: marks the open row, then shows as many rows as the reader asked for. */
+export function syncThreads() {
+	markOpenRow();
+	syncThreadList();
+}
+
 /** Shows the list's first rows (`applyMore`), and hides a day's group left with nothing to show. */
-export function syncThreadList() {
+function syncThreadList() {
 	applyMore();
 	for (const group of document.querySelectorAll("#threads .thread-group")) {
 		group.hidden = group.querySelector("li[data-thread]:not([hidden])") === null;

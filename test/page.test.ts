@@ -33,7 +33,7 @@ test("a page with a parent names it for a swipe back, and the pages a swipe open
 	}
 });
 
-test("the home page is a new chat draft: no conversation, no stream, and a composer that creates one", async () => {
+test("the home page is a new chat draft: no conversation, a stream for its sidebar, and a composer that creates one", async () => {
 	const conversations = [{ id: 1, title: "Groceries", ...MINE }] as ChatSummary[];
 	const page = await html(
 		ConversationPage({
@@ -45,9 +45,10 @@ test("the home page is a new chat draft: no conversation, no stream, and a compo
 			assetVersion: "test-build",
 		}),
 	);
-	// Nothing to stream from, so the page opens no SSE connection.
-	assert.ok(!page.includes("sse-connect"));
-	assert.ok(!page.includes('hx-ext="sse"'));
+	// Its sidebar has the conversations that go on meanwhile: its stream keeps it current.
+	assert.match(page, /<body [^>]*data-stream="\/new\/stream"/);
+	assert.match(page, /<div id="threads" data-live="sidebar" data-etag="[^"]+">/);
+	assert.ok(!page.includes('data-live="entries"'));
 	// Every page has the toaster that says when Mamilou cannot be reached, in its own words, and loads its script.
 	assert.match(page, /<script defer="" src="\/vendor\/basecoat-toast\.min\.js\?v=test-build">/);
 	assert.match(
@@ -80,7 +81,7 @@ test("the header title is its own snapshot, so a stored title lands without a re
 			assetVersion: "test-build",
 		}),
 	);
-	assert.match(page, /<div id="thread-title" class="min-w-0 flex-1" sse-swap="title">/);
+	assert.match(page, /<div id="thread-title" class="min-w-0 flex-1" data-live="title" data-etag="[^"]+">/);
 	assert.ok(page.includes(">Groceries</span>"));
 	// The tab title and the header carry the same name; app/sidebar.js copies the header's into the tab when it changes.
 	assert.ok(page.includes("<title>Groceries · Mamilou</title>"));
@@ -105,7 +106,7 @@ test("the header title is its own snapshot, so a stored title lands without a re
 	);
 	assert.ok(inProject.indexOf("thread-heading-project") < inProject.indexOf("thread-heading-title"));
 	// The thread's actions are a region of their own at the header's right, after the panel's button.
-	assert.match(page, /<div id="thread-actions" class="flex" sse-swap="thread-actions">/);
+	assert.match(page, /<div id="thread-actions" class="flex" data-live="thread-actions" data-etag="[^"]+">/);
 	assert.ok(page.indexOf("data-panel-toggle") < page.indexOf('id="thread-actions"'));
 	const actions = await html(ThreadActions({ conversation: groceries, language: "en" }) ?? "");
 	assert.match(actions, /id="header-thread-trigger"[^>]*aria-label="Actions"/);
@@ -137,7 +138,7 @@ test("the header title is its own snapshot, so a stored title lands without a re
 	assert.equal(ThreadActions({ language: "en" }), null);
 });
 
-test("a conversation's transcript snapshots are morphed into the page, not swapped in", async () => {
+test("a conversation's page names the parts its stream keeps current, by what each holds", async () => {
 	const page = await html(
 		ConversationPage({
 			conversations: [],
@@ -149,12 +150,11 @@ test("a conversation's transcript snapshots are morphed into the page, not swapp
 			assetVersion: "test-build",
 		}),
 	);
-	assert.match(page, /hx-ext="sse,morph" sse-connect="\/c\/1\/stream"/);
+	assert.match(page, /<body [^>]*hx-ext="morph" data-stream="\/c\/1\/stream"/);
 	assert.match(page, /<script defer="" src="\/vendor\/idiomorph-ext\.min\.js\?v=test-build"><\/script>/);
-	assert.match(page, /<div id="entries" sse-swap="entries" hx-swap="morph:innerHTML">/);
-	assert.match(page, /<div id="live" class="mt-5" sse-swap="live" hx-swap="morph:innerHTML">/);
-	// The rest is swapped as before: its regions hold Basecoat components, which a morph would strip of their state.
-	assert.match(page, /<div id="thread-title" class="min-w-0 flex-1" sse-swap="title">/);
+	assert.match(page, /<div id="entries" data-live="entries"><div class="transcript" data-empty="true"><\/div><\/div>/);
+	const parts = [...page.matchAll(/ data-live="([\w-]+)" data-etag="[\w-]{8}">/g)].map((match) => match[1]);
+	assert.deepEqual(parts, ["sidebar", "title", "progress", "thread-actions", "live", "spend", "panel"]);
 });
 
 test("a conversation with entries also focuses the composer", async () => {

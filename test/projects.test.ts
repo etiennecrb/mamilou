@@ -118,19 +118,23 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		const draft = await (await app.fetch(new Request(`http://localhost/projects/${id}/new`))).text();
 		assert.match(draft, /In Kitchen/);
 		// The sidebar marks the project's row there, as in one of its conversations.
-		const marked = new RegExp(
-			`<details id="projects-fold" class="project-fold" open="">.*<a href="/projects/${id}" aria-current="true"`,
-			"s",
+		assert.match(
+			draft,
+			new RegExp(
+				`<details id="projects-fold" class="project-fold" open="">.*<a href="/projects/${id}" aria-current="true"`,
+				"s",
+			),
 		);
-		assert.match(draft, marked);
 		const started = await app.fetch(
 			post("/new/messages", { text: "what is left to do?", requestId: "project-chat-1", project: String(id) }),
 		);
 		chat = Number(/^\/c\/(\d+)$/.exec(started.headers.get("hx-redirect") ?? "")?.[1]);
 		assert.ok(chat > 0);
-		// A row's action taken on the draft page answers with the list, the project's row still marked.
+		// A row's action answers with the list, whose rows say the project they are in, for the page to mark it.
 		const fromDraft = await app.fetch(post(`/c/${chat}/project`, { project: String(id) }, `/projects/${id}/new`));
-		assert.match(await fromDraft.text(), marked);
+		const list = await fromDraft.text();
+		assert.match(list, new RegExp(`<li data-thread="true" data-project="${id}"><a href="/c/${chat}"`));
+		assert.doesNotMatch(list, /aria-current/);
 		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === chat)?.project, {
 			id,
 			title: "Kitchen",
@@ -339,7 +343,7 @@ test("the Projects page tiles the active projects, latest first, folds the archi
 			shared,
 			/Garden<\/a>(?:<p class="app-tile-description">[^<]*<\/p>)?<p class="app-tile-address">The family&#39;s · No conversation yet\.<\/p>/,
 		);
-		// Deleted from its tile, the dialog's answer is the sidebar's list, which still marks the Projects page.
+		// Deleted from its tile, the dialog's answer is the sidebar's list, for the page to mark its open row.
 		const removed = await app.fetch(
 			new Request(`http://localhost/projects/${garden}/delete`, {
 				method: "POST",
@@ -347,7 +351,9 @@ test("the Projects page tiles the active projects, latest first, folds the archi
 				body: new URLSearchParams({ note: "keep" }),
 			}),
 		);
-		assert.match(await removed.text(), /^<div class="thread-list[^"]*">.*href="\/projects" aria-current="page"/s);
+		const list = await removed.text();
+		assert.match(list, /^<div class="thread-list[^"]*">.*href="\/projects"/s);
+		assert.doesNotMatch(list, new RegExp(`href="/projects/${garden}"`));
 		assert.doesNotMatch(await page("/projects/main"), new RegExp(`href="/projects/${garden}"`));
 	} finally {
 		await (await agent.as(OWNER).get(chat as never))?.abort(context);

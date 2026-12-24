@@ -72,7 +72,7 @@ document.addEventListener("pointerout", (event) => {
 document.addEventListener("scroll", () => shown && hide(), { capture: true, passive: true });
 // A live update morphs the page's content: a day taken out, or no longer under the pointer, loses its tooltip; one
 // kept there may have a new amount, and may have moved.
-document.addEventListener("htmx:afterSettle", () => {
+document.addEventListener("live:drawn", () => {
 	if (!shown) {
 		return;
 	}
@@ -114,9 +114,8 @@ function watchClips() {
 }
 
 watchClips();
-// The stream's updates and the limits form's answer swap into the page's content. A stream's swap carries no
-// `detail.target`: its event's target is the swapped element.
-document.addEventListener("htmx:afterSwap", (event) => {
+// The stream's updates and the limits form's answer draw the page's content again.
+document.addEventListener("live:drawn", (event) => {
 	if (event.target.id === "notes-main") {
 		watchClips();
 	}

@@ -24,14 +24,18 @@ test("a conversation's page has the panel, closed, with its button in the header
 		page,
 		/<button class="btn panel-toggle" data-variant="ghost" data-size="sm" type="button" aria-controls="panel" aria-expanded="false" data-tooltip="Détails"/,
 	);
-	assert.match(page, /<span id="panel-progress" class="contents" sse-swap="progress"><\/span>/, "no plan, no count");
+	assert.match(
+		page,
+		/<span id="panel-progress" class="contents" data-live="progress" data-etag="[^"]+"><\/span>/,
+		"no plan, no count",
+	);
 	// PDF.js loads only when a PDF opens, from versioned addresses: its own files' folder carries the version in its
 	// path, since PDF.js adds their names after it.
 	assert.match(
 		page,
 		/<aside id="panel" class="side-panel" aria-label="Détails" data-pdfjs="\/vendor\/pdf.min.mjs\?v=test-build" data-pdfjs-worker="\/vendor\/pdf.worker.min.mjs\?v=test-build" data-pdfjs-files="\/vendor\/pdfjs\/test-build\/">/,
 	);
-	assert.match(page, /<div id="panel-body" class="panel-scroll" sse-swap="panel" hx-swap="morph:innerHTML">/);
+	assert.match(page, /<div id="panel-body" class="panel-scroll" data-live="panel" data-etag="[^"]+">/);
 	assert.ok(page.includes(t("fr", "panelEmpty")), "an empty overview says what will show there");
 	assert.match(
 		page,

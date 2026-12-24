@@ -15,7 +15,6 @@ mkdirSync(out, { recursive: true });
 
 const files = {
 	"htmx.min.js": "htmx.org/dist/htmx.min.js",
-	"htmx-sse.min.js": "htmx-ext-sse/dist/sse.min.js",
 	"idiomorph-ext.min.js": "idiomorph/dist/idiomorph-ext.min.js",
 	"basecoat.min.js": "basecoat-css/dist/js/basecoat.min.js",
 	"basecoat-sidebar.min.js": "basecoat-css/dist/js/sidebar.min.js",
@@ -32,7 +31,6 @@ for (const [name, path] of Object.entries(files)) {
 // Each library's license, beside what the image ships of it.
 const licenses = {
 	"htmx-LICENSE": "htmx.org/LICENSE",
-	"htmx-sse-LICENSE": "htmx-ext-sse/LICENSE",
 	"idiomorph-LICENSE": "idiomorph/LICENSE",
 	"basecoat-LICENSE": "basecoat-css/LICENSE.md",
 	"pdfjs-LICENSE": "pdfjs-dist/LICENSE",

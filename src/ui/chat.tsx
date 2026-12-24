@@ -1,6 +1,7 @@
 // The committed transcript: the person's messages, the dividers and the assistant's turns, in order.
 
 import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { PageView } from "../agent/fork-model.ts";
 import type { LibraryData } from "../agent/library.ts";
@@ -16,6 +17,7 @@ import { AnswerToolbar, FailedRetry, type Retry } from "./answer-toolbar.tsx";
 import { cardsOf } from "./cards.tsx";
 import { libraryPaths } from "./library.tsx";
 import { type Authors, authorName, modelSwitchLabel, OwnBubble } from "./message.tsx";
+import { etagOf, htmlOf } from "./parts.tsx";
 import { NoteReceipts } from "./receipts.tsx";
 import { plainBubble, type SentDraw, sentBubble } from "./sent.tsx";
 import { AnswerSources } from "./sources.tsx";
@@ -59,11 +61,19 @@ type EntriesProps = {
 };
 
 /**
- * The committed transcript. Re-rendered when an entry is added, and when a run starts or ends: while a turn runs, its
- * trailing steps are drawn by the live part instead, with the step under way, so they show as one group rather than
- * split between here and there; they come back here when the run ends.
+ * A block of the transcript as the page holds it, one element: a message, a divider or a turn, with the id it keeps as
+ * it grows, and the ETag of what it holds now.
  */
-export function Entries(props: EntriesProps) {
+export type TranscriptBlock = { id: string; etag: string; html: string };
+
+/**
+ * The committed transcript's blocks. Drawn again when an entry is added, and when a run starts or ends: while a turn
+ * runs, its trailing steps are drawn by the live part instead, with the step under way, so they show as one group
+ * rather than split between here and there; they come back here when the run ends. A block says nothing of the others,
+ * or of a run they have no part in, so that only those that did change have another ETag: what no one may do while a run
+ * goes on, the page hides (the CSS).
+ */
+export function transcriptBlocks(props: EntriesProps): TranscriptBlock[] {
 	const { view, timeZone } = props;
 	const calls = callStates(view.entries);
 	const draw = drawOf(props, calls);
@@ -71,26 +81,46 @@ export function Entries(props: EntriesProps) {
 	const page = `/c/${view.conversation.id}`;
 	const busy = isBusy(view);
 	const last = blocks.at(-1);
-	const nodes = blocks.map((block) => {
+	return blocks.flatMap((block) => {
 		if (block.kind === "node") {
-			return block.node;
+			return named(block.id, block.node);
 		}
 		const asked = view.forks?.retry;
-		return drawTurn(block.turn, draw, {
+		const turn = drawTurn(block.turn, draw, {
 			running: busy && block === last,
 			retry: asked !== undefined && !busy && block === last ? { post: `${page}/retry`, entry: asked } : undefined,
 			branch: view.forks?.branch === true ? `${page}/branch` : undefined,
 			timeZone,
 		});
+		return named(block.id, turn);
 	});
-	if (nodes.every((node) => node === null)) {
-		return <div class="transcript" data-empty="true" />;
+}
+
+/** `node`, one element, as the block that goes by `id`; none when it draws nothing. */
+function named(id: string, node: Child): TranscriptBlock[] {
+	const html = htmlOf(node);
+	const [tag] = /^<[a-z]+/.exec(html) ?? [];
+	if (tag === undefined) {
+		return [];
 	}
-	return (
-		<div class="transcript" data-empty="false">
-			{nodes}
-		</div>
+	const etag = etagOf(`${id} ${html}`);
+	return [{ id, etag, html: `${tag} id="${id}" data-etag="${etag}"${html.slice(tag.length)}` }];
+}
+
+/**
+ * The whole transcript, of `blocks`. One whose ETag is in `shown`, which the page shows already, is an empty element
+ * with its names alone: the page leaves its own as it is (`public/app/live.js`).
+ */
+export function transcriptOf(blocks: readonly TranscriptBlock[], shown?: ReadonlySet<string>): string {
+	const drawn = blocks.map(({ id, etag, html }) =>
+		shown?.has(etag) ? `<div id="${id}" data-etag="${etag}"></div>` : html,
 	);
+	return `<div class="transcript" data-empty="${blocks.length === 0}">${drawn.join("")}</div>`;
+}
+
+/** The committed transcript, as its page opens. */
+export function Entries(props: EntriesProps) {
+	return raw(transcriptOf(transcriptBlocks(props)));
 }
 
 /** What the transcript's turns are drawn with. */
@@ -130,8 +160,11 @@ function recapsOf(entries: readonly EntryRecord[]): Map<string, string> {
 	return recaps;
 }
 
-/** A piece of the transcript: a message or a divider, drawn, or a turn, drawn once it is whole. */
-type Block = { kind: "node"; node: Child } | { kind: "turn"; turn: Turn };
+/**
+ * A piece of the transcript: a message or a divider, or a turn, which is drawn once it is whole. Its id is of the entry
+ * it is, or of the first one of the turn.
+ */
+type Block = { id: string } & ({ kind: "node"; node: Child } | { kind: "turn"; turn: Turn });
 
 /** The transcript as messages, dividers and turns, in order. */
 function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
@@ -145,19 +178,18 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 		asked: toolCalls(view.entries),
 	};
 	const blocks: Block[] = [];
-	const add = (...nodes: Child[]) => blocks.push(...nodes.map((node) => ({ kind: "node" as const, node })));
 	let turn: Turn | undefined;
 	// When the person's last message was taken up: the work it asked for is timed from there, past any divider.
 	let messageAt: number | undefined;
 	// A summary's divider waits for the entries after it: a compaction can cut a turn, which then stays one turn, drawn
 	// after the divider, as it was drawn before the compaction.
-	let cut: { at: number; turn: Turn | undefined; items: number } | undefined;
+	let cut: { id: string; at: number; turn: Turn | undefined; items: number } | undefined;
 	const summarized = (inTurn: boolean) => {
 		if (cut === undefined) {
 			return;
 		}
 		const at = inTurn ? blocks.findIndex((block) => block.kind === "turn" && block.turn === cut?.turn) : cut.at;
-		blocks.splice(at, 0, { kind: "node", node: <Divider label={t(language, "summarized")} /> });
+		blocks.splice(at, 0, { id: cut.id, kind: "node", node: <Divider label={t(language, "summarized")} /> });
 		cut = undefined;
 	};
 	for (const entry of view.entries) {
@@ -166,20 +198,20 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 		}
 		if (entry.kind === "pi.compaction") {
 			summarized(false);
-			cut = { at: blocks.length, turn, items: turn?.items.length ?? 0 };
+			cut = { id: dividerId(entry), at: blocks.length, turn, items: turn?.items.length ?? 0 };
 			continue;
 		}
 		if (isMessageEntry(entry)) {
 			turn = undefined;
 			messageAt = firstMessage(entry, "user")?.timestamp;
-			add(...messageNodes(entry, props, draw, sent));
+			blocks.push(...messageNodes(entry, props, draw, sent));
 		} else if (entry.kind === "pi.reset") {
 			turn = undefined;
-			add(<Divider label={t(language, "newTopic")} />);
+			blocks.push({ id: dividerId(entry), kind: "node", node: <Divider label={t(language, "newTopic")} /> });
 		} else {
 			if (turn === undefined) {
 				turn = newTurn(messageAt);
-				blocks.push({ kind: "turn", turn });
+				blocks.push({ id: `turn-${entry.id}`, kind: "turn", turn });
 			}
 			addToTurn(turn, entry, language, calls);
 		}
@@ -193,17 +225,25 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 	return blocks;
 }
 
+/** The id of the divider that `entry` is, or that shows above it. */
+const dividerId = (entry: EntryRecord) => `divider-${entry.id}`;
+
 /** A message of the person, or what was sent for them, under a divider when it went out on another entry of MODELS. */
-function messageNodes(entry: EntryRecord, props: EntriesProps, draw: Draw, sent: SentDraw): Child[] {
+function messageNodes(entry: EntryRecord, props: EntriesProps, draw: Draw, sent: SentDraw): Block[] {
 	const { authors, language } = props;
+	const message = (node: Child): Block => ({ id: `message-${entry.id}`, kind: "node", node });
 	if (entry.kind === MESSAGE) {
 		const { model } = entry.data as MessageData;
-		const bubble = typedBubble(entry, props, draw);
-		return model === undefined ? [bubble] : [<Divider label={modelSwitchLabel(model, authors, language)} />, bubble];
+		const bubble = message(typedBubble(entry, props, draw));
+		if (model === undefined) {
+			return [bubble];
+		}
+		const divider = <Divider label={modelSwitchLabel(model, authors, language)} />;
+		return [{ id: dividerId(entry), kind: "node", node: divider }, bubble];
 	}
-	const message = firstMessage(entry, "user");
-	const bubble = sentBubble(entry, sent) ?? (message === undefined ? undefined : plainBubble(message.content, sent));
-	return bubble === undefined ? [] : [bubble];
+	const said = firstMessage(entry, "user");
+	const bubble = sentBubble(entry, sent) ?? (said === undefined ? undefined : plainBubble(said.content, sent));
+	return bubble === undefined ? [] : [message(bubble)];
 }
 
 /** A message typed in the composer; one of the reader's own has its request ID, and its editor. */
@@ -224,7 +264,7 @@ function typedBubble(entry: EntryRecord, { view, authors, requests, language }: 
 			since={data.since}
 			edit={editable ? `/c/${conversation}/messages/${entry.id}/edit` : undefined}
 			slot={view.forks?.versions?.[entry.id]}
-			entry={entry.id}
+			placed
 			language={language}
 		/>
 	);

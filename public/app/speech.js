@@ -401,7 +401,7 @@ document.addEventListener("click", (event) => {
 });
 
 // A snapshot that drew the answer's turn anew, rather than morphing it, brings its controls without the mark.
-document.addEventListener("htmx:afterSettle", () => {
+document.addEventListener("live:drawn", () => {
 	if (reading !== undefined) {
 		markControls();
 	}

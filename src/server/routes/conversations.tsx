@@ -5,7 +5,7 @@ import { THREAD_CHANGES } from "../../agent/threads.ts";
 import { viewState, wholeView } from "../../agent/transcript.ts";
 import { SpendWarning } from "../../ui/composer.tsx";
 import { authorsOf, renderChrome, renderPage, versionsOf } from "../conversation-page.tsx";
-import { threadsResponse } from "../frame.tsx";
+import { renderThreads, threadsResponse } from "../frame.tsx";
 import {
 	type Env,
 	field,
@@ -18,7 +18,7 @@ import {
 	pageId,
 	wholeNumber,
 } from "../http.ts";
-import { onAny, streamConversation } from "../stream.ts";
+import { onAny, streamConversation, streamSnapshots } from "../stream.ts";
 
 /**
  * A conversation's page and its stream, and what its owner and its composer's menu change of it: its title, its
@@ -29,6 +29,14 @@ export function conversationRoutes(app: Hono<Env>): void {
 	// The home page is a new chat: it exists as a page before it exists as a record, so an unused new chat leaves nothing
 	// in the sidebar, and reopening the app starts another one.
 	app.get("/", (c) => renderPage(c));
+
+	// The draft's stream, whichever project it starts in: the conversations that go on meanwhile.
+	app.post("/new/stream", (c) =>
+		streamSnapshots(c, "a new chat", {
+			render: async () => ({ sidebar: await renderThreads(c) }),
+			subscribe: c.get("agent").subscribeThreads,
+		}),
+	);
 
 	app.get(
 		"/c/:id",
@@ -44,7 +52,7 @@ export function conversationRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	app.get(
+	app.post(
 		"/c/:id/stream",
 		onConversation(async (c, conversation) => {
 			const agent = c.get("agent");

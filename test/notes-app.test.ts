@@ -58,10 +58,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === told)?.notes, ["Family"]);
 
 		const index = await (await app.fetch(new Request("http://localhost/notes"))).text();
-		assert.match(
-			index,
-			/<div id="notes-main"[^>]*sse-swap="notes"[^>]*hx-target="this"[^>]*data-refresh="\/notes\/main"/,
-		);
+		assert.match(index, /<div id="notes-main"[^>]*hx-target="this"[^>]*data-refresh="\/notes\/main" data-live="notes"/);
 		assert.match(
 			index,
 			/<input id="page-search" type="search" placeholder="Search notes"/,
@@ -111,7 +108,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		assert.match(
 			pane,
 			new RegExp(
-				`^<div id="note-panel" data-note-id="${films.id}" sse-connect="/notes/${films.id}/stream" sse-swap="note" hx-target="this" hx-swap="morph:innerHTML">`,
+				`^<div id="note-panel" data-note-id="${films.id}" data-stream="/notes/${films.id}/stream" hx-target="this" hx-swap="morph:innerHTML" data-live="note" data-etag="[^"]+">`,
 			),
 		);
 		assert.match(pane, /<header class="note-head"><h3 class="note-title">Films list/);
@@ -132,7 +129,7 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		const french = await app.fetch(new Request("http://localhost/notes/2", { headers: { cookie: "lang=fr" } }));
 		const page = await french.text();
 		assert.match(page, /<html lang="fr" data-theme="system" data-panel="note">/);
-		assert.match(page, /<div id="note-panel" data-note-id="2" sse-connect="\/notes\/2\/stream"/);
+		assert.match(page, /<div id="note-panel" data-note-id="2" data-stream="\/notes\/2\/stream"/);
 		assert.ok(page.includes("Famille"));
 		assert.match(page, new RegExp(`Avant les modifications dans <a href="/c/${told}">`), "a version links its chat");
 

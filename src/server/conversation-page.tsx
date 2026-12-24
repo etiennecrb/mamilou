@@ -22,7 +22,7 @@ export async function renderChrome(
 	const conversations = await me(c).list(language, id);
 	const open = conversations.find((chat) => chat.id === id);
 	return {
-		threads: await renderThreads(c, { conversation: id }, conversations),
+		threads: await renderThreads(c, conversations),
 		title: await (<ThreadHeader conversation={open} language={language} />).toString(),
 		actions: await (<ThreadActions conversation={open} language={language} />).toString(),
 	};

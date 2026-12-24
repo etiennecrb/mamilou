@@ -307,9 +307,11 @@ function stopOf(el) {
 	return question ? topOf(el, question, true) : Number.POSITIVE_INFINITY;
 }
 
-// After content changed: a question that appeared while the reader follows becomes the one its answer stops at. A jump
-// the reader asked for glides there.
-function followNew(smooth = false) {
+/**
+ * After content changed: a question that appeared while the reader follows becomes the one its answer stops at. A jump
+ * the reader asked for glides there, `smooth`.
+ */
+export function followNew(smooth) {
 	const el = scroller();
 	if (!el) {
 		return;
@@ -325,7 +327,7 @@ function followNew(smooth = false) {
 			// Already past it, as on a page opened at the end of a long answer: follow the end.
 			anchor = undefined;
 		}
-		(smooth ? glide : scrollTranscript)(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
+		(smooth === true ? glide : scrollTranscript)(el, anchor === undefined ? endOf(el) : Math.min(endOf(el), stop));
 	}
 	syncJump();
 }
@@ -457,30 +459,20 @@ scroller()?.addEventListener(
 	{ passive: true },
 );
 
-// After an update, following waits for the next frame: a transcript snapshot and the live part's that comes with it
-// are then measured together, never the page in between, with what moved between them shown twice.
-let followFrame = 0;
-export function followSoon() {
-	if (followFrame === 0) {
-		followFrame = requestAnimationFrame(() => {
-			followFrame = 0;
-			followNew();
-		});
-	}
-}
-
 // --- Holding the end ----------------------------------------------------------------------------------------
 // While a run goes on, the transcript's end never moves up: the pending line giving way to a block of steps, or a step
 // that a finished turn hands from the live part to the transcript, would shorten the page for a moment, and the
 // browser would pull the view down with it. The live part keeps the room the page had until the run ends.
 let heldEnd;
 
-export function holdEnd(region) {
-	// Only after the live part: a transcript snapshot comes first, and the live part's that follows takes back what
-	// moved into it, so the page in between is not one to hold.
+/**
+ * After the live part is drawn: the transcript, which hands it steps and takes some back, is drawn before it, and the
+ * page in between is not one to hold.
+ */
+export function holdEnd() {
 	const live = document.getElementById("live");
 	const entries = document.getElementById("entries");
-	if (region !== live || !entries) {
+	if (!live || !entries) {
 		return;
 	}
 	if (document.body.dataset.busy !== "true") {
@@ -580,7 +572,7 @@ function readerToggled(details) {
 	if (live?.contains(details)) {
 		heldEnd = undefined;
 		live.style.minHeight = "";
-		holdEnd(live);
+		holdEnd();
 	}
 	syncJump();
 }
