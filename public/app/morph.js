@@ -91,6 +91,8 @@ function noteDrawn(node, next) {
 // What the page shows as the server draws it now stays as it is, with all the reader did in it: a block of the
 // transcript whose ETag has not changed, which the stream names without drawing it again (src/server/stream.ts).
 const isCurrent = (node, next) => node.dataset?.etag !== undefined && node.dataset.etag === next.dataset.etag;
+// So does one that comes later, of which the server only says the place.
+const isPlace = (next) => next.parentElement?.matches(".transcript") && next.matches(":empty:not([data-etag])");
 
 /**
  * Adds to `node`, a text, what `next` has after the same words, and says so: an answer being written grows so, and
@@ -115,7 +117,7 @@ if (window.Idiomorph) {
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
 	callbacks.beforeNodeRemoved = (node) => !isOpenEditor(node);
 	callbacks.beforeNodeMorphed = (node, next) => {
-		if (isCurrent(node, next) || showsWords(node) || holdsForm(node)) {
+		if (isCurrent(node, next) || isPlace(next) || showsWords(node) || holdsForm(node)) {
 			return false;
 		}
 		dropRequest(node, next);

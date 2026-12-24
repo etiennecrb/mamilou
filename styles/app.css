@@ -1513,6 +1513,17 @@
 	.transcript > :not(:last-child) {
 		margin-bottom: 1.25rem;
 	}
+	/* The place of a message or a turn that comes after the page, which opens with the last ones only: as high as those
+	   are, more or less. */
+	.transcript > :empty {
+		@apply rounded-xl bg-muted/50;
+	}
+	.transcript > .own-message:empty {
+		@apply ms-auto h-10 w-1/2;
+	}
+	.transcript > .turn:empty {
+		height: 24rem;
+	}
 
 	/* A turn far from the screen is neither styled nor laid out until it comes near, so that what a letter typed or a
 	   word of an answer costs depends on what is in view, never on how long the conversation is. Its height until then

@@ -420,6 +420,26 @@ function placeIn(el) {
 	return block && { block, under: block.getBoundingClientRect().top - top };
 }
 
+/** Where `el` scrolls to for its reader to be at `place`, as `placeIn` gave it. */
+const placeOf = (el, { block, under }) => block.getBoundingClientRect().top - viewTop(el) + el.scrollTop - under;
+
+// The turns a long conversation's page opens without come above what its reader sees, taller or shorter than the places
+// they had. The browser keeps that in view, even as they scroll, but for Safari (the condition is the CSS's): it does not
+// before 27, nor since, for turns so much shorter that the transcript now ends above where its reader was. There the
+// page does.
+if (!CSS.supports("(overflow-anchor: auto) and (not (hanging-punctuation: first))")) {
+	let place;
+	document.addEventListener("live:before", ({ target }) => {
+		place = target.id === "entries" && !gliding ? placeIn(scroller()) : undefined;
+	});
+	document.addEventListener("live:drawn", ({ target }) => {
+		if (target.id === "entries" && place?.block.isConnected) {
+			scrollTranscript(scroller(), placeOf(scroller(), place));
+		}
+		place = undefined;
+	});
+}
+
 document.addEventListener("view:leave", ({ target: left }) => {
 	stopGlide();
 	resized.disconnect();
@@ -439,7 +459,7 @@ export function openPlace() {
 	if (el && place && el.contains(place.block)) {
 		stopFollowing();
 		questionCount = questions().length;
-		arrive(() => place.block.getBoundingClientRect().top - viewTop(el) + el.scrollTop - place.under);
+		arrive(() => placeOf(el, place));
 		syncJump();
 		return;
 	}

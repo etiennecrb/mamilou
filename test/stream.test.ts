@@ -400,6 +400,56 @@ test("a page that shows an older transcript, or none it can name, gets the block
 	await empty.close();
 });
 
+test("a page that lacks many of a long transcript's blocks gets them a piece at a time, the last first", async () => {
+	const fixtures = fixture(
+		Array.from({ length: 25 }, (_, index) => [typed(`question ${index}`), answer(`answer ${index}`)]).flat(),
+	);
+	/** What each transcript sent holds: the blocks drawn, those named, and the places of those that come after. */
+	const sent = (stream: { text(): string }) =>
+		stream
+			.text()
+			.split("\n\n")
+			.filter((event) => event.startsWith("event: entries\n"))
+			.map((event) => {
+				const blocks = [...blocksIn(event)];
+				return {
+					drawn: drawnIn(event),
+					named: blocks.filter(([, block]) => !block.drawn).length,
+					places: [...event.matchAll(/<div id="([\w-]+)" class="(?:own-message|turn)"><\/div>/g)].map(
+						(match) => match[1],
+					),
+					etags: blocks.map(([, block]) => block.etag),
+				};
+			});
+	const none = await open(fixtures);
+	await none.until("live", 1);
+	const pieces = sent(none);
+	await none.close();
+	const ids = pieces
+		.map(({ drawn }) => drawn)
+		.reverse()
+		.flat();
+	assert.deepEqual(
+		pieces.map(({ drawn, named, places }) => [drawn, named, places]),
+		[
+			[ids.slice(30), 0, ids.slice(0, 30)],
+			[ids.slice(10, 30), 20, ids.slice(0, 10)],
+			[ids.slice(0, 10), 40, []],
+		],
+		"each names what the ones before it brought, and says where the rest goes",
+	);
+	assert.equal(new Set(ids).size, 50);
+
+	// As a page that just opened, on the last ones.
+	const opened = await open(fixtures, { shows: `entries=${pieces[0]?.etags.join(".")}` });
+	await opened.until("live", 1);
+	assert.deepEqual(
+		sent(opened).map(({ drawn }) => drawn),
+		[ids.slice(10, 30), ids.slice(0, 10)],
+	);
+	await opened.close();
+});
+
 test("a run that starts or ends draws no message again but the turn it is in: what waits for its end is hidden by the page", async () => {
 	const [question, first, next] = [typed("hello"), answer("Hi!"), typed("and again")];
 	const fixtures = fixture([question, first]);
