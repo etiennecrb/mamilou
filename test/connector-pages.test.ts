@@ -280,7 +280,7 @@ test("the add form asks whose it is, the family's by default, once keys can be t
 		await html(ConnectorsView({ page, language: "fr" })),
 	);
 	const out = form?.[0] ?? "";
-	assert.match(out, /<legend class="schedule-chips-label">À qui il est<\/legend>/);
+	assert.match(out, /<legend class="choice-chips-label">À qui il est<\/legend>/);
 	assert.match(out, /value="family" checked=""\/>À la famille<\/label>/);
 	assert.match(out, /value="person"\/>À chacun<\/label>/);
 	assert.match(out, />Sa propre connexion<span/);
@@ -289,7 +289,7 @@ test("the add form asks whose it is, the family's by default, once keys can be t
 	for (const name of ["key", "ownKey", "clientSecret"]) {
 		assert.match(out, new RegExp(`name="${name}" type="password"[^>]*autocomplete="off"`), name);
 	}
-	const choices = out.slice(out.indexOf('<fieldset class="schedule-chips">'));
+	const choices = out.slice(out.indexOf('<fieldset class="choice-chips">'));
 	assert.doesNotMatch(choices, /required/, "no field that may hide is required");
 
 	const unsealed = await html(ConnectorsView({ page: { ...page, sealing: false }, language: "en" }));

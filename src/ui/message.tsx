@@ -124,7 +124,7 @@ export function RelayedBubble({
 				{icon}
 				{from}
 			</div>
-			<div class="bubble-own scheduled-prompt">
+			<div class="bubble-own relayed-text">
 				{text}
 				{queued !== undefined && <WaitingLine queued={queued} under language={language} />}
 			</div>

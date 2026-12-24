@@ -1278,7 +1278,7 @@
 		@apply text-sm text-primary underline-offset-2 hover:underline;
 	}
 	/* A proposed routine's next runs, one after the other, wrapping as they must. */
-	.schedule-next-runs {
+	.routine-next-runs {
 		@apply flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums;
 	}
 	/* An event on a card: a date tile beside its title, its hours and its place, then what else it has. A change lists
@@ -2535,151 +2535,151 @@
 
 	/* Routines (`ui/routines.tsx`): one list per owner, a row each, its time and repeat in a column of their own
 	   beside its name, marks, when it runs, how it last ran, who set up the family's, its prompt and runs folded. */
-	.schedules {
+	.routines {
 		@apply flex flex-col divide-y rounded-xl border bg-card;
 	}
-	.schedule {
+	.routine {
 		@apply grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 px-4 py-3.5 max-sm:grid-cols-[3.75rem_minmax(0,1fr)] max-sm:gap-x-3;
 	}
-	.schedule-time {
+	.routine-time {
 		@apply flex flex-col pt-1 leading-tight;
 	}
-	.schedule-clock {
+	.routine-clock {
 		@apply font-display text-lg font-semibold tracking-tight tabular-nums;
 	}
-	.schedule-repeat {
+	.routine-repeat {
 		@apply text-xs text-muted-foreground;
 	}
-	.schedule-body {
+	.routine-body {
 		@apply flex min-w-0 flex-col gap-1.5;
 	}
 	/* The name takes the line, wrapping as it must, and the menu stays at its end, by the first line. */
-	.schedule-head {
+	.routine-head {
 		@apply flex min-w-0 items-start gap-2;
 	}
-	.schedule-title {
+	.routine-title {
 		@apply flex min-w-0 flex-1 items-start gap-1.5 pt-1 font-display font-semibold tracking-tight break-words [&>svg]:mt-1 [&>svg]:shrink-0 [&>svg]:text-muted-foreground;
 	}
 	/* A paused or ended one, quieter. */
-	.schedule[data-paused] .schedule-clock,
-	.schedule[data-paused] .schedule-title {
+	.routine[data-paused] .routine-clock,
+	.routine[data-paused] .routine-title {
 		@apply text-muted-foreground;
 	}
 	/* How the latest run went: a dot of its state's colour, the failed one in red. */
-	.schedule-last {
+	.routine-last {
 		@apply flex min-w-0 items-center gap-2 text-sm;
 	}
-	.schedule-last-text {
+	.routine-last-text {
 		@apply min-w-0 truncate;
 	}
-	.schedule-dot {
+	.routine-dot {
 		@apply size-2 shrink-0 rounded-full bg-success;
 	}
-	.schedule-last:is([data-state="quiet"], [data-state="stopped"], [data-state="skipped"]) .schedule-dot {
+	.routine-last:is([data-state="quiet"], [data-state="stopped"], [data-state="skipped"]) .routine-dot {
 		@apply border-[1.5px] border-muted-foreground bg-transparent;
 	}
-	.schedule-last[data-state="running"] .schedule-dot,
-	.schedule-last[data-state="waiting"] .schedule-dot {
+	.routine-last[data-state="running"] .routine-dot,
+	.routine-last[data-state="waiting"] .routine-dot {
 		@apply bg-attention;
 	}
-	.schedule-last[data-state="failed"] {
+	.routine-last[data-state="failed"] {
 		@apply font-medium text-destructive;
 	}
-	.schedule-last[data-state="failed"] .schedule-dot {
+	.routine-last[data-state="failed"] .routine-dot {
 		@apply bg-destructive;
 	}
 	/* A run a limit held back or stopped broke nothing: amber, as a limit's notice is. */
-	.schedule-last[data-limit] {
+	.routine-last[data-limit] {
 		@apply text-attention-foreground;
 	}
-	.schedule-last[data-limit] .schedule-dot {
+	.routine-last[data-limit] .routine-dot {
 		@apply bg-attention;
 	}
 	/* The routine that runs next, atop the page: its time large, what it does, and Run now. */
-	.schedule-next {
+	.routine-next {
 		@apply grid items-center gap-x-8 gap-y-3 rounded-xl border bg-card px-6 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto];
 		box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent);
 	}
-	.schedule-next-label {
+	.routine-next-label {
 		@apply flex items-center gap-1.5 text-xs font-semibold text-primary [&>svg]:size-3.5;
 	}
-	.schedule-next-time {
+	.routine-next-time {
 		@apply mt-1 font-display text-5xl leading-none font-bold tracking-tighter tabular-nums;
 	}
-	.schedule-next-title {
+	.routine-next-title {
 		@apply font-display text-xl font-semibold tracking-tight break-words;
 	}
-	.schedule-next-prompt {
+	.routine-next-prompt {
 		@apply mt-0.5 line-clamp-2 text-sm break-words text-muted-foreground;
 	}
-	.schedule-next-whose {
+	.routine-next-whose {
 		@apply mt-2 flex items-center gap-1.5 text-sm text-muted-foreground [&>svg]:size-3.5;
 	}
-	.schedule-marks {
+	.routine-marks {
 		@apply flex flex-wrap items-center gap-2;
 	}
-	.schedule-when,
-	.schedule-who {
+	.routine-when,
+	.routine-who {
 		@apply text-sm text-muted-foreground;
 	}
 	/* A routine's prompt opens just under its line, as it was written. */
-	.schedule-prompt > summary {
+	.routine-prompt > summary {
 		@apply font-normal;
 	}
-	.schedule-prompt > .notes-fold-content {
+	.routine-prompt > .notes-fold-content {
 		@apply mt-1 text-sm break-words whitespace-pre-wrap;
 	}
-	.schedule-runs {
+	.routine-runs {
 		@apply mt-1 flex flex-col divide-y overflow-hidden rounded-md border text-sm;
 	}
-	.schedule-runs > li > :is(a, div) {
+	.routine-runs > li > :is(a, div) {
 		@apply flex min-w-0 items-baseline gap-3 px-3 py-2;
 	}
-	.schedule-runs > li > a {
+	.routine-runs > li > a {
 		@apply transition-colors hover:bg-accent/50;
 	}
-	.schedule-run-when {
+	.routine-run-when {
 		@apply shrink-0 text-xs text-muted-foreground tabular-nums;
 	}
-	.schedule-run-text {
+	.routine-run-text {
 		@apply min-w-0 flex-1 truncate;
 	}
-	.schedule-run-text:is([data-state="quiet"], [data-state="stopped"], [data-state="running"], [data-state="skipped"]) {
+	.routine-run-text:is([data-state="quiet"], [data-state="stopped"], [data-state="running"], [data-state="skipped"]) {
 		@apply text-muted-foreground;
 	}
-	.schedule-run-text[data-state="failed"] {
+	.routine-run-text[data-state="failed"] {
 		@apply text-destructive;
 	}
-	.schedule-run-text[data-limit] {
+	.routine-run-text[data-limit] {
 		@apply text-attention-foreground;
 	}
-	.schedule-run-by {
+	.routine-run-by {
 		@apply text-muted-foreground;
 	}
 	/* A proposed routine's prompt, whole, on its card; and a run's, in its first message. */
-	.schedule-proposed-prompt,
-	.scheduled-prompt {
+	.routine-proposed-prompt,
+	.relayed-text {
 		@apply break-words whitespace-pre-wrap;
 	}
-	.schedule-proposed-prompt {
+	.routine-proposed-prompt {
 		@apply text-sm;
 	}
 	/* A run's row in the sidebar starts with a clock, a branch's with its mark. */
-	.thread-scheduled,
+	.thread-routine,
 	.thread-branch {
 		@apply flex shrink-0 text-muted-foreground [&>svg]:size-3.5;
 	}
 	/* Choices as a row of chips, the radio or box itself hidden: whose a routine is, how it repeats, its days. */
-	.schedule-chips {
+	.choice-chips {
 		@apply flex min-w-0 flex-wrap items-center gap-2 text-sm;
 	}
-	.schedule-chips-label {
+	.choice-chips-label {
 		@apply w-full text-sm font-medium;
 	}
-	.schedule-chips > label {
+	.choice-chips > label {
 		@apply flex cursor-pointer items-center rounded-md border bg-background px-2.5 py-1 transition-colors select-none hover:bg-accent/50 has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50;
 	}
-	.schedule-chips > label > input {
+	.choice-chips > label > input {
 		@apply sr-only;
 	}
 	/* One choice of a few, as one control: the picked one raised on a quiet track. */
@@ -2697,30 +2697,30 @@
 		@apply flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors outline-none select-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs aria-[current=true]:bg-card aria-[current=true]:text-foreground aria-[current=true]:shadow-xs dark:aria-pressed:bg-foreground/12 dark:aria-[current=true]:bg-foreground/12;
 	}
 	/* On a card, whose it is reads as one line: its label first. */
-	.ask .schedule-chips-label {
+	.ask .choice-chips-label {
 		@apply me-1 w-auto font-normal text-muted-foreground;
 	}
 	/* The edit form shows the fields of the rule chosen only, and whose it is unless a project decides: a field's own
 	   class, not a utility, which would outrank the rule hiding it. It has a row's padding but not its time column: its
 	   fields go one under the other, each the form's width. */
-	.schedule-form {
+	.routine-form {
 		@apply grid-cols-1;
 	}
-	.schedule-form > form {
+	.routine-form > form {
 		@apply grid grid-cols-1 gap-4;
 	}
-	.schedule-field {
+	.form-field {
 		@apply grid gap-2;
 	}
-	.schedule-span-days {
+	.routine-span-days {
 		@apply flex flex-wrap gap-4;
 	}
-	.schedule-form:has([name="repeat"][value="once"]:checked) .schedule-span,
-	.schedule-form:not(:has([name="repeat"][value="once"]:checked)) .schedule-once,
-	.schedule-form:not(:has([name="repeat"][value="weekly"]:checked)) .schedule-weekly,
-	.schedule-form:not(:has([name="repeat"][value="monthly"]:checked)) .schedule-monthly,
-	.schedule-form:has([name="project"] option[value=""]:checked) .schedule-project-hint,
-	.schedule-form:not(:has([name="project"] option[value=""]:checked)) .schedule-whose {
+	.routine-form:has([name="repeat"][value="once"]:checked) .routine-span,
+	.routine-form:not(:has([name="repeat"][value="once"]:checked)) .routine-once,
+	.routine-form:not(:has([name="repeat"][value="weekly"]:checked)) .routine-weekly,
+	.routine-form:not(:has([name="repeat"][value="monthly"]:checked)) .routine-monthly,
+	.routine-form:has([name="project"] option[value=""]:checked) .routine-project-hint,
+	.routine-form:not(:has([name="project"] option[value=""]:checked)) .routine-whose {
 		@apply hidden;
 	}
 	/* The global search: near the top of a wide screen, the whole screen on a phone, its input first and its results

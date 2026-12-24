@@ -154,7 +154,7 @@ test("an open card shows the routine whole, its next three runs, and whose it is
 	assert.match(open, /<dd>Every weekday at 07:30<\/dd>/);
 	assert.match(
 		open,
-		/<dt>Next runs<\/dt><dd><ul class="schedule-next-runs"><li>Mon 11 Jan, 07:30<\/li><li>Tue 12 Jan, 07:30<\/li><li>Wed 13 Jan, 07:30<\/li><\/ul><\/dd>/,
+		/<dt>Next runs<\/dt><dd><ul class="routine-next-runs"><li>Mon 11 Jan, 07:30<\/li><li>Tue 12 Jan, 07:30<\/li><li>Wed 13 Jan, 07:30<\/li><\/ul><\/dd>/,
 	);
 	const french = await html(
 		RoutineCard({
@@ -165,7 +165,7 @@ test("an open card shows the routine whole, its next three runs, and whose it is
 			timeZone: TZ,
 		}),
 	);
-	assert.match(french, /<dt>Prochaines fois<\/dt><dd><ul class="schedule-next-runs"><li>lun\. 11 janv\., 07:30<\/li>/);
+	assert.match(french, /<dt>Prochaines fois<\/dt><dd><ul class="routine-next-runs"><li>lun\. 11 janv\., 07:30<\/li>/);
 	// A routine that ends sooner lists the runs it has left; one that runs once has none to list.
 	const ending = { ...proposal, rule: { ...proposal.rule, until: "2027-01-11" } };
 	const last = await html(
@@ -177,7 +177,7 @@ test("an open card shows the routine whole, its next three runs, and whose it is
 			timeZone: TZ,
 		}),
 	);
-	assert.match(last, /<ul class="schedule-next-runs"><li>Mon 11 Jan, 07:30<\/li><\/ul>/);
+	assert.match(last, /<ul class="routine-next-runs"><li>Mon 11 Jan, 07:30<\/li><\/ul>/);
 	const once = { ...proposal, rule: ruleOf({ repeat: "once", date: "2027-01-11", time: "07:30" }) };
 	const single = await html(
 		RoutineCard({
@@ -301,15 +301,15 @@ test("the Scheduled page lists the reader's, then the family's, with their runs;
 	assert.match(page, /hx-post="\/scheduled\/2\/resume"/);
 	assert.doesNotMatch(page, /hx-post="\/scheduled\/1\/(un)?mute"/, "only the family's are muted");
 	// The running one that comes next leads the page, large, with Run now; the paused one never does.
-	assert.match(page, /<section class="schedule-next"[\s\S]*?Next up · Tuesday 12 January[\s\S]*?07:30[\s\S]*?Morning/);
-	assert.match(page, /class="schedule-next"[\s\S]*?hx-post="\/scheduled\/1\/run"/);
+	assert.match(page, /<section class="routine-next"[\s\S]*?Next up · Tuesday 12 January[\s\S]*?07:30[\s\S]*?Morning/);
+	assert.match(page, /class="routine-next"[\s\S]*?hx-post="\/scheduled\/1\/run"/);
 	// Each row shows its time and repeat in a column, and how its latest run went.
-	assert.match(page, /<span class="schedule-clock">19:00<\/span><span class="schedule-repeat">Tue<\/span>/);
-	assert.match(page, /<p class="schedule-last" data-state="answered">[\s\S]*?Mon 11 Jan, 07:30: Three things today/);
+	assert.match(page, /<span class="routine-clock">19:00<\/span><span class="routine-repeat">Tue<\/span>/);
+	assert.match(page, /<p class="routine-last" data-state="answered">[\s\S]*?Mon 11 Jan, 07:30: Three things today/);
 	// A run a limit held back is marked as such, for its amber; one that failed is not, and stays red.
-	assert.match(page, /<span class="schedule-run-text" data-state="failed" data-limit="person">Not run: this month/);
-	assert.match(page, /<span class="schedule-run-text" data-state="failed">Failed: boom/);
-	assert.match(page, /<article class="schedule" id="schedule-2" data-paused="true">/);
+	assert.match(page, /<span class="routine-run-text" data-state="failed" data-limit="person">Not run: this month/);
+	assert.match(page, /<span class="routine-run-text" data-state="failed">Failed: boom/);
+	assert.match(page, /<article class="routine" id="schedule-2" data-paused="true">/);
 });
 
 test("the sidebar links the Scheduled page, and a run's row starts with a clock", async () => {
@@ -331,7 +331,7 @@ test("the sidebar links the Scheduled page, and a run's row starts with a clock"
 		Sidebar({ conversations: [run], pageOpen: "routines", language: "en", timeZone: TZ, assetVersion: "v" }),
 	);
 	assert.match(sidebar, /<a href="\/scheduled" aria-current="page">/);
-	assert.match(sidebar, /<span class="thread-scheduled" role="img" aria-label="Scheduled run">/);
+	assert.match(sidebar, /<span class="thread-routine" role="img" aria-label="Scheduled run">/);
 });
 
 /** The push service: whose device each message went to, its urgency and what it says. */
@@ -607,7 +607,7 @@ test("a run whose conversation is deleted keeps its line on the Scheduled page w
 		);
 		assert.match(
 			page,
-			/<li><div><span class="schedule-run-when">[^<]*<\/span><span class="schedule-run-text" data-state="answered">/,
+			/<li><div><span class="routine-run-when">[^<]*<\/span><span class="routine-run-text" data-state="answered">/,
 		);
 		for (const gone of deleted) {
 			assert.ok(!page.includes(`/c/${gone}"`), "no link to it");
@@ -1427,13 +1427,13 @@ test("a row keeps its menu beside its name, under which it says it ended, or tha
 	);
 	assert.match(
 		page,
-		/<header class="schedule-head"><h3 class="schedule-title">.*<span>Billetterie ASVEL – Paris Basketball \(13 décembre\)<\/span><\/h3><div class="dropdown-menu">/,
+		/<header class="routine-head"><h3 class="routine-title">.*<span>Billetterie ASVEL – Paris Basketball \(13 décembre\)<\/span><\/h3><div class="dropdown-menu">/,
 	);
 	assert.match(
 		page,
 		/du dim\. 15 nov\.( 2026)? au dim\. 13 déc\.( 2026)? · mise en pause par son exécution du mer\. 18 nov\. : places en vente/,
 	);
-	assert.match(page, /<p class="schedule-marks"><span class="badge" data-variant="secondary">Terminée<\/span><\/p>/);
+	assert.match(page, /<p class="routine-marks"><span class="badge" data-variant="secondary">Terminée<\/span><\/p>/);
 	assert.match(page, /<summary>.*Archivées \(1\)/);
 	assert.match(page, /hx-post="\/scheduled\/3\/unarchive"/);
 	assert.doesNotMatch(page, /hx-post="\/scheduled\/3\/run"/, "an archived one does not run");

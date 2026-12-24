@@ -129,8 +129,8 @@ function WhoseFields({ id, values, language }: { id: string; values?: AddValues;
 	const person = values?.person === true;
 	return (
 		<>
-			<fieldset class="schedule-chips">
-				<legend class="schedule-chips-label">{t(language, "catalogWhose")}</legend>
+			<fieldset class="choice-chips">
+				<legend class="choice-chips-label">{t(language, "catalogWhose")}</legend>
 				<label>
 					<input type="radio" name="whose" value="family" checked={!person} />
 					{t(language, "catalogFamilys")}

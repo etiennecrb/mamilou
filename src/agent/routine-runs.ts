@@ -210,9 +210,9 @@ export function routineRuns(deps: RoutineRunsDeps): Pick<ClockHost, "conversatio
 	/** What a failed run's notification says: that it failed, or the limit that kept it from the model or stopped it. */
 	function failedKey(limit: Limit | undefined): MessageKey {
 		if (limit === undefined) {
-			return "pushScheduleFailed";
+			return "pushRoutineFailed";
 		}
-		return limit === "ceiling" ? "pushScheduleCeiling" : "pushScheduleCapped";
+		return limit === "ceiling" ? "pushRoutineCeiling" : "pushRoutineCapped";
 	}
 
 	/**

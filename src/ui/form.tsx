@@ -38,12 +38,12 @@ export function Field({
 	id: string;
 	label: string;
 	hint?: string;
-	/** A class of its own beside `schedule-field`, for a field some choices hide. */
+	/** A class of its own beside `form-field`, for a field some choices hide. */
 	class?: string;
 	children: Child;
 }) {
 	return (
-		<div class={kind === undefined ? "schedule-field" : `schedule-field ${kind}`}>
+		<div class={kind === undefined ? "form-field" : `form-field ${kind}`}>
 			<label class="label" for={id}>
 				{label}
 			</label>

@@ -70,7 +70,7 @@ const HEADINGS: Record<SearchGroup, MessageKey> = {
 	conversations: "searchConversations",
 	notes: "notes",
 	documents: "library",
-	scheduled: "scheduled",
+	routines: "routines",
 	apps: "apps",
 	actions: "searchActions",
 };

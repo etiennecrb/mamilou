@@ -1681,10 +1681,10 @@ async function checkForms({ page, look, name, at, check }) {
 
 	at("filling in a routine's form");
 	const routines = await look("/scheduled");
-	const routine = routines.locator("#notes-main .schedule").first();
+	const routine = routines.locator("#notes-main .routine").first();
 	await pressBound(routine, ".dropdown-menu > button");
 	await pressBound(routine, "[hx-get$='/edit']");
-	const prompt = routines.locator("#notes-main .schedule-form textarea[name=prompt]");
+	const prompt = routines.locator("#notes-main .routine-form textarea[name=prompt]");
 	await prompt.fill(words);
 	await readAgain(routines.locator("#notes-main"));
 	const besideRead = await kept(prompt);

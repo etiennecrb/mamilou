@@ -37,7 +37,7 @@ export function routineRoutes(app: Hono<Env>): void {
 
 	app.get("/scheduled", async (c) => {
 		const view = await routinesView(c);
-		const title = t(languageOf(c), "scheduled");
+		const title = t(languageOf(c), "routines");
 		return pageResponse(
 			c,
 			<RoutinesPage {...(await frameOf(c))} notes={view.data} title={title} main={raw(view.main)} />,

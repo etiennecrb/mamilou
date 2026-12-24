@@ -138,7 +138,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	const call = await cardOf(agent, chat);
 	// The card offers every entry, the conversation's ticked, which it posts left so.
 	const page = await (await app.fetch(new Request(`http://localhost/c/${chat}`))).text();
-	assert.match(page, /<select class="select h-8 w-auto" id="scheduling-[^"]+-entry" name="entry">/);
+	assert.match(page, /<select class="select h-8 w-auto" id="routine-decision-[^"]+-entry" name="entry">/);
 	assert.match(page, /<option value="Quick">Quick<\/option><option value="Deep" selected="">Deep<\/option>/);
 	const response = await app.fetch(
 		post(`/c/${chat}/schedule`, { call, decision: "approve", entry: "Deep" }, `/c/${chat}`),
@@ -161,7 +161,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	const other = await me.start({ text: "change the schedule", files: [] }, "change-deep", "en");
 	const change = await cardOf(agent, other);
 	const changePage = await (await app.fetch(new Request(`http://localhost/c/${other}`))).text();
-	assert.match(changePage, /scheduling-/);
+	assert.match(changePage, /routine-decision-/);
 	assert.doesNotMatch(changePage, /name="entry"/, "a change's card offers no entry");
 	const opened = await me.get(other);
 	assert.ok(opened);
