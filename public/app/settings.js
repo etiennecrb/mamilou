@@ -129,12 +129,17 @@ document.addEventListener("keydown", (event) => {
 // --- Theme ---------------------------------------------------------------------------------------------------
 // Theme is a preference cookie, like language. Changing it is local and immediate: no request and no reload.
 // public/theme.js owns what "system" means; this only records the choice and marks the pressed choice.
-export function applyTheme(mode) {
+function applyTheme(mode) {
 	document.documentElement.dataset.theme = mode;
 	window.syncThemeClass?.();
 	for (const button of document.querySelectorAll("[data-theme-set]")) {
 		button.setAttribute("aria-pressed", button.dataset.themeSet === mode ? "true" : "false");
 	}
+}
+
+/** Shows the theme picked, in another tab maybe: the cookie says it, as it does to the server for the next page. */
+export function syncTheme() {
+	applyTheme(/(?:^|; )theme=(light|dark)/.exec(document.cookie)?.[1] ?? "system");
 }
 
 document.addEventListener("click", (event) => {

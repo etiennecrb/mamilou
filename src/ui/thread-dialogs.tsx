@@ -5,6 +5,7 @@ import { type Language, t } from "../i18n.ts";
 import type { ProjectSummary } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { ChevronDownIcon, FolderIcon, PlusIcon, UsersIcon } from "./icons.tsx";
+import { ShellPart } from "./parts.tsx";
 
 /**
  * The dialogs behind the menus' Rename, Add to project and Delete, one of each for the page: app/sidebar.js points them
@@ -78,7 +79,8 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 									<ChevronDownIcon />
 								</span>
 								<div id="project-pick-popover" data-popover aria-hidden="true">
-									<div
+									<ShellPart
+										part="projects"
 										role="listbox"
 										id="project-pick-listbox"
 										aria-orientation="vertical"
@@ -91,7 +93,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 												<span class="truncate">{project.title}</span>
 											</div>
 										))}
-									</div>
+									</ShellPart>
 								</div>
 								<input type="hidden" name="project" value="" />
 							</div>

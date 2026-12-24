@@ -6,7 +6,16 @@ import { focusComposer } from "./composer.js";
 import { closeDialog, openDialog, openMenus, openOnLongPress } from "./dialogs.js";
 import { succeeded } from "./forms.js";
 import { pageSearch } from "./notes.js";
-import { closePanel, leaveViewer, openOverview, panel, panelBeside, panelCovers, paneOpen } from "./panel.js";
+import {
+	closePanel,
+	leaveViewer,
+	openOverview,
+	openPanel,
+	panel,
+	panelBeside,
+	panelCovers,
+	paneOpen,
+} from "./panel.js";
 import { openSearch } from "./search.js";
 import { stopAnswer } from "./transcript.js";
 import { view } from "./view.js";
@@ -372,7 +381,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
 // --- Sidebar ------------------------------------------------------------------------------------------------
 // Basecoat owns the sidebar: its JS exposes open(), close() and toggle() on the .sidebar element.
 const sidebar = document.getElementById("sidebar");
-export const syncSidebarToggles = () => {
+const syncSidebarToggles = () => {
 	const expanded = sidebar.getAttribute("aria-hidden") === "false";
 	for (const button of document.querySelectorAll("[data-sidebar-toggle]")) {
 		button.setAttribute("aria-expanded", expanded ? "true" : "false");
@@ -584,6 +593,15 @@ function swipedLeft() {
 	} else if (paneOpen() === undefined && panel()?.querySelector("[data-panel-overview]")) {
 		openOverview();
 	}
+}
+
+/**
+ * Has what is around the view follow the one that took the place: the sidebar's buttons, and the panel, which covers the
+ * page or no longer does.
+ */
+export function syncAround() {
+	syncSidebarToggles();
+	openPanel();
 }
 
 // Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then gives way to its parent;

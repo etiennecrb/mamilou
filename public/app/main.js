@@ -21,6 +21,7 @@ import "./library.js";
 import "./sidebar.js";
 import "./connection.js";
 import "./toast.js";
+import "./navigate.js";
 import "./settings.js";
 import "./notifications.js";
 import "./search.js";
@@ -32,9 +33,8 @@ import { syncOnline } from "./connection.js";
 import { say, syncStreams } from "./live.js";
 import { applyPageFilter } from "./notes.js";
 import { syncReading } from "./notifications.js";
-import { openPanel } from "./panel.js";
-import { applyTheme } from "./settings.js";
-import { restoreSidebarScroll, showOpenRow, syncSidebarToggles, syncThreads, syncTitle } from "./sidebar.js";
+import { syncTheme } from "./settings.js";
+import { restoreSidebarScroll, showOpenRow, syncAround, syncThreads, syncTitle } from "./sidebar.js";
 import { announce, openPlace, reopenDetails } from "./transcript.js";
 import { watchClips } from "./usage.js";
 import { view } from "./view.js";
@@ -61,17 +61,16 @@ function focusView(from) {
 	}
 }
 
-// A view as it opens, the one the page loaded with: the composer's draft and caret, what the stream keeps up to date, the
-// sidebar and the panel as they were, and the transcript at its place.
+// A view as it opens, the one the page loaded with or another's (app/navigate.js): the composer's draft and caret, what
+// the stream keeps up to date, the sidebar and the panel as they were, and the transcript at its place.
 document.addEventListener("view:open", ({ detail: { from } }) => {
 	syncTitle();
 	syncThreads();
-	syncSidebarToggles();
 	openComposer(from);
 	syncEmpty();
 	reopenDetails();
 	applyPageFilter();
-	openPanel();
+	syncAround();
 	// From here on, where things are is asked: after all that changes them, so that the browser lays the page out once.
 	openPlace();
 	showOpenRow();
@@ -82,7 +81,7 @@ document.addEventListener("view:open", ({ detail: { from } }) => {
 });
 
 document.addEventListener("DOMContentLoaded", () => {
-	applyTheme(document.documentElement.dataset.theme ?? "system");
+	syncTheme();
 	pruneDrafts();
 	syncOnline();
 	restoreSidebarScroll();

@@ -113,6 +113,17 @@
 	.page-column {
 		@apply relative flex min-w-0 flex-1 flex-col;
 	}
+	/* The page asked for, while it is on its way (app/navigate.js): its title and, once that lasts, that it loads. Its
+	   content then fades in, where it would flash. */
+	.view[data-coming] main {
+		@apply flex flex-1 items-center justify-center text-muted-foreground;
+		animation: enter-in-place 200ms ease-out 400ms backwards;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		main[data-enter] {
+			animation: enter-in-place 120ms ease-out;
+		}
+	}
 	/* Frosted, over the transcript, which scrolls under it: one row of title and icons, below the notch on a phone and
 	   clear of it in landscape. */
 	.app-header {
@@ -2201,6 +2212,11 @@
 	from {
 		opacity: 0;
 		translate: 0 0.25rem;
+	}
+}
+@keyframes enter-in-place {
+	from {
+		opacity: 0;
 	}
 }
 @keyframes enter-beside {

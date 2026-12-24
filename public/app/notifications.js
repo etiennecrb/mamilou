@@ -64,6 +64,9 @@ async function syncPush(result) {
 	}
 }
 
+// Drawn again with a page the reader goes to (app/navigate.js), Settings say nothing of this device.
+document.addEventListener("live:drawn", ({ target }) => target.dataset.shellPart === "settings" && syncPush());
+
 /** Whether `subscription` was made with the app's key: a database started anew has another one. */
 function madeWithKey(subscription) {
 	const key = pushBox()?.dataset.push;

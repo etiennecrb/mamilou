@@ -21,6 +21,27 @@ export function htmlOf(node: Child): string {
 }
 
 /**
+ * A part of the shell, which every page has around its view, that may change while the page stays: each page the reader
+ * goes to brings `part` anew, and it takes the place of the one there is when their ETags differ (app/navigate.js).
+ */
+export function ShellPart({
+	part,
+	children,
+	...attributes
+}: {
+	part: string;
+	children?: Child;
+	[attribute: string]: unknown;
+}) {
+	const html = htmlOf(children);
+	return (
+		<div {...attributes} data-shell-part={part} data-etag={etagOf(html)}>
+			{raw(html)}
+		</div>
+	);
+}
+
+/**
  * A part of the page, which its stream draws again as `part` whenever what it holds changes. `etag` is given for one
  * the page draws otherwise than its stream does: the sidebar's list, whose open row the page marks itself.
  */
