@@ -1,5 +1,5 @@
 // The service worker (public/sw.js), run on stand-ins for what a browser gives one: what a push shows, and the page a
-// tap on it opens.
+// tap on it opens, or goes to.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,8 +11,32 @@ const ORIGIN = "https://chat.example.org";
 
 type Shown = { title: string; body: string; data: { navigate?: string } };
 
-/** The worker with no window of the app open: what it showed, what it opened, and `send`, which gives it an event. */
-function worker() {
+/** What the worker asks a page through: a stand-in, since node's own would keep the tests from ending. */
+class Channel {
+	port1: { onmessage?: (event: { data: unknown }) => void } = {};
+	port2 = { postMessage: (data: unknown) => this.port1.onmessage?.({ data }) };
+}
+
+/** A window of the app, loaded at `path`: what its page was asked, which it `answers`, and where it was sent instead. */
+function openWindow(path: string, answers: boolean) {
+	const asked: unknown[] = [];
+	const sent: string[] = [];
+	const client = {
+		url: `${ORIGIN}${path}`,
+		focus: async () => client,
+		postMessage: (message: unknown, [port]: Channel["port2"][]) => {
+			asked.push(structuredClone(message));
+			if (answers) {
+				port?.postMessage(true);
+			}
+		},
+		navigate: async (url: string) => sent.push(url),
+	};
+	return { client, asked, sent };
+}
+
+/** The worker with `windows` open: what it showed, what it opened, and `send`, which gives it an event. */
+function worker(windows: object[] = []) {
 	const handlers = new Map<string, (event: object) => void>();
 	const shown: Shown[] = [];
 	const opened: string[] = [];
@@ -23,9 +47,13 @@ function worker() {
 		registration: {
 			showNotification: async (title: string, options: Omit<Shown, "title">) => shown.push({ title, ...options }),
 		},
-		clients: { matchAll: async () => [], openWindow: async (url: string) => opened.push(url) },
+		clients: { matchAll: async () => windows, openWindow: async (url: string) => opened.push(url) },
 	};
-	runInContext(readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8"), createContext({ self, location, URL }));
+	const soon = (run: (value: unknown) => void, _ms: number, value: unknown) => setTimeout(run, 0, value);
+	runInContext(
+		readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8"),
+		createContext({ self, location, URL, MessageChannel: Channel, setTimeout: soon }),
+	);
 	const send = async (type: string, event: object) => {
 		const until: Promise<unknown>[] = [];
 		handlers.get(type)?.({ ...event, waitUntil: (work: Promise<unknown>) => until.push(work) });
@@ -56,6 +84,21 @@ test("a push shows its notification, and a tap on it opens its conversation, nev
 		await tap(notification);
 		assert.deepEqual(opened, [page]);
 	}
+});
+
+test("a tap with the app open has its page go to the conversation, wherever it was loaded, or sends it there", async () => {
+	for (const loadedAt of ["/", "/c/12"]) {
+		const { client, asked, sent } = openWindow(loadedAt, true);
+		const { opened, tap } = worker([client]);
+		await tap({ data: { navigate: "/c/12" } });
+		assert.deepEqual(asked, [{ type: "go", url: `${ORIGIN}/c/12` }]);
+		assert.deepEqual([...sent, ...opened], [], "the page goes there by itself");
+	}
+	const { client, sent } = openWindow("/", false);
+	const { opened, tap } = worker([client]);
+	await tap({ data: { navigate: "/c/12" } });
+	assert.deepEqual(sent, [`${ORIGIN}/c/12`], "a page of an older build, which says nothing, is loaded there");
+	assert.deepEqual(opened, []);
 });
 
 test("a push that does not read as a notification still shows, under the app's address, and a tap opens the app", async () => {

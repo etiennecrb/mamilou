@@ -1837,7 +1837,8 @@ async function checkOpening({ context, base, path, name, at, check }) {
 /**
  * Going from page to page while the page stays (app/navigate.js), between `from`, the context's own long conversation,
  * `to` and others. A recording ended by leaving puts its words in the composer they were said in, an answer read aloud
- * is read on, and coming back, the page is as the reader left it, caught up with what was said there meanwhile. What
+ * is read on, and coming back, the page is as the reader left it, caught up with what was said there meanwhile. A
+ * notification they tap goes through the page too. What
  * they type as a new chat's message leaves follows it into its conversation. A page Mamilou does not answer says it is
  * coming, and comes. One she does not have is the browser's to load. A page left long ago goes from memory, which only
  * Chromium can be asked to clear.
@@ -2023,6 +2024,30 @@ async function checkGoing({ context, engine, base, from, to, late, name, at, che
 	await idle(page);
 	await press(page.locator("#composer-files [data-remove-file]"));
 	await page.fill("#composer textarea[name=text]", "");
+
+	// As the service worker asks (public/sw.js), of a page that has gone elsewhere than where it was loaded.
+	at("tapping a notification");
+	await goTo(to);
+	const answered = await page.evaluate(
+		(url) =>
+			new Promise((resolve) => {
+				const { port1, port2 } = new MessageChannel();
+				port1.onmessage = ({ data }) => resolve(data);
+				setTimeout(resolve, 2000, "nothing");
+				navigator.serviceWorker.dispatchEvent(
+					new MessageEvent("message", { data: { type: "go", url }, ports: [port2] }),
+				);
+			}),
+		`${base}${from}`,
+	);
+	await page.waitForURL(`${base}${from}`, { timeout: 5000 }).catch(() => {});
+	await idle(page);
+	const tapped = await shown();
+	check(
+		`${name}: a notification tapped opens its conversation in the page that is open, which stays`,
+		answered === true && tapped.stayed && tapped.open === from && tapped.title === left.title,
+		JSON.stringify({ answered, tapped }),
+	);
 
 	at("typing on as a new chat's first message leaves");
 	await press(page.locator("[data-new-chat]").last());

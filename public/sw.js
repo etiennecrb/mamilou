@@ -110,15 +110,32 @@ self.addEventListener("push", (event) => {
 	);
 });
 
-/** Brings the app's window to `url`: the one open there, or another one, which goes there, or a new one. */
+/** How long an open page has to say that it goes where it is sent. */
+const ANSWER_MS = 1000;
+
+/**
+ * Has the page open in `client` go to `url` by itself, as by a link of its own (app/connection.js): it stays, with what
+ * its reader was writing or listening to. Whether it says that it does: one that another build served may not.
+ */
+const goes = (client, url) =>
+	new Promise((resolve) => {
+		const { port1, port2 } = new MessageChannel();
+		port1.onmessage = () => resolve(true);
+		setTimeout(resolve, ANSWER_MS, false);
+		client.postMessage({ type: "go", url }, [port2]);
+	});
+
+/**
+ * Brings the app to `url`: the window its reader was in last, which goes there, or a new one. Where a window is, only its
+ * page can say: `client.url` is where it was loaded, and a page stays as its reader goes from one to another.
+ */
 async function openPage(url) {
-	const windows = await self.clients.matchAll({ type: "window" });
-	const open = windows.find((client) => client.url === url) ?? windows[0];
+	const [open] = await self.clients.matchAll({ type: "window" });
 	if (open === undefined) {
 		return self.clients.openWindow(url);
 	}
 	const focused = await open.focus();
-	return focused.url === url ? focused : focused.navigate(url).catch(() => self.clients.openWindow(url));
+	return (await goes(focused, url)) || focused.navigate(url).catch(() => self.clients.openWindow(url));
 }
 
 // A tap opens the notification's conversation, only ever a page of the app's own, and the app when it names none.
