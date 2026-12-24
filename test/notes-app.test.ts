@@ -64,7 +64,9 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 			/<input id="page-search" type="search" placeholder="Search notes"/,
 			"the page searches its notes",
 		);
-		// Its title, large, with what the page is for, before the search and outside what the stream replaces.
+		// Its title, large, with what the page is for, before the search and outside what the stream replaces: the header's
+		// small one gives way to it.
+		assert.match(index, /<div id="thread-title" class="[^"]* invisible"/);
 		assert.match(
 			index,
 			/<header class="page-head"><h1 class="page-title">Notes<\/h1><p class="page-lead">What Mamilou keeps between conversations\./,

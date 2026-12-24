@@ -505,14 +505,14 @@ async function ownFixtures(browser, base, slot) {
 }
 
 /** The most elements a letter typed, or a word more of an answer, may have Chrome style again (`checkCost`). */
-const RESTYLED_MAX = 1200;
+const RESTYLED_MAX = 100;
 
 /**
  * What a letter typed and a word more of an answer cost in a long conversation on an emulated phone: how many elements
  * Chrome styles again for each. Conversation `path` is made long on the page, by copies of its own turns. Counted
  * rather than timed, so a busy machine changes nothing. A rule of the stylesheet that ties the whole page to any change
- * in it, as a `:has()` above a `::placeholder` does, fails here: it once froze a phone for seconds as an answer came. So
- * does a turn far from the screen that is drawn all the same.
+ * in it, as a `:has()` above a `::placeholder` does, or one on what holds the page, fails here: it once froze a phone for
+ * seconds as an answer came. So does a turn far from the screen that is drawn all the same.
  * Chrome traces one page at a time, so this runs before the contexts.
  */
 async function checkCost(browser, base, path) {
@@ -540,11 +540,11 @@ async function checkCost(browser, base, path) {
 			.reduce((sum, event) => sum + (event.args.elementCount ?? 0), 0);
 	};
 	const letter = await restyled(() => page.keyboard.insertText("b"));
+	// As the page draws what its stream brings (app/live.js).
 	const word = await restyled(() =>
 		page.evaluate(() => {
-			const text = document.createElement("p");
-			text.textContent = "word";
-			document.getElementById("live").append(text);
+			const live = document.getElementById("live");
+			window.Idiomorph.morph(live, `${live.innerHTML}<p>word</p>`, { morphStyle: "innerHTML" });
 		}),
 	);
 	const farDrawn = await page.evaluate(() =>

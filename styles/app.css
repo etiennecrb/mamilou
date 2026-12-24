@@ -159,9 +159,11 @@
 		overscroll-behavior: contain;
 	}
 
-	/* The header toggle is only needed when the sidebar is collapsed (desktop) or off-canvas (mobile). */
+	/* The header toggle is only needed when the sidebar is collapsed (desktop) or off-canvas (mobile). No rule asks what
+	   <body>, the view or its column has inside (`:has()`): the browser would then style every message's and answer's
+	   buttons again each time anything comes into the page. */
 	@media (min-width: 48rem) {
-		body:has(#sidebar[aria-hidden="false"]) .main-sidebar-toggle {
+		#sidebar[aria-hidden="false"] ~ .stage .main-sidebar-toggle {
 			display: none;
 		}
 	}
@@ -2359,8 +2361,7 @@
 	#threads li > a[aria-current="true"] {
 		@apply font-medium;
 	}
-	/* A page's title, large, over the line that says what the page is for (a project's, over its summary): the header's
-	   small title gives way, so the page is named once. */
+	/* A page's title, large, over the line that says what the page is for (a project's, over its summary). */
 	.page-head {
 		@apply mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-4 pt-8 pb-2;
 	}
@@ -2370,9 +2371,6 @@
 	}
 	.page-lead {
 		@apply text-muted-foreground text-pretty;
-	}
-	body:has(.page-title) #thread-title {
-		@apply invisible;
 	}
 	/* The conversation's title in the header, its project before it, a link to its page: both truncate, the project at
 	   40% of the line. A narrow screen leaves out the project, which is in the panel and the sidebar there too. */
@@ -3053,7 +3051,7 @@
 		@apply mx-auto w-full max-w-4xl px-4 py-6;
 	}
 	@media (width < 48rem) {
-		.page-column:has(> .app-bar) > .app-header {
+		.view[data-back] .app-header {
 			@apply hidden;
 		}
 		.app-bar {

@@ -29,7 +29,7 @@ export function NotesHeader({ title }: { title: string }) {
 
 /**
  * A page's title, large, over the line that says what the page is for: outside what its stream replaces, since neither
- * changes. The header's small title gives way to it (app.css), so the page is named once.
+ * changes.
  */
 function PageTitle({ title, lead, action }: { title: string; lead: string; action?: Child }) {
 	return (
@@ -87,6 +87,7 @@ function ListPage({
 	dialogs,
 	title,
 	lead,
+	titled = lead !== undefined,
 	action,
 	wide,
 	main,
@@ -96,6 +97,8 @@ function ListPage({
 	open: { pageOpen: PageOpen } | { projectOpen: number };
 	/** The page's line under its title, which says what it is for: the page then shows its title large, over it. */
 	lead?: string;
+	/** Whether the content shows the title, large, so that the header's gives way: over a `lead`, or as a project's does. */
+	titled?: boolean;
 	/** A button beside that large title, such as the Projects page's New project. */
 	action?: Child;
 	/** Content wider than a list's, for a page that lays some of it side by side: a project's. */
@@ -113,6 +116,7 @@ function ListPage({
 			title={title}
 			stream={`${path}/stream`}
 			header={<NotesHeader title={title} />}
+			titled={titled}
 			menu={menu}
 			panel={panel}
 			panelOpen={panelOpen}
@@ -320,6 +324,7 @@ export function ProjectPage({ project, menu, ...props }: ListPageProps & { proje
 			{...props}
 			path={`/projects/${project}`}
 			open={{ projectOpen: project }}
+			titled
 			wide
 			menu={menu}
 			panel={<ViewerPanel language={props.language} assetVersion={props.assetVersion} />}

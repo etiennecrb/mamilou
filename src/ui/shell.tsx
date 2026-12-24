@@ -146,6 +146,7 @@ export function Shell({
 	busy,
 	empty,
 	header,
+	titled,
 	actions,
 	menu,
 	panel,
@@ -174,6 +175,8 @@ export function Shell({
 	empty?: boolean;
 	/** The header's title region, which the stream sends again. */
 	header: Child;
+	/** Whether the content shows the title, large: the header's gives way, so that the page is named once. */
+	titled?: boolean;
 	/** What the header shows after its title: the panel's button. */
 	actions?: Child;
 	/** The view's actions menu at the header's right, which the stream sends again; none on a view without one. */
@@ -186,7 +189,8 @@ export function Shell({
 	dialogs?: Child;
 	/**
 	 * The page a swipe to the right goes back to on a touch screen (app/sidebar.js), for a page that has one: an app's
-	 * goes to the Apps page. Without one, the swipe opens the sidebar.
+	 * goes to the Apps page, and has a bar of its own on a phone, in the header's place. Without one, the swipe opens the
+	 * sidebar.
 	 */
 	back?: string;
 	/** Whether read aloud has a cloud voice (SPEECH): its item shows with no voice on the device (app/speech.js). */
@@ -272,7 +276,11 @@ export function Shell({
 						<div class="page-column">
 							<header class="app-header">
 								<SidebarToggle language={language} />
-								<LivePart part="title" id="thread-title" class="min-w-0 flex-1 outline-none">
+								<LivePart
+									part="title"
+									id="thread-title"
+									class={`min-w-0 flex-1 outline-none${titled ? " invisible" : ""}`}
+								>
 									{header}
 								</LivePart>
 								{actions}

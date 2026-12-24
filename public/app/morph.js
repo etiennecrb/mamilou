@@ -107,6 +107,10 @@ function grows(node, next) {
 }
 
 if (window.Idiomorph) {
+	// Each morph has a hidden element after <body> for a moment, which would then no longer be the last one: the browser
+	// would style every button of the page again, for the rules that ask that of what holds them. With one there for good,
+	// it never was the last.
+	document.documentElement.append(Object.assign(document.createElement("div"), { hidden: true }));
 	const { callbacks } = window.Idiomorph.defaults;
 	callbacks.beforeAttributeUpdated = (name, node, mutation) => !KEEPS.some((keeps) => keeps(name, node, mutation));
 	callbacks.beforeNodeRemoved = (node) => !isOpenEditor(node);
