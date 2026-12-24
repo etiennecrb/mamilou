@@ -6,27 +6,38 @@ import { scroller } from "./transcript.js";
 // Safari on iOS lays the keyboard over the page instead of resizing it, and pans the page to the focused field. The
 // page follows the visual viewport instead, the part of the screen left visible: its height and where it starts, so
 // the composer sits right above the keyboard and the header stays on top. Elsewhere those numbers are the window's
-// own. Zoomed in, the page keeps its size, or pinch-zoom would only lay it out again smaller.
+// own, as the stylesheet has them. Zoomed in, the page keeps its size, or pinch-zoom would only lay it out again
+// smaller.
+// Each of these on <html> has the browser style the whole page again, and reading a size after a write has it lay the
+// page out at once: so what is read is read first, and what is written only when it differs.
 const visible = window.visualViewport;
+const root = document.documentElement;
 
-function fitViewport() {
-	const html = document.documentElement;
-	const root = html.style;
-	if (Math.abs(visible.scale - 1) > 0.01) {
-		root.removeProperty("--viewport-height");
-		root.removeProperty("--viewport-top");
-		delete html.dataset.keyboard;
+/** What <html> was last told, by variable. */
+const told = new Map();
+
+/** Sets the variable `name` on <html>, or takes it off when `value` is `undefined`, if it is not so already. */
+function tell(name, value) {
+	if (told.get(name) === value) {
 		return;
 	}
-	root.setProperty("--viewport-height", `${visible.height}px`);
-	root.setProperty("--viewport-top", `${visible.offsetTop}px`);
+	told.set(name, value);
+	if (value === undefined) {
+		root.style.removeProperty(name);
+	} else {
+		root.style.setProperty(name, value);
+	}
+}
+
+function fitViewport() {
+	const { scale, height, offsetTop } = visible;
+	const whole = root.clientHeight;
+	const covered = Math.abs(scale - 1) <= 0.01 && (Math.abs(height - whole) >= 1 || offsetTop > 0);
+	tell("--viewport-height", covered ? `${height}px` : undefined);
+	tell("--viewport-top", covered ? `${offsetTop}px` : undefined);
 	// A keyboard takes a good part of the page; a browser toolbar showing or hiding never does. The home page's
 	// composer then moves down above it (data-keyboard).
-	if (visible.height < html.clientHeight * 0.8) {
-		html.dataset.keyboard = "";
-	} else {
-		delete html.dataset.keyboard;
-	}
+	root.toggleAttribute("data-keyboard", covered && height < whole * 0.8);
 }
 
 if (visible) {
