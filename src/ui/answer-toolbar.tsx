@@ -80,6 +80,7 @@ const branchFrom = (entry: number, post: string, language: Language): Action => 
 		"data-confirm-label": t(language, "branchConfirm"),
 		"data-confirm-variant": "primary",
 		"hx-disabled-elt": "this",
+		"data-at-rest": "true",
 	},
 });
 

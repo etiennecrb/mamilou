@@ -56,14 +56,16 @@ export function forkings(deps: ForkDeps) {
 	const { forkIn, madeAlready } = forkMaking(deps);
 	const { threadRoot, versionsBeside } = threadVersions(deps);
 
-	/** Whether a run is under way in conversation `id`, or a scheduled run has not ended there yet. */
-	async function busy(id: ConversationId): Promise<boolean> {
-		if ((await harness.snapshot(LiveDoc, id, context))?.run !== undefined) {
-			return true;
-		}
+	/** Whether an answer is being written in conversation `id`. */
+	const answering = async (id: ConversationId) => (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
+
+	/** Whether a scheduled run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
+	async function onSchedule(id: ConversationId): Promise<boolean> {
 		const stored = (await harness.snapshot(AgentDoc, id, context))?.extensions;
 		return !Array.isArray(stored) && (stored?.add ?? []).includes(SCHEDULED_RUN_EXTENSION);
 	}
+
+	const busy = async (id: ConversationId) => (await answering(id)) || (await onSchedule(id));
 
 	/**
 	 * The entry a branch from answer `entry` of `conversation` starts after: the last one before the next message, so
@@ -252,9 +254,9 @@ export function forkings(deps: ForkDeps) {
 		},
 		/** What `person` may fork in conversation `id`, which they read, and the versions beside its messages. */
 		async marks(id: ConversationId, person: string): Promise<ForkMarks> {
-			const free = !(await busy(id));
+			const free = !(await onSchedule(id));
 			const marks: ForkMarks = { branch: free && threadOwner(await deps.threadOf(id)) === person, edit: free };
-			const conversation = free ? await harness.conversation(id, context) : undefined;
+			const conversation = free && !(await answering(id)) ? await harness.conversation(id, context) : undefined;
 			const retry = conversation === undefined ? undefined : await retryable(conversation, person);
 			if (retry !== undefined) {
 				marks.retry = retry;

@@ -242,6 +242,7 @@ function MessageToolbar({
 					data-size="icon-sm"
 					type="button"
 					data-edit-open
+					data-at-rest
 					aria-label={t(language, "editMessage")}
 					data-tooltip={t(language, "editMessage")}
 					data-side="bottom"

@@ -601,7 +601,7 @@ test("an answer offers a branch from it to a reader who may make one, asking fir
 	assert.match(
 		out,
 		new RegExp(
-			`<button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${answer.id}-branch" hx-post="/c/4/branch"[^>]*hx-disabled-elt="this" aria-label="Branch from here" data-tooltip="Branch from here" data-side="top"><svg`,
+			`<button class="btn" data-variant="ghost" data-size="icon-sm" type="button" id="answer-${answer.id}-branch" hx-post="/c/4/branch"[^>]*hx-disabled-elt="this" data-at-rest="true" aria-label="Branch from here" data-tooltip="Branch from here" data-side="top"><svg`,
 		),
 	);
 	// It asks first, in the app's dialog, saying what happens: a new conversation, this one left as it is.
@@ -776,14 +776,10 @@ test("the reader's own messages open an editor, and a message with other version
 	assert.match(french, /aria-label="Actions du message"/);
 	assert.match(french, /Version 2 sur 3/);
 	assert.match(french, /aria-label="Version précédente"/);
-	// Not while a run goes on, nor where the reader may not edit; the arrows stay.
-	for (const shown of [
-		await draw({ branch: true, edit: false, versions }),
-		await draw({ branch: true, edit: true, versions }, "en", true),
-	]) {
-		assert.ok(!shown.includes("data-edit"));
-		assert.ok(shown.includes('href="/c/9"'));
-	}
+	// Not where the reader may not edit; the arrows stay.
+	const kept = await draw({ branch: true, edit: false, versions });
+	assert.ok(!kept.includes("data-edit"));
+	assert.ok(kept.includes('href="/c/9"'));
 	// Without versions or an editor, the row holds only the button that opens the menu.
 	const plain = await draw({ branch: true, edit: false });
 	assert.match(plain, /<div class="message-toolbar"><button type="button" class="message-actions"/);

@@ -79,7 +79,7 @@ export function Entries(props: EntriesProps) {
 		return drawTurn(block.turn, draw, {
 			running: busy && block === last,
 			retry: asked !== undefined && !busy && block === last ? { post: `${page}/retry`, entry: asked } : undefined,
-			branch: view.forks?.branch === true && !busy ? `${page}/branch` : undefined,
+			branch: view.forks?.branch === true ? `${page}/branch` : undefined,
 			timeZone,
 		});
 	});
@@ -206,13 +206,13 @@ function messageNodes(entry: EntryRecord, props: EntriesProps, draw: Draw, sent:
 	return bubble === undefined ? [] : [bubble];
 }
 
-/** A message typed in the composer; one of the reader's own has its request ID, and its editor while no turn runs. */
+/** A message typed in the composer; one of the reader's own has its request ID, and its editor. */
 function typedBubble(entry: EntryRecord, { view, authors, requests, language }: EntriesProps, draw: Draw): Child {
 	const data = entry.data as MessageData;
 	const conversation = view.conversation.id;
 	const author = authorName(authors, data.by);
 	const own = author === undefined;
-	const editable = own && view.forks?.edit === true && !isBusy(view);
+	const editable = own && view.forks?.edit === true;
 	return (
 		<OwnBubble
 			text={data.text}
@@ -258,7 +258,7 @@ function drawTurn(
 		 * or, when it failed before writing one, from under its error.
 		 */
 		retry?: Retry;
-		/** Where a branch from its answer is made, when the reader may make one and no run goes. */
+		/** Where a branch from its answer is made, when the reader may make one. */
 		branch?: string;
 		timeZone?: string;
 	},

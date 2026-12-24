@@ -224,6 +224,12 @@
 	body[data-busy="true"] .stop-button {
 		display: inline-flex;
 	}
+	/* What makes another version of the conversation, or a branch, waits for the answer being written: the server
+	   refuses it meanwhile. Hidden here rather than left out by the server, so that a run changes nothing of the
+	   answers before it, which then stay as they are on the page. */
+	body[data-busy="true"] [data-at-rest] {
+		display: none;
+	}
 	body[data-send-error="true"] .send-error,
 	body[data-offline="true"] .offline-notice {
 		display: block;

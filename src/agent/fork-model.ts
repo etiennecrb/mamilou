@@ -9,11 +9,14 @@ import type { ConversationId, ConversationView } from "@earendil-works/pi-durabl
  */
 export type VersionSlot = { index: number; count: number; previous?: ConversationId; next?: ConversationId };
 
-/** What the reader may do to fork the conversation the page shows, and the versions beside its messages. */
+/**
+ * What the reader may do to fork the conversation the page shows, and the versions beside its messages. Nothing forks
+ * while an answer is being written: Retry is then left out, and the page hides the others itself (`data-at-rest`).
+ */
 export type ForkMarks = {
-	/** Whether they may make a branch from an answer: it is their own, and no run is under way in it. */
+	/** Whether they may make a branch from an answer: it is their own, and no scheduled run is under way in it. */
 	branch: boolean;
-	/** Whether they may edit their own messages: no run is under way in it. */
+	/** Whether they may edit their own messages: no scheduled run is under way in it. */
 	edit?: boolean;
 	/** Their last message, when they may ask it again (Retry): it is the entry it is. */
 	retry?: number;

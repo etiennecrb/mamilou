@@ -234,9 +234,11 @@ function openMessageMenu(message, button = false) {
 		return undefined;
 	}
 	menu.querySelector("[data-copy]").dataset.copy = bubble.dataset.text ?? "";
-	// Edit, for a message with no pencil, is disabled as well as hidden, so that the menu's keys skip it.
+	// Edit, for a message with no pencil or while an answer is written, is disabled as well as hidden, so that the
+	// menu's keys skip it.
 	const edit = menu.querySelector("[data-message-edit]");
-	edit.hidden = edit.disabled = !message.querySelector(":scope > .message-toolbar > [data-edit-open]");
+	const pencil = message.querySelector(":scope > .message-toolbar > [data-edit-open]");
+	edit.hidden = edit.disabled = pencil === null || document.body.dataset.busy === "true";
 	// Where it opens on a screen wide enough for a popover: under the message, or over it where only there it fits; a
 	// message too tall for either has it at the screen's bottom.
 	const box = bubble.getBoundingClientRect();
