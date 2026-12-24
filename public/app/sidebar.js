@@ -565,15 +565,20 @@ function swiped(direction) {
 /** Whether the sidebar is over the page, as it opens on a narrow screen: on a wide one it stays beside it. */
 const sidebarCovers = () => !isWide() && sidebar.getAttribute("aria-hidden") === "false";
 
+/** Goes from the panel's file or note back to the overview it was opened from, else closes the panel. */
+function leavePane() {
+	if (paneOpen() === "overview") {
+		closePanel();
+	} else {
+		leaveViewer();
+	}
+}
+
 /** Leaves what is over the page, else goes back to the parent page, else opens the sidebar. */
 function swipedRight() {
 	const { back } = view().dataset;
 	if (panelCovers()) {
-		if (paneOpen() === "overview") {
-			closePanel();
-		} else {
-			leaveViewer();
-		}
+		leavePane();
 	} else if (sidebarCovers()) {
 		// It came from this side.
 	} else if (back) {
@@ -595,13 +600,58 @@ function swipedLeft() {
 	}
 }
 
+// Android's Back, its button or a swipe from the screen's edge, closes what is in front before it leaves the page, as in
+// any app. The browser sees to that for a dialog; for a menu, the panel as a sheet and the sidebar over the page, the
+// page says that something is there (`CloseWatcher`).
+let watcher;
+
+function watchBack() {
+	if (openMenus().length === 0 && !panelCovers() && !sidebarCovers()) {
+		watcher?.destroy();
+		watcher = undefined;
+	} else if (watcher === undefined && window.CloseWatcher) {
+		watcher = new window.CloseWatcher();
+		watcher.onclose = () => {
+			watcher = undefined;
+			const [menu] = openMenus();
+			if (menu) {
+				menu.close(false);
+			} else if (panelCovers()) {
+				leavePane();
+			} else {
+				closeSidebar();
+			}
+			// Something may still be there: the sidebar under its menu, the overview after its file.
+			watchBack();
+		};
+	}
+}
+new MutationObserver(watchBack).observe(document.body, {
+	subtree: true,
+	attributes: true,
+	attributeFilter: ["aria-hidden", "data-panel"],
+});
+// The browser takes Escape for Back, but that key has its own order (above).
+document.addEventListener(
+	"keydown",
+	({ key }) => {
+		if (key === "Escape") {
+			watcher?.destroy();
+			watcher = undefined;
+			setTimeout(watchBack);
+		}
+	},
+	true,
+);
+
 /**
- * Has what is around the view follow the one that took the place: the sidebar's buttons, and the panel, which covers the
- * page or no longer does.
+ * Has what is around the view follow the one that took the place: the sidebar's buttons, the panel, which covers the
+ * page or no longer does, and what Back closes.
  */
 export function syncAround() {
 	syncSidebarToggles();
 	openPanel();
+	watchBack();
 }
 
 // Going back, the page slides a little to the right as it fades (`data-leaving`, the CSS), then gives way to its parent;

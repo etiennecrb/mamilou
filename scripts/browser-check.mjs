@@ -14,12 +14,12 @@
 // words, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
 // timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
 // press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
-// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
-// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
-// once their address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a
-// finger pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the
-// contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs
-// (`checkCost`).
+// composer's pill on one line beside an answer's Stop, what Back closes, a conversation with long content that slides
+// nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person
+// removed from the family once their address was typed, in a dialog whose list shows when more is below, and the notice
+// that says so, which a finger pushes up and away. What a context changes is its own, but for the faux apps service's
+// one app, which the contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long
+// conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -2313,6 +2313,84 @@ async function checkLeaving({ context, base, from, to, app, narrow, name, at, ch
 	await page.close();
 }
 
+/**
+ * Android's Back on a phone closes what is in front, and only then leaves the page: a menu, the sidebar under it, the
+ * panel. No browser here has that button: a stand-in for `CloseWatcher`, which hands it over, says what would get it.
+ */
+async function checkBack({ context, base, path, name, at, check }) {
+	at("pressing Back on a phone");
+	const page = await open(context, `${base}${path}`, (tab) =>
+		tab.addInitScript(() => {
+			const watchers = [];
+			window.CloseWatcher = class {
+				constructor() {
+					watchers.push(this);
+				}
+				destroy() {
+					watchers.splice(watchers.indexOf(this), 1);
+				}
+			};
+			/** Presses Back: whether the page has something for it to close. */
+			window.pressBack = () => {
+				const last = watchers.pop();
+				last?.onclose();
+				return last !== undefined;
+			};
+		}),
+	);
+	const opens = async (selector) => {
+		await press(page.locator(selector).first());
+		await page.waitForTimeout(400);
+	};
+	const shown = () =>
+		page.evaluate(() =>
+			[
+				document.querySelector('.dropdown-menu > [data-popover][aria-hidden="false"]') && "menu",
+				document.querySelector('#sidebar[aria-hidden="false"]') && "sidebar",
+				document.getElementById("view").dataset.panel,
+			]
+				.filter(Boolean)
+				.join(" and "),
+		);
+	/** What shows, then what each press of Back leaves, until one is the browser's own. */
+	const pressed = async () => {
+		const steps = [await shown()];
+		while (steps.length < 6 && (await page.evaluate(() => window.pressBack()))) {
+			await page.waitForTimeout(400);
+			steps.push(await shown());
+		}
+		return steps.join(" > ");
+	};
+	await opens("#view .main-sidebar-toggle");
+	await opens("#threads .dropdown-menu > button");
+	const menu = await pressed();
+	await opens("#view .main-sidebar-toggle");
+	await page.keyboard.press("Escape");
+	await page.waitForTimeout(400);
+	const escaped = await pressed();
+	await opens("#view [data-panel-toggle]");
+	const pane = await pressed();
+	check(
+		`${name}: Back closes what is in front before it leaves the page: a menu, the sidebar, the panel`,
+		menu === "menu and sidebar > sidebar > " && escaped === "" && pane === "overview > ",
+		JSON.stringify({ menu, escaped, pane }),
+	);
+	await opens("#view [data-panel-toggle]");
+	// A page with no menu of its own.
+	await follow(page, "/notes");
+	await idle(page);
+	const next = await pressed();
+	await page.goBack();
+	await idle(page);
+	const back = await pressed();
+	await page.close();
+	check(
+		`${name}: Back closes the panel of the page it is on, and none left open on another`,
+		next === "" && back === "overview > ",
+		JSON.stringify({ next, back }),
+	);
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -3138,6 +3216,9 @@ async function sweep(
 		at,
 		check,
 	});
+	if (narrow) {
+		await checkBack({ context: unworked, base, path: withLength, name, at, check });
+	}
 	await noting.close();
 
 	if (resume) {
