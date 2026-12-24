@@ -133,7 +133,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		// A row's action answers with the list, whose rows say the project they are in, for the page to mark it.
 		const fromDraft = await app.fetch(post(`/c/${chat}/project`, { project: String(id) }, `/projects/${id}/new`));
 		const list = await fromDraft.text();
-		assert.match(list, new RegExp(`<li data-thread="true" data-project="${id}"><a href="/c/${chat}"`));
+		assert.match(list, new RegExp(`<li data-thread="true"[^>]* data-project="${id}"><a href="/c/${chat}"`));
 		assert.doesNotMatch(list, /aria-current/);
 		assert.deepEqual((await agent.as(OWNER).list("en")).find((summary) => summary.id === chat)?.project, {
 			id,

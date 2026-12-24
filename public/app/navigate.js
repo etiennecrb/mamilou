@@ -7,14 +7,15 @@
 // page: without that API, for an answer that is no page, or one whose shell is not this one's, another person's say, or
 // a newer Mamilou's.
 //
-// The views left last are kept as they were, with a message half written and the reader's place: one shows at once, and
-// its stream then brings what it missed. All in memory, and only there.
+// The views left last are kept as they were, with a message half written and the reader's place, and those of the first
+// conversations of the list are asked for ahead: they show at once, and their stream then brings what they missed. All
+// in memory, and only there.
 //
 // It says what it does as events on the view, which bubble: `view:leave` before one goes, with the one it gives way `to`
 // in its detail, and `view:open` once one is there, with the one it comes `from`. A page that loads says its view opens
 // too (app/main.js).
 import { startedFrom } from "./composer.js";
-import { requestFailed, unanswered } from "./connection.js";
+import { pageStream, requestFailed, unanswered } from "./connection.js";
 import { unsaved } from "./forms.js";
 import { say, syncStreams } from "./live.js";
 import { syncTheme } from "./settings.js";
@@ -32,6 +33,9 @@ const AGAIN_MS = 3000;
  */
 const KEPT_MAX = 4;
 const KEPT_MS = 10 * 60 * 1000;
+/** How many of the list's conversations are asked for ahead, once their list and the view shown have been still a while. */
+const AHEAD_MAX = 5;
+const STILL_MS = 1500;
 
 // --- The views kept -------------------------------------------------------------------------------------------
 // In a shadow tree, out of sight and of the reach of what searches the document, yet connected: a message or a file on
@@ -42,7 +46,7 @@ const kept = shelf.attachShadow({ mode: "closed" }).appendChild(document.createE
 kept.setAttribute("hx-ext", "morph");
 document.body.append(shelf);
 
-/** Whether a view left at `time` is too old to show: none is while the device is offline. */
+/** Whether a view that came, or was left, at `time` is too old to show: none is while the device is offline. */
 const isOld = (time) => navigator.onLine && Date.now() - time > KEPT_MS;
 
 /** What forgetting a view, or loading the page again, would lose of it: the words in its composer stay in its draft. */
@@ -79,11 +83,13 @@ function forget() {
 	}
 }
 
-// Once the sign-in ended, whoever goes on signs in again first: every view not shown is forgotten, but for what would be
-// lost with it.
+// Once the sign-in ended, whoever goes on signs in again first: every view not shown is forgotten, and the one on its
+// way, but for what would be lost with it.
 document.addEventListener("live:down", ({ detail }) => {
 	if (detail?.status === 401 || detail?.status === 403) {
 		kept.replaceChildren(...[...kept.children].filter(holds));
+		ahead.clear();
+		looking?.abort();
 	}
 });
 
@@ -189,7 +195,7 @@ function fits(page) {
  * reach. It gives neither for what the browser had better load itself: a sign-in that ended, an answer that is no page,
  * or one that does not go in this shell.
  */
-async function ask(path, signal) {
+async function ask(path, { signal, priority }) {
 	let response;
 	let html;
 	try {
@@ -197,6 +203,7 @@ async function ask(path, signal) {
 			headers: { Accept: "text/html", "App-Shell": "kept" },
 			redirect: "manual",
 			signal,
+			priority,
 		});
 		html = await response.text();
 	} catch {
@@ -224,7 +231,7 @@ async function ask(path, signal) {
  */
 async function viewAt(path, signal) {
 	for (;;) {
-		const { next, status } = await ask(path, signal);
+		const { next, status } = await ask(path, { signal });
 		if (next || status === undefined) {
 			return next;
 		}
@@ -234,11 +241,67 @@ async function viewAt(path, signal) {
 	}
 }
 
+// --- Ahead ----------------------------------------------------------------------------------------------------
+// The conversations a reader most likely opens next are the first of the list. Once the page has all it needs, it asks
+// for theirs, so that one shows at once, be the network slow or gone.
+/** Not where no page can take the view's place, nor for a reader who asked their browser to spare the network. */
+const LOOKS_AHEAD = window.navigation !== undefined && navigator.connection?.saveData !== true;
+/** The views that came ahead, by path, each with when it came. */
+const ahead = new Map();
+let looking;
+
+/** Where the first of the list go, but for one being answered: its page would show half of the answer. */
+function likely() {
+	const links = [...document.querySelectorAll('#threads li:not([hidden]) > a[href^="/c/"]')].slice(0, AHEAD_MAX);
+	return links.filter((link) => !link.matches("[data-running] > *")).map((link) => link.getAttribute("href"));
+}
+
+/** The view that came ahead for the page at `path`, if one did. */
+function aheadAt(path) {
+	const came = ahead.get(path);
+	return came && !isOld(came.at) ? came.next : undefined;
+}
+
+async function lookAhead(signal) {
+	await new Promise((resolve) => setTimeout(resolve, STILL_MS));
+	for (const path of likely()) {
+		if (path !== view().dataset.path && !keptAt(path) && !aheadAt(path)) {
+			const { next } = await ask(path, { signal, priority: "low" });
+			if (next === undefined) {
+				// Mamilou is out of reach, or newer: so she is for the others.
+				return;
+			}
+			ahead.set(path, { next, at: Date.now() });
+		}
+	}
+}
+
+/** Looks ahead in a while, and forgets what came for a conversation no longer among the first, or being answered. */
+function lookAheadSoon() {
+	if (!LOOKS_AHEAD) {
+		return;
+	}
+	const paths = likely();
+	for (const path of ahead.keys()) {
+		if (!paths.includes(path)) {
+			ahead.delete(path);
+		}
+	}
+	looking?.abort();
+	looking = new AbortController();
+	lookAhead(looking.signal).catch(() => {});
+}
+document.addEventListener("live:open", (event) => pageStream(event) && lookAheadSoon());
+document.addEventListener("live:drawn", ({ target }) => target.id === "threads" && lookAheadSoon());
+
 // --- Where the reader goes ------------------------------------------------------------------------------------
 async function go(path, signal) {
 	const { over } = view().dataset;
 	const there = view().dataset.path === path && over === undefined;
-	const ready = there ? undefined : keptAt(path);
+	const ready = there ? undefined : (keptAt(path) ?? aheadAt(path));
+	ahead.delete(path);
+	// What is asked for ahead gives way to where the reader goes.
+	looking?.abort();
 	if (ready) {
 		show(ready);
 		return;

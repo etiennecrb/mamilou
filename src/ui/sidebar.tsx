@@ -460,6 +460,7 @@ export function ThreadList({
 								data-archived={conversation.archived ? true : undefined}
 								data-starred={conversation.pinned ? true : undefined}
 								data-waiting={conversation.waiting && !conversation.archived ? true : undefined}
+								data-running={conversation.running ? true : undefined}
 								data-project={conversation.archived ? undefined : conversation.project?.id}
 								hidden={hidden.has(conversation.id)}
 							>

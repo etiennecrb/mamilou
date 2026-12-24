@@ -549,6 +549,164 @@ async function ownFixtures(browser, base, slot) {
 	return { list, withLength };
 }
 
+/**
+ * The first conversations of the list, whose pages come ahead (app/navigate.js), open with no network at all: at their
+ * last words, and once Mamilou can be reached again the reader goes on in them. What another device changes meanwhile
+ * shows in them too, but nothing changes that the reader is using. While nothing else goes on in the app, which would
+ * change the list.
+ */
+async function checkAhead(browser, options, base, name) {
+	const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+	try {
+		// Its own, since it writes in it: the latest, so among the first of the list.
+		const page = await send(context, base, "what time is it");
+		await idle(page);
+		const first = new URL(page.url()).pathname;
+		steps.set(context, "opening a conversation with no network");
+		const errors = [];
+		page.on("pageerror", (error) => errors.push(error.message));
+		const came = [];
+		page.on("response", (response) => came.push(new URL(response.url()).pathname));
+		await page.goto(`${base}/`);
+		// Another, whatever is pinned above.
+		const second = await page.locator(`#threads a[href^="/c/"]:not([href="${first}"])`).first().getAttribute("href");
+		const times = (path) => came.filter((each) => each === path).length;
+		/** Waits for the page at `path` to have come more than `before` times. */
+		const comes = async (path, before) => {
+			for (let tries = 0; tries < 50 && times(path) <= before; tries++) {
+				await sleep(200);
+			}
+			return times(path);
+		};
+		const goTo = (path) => press(page.locator(`#threads a[href="${path}"]`));
+		const ahead = await comes(second, 0);
+		await context.setOffline(true);
+		await goTo(first);
+		await page.waitForTimeout(500);
+		const opened = await page.evaluate(() => {
+			const scroller = document.getElementById("scroller");
+			return {
+				path: document.getElementById("view").dataset.path,
+				heading: document.getElementById("thread-title")?.textContent.trim() ?? "",
+				row: document.querySelector('#threads [aria-current="page"]')?.title,
+				words: document.querySelector("#entries .turn:last-child .md")?.checkVisibility() === true,
+				below: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
+			};
+		});
+		await context.setOffline(false);
+		await page.fill("#composer textarea[name=text]", "back from the tunnel");
+		await page.locator("#composer [data-send]").click();
+		const answered = await page
+			.waitForFunction(
+				() => {
+					const last = document.querySelector("#entries .transcript > :nth-last-child(2) .bubble-own")?.textContent;
+					return last?.trim() === "back from the tunnel" && document.getElementById("view").dataset.busy !== "true";
+				},
+				null,
+				{ timeout: 20_000 },
+			)
+			.then(() => true)
+			.catch(() => false);
+		check(
+			`${name}: the conversations first in the list open with no network, at their last words, and go on after`,
+			ahead === 1 &&
+				opened.path === first &&
+				opened.heading !== "" &&
+				opened.heading === opened.row &&
+				opened.words &&
+				opened.below <= 2 &&
+				answered &&
+				errors.length === 0,
+			JSON.stringify({ ahead, opened, first, answered, errors }),
+		);
+		steps.set(context, "asking ahead while an answer is written");
+		const sixth = await page.locator('#threads li:not([hidden]) > a[href^="/c/"]').nth(5).getAttribute("href");
+		const asked = times(sixth);
+		const since = Date.now();
+		// Which takes the faux model longer than the page waits before it looks ahead.
+		await post(base, `${first}/messages`, { text: "make a plan", requestId: randomUUID() });
+		await started(page);
+		await idle(page);
+		const wrote = Date.now() - since;
+		check(
+			`${name}: an answer being written in one of the first conversations has the page ask for no other`,
+			wrote > 1800 && times(sixth) === asked,
+			JSON.stringify({ wrote, sixth, before: asked, after: times(sixth) }),
+		);
+		steps.set(context, "picking a theme as a page comes ahead");
+		const before = times(first);
+		const read = Promise.withResolvers();
+		const answer = Promise.withResolvers();
+		await page.route(`${base}${first}`, async (route) => {
+			const response = await route.fetch();
+			read.resolve();
+			await answer.promise;
+			await route.fulfill({ response });
+		});
+		await page.goto(`${base}/`);
+		await read.promise;
+		await page.evaluate(() => {
+			const { dataset } = document.documentElement;
+			window.themes = [];
+			new MutationObserver(() => dataset.theme !== window.themes.at(-1) && window.themes.push(dataset.theme)).observe(
+				document.documentElement,
+				{ attributes: true, attributeFilter: ["data-theme"] },
+			);
+		});
+		await press(page.locator('[data-theme-set="dark"]'));
+		answer.resolve();
+		await comes(first, before);
+		await page.waitForTimeout(300);
+		await page.unroute(`${base}${first}`);
+		// As another tab does.
+		await page.evaluate(() => {
+			// biome-ignore lint/suspicious/noDocumentCookie: as the page does (app/settings.js).
+			document.cookie = "theme=light; Path=/; SameSite=Lax";
+		});
+		await follow(page, "/scheduled");
+		await idle(page);
+		const themes = await page.evaluate(() => window.themes.join());
+		await press(page.locator('[data-theme-set="system"]'));
+		await goTo(first);
+		await idle(page);
+		check(
+			`${name}: a theme picked stays, whatever a page asked for before says, and one picked in another tab comes`,
+			themes === "dark,light",
+			themes,
+		);
+		/** What another device does: answers with where that one would go. */
+		const elsewhere = async (path, fields) => (await post(base, path, fields)).headers.get("hx-redirect");
+		/** Has a page come ahead, a new conversation's of another device, with the parts of the shell that changed. */
+		const come = async () => {
+			await comes(await elsewhere("/new/messages", { text: "what time is it", requestId: randomUUID() }), 0);
+			await page.waitForTimeout(500);
+		};
+		steps.set(context, "choosing a project as pages come");
+		const offered = () => page.locator('#project-pick-listbox [role="option"]').allTextContents();
+		const dialog = page.locator("#project-dialog");
+		await dialog.evaluate((node) => node.showModal());
+		const made = await elsewhere("/projects", { title: "Allotment" });
+		await come();
+		const choosing = await offered();
+		await dialog.evaluate((node) => node.close());
+		await come();
+		const next = await offered();
+		await elsewhere(`${made}/delete`);
+		check(
+			`${name}: pages that come ahead leave the projects a reader chooses from as they are, then bring the new one`,
+			!choosing.includes("Allotment") && next.includes("Allotment"),
+			JSON.stringify({ made, choosing, next }),
+		);
+	} catch (error) {
+		check(
+			`${name}: a conversation opens with no network`,
+			false,
+			`${error.message.split("\n")[0]} ${steps.get(context)}`,
+		);
+	}
+	await context.close();
+}
+
 /** The most elements a letter typed, or a word more of an answer, may have Chrome style again (`checkCost`). */
 const RESTYLED_MAX = 100;
 
@@ -1856,6 +2014,7 @@ async function checkGoing({ context, engine, base, from, to, late, name, at, che
 	const page = await open(context, `${base}${from}`, async (tab) => {
 		tab.on("pageerror", (error) => errors.push(error.message));
 		await tab.addInitScript(silentVoice);
+		// Never answered, or it would have come ahead.
 		await tab.route(`${base}${late}`, (route) => route.abort());
 	});
 	await stubRecording(page);
@@ -2606,8 +2765,8 @@ async function sweep(
 		});
 		// Closing a tab ends its stream and aborts a conversation's reading beacon. A request the server had answered, such
 		// as a first message whose answer sends htmx to the new conversation, is aborted when the page leaves: since
-		// Playwright 1.65 that is a failed request too, but nothing was lost. A page on its way (app/navigate.js) gives way
-		// to the one the reader goes to.
+		// Playwright 1.65 that is a failed request too, but nothing was lost. A page asked for ahead (app/navigate.js)
+		// gives way to the one the reader goes to.
 		page.on("requestfailed", async (request) => {
 			if (/\/(reading|stream)$/.test(new URL(request.url()).pathname) || request.headers()["app-shell"]) {
 				return;
@@ -4708,6 +4867,7 @@ try {
 		const browser = await ENGINES[engine].launch();
 		const phone = engine === "webkit" ? devices["iPhone 13"] : devices["Pixel 7"];
 		const desktop = engine === "webkit" ? { serviceWorkers: "block" } : {};
+		await checkAhead(browser, phone, base, engine);
 		// The three at once, each in a context of its own of one browser, which is as fast as a browser each. Each
 		// writes its results apart, printed in this order.
 		const sweeps = [
