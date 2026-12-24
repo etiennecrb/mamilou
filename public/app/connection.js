@@ -298,6 +298,17 @@ export function tellServiceWorker() {
 	);
 }
 
+// A tap on a notification opens its conversation here, when the app is open (public/sw.js): the page goes there as by a
+// link, and says that it does.
+navigator.serviceWorker?.addEventListener("message", ({ data, ports: [answer] }) => {
+	if (data?.type === "go") {
+		answer.postMessage(true);
+		if (location.href !== data.url) {
+			location.assign(data.url);
+		}
+	}
+});
+
 export const serviceWorker = document.body.dataset.serviceWorker;
 if (serviceWorker && "serviceWorker" in navigator) {
 	addEventListener("load", () => {
