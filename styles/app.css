@@ -1478,6 +1478,25 @@
 		inset: -0.375rem -0.125rem;
 	}
 
+	.transcript > :not(:last-child) {
+		margin-bottom: 1.25rem;
+	}
+
+	/* A turn far from the screen is neither styled nor laid out until it comes near, so that what a letter typed or a
+	   word of an answer costs depends on what is in view, never on how long the conversation is. Its height until then
+	   is a guess, then the one it had: the text would jump under the reader, but in a browser that keeps what is in view
+	   in place as heights change above it (`overflow-anchor`) and draws a turn well before it comes into view. Safari
+	   draws it only then, and is left out by a property it alone knows. Such a turn also cuts what sticks out of its
+	   box, as its tooltips do while a pointer or the focus is in it, and why the last answer's button was refused may:
+	   those are drawn in full. Never put a menu in a turn: it would be cut too (`AnswerMenu` is beside the
+	   transcript). */
+	@supports (overflow-anchor: auto) and (not (hanging-punctuation: first)) {
+		#entries .turn:not(:hover, :focus-within, :last-child) {
+			content-visibility: auto;
+			contain-intrinsic-size: auto 24rem;
+		}
+	}
+
 	/* Under each answered turn: back to its start, then its actions, each a button of its own and when and how long
 	   after them, or on a phone, short of room, in a menu. A pointer sees it while it hovers the turn or a key
 	   focuses the toolbar, or while it says why Ask again was refused; a touch screen, which has no hover, always does.
@@ -1507,14 +1526,20 @@
 		}
 		/* Hidden until hovered, it reserves no row of its own: it floats in the space between this turn and the next
 		   (the last line's 12px and the turns' 20px), so answers sit as close as messages do. flow-root keeps that 12px
-		   inside the turn, where the toolbar is placed from. */
+		   inside the turn, and the 20px are its padding rather than the margin they take the place of: a turn cuts what
+		   is out of its box (above), and the pointer finds the toolbar from the next message too. */
 		.turn:has(> .answer-toolbar) {
 			display: flow-root;
 			position: relative;
+			padding-bottom: 1.25rem;
+			margin-bottom: 0;
+		}
+		.turn:has(> .answer-toolbar):last-child {
+			margin-bottom: -1.25rem;
 		}
 		.turn > .answer-toolbar {
 			position: absolute;
-			top: calc(100% - 1rem);
+			bottom: 0;
 			margin-top: 0;
 		}
 	}
