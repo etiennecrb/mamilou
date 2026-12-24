@@ -3511,6 +3511,10 @@ async function sweep(
 			.first()
 			.textContent({ timeout: 15_000 })
 			.catch(() => "");
+		// Playwright waits for a button to be still in its own frame, and sees nothing of the panel around it that slides
+		// in: a button that moves between the press and the release gets no click.
+		at("waiting for the panel to have slid in");
+		await screening.locator("#panel:not([data-enter])").waitFor();
 		at("tapping the screen's button");
 		await frame.locator("button.tap").first().click();
 		const said = await frame
