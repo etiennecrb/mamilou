@@ -261,8 +261,8 @@ export function Shell({
 				<ConfirmDialog language={language} />
 				{dialogs}
 				<ImageViewer language={language} />
-				{/* Where app/connection.js says that Mamilou cannot be reached, or that a request failed: Basecoat's toaster,
-				    with the words it uses. */}
+				{/* Where app/connection.js says that Mamilou cannot be reached, that the sign-in ended or that a request
+				    failed: Basecoat's toaster, with the words it uses. */}
 				<div
 					id="toaster"
 					class="toaster"
@@ -270,6 +270,9 @@ export function Shell({
 					data-offline-detail={t(language, "toastOfflineDetail")}
 					data-unreachable-title={t(language, "toastUnreachableTitle")}
 					data-unreachable-detail={t(language, "toastUnreachableDetail")}
+					data-signed-out-title={t(language, "toastSignedOutTitle")}
+					data-signed-out-detail={t(language, "toastSignedOutDetail")}
+					data-signed-out-action={t(language, "toastSignIn")}
 					data-failed-title={t(language, "toastFailedTitle")}
 					data-failed-detail={t(language, "toastFailedDetail")}
 				/>

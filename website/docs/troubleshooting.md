@@ -66,7 +66,7 @@ After each change in `.env`, run `docker compose up -d`.
     | `Forbidden`, after you signed in | `ACCESS_TEAM` or `ACCESS_AUD` is wrong |
     | `Forbidden`, without a sign-in page | The application and the tunnel's route have different addresses |
     | A new code every day | Set the application's **Session Duration** to one month |
-    | "Couldn't send", though the internet works | The sign-in ended while the page was open. Reload, and sign in: what you typed is still there |
+    | "Your sign-in has ended" | Press **Sign in**. What you typed is still there |
 
 ## Someone can't get in
 

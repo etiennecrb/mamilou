@@ -116,18 +116,22 @@ let streamTimer;
 let resumeTimer;
 // The page's stream errored and has not opened since: down, or trying again.
 let streamFailing = false;
+// The sign-in ended, and the toast says so: once, even to a reader who puts it away.
+let signedOut = false;
 // A gateway answered in Mamilou's place during the resume's wait, and nothing has answered since: unlike a request
 // that got no answer while the network woke, that one says she cannot be reached.
 let gatewayFailed = false;
 
-/** A toast in the toaster's words for `kind`: offline, unreachable, or failed. */
+/** A toast in the toaster's words for `kind`: offline, unreachable, signedOut or failed. */
 function showToast(kind) {
 	const box = toaster();
+	const action = box?.dataset[`${kind}Action`];
 	return box?.toast?.({
 		category: kind === "failed" ? "error" : "warning",
 		title: box.dataset[`${kind}Title`],
 		description: box.dataset[`${kind}Detail`],
 		duration: kind === "failed" ? undefined : -1,
+		action: action && { label: action, href: location.href },
 	});
 }
 
@@ -145,6 +149,7 @@ function hideUnreachable() {
 	clearTimeout(streamTimer);
 	unreachableToast?.close?.();
 	unreachableToast = undefined;
+	signedOut = false;
 }
 
 function resumed() {
@@ -189,6 +194,10 @@ export function requestFailed(status, own = true) {
 	if (!navigator.onLine || UNANSWERED.has(status)) {
 		gatewayFailed ||= resumeTimer !== undefined && status !== 0;
 		showUnreachable();
+		// Once the sign-in ended, nothing gets an answer, while the stream opened before goes on: a new one says why.
+		if (navigator.onLine && status === 0) {
+			setTimeout(reconnect, STREAM_GRACE_MS);
+		}
 	} else if (status >= 500 && own) {
 		showToast("failed");
 	}
@@ -227,7 +236,12 @@ document.addEventListener("live:down", (event) => {
 		// What the page shows is gone for this reader: deleted, or a conversation its owner made private.
 		location.assign("/");
 	} else if (status === 401 || status === 403) {
-		reloadOnReturn();
+		streamFailing = false;
+		if (!reloadOnReturn() && !signedOut) {
+			hideUnreachable();
+			unreachableToast = showToast("signedOut");
+			signedOut = true;
+		}
 	} else {
 		streamFailing = true;
 		clearTimeout(streamTimer);
