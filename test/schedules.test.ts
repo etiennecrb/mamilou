@@ -381,8 +381,8 @@ async function scheduled(
 	assert.ok(call?.type === "toolCall");
 	assert.equal(await me.decideSchedule(conversation, call.id, true, family, "en"), "sent");
 	await until(async () => (await me.list("en")).find((chat) => chat.id === id)?.running === false, "the decision read");
-	const schedules = await me.schedules.list();
-	const made = schedules.find((item) => item.schedule.prompt === prompt);
+	// Known by the conversation of its card: another test's may ask the same.
+	const made = (await me.schedules.list()).find((item) => item.schedule.from === id);
 	assert.ok(made, "the schedule is written");
 	return made.schedule.id;
 }
