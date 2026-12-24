@@ -10,20 +10,20 @@
 // document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
 // rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page shown
 // again after a while, which catches up and stays as its reader left it, the draft page the browser kept, which starts
-// again, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
-// timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
-// press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
-// composer's pill on one line beside an answer's Stop, a conversation with long content that slides nothing sideways,
-// and no toast as a page comes back to the foreground while its stream reconnects; and a person removed from the family
-// once their address was typed, in a dialog whose list shows when more is below, and the notice that says so, which a
-// finger pushes up and away. What a context changes is its own, but for the faux apps service's one app, which the
-// contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long conversation costs
-// (`checkCost`).
+// again, what goes on and what waits as the reader goes from page to page, a menu as a popover or, on a touch screen, a
+// sheet, the composer's model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on
+// a phone, and a message's editor, opened from its menu by a long press on a touch screen, and kept while an answer
+// runs; the home composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop,
+// a conversation with long content that slides nothing sideways, and no toast as a page comes back to the foreground
+// while its stream reconnects; and a person removed from the family once their address was typed, in a dialog whose
+// list shows when more is below, and the notice that says so, which a finger pushes up and away. What a context changes
+// is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`). Before them, it
+// counts what a letter typed in a long conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -176,6 +176,16 @@ async function say(page, text) {
 
 /** Clicks what `locator` finds, wherever it is, and whatever is over it. */
 const press = (locator) => locator.evaluate((element) => element.click());
+
+/** Follows a link to `path` in what `page` shows. */
+const follow = (page, path) =>
+	page.evaluate((href) => {
+		const link = document.createElement("a");
+		link.href = href;
+		document.getElementById("view").append(link);
+		link.click();
+		link.remove();
+	}, path);
 
 /** Posts `fields` to `path` of the instance at `base`, as a page of another device would. */
 const post = (base, path, fields = {}) =>
@@ -740,22 +750,28 @@ async function removesPerson(page, who) {
 	return { ok, opened, hint, mistyped, stillThere, told, whole, left, kept };
 }
 
-/** Installs fake media and transcription in `page`, without a request leaving the tab. */
+/**
+ * Installs fake media and transcription in `page`, without a request leaving the tab. The microphone is given, and what
+ * was said transcribed, at once, or as the promises of `window.__granted` and `window.__transcribed` settle (`held`).
+ */
 async function stubRecording(page) {
 	await page.evaluate(() => {
 		window.__tracksStopped = 0;
 		Object.defineProperty(navigator, "mediaDevices", {
 			configurable: true,
 			value: {
-				getUserMedia: async () => ({
-					getTracks: () => [
-						{
-							stop: () => {
-								window.__tracksStopped++;
+				getUserMedia: async () => {
+					await window.__granted;
+					return {
+						getTracks: () => [
+							{
+								stop: () => {
+									window.__tracksStopped++;
+								},
 							},
-						},
-					],
-				}),
+						],
+					};
+				},
 			},
 		});
 		Object.defineProperty(window, "MediaRecorder", {
@@ -793,6 +809,7 @@ async function stubRecording(page) {
 						seconds: new Headers(init?.headers).get("X-Recording-Seconds"),
 						size: init?.body?.size ?? 0,
 					});
+					await window.__transcribed;
 					return new Response(" transcribed words ", {
 						status: 200,
 						headers: { "Content-Type": "text/plain" },
@@ -802,6 +819,16 @@ async function stubRecording(page) {
 			},
 		});
 	});
+}
+
+/** Holds back what waits for `window[name]` in `page` (`stubRecording`), until the function it gives is called. */
+async function held(page, name) {
+	await page.evaluate((key) => {
+		window[key] = new Promise((resolve) => {
+			window.__release = resolve;
+		});
+	}, name);
+	return () => page.evaluate(() => window.__release());
 }
 
 async function startRecording(page) {
@@ -1490,6 +1517,61 @@ async function checkLibrary({ context, base, name, at, check }) {
 		together === "a.txt: too large" && meanwhile === together,
 		JSON.stringify({ together, meanwhile }),
 	);
+
+	at("leaving a page as documents are added to it");
+	const from = [];
+	await page.route("**/notes/1/files", async (route) => {
+		const { pathname } = new URL(route.request().headers()["hx-current-url"]);
+		from.push(pathname);
+		// As the server does: with the page the change came from.
+		await answer(200, pathname === "/scheduled" ? section(`<li>${from.length}</li>`) : "Another page")(route);
+	});
+	upload["a.txt"] = async (route) => {
+		await sleep(300);
+		await answer(200, uploaded)(route);
+	};
+	await page.setInputFiles("#notes-main input[data-library-upload]", files);
+	await press(page.locator('#sidebar a[href="/notes"]'));
+	await page.waitForURL(`${base}/notes`);
+	await idle(page);
+	for (let tries = 0; tries < 20 && from.length < files.length; tries++) {
+		await sleep(100);
+	}
+	check(
+		`${name}: documents on their way as the reader leaves are all added, to the page they were picked on`,
+		from.join() === "/scheduled,/scheduled",
+		from.join() || "none came",
+	);
+
+	at("coming back to a page Mamilou was updated since");
+	const outdated = { contentType: "text/event-stream", body: "event: outdated\ndata: \n\n" };
+	await page.route("**/stream", (route) => route.fulfill(outdated));
+	await page.goBack();
+	await idle(page);
+	let arrive;
+	upload["a.txt"] = (route) =>
+		new Promise((resolve) => {
+			arrive = () => resolve(answer(200, uploaded)(route));
+		});
+	await page.setInputFiles("#notes-main input[data-library-upload]", files[0]);
+	const loaded = page
+		.waitForEvent("load", { timeout: 15_000 })
+		.then(() => true)
+		.catch(() => false);
+	const stays = await sleepAndWake(page)
+		.then(() => true)
+		.catch(() => false);
+	const last = added().catch(() => {});
+	arrive();
+	await last;
+	await page.waitForTimeout(300);
+	// The page goes as it wakes.
+	await sleepAndWake(page).catch(() => {});
+	check(
+		`${name}: a page Mamilou was updated since loads again as its reader comes back, once their document is added`,
+		stays && (await loaded),
+		JSON.stringify({ stays, loaded: await loaded }),
+	);
 	await page.close();
 }
 
@@ -1558,12 +1640,15 @@ async function checkEditor({ page, name, at, check }) {
 
 /**
  * The draft page as the browser keeps it for Back, once its first message has opened its thread: it starts again,
- * rather than wait for an answer it had. The thread opens nowhere here, so the page stays as it was left, and is not
- * watched for that failed navigation.
+ * rather than wait for an answer it had. That is where the browser loads each page, having no Navigation API
+ * (app/navigate.js). The thread opens nowhere here, so the page stays as it was left, and is not watched for that
+ * failed navigation.
  */
 async function checkKept({ context, base, name, at, check }) {
 	at("going back to the draft page the browser kept");
-	const page = await open(context, `${base}/`);
+	const page = await open(context, `${base}/`, (tab) =>
+		tab.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined })),
+	);
 	await page.route(/\/c\/\d+$/, (route) => route.fulfill({ status: 204 }));
 	await page.fill("#composer textarea[name=text]", "a first message");
 	const opened = page.waitForRequest(/\/c\/\d+$/, { timeout: 10_000 });
@@ -1607,6 +1692,480 @@ async function checkKept({ context, base, name, at, check }) {
 		JSON.stringify({ arrived, sent }),
 	);
 	await going.close();
+}
+
+/** For a page before it loads: a voice of the device that reads in silence and never ends, whatever the browser has. */
+function silentVoice() {
+	window.silenced = 0;
+	const voices = ["en-GB", "fr-FR"].map((lang) => ({
+		lang,
+		name: lang,
+		localService: true,
+		default: lang === "en-GB",
+	}));
+	const synth = Object.assign(new EventTarget(), {
+		getVoices: () => voices,
+		speak: () => {},
+		cancel: () => {
+			window.silenced += 1;
+		},
+	});
+	Object.defineProperty(window, "speechSynthesis", { configurable: true, value: synth });
+	window.SpeechSynthesisUtterance = class extends EventTarget {};
+}
+
+/**
+ * Going from page to page while the page stays (app/navigate.js), between `from`, the context's own long conversation,
+ * `to` and others. A recording ended by leaving puts its words in the composer they were said in, an answer read aloud
+ * is read on, and coming back, the page is as the reader left it, caught up with what was said there meanwhile. What
+ * they type as a new chat's message leaves follows it into its conversation. A page Mamilou does not answer says it is
+ * coming, and comes. One she does not have is the browser's to load. A page left long ago goes from memory, which only
+ * Chromium can be asked to clear.
+ */
+async function checkGoing({ context, engine, base, from, to, late, name, at, check }) {
+	at("going from page to page");
+	const errors = [];
+	const page = await open(context, `${base}${from}`, async (tab) => {
+		tab.on("pageerror", (error) => errors.push(error.message));
+		await tab.addInitScript(silentVoice);
+		await tab.route(`${base}${late}`, (route) => route.abort());
+	});
+	await stubRecording(page);
+	await page.evaluate(() => {
+		window.stayed = true;
+	});
+	const goTo = async (path) => {
+		await press(page.locator(`#sidebar a[href="${path}"]`).last());
+		await page.waitForURL(`${base}${path}`);
+		await idle(page);
+	};
+	const goBack = async () => {
+		await page.goBack();
+		await idle(page);
+	};
+	/** Sends a new chat's first message, and waits for the conversation it makes, and its answer. */
+	const begin = async (text) => {
+		await page.fill("#composer textarea[name=text]", text);
+		await press(page.locator("#composer [data-send]"));
+		await page.waitForURL(/\/c\/\d+$/, { timeout: 10_000 });
+		await started(page);
+		await idle(page);
+	};
+	/** What the page shows: of the transcript, where its third question is from the top of the screen. */
+	const shown = () =>
+		page.evaluate(() => ({
+			stayed: window.stayed === true,
+			views: document.querySelectorAll("#view").length,
+			title: document.title,
+			heading: document.querySelector("#thread-title").textContent.trim(),
+			open: document.querySelector('#threads [aria-current="page"]')?.getAttribute("href"),
+			focus: document.activeElement.name || document.activeElement.id,
+			text: document.getElementById("composer").elements.text.value,
+			files: document.querySelectorAll("#composer-files [data-upload]").length,
+			question: Math.round(document.querySelectorAll("#entries .own-message")[2]?.getBoundingClientRect().top),
+			reading: document.getElementById("stop-reading").checkVisibility(),
+			marked: document.querySelectorAll("#entries [data-speak][data-reading]").length,
+			silenced: window.silenced,
+		}));
+	const mouse = await page.evaluate(() => matchMedia("(hover: hover)").matches);
+
+	// Where the browser can record.
+	if (await page.evaluate(() => document.documentElement.dataset.dictation !== undefined)) {
+		at("leaving a conversation while dictating");
+		await startRecording(page);
+		await page.waitForTimeout(300);
+		await goTo(to);
+		await page.waitForFunction(() => window.__transcriptions.length === 1, null, { timeout: 5000 }).catch(() => {});
+		await page.waitForTimeout(200);
+		const beside = await shown();
+		await goBack();
+		const dictated = await shown();
+		check(
+			`${name}: words dictated as the reader goes to another conversation wait in the composer they were said in`,
+			beside.text === "" && dictated.text === "transcribed words",
+			JSON.stringify({ beside: beside.text, dictated: dictated.text }),
+		);
+
+		at("starting a conversation while what was said in another is transcribed");
+		await page.fill("#composer textarea[name=text]", "");
+		const transcribe = await held(page, "__transcribed");
+		await startRecording(page);
+		await goTo("/");
+		await begin("hello there");
+		await transcribe();
+		await page.waitForTimeout(200);
+		const begun = await shown();
+		await goTo(from);
+		const spoken = await shown();
+		check(
+			`${name}: words transcribed as a new chat's first message leaves go to the conversation they were said in`,
+			begun.text === "" && spoken.text === "transcribed words",
+			JSON.stringify({ begun: begun.text, spoken: spoken.text }),
+		);
+
+		at("starting a conversation as the browser asks for the microphone");
+		await page.fill("#composer textarea[name=text]", "");
+		const grant = await held(page, "__granted");
+		await goTo("/");
+		await press(page.locator("[data-dictate]"));
+		await begin("hello again");
+		await grant();
+		await page.waitForTimeout(200);
+		const listening = await page.evaluate(() => document.getElementById("composer").dataset.dictating);
+		check(
+			`${name}: a microphone granted after a new chat's first message left listens for its conversation`,
+			listening === "recording",
+			listening,
+		);
+		await goTo(from);
+		await page.fill("#composer textarea[name=text]", "");
+	}
+
+	at("leaving a conversation while it is read aloud");
+	await press(page.locator("#entries [data-speak]").last());
+	const read = await shown();
+	await goTo(to);
+	const heard = await shown();
+	await goBack();
+	const found = await shown();
+	await press(page.locator("#stop-reading"));
+	const silent = await shown();
+	check(
+		`${name}: an answer is read on from page to page, with the button that stops it on each`,
+		[read, heard, found].every(({ reading, silenced }) => reading && silenced === read.silenced) &&
+			read.marked > 0 &&
+			found.marked === read.marked &&
+			!silent.reading &&
+			silent.marked === 0 &&
+			silent.silenced > read.silenced,
+		JSON.stringify({ read, heard, found, silent }),
+	);
+	await press(page.locator("#entries [data-speak]").last());
+	await goTo(to);
+	await press(page.locator("#stop-reading"));
+	await goBack();
+	const stopped = await shown();
+	check(
+		`${name}: an answer stopped on another page can be read again on its own`,
+		!stopped.reading && stopped.marked === 0,
+		JSON.stringify(stopped),
+	);
+
+	at("leaving a conversation with a message half written");
+	await page.fill("#composer textarea[name=text]", "half a message");
+	await page.setInputFiles("#composer input[type=file]", {
+		name: "list.txt",
+		mimeType: "text/plain",
+		buffer: Buffer.from("milk"),
+	});
+	await page.evaluate(() => {
+		const scroller = document.getElementById("scroller");
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+		document.querySelectorAll("#entries .own-message")[2].scrollIntoView();
+	});
+	await page.waitForTimeout(500);
+	const left = await shown();
+	await goTo(to);
+	const other = await shown();
+	const words = `said from another device, ${name}`;
+	await post(base, `${from}/messages`, { text: words, requestId: randomUUID() });
+	await goBack();
+	const caughtUp = await page
+		.waitForFunction((said) => document.getElementById("scroller").textContent.includes(said), words, {
+			timeout: 10_000,
+		})
+		.then(() => true)
+		.catch(() => false);
+	const back = await shown();
+	check(
+		`${name}: another conversation takes the page's place, its row lit, the focus in its composer or on its title`,
+		other.stayed &&
+			other.views === 1 &&
+			other.title !== left.title &&
+			other.heading !== left.heading &&
+			other.open === to &&
+			other.text === "" &&
+			other.files === 0 &&
+			other.focus === (mouse ? "text" : "thread-title"),
+		JSON.stringify(other),
+	);
+	check(
+		`${name}: a conversation come back to is as the reader left it, and catches up`,
+		caughtUp &&
+			back.stayed &&
+			back.title === left.title &&
+			back.open === from &&
+			back.text === "half a message" &&
+			back.files === 1 &&
+			Math.abs(back.question - left.question) <= 2,
+		JSON.stringify({ caughtUp, left, back }),
+	);
+	await idle(page);
+	await press(page.locator("#composer-files [data-remove-file]"));
+	await page.fill("#composer textarea[name=text]", "");
+
+	at("typing on as a new chat's first message leaves");
+	await press(page.locator("[data-new-chat]").last());
+	await page.waitForURL(`${base}/`);
+	await idle(page);
+	await page.route("**/messages", async (route) => {
+		await sleep(400);
+		await route.continue();
+	});
+	await page.locator("#composer textarea[name=text]").focus();
+	await page.keyboard.insertText("a first message");
+	await page.locator("#composer [data-send]").click();
+	await page.locator("#composer textarea[name=text]").focus();
+	await page.keyboard.insertText("and one more thing");
+	await page.waitForURL(/\/c\/\d+$/, { timeout: 10_000 });
+	await page.waitForFunction(() => document.getElementById("view").dataset.path === location.pathname);
+	const followed = await shown();
+	await page.unroute("**/messages");
+	await idle(page);
+	await goBack();
+	const fresh = await shown();
+	check(
+		`${name}: what is typed as a new chat's message leaves follows it into its conversation, and Back is a new chat`,
+		followed.stayed &&
+			followed.text === "and one more thing" &&
+			followed.focus === "text" &&
+			fresh.stayed &&
+			fresh.text === "" &&
+			fresh.title !== followed.title,
+		JSON.stringify({ followed, fresh }),
+	);
+
+	at("going back at once from a page that Mamilou does not answer");
+	const undone = await page.evaluate(async (path) => {
+		const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+		document.querySelector(`#threads a[href="${path}"]`).click();
+		await wait(50);
+		history.back();
+		await wait(300);
+		return { path: location.pathname, coming: document.querySelector("#view[data-coming]") !== null };
+	}, late);
+	check(
+		`${name}: a page the reader went back from before it said it was coming does not show`,
+		undone.path === "/" && !undone.coming,
+		JSON.stringify(undone),
+	);
+
+	at("going to a page that Mamilou does not answer");
+	await press(page.locator(`#threads a[href="${late}"]`));
+	const waiting = await page
+		.waitForFunction(
+			() =>
+				document.querySelector("#view[data-coming] [data-coming-title]")?.textContent &&
+				document.querySelector('#toaster .toast:not([aria-hidden="true"])'),
+			null,
+			{ timeout: 10_000 },
+		)
+		.then(() => true)
+		.catch(() => false);
+	await goBack();
+	const away = await shown();
+	await page.goForward();
+	await page.waitForTimeout(500);
+	await page.keyboard.press("Control+k");
+	await page.unroute(`${base}${late}`);
+	await page.locator("#entries .own-message").first().waitFor({ state: "attached", timeout: 10_000 });
+	const came = {
+		...(await shown()),
+		left: await page.locator('#view[data-coming], #toaster .toast:not([aria-hidden="true"])').count(),
+		searching: await page.locator("#search-dialog[open]").count(),
+	};
+	await page.keyboard.press("Escape");
+	check(
+		`${name}: a page Mamilou does not answer says it is coming, lets the reader go back, and comes`,
+		waiting && away.title === fresh.title && came.left === 0 && came.stayed && came.open === late,
+		JSON.stringify({ waiting, away, came }),
+	);
+	check(`${name}: a search opened while a page is on its way stays open as it comes`, came.searching === 1);
+
+	if (engine === "chromium") {
+		at("going through more pages than are kept");
+		await page.evaluate(() => {
+			window.first = new WeakRef(document.getElementById("view"));
+		});
+		for (const path of ["/notes", "/scheduled", "/apps", "/projects", "/"]) {
+			await goTo(path);
+		}
+		const session = await context.newCDPSession(page);
+		await session.send("HeapProfiler.collectGarbage");
+		await session.detach();
+		const freed = await page.evaluate(() => window.first.deref() === undefined);
+		check(`${name}: a page left before several others is let go of`, freed);
+	}
+
+	at("following a link to a conversation that is gone");
+	await Promise.all([page.waitForEvent("load"), follow(page, "/c/999999")]);
+	const gone = await page.evaluate(() => ({ stayed: window.stayed === true, path: location.pathname }));
+	check(
+		`${name}: a page that is not there is the browser's to load, and none of this raises an error`,
+		!gone.stayed && gone.path === "/c/999999" && errors.length === 0,
+		JSON.stringify({ gone, errors }),
+	);
+	await page.close();
+}
+
+/**
+ * What is on its way or in front of a page as the reader goes to another: a note that opens slowly and `app`'s screen are
+ * there as they come back, and nowhere else; the panel they keep open is open beside the next conversation, though a
+ * file took its place; and at a tablet's width, where the panel covers a sidebar that stays, that one is within reach
+ * again while the next page is awaited. Once Mamilou was updated, a page loads whole, unless something would be lost.
+ * `from` is a conversation with a file, `to` another, the reader's own.
+ */
+async function checkLeaving({ context, base, from, to, app, narrow, name, at, check }) {
+	at("leaving a page as a note opens on it");
+	const errors = [];
+	const page = await open(context, `${base}/notes`, (tab) => {
+		tab.on("pageerror", (error) => errors.push(error.message));
+	});
+	const slowly = async (route) => {
+		await sleep(600);
+		await route.continue();
+	};
+	const goTo = async (path) => {
+		await follow(page, path);
+		await page.waitForFunction((there) => document.getElementById("view").dataset.path === there, path);
+	};
+	const goBack = async () => {
+		await page.goBack();
+		await idle(page);
+	};
+	const note = () => page.evaluate(() => document.getElementById("note-panel")?.dataset.noteId);
+	await page.route("**/notes/*/panel", slowly);
+	await press(page.locator("#notes-main [data-note-row] a").first());
+	await goTo(from);
+	await page.waitForTimeout(900);
+	const beside = await note();
+	await goBack();
+	const opened = await note();
+	check(
+		`${name}: a note that still opens as the reader goes elsewhere is there when they come back, and only there`,
+		beside === undefined && opened !== undefined && page.url() === `${base}/notes/${opened}` && errors.length === 0,
+		JSON.stringify({ beside, opened, url: page.url(), errors }),
+	);
+
+	at("leaving the Notes page as a note is deleted for good");
+	await page.unroute("**/notes/*/panel");
+	await post(base, "/new/messages", { text: `add string to my ${name} scraps list`, requestId: randomUUID() });
+	const scraps = page.locator("#notes-main [data-note-row]", { hasText: `${name} scraps` });
+	const gone = await scraps.getAttribute("data-note-row", { timeout: 10_000 });
+	await post(base, `/notes/${gone}/trash`);
+	await follow(page, `/notes/${gone}`);
+	await page.route("**/notes/*/delete", slowly);
+	await press(page.locator('#note-panel [hx-post$="/delete"]'));
+	await press(page.locator("#confirm-dialog [data-confirm-yes]"));
+	await goTo(from);
+	await follow(page, `/notes/${opened}`);
+	await page.waitForTimeout(900);
+	const read = await note();
+	check(`${name}: a note deleted for good as the reader goes elsewhere closes no other`, read === opened, read);
+	await press(page.locator("#panel [data-panel-close]").last());
+
+	if (!narrow) {
+		at("leaving a conversation with a file in the panel kept open");
+		await goTo(from);
+		const pane = () => page.evaluate(() => document.getElementById("view").dataset.panel);
+		await press(page.locator("[data-panel-toggle]"));
+		const panes = [await pane()];
+		await press(page.locator("#entries a[data-view-file]").first());
+		panes.push(await pane());
+		await goTo(to);
+		panes.push(await pane());
+		check(
+			`${name}: the panel kept open is open beside the next conversation, though a file took its place`,
+			panes.join() === "overview,viewer,overview",
+			panes.join(),
+		);
+
+		at("waiting for a page at a tablet's width");
+		const size = page.viewportSize();
+		await page.setViewportSize({ width: 900, height: 860 });
+		if ((await pane()) === undefined) {
+			await press(page.locator("[data-panel-toggle]"));
+		}
+		await page.waitForTimeout(300);
+		const reach = () => page.evaluate(() => !document.getElementById("sidebar").inert);
+		const covered = !(await reach());
+		await page.route(`${base}/scheduled`, slowly);
+		await follow(page, "/scheduled");
+		await page.locator("#view[data-coming]").waitFor({ timeout: 5000 });
+		const within = await reach();
+		await idle(page);
+		await page.unroute(`${base}/scheduled`);
+		check(
+			`${name}: the sidebar a panel covered is within reach while the next page is awaited`,
+			covered && within,
+			JSON.stringify({ covered, within }),
+		);
+		await page.setViewportSize(size);
+	}
+
+	if (app) {
+		at("leaving an app's page as its screen comes");
+		const projects = () => page.locator('[data-shell-part="projects"] [role=option]').count();
+		const some = await projects();
+		await page.route(`${base}${app}/screens`, slowly);
+		await goTo(app);
+		const same = await projects();
+		check(
+			`${name}: the projects to choose from are there on an app's page too`,
+			some > 0 && same >= some,
+			`${some}, ${same}`,
+		);
+		await goTo("/scheduled");
+		await page.waitForTimeout(900);
+		const unseen = page.frames().length - 1;
+		await goBack();
+		const drawn = await page
+			.locator("#view .screen-frame")
+			.waitFor({ timeout: 10_000 })
+			.then(() => true)
+			.catch(() => false);
+		check(
+			`${name}: an app's screen on its way as the reader goes elsewhere is drawn when they come back, and not before`,
+			unseen === 0 && drawn && errors.length === 0,
+			JSON.stringify({ unseen, drawn, errors }),
+		);
+	}
+
+	at("going to the pages of a newer Mamilou with an edit half written");
+	for (const path of ["/projects", "/apps"]) {
+		await page.route(`${base}${path}`, async (route) => {
+			const response = await route.fetch();
+			const body = (await response.text()).replace(/ data-build="[^"]*"/, ' data-build="newer"');
+			await route.fulfill({ response, body });
+		});
+	}
+	await goTo(to);
+	await idle(page);
+	await page.evaluate(() => {
+		window.stayed = true;
+	});
+	await press(page.locator("#entries [data-edit-open]").last());
+	await page.locator("#entries [data-editing] textarea").fill("half an edit");
+	const edit = () =>
+		page.evaluate(() => ({
+			stayed: window.stayed === true,
+			text: document.querySelector("#entries [data-editing] textarea")?.value,
+		}));
+	await goTo("/projects");
+	const newer = await edit();
+	await goBack();
+	const half = await edit();
+	await page.evaluate(() => document.querySelector("#entries [data-editing] [data-edit-cancel]")?.click());
+	const loaded = page.waitForEvent("load", { timeout: 5000 }).catch(() => {});
+	await follow(page, "/apps");
+	await loaded;
+	const fresh = await edit();
+	check(
+		`${name}: a page of a newer Mamilou loads whole, but not over something unfinished`,
+		newer.stayed && half.stayed && half.text === "half an edit" && !fresh.stayed,
+		JSON.stringify({ newer, half, fresh }),
+	);
+	await page.close();
 }
 
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
@@ -1817,9 +2376,10 @@ async function sweep(
 		});
 		// Closing a tab ends its stream and aborts a conversation's reading beacon. A request the server had answered, such
 		// as a first message whose answer sends htmx to the new conversation, is aborted when the page leaves: since
-		// Playwright 1.65 that is a failed request too, but nothing was lost.
+		// Playwright 1.65 that is a failed request too, but nothing was lost. A page on its way (app/navigate.js) gives way
+		// to the one the reader goes to.
 		page.on("requestfailed", async (request) => {
-			if (/\/(reading|stream)$/.test(new URL(request.url()).pathname)) {
+			if (/\/(reading|stream)$/.test(new URL(request.url()).pathname) || request.headers()["app-shell"]) {
 				return;
 			}
 			if ((await request.response().catch(() => null)) === null) {
@@ -2410,6 +2970,28 @@ async function sweep(
 	await checkPageSearch({ page: noting, base, name, at, check });
 	await checkLibrary({ context: unworked, base, name, at, check });
 	await checkKept({ context: unworked, base, name, at, check });
+	await checkGoing({
+		context: unworked,
+		engine,
+		base,
+		from: withLength,
+		to: withFile,
+		late: withLong,
+		name,
+		at,
+		check,
+	});
+	await checkLeaving({
+		context: unworked,
+		base,
+		from: withFile,
+		to: withLength,
+		app: pages.find((path) => /^\/apps\/[^/]+\/[^/]+$/.test(path)),
+		narrow,
+		name,
+		at,
+		check,
+	});
 	await noting.close();
 
 	if (resume) {

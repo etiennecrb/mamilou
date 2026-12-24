@@ -5,7 +5,12 @@
 // Native <dialog> handles focus trapping, Escape and the top layer. `data-dialog-open="<id>"` opens one;
 // `data-dialog-close` inside it closes it; clicking the backdrop closes it too. The attribute fallback keeps the
 // button useful in a browser that predates <dialog>.
+/** Where the reader was as each dialog opened. */
+const openedAt = new WeakMap();
+const here = () => window.navigation?.currentEntry.id;
+
 export function openDialog(dialog) {
+	openedAt.set(dialog, here());
 	if (typeof dialog.showModal === "function") {
 		dialog.showModal();
 	} else {
@@ -53,11 +58,14 @@ export const openMenus = (within = document) =>
 	);
 
 // Nothing stays open over a page the reader goes from: its own dialogs and menus go with it, and the ones every page has
-// close, but where an answer sends the reader on, who may be in one meanwhile.
+// close, but for one opened since, while the next page was on its way, and where an answer sends the reader on, who may
+// be in one meanwhile.
 document.addEventListener("view:leave", ({ target: left }) => {
-	const from = left.dataset.over === undefined ? document : left;
-	for (const dialog of from.querySelectorAll("dialog[open]")) {
-		closeDialog(dialog);
+	for (const dialog of document.querySelectorAll("dialog[open]")) {
+		const stays = left.dataset.over !== undefined || (here() !== undefined && openedAt.get(dialog) === here());
+		if (left.contains(dialog) || !stays) {
+			closeDialog(dialog);
+		}
 	}
 	for (const menu of openMenus(left)) {
 		menu.close(false);

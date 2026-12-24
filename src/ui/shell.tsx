@@ -8,9 +8,10 @@ import type { NotesData } from "../agent/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { projectsOf } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
-import { PanelLeftIcon, StopIcon } from "./icons.tsx";
+import { LoaderIcon, PanelLeftIcon, StopIcon } from "./icons.tsx";
 import { ImageViewer } from "./image-viewer.tsx";
-import { LivePart } from "./parts.tsx";
+import { APP_PAGE } from "./markdown.ts";
+import { etagOf, LivePart, ShellPart } from "./parts.tsx";
 import { SearchDialog } from "./search.tsx";
 import { SettingsDialog, type Viewer } from "./settings.tsx";
 import { type PageOpen, Sidebar } from "./sidebar.tsx";
@@ -22,6 +23,11 @@ export const APP_MODULES = "/app/";
 
 /** What a route gives every page (`frameOf`): the sidebar's conversations, who the reader is, and their settings. */
 export type Frame = {
+	/**
+	 * Whether it is asked for by a page that stays and only wants its view (app/navigate.js): it then comes without the
+	 * sidebar, which that page has and its stream keeps current.
+	 */
+	kept?: boolean;
 	conversations: readonly ChatSummary[];
 	/** Who is signed in: the sidebar's foot and Settings say so. */
 	viewer?: Viewer;
@@ -124,11 +130,40 @@ function StopReading({ language }: { language: Language }) {
 }
 
 /**
+ * The view that shows while the one asked for is on its way (app/navigate.js, which writes its title in): where the
+ * reader goes is there at once, its words a moment later.
+ */
+function ViewComing({ language }: { language: Language }) {
+	return (
+		<template id="view-coming">
+			<div id="view" class="view" data-coming>
+				<div class="page-column">
+					<header class="app-header">
+						<SidebarToggle language={language} />
+						<span class="thread-heading min-w-0 flex-1">
+							<span class="thread-heading-title" data-coming-title />
+						</span>
+					</header>
+					<main aria-busy="true">
+						<span class="motion-safe:animate-spin">
+							<LoaderIcon />
+						</span>
+					</main>
+					<StopReading language={language} />
+				</div>
+			</div>
+		</template>
+	);
+}
+
+/**
  * What every page shares, the shell: the head, the sidebar, the dialogs every page has and the toasts, around the
  * page's view. The view is one element, `#view`, with all that is a page's own: its column, the header's title over the
- * content, the panel beside it, its dialogs, and in its attributes its stream and its state.
+ * content, the panel beside it, its dialogs, and in its attributes its stream and its state. Going to another page, the
+ * shell stays and the view gives way to the other's (app/navigate.js).
  */
 export function Shell({
+	kept,
 	title,
 	conversations,
 	active,
@@ -242,24 +277,31 @@ export function Shell({
 				hx-sync="this:queue all"
 				hx-disinherit="hx-sync"
 				hx-ext="morph"
+				data-pages={APP_PAGE.source}
+				// What the shell is drawn from, but for the parts of it that are drawn again, and the build that drew it: where
+				// one differs from a page's, that page is loaded whole.
+				data-shell={etagOf(JSON.stringify([language, viewer?.email, viewer?.name, viewer?.picture, documents, apps]))}
+				data-build={assetVersion}
 				data-service-worker={`/sw.js?v=${assetVersion}`}
 			>
-				<aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
-					<Sidebar
-						conversations={conversations}
-						active={active}
-						notes={notes}
-						pageOpen={pageOpen}
-						documents={documents}
-						apps={apps}
-						projectOpen={projectOpen}
-						projectIn={projectIn}
-						viewer={viewer}
-						language={language}
-						timeZone={timeZone}
-						assetVersion={assetVersion}
-					/>
-				</aside>
+				{kept !== true && (
+					<aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false">
+						<Sidebar
+							conversations={conversations}
+							active={active}
+							notes={notes}
+							pageOpen={pageOpen}
+							documents={documents}
+							apps={apps}
+							projectOpen={projectOpen}
+							projectIn={projectIn}
+							viewer={viewer}
+							language={language}
+							timeZone={timeZone}
+							assetVersion={assetVersion}
+						/>
+					</aside>
+				)}
 
 				{/* Holds the view alone, so that one taking another's place has the browser style nothing else again. */}
 				<div class="stage">
@@ -300,8 +342,11 @@ export function Shell({
 						{dialogs}
 					</div>
 				</div>
+				<ViewComing language={language} />
 
-				<SettingsDialog language={language} theme={theme} viewer={viewer} />
+				<ShellPart part="settings" class="contents">
+					<SettingsDialog language={language} theme={theme} viewer={viewer} />
+				</ShellPart>
 				<SearchDialog language={language} />
 				<ThreadDialogs projects={projectsOf(notes, conversations)} language={language} />
 				<ConfirmDialog language={language} />

@@ -120,6 +120,13 @@ function release(recording) {
 	}
 }
 
+/** Gives up `recording`, which could not start: the message `why` says so under its composer. */
+function giveUp({ form }, why) {
+	session = undefined;
+	show(form, undefined);
+	say(form, copy(form, why));
+}
+
 async function start(form) {
 	clearStatus(form);
 	const recording = { form, chunks: [] };
@@ -129,9 +136,7 @@ async function start(form) {
 		recording.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 	} catch (error) {
 		if (session === recording) {
-			session = undefined;
-			show(form, undefined);
-			say(form, copy(form, microphoneError(error)));
+			giveUp(recording, microphoneError(error));
 		}
 		return;
 	}
@@ -157,13 +162,12 @@ async function start(form) {
 	} catch (error) {
 		console.error("dictation could not record", error);
 		release(recording);
-		session = undefined;
-		show(form, undefined);
-		say(form, copy(form, "microphoneFailed"));
+		giveUp(recording, "microphoneFailed");
 		return;
 	}
 	recording.startedAt = performance.now();
-	show(form, "recording");
+	// The composer it is for by now: a new chat's first message may have left while the browser asked (`view:open` below).
+	show(recording.form, "recording");
 	recording.limit = setTimeout(() => {
 		stop(recording);
 		say(recording.form, copy(recording.form, "atLimit"), "note");
@@ -306,7 +310,7 @@ document.addEventListener("view:leave", ({ target: left, detail: { to } }) => {
 	}
 });
 document.addEventListener("view:open", ({ target: opened, detail: { from } }) => {
-	if (session !== undefined && startedFrom(from, opened)) {
+	if (session !== undefined && startedFrom(from, opened) && from.contains(session.form)) {
 		const state = session.form.dataset.dictating;
 		session.form = composer();
 		show(session.form, state);

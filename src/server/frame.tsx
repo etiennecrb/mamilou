@@ -81,6 +81,7 @@ export async function frameOf(c: Context, conversations?: readonly ChatSummary[]
 	const my = me(c);
 	const language = languageOf(c);
 	return {
+		kept: c.req.header("App-Shell") === "kept",
 		conversations: conversations ?? (await my.list(language)),
 		viewer: await viewerOf(my),
 		documents: agent.computer,

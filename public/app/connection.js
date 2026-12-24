@@ -4,6 +4,7 @@ import { syncAsk } from "./cards.js";
 import { composer, composing, settlePending, syncEmpty, syncSend } from "./composer.js";
 import { unsaved } from "./forms.js";
 import { reconnect } from "./live.js";
+import { unfinished } from "./navigate.js";
 import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
 import { syncThreads, syncTitle } from "./sidebar.js";
@@ -66,13 +67,11 @@ document.addEventListener("visibilitychange", () => {
 export const pageStream = (event) => event.target === view();
 
 /**
- * Whether reloading would lose what the reader is writing: in the composer, a message's editor, a question's or an
- * approval's card, the page's content or the note in the panel, or a dialog.
+ * Whether reloading would lose something: what is on its way or half filled in on the page or one the reader went from,
+ * or what they are writing in the composer, a note or a dialog.
  */
 const wouldLose = () =>
-	composing() ||
-	editingNotes() ||
-	[...document.querySelectorAll("form[data-edit], form[data-ask], dialog[open] form")].some(unsaved);
+	unfinished() || composing() || editingNotes() || [...document.querySelectorAll("dialog[open] form")].some(unsaved);
 
 // A page loads again by itself only as the reader comes back to it, and never while they are writing something: when
 // Mamilou was updated since it opened, and draws for a newer page than it is, or when the sign-in ended meanwhile,
@@ -101,7 +100,7 @@ document.addEventListener("live:outdated", (event) => {
 const toaster = () => document.getElementById("toaster");
 const UNANSWERED = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 /** Whether a request answered with `status` got no answer of Mamilou's: 0 when nothing came back. */
-const unanswered = (status) => UNANSWERED.has(status);
+export const unanswered = (status) => UNANSWERED.has(status);
 const STREAM_GRACE_MS = 3000;
 // Coming back to the foreground, a phone wakes its network while the stream reconnects: what fails meanwhile is the
 // wake, not Mamilou. For a while after the page shows again or the device comes back online, nothing says she cannot
@@ -243,6 +242,7 @@ document.addEventListener("live:down", (event) => {
 	const { status } = event.detail ?? {};
 	if (status === 404) {
 		// What the page shows is gone for this reader: deleted, or a conversation its owner made private.
+		view().dataset.over = "";
 		location.assign("/");
 	} else if (status === 401 || status === 403) {
 		streamFailing = false;

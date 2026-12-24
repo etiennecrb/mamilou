@@ -1064,6 +1064,24 @@ test("a conversation's page says whether it shows it, only for one its reader re
 	assert.equal(calls.length, 2);
 });
 
+test("a page that stays is sent the next one as a browser that loads it is, but for the sidebar it has and the caret", async () => {
+	const app = createApp(
+		fake({
+			list: async () => [{ id: 1, title: "Groceries", ...MINE, pinned: false, archived: false }],
+			toolLabels: {},
+			notes: { read: async () => initialNotes() },
+		}),
+	);
+	const get = async (headers: Record<string, string>) =>
+		(await app.fetch(new Request("http://localhost/", { headers }))).text();
+	const loaded = await get({});
+	assert.match(loaded, /<div id="threads"[^>]*>.*Groceries/s);
+	assert.equal(
+		await get({ "App-Shell": "kept" }),
+		loaded.replace(/<aside id="sidebar".*?<\/aside>/s, "").replace(' autofocus=""', ""),
+	);
+});
+
 test("a missing page a person opens shows the app's error page, while htmx and other requests keep the plain status", async () => {
 	const app = createApp(fakeAgent().agent);
 	const page = await app.fetch(

@@ -1,8 +1,8 @@
 // The composer: what is typed and kept as a draft, the files a message takes, a message on its way until the transcript
 // has it, and the composer's place on the page. Its menus are app/composer-menus.js.
 //
-// What comes of a file or a message on its way is done in the composer it was for, `form`, in its own view, and only what
-// shows is done in the one shown.
+// A file or a message on its way goes on when the reader leaves its page (app/navigate.js): what comes of it is done in
+// the composer it was for, `form`, in its own view, and only what shows is done in the one shown.
 import { mouse } from "./browser.js";
 import { requestFailed } from "./connection.js";
 import { isAnswerForm, succeeded } from "./forms.js";

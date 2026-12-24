@@ -21,10 +21,10 @@ const frame = {
 } as const;
 
 test("a page with a parent names it for a swipe back, and the pages a swipe opens the sidebar on name none", async () => {
-	const app = await html(AppPage({ ...frame, path: "/apps/me/shopping", title: "Shopping", main: "" }));
+	const notes = { notes: [] } as never;
+	const app = await html(AppPage({ ...frame, notes, path: "/apps/me/shopping", title: "Shopping", main: "" }));
 	assert.match(app, /<div id="view" class="view"[^>]* data-back="\/apps"><div class="page-column">/);
 	// A connector's review stores nothing until confirmed: a stray swipe must not drop it.
-	const notes = { notes: [] } as never;
 	const review = await html(
 		ConnectorsPage({ ...frame, notes, path: "/connectors/reviews/3", title: "Review", main: "" }),
 	);
@@ -155,6 +155,42 @@ test("a conversation's page names the parts its stream keeps current, by what ea
 	assert.match(page, /<div id="entries" data-live="entries"><div class="transcript" data-empty="true"><\/div><\/div>/);
 	const parts = [...page.matchAll(/ data-live="([\w-]+)" data-etag="[\w-]{8}">/g)].map((match) => match[1]);
 	assert.deepEqual(parts, ["sidebar", "title", "progress", "thread-actions", "live", "spend", "panel"]);
+});
+
+test("a page says what is around its view, the same on each page until the reader or the language changes, and its build", async () => {
+	const around = {
+		...frame,
+		notes: { notes: [] } as never,
+		conversations: [{ id: 1, title: "Groceries", ...MINE }] as ChatSummary[],
+		viewer: { email: "me@localhost", name: "Me", pushKey: "key", connectors: [], modes: {}, owner: true, spend: 0 },
+		documents: true,
+		apps: true,
+	} as const;
+	const shellOf = (page: string) => /<body[^>]* data-shell="([\w-]{8})"/.exec(page)?.[1];
+	const conversation = (changed: object) => ConversationPage({ ...around, labels: {}, ...changed });
+	const home = await html(conversation({}));
+	const shell = shellOf(home);
+	assert.ok(shell !== undefined);
+	const app = await html(AppPage({ ...around, path: "/apps/me/shopping", title: "Shopping", main: "" }));
+	const open = await html(conversation({ open: { id: 1, view: view([user("Hi")]) }, theme: "dark" }));
+	for (const page of [app, open]) {
+		assert.equal(shellOf(page), shell);
+	}
+	const viewer = { ...around.viewer, name: "Alex" };
+	for (const changed of [{ language: "fr" }, { viewer }, { apps: false }]) {
+		assert.notEqual(shellOf(await html(conversation(changed))), shell, JSON.stringify(changed));
+	}
+	const updated = await html(conversation({ assetVersion: "next-build" }));
+	assert.equal(shellOf(updated), shell);
+	assert.match(home, /<body[^>]* data-build="test-build"/);
+	assert.match(updated, /<body[^>]* data-build="next-build"/);
+	// Every page the sidebar opens is one that takes the view's place.
+	const pages = new RegExp(/ data-pages="([^"]+)"/.exec(home)?.[1] ?? "");
+	const links = [...home.slice(home.indexOf("<aside"), home.indexOf("</aside>")).matchAll(/ href="(\/[^"]*)"/g)];
+	assert.ok(links.length > 5);
+	for (const [, path = ""] of links) {
+		assert.ok(path === "/" || pages.test(path), path);
+	}
 });
 
 test("a conversation with entries also focuses the composer", async () => {

@@ -392,11 +392,16 @@ document.addEventListener("click", (event) => {
 });
 
 // The server's HTML knows nothing of the reading: the answer's turn as it is drawn again, and its page as the reader
-// comes back to it, have the button say so at once.
-for (const drawn of ["live:drawn", "view:open"]) {
-	document.addEventListener(drawn, () => {
+// comes back to it, have the button say so at once. As they leave that page it says so no more, since the reading may
+// end meanwhile.
+for (const [said, isRead] of [
+	["live:drawn", true],
+	["view:open", true],
+	["view:leave", false],
+]) {
+	document.addEventListener(said, () => {
 		if (reading !== undefined) {
-			markButton(reading.answer, true);
+			markButton(reading.answer, isRead);
 		}
 	});
 }

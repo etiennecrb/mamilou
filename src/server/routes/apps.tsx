@@ -190,9 +190,10 @@ export function appRoutes(app: Hono<Env>): void {
 	app.get("/apps/:owner/:name", async (c) => {
 		const shown = appOf(c);
 		const main = await (<AppView app={shown} language={languageOf(c)} />).toString();
+		const [frame, notes] = await Promise.all([frameOf(c), me(c).notes.read()]);
 		return pageResponse(
 			c,
-			<AppPage {...(await frameOf(c))} path={`/apps/${shown}`} title={appName(shown)} main={raw(main)} />,
+			<AppPage {...frame} path={`/apps/${shown}`} notes={notes} title={appName(shown)} main={raw(main)} />,
 		);
 	});
 	app.post("/apps/:owner/:name/stream", (c) =>

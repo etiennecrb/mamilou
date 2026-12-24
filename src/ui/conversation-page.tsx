@@ -242,7 +242,8 @@ export function ConversationPage({
 			connectors={connectors === undefined ? undefined : { switches: connectors, post: at("connectors") }}
 			model={model === undefined ? undefined : { picker: model, post: at("model") }}
 			language={language}
-			autofocus
+			// A page that stays puts the caret where the reader goes on itself (app/main.js).
+			autofocus={frame.kept !== true}
 			dictation={dictation}
 		/>
 	);

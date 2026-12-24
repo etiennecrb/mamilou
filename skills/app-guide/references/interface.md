@@ -86,9 +86,9 @@ On an app's page, the swipe goes back to the Apps page instead.
   the text to the browser's maker, so nothing leaves the device; it is hidden when the device has no such voice
   for the answer's language. When the owner set up a cloud voice, it reads instead, through Mamilou's server, at a
   cost counted like messages, and it shows on every device; when it fails or a spending limit is reached, the
-  device's own voice reads the rest, if it has one. While it reads, «Arrêter la lecture» (“Stop reading”), above the
-  message box and in place of Read aloud, stops it; reading another answer, leaving the page or switching to another app
-  stops it too.
+  device's own voice reads the rest, if it has one. While it reads, «Arrêter la lecture» (“Stop reading”), at the
+  bottom of whichever page is open and in place of Read aloud, stops it; reading another answer or switching to another
+  app stops it too. Going to another page doesn't, except on an iPhone before iOS 26.2 or in a browser as old.
 - Among the actions under your last answer to the person's last message, or as a button under its error
   when you failed before answering, «Redemander» (“Ask again”) makes such a version with the same message, for
   another answer. It is offered only when your answer changed nothing beyond the conversation: not after
@@ -113,7 +113,8 @@ On an app's page, the swipe goes back to the Apps page instead.
   mic discards the recording, and a check takes Send's place:
   «Terminer et transcrire» (“Finish and transcribe”). The check, or a second press on the mic, stops it, and the text
   lands in the composer at the cursor, for the person to check and edit before sending: it is never sent on its own.
-  A recording stops by itself at 5 minutes.
+  A recording stops by itself at 5 minutes, and when the person goes to another page: its text waits in the composer it
+  was meant for.
   Without that setting, or in a browser that cannot record, there is no mic; a phone's keyboard can still dictate.
 - The composer's + button attaches files, up to 25 MB each, and holds the conversation's switches: «Utiliser les
   documents» (“Use the documents”), which gives it the family's documents or takes them away, then a connector each.

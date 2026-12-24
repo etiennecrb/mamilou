@@ -215,12 +215,7 @@ export function AppsPage(props: ListPageProps) {
  * conversations. A swipe to the right goes back to the Apps page. On a phone it opens as the panel does: a thin bar
  * that says App and closes it, then the screen over the rest.
  */
-export function AppPage({
-	path,
-	main,
-	title,
-	...frame
-}: Omit<ListPageProps, "notes"> & { notes?: NotesData; path: string }) {
+export function AppPage({ path, main, title, ...frame }: ListPageProps & { path: string }) {
 	return (
 		<Shell
 			{...frame}

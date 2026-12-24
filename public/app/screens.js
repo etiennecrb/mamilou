@@ -287,8 +287,9 @@ export async function mountScreen(box) {
 	const asked = box.dataset.screenSrc;
 	try {
 		const screen = await screenIn(box, asked);
-		// Another screen may have taken the box meanwhile.
-		if (box.dataset.screenSrc === asked) {
+		// Another screen may have taken the box meanwhile, or the reader gone to another page: this one is read again as they
+		// come back.
+		if (box.dataset.screenSrc === asked && document.contains(box)) {
 			show(box, screen);
 		}
 	} catch (error) {

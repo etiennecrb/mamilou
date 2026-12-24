@@ -16,8 +16,6 @@ const RETRY_MS = 500;
 const RETRY_MAX_MS = 30_000;
 /** A stream that says nothing for this long is gone, without a word: the server writes every 20 s (`KEEPALIVE_MS`). */
 const SILENT_MS = 45_000;
-/** The build this page came from, which its modules' address carries. */
-const BUILD = new URL(import.meta.url).pathname.split("/").at(-2);
 
 /** Says `name` on `target` as an event, which bubbles; whether no listener cancelled it. */
 export const say = (name, target, options) =>
@@ -38,7 +36,7 @@ const isMissing = (block) => !block.hasChildNodes();
 
 /** What `parts` show, as their stream is asked for. */
 function shown(parts) {
-	const fields = new URLSearchParams({ build: BUILD });
+	const fields = new URLSearchParams({ build: document.body.dataset.build });
 	for (const part of parts) {
 		if (isTranscript(part)) {
 			const blocks = blocksOf(part).filter((block) => !isMissing(block));

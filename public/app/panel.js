@@ -32,6 +32,8 @@ let panelOpener;
 // Whether the panel has an overview to go back to: a conversation's does; the Notes, Documents and a project's page's
 // panel has only the viewer and the note pane, even when the page opens with one of them, as /notes/<id> does.
 const hasOverview = () => panel()?.querySelector("[data-panel-overview]") != null;
+/** What leaving the viewer or the note pane shows: the overview, or nothing (`undefined`) when they opened alone. */
+const paneBehind = () => (isAlone() || !hasOverview() ? undefined : "overview");
 
 /** The panel as its view opens: a conversation's, beside it, is open or closed as the tab remembers. */
 export function openPanel() {
@@ -53,7 +55,7 @@ function syncPanel() {
 		button.setAttribute("aria-expanded", state === undefined ? "false" : "true");
 	}
 	for (const back of document.querySelectorAll("[data-panel-back]")) {
-		back.hidden = isAlone() || !hasOverview();
+		back.hidden = paneBehind() === undefined;
 	}
 	const sheet = panelCovers();
 	for (const region of [document.getElementById("sidebar"), panel()?.previousElementSibling]) {
@@ -68,7 +70,7 @@ function syncPanel() {
 const LEAVING = { viewer: closeFile, note: closeNote, screen: closeScreen };
 
 /** Shows the panel's overview, its viewer, its note pane or its screen pane, or closes it (`undefined`). */
-function setPanel(state) {
+function showPane(state) {
 	if (paneOpen() !== state) {
 		LEAVING[paneOpen()]?.();
 	}
@@ -82,14 +84,20 @@ function setPanel(state) {
 		}
 		view().dataset.panel = state;
 	}
-	// Only a conversation's panel, which has an overview, is remembered: the viewer alone on a note's or a project's page
-	// leaves the conversations' as it was.
+	syncPanel();
+}
+
+/**
+ * Shows `state` as the reader asked, which the tab remembers: only a conversation's panel, which has an overview, since
+ * the viewer alone on a note's or a project's page leaves the conversations' as it was.
+ */
+function setPanel(state) {
+	showPane(state);
 	if (hasOverview() && state !== undefined && !isAlone() && panelBeside()) {
 		remember(PANEL_KEY, "open");
 	} else if (hasOverview() && state === undefined) {
 		remember(PANEL_KEY, undefined);
 	}
-	syncPanel();
 }
 
 /** The pane of the panel each of its states shows. */
@@ -153,7 +161,7 @@ function backToOverview() {
 
 /** Leaves the viewer or the note pane: back to the overview, or closed when it opened on a closed panel. */
 export function leaveViewer() {
-	if (isAlone() || !hasOverview()) {
+	if (paneBehind() === undefined) {
 		closePanel();
 	} else if (panel().contains(document.activeElement)) {
 		backToOverview();
@@ -182,7 +190,7 @@ besideQuery.addEventListener("change", syncPanel);
 // takes their place, or nothing.
 document.addEventListener("view:leave", () => {
 	if (paneOpen() === "viewer" || paneOpen() === "screen") {
-		leaveViewer();
+		showPane(paneBehind());
 	}
 	panelOpener = undefined;
 });
@@ -287,8 +295,6 @@ document.addEventListener("click", (event) => {
 const NOTE_PATH = /^\/notes\/(\d{1,15})$/;
 const noteRegion = () => document.getElementById("note-panel");
 const notesPage = () => document.getElementById("notes-main")?.dataset.refresh === "/notes/main";
-// The note last asked for: a slower answer for an earlier one is not swapped in over it.
-let noteWanted;
 
 /** The id of the note a link goes to, or `undefined` when it goes anywhere else. */
 function noteLinked(link) {
@@ -315,18 +321,17 @@ function noteAddress(id) {
 	}
 }
 
-/** Puts `html` in the place of the note's region, whose stream goes with it, and the new one's comes. */
-function swapNote(html) {
-	htmx.swap(noteRegion(), html, { swapStyle: "outerHTML" });
+/** Puts `html` in the place of a note's `region`, whose stream goes with it, and the new one's comes. */
+function swapNote(region, html) {
+	htmx.swap(region, html, { swapStyle: "outerHTML" });
 	syncStreams();
 }
 
-/** Closes the note's region, and its stream with it. */
+/** Has an empty region in the place of the note's: its stream goes with it, and what was on its way for it. */
+const clearNote = () => swapNote(noteRegion(), '<div id="note-panel"></div>');
+
 function closeNote() {
-	noteWanted = undefined;
-	if (noteRegion()?.dataset.noteId !== undefined) {
-		swapNote('<div id="note-panel"></div>');
-	}
+	clearNote();
 	noteAddress(undefined);
 	markOpenNote();
 }
@@ -340,24 +345,25 @@ function openNote(id, opener) {
 	setAlone(openedAlone(opener));
 	const fromPanel = box.contains(opener);
 	if (noteRegion().dataset.noteId !== id) {
-		noteWanted = id;
 		// The note open until now leaves with its stream and its id, as closing it does, so no snapshot of it comes in
 		// while the next one loads, and a failed load does not pass for it.
-		swapNote('<div id="note-panel"></div>');
+		clearNote();
+		// The note comes in the place made for it, in a page the reader left meanwhile too: gone once another was opened.
+		const region = noteRegion();
 		markupAt(`/notes/${id}/panel`).then(
 			(html) => {
-				if (noteWanted === id) {
-					swapNote(html);
+				if (region.isConnected) {
+					swapNote(region, html);
 					markOpenNote();
 				}
 			},
 			(error) => {
 				console.error("could not open the note", error);
-				if (noteWanted === id) {
+				if (region.isConnected) {
 					const failed = document.createElement("p");
 					failed.className = "panel-empty";
 					failed.textContent = pane.querySelector("[data-note-scroll]").dataset.failed ?? "";
-					noteRegion()?.replaceChildren(failed);
+					region.replaceChildren(failed);
 					fetchFailed(error);
 				}
 			},
@@ -386,9 +392,9 @@ document.addEventListener("click", (event) => {
 	}
 });
 
-// A note deleted for good from its own pane closes it.
-document.addEventListener("note-gone", () => {
-	if (paneOpen() === "note") {
+// A note deleted for good from its own pane closes it, but not that of a page the reader went to meanwhile.
+document.addEventListener("note-gone", ({ target }) => {
+	if (paneOpen() === "note" && panel().contains(target)) {
 		closePanel();
 	}
 });
