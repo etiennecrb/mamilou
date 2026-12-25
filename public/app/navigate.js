@@ -108,20 +108,23 @@ document.addEventListener("htmx:configRequest", ({ detail: { elt, headers } }) =
 });
 
 // An answer that sends the reader on, a new chat's first message to the conversation it made say, ends the view it was
-// asked from (`data-over`, where it goes): it is not one to come back to. Once they left that view, it sends them
-// nowhere.
+// asked from (`data-over`, where it goes): it is not one to come back to. The answer to deleting what
+// the view shows says that too (`data-deleted`). Once they left that view, it sends them nowhere.
 const askedFrom = new WeakMap();
 document.addEventListener("htmx:beforeSend", ({ detail: { elt, xhr } }) => {
 	askedFrom.set(xhr, viewOf(elt) ?? view());
 });
 document.addEventListener("htmx:beforeOnLoad", (event) => {
-	const { xhr } = event.detail;
+	const { xhr, pathInfo } = event.detail;
 	const from = askedFrom.get(xhr);
 	const to = xhr.getResponseHeader("HX-Redirect");
 	if (from === undefined || to === null) {
 		return;
 	}
 	from.dataset.over = to;
+	if (pathInfo.requestPath === `${from.dataset.path}/delete`) {
+		from.dataset.deleted = "";
+	}
 	if (from !== view() || from.dataset.path !== location.pathname) {
 		event.preventDefault();
 	}

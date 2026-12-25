@@ -34,7 +34,7 @@ import { say, syncStreams } from "./live.js";
 import { applyPageFilter } from "./notes.js";
 import { syncReading } from "./notifications.js";
 import { syncTheme } from "./settings.js";
-import { restoreSidebarScroll, showOpenRow, syncAround, syncThreads, syncTitle } from "./sidebar.js";
+import { restoreSidebarScroll, showOpenRow, sidebarCovers, syncAround, syncThreads, syncTitle } from "./sidebar.js";
 import { announce, openPlace, reopenDetails } from "./transcript.js";
 import { watchClips } from "./usage.js";
 import { view } from "./view.js";
@@ -43,9 +43,12 @@ import { view } from "./view.js";
  * Puts the focus where the reader goes on, in the view that opens after the one it comes `from`. The caret is in the
  * composer on every page that has one, a new chat or a thread reopened to continue it; but on a phone, whose keyboard
  * would come up over what the reader came to read, only in a new chat, or if it was there already. Elsewhere the page's
- * title has it, which tells a screen reader where it is.
+ * title has it, which tells a screen reader where it is. Under the sidebar left open over it, nothing in the view does.
  */
 function focusView(from) {
+	if (sidebarCovers()) {
+		return;
+	}
 	const shown = view();
 	const text = composer()?.elements.text;
 	const writes = shown.dataset.empty === "true" || document.activeElement === text;
