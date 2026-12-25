@@ -15,7 +15,7 @@
 // timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
 // press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
 // composer's pill on one line beside an answer's Stop, an answer's button tapped while the composer is open, what Back
-// closes, a conversation with long content that slides
+// closes, the sidebar a deleted thread leaves open, a conversation with long content that slides
 // nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person
 // removed from the family once their address was typed, in a dialog whose list shows when more is below, and the notice
 // that says so, which a finger pushes up and away. What a context changes is its own, but for the faux apps service's
@@ -2654,6 +2654,59 @@ async function checkBack({ context, base, path, name, at, check }) {
 	);
 }
 
+/**
+ * On a phone, a thread deleted from the sidebar leaves it open: another than the page's, the one under it next, whose
+ * menu still opens, or the page's own, over whatever takes its place, and with no caret under it, which would bring the
+ * keyboard up. A link in it still closes it.
+ */
+async function checkDeleting({ context, base, name, at, check }) {
+	at("deleting threads from a phone's sidebar");
+	const others = [];
+	for (const text of ["The last thread to delete", "Another thread to delete"]) {
+		const { headers } = await post(base, "/new/messages", { text, requestId: randomUUID() });
+		others.unshift(headers.get("hx-redirect"));
+	}
+	const page = await send(context, base, "A thread to delete");
+	const own = new URL(page.url()).pathname;
+	const rowOf = (path) => page.locator(`#threads li:has(> a[href="${path}"])`);
+	/** Deletes the thread at `path` by its row's menu: what shows once its row has gone. */
+	const remove = async (path) => {
+		await press(rowOf(path).first().locator(".thread-menu > button"));
+		// Once it shows, as Basecoat takes no press on an item before, but not aimed at: the sheet may still be rising.
+		// Found and pressed in one go: a list drawn in between may make another item of the one found.
+		const item = '.dropdown-menu > [data-popover][aria-hidden="false"] [data-delete]';
+		await page.locator(item).waitFor({ timeout: 10_000 });
+		await page.evaluate((selector) => document.querySelector(selector).click(), item);
+		await page.locator("[data-delete-confirm]").click({ timeout: 10_000 });
+		await rowOf(path).first().waitFor({ state: "detached", timeout: 10_000 });
+		await page.waitForURL((url) => url.pathname !== path, { timeout: 10_000 });
+		await idle(page);
+		await page.waitForTimeout(300);
+		return state();
+	};
+	const state = () =>
+		page.evaluate(() => ({
+			path: location.pathname,
+			sidebar: document.getElementById("sidebar").getAttribute("aria-hidden") === "false",
+			under: document.getElementById("view").contains(document.activeElement),
+			dialog: document.querySelector("dialog[open]") !== null,
+		}));
+	await press(page.locator("#view .main-sidebar-toggle"));
+	const deleted = [await remove(others[0]), await remove(others[1]), await remove(own)];
+	await press(page.locator('#sidebar a[href="/notes"]'));
+	await page.waitForURL(`${base}/notes`, { timeout: 10_000 });
+	await idle(page);
+	const followed = await state();
+	await page.close();
+	check(
+		`${name}: threads deleted one after the other from the sidebar, the open one too, leave it open, and a link closes it`,
+		deleted[1].path === own &&
+			deleted.every(({ sidebar, under, dialog }) => sidebar && !under && !dialog) &&
+			!followed.sidebar,
+		JSON.stringify({ deleted, followed }),
+	);
+}
+
 /** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
@@ -3486,6 +3539,8 @@ async function sweep(
 	});
 	if (narrow) {
 		await checkBack({ context: unworked, base, path: withLength, name, at, check });
+		// In turns: the page goes from the thread it deletes to the next one, which another context may be deleting.
+		await withApp(context, () => checkDeleting({ context: unworked, base, name, at, check }));
 	}
 	await noting.close();
 

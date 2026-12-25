@@ -563,7 +563,7 @@ function swiped(direction) {
 }
 
 /** Whether the sidebar is over the page, as it opens on a narrow screen: on a wide one it stays beside it. */
-const sidebarCovers = () => !isWide() && sidebar.getAttribute("aria-hidden") === "false";
+export const sidebarCovers = () => !isWide() && sidebar.getAttribute("aria-hidden") === "false";
 
 /** Goes from the panel's file or note back to the overview it was opened from, else closes the panel. */
 function leavePane() {
@@ -675,10 +675,11 @@ window.addEventListener("pageshow", () => {
 	delete view().dataset.leaving;
 });
 
-// The sidebar over the page closes as the reader goes to another, however they do: a link in it closes it by itself.
+// The sidebar over the page closes as the reader goes to another, however they do: a link in it closes it by itself. It
+// stays when they go nowhere themselves: they deleted from it what the page showed, whose answer opens another.
 document.addEventListener("view:leave", ({ target: left }) => {
 	delete left.dataset.leaving;
-	if (sidebarCovers()) {
+	if (sidebarCovers() && left.dataset.deleted === undefined) {
 		closeSidebar();
 	}
 });
