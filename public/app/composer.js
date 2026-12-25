@@ -301,39 +301,65 @@ export function focusComposer() {
 // on to a button, the +, or a message's editor keeps it open, so the transcript's end never moves for a moment. Safari
 // on iOS focuses no button on a tap, so the blur a press inside the composer causes, as on the +, keeps it open too,
 // until a press elsewhere finds the focus nowhere. The press counts until its click, or the blur it caused.
+// Folding moves the end of the transcript, and a tap whose button moved from under it clicks nothing: so it waits for
+// the click, which follows the blur at once on a touch screen, and a press on a control folds only as it clicks, or as
+// it turns out to be a scroll.
+const CONTROL = "a, button, input, label, select, summary, textarea";
 let pressedInside = false;
-document.addEventListener(
-	"click",
-	() => {
-		pressedInside = false;
-	},
-	true,
-);
+let folding;
+function foldAfterClick(form) {
+	clearTimeout(folding);
+	folding = setTimeout(() => {
+		delete form.dataset.open;
+	});
+}
+/** The composer, when `event` is outside it and the focus is nowhere. */
+function leftBy(event) {
+	const form = composer();
+	const focused = document.activeElement;
+	return form && !form.contains(event.target) && (focused === null || focused === document.body) ? form : undefined;
+}
+for (const type of ["click", "pointercancel"]) {
+	document.addEventListener(
+		type,
+		(event) => {
+			pressedInside = false;
+			const form = leftBy(event);
+			if (form) {
+				foldAfterClick(form);
+			}
+		},
+		true,
+	);
+}
 document.addEventListener(
 	"pointerdown",
 	(event) => {
-		const form = composer();
-		pressedInside = form?.contains(event.target) === true;
-		const focused = document.activeElement;
-		if (form && !pressedInside && (focused === null || focused === document.body)) {
+		pressedInside = composer()?.contains(event.target) === true;
+		const form = leftBy(event);
+		if (form && !event.target.closest?.(CONTROL)) {
 			delete form.dataset.open;
 		}
 	},
 	true,
 );
-function syncOpen(event) {
+document.addEventListener("focusin", (event) => {
+	clearTimeout(folding);
 	const form = composer();
-	if (form && event.type === "focusin" && event.target === form.elements.text) {
+	if (form && event.target === form.elements.text) {
 		form.dataset.open = "";
-	} else if (form && event.type === "focusout" && event.relatedTarget === null) {
-		if (!pressedInside) {
-			delete form.dataset.open;
-		}
-		pressedInside = false;
 	}
-}
-document.addEventListener("focusin", syncOpen);
-document.addEventListener("focusout", syncOpen);
+});
+document.addEventListener("focusout", (event) => {
+	const form = composer();
+	if (!form || event.relatedTarget !== null) {
+		return;
+	}
+	if (!pressedInside) {
+		foldAfterClick(form);
+	}
+	pressedInside = false;
+});
 document.addEventListener("view:leave", () => {
 	delete composer()?.dataset.open;
 });

@@ -14,7 +14,8 @@
 // words, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
 // timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
 // press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
-// composer's pill on one line beside an answer's Stop, what Back closes, a conversation with long content that slides
+// composer's pill on one line beside an answer's Stop, an answer's button tapped while the composer is open, what Back
+// closes, a conversation with long content that slides
 // nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person
 // removed from the family once their address was typed, in a dialog whose list shows when more is below, and the notice
 // that says so, which a finger pushes up and away. What a context changes is its own, but for the faux apps service's
@@ -3163,6 +3164,10 @@ async function sweep(
 	await page.focus("#composer textarea[name=text]");
 	const focusedRows = await rows();
 	await page.evaluate(() => document.activeElement?.blur());
+	// It folds just after the blur, so that a tap which caused it clicks first.
+	await page
+		.waitForFunction(() => document.getElementById("composer").dataset.open === undefined, null, { timeout: 5000 })
+		.catch(() => {});
 	const restingRows = await rows();
 	check(
 		`${name}: the composer's buttons sit below its text once focused${restingRows.phone ? ", beside it at rest" : ""}`,
@@ -4516,6 +4521,61 @@ async function sweep(
 		JSON.stringify(still),
 	);
 	await lengthy.close();
+
+	// A phone's composer, open and empty, folds into its pill once the focus goes nowhere, and the transcript's end moves
+	// down with it: a tap on the last answer's "Back to the start" must have clicked by then. Safari on iOS focuses no
+	// button on a tap, and looks again for what is under the finger as it lifts: the events here are what it sends, since
+	// a tap of the driver's focuses the button. Tapped with the text focused, then with the composer open and the focus
+	// nowhere already, as the + leaves it.
+	if (coarse && narrow) {
+		at("tapping an answer's button while the composer is focused");
+		const tapping = await open(context, `${base}${withLength}`, watch);
+		const tapStart = (focused) =>
+			tapping.evaluate(async (focused) => {
+				const scroller = document.getElementById("scroller");
+				const form = document.getElementById("composer");
+				const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+				const press = (node, type) =>
+					node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch" }));
+				form.elements.text.value = "";
+				form.elements.text.focus();
+				if (!focused) {
+					press(document.getElementById("composer-menu-trigger"), "pointerdown");
+					document.activeElement.blur();
+				}
+				await settle();
+				scroller.scrollTop = scroller.scrollHeight;
+				await settle();
+				const button = [...document.querySelectorAll("#entries [data-to-start]")].at(-1);
+				const box = button.getBoundingClientRect();
+				const under = () =>
+					document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("[data-to-start]");
+				const open = form.dataset.open !== undefined;
+				let clicked = false;
+				button.addEventListener("click", () => {
+					clicked = true;
+				});
+				press(button, "pointerdown");
+				press(button, "pointerup");
+				await new Promise((resolve) => setTimeout(resolve, 30));
+				const pressed = under();
+				pressed?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+				document.activeElement?.blur();
+				if (pressed && under() === pressed) {
+					pressed.click();
+				}
+				await settle();
+				return { open, clicked, folded: form.dataset.open === undefined };
+			}, focused);
+		const whileFocused = await tapStart(true);
+		const whileOpen = await tapStart(false);
+		check(
+			`${name}: a tap on an answer's button clicks it, and only then folds the open composer`,
+			[whileFocused, whileOpen].every(({ open, clicked, folded }) => open && clicked && folded),
+			JSON.stringify({ whileFocused, whileOpen }),
+		);
+		await tapping.close();
+	}
 
 	// On a touch screen, a swipe to the right on an app's page goes back to the Apps page, as iOS's own back gesture
 	// would, and there, with nowhere to go back to, it opens the sidebar. The touches are plain events with their
