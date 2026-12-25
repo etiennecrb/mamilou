@@ -814,7 +814,10 @@ test("a panel file's menu adds it to the documents, as a version when the name i
 			}),
 		);
 	const fresh = await menu(upload, emptyLibrary());
-	assert.match(fresh, /<div class="dropdown-menu panel-item-action"><button[^>]*aria-label="Actions for lease\.pdf"/);
+	assert.match(
+		fresh,
+		/<div class="dropdown-menu panel-item-action"[^>]*><button[^>]*aria-label="Actions for lease\.pdf"/,
+	);
 	assert.match(
 		fresh,
 		/hx-post="\/c\/4\/library" hx-vals="[^"]*&quot;mode&quot;:&quot;separate&quot;[^"]*" hx-swap="none"><svg[^>]*>.*?<\/svg>Add to documents</,

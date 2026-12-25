@@ -7,7 +7,8 @@ import { EllipsisIcon } from "./icons.tsx";
  * names its trigger (`<id>-trigger`) and popover (`<id>-popover`), `menu` the list the trigger controls. A header's
  * menu has a `tooltip`, on the side its menu opens, where there is room for it; a row's has none, since a tooltip at
  * a row's end widens a scrolling sidebar. A `note` is quiet text above the items, which describes the list to a
- * screen reader.
+ * screen reader. The whole has an id too (`<id>-dropdown`), for the morphs to keep it together: once a row went, the
+ * next one's button would end up in the menu of the one gone, and open nothing.
  */
 export function ActionsMenu({
 	id,
@@ -40,6 +41,7 @@ export function ActionsMenu({
 	return (
 		<div
 			class={extra === undefined ? "dropdown-menu" : `dropdown-menu ${extra}`}
+			id={`${id}-dropdown`}
 			data-keep-mobile-sidebar-open={keepSidebar}
 		>
 			<button

@@ -60,7 +60,7 @@ test("the Apps page shows the viewer's own apps, each shared or theirs alone, th
 	);
 	assert.match(
 		out,
-		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family--shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu">/,
+		/<ul class="app-tiles" aria-labelledby="apps-family"><li class="app-tile" id="app-family--shopping"><span class="app-tile-icon"><svg[^>]*>.*?<\/svg><\/span><a class="app-tile-link" href="\/apps\/family\/shopping">Shopping<\/a><p class="app-tile-description">The shopping list: what to buy, ticked once bought\.<\/p><span class="text-xs text-muted-foreground">By the family<\/span><code class="app-tile-address">family\/shopping<\/code><div class="dropdown-menu app-tile-menu"[^>]*>/,
 	);
 	assert.match(out, /id="app-zoe-4k2--chores">.*?By Zoé<\/span>/s, "another person's, by their name");
 	assert.match(out, /id="app-marie--films">.*?By marie<\/span>/s, "someone outside the family, by their login");
