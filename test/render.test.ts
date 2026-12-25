@@ -819,7 +819,7 @@ test("the page's one message menu copies a message and edits it, in both languag
 	const menu = await html(MessageMenu({ language: "en" }));
 	assert.match(
 		menu,
-		/<div class="dropdown-menu held-menu message-menu"><button[^>]*id="message-actions-trigger"[^>]*aria-controls="message-menu"[^>]*aria-label="Message actions">[\s\S]*?<div role="menu" id="message-menu"[^>]*><button type="button" role="menuitem" data-copy="" data-copied-label="Copied"><svg[^>]*>[\s\S]*?<\/svg>Copy message<\/button><button type="button" role="menuitem" data-message-edit="true"><svg[^>]*>[\s\S]*?<\/svg>Edit message<\/button><\/div>/,
+		/<div class="dropdown-menu held-menu message-menu"[^>]*><button[^>]*id="message-actions-trigger"[^>]*aria-controls="message-menu"[^>]*aria-label="Message actions">[\s\S]*?<div role="menu" id="message-menu"[^>]*><button type="button" role="menuitem" data-copy="" data-copied-label="Copied"><svg[^>]*>[\s\S]*?<\/svg>Copy message<\/button><button type="button" role="menuitem" data-message-edit="true"><svg[^>]*>[\s\S]*?<\/svg>Edit message<\/button><\/div>/,
 	);
 	const french = await html(MessageMenu({ language: "fr" }));
 	assert.match(french, /aria-label="Actions du message"/);
@@ -831,7 +831,7 @@ test("the page's one answer menu comes empty, with a line for how long the work 
 	const menu = await html(AnswerMenu({ language: "en" }));
 	assert.match(
 		menu,
-		/<div class="dropdown-menu held-menu answer-menu"><button[^>]*id="answer-actions-trigger"[^>]*aria-controls="answer-menu"[^>]*aria-label="More">[\s\S]*?<div data-popover="true"[^>]*data-side="top" data-align="start"><p class="menu-note" id="answer-actions-note"><\/p><div role="menu" id="answer-menu"[^>]*aria-describedby="answer-actions-note"><\/div>/,
+		/<div class="dropdown-menu held-menu answer-menu"[^>]*><button[^>]*id="answer-actions-trigger"[^>]*aria-controls="answer-menu"[^>]*aria-label="More">[\s\S]*?<div data-popover="true"[^>]*data-side="top" data-align="start"><p class="menu-note" id="answer-actions-note"><\/p><div role="menu" id="answer-menu"[^>]*aria-describedby="answer-actions-note"><\/div>/,
 	);
 });
 

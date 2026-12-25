@@ -1427,7 +1427,7 @@ test("a row keeps its menu beside its name, under which it says it ended, or tha
 	);
 	assert.match(
 		page,
-		/<header class="routine-head"><h3 class="routine-title">.*<span>Billetterie ASVEL – Paris Basketball \(13 décembre\)<\/span><\/h3><div class="dropdown-menu">/,
+		/<header class="routine-head"><h3 class="routine-title">.*<span>Billetterie ASVEL – Paris Basketball \(13 décembre\)<\/span><\/h3><div class="dropdown-menu"[^>]*>/,
 	);
 	assert.match(
 		page,

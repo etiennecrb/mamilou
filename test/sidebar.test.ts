@@ -367,7 +367,7 @@ test("a running thread's row shows a spinner in its menu button's place", async 
 	);
 	assert.match(
 		out,
-		/<span>Occupée<\/span><\/a><span class="thread-spinner" role="img" aria-label="En cours"><svg[^>]*>.*?<\/svg><\/span><div class="dropdown-menu thread-menu"/s,
+		/<span>Occupée<\/span><\/a><span class="thread-spinner" role="img" aria-label="En cours"><svg[^>]*>.*?<\/svg><\/span><div class="dropdown-menu thread-menu" id="thread-\d+-dropdown"/s,
 	);
 	assert.equal(out.match(/thread-spinner/g)?.length, 1, "an idle thread has no spinner");
 });

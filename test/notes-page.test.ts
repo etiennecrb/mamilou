@@ -91,7 +91,7 @@ test("a note's pane names it in its header, says whose it is, and keeps its acti
 	const own = await view(films);
 	assert.match(
 		own,
-		/<header class="note-head"><h3 class="note-title">Films<button class="btn inline-edit"[^>]*><svg.*?<\/svg><\/button><\/h3><div class="dropdown-menu"><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="note-3-menu-trigger"[^>]*aria-label="Note actions"/,
+		/<header class="note-head"><h3 class="note-title">Films<button class="btn inline-edit"[^>]*><svg.*?<\/svg><\/button><\/h3><div class="dropdown-menu"[^>]*><button type="button" class="btn" data-variant="ghost" data-size="icon-sm" id="note-3-menu-trigger"[^>]*aria-label="Note actions"/,
 	);
 	assert.match(own, /<\/header><span class="note-whose-chip">Yours<\/span>/);
 	for (const action of ["archive", "share", "trash"]) {
