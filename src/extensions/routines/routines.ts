@@ -15,9 +15,11 @@ import {
 	defineDoc,
 	defineDocFamily,
 	type Harness,
+	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
+import { withDeltas } from "../../shared/scan.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visible, visibleLine } from "../../shared/text.ts";
 import { isRule, nextDue, RoutineError, type Rule } from "./routine-rules.ts";
@@ -227,6 +229,24 @@ export async function forgetInRoutines(tx: Tx, ids: ReadonlySet<number>): Promis
 			markErased(doc);
 		}
 	}
+}
+
+/**
+ * For a start's commit that forgets erased conversations (`forgetAtStart` in `forget.ts`): what it calls, before its
+ * first table write, to have the routines and their runs stored whole when `storage` keeps an older revision, which may
+ * still name one: Pi Durable then drops those.
+ */
+export async function wholeRoutines(storage: Storage, context: Context): Promise<(tx: Tx) => Promise<void>> {
+	const routines = await withDeltas(storage, Routines.definition.kind, context);
+	const runs = await withDeltas(storage, RoutineRuns.definition.kind, context);
+	return async (tx) => {
+		if (routines.length > 0) {
+			markErased(await tx.doc(Routines));
+		}
+		for (const routine of runs) {
+			markErased(await tx.doc(RoutineRuns, routine, null));
+		}
+	};
 }
 
 /**
