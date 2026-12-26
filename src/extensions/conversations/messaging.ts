@@ -1,6 +1,6 @@
 // What a person's messages and decisions become: the input that goes to the model (`framing.ts`), unless a limit keeps
-// it (`withholding.ts`); the first message's title; a card's answer, and a queued message moved up; then the watch on
-// each answer (`answer-watch.ts`).
+// it (`withholding.ts`); the first message's title; a card's answer, and a queued message moved up. The app watches for
+// each answer (`watchAnswer`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
@@ -15,44 +15,34 @@ import {
 	type SubmissionId,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { answerWatch, steerRequest } from "../../agent/answer-watch.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import type { Language } from "../../shared/language.ts";
-import type { NoteChange } from "../notes/note-changes.ts";
-import type { notifier } from "../notifications/push.ts";
-import type { Charger } from "../usage/charging.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { inputOf, summaryOf } from "./message-kinds.ts";
-import { MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
-import { recaps } from "./recap.ts";
+import { MESSAGE, type MessageData, type ModelSwitch } from "./message-model.ts";
 import { storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, sentBefore } from "./transcript.ts";
-import { LimitReached, type WithholdingDeps, withholdIn, withholding } from "./withholding.ts";
+import { LimitReached, withholdIn, withholding } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 
 /** How long a title request may take before the conversation keeps its first-message title. */
 export const TITLE_TIMEOUT_MS = 20_000;
 
-/** A note's change as the transcript says it, in counts, above the message that told the model (`MessageData`). */
-function shownChange(change: NoteChange): NoteChangeShown {
-	return {
-		id: change.id,
-		title: change.title,
-		ticked: change.ticked.length,
-		unticked: change.unticked.length,
-		lines: change.known ? change.added.length + change.removed.length : -1,
-	};
-}
+/** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
+export const steerRequest = (id: SubmissionId) => `steer:${id}`;
 
 /** A message from the composer: its text, and its files, by hash and the name each was picked under. */
 export type OutgoingMessage = { text: string; files: readonly { sha: string; name: string }[] };
 
 /** What the messenger works with: the open Harness and stored files, the model, and what the agent knows of a chat. */
-type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls" | "keepInProject"> & {
+type MessengerDeps = Pick<
+	ConversationsNeeds,
+	"messages" | "owner" | "limits" | "changedNotes" | "people" | "keepInProject" | "chargeTitle" | "watchAnswer"
+> & {
 	harness: Harness;
 	store: FileStore;
 	/** The Harness clock. */
@@ -60,23 +50,13 @@ type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls" | "keepInProj
 	timeZone: string;
 	/** Whether a sandbox runs the coding tools: a message's files then go in its workspace, and its project's library. */
 	computer: boolean;
-	/** The model titles and recaps are asked of, and the ledger's charge, which bills them to their conversation. */
+	/** The model titles are asked of. */
 	models: Models;
 	model: Model<Api>;
-	charge: Charger;
-	/** The family's limits (`withholding.ts`). */
-	limits: WithholdingDeps["limits"];
-	/** The owner's address: a limit's notice to them points to the usage page. */
-	owner: string;
-	/** Whether `person` was removed from the family and their removal is not over (`removal.ts`). */
-	leaving(person: string): Promise<boolean>;
-	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
+	/** Aborted when the app closes, so a title request in flight does not outlive it. */
 	closing: AbortSignal;
-	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
-	/** Whether a turn is at rest on its cards, for who waits on it (`answer-watch.ts`). */
-	cards: Parameters<typeof answerWatch>[0]["cards"];
-	/** The first question a turn waits on, for the same (`answer-watch.ts`). */
-	questionWaiting: Parameters<typeof answerWatch>[0]["questionWaiting"];
+	/** Logs what failed, but for what closing the app cut short: that is not a failure worth a line in the log. */
+	logFailure: (what: string, error: unknown) => void;
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
@@ -110,11 +90,20 @@ type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls" | "keepInProj
 export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
-	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner, leaving } = deps;
+	const { harness, store, now, timeZone, computer, models, model, closing, limits, owner, logFailure } = deps;
+	const { changedNotes, people, watchAnswer } = deps;
 	const { quoteOf, payerOf } = deps.messages;
 	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel, openCards, cardsClosed } =
 		deps.conversations;
-	const { contentOf, framed, framedAnswer } = framing({ harness, store, now, timeZone, computer, threadOf });
+	const { contentOf, framed, framedAnswer } = framing({
+		store,
+		now,
+		timeZone,
+		computer,
+		threadOf,
+		changedNotes,
+		people,
+	});
 	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({
 		harness,
 		now,
@@ -122,39 +111,9 @@ export function messenger(deps: MessengerDeps) {
 		owner,
 		messages: deps.messages,
 	});
-	const { recapTurn } = recaps({
-		models,
-		model,
-		charge,
-		payerLeaves: async (id, message) => {
-			const payer = payerOf(message, threadOwner(await threadOf(id)));
-			return payer !== undefined && (await leaving(payer));
-		},
-		closing,
-		logFailure,
-		calls: deps.calls,
-	});
-	const { watchAnswer, ...watch } = answerWatch({
-		cards: deps.cards,
-		questionWaiting: deps.questionWaiting,
-		harness,
-		owner,
-		notifications: deps.notifications,
-		threadOf,
-		titleOf,
-		recapTurn,
-		logFailure,
-	});
 
 	// Conversations whose title request is running, so two quick messages do not ask the model twice.
 	const naming = new Set<ConversationId>();
-
-	/** Log what failed, but for what closing the app cut short: that is not a failure worth a line in the log. */
-	function logFailure(what: string, error: unknown) {
-		if (!closing.aborted) {
-			console.error(what, error);
-		}
-	}
 
 	/**
 	 * Ask the model for a title. The message is already on its way, and the sidebar and header keep the first line of it
@@ -173,13 +132,7 @@ export function messenger(deps: MessengerDeps) {
 				return;
 			}
 			const signal = AbortSignal.any([closing, AbortSignal.timeout(TITLE_TIMEOUT_MS)]);
-			const title = await generateTitle(
-				models,
-				model,
-				text,
-				signal,
-				charge("title", { conversation: conversation.id }),
-			);
+			const title = await generateTitle(models, model, text, signal, deps.chargeTitle(conversation.id));
 			if (title === undefined) {
 				return;
 			}
@@ -273,7 +226,7 @@ export function messenger(deps: MessengerDeps) {
 		const earlier = (await lastMessageAt(conversation)) !== undefined;
 		const framing = await framed(conversation, person, await contentOf(message.text, files), replaces);
 		// Every message says who wrote it, for the transcript, shared now or later, and the notes changed meanwhile.
-		const since = framing.changes.map(shownChange);
+		const since = framing.changes;
 		const data: MessageData = { text: message.text, files, by: person, ...(since.length === 0 ? {} : { since }) };
 		// The limits count every response stored so far.
 		await limits.recorded();
@@ -281,7 +234,7 @@ export function messenger(deps: MessengerDeps) {
 		// All of it in one commit, so that the message, the model it goes out on, what it says of both and what the
 		// conversation keeps of it agree, or nothing is stored. A message a limit keeps from the model is stored in that
 		// commit too, with its notice, and goes no further. Sent while a run goes on, it is queued, and judged when that
-		// run ends (`caps.ts`): its entry and its notice written now would land between the run's steps.
+		// run ends (`withdrawQueued`): its entry and its notice written now would land between the run's steps.
 		const admitted = await harness.commit(async (tx) => {
 			if ((await tx.submissionByRequest(conversation.id, requestId)) !== undefined) {
 				return undefined;
@@ -358,7 +311,7 @@ export function messenger(deps: MessengerDeps) {
 	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when
 	 * the message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
 	 * `person`, who pressed) while a limit keeps its writer's from the model: it stays queued, for the run's end to judge
-	 * (`caps.ts`).
+	 * (`withdrawQueued`).
 	 */
 	async function steer(
 		conversation: Conversation,
@@ -412,7 +365,5 @@ export function messenger(deps: MessengerDeps) {
 		limitOn,
 		framedAnswer,
 		steer,
-		recapTurn,
-		...watch,
 	};
 }

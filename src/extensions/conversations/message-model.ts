@@ -31,7 +31,7 @@ export type ModelSwitch = { entry: string; by?: string };
 
 /**
  * A note that changed elsewhere since the conversation last read it, as the message that told the model of it shows
- * above it (`shownChange` in `messaging.ts`): the boxes ticked and unticked, and the other lines added or removed, -1
+ * above it (`changedNotes`): the boxes ticked and unticked, and the other lines added or removed, -1
  * when only the change is known.
  */
 export type NoteChangeShown = { id: number; title: string; ticked: number; unticked: number; lines: number };
