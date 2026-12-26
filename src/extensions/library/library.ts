@@ -6,8 +6,9 @@
 //
 // Every conversation's prompt holds the family library's index, each file's path and what it is, and a conversation
 // reads one of its files only once the person allowed it there: a call of `library_request` waits on a card, and once
-// they say yes it lists the files they left ticked in the conversation's `conversations.files` (`library-tools.ts`). A conversation reads its project's files without asking (`library_open`),
-// and nothing of another project's. The model grants nothing by itself: a hostile page can at most make a card appear.
+// they say yes it lists the files they left ticked in the conversation's `conversations.files` (`library-tools.ts`). A
+// conversation reads its project's files without asking (`library_open`), and nothing of another project's. The model
+// grants nothing by itself: a hostile page can at most make a card appear.
 //
 // A granted file is copied into the conversation's own directory before its next command (`placing.ts`), as an
 // attachment is, so the sandbox boundary does not change. A library's bytes are in DATA_DIR/files with every other

@@ -1,7 +1,7 @@
 // The model's routine tools, a run's own two among them, and how the person is asked first of a routine it proposes, or
-// of a change to one (`routineApprovals`): what reads the stored routines for a conversation. The routines themselves are in `routines.ts`, their rules in `routine-rules.ts` and the text the
-// model reads of them in `routine-prompt.ts`, which reach neither the notes' nor the threads' storage, so the
-// interface reads them.
+// of a change to one (`routineApprovals`): what reads the stored routines for a conversation. The routines themselves are
+// in `routines.ts`, their rules in `routine-rules.ts` and the text the model reads of them in `routine-prompt.ts`, which
+// reach neither the notes' nor the threads' storage, so the interface reads them.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";

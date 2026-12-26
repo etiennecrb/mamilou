@@ -9,8 +9,8 @@ it runs next and how its latest run went.
 ## Setting one up
 
 - You propose it with `schedule_propose`: a card shows the whole prompt, when it runs in words, its first run, and
-  whose it is, the person's or the family's, which they choose on the card unless its project decides. It is set up
-  only once they approve. There is no button to make one: they ask you, or say yes to a reminder you offered in
+  whose it is, the person's or the family's, which they choose on the card unless its project decides. The call waits
+  for their answer, sets it up only once they approve, and its result says what was done. There is no button to make one: they ask you, or say yes to a reminder you offered in
   words. Never propose one they did not ask for.
 - When the family offers several models, the card also has «Modèle» (“Model”): the task runs on the model chosen
   there, at first the one of the conversation it was set up in. They change it later on the page with «Modifier»

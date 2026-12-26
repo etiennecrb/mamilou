@@ -36,9 +36,9 @@ export function decisions({ harness, now, rules, withheld, allowTool, answered }
 	}
 
 	/**
-	 * Answer the card of call `call`, of `tools` or one of them, in `conversation`, as `person`, with what they picked on it (`choice`).
-	 * Only an open card takes an answer, once: a second one changes nothing, and one that comes too late is `closed`. It
-	 * throws what its rule throws for a choice that is none, and the card stays open.
+	 * Answer the card of call `call`, of `tools` or one of them, in `conversation`, as `person`, with what they picked on
+	 * it (`choice`). Only an open card takes an answer, once: a second one changes nothing, and one that comes too late
+	 * is `closed`. It throws what its rule throws for a choice that is none, and the card stays open.
 	 */
 	async function decide(
 		conversation: Conversation,

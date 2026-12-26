@@ -1463,6 +1463,14 @@ async function checkCard({ page, name, at, check }) {
 		posted.entry === "Deep" && posted.family === "1",
 		JSON.stringify(posted),
 	);
+	// Its call waits in a turn still under way, which shows as one that ended: nothing runs, and it is the reader's turn.
+	const waits = await page
+		.waitForFunction(() => document.querySelector(`#threads li[data-waiting] a[href="${location.pathname}"]`), null, {
+			timeout: 10_000,
+		})
+		.then(() => page.evaluate(() => document.querySelector('#live [data-busy="true"]') === null))
+		.catch(() => false);
+	check(`${name}: a conversation whose card is open waits for its reader, with nothing running`, waits);
 }
 
 /**

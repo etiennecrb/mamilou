@@ -908,8 +908,8 @@ export async function openAgent(
 			start: (message: OutgoingMessage, requestId: string, language: Language, options: NewChat = {}) =>
 				start(message, requestId, language, options, person),
 			/**
-			 * Answer the card of a call of `tools`, or of one of them, that waits in a conversation they write in: allow it once, with
-			 * what they picked on the card (`choice`), allow the tool for the rest of the conversation, or refuse.
+			 * Answer the card of a call of `tools`, or of one of them, that waits in a conversation they write in: allow it
+			 * once, with what they picked on the card (`choice`), allow the tool for the rest of the conversation, or refuse.
 			 */
 			approve: (
 				conversation: Conversation,

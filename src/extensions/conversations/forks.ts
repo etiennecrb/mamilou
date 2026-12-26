@@ -18,10 +18,10 @@ import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
 
 /**
- * The app's tools that change something beyond their conversation: an answer that called one is not asked again,
- * which would do it twice. The app's other tools, and the built-in connectors', read, wait for a person's yes, after
- * which `retryable` asks nothing again, or write in the conversation's own workspace, of which a version gets nothing the answers it replaces made; any other tool, an
- * added connector's, counts as a change, since nothing says it is not one.
+ * The app's tools that change something beyond their conversation: an answer that called one is not asked again, which
+ * would do it twice. The app's other tools, and the built-in connectors', read, wait for a person's yes, after which
+ * `retryable` asks nothing again, or write in the conversation's own workspace, of which a version gets nothing the
+ * answers it replaces made; any other tool, an added connector's, counts as a change, since nothing says it is not one.
  */
 const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_pause"]);
 
