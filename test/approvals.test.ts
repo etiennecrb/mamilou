@@ -15,6 +15,7 @@ import { RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
 import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
 import { byOf, viewState } from "../src/extensions/conversations/transcript.ts";
 import { Entries } from "../src/ui/chat.tsx";
+import { Live } from "../src/ui/live.tsx";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { scriptedModels } from "./scripted-model.ts";
 import { until } from "./until.ts";
@@ -32,7 +33,11 @@ let searching = Promise.resolve();
 globalThis.fetch = async (input, init) => {
 	const device = String(input);
 	if (device.startsWith("https://commons.wikimedia.org/")) {
-		await searching;
+		// Closing the app, as after a test that failed, waits for a call it aborted.
+		const aborted = new Promise<void>((_, reject) => {
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+		});
+		await Promise.race([searching, aborted]);
 		return Response.json({});
 	}
 	if (!device.startsWith(ENDPOINT)) {
@@ -377,6 +382,60 @@ test("a turn asks on while another person's message waits for it to end, and not
 			await conversation.abort(context);
 		});
 	}
+});
+
+/** What waits in `conversation`, as `reader` sees it: the live part of the page, and the queue. */
+async function waitingFor(reader: Me, conversation: Conversation) {
+	const state = await viewState(conversation, context);
+	try {
+		const { id } = conversation;
+		const view = withAsked(state.value, await reader.asked(id));
+		const authors = { viewer: reader.person, owner: await reader.owner(id), people: await reader.people() };
+		return {
+			html: String(await Live({ view, language: "en", authors }).toString()),
+			items: (state.value.docs["pi.inbox"] as InboxState | undefined)?.items ?? [],
+		};
+	} finally {
+		state.dispose();
+	}
+}
+
+test("Send now never puts another person's message in a turn at work: it has its own, next, and no button", async () => {
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	const first = fauxAssistantMessage([search], { stopReason: "toolUse" });
+	const own = { "Zoe: add soap": writes("soap", "Shopping", "soap") };
+	await asking({ "add milk": first, ...own }, async (agent, me) => {
+		const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+		await me.send(conversation, { text: "and bread", files: [] }, "approvals-later", "en");
+		const [mine] = (await waitingFor(me, conversation)).items;
+		await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-mine", "en");
+		const { html, items } = await waitingFor(zoe, theirs);
+		const soap = items[1];
+		assert.ok(mine && soap);
+		assert.match(html, new RegExp(`/queue/${mine.id}/steer`), "the turn's own can be read in it");
+		assert.doesNotMatch(html, new RegExp(`/queue/${soap.id}/steer`));
+
+		// A page drawn before still has its button, as its writer's or the other's.
+		assert.equal(await me.steer(conversation, soap.id, "en"), "steered");
+		assert.equal(await zoe.steer(theirs, soap.id, "en"), "steered", "a second tap changes nothing");
+		const moved = (await waitingFor(zoe, theirs)).items;
+		assert.deepEqual(
+			moved.map((item) => [item.mode, item.mode === "write" ? undefined : byOf(item.entry)]),
+			[
+				["followUp", ZOE],
+				["followUp", OWNER],
+			],
+		);
+		held.resolve();
+		await until(async () => (await me.asked(conversation.id))["approvals.waiting"]?.calls?.soap !== undefined, "it");
+		assert.equal(await turnOf(conversation), ZOE);
+		const kinds = (await entriesOf(conversation)).map(({ kind }) => kind);
+		assert.equal(kinds[kinds.lastIndexOf("conversations.message") - 1], "pi.assistant", "after the answer");
+		// At rest, the one left behind can end the turn, whoever's it is.
+		assert.match((await waitingFor(me, conversation)).html, /\/queue\/\d+\/steer/);
+		await conversation.abort(context);
+	});
 });
 
 test("a stop closes the card, and so does the deletion of its conversation", async () => {

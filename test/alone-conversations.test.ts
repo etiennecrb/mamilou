@@ -300,3 +300,56 @@ test("a run nobody wrote is read as its owner's or the family's: any other's mes
 		}
 	}
 });
+
+test("a message moved up where a failed run left it goes alone: another's left there waits for its run to end", async () => {
+	const app = await start();
+	const { root, own, sendMessage, steer, answers, close } = app;
+	const failure = Promise.withResolvers<void>();
+	const held = Promise.withResolvers<void>();
+	try {
+		await own(root, SAM, true);
+		let asked = false;
+		answers([
+			async () => {
+				asked = true;
+				await failure.promise;
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "Told to fail." });
+			},
+			async () => {
+				await held.promise;
+				return fauxAssistantMessage("Marie's.");
+			},
+			fauxAssistantMessage("Sam's."),
+		]);
+		await sendMessage(root, { text: "Which paint?", files: [] }, "r1", "en", SAM);
+		await until(() => asked, "the turn");
+		await sendMessage(root, { text: "Or a varnish", files: [] }, "r2", "en", SAM);
+		await sendMessage(root, { text: "Sold yet?", files: [] }, "r3", "en", MARIE);
+		const queued = async () => (await app.harness.snapshot(InboxDoc, root.id, context))?.items ?? [];
+		const [sams, maries] = await queued();
+		assert.ok(sams && maries);
+		assert.equal(await steer(root, sams.id, "en", SAM), "steered");
+		failure.resolve();
+		await root.waitForIdle(context);
+		assert.deepEqual((await queueOf(app)).toSorted(), [
+			["followUp", "Sold yet?"],
+			["steer", "Or a varnish"],
+		]);
+
+		assert.equal(await steer(root, maries.id, "en", MARIE), "steered");
+		assert.deepEqual(await queueOf(app), [["followUp", "Or a varnish"]], "it is not read in the run under way");
+		held.resolve();
+		await root.waitForIdle(context);
+		const { items } = await root.entries({ order: "ascending" }, 50, undefined, context);
+		const said = items.flatMap(({ model }) => model ?? []).slice(-4);
+		assert.deepEqual(
+			said.map((message) => (message.role === "user" ? "written" : JSON.stringify(message.content))),
+			["written", '[{"type":"text","text":"Marie\'s."}]', "written", '[{"type":"text","text":"Sam\'s."}]'],
+		);
+	} finally {
+		failure.resolve();
+		held.resolve();
+		await root.waitForIdle(context);
+		await close();
+	}
+});

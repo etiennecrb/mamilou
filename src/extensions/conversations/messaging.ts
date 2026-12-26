@@ -325,14 +325,45 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
-	 * Have the running answer read a queued message at its next step rather than after it: in one commit, the follow-up
-	 * leaves the queue and goes in again as a steer, which Pi Durable places after the current tool round. With no tool
-	 * round left, the steer waits for the answer and starts the next one, as the follow-up would have; where a failed run
-	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when
-	 * the message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
-	 * `person`, who pressed) while a limit keeps its writer's from the model: it stays queued, for the run's end to judge
-	 * (`withdrawQueued`). In a turn that waits on cards, it is what its writer writes instead of an answer, whoever moved
-	 * it up: one that starts a run of its own (`openCards`) stays a follow-up, the first of the queue.
+	 * Inside a commit, before its first table write, send the message at `index` of conversation `conversation`'s queue
+	 * again, `next`: as a steer, which the run under way reads after its tool round, or as the first follow-up, which
+	 * starts a run of its own, at once with none under way. The message withdrawn for it gets no notice
+	 * (`explainUnanswered`).
+	 */
+	async function sendAgain(
+		tx: Tx,
+		conversation: Conversation,
+		index: number,
+		next: "steer" | "followUp",
+	): Promise<SubmissionId | undefined> {
+		const { items } = await tx.doc(InboxDoc, conversation.id);
+		const [item] = plain(items.splice(index, 1));
+		if (item === undefined || item.mode === "write") {
+			return undefined;
+		}
+		const { entry, content } = inputOf(item);
+		const again = { type: "input", content, requestId: steerRequest(item.id), ...(entry && { entry }) } as const;
+		// Alone in the queue as it goes in: with no run under way, its run takes up what is there. The others then wait for
+		// that run's end, a steer included, which another person may have written.
+		const others = next === "steer" ? [] : plain(items.splice(0));
+		const idle = (await tx.doc(LiveDoc, conversation.id)).run === undefined;
+		const admitted = await conversation.admit(tx, { ...again, whenBusy: next });
+		for (const other of others) {
+			items.push(idle && other.mode === "steer" ? { ...other, mode: "followUp" as const } : other);
+		}
+		tx.settleSubmission(item.id, { status: "unanswered", reason: "aborted" });
+		return admitted;
+	}
+
+	/**
+	 * Have a queued message read now rather than after the answer: in one commit, the follow-up leaves the queue and goes
+	 * in again (`sendAgain`). One the turn under way may read (`joinsTurn`) is a steer, read at its next step; with no
+	 * tool round left, it waits for the answer and starts the next run, as the follow-up would have. Any other never
+	 * enters that turn, which is another person's: it is the first of the queue. With no run under way, where a failed
+	 * one left it queued, it starts its own at once. In a turn that waits on cards, it is what its writer writes instead
+	 * of an answer, whoever moved it up (`openCards`). "gone" when the message is no longer a queued follow-up: taken up
+	 * or withdrawn meanwhile. Refused (LimitReached, addressed to `person`, who pressed) while a limit keeps its writer's
+	 * from the model: it stays queued, for the run's end to judge (`withdrawQueued`).
 	 */
 	async function steer(
 		conversation: Conversation,
@@ -359,18 +390,10 @@ export function messenger(deps: MessengerDeps) {
 			if (index === -1) {
 				return undefined;
 			}
-			// Out of the queue before the steer goes in: with no run under way, the queue is what the steer's run takes up.
-			items.splice(index, 1);
-			const cards = await openCards(tx, conversation.id, entry);
-			cards?.close();
-			const whenBusy = cards?.whenBusy ?? "steer";
-			const again = { type: "input", content, requestId, ...(entry === undefined ? {} : { entry }) } as const;
-			const moved = await conversation.admit(tx, { ...again, whenBusy });
-			if (whenBusy === "followUp") {
-				items.unshift(...plain(items.splice(-1)));
-			}
-			tx.settleSubmission(id, { status: "unanswered", reason: "aborted" });
-			return moved;
+			const running = (await tx.doc(LiveDoc, conversation.id)).run !== undefined;
+			const reads = running && (await joinsTurn(tx, conversation.id, deps.messages))(entry);
+			(await openCards(tx, conversation.id, entry))?.close();
+			return sendAgain(tx, conversation, index, reads ? "steer" : "followUp");
 		}, context);
 		await deps.cards.closed(conversation.id);
 		if (admitted === undefined) {

@@ -4,6 +4,7 @@
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationView, EntryRecord, InboxState, LiveState } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { messages } from "../agent/messages.ts";
 import { isBusy, waitingDetails } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { MESSAGE, type MessageData, startsTurn } from "../extensions/conversations/message-model.ts";
@@ -65,20 +66,23 @@ function waitingBubble(
 }
 
 /**
- * A message waiting in the inbox, dimmed. A follow-up waits for the answer to end; its "Send now" has the running
- * answer read it at its next step instead, unless a limit keeps it from the model, which the line under it then says.
- * The id keeps the button the same node while the live part around it is morphed ten times a second, so a tap lands.
+ * A message waiting in the inbox, dimmed. A follow-up waits for the answer to end; its "Send now", where it has one
+ * (`movesUp`), has it read now instead, unless a limit keeps it from the model, which the line under it then says. The
+ * id keeps the button the same node while the live part around it is morphed ten times a second, so a tap lands.
  */
 function Queued({
 	item,
 	conversation,
 	requestId,
+	movesUp,
 	sent,
 }: {
 	item: QueuedMessage;
 	conversation: ConversationId;
 	/** The request ID it was sent with. */
 	requestId?: string;
+	/** Whether it can be read before the answer ends. */
+	movesUp: boolean;
 	sent: SentDraw;
 }) {
 	const { language } = sent;
@@ -86,7 +90,7 @@ function Queued({
 	return (
 		<div id={`queued-${item.id}`} class="flex flex-col items-end gap-1">
 			{waitingBubble(item, conversation, requestId, { ...sent, queued: item.mode })}
-			{item.mode === "followUp" && (
+			{movesUp && item.mode === "followUp" && (
 				<>
 					<button
 						class="btn"
@@ -110,6 +114,20 @@ function Queued({
 	);
 }
 
+/**
+ * Which queued messages "Send now" does something for. The answer under way reads only those of the person it is for
+ * (`joins` in `message-kinds.ts`): any other waits for its end, whoever presses. Once it rests on its cards, or is over,
+ * each may go.
+ */
+function movable(view: ConversationView, authors: Authors | undefined): (item: QueuedMessage) => boolean {
+	if (authors === undefined || !isBusy(view)) {
+		return () => true;
+	}
+	const started = (view.docs["pi.live"] as LiveState | undefined)?.run?.first;
+	const first = view.entries.find(({ id }) => id === started);
+	return ({ entry }) => messages.joins(entry, first, authors.owner);
+}
+
 /** The messages that wait, in the order the model will read them. */
 function Queue({ view, language, labels, requests, authors, library }: LiveProps) {
 	const waiting = inboxOf(view).filter((item) => item.mode !== "write");
@@ -118,10 +136,17 @@ function Queue({ view, language, labels, requests, authors, library }: LiveProps
 	}
 	const sent = { language, labels, authors, files: libraryPaths(library), asked: toolCalls(view.entries) };
 	const conversation = view.conversation.id;
+	const movesUp = movable(view, authors);
 	return (
 		<>
 			{waiting.map((item) => (
-				<Queued item={item} conversation={conversation} requestId={requests?.queued.get(item.id)} sent={sent} />
+				<Queued
+					item={item}
+					conversation={conversation}
+					requestId={requests?.queued.get(item.id)}
+					movesUp={movesUp(item)}
+					sent={sent}
+				/>
 			))}
 		</>
 	);
