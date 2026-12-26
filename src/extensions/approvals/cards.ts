@@ -27,11 +27,21 @@ export type AnsweredData = {
 };
 
 /**
- * A person's answer as the message it was before a call waited for it: its call had ended, and the model read the
- * answer, then called again. Only transcripts from then have it.
+ * A person's answer as the message it was before a call waited for it, whatever its card: its call had ended, and the
+ * model read the answer as text. Only transcripts from then have it.
  */
 export const APPROVAL = "approvals.decision";
-export type ApprovalData = { call: string; tool: string; answer: ApprovalAnswer; by: string };
+
+/** What that message keeps: as the line above, but for the time, which the message has. */
+export type ApprovalData = Omit<AnsweredData, "by" | "at"> & {
+	/**
+	 * What became of it, when the app carried it out itself, before the message: as the extension that has the tool
+	 * says it of a call that is over. None for a call the model had to make again.
+	 */
+	outcome?: JsonObject;
+	/** Who answered, by their address; the conversation's owner when absent. */
+	by?: string;
+};
 
 /** Auto mode asked about a call, with the guard's reason when it gave one. */
 export type AutoAsked = { reason?: string };

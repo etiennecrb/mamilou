@@ -18,10 +18,10 @@ type RunOf = "owner" | "family";
 /** A kind of message that another extension puts in a conversation: its functions read what an entry of it keeps. */
 export type MessageKind = {
 	kind: string;
-	/** What it says, for a title and a search; `undefined` when that is what the model reads of it. */
-	text: ((data: unknown) => string) | undefined;
-	/** What it says, for a notice that quotes it; `undefined` when that is what the model reads of it. */
-	quote: ((data: unknown) => string) | undefined;
+	/** What it says, for a title and a search; `undefined`, or giving that, when it is what the model reads of it. */
+	text: ((data: unknown) => string | undefined) | undefined;
+	/** What it says, for a notice that quotes it; `undefined`, or giving that, when it is what the model reads of it. */
+	quote: ((data: unknown) => string | undefined) | undefined;
 	/** Whether one that names a call is the answer to that call's card, sent as a message. */
 	answersCard: boolean;
 	/** Whose the run it starts is; `undefined` when it is whoever wrote it. */
@@ -56,9 +56,9 @@ export function messageKinds(kinds: readonly MessageKind[]) {
 		if (entry.kind === MESSAGE) {
 			return summaryOf(entry.data as MessageData);
 		}
-		const text = known.get(entry.kind)?.text;
+		const text = known.get(entry.kind)?.text?.(entry.data);
 		if (text !== undefined) {
-			return text(entry.data);
+			return text;
 		}
 		const message = firstMessage(entry, "user");
 		return message === undefined ? "" : withoutContext(contentText(message.content, " "));
@@ -91,8 +91,8 @@ export function messageKinds(kinds: readonly MessageKind[]) {
 			if (entry?.kind === MESSAGE) {
 				return summaryOf(entry.data as MessageData);
 			}
-			const quote = entry === undefined ? undefined : known.get(entry.kind)?.quote;
-			return quote === undefined ? withoutContext(contentText(content, " ")) : quote(entry?.data);
+			const quote = entry === undefined ? undefined : known.get(entry.kind)?.quote?.(entry.data);
+			return quote ?? withoutContext(contentText(content, " "));
 		},
 		/** Whether an entry is a person's answer to a card as a message of its own, from before the cards waited in their turn. */
 		decidesCard(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {

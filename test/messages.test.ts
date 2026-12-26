@@ -25,10 +25,13 @@ const NO_MESSAGE = new Set([
 	"questions.reply",
 ]);
 
-test("every kind of entry the app stores or ever stored is described, or is no message", () => {
+/** The kinds that became another when the app started on them (`stored-owners.ts`): nothing reads them any more. */
+const CONVERTED = new Set(["calendar.decision", "library.grant", "routines.decision"]);
+
+test("every kind of entry the app stores, or finds stored, is described, or is no message", () => {
 	const stored = new Set([
 		...namesIn(resolve(import.meta.dirname, "..")).messages.keys(),
-		...Object.values(STORED_NAMES.entries),
+		...Object.values(STORED_NAMES.entries).filter((kind) => !CONVERTED.has(kind)),
 	]);
 	const described = MESSAGE_KINDS.map(({ kind }) => kind);
 	assert.equal(new Set(described).size, described.length, "each is described once");
@@ -71,11 +74,6 @@ const READS: { kind: string; data: unknown; read: Read }[] = [
 		read: { text: "Weather", quote: "Weather", answersCard: false, payer: undefined, typed: "Say the weather." },
 	},
 	{
-		kind: "routines.decision",
-		data: { call: "c1", action: "create", approved: true, title: "Bins", by: LEO },
-		read: { text: "Bins", quote: "Bins", answersCard: true, payer: LEO, typed: undefined },
-	},
-	{
 		kind: "cliquet-apps.screen-message",
 		data: { call: "c1", app: "plan", text: "I moved a chair", by: LEO },
 		read: { text: "I moved a chair", quote: "I moved a chair", answersCard: false, payer: LEO, typed: undefined },
@@ -92,19 +90,50 @@ const READS: { kind: string; data: unknown; read: Read }[] = [
 		},
 		read: { text: MODEL, quote: "Monday, Tuesday · At home", answersCard: true, payer: LEO, typed: undefined },
 	},
+	// One kind for the other cards, which its tool tells apart.
 	{
-		kind: "calendar.decision",
-		data: { call: "c1", action: "create", events: [{ title: "Swim" }, { title: "Judo" }] },
+		kind: "approvals.decision",
+		data: {
+			call: "c1",
+			tool: "calendar_create",
+			answer: "once",
+			choice: [0],
+			outcome: { action: "create", events: [{ title: "Swim" }, { title: "Judo" }] },
+		},
 		read: { text: MODEL, quote: "Swim, Judo", answersCard: true, payer: OWNER, typed: undefined },
 	},
 	{
-		kind: "library.grant",
-		data: { call: "c1", allowed: ["lease.pdf"], refused: [], by: LEO },
-		read: { text: MODEL, quote: MODEL, answersCard: true, payer: LEO, typed: undefined },
+		kind: "approvals.decision",
+		data: {
+			call: "c1",
+			tool: "library_request",
+			answer: "once",
+			choice: ["lease.pdf"],
+			outcome: { allowed: ["lease.pdf"], refused: ["will.pdf"], gone: ["old.pdf"] },
+			by: LEO,
+		},
+		read: { text: MODEL, quote: "lease.pdf, will.pdf, old.pdf", answersCard: true, payer: LEO, typed: undefined },
+	},
+	{
+		kind: "approvals.decision",
+		data: {
+			call: "c1",
+			tool: "schedule_delete",
+			answer: "refuse",
+			outcome: { action: "delete", approved: false, title: "Bins" },
+			by: LEO,
+		},
+		read: { text: "Bins", quote: "Bins", answersCard: true, payer: LEO, typed: undefined },
 	},
 	{
 		kind: "approvals.decision",
 		data: { call: "c1", tool: "note_edit", answer: "once", by: LEO },
+		read: { text: MODEL, quote: MODEL, answersCard: true, payer: LEO, typed: undefined },
+	},
+	// An answer the app couldn't read as it started: a message of Pi's own, with what it kept.
+	{
+		kind: "pi.user",
+		data: { call: "c1", action: "create", by: LEO },
 		read: { text: MODEL, quote: MODEL, answersCard: true, payer: LEO, typed: undefined },
 	},
 	// A kind nobody described, as of a version after this one, reads as the model does.

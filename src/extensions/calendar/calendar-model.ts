@@ -14,12 +14,6 @@ export const CALENDAR_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([
 	CALENDAR_DELETE_TOOL,
 ]);
 
-/**
- * A message that decided on a proposed change, from before a call waited for its approval: what became of each event
- * the card showed. Only transcripts from then have it.
- */
-export const CALENDAR_ANSWER = "calendar.decision";
-
 /** Longest key of the account the owner types: a service account's JSON file. */
 export const ACCOUNT_KEY_MAX = 8_000;
 /** Longest calendar ID. */
@@ -67,8 +61,8 @@ export type Decided = {
 	error?: string;
 };
 
-/** A decision on a proposed change to the calendar, and who made it (`by`, an address). */
-export type CalendarAnswerData = { call: string; action: Proposal["action"]; events: Decided[]; by?: string };
+/** What became of a proposed change to the calendar once a person answered it, event by event in its card's order. */
+export type ChangeOutcome = { action: Proposal["action"]; events: Decided[] };
 
 /** The proposal a card's result carries, read with care: whatever is not one is no card to decide on. */
 export function proposalOf(details: unknown): Proposal | undefined {
@@ -115,11 +109,7 @@ export function pickedOf(choice: unknown): number[] {
  * for a no: what its call said of each so far, the others `writing` until the call is `over`. `undefined` without a
  * change to show.
  */
-export function outcomeOf(
-	details: unknown,
-	picked: readonly number[],
-	over: boolean,
-): Pick<CalendarAnswerData, "action" | "events"> | undefined {
+export function outcomeOf(details: unknown, picked: readonly number[], over: boolean): ChangeOutcome | undefined {
 	const proposal = proposalOf(details);
 	if (proposal === undefined) {
 		return undefined;

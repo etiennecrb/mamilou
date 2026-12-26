@@ -213,7 +213,7 @@ test("an open card shows the routine whole, its next three runs, and whose it is
 });
 
 test("a decided card is a record with the page's link, the decision is the person's bubble, and a run says its routine", async () => {
-	const answer = { call: "p1", approved: true, title: "Morning summary", family: false, routine: 7 };
+	const answer = { action: "create", approved: true, title: "Morning summary", family: false, routine: 7 } as const;
 	const closed = await html(
 		RoutineCard({ call: proposeCall("p1"), proposal, draw: { answer, web: false }, language: "en", timeZone: TZ }),
 	);
