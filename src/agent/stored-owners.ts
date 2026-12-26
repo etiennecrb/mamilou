@@ -178,8 +178,14 @@ async function pastAnswers(db: SqliteExecutor, storage: SqliteStorage): Promise<
 	const queues: Answers["queues"] = [];
 	for (const row of waiting) {
 		const stored = await storage.document(row.id as DocumentId, "current", BACKGROUND_CONTEXT);
-		const { items = [] } = (stored?.value ?? {}) as { items?: Waiting[] };
-		queues.push({ ...row, version: stored?.version ?? 1, items });
+		const { items } = (stored?.value ?? {}) as { items?: Waiting[] };
+		if (stored === undefined || !Array.isArray(items)) {
+			throw new Error(`document ${row.id} (pi.inbox) can't be read`);
+		}
+		// The rows say what the queue ever held: one whose answers were all taken up stays as it is.
+		if (items.some(({ entry }) => entry !== undefined && ANSWERS.includes(entry.kind))) {
+			queues.push({ ...row, version: stored.version, items });
+		}
 	}
 	return { placed, queues };
 }
