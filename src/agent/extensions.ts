@@ -23,13 +23,14 @@ import { SANDBOX_SKILLS_DIR } from "../extensions/sandbox/sandbox.ts";
 import { workspaceExtension } from "../extensions/sandbox/workspace.ts";
 import { type Skill, type SkillsNeeds, skillsExtension } from "../extensions/skills/skills.ts";
 import { limitsExtension } from "../extensions/usage/caps.ts";
+import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
 import { withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
 import { assistantExtension } from "./tools.ts";
 import { workspaceNeeds } from "./workspace-files.ts";
 
 type AppExtensionsDeps = {
-	settings: Pick<typeof config, "timeZone" | "ownerEmail" | "googleMapsEmbedKey" | "wikimediaContact">;
+	settings: Pick<typeof config, "timeZone" | "googleMapsEmbedKey" | "wikimediaContact">;
 	store: FileStore;
 	/** The Harness clock. */
 	now(): number;
@@ -41,6 +42,8 @@ type AppExtensionsDeps = {
 	skills: readonly Skill[];
 	/** The tasks of the routines' clocks and runs (`routine-clock.ts`). */
 	routineTasks: Extension["tasks"];
+	/** What the family's limits need (`usage-needs.ts`). */
+	usage: UsageNeeds;
 	/** What the extensions read once the Harness is open: when a prompt is built, or a tool runs. */
 	later: {
 		/** Whether any connector is installed. */
@@ -61,7 +64,7 @@ type AppExtensionsDeps = {
  * between them, and with a connector its `extras`.
  */
 export function appExtensions(deps: AppExtensionsDeps) {
-	const { settings, store, now, computer, familyApps, skills, routineTasks, later } = deps;
+	const { settings, store, now, computer, familyApps, skills, routineTasks, usage, later } = deps;
 	const { timeZone } = settings;
 	const registry = createRegistry();
 	const install = (extension: Extension): Extension => {
@@ -88,7 +91,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		routinesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer, tasks: routineTasks }),
 	);
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
-	const limits = install(limitsExtension({ owner: settings.ownerEmail, timeZone }));
+	const limits = install(limitsExtension(usage));
 	const head = [assistant, questions, plan, people, notes, search, routines, limits];
 	// No conversation has it: it only names what is stored.
 	install(notificationsExtension());

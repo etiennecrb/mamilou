@@ -3,7 +3,7 @@
 
 import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import type { MessageKey } from "../../i18n.ts";
+import { type MessageKey, t } from "../../i18n.ts";
 import { CALENDAR_PROPOSAL_TOOLS } from "../calendar/calendar-model.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../images/commons.ts";
 import { LIBRARY_REQUEST_TOOL } from "../library/library.ts";
@@ -11,14 +11,18 @@ import { MAP_TOOL } from "../maps/map.ts";
 import { SHOW_NOTE_TOOL } from "../notes/excerpt.ts";
 import { ASK_TOOL, isApprovalRequest } from "../questions/ask.ts";
 import { ROUTINE_PROPOSAL_TOOLS } from "../routines/routines.ts";
-import type { Limit } from "../usage/usage-limits.ts";
 import { ARTIFACT_TOOL } from "./files.ts";
 import { isMessageEntry } from "./message-model.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
 export const NOTICE = "conversations.notice";
 /**
- * A notice's words. One a limit wrote (`caps.ts`) names it, and the page words it in the reader's language, calmly,
+ * What keeps an input from the model (`withholding.ts`), or stops a run: the family's monthly cap, its payer's own, or
+ * its conversation's ceiling.
+ */
+export type Limit = "family" | "person" | "ceiling";
+/**
+ * A notice's words. One a limit wrote (`limitNotice`) names it, and the page words it in the reader's language, calmly,
  * `text` being its English; `owner` when it is addressed to the owner, who can raise the limit on the usage page;
  * `stopped` when it stopped a run rather than kept an input from the model.
  */
@@ -35,6 +39,19 @@ export function noticeKey(limit: Limit, owner: boolean, stopped = false): Messag
 		return owner ? "noticeCeilingOwner" : "noticeCeiling";
 	}
 	return owner ? "noticeCappedOwner" : "noticeCapped";
+}
+
+/**
+ * Limit `limit`'s notice, `owner` when it is addressed to the owner, `stopped` when it stopped a run: its English
+ * words, which anything may read.
+ */
+export function limitNotice(limit: Limit, owner: boolean, stopped = false): NoticeData {
+	return {
+		text: t("en", noticeKey(limit, owner, stopped)),
+		limit,
+		...(owner ? { owner: true as const } : {}),
+		...(stopped ? { stopped: true as const } : {}),
+	};
 }
 
 /**

@@ -55,7 +55,6 @@ import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
 import { CONVERSATION_SEARCH_TOOL } from "../notes/note-model.ts";
 import { nameOf, People } from "../people/people.ts";
-import { withheldAt } from "../usage/caps.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { openingTitle, textOfUserEntry } from "./said.ts";
 import { firstMessage } from "./steps.ts";
@@ -71,6 +70,7 @@ import {
 	threadState,
 	versionRoot,
 } from "./threads.ts";
+import { withheldAt } from "./withholding.ts";
 
 /**
  * How long a search may run, on the Harness's clock, listing the conversations included: longer than note_search's,

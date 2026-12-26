@@ -11,11 +11,11 @@ import {
 } from "@earendil-works/pi-durable";
 import type { subscriptions } from "../../agent/subscriptions.ts";
 import { entriesOf, entryOf } from "../../shared/scan.ts";
-import { payerOf, withheldAt } from "../usage/caps.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { openingTitle } from "./said.ts";
 import { firstMessage } from "./steps.ts";
-import { allRecords, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
+import { allRecords, payerOf, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
+import { withheldAt } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -130,7 +130,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 
 	/**
 	 * The person whose turn conversation `id` answers now: a private one's owner; in a shared one, whoever wrote the
-	 * input that started the run under way (`LiveDoc`), as the ledger counts it (`payerOf` in `caps.ts`), and for a
+	 * input that started the run under way (`LiveDoc`), as the ledger counts it (`payerOf`), and for a
 	 * routine's run, its owner. The conversation's owner when no run is under way.
 	 */
 	async function turnPersonOf(id: ConversationId): Promise<string> {
@@ -144,7 +144,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 		]);
 		const entry =
 			first === undefined || conversation === undefined ? undefined : await entryOf(conversation, first, context);
-		return payerOf(entry, thread) ?? threadOwner(thread);
+		return payerOf(entry, threadOwner(thread)) ?? threadOwner(thread);
 	}
 
 	/** Conversation `id`'s thread, for an action only its owner takes; NotYours for anyone else. */

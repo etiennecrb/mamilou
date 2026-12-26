@@ -6,12 +6,12 @@ import { deleteThreads } from "../../agent/forget.ts";
 import type { Language } from "../../shared/language.ts";
 import { dropOtherProjects } from "../library/library.ts";
 import { projectNote, readNotes } from "../notes/notes.ts";
-import { LimitReached } from "../usage/caps.ts";
 import type { Conversations } from "./conversations.ts";
 import type { Forks, MadeVersion } from "./forks.ts";
 import type { Messenger } from "./messaging.ts";
 import { changeThread, Thread, type ThreadChange, Title, versionsOf } from "./threads.ts";
 import { titleFrom } from "./title.ts";
+import { LimitReached } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 

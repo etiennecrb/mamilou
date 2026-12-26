@@ -7,7 +7,7 @@
 // its `pi.usage` as counted without charging it. The one-shot requests beside the transcript (`complete.ts`) are
 // charged as they answer, to their conversation when they have one, to the family otherwise.
 //
-// Who pays a run is the person whose input started it, its `by` (`transcript.ts`), in a shared conversation too, and a
+// Who pays a run is the person whose input started it, as the input says (`startedBy`), in a shared conversation too, and a
 // steer that joins the run changes nothing; a routine's is its owner, or the family for a family routine.
 
 import type { Context } from "@earendil-works/chord/context";
@@ -24,7 +24,6 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Charge } from "../../shared/complete.ts";
 import { localDay } from "../../shared/zone.ts";
-import { ROUTINE_MESSAGE, type RoutineMessageData } from "../routines/routines.ts";
 import { UsageLimits } from "./usage-limits.ts";
 import {
 	ALERT_LEVELS,
@@ -45,6 +44,7 @@ import {
 	UsageMonth,
 	type UsageRecord,
 } from "./usage-model.ts";
+import type { UsageNeeds } from "./usage-needs.ts";
 
 /** Who a one-shot request is charged to: its conversation's payer, that of the input `entry` when it names one. */
 type ChargeOn = { conversation: ConversationId; entry?: EntryId };
@@ -53,15 +53,11 @@ type ChargeOn = { conversation: ConversationId; entry?: EntryId };
 export type Charger = (kind: OneShotKind, on?: ChargeOn) => Charge;
 
 /** What the charging works with. */
-export type ChargingDeps = {
+export type ChargingDeps = Pick<UsageNeeds, "timeZone" | "startedBy" | "ownerOf"> & {
 	harness: Harness;
 	context: Context;
 	/** The Harness clock. */
 	now(): number;
-	/** The family's time zone: its days and months. */
-	timeZone: string;
-	/** Inside a commit, whose conversation `id` is: who pays when nothing says (`threadOwner`). */
-	ownerOf(tx: Tx, id: ConversationId): Promise<string>;
 };
 
 /**
@@ -150,14 +146,12 @@ export function charging(deps: ChargingDeps) {
 	/** Who pays the run input `entry` of conversation `id` started; `undefined` when the entry says nobody. */
 	async function payerOfEntry(tx: Tx, id: ConversationId, entry: EntryId): Promise<Payer | undefined> {
 		const record = await tx.entry(entry);
-		if (record?.kind === ROUTINE_MESSAGE) {
+		const started = record === undefined ? undefined : deps.startedBy(record);
+		if (started !== undefined && "routine" in started) {
 			// A family task's run is the family's; any other's is its owner's, whose conversation the run is.
-			return (record.data as RoutineMessageData).family
-				? { routine: true }
-				: { person: await deps.ownerOf(tx, id), routine: true };
+			return started.routine === "family" ? { routine: true } : { person: await deps.ownerOf(tx, id), routine: true };
 		}
-		const by = (record?.data as { by?: unknown } | undefined)?.by;
-		return typeof by === "string" ? { person: by } : undefined;
+		return started;
 	}
 
 	/**

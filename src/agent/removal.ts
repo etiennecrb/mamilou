@@ -17,13 +17,12 @@ import { FLOW_TIMEOUT_MS, type SignIns } from "../extensions/connectors/signin.t
 import type { Conversations } from "../extensions/conversations/conversations.ts";
 import { TITLE_TIMEOUT_MS } from "../extensions/conversations/messaging.ts";
 import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
-import { threadsOf } from "../extensions/conversations/threads.ts";
+import { payerOf, threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
 import { Notes, notesOf } from "../extensions/notes/notes.ts";
 import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
 import { Removals, type RemovalsData } from "../extensions/people/removals.ts";
 import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
 import { routinesOf } from "../extensions/routines/routines.ts";
-import { payerOf } from "../extensions/usage/caps.ts";
 import type { Ledger } from "../extensions/usage/usage.ts";
 import { CONNECT_TIMEOUT_MS } from "../shared/mcp-connection.ts";
 import { plain } from "../shared/stored.ts";
@@ -259,7 +258,7 @@ export function removals(deps: RemovalDeps) {
 	async function stopTurnsOf(id: ConversationId, person: string): Promise<void> {
 		const [thread, inbox] = await Promise.all([threadOf(id), harness.snapshot(InboxDoc, id, context)]);
 		for (const item of inbox?.items ?? []) {
-			if (item.mode !== "write" && payerOf(item.entry, thread) === person) {
+			if (item.mode !== "write" && payerOf(item.entry, threadOwner(thread)) === person) {
 				await harness.abortSubmission(item.id, context, id);
 			}
 		}

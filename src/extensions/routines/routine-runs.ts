@@ -14,7 +14,6 @@ import { reasonOf, turnEnd } from "../conversations/transcript.ts";
 import { Notes, projectNote } from "../notes/notes.ts";
 import { type notifier, Push } from "../notifications/push.ts";
 import { nameOf, type PeopleData } from "../people/people.ts";
-import { limitAfter } from "../usage/caps.ts";
 import type { Limit } from "../usage/usage-limits.ts";
 import type { RoutineClockNeeds, RunInput, RunOutcome } from "./routine-clock.ts";
 import { routineMessageText } from "./routine-prompt.ts";
@@ -47,6 +46,11 @@ type RoutineRunsDeps = {
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		peopleNow(): Promise<PeopleData>;
+		/**
+		 * The limit whose notice follows answer `from` in `conversation`, before the next message: what stopped the run
+		 * there. `undefined` for none.
+		 */
+		limitAfter: (conversation: Conversation, from: EntryId, context: Context) => Promise<Limit | undefined>;
 	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "keptFromModel">;
 };
 
@@ -56,8 +60,16 @@ export function routineRuns(
 ): Pick<RoutineClockNeeds, "conversationFor" | "run" | "settle" | "notify"> {
 	const { harness, now, timeZone, models, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
-	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, keptFromModel } =
-		deps.conversations;
+	const {
+		threadOf,
+		peopleNow,
+		limitAfter,
+		explainUnanswered,
+		recapTurn,
+		waitsOnAnswer,
+		questionWaiting,
+		keptFromModel,
+	} = deps.conversations;
 
 	/** The routine `input` is a run of, as it is now; none once it was deleted. */
 	const routineOf = async (input: RunInput): Promise<Routine | undefined> =>

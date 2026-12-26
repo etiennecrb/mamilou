@@ -31,17 +31,25 @@ import {
 	questionsOf,
 	type Reply,
 } from "../questions/ask.ts";
-import { LimitReached, payerOf, withholdIn } from "../usage/caps.ts";
 import type { Charger } from "../usage/charging.ts";
-import { type WithholdingDeps, withholding } from "../usage/withholding.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
 import { recaps } from "./recap.ts";
 import { inputOf, quoteOf, summaryOf } from "./said.ts";
-import { chatSource, storedTitle, Thread, type ThreadState, Title, versionsOf } from "./threads.ts";
+import {
+	chatSource,
+	payerOf,
+	storedTitle,
+	Thread,
+	type ThreadState,
+	Title,
+	threadOwner,
+	versionsOf,
+} from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, openCall, sentBefore } from "./transcript.ts";
+import { LimitReached, type WithholdingDeps, withholdIn, withholding } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -119,7 +127,7 @@ export function messenger(deps: MessengerDeps) {
 		model,
 		charge,
 		payerLeaves: async (id, message) => {
-			const payer = payerOf(message, await threadOf(id));
+			const payer = payerOf(message, threadOwner(await threadOf(id)));
 			return payer !== undefined && (await leaving(payer));
 		},
 		closing,
@@ -395,7 +403,7 @@ export function messenger(deps: MessengerDeps) {
 			return outcome();
 		}
 		const { entry, content } = inputOf(item);
-		const capped = await limitOn(conversation, (thread) => payerOf(entry, thread));
+		const capped = await limitOn(conversation, (thread) => payerOf(entry, threadOwner(thread)));
 		if (capped !== undefined) {
 			throw new LimitReached(capped, person === owner, "steer");
 		}
