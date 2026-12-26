@@ -10,23 +10,25 @@ import { type ConversationId, createRegistry, defineExtension, defineTool, Harne
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Agent } from "../src/agent/agent.ts";
+import { takeBack } from "../src/extensions/approvals/allowances.ts";
 import type { JudgedCall, Verdict } from "../src/extensions/approvals/approvals-needs.ts";
 import { judge, onlyFoundAddresses, parseVerdict } from "../src/extensions/approvals/guard.ts";
-import { approvalExtension, type ModesDeps, modeOf, takeBack } from "../src/extensions/approvals/modes.ts";
+import { approvalExtension, type ModesDeps } from "../src/extensions/approvals/modes.ts";
 import { createApp } from "../src/server/app.tsx";
 import { addressKey, webSourcesOf } from "../src/shared/web.ts";
+import { startOf } from "./catalog-fixture.ts";
 import { callingModels, type GatedCalls, gatedCalls } from "./gated-calls.ts";
 
 const FETCH = "mcp__exa__web_fetch_exa";
 const SEARCH = "mcp__exa__web_search_exa";
 
 test("a fetch of an address the model wrote asks first, and everything else goes through", () => {
-	assert.equal(modeOf(FETCH), "auto");
-	assert.equal(modeOf(SEARCH), "always");
-	assert.equal(modeOf("note_edit"), "always");
-	assert.equal(modeOf("note_search"), "always");
-	assert.equal(modeOf("conversation_search"), "always");
-	assert.equal(modeOf("toString"), "always", "no inherited key counts as a mode");
+	assert.equal(startOf(FETCH), "auto");
+	assert.equal(startOf(SEARCH), "always");
+	assert.equal(startOf("note_edit"), "always");
+	assert.equal(startOf("note_search"), "always");
+	assert.equal(startOf("conversation_search"), "always");
+	assert.equal(startOf("toString"), "always", "no inherited key counts as a mode");
 });
 
 /** The page fetch, as a fake that says what it fetched. */
@@ -60,7 +62,8 @@ async function withHarness(needs: Partial<ModesDeps>, use: (web: Web) => Promise
 		approvalExtension({
 			tools: [fetchTool, search],
 			rules: {},
-			catalog: undefined,
+			mode: startOf,
+			setByEach: () => undefined,
 			personOf: async () => undefined,
 			asksWhen: () => undefined,
 			judge: async () => undefined,
@@ -80,11 +83,11 @@ async function withHarness(needs: Partial<ModesDeps>, use: (web: Web) => Promise
 	}
 }
 
-/** The owner's catalog with the page fetch on Ask. */
-const ON_ASK = { entries: {}, builtIn: {}, reviews: {}, modes: { [FETCH]: "ask" } } satisfies ModesDeps["catalog"];
+/** The owner has the page fetch on Ask. */
+const ON_ASK: ModesDeps["mode"] = (name) => (name === FETCH ? "ask" : startOf(name));
 
 test("a call on Ask waits on a card, goes once allowed, and the next one asks again", async () => {
-	await withHarness({ catalog: ON_ASK }, async ({ call, answer, id }) => {
+	await withHarness({ mode: ON_ASK }, async ({ call, answer, id }) => {
 		const held = await call(id, FETCH, { url: "https://a.example" }, "c1");
 		assert.deepEqual(held.card, { approval: true }, "the card's mark");
 		assert.deepEqual(fetches, [], "nothing left the app");
@@ -98,7 +101,7 @@ test("a call on Ask waits on a card, goes once allowed, and the next one asks ag
 });
 
 test("a tool allowed for the rest of the conversation goes until it is taken back, and one on Always never waits", async () => {
-	await withHarness({ catalog: ON_ASK }, async ({ call, answer, id, harness }) => {
+	await withHarness({ mode: ON_ASK }, async ({ call, answer, id, harness }) => {
 		await call(id, FETCH, { url: "https://h.example" }, "h");
 		await answer(id, "h", FETCH, "always");
 		for (const url of ["https://a.example", "https://b.example"]) {
@@ -119,7 +122,7 @@ test("a call with a reason of its own to ask does, though its tool is allowed fo
 		same: (asked, now) => asked === now,
 		goesAs: () => {},
 	});
-	await withHarness({ catalog: ON_ASK, asksWhen }, async ({ call, answer, id }) => {
+	await withHarness({ mode: ON_ASK, asksWhen }, async ({ call, answer, id }) => {
 		await call(id, FETCH, { url: "https://h.example" }, "h");
 		await answer(id, "h", FETCH, "always");
 		assert.equal((await call(id, FETCH, { url: "https://a.example" })).card, undefined);

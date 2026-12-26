@@ -23,6 +23,7 @@ import { Catalog, CatalogError } from "../src/extensions/connectors/catalog-mode
 import {
 	Connections,
 	forgetConnectionsOf,
+	forgetSignIns,
 	keepPersonalKey,
 	SignInsDoc,
 } from "../src/extensions/connectors/connector-model.ts";
@@ -75,7 +76,8 @@ async function withSignIns(
 		sealer: seal,
 		appUrl: APP,
 		now: () => at.now,
-		fetchFor: () => fetch,
+		clientName: () => "Mamilou",
+		signInFetchFor: () => fetch,
 	});
 	try {
 		await use(sign, harness, at);
@@ -126,7 +128,13 @@ test("without APP_URL or CONNECTOR_KEY nobody signs in", async () => {
 		context,
 	);
 	try {
-		const sign = signIns({ harness, context, now: Date.now, fetchFor: () => devSignInFetch(APP) });
+		const sign = signIns({
+			harness,
+			context,
+			now: Date.now,
+			clientName: () => "Mamilou",
+			signInFetchFor: () => devSignInFetch(APP),
+		});
 		assert.equal(sign.problem(), "noConnectorKey");
 		await assert.rejects(
 			sign.begin({ person: "ann@family", connector: "app" }),
@@ -276,7 +284,6 @@ test("nothing is kept of a person who left, their sign-ins are revoked, and one 
 			await keepPersonalKey(tx, "ann@family", "notes", typed);
 			const choices = await tx.doc(Connections);
 			choices.people = { "ann@family": { app: false }, "bob@family": { app: true } };
-			choices.modes = { "ann@family": { app: { lookup: "never" } }, "bob@family": { app: { lookup: "ask" } } };
 		}, context);
 
 		const forgotten = await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context);
@@ -284,10 +291,7 @@ test("nothing is kept of a person who left, their sign-ins are revoked, and one 
 		const kept = await harness.snapshot(SignInsDoc, context);
 		assert.deepEqual(Object.keys(kept?.people ?? {}), ["bob@family"]);
 		assert.deepEqual(Object.keys(kept?.pending ?? {}), [bobs]);
-		assert.deepEqual(await harness.snapshot(Connections, context), {
-			people: { "bob@family": { app: true } },
-			modes: { "bob@family": { app: { lookup: "ask" } } },
-		});
+		assert.deepEqual(await harness.snapshot(Connections, context), { people: { "bob@family": { app: true } } });
 		assert.equal(heard.length, 0, "nothing is revoked before the commit is stored");
 
 		await sign.revokeForgotten("ann@family", forgotten);
@@ -391,7 +395,6 @@ test("no stored revision of the sign-ins or the switches keeps anything of a per
 				await harness.commit(async (tx) => {
 					const choices = await tx.doc(Connections);
 					choices.people = { "ann@family": { app: false }, "bob@family": { app: true } };
-					choices.modes = { "ann@family": { app: { lookup: "never" } } };
 				}, context);
 				await harness.commit((tx) => forgetConnectionsOf(tx, "ann@family"), context);
 			},
@@ -421,7 +424,7 @@ test("a sign-in finished after its connector was removed is kept nowhere", async
 			exchanging = () =>
 				harness.commit(async (tx) => {
 					delete (await tx.doc(Catalog)).entries.app;
-					await sign.forget(tx, "app");
+					await forgetSignIns(tx, "app");
 				}, context);
 			await assert.rejects(
 				sign.finish("ann@family", { state, code: "faux-code" }),

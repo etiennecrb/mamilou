@@ -14,8 +14,9 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { CallToolResult, McpFetch } from "@earendil-works/pi-mcp";
 import { openAgent } from "../src/agent/agent.ts";
+import type { ReviewShown } from "../src/agent/connector-modes.ts";
 import { DEV_APPS_ENDPOINT, devCliquet, type FauxCliquet, fauxApps, fauxCliquet } from "../src/agent/dev-apps.ts";
-import { type Review, waitsForSignIn } from "../src/extensions/connectors/catalog-model.ts";
+import { waitsForSignIn } from "../src/extensions/connectors/catalog-model.ts";
 import { TOOL_SEARCH_TOOL } from "../src/extensions/connectors/tool-search.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
 import { createApp } from "../src/server/app.tsx";
@@ -226,7 +227,7 @@ type Outside = {
 	 */
 	signIn(person: string, login: string, review?: string): Promise<URL>;
 	/** The owner adds the outside Cliquet with `form`, signing in as `owner` when its review waits for it: its review. */
-	add(form: Omit<Parameters<Owned["propose"]>[1], "label" | "sentence" | "address">): Promise<Review>;
+	add(form: Omit<Parameters<Owned["propose"]>[1], "label" | "sentence" | "address">): Promise<ReviewShown>;
 };
 
 /**

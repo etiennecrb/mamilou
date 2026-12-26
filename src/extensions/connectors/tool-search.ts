@@ -10,9 +10,8 @@
 //   word is the connector's id, which every one of its tools' names carries (`mcp__<id>__…`); the label's own words
 //   find nothing, since the id is the label squashed into one word. It changes only with the conversation's
 //   connectors, never when a tool is found, so the prompt's cache holds;
-// - it finds the added connectors' tools alone, never those of a run (`RUN_TOOLS` in `routines.ts`), which are
-//   deferred too;
-// - a tool its person turned off for themselves (`modes.ts`) is never found. Pi Durable alone would find it, and take
+// - it finds the added connectors' tools alone, never the app's own that are deferred too, as those of a run;
+// - a tool its person turned off for themselves is never found. Pi Durable alone would find it, and take
 //   it out of the conversation's filter (`modelTools.remove`, which `connectors.ts` writes) as it loads it;
 // - a tool's whole name finds that tool alone. Every added tool's name shares words with it, so Pi Durable alone would
 //   load seven others beside it, for the rest of the conversation;
@@ -39,6 +38,7 @@ import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { mcpExtensionName } from "../../shared/mcp-names.ts";
 import { type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
 import { TOOL_SEARCH_EXTENSION } from "./connector-model.ts";
+import type { ConnectorsNeeds } from "./connectors-needs.ts";
 
 /** The search tool's name, Pi Durable's own: fixed, transcripts name it. */
 export const TOOL_SEARCH_TOOL = TOOL_SEARCH_TOOL_NAME;
@@ -108,11 +108,16 @@ function notFoundYet(name: string): string {
  * Whether a search in the conversation whose state is `stored` would find tool `name`, which it has not found yet: a
  * tool of an added connector it has on, not on the owner's Never, neither left out by its person nor loaded already.
  */
-function findable(state: CatalogState | undefined, stored: AgentState | undefined, name: string): boolean {
+function findable(
+	state: CatalogState | undefined,
+	stored: AgentState | undefined,
+	name: string,
+	offered: ConnectorsNeeds["offered"],
+): boolean {
 	const added = catalogToolOf(state, name);
 	const extensions = stored?.extensions;
 	const filter = stored?.modelTools;
-	if (added === undefined || added.tool.mode === "never" || Array.isArray(extensions) || Array.isArray(filter)) {
+	if (added === undefined || !offered(name) || Array.isArray(extensions) || Array.isArray(filter)) {
 		return false;
 	}
 	return (
@@ -122,8 +127,14 @@ function findable(state: CatalogState | undefined, stored: AgentState | undefine
 	);
 }
 
-/** The search extension, reading the catalog as it is now: the connectors the owner added, and their tools' modes. */
-export function toolSearchExtension(catalog: () => CatalogState | undefined): Extension {
+/**
+ * The search extension, reading as they are now the connectors the owner added (`catalog`) and which of their tools the
+ * model may be `offered`.
+ */
+export function toolSearchExtension(
+	catalog: () => CatalogState | undefined,
+	offered: ConnectorsNeeds["offered"],
+): Extension {
 	const base = createToolSearchTool();
 	const search = defineTool({
 		...base,
@@ -168,7 +179,7 @@ export function toolSearchExtension(catalog: () => CatalogState | undefined): Ex
 						return undefined;
 					}
 					const stored = await api.snapshot(AgentDoc, api.conversationId, context);
-					return findable(catalog(), stored, call.name)
+					return findable(catalog(), stored, call.name, offered)
 						? { ...result, output: [{ type: "text" as const, text: notFoundYet(call.name) }] }
 						: undefined;
 				},

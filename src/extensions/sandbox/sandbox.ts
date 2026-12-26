@@ -92,9 +92,11 @@ export async function flushDir(
  */
 const SandboxState = defineDoc<{ owner: string; forget?: number[] }>({
 	kind: "sandbox.ownership",
-	version: 1,
+	// The same in both: the app raises it when it converts a database that an older version of it must not open.
+	version: 2,
 	scope: "session",
 	initial: () => ({ owner: "", forget: [] }),
+	migrate: (value) => value as { owner: string; forget?: number[] },
 	checkpointWhen: () => true,
 });
 

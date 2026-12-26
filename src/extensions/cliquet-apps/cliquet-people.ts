@@ -21,10 +21,10 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
-import { forgetCliquetTokens } from "../connectors/connector-model.ts";
 import { AppsDoc, dropApps, ownerPart } from "./apps-model.ts";
 import { type CliquetEmbed, CliquetError } from "./cliquet.ts";
 import { type CliquetAccount, cliquetAddress, FAMILY_ACCOUNT, FAMILY_GROUP, loginCandidates } from "./cliquet-login.ts";
+import { forgetCliquetTokens } from "./tokens-kept.ts";
 
 /**
  * What Mamilou keeps of each person's account, by the address they signed in with: the login and address it has in

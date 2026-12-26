@@ -3,12 +3,12 @@
 // what is built in a shared conversation is the family's.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { Conversations } from "../conversations/conversations.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { type AppRow, FAMILY_LOGIN, objectOf, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";
 import { AppsError } from "./apps-reach.ts";
 import { isBuilderTool, worksOnADraft } from "./apps-service.ts";
 import { type AppsCaller, type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { CliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 
 /** What the model reads when the person whose turn it is may not build apps. */
 export const MAY_NOT_BUILD =
@@ -37,14 +37,13 @@ function familyDraftNamed(tool: string, args: unknown): string | undefined {
 	return app !== undefined && ownerPart(app) === FAMILY_LOGIN ? app : undefined;
 }
 
-type AppsCallersDeps = {
-	conversations: Pick<Conversations, "threadOf" | "turnPersonOf">;
+type AppsCallersDeps = Pick<CliquetAppsNeeds, "conversationOf" | "turnPersonOf"> & {
 	lists: Pick<AppsLists, "kept" | "refresh">;
 	/** Whom the owner lets build, in the deployment's Cliquet; everyone without one. */
 	accounts: Pick<CliquetAccounts, "mayBuild"> | undefined;
 };
 
-export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps) {
+export function appsCallers({ conversationOf, turnPersonOf, lists, accounts }: AppsCallersDeps) {
 	/** Whether the owner lets person `person` build apps. */
 	async function mayBuild(person: string): Promise<boolean> {
 		return accounts === undefined || accounts.mayBuild(person);
@@ -70,12 +69,12 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 	 * account to build or change an app, so it is the family's. The builder's tools go only for a person who may build.
 	 */
 	async function decide(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
-		const [thread, person] = await Promise.all([conversations.threadOf(id), conversations.turnPersonOf(id)]);
+		const [{ shared }, person] = await Promise.all([conversationOf(id), turnPersonOf(id)]);
 		const builds = isBuilderTool(tool);
 		if (builds && !(await mayBuild(person))) {
 			return { refused: MAY_NOT_BUILD, why: "barred" };
 		}
-		if (thread.shared === true) {
+		if (shared) {
 			return builds ? FAMILY_CALLER : { person, scope: "family" };
 		}
 		const app = familyDraftNamed(tool, args);

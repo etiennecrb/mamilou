@@ -14,7 +14,6 @@ import { context } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
 import { fauxApps } from "../src/agent/dev-apps.ts";
 import { AppsDoc, viewFor } from "../src/extensions/cliquet-apps/apps-model.ts";
-import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import { AppsError, reachedOf } from "../src/extensions/cliquet-apps/apps-reach.ts";
 import { CliquetError } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { FAMILY_CALLER } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
@@ -29,6 +28,7 @@ import {
 	loginOf,
 	OWNER,
 	openApps,
+	promptOf,
 	screensOf,
 	ZOE,
 } from "./apps-fixture.ts";
@@ -107,11 +107,11 @@ test("the apps kept before each person had their own move to the family's list, 
 	assert.deepEqual(viewFor(migrated, OWNER).hidden, ["family/old-chores"]);
 	assert.deepEqual(viewFor(migrated, ZOE).hidden, ["family/old-chores"]);
 	assert.deepEqual(viewFor({ ...migrated, hidden: { [ZOE]: [] } }, ZOE).hidden, [], "hers, once she changes it");
-	assert.doesNotMatch(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /old-chores/);
-	assert.match(appsPrompt(migrated, { person: ZOE, sharesMade: false }), /^- family\/shopping: What to buy\.$/m);
+	assert.doesNotMatch(promptOf(migrated, { person: ZOE, sharesMade: false }), /old-chores/);
+	assert.match(promptOf(migrated, { person: ZOE, sharesMade: false }), /^- family\/shopping: What to buy\.$/m);
 	// Nor in a shared conversation, where nobody's own hidden apps apply.
-	assert.doesNotMatch(appsPrompt(migrated), /old-chores/, "hidden for everyone stays hidden there too");
-	assert.match(appsPrompt(migrated), /^- family\/shopping: What to buy\.$/m);
+	assert.doesNotMatch(promptOf(migrated), /old-chores/, "hidden for everyone stays hidden there too");
+	assert.match(promptOf(migrated), /^- family\/shopping: What to buy\.$/m);
 	assert.deepEqual(
 		AppsDoc.definition.migrate?.({}, 1),
 		{ family: [], people: {}, hidden: {} },
@@ -248,7 +248,7 @@ test("an app the model deleted is hidden no more, named whole or by its name alo
 		for (const app of ["plan", deleted]) {
 			const apps = appsOver({
 				service,
-				conversations: conversationsOf(ZOE, shared),
+				...conversationsOf(ZOE, shared),
 				accounts: { mayBuild: async () => true, loginOf: async () => "zoe-a" } as never,
 			});
 			for (const hidden of [deleted, "leo/plan"]) {
@@ -302,7 +302,7 @@ test("the lists keep 100 apps, and one past them is still known to be the family
 	const { service } = screensOf(() => listed);
 	const code = "builder.publish('More.')";
 	for (const shared of [true, false]) {
-		const apps = appsOver({ service, conversations: conversationsOf(ZOE, shared) });
+		const apps = appsOver({ service, ...conversationsOf(ZOE, shared) });
 		await apps.refresh();
 		assert.equal((await apps.kept()).family.length, 100);
 		const args = { app: "family/app-100", code };

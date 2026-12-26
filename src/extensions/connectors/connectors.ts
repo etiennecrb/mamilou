@@ -1,19 +1,16 @@
-// Connectors: the services beyond the app a conversation can reach, each switched on or off. The built-in ones are a
-// line each in BUILT_IN_CONNECTORS (`connector-model.ts`): Exa's and Google Maps' MCP servers, the family calendar,
-// whose tools are the app's own (`google-calendar.ts`) but which a person may want a conversation without all the same,
-// and the family's apps in the deployment's own Cliquet (`apps-service.ts`). The others are the MCP servers the owner
-// added to the catalog (`catalog.ts`).
+// Connectors: the services beyond the app a conversation can reach, each switched on or off. The built-in ones are the
+// app's own list (`BuiltInConnector`): MCP servers, and tools of the app's own which a person may want a conversation
+// without all the same. The others are the MCP servers the owner added to the catalog (`catalog.ts`).
 //
 // A connector is on or off at three levels, and the nearest wins: a conversation's own switch, in the composer's +,
 // then its person's choice in Settings, then the catalog's default, which the owner sets; on when none said. A
-// conversation's person is its owner, a shared one's too, and in a routine's run the routine's owner (`runConversation`
-// in `routine-runs.ts`). Before each message the conversation's agent is set to what that gives, so a person's later
-// choice reaches the conversations they already started, except where one has a switch of its own. A conversation that
-// has a connector off has its extensions removed from its `pi.agent` (`extensions: { add, remove }`), as one without
-// the library has the library's (`takesLibraryAway`): its tools leave the next request, and the prompt's sections that
-// speak of them with them (`tools.ts`), while the transcript keeps the calls already made. A tool of a connector each
-// person's that its person turned off for themselves (`modes.ts`) leaves only the tools offered to the model
-// (`modelTools: { remove }`).
+// conversation's person is its owner, a shared one's too, and in a scheduled run the schedule's owner. Before each
+// message the conversation's agent is set to what that gives, so a person's later choice reaches the conversations they
+// already started, except where one has a switch of its own. A conversation that has a connector off has its extensions
+// removed from its `pi.agent` (`extensions: { add, remove }`), as one without the library has the library's
+// (`takesLibraryAway`): its tools leave the next request, and the prompt's sections that speak of them with them
+// (`tools.ts`), while the transcript keeps the calls already made. A tool of a connector each person's that its person
+// turned off for themselves (`turnedOff`) leaves only the tools offered to the model (`modelTools: { remove }`).
 //
 // The tools of a connector the owner added are deferred (`mcp.ts`): no request holds them until the conversation's
 // search found them (`tool-search.ts`), which Pi Durable records in the same filter (`modelTools: { add }`). The
@@ -34,10 +31,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { mcpExtensionName } from "../../shared/mcp-names.ts";
-import type { CatalogState, Mode } from "./catalog-model.ts";
+import type { CatalogState } from "./catalog-model.ts";
 import {
-	Allowed,
-	BUILT_IN_CONNECTORS,
 	builtInView,
 	Connections,
 	type ConnectorSetting,
@@ -46,23 +41,24 @@ import {
 	connectedIn,
 	connectorExtensions,
 	connectorOn,
-	ownModeIn,
 	type PersonalWays,
 	personalKeyIn,
 	personalOf,
 	type SignInsData,
 	SignInsDoc,
+	Switches,
 	TOOL_SEARCH_EXTENSION,
 	takesKey,
 } from "./connector-model.ts";
+import type { BuiltInConnector, ConnectorsNeeds } from "./connectors-needs.ts";
 
 /** Every connector in the order Settings lists them: the built-in ones, then the catalog's, with their default. */
-function listedOf(state: CatalogState | undefined): Listed[] {
+function listedOf(builtIn: readonly BuiltInConnector[], state: CatalogState | undefined): Listed[] {
 	return [
-		...BUILT_IN_CONNECTORS.map((connector) => ({
+		...builtIn.map((connector) => ({
 			view: builtInView(connector),
-			extensions: connectorExtensions(connector.id),
-			brought: [...(connector.brings ?? [])],
+			extensions: connectorExtensions(connector),
+			brought: connector.brings,
 			fallback: state?.builtIn[connector.id]?.on ?? true,
 			// One that takes no key is set up by the deployment alone: until it is, there is nothing to show of it.
 			shownUnset: takesKey(connector),
@@ -79,13 +75,13 @@ function listedOf(state: CatalogState | undefined): Listed[] {
 }
 
 /**
- * A connector as the list gives it: how it is named, its extensions, those a skill brings into a conversation, its
- * default, how each person connects it when it is each person's, and whether Settings shows it while it is not set up.
+ * A connector as the list gives it: how it is named, its extensions, those only some conversations have, its default,
+ * how each person connects it when it is each person's, and whether Settings shows it while it is not set up.
  */
 type Listed = {
 	view: ConnectorView;
 	extensions: string[];
-	brought: string[];
+	brought: BuiltInConnector["brings"];
 	fallback: boolean;
 	personal?: PersonalWays;
 	shownUnset: boolean;
@@ -169,8 +165,8 @@ function installedOf(names: readonly string[], byName: (name: string) => Extensi
 	return names.map(byName).filter((extension): extension is Extension => extension !== undefined);
 }
 
-/** What the connectors are given to work with: the open Harness and its registry, and whose a conversation is. */
-type ConnectorDeps = {
+/** What the connectors are given to work with: the open Harness and its registry, and what the app gives. */
+type ConnectorDeps = Pick<ConnectorsNeeds, "builtIn" | "offered" | "turnedOff" | "isShared" | "audienceOf"> & {
 	harness: Harness;
 	context: Context;
 	/** Every installed extension by name: a connector none of whose extensions is installed is not set up. */
@@ -179,15 +175,6 @@ type ConnectorDeps = {
 	defaults: () => ReadonlySet<string>;
 	/** The catalog as it is now: the connectors the owner added, and the defaults they set. */
 	catalog: () => CatalogState | undefined;
-	/** Tool `name`'s mode as the owner set it (`modeIn` in `modes.ts`): no search finds one on Never. */
-	mode(name: string): Mode;
-	/** Inside `tx`, whether conversation `id` is shared with the family. */
-	isShared(tx: Tx, id: ConversationId): Promise<boolean>;
-	/**
-	 * Whose conversation `id` is, the person its connectors follow, and whether it is shared with the family, where no
-	 * one's sign-in or key goes. Given a `reader`, throws NotYours unless they read it.
-	 */
-	audienceOf(id: ConversationId, reader?: string): Promise<{ owner: string; shared: boolean }>;
 };
 
 /** The connectors: a person's choices, a conversation's switches, and what a conversation runs with. */
@@ -196,11 +183,22 @@ export function connectors(deps: ConnectorDeps) {
 
 	/** Each set-up connector, with its installed extensions and its default, in the list's order. */
 	const installed = () =>
-		listedOf(deps.catalog()).flatMap(({ view, extensions, brought, fallback, personal }) => {
+		listedOf(deps.builtIn, deps.catalog()).flatMap(({ view, extensions, brought, fallback, personal }) => {
 			const present = installedOf(extensions, byName);
 			return present.length === 0
 				? []
-				: [{ connector: view, extensions: present, brought: installedOf(brought, byName), fallback, personal }];
+				: [
+						{
+							connector: view,
+							extensions: present,
+							brought: brought.flatMap(({ extension: name, given }) => {
+								const extension = byName(name);
+								return extension === undefined ? [] : [{ extension, given }];
+							}),
+							fallback,
+							personal,
+						},
+					];
 		});
 
 	/**
@@ -221,7 +219,7 @@ export function connectors(deps: ConnectorDeps) {
 	/**
 	 * What `person`'s conversation `id` has of the connectors, inside `tx`: each extension of theirs, with whether it is
 	 * on (`wanted`), and the tools of a connector each person's that its person turned off for themselves (`hidden`): not
-	 * offered to the model, besides being refused at the call (`modes.ts`).
+	 * offered to the model, besides being refused at the call.
 	 */
 	async function connectorsFor(
 		tx: Tx,
@@ -231,7 +229,7 @@ export function connectors(deps: ConnectorDeps) {
 		const wanted = new Map<Extension, boolean>();
 		const hidden: ToolRegistration[] = [];
 		let searched = false;
-		const own = await tx.doc(Allowed, id);
+		const own = await tx.doc(Switches, id);
 		const choices = await tx.doc(Connections);
 		const listed = installed();
 		// Whether it is shared matters only for a connector each person's.
@@ -244,21 +242,23 @@ export function connectors(deps: ConnectorDeps) {
 			for (const extension of extensions) {
 				wanted.set(extension, on);
 			}
-			for (const extension of brought) {
-				wanted.set(extension, on && (own.brought ?? []).includes(extension.name));
+			for (const { extension, given } of brought) {
+				wanted.set(extension, on && (await given(tx, id)));
 			}
 			// Only a connector the owner added is each person's, and has its tools found by search.
 			if (!on || connector.builtIn) {
 				continue;
 			}
 			const tools = extensions.flatMap((extension) => extension.tools ?? []);
-			const off =
-				personal === undefined
-					? []
-					: tools.filter((tool) => ownModeIn(choices, person, connector.id, tool.name) === "never");
+			const off: ToolRegistration[] = [];
+			for (const tool of personal === undefined ? [] : tools) {
+				if (await deps.turnedOff(tx, person, connector.id, tool.name)) {
+					off.push(tool);
+				}
+			}
 			hidden.push(...off);
 			// The search is there while it may find a tool: one neither on the owner's Never nor turned off by its person.
-			searched ||= tools.some((tool) => !off.includes(tool) && deps.mode(tool.name) !== "never");
+			searched ||= tools.some((tool) => !off.includes(tool) && deps.offered(tool.name));
 		}
 		const search = byName(TOOL_SEARCH_EXTENSION);
 		if (search !== undefined) {
@@ -340,7 +340,7 @@ export function connectors(deps: ConnectorDeps) {
 						harness.snapshot(SignInsDoc, context),
 					]);
 					const set = new Set(installed().map(({ connector }) => connector.id));
-					return listedOf(deps.catalog())
+					return listedOf(deps.builtIn, deps.catalog())
 						.filter(({ view, shownUnset }) => shownUnset || set.has(view.id))
 						.map(({ view, fallback, personal }) => ({
 							connector: view,
@@ -377,7 +377,7 @@ export function connectors(deps: ConnectorDeps) {
 				async conversation(id: ConversationId): Promise<ConnectorSwitch[]> {
 					const { owner, shared } = await audienceOf(id, person);
 					const [own, choices, signIns] = await Promise.all([
-						harness.snapshot(Allowed, id, context),
+						harness.snapshot(Switches, id, context),
 						harness.snapshot(Connections, context),
 						harness.snapshot(SignInsDoc, context),
 					]);
@@ -396,7 +396,7 @@ export function connectors(deps: ConnectorDeps) {
 					}
 					const { owner } = await audienceOf(conversation, person);
 					await harness.commit(async (tx) => {
-						const doc = await tx.doc(Allowed, conversation);
+						const doc = await tx.doc(Switches, conversation);
 						doc.connectors = { ...doc.connectors, [id]: on };
 						await select(tx, conversation, new Map(), owner);
 					}, context);
@@ -417,7 +417,7 @@ export function connectors(deps: ConnectorDeps) {
 								own[connector.id] = on;
 							}
 						}
-						(await tx.doc(Allowed, conversation)).connectors = own;
+						(await tx.doc(Switches, conversation)).connectors = own;
 					}, context);
 				},
 			};

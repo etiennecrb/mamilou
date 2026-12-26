@@ -4,7 +4,6 @@
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { APPS_EXTENSION } from "../extensions/cliquet-apps/apps-service.ts";
-import { connectorExtensions, connectorServerExtension } from "../extensions/connectors/connector-model.ts";
 import { SHOW_IMAGES_TOOL } from "../extensions/images/commons.ts";
 import { MAP_TOOL } from "../extensions/maps/map.ts";
 import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
@@ -12,6 +11,7 @@ import { PLAN_TOOL } from "../extensions/plan/plan.ts";
 import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
 import { dayNumber } from "../shared/zone.ts";
+import { extensionsOf, serverExtensionOf } from "./built-in-connectors.ts";
 
 // Tools run inside this process, next to your API keys and the database, so only add tools here
 // that cannot be steered into reading or leaking them. Shell and file tools run in the sandbox
@@ -188,8 +188,8 @@ type Has = { web: boolean; maps: boolean; map: boolean; calendar: boolean; apps:
 
 function hasOf(input: PromptInput): Has {
 	const names = new Set(input.agent.extensions.map((extension) => extension.name));
-	const connector = (id: string) => connectorExtensions(id).some((name) => names.has(name));
-	const server = connectorServerExtension("maps");
+	const connector = (id: string) => extensionsOf(id).some((name) => names.has(name));
+	const server = serverExtensionOf("maps");
 	return {
 		web: connector("web"),
 		// Google's attribution rule is for what the Maps server returns; `show_map` alone draws a map.

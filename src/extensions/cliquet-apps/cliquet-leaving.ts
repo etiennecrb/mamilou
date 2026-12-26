@@ -12,11 +12,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
-import { forgetCliquetTokens } from "../connectors/connector-model.ts";
 import { AppsDoc, namePart } from "./apps-model.ts";
 import { type CliquetEmbed, CliquetError, isNoCall } from "./cliquet.ts";
 import { FAMILY_ACCOUNT, FAMILY_GROUP } from "./cliquet-login.ts";
 import { CliquetPeople, type Leaving } from "./cliquet-people.ts";
+import { forgetCliquetTokens } from "./tokens-kept.ts";
 
 /**
  * How long the deletion of a removed person's account waits for what was under way for them, an account being made or

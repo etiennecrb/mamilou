@@ -10,11 +10,13 @@ import {
 	LiveDoc,
 	type LiveState,
 } from "@earendil-works/pi-durable";
+import { Allowances } from "../extensions/approvals/allowances.ts";
 import { AskedCalls } from "../extensions/approvals/cards.ts";
+import { Modes } from "../extensions/approvals/modes.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
 import { Catalog } from "../extensions/connectors/catalog-model.ts";
 import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
-import { Allowed, Connections, SignInsDoc } from "../extensions/connectors/connector-model.ts";
+import { Connections, SignInsDoc, Switches } from "../extensions/connectors/connector-model.ts";
 import { Files } from "../extensions/conversations/files.ts";
 import { isMessageEntry } from "../extensions/conversations/message-model.ts";
 import { ModelChoice } from "../extensions/conversations/model-choice.ts";
@@ -120,15 +122,20 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 			 * transcript shows as gone; what it was allowed, which its panel and its composer list; the model picked for it.
 			 */
 			subscribeConversation: (id: ConversationId, listener: () => void) =>
-				subscribeDocuments([Files.definition.kind, Allowed.definition.kind, ModelChoice.definition.kind], listener, id),
+				subscribeDocuments(
+					[Files, Switches, Allowances, ModelChoice].map(({ definition }) => definition.kind),
+					listener,
+					id,
+				),
 			/** Call `listener` when the family's apps' list is stored. */
 			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
 			/** Call `listener` when the connectors' catalog is stored, and again once what it says is in use. */
-			subscribeCatalog: (listener: () => void) => subscribeInstalled([Catalog.definition.kind], listener),
+			subscribeCatalog: (listener: () => void) =>
+				subscribeInstalled([Catalog.definition.kind, Modes.definition.kind], listener),
 			/** Call `listener` when what a composer offers changes: the catalog, who connected what, and what each chose. */
 			subscribeConnectors: (listener: () => void) =>
 				subscribeInstalled(
-					[Catalog, Connections, SignInsDoc].map(({ definition }) => definition.kind),
+					[Catalog, Connections, SignInsDoc, Modes].map(({ definition }) => definition.kind),
 					listener,
 				),
 			/** Call `listener` when a routine or its runs are stored. */

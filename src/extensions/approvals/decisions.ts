@@ -7,6 +7,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import { type Conversation, type ConversationId, type Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
 import { closedCalls, closing, keepWaiting, openCalls, WROTE } from "../../shared/waiting-calls.ts";
+import { allowTool } from "./allowances.ts";
 import type { ApprovalsNeeds, Asking } from "./approvals-needs.ts";
 import { ANSWERED, type AnsweredData, type ApprovalAnswer, type AskedCall, AskedCalls } from "./cards.ts";
 import { Decision } from "./gate.ts";
@@ -14,12 +15,12 @@ import { Decision } from "./gate.ts";
 const context = BACKGROUND_CONTEXT;
 
 /** What the decisions work with: the open Harness, its clock, and what the app gives, the rules being the gate's. */
-type DecisionsDeps = Pick<ApprovalsNeeds, "rules" | "withheld" | "allowTool" | "answered"> & {
+type DecisionsDeps = Pick<ApprovalsNeeds, "rules" | "withheld" | "answered"> & {
 	harness: Harness;
 	now: () => number;
 };
 
-export function decisions({ harness, now, rules, withheld, allowTool, answered }: DecisionsDeps) {
+export function decisions({ harness, now, rules, withheld, answered }: DecisionsDeps) {
 	/** The calls of conversation `id` that wait for an answer now, by their id. */
 	async function open(id: ConversationId): Promise<Map<string, AskedCall>> {
 		const [asked, live] = await Promise.all([
@@ -101,7 +102,7 @@ export function decisions({ harness, now, rules, withheld, allowTool, answered }
 			}
 			kept.answer = answer;
 			if (answer === "always") {
-				await allowTool(tx, id, tool, person);
+				await allowTool(tx, id, tool, { by: person, at: now() });
 			}
 			await tx.appendEntry(id, { kind: ANSWERED, data: line });
 			return "delivered";

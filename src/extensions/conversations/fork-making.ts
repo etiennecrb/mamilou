@@ -23,7 +23,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { entriesOf } from "../../shared/scan.ts";
 import { plain } from "../../shared/stored.ts";
-import { Allowed } from "../connectors/connector-model.ts";
 import { NotesSeen } from "../notes/notes.ts";
 import { offerRunTools } from "../routines/routines.ts";
 import { carrySpend } from "../usage/usage-model.ts";
@@ -49,6 +48,10 @@ export type ForkMakingDeps = {
 	configureModel(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void>;
 	/** Inside the fork commit, give the fork its parent's extensions as they are now (`connectors.ts`). */
 	inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void>;
+	/** Inside the fork commit, forget the tools branch `id`'s source was allowed: it asks for them again. */
+	branched: (tx: Tx, id: ConversationId) => Promise<void>;
+	/** Inside the fork commit, give version `to` of `from` all it was given and allowed, its switches among them. */
+	copied: (tx: Tx, from: ConversationId, to: ConversationId) => Promise<void>;
 	/** What the calls that wait for an answer in conversation `id` show on their cards, by the call. */
 	waitingCalls: (id: ConversationId) => Promise<ReadonlyMap<string, JsonObject>>;
 };
@@ -126,12 +129,8 @@ export function forkMaking(deps: ForkMakingDeps) {
 				delete thread.routine;
 				delete thread.quiet;
 			}
-			const allowed = await tx.doc(Allowed, id);
-			// Kept for the calls that asked before a call waited in its turn: nothing answers them any more.
-			delete allowed.held;
-			delete allowed.calls;
 			if (fork.kind === "branch") {
-				delete allowed.tools;
+				await deps.branched(tx, id);
 			}
 			const files = await tx.doc(Files, id);
 			files.files = files.files
@@ -189,7 +188,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 	async function copyOf(tx: Tx, source: ConversationId, id: ConversationId): Promise<void> {
 		Object.assign(await tx.doc(Thread, id), plain(await tx.doc(Thread, source)));
 		Object.assign(await tx.doc(Title, id), plain(await tx.doc(Title, source)));
-		Object.assign(await tx.doc(Allowed, id), plain(await tx.doc(Allowed, source)));
+		await deps.copied(tx, source, id);
 		Object.assign(await tx.doc(Files, id), plain(await tx.doc(Files, source)));
 		await carrySpend(tx, source, id);
 		const { sent: _, ...choice } = plain(await tx.doc(ModelChoice, source));

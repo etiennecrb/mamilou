@@ -1,8 +1,9 @@
 // A server's review (`/connectors/reviews/:id`): what the app read of a connector the owner adds, or reads again, for
 // them to confirm before anything of it is used (`catalog-reviews.ts`).
 
+import type { ReviewShown } from "../agent/connector-modes.ts";
 import { takesAddress } from "../extensions/connectors/catalog-listing.ts";
-import { type Review, type ReviewChanges, waitsForSignIn } from "../extensions/connectors/catalog-model.ts";
+import { type ReviewChanges, waitsForSignIn } from "../extensions/connectors/catalog-model.ts";
 import { personalOf } from "../extensions/connectors/connector-model.ts";
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -32,7 +33,7 @@ function ChangeLines({ changes, language }: { changes: ReviewChanges; language: 
  * A server's review: its address, what changed since the last reading, what it says, the sentence to keep, and each
  * tool with a mode to confirm. Confirmed, the connector is stored as it was read; cancelled, nothing is.
  */
-export function ReviewView({ review, language, error }: { review: Review; language: Language; error?: string }) {
+export function ReviewView({ review, language, error }: { review: ReviewShown; language: Language; error?: string }) {
 	const post = `/connectors/reviews/${review.id}`;
 	const changes = review.changes;
 	const { personal } = personalOf(review);
@@ -103,7 +104,7 @@ export function ReviewView({ review, language, error }: { review: Review; langua
 }
 
 /** A review's tools, each with a mode to confirm. */
-function ReviewTools({ review, language }: { review: Review; language: Language }) {
+function ReviewTools({ review, language }: { review: ReviewShown; language: Language }) {
 	return (
 		<section class="note-section" aria-labelledby="review-tools">
 			<h2 id="review-tools" class="library-title">

@@ -1,15 +1,13 @@
 // What the app knows of the service that keeps the family's apps, Cliquet (https://github.com/etiennecrb/cliquet): the
 // deployment's own, reached by its configuration (`CLIQUET_URL`), whose person's endpoint (`/me/mcp`) is the built-in
-// connector `family-apps` (`connector-model.ts`). Here is that connector's definition, which the catalog, the connector
-// host, the connectors, the modes and the interface read, so that none of them tells the service apart by itself: its
-// name, the modes its tools start in, the builder's tools, the companion and builder extensions, the panels, and which
-// calls are named from their arguments. The service's name is `APPS_SERVICE` (`i18n.ts`) alone, so a new one changes no
-// code. The MCP bridge (`mcp.ts`) and the frame's module (`public/app/screens.js`) know nothing of it: they are what
-// any MCP server with screens needs. Who the service's calls act as, and with which token, is `cliquet-accounts.ts`'s.
+// connector `family-apps`. Here is what is known of that connector, which the app gives those that need it and the
+// interface reads, so that nobody tells the service apart by itself: its name, the modes its tools start in, the
+// builder's tools, the companion and builder extensions, the panels, and which calls are named from their arguments.
+// The service's name is the app's to give (`serviceName`), so a new one changes no code. The MCP bridge (`mcp.ts`) and
+// the frame's module (`public/app/screens.js`) know nothing of it: they are what any MCP server with screens needs. Who
+// the service's calls act as, and with which token, is `cliquet-accounts.ts`'s.
 //
 // The interface reads this module, so it reaches no configuration.
-
-import type { Mode } from "../connectors/catalog-model.ts";
 
 /**
  * The family's apps' built-in connector: its id, which is its MCP server's name too, permanent since its tools' names
@@ -60,7 +58,7 @@ export const APP_BUILD_TOOL = "build_app";
 export const APP_DELETE_TOOL = "delete_app";
 /**
  * The tools that hand out access to an account: sharing an app, making a token or a webhook. They are never the
- * model's, here or on any server the owner adds that lists them (`proposedMode` in `catalog-listing.ts`).
+ * model's, here or on any server the owner adds that lists them.
  */
 export const ACCESS_TOOLS: ReadonlySet<string> = new Set([
 	"share_app",
@@ -148,7 +146,7 @@ const GOES = new Set([
  * The mode model-facing tool `name` starts in when it is one of the family's apps service's, before the owner changes
  * it: the table's, Never for a tool it does not name. `undefined` for any other tool.
  */
-export function familyAppsMode(name: string): Mode | undefined {
+export function familyAppsMode(name: string): "always" | "never" | undefined {
 	const tool = familyAppsTool(name);
 	if (tool === undefined) {
 		return undefined;

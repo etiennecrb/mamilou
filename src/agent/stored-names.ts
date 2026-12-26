@@ -129,7 +129,7 @@ const MARK = { kind: "app.sandbox", version: 2 };
  * that migrates it, no database without the mark opens, a new one included, until this code is checked against the new
  * schema and this number changed.
  */
-const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 3;
 
 /** The extension a scheduled run's conversation had until the run ended, and the tools it is now offered instead. */
 const RUN_EXTENSION = "scheduled-run";
@@ -194,8 +194,8 @@ export async function renameStored(path: string): Promise<void> {
 /** A database that can't be brought up to date: its message is for the person who runs the app. */
 export class NotRenamed extends Error {}
 
-/** Why the names stay as they are, and what the person can do about it. */
-function notRenamed(path: string, why: string): NotRenamed {
+/** Why what is stored stays as it is, and what the person can do about it. */
+export function notRenamed(path: string, why: string): NotRenamed {
 	return new NotRenamed(
 		`What is stored in ${path} can't be brought up to date: ${why}. Nothing in it was changed. To go back to the ` +
 			"version you ran before, put back the copy of the data made before the update.",
@@ -426,29 +426,47 @@ async function unknownNames(tx: SqliteExecutor): Promise<string[]> {
 	return rows.map((row) => row.kind);
 }
 
-/** Write the mark as Pi Durable stores a document's first revision, with the next id and the next commit's number. */
-async function writeMark(tx: SqliteExecutor): Promise<void> {
-	const scope = { kind: "session" };
+/** Write the mark. */
+const writeMark = (tx: SqliteExecutor) =>
+	addDocument(tx, { kind: MARK.kind, version: MARK.version, scope: { kind: "session" }, content: {} });
+
+/** A document to store, as Pi Durable has it: with its scope, how it is kept and forked when it is a conversation's. */
+export type NewDocument = {
+	kind: string;
+	version: number;
+	content: unknown;
+} & ({ scope: { kind: "session" } } | { scope: object; history: string; fork: string });
+
+/**
+ * Store `document` inside `tx` as Pi Durable stores a document's first revision, with the next id and the next commit's
+ * number, in the columns of the schema `SCHEMA_VERSION` says.
+ */
+export async function addDocument(tx: SqliteExecutor, document: NewDocument): Promise<void> {
 	const next = await tx.get<{ id: string; seq: number }>("SELECT next_id AS id, next_seq AS seq FROM durable_metadata");
 	if (next === undefined) {
 		throw new Error("the database has no next id");
 	}
 	const { seq } = next;
 	const id = Number(next.id);
+	const { kind, version, content, ...kept } = document;
+	const { scope } = kept as { scope: { kind: string; conversationId?: number } };
 	await tx.run("INSERT INTO record_ids (id, record_type) VALUES (?, 'document')", id);
 	await tx.run(
 		`INSERT INTO documents (id, kind, family, key_value, scope_kind, owner_id, created_at, record)
-			VALUES (?, ?, 0, '', 'session', 0, ?, ?)`,
+			VALUES (?, ?, 0, '', ?, ?, ?, ?)`,
 		id,
-		MARK.kind,
+		kind,
+		scope.kind,
+		scope.conversationId ?? 0,
 		seq,
-		JSON.stringify({ id, kind: MARK.kind, scope, createdAt: seq }),
+		JSON.stringify({ id, kind, ...kept, createdAt: seq }),
 	);
 	await tx.run(
-		"INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (?, ?, 'base', ?, '{}')",
+		"INSERT INTO document_revisions (document_id, seq, kind, version, content) VALUES (?, ?, 'base', ?, ?)",
 		id,
 		seq,
-		MARK.version,
+		version,
+		JSON.stringify(content),
 	);
 	await tx.run("UPDATE durable_metadata SET next_id = ?, next_seq = ?", String(id + 1), seq + 1);
 }

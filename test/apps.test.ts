@@ -12,9 +12,8 @@ import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_APPS_ENDPOINT, fauxApps } from "../src/agent/dev-apps.ts";
 import { SKILLS_DIR } from "../src/agent/skills-dir.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
-import { modeIn } from "../src/extensions/approvals/modes.ts";
+import { giveBuilder } from "../src/extensions/cliquet-apps/apps-builder.ts";
 import { appCallLabel, appName } from "../src/extensions/cliquet-apps/apps-model.ts";
-import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import {
 	FAMILY_APPS,
 	familyAppsMode,
@@ -24,16 +23,28 @@ import {
 import { FAMILY_CALLER } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
 import { reviewed } from "../src/extensions/connectors/catalog-listing.ts";
 import type { CatalogState } from "../src/extensions/connectors/catalog-model.ts";
-import { Allowed } from "../src/extensions/connectors/connector-model.ts";
 import { connectors } from "../src/extensions/connectors/connectors.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
 import { loadSkills } from "../src/extensions/skills/skills.ts";
+import { t } from "../src/i18n.ts";
 import { createApp } from "../src/server/app.tsx";
 import { storedMcpServer } from "../src/shared/mcp.ts";
 import { approvalLine } from "../src/ui/approval.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";
-import { appsOver, conversationsOf, family, LEO, loginOf, OWNER, openApps, upgrade, ZOE } from "./apps-fixture.ts";
+import {
+	appsOver,
+	conversationsOf,
+	family,
+	LEO,
+	loginOf,
+	OWNER,
+	openApps,
+	promptOf,
+	upgrade,
+	ZOE,
+} from "./apps-fixture.ts";
+import { BUILT_IN, startOf } from "./catalog-fixture.ts";
 import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
@@ -42,7 +53,7 @@ test("the family's apps' tools start in the service's modes: only what uses an a
 	// A program would be on Ask as any other server's destructive tool is: the service's goes. Accepting or declining
 	// a share and deleting an app are a person's, a screen's relay and a panel's upload are theirs alone, and a token is
 	// never the model's.
-	assert.deepEqual(Object.fromEntries(listed.map((tool) => [tool.name, modeIn(undefined, family(tool.name))])), {
+	assert.deepEqual(Object.fromEntries(listed.map((tool) => [tool.name, startOf(family(tool.name))])), {
 		list_apps: "always",
 		describe_app: "always",
 		execute: "always",
@@ -61,7 +72,7 @@ test("the family's apps' tools start in the service's modes: only what uses an a
 	assert.equal(familyAppsMode("mcp__cliquet__execute"), undefined, "another server's is not the family's");
 	// The screens' page is kept with the tool that names it.
 	assert.equal(
-		reviewed({ tools: listed }, FAMILY_APPS).tools.find((tool) => tool.name === "show_app")?.resourceUri,
+		reviewed({ tools: listed }, FAMILY_APPS, () => false).tools.find((tool) => tool.name === "show_app")?.resourceUri,
 		"ui://faux/screen-0000faux.html",
 	);
 	// The builder's tools, and those that hand out access, are set apart from the person's.
@@ -138,7 +149,7 @@ test("the apps section names what its conversation reaches but those its person 
 		},
 		hidden: { [ZOE]: ["family/old-chores"] },
 	};
-	const hers = appsPrompt(kept, { person: ZOE, sharesMade: false });
+	const hers = promptOf(kept, { person: ZOE, sharesMade: false });
 	assert.match(hers, /^- zoe\/diary \(theirs alone\): Her days\.$/m, "her own, saying the family does not have it");
 	assert.match(hers, /^- zoe\/recipes \(shared with the family\): Zoé's, shared\.$/m);
 	assert.equal(hers.match(/zoe\/recipes/g)?.length, 1, "her shared app is hers, not the family's too");
@@ -150,7 +161,7 @@ test("the apps section names what its conversation reaches but those its person 
 	assert.match(hers, /theirs alone until they share it with the family on the Apps page/);
 
 	// Leo hid nothing, and has no list kept yet: the family's apps, his own none.
-	const his = appsPrompt(kept, { person: LEO, sharesMade: true });
+	const his = promptOf(kept, { person: LEO, sharesMade: true });
 	assert.match(his, /^- family\/old-chores: Hidden\.$/m, "hiding is hers alone");
 	assert.match(his, /^- zoe\/recipes: Zoé's, shared\.$/m, "hers shared, his as one of the family's");
 	assert.doesNotMatch(his, /zoe\/diary|sam\/books/, "never another's own, nor what was shared with her alone");
@@ -161,7 +172,7 @@ test("the apps section names what its conversation reaches but those its person 
 	);
 
 	// A shared conversation, a family's run included: the family's apps alone, whoever hid them.
-	const shared = appsPrompt(kept);
+	const shared = promptOf(kept);
 	assert.match(shared, /^- family\/shopping: What to buy\.$/m);
 	assert.match(shared, /^- family\/old-chores: Hidden\.$/m, "no one person's hiding speaks for the family");
 	assert.match(shared, /^- zoe\/recipes: Zoé's, shared\.$/m);
@@ -192,23 +203,23 @@ test("the apps section names what its conversation reaches but those its person 
 		assert.doesNotMatch(prompt, /give them the link/, "an embedded Cliquet gives no link");
 		assert.ok(
 			prompt.startsWith(
-				appsPrompt(undefined, { person: OWNER, sharesMade: false }).split("In this conversation:")[0] ?? "x",
+				promptOf(undefined, { person: OWNER, sharesMade: false }).split("In this conversation:")[0] ?? "x",
 			),
 			"what changes with the conversation comes last, after the same text for all",
 		);
 	}
-	assert.match(appsPrompt(undefined), /The family has no app yet\./);
+	assert.match(promptOf(undefined), /The family has no app yet\./);
 });
 
 test("a publish the family's account signs names who asked in its remark, in a shared conversation or for a family app changed from a private one; any other remark never does", () => {
-	const shared = appsPrompt(undefined);
+	const shared = promptOf(undefined);
 	assert.match(
 		shared,
 		/history signs what you build here with the family's account\. So when you publish one, with builder\.publish\(remark\), end that remark with who asked, by the name their message gives/,
 	);
 	assert.doesNotMatch(shared, /family\/<name>/, "a shared conversation builds every app as the family's");
 	for (const sharesMade of [false, true]) {
-		const own = appsPrompt(undefined, { person: OWNER, sharesMade });
+		const own = promptOf(undefined, { person: OWNER, sharesMade });
 		assert.match(
 			own,
 			/To change one of the family's apps with the builder, name it as listed, family\/<name>, never by its name alone: a name alone is an app of the person's own, a new one if they have none of that name\./,
@@ -280,10 +291,23 @@ test("a call of the family's apps service shows as a step named from its argumen
 	);
 	const answer = { call: "c1", tool: execute, answer: "once" as const, by: "you@localhost" };
 	assert.equal(approvalLine(answer, "en", labels, args), "Allowed once: Pocket money", "as its card says");
-	assert.equal(appCallLabel("show_app", { app: "family/shopping", view: "by_aisle" }, "fr"), "Shopping · by aisle");
-	assert.equal(appCallLabel("show_app", { app: "family/shopping" }, "en"), "Shopping", "its first view");
-	assert.equal(appCallLabel("describe_app", { app: "family/shopping" }, "fr"), "Shopping · ouverture");
-	assert.equal(appCallLabel("list_apps", {}, "en"), "Listing the apps");
+	assert.equal(
+		appCallLabel("show_app", { app: "family/shopping", view: "by_aisle" }, (step) => t("fr", step)),
+		"Shopping · by aisle",
+	);
+	assert.equal(
+		appCallLabel("show_app", { app: "family/shopping" }, (step) => t("en", step)),
+		"Shopping",
+		"its first view",
+	);
+	assert.equal(
+		appCallLabel("describe_app", { app: "family/shopping" }, (step) => t("fr", step)),
+		"Shopping · ouverture",
+	);
+	assert.equal(
+		appCallLabel("list_apps", {}, (step) => t("en", step)),
+		"Listing the apps",
+	);
 	assert.equal(appName("sam/reading_list"), "Reading list");
 });
 
@@ -292,7 +316,7 @@ test("the family's apps connector brings the apps section with its switch, and a
 	const apps = defineExtension({ name: "cliquet-apps" });
 	const builder = defineExtension({ name: "mcp-family-apps-builder" });
 	let installed = [service, apps, builder];
-	const state: CatalogState = { entries: {}, builtIn: {}, modes: {}, reviews: {} };
+	const state: CatalogState = { entries: {}, builtIn: {}, reviews: {} };
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels().models, registry: createRegistry() },
@@ -305,7 +329,9 @@ test("the family's apps connector brings the apps section with its switch, and a
 			byName: (name) => installed.find((extension) => extension.name === name),
 			defaults: () => new Set(),
 			catalog: () => state,
-			mode: (name) => modeIn(state, name),
+			builtIn: BUILT_IN,
+			offered: () => true,
+			turnedOff: async () => false,
 			audienceOf: async () => ({ owner: OWNER, shared: false }),
 			isShared: async () => false,
 		});
@@ -324,8 +350,7 @@ test("the family's apps connector brings the apps section with its switch, and a
 			"the builder's tools only once it makes an app",
 		);
 		await harness.commit(async (tx) => {
-			const own = await tx.doc(Allowed, id);
-			own.brought = ["mcp-family-apps-builder"];
+			await giveBuilder(tx, id);
 			await keeper.select(tx, id, new Map(), OWNER);
 		}, context);
 		assert.deepEqual(
@@ -524,7 +549,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 		const apps = appsOver({
 			harness,
 			service: () => endpoint,
-			conversations: conversationsOf(ZOE, false),
+			...conversationsOf(ZOE, false),
 			accounts: { mayBuild: async () => !barred, familyShares: async () => shares ?? assert.fail("down") } as never,
 		});
 		const build = apps.asksWhen("mcp__family_apps__build_app");
@@ -591,7 +616,7 @@ test("publishing a family app from a private conversation asks first, listed as 
 });
 
 test("the apps section says what goes in a note and what in an app, with examples, and the app guide leaves lists to it", async () => {
-	const prompt = appsPrompt(undefined);
+	const prompt = promptOf(undefined);
 	assert.match(
 		prompt,
 		/A list that stands alone is an app, unless it is private and no app of the person's own can keep it\. Boxes inside a text stay in their note/,
@@ -766,7 +791,7 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 });
 
 test("one open transaction per app for each account, as Cliquet gives each caller: the model asks before it touches one", () => {
-	const prompt = appsPrompt(undefined);
+	const prompt = promptOf(undefined);
 	assert.match(
 		prompt,
 		/An app has at most one open transaction for each account that uses it, from whichever conversation: you act as the person whose turn it is, and as the family's account when you build in a shared conversation or change one of the family's apps from a private one\./,

@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { arr, obj, str } from "@earendil-works/pi-schema";
+import { Allowances, allowedHere, allowTool } from "../src/extensions/approvals/allowances.ts";
 import type { ApprovalsNeeds, Mode, Rule } from "../src/extensions/approvals/approvals-needs.ts";
 import { ANSWERED, type AnsweredData } from "../src/extensions/approvals/cards.ts";
 import { type Decisions, decisions } from "../src/extensions/approvals/decisions.ts";
@@ -50,13 +51,16 @@ const water: Rule = {
 	},
 };
 
+/** The tools allowed for the rest of the conversation, by whom and when. */
+const allowances = async ({ harness, conversation }: Garden) =>
+	(await harness.snapshot(Allowances, conversation.id, context))?.tools ?? {};
+
 type Setting = {
 	/** Whether the gate is there: an app that leaves it out has the tool alone. */
 	gate?: boolean;
 	mode?: Mode;
 	own?: Mode;
 	limited?: boolean;
-	allowedHere?: boolean;
 	verdict?: Awaited<ReturnType<ApprovalsNeeds["judge"]>>;
 	/** Whom the radio's calls act as, once they act as someone. */
 	actsAs?: string;
@@ -161,7 +165,7 @@ async function garden(answers: AssistantMessage[], setting: Setting, use: (garde
 								};
 					},
 					ownMode: (name) => (name === "radio" ? async () => it.setting.own : undefined),
-					allowedHere: async () => it.setting.allowedHere === true,
+					allowedHere,
 					judge: async () => it.setting.verdict,
 					asked: async (call) => {
 						const known = (await it.cards.open(call.conversation)).has(call.call);
@@ -182,9 +186,6 @@ async function garden(answers: AssistantMessage[], setting: Setting, use: (garde
 			now: () => 7,
 			rules: { water },
 			withheld: async () => it.setting.limited === true,
-			allowTool: async () => {
-				it.setting.allowedHere = true;
-			},
 			answered: () => {},
 		});
 		const [first] = (await it.harness.commit((tx) => tx.scanConversations({}, 1), context)).items;
@@ -426,15 +427,22 @@ test("a stop closes the card, and a yes after it does nothing", async () => {
 for (const [what, setting] of Object.entries({
 	"its mode on Always": { mode: "always" },
 	"a judge that allows it": { mode: "auto", verdict: { decision: "allow" } },
-	"the tool allowed for the rest of the conversation": { mode: "ask", allowedHere: true },
+	"the tool allowed for the rest of the conversation": { mode: "ask" },
 } satisfies Record<string, Setting>)) {
 	test(`a tool with a floor asks at each call, whatever says otherwise: ${what}`, async () => {
 		await garden([calls(["roses"]), calls(["peas"]), DONE], setting, async (it) => {
+			const allowance = { by: BOB, at: 1 };
+			if (setting.mode === "ask") {
+				await it.harness.commit((tx) => allowTool(tx, it.conversation.id, "water", allowance), context);
+			}
 			await ask(it);
-			it.setting.allowedHere = false;
 			await it.cards.decide(it.conversation, "water-0", "water", "always", undefined, ANN);
 			await until(() => it.opened.length === 2, "the next card");
-			assert.equal(it.setting.allowedHere, false, "an answer for the rest of the conversation is for that call");
+			assert.deepEqual(
+				await allowances(it),
+				setting.mode === "ask" ? { water: allowance } : {},
+				"an answer for the rest of the conversation is for that call",
+			);
 			assert.equal((await answersIn(it))[0]?.answer, "once");
 			assert.deepEqual(it.did, [`${ANN}: roses`]);
 		});
@@ -450,6 +458,7 @@ test("a tool with no rule asks as its mode says: once, or for the rest of the co
 		await it.cards.decide(it.conversation, "radio-0", "radio", "always", undefined, ANN);
 		await idle(it);
 		assert.deepEqual([it.did, it.opened.length], [["played jazz", "played rock", "played folk"], 2]);
+		assert.deepEqual(await allowances(it), { radio: { by: ANN, at: 7 } }, "kept with who allowed it, and when");
 	});
 });
 
@@ -468,7 +477,7 @@ test("on auto a judge lets a call go, blocks it with its reason, or has it ask f
 		assert.deepEqual(card?.details, { approval: true, auto: { reason: "is Ann asleep?" } });
 		await it.cards.decide(it.conversation, "radio-0", "radio", "always", undefined, ANN);
 		await idle(it);
-		assert.deepEqual([it.did.length, it.setting.allowedHere], [2, undefined]);
+		assert.deepEqual([it.did.length, await allowances(it)], [2, {}]);
 	});
 });
 

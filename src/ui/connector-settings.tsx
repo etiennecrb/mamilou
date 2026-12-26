@@ -3,9 +3,10 @@
 // owner's catalog of them is `connectors.tsx`'s.
 
 import type { Child } from "hono/jsx";
-import type { OwnModeProblem, OwnToolMode } from "../extensions/approvals/modes.ts";
-import { KEY_MAX, MODES_LISTED } from "../extensions/connectors/catalog-model.ts";
-import { type ConnectorSetting, connectorCopy } from "../extensions/connectors/connector-model.ts";
+import { connectorCopy } from "../agent/built-in-connectors.ts";
+import { MODES_LISTED, type OwnModeProblem, type OwnToolMode } from "../extensions/approvals/modes.ts";
+import { KEY_MAX } from "../extensions/connectors/catalog-model.ts";
+import type { ConnectorSetting } from "../extensions/connectors/connector-model.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { modeText } from "./connector-words.ts";

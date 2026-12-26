@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { type CallToolResult, McpError, McpHttpError } from "@earendil-works/pi-mcp";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { DEV_APPS_ENDPOINT, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
-import { APPS_UNREACHABLE_PROMPT, appsExtension } from "../src/extensions/cliquet-apps/apps-prompt.ts";
+import { appsExtension, appsUnreachablePrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import { FAMILY_APPS } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { APPS_SERVICE } from "../src/i18n.ts";
 import { storedMcpServer } from "../src/shared/mcp.ts";
 import { appsOver, family, OWNER, openApps, upgrade } from "./apps-fixture.ts";
 import { until } from "./until.ts";
@@ -247,9 +248,15 @@ test("a Cliquet not listening yet at the start is listed on its own once it answ
 		await agent.close();
 	}
 	const render = async (installed: boolean) =>
-		String(await appsExtension(() => installed).sections?.[0]?.render({} as never, {} as never));
+		String(
+			await appsExtension({
+				serviceName: APPS_SERVICE,
+				conversationIn: async () => ({ owner: OWNER, shared: false, scheduled: false }),
+				installed: () => installed,
+			}).sections?.[0]?.render({} as never, {} as never),
+		);
 	const unreachable = await render(false);
-	assert.equal(unreachable, APPS_UNREACHABLE_PROMPT);
+	assert.equal(unreachable, appsUnreachablePrompt(APPS_SERVICE));
 	assert.match(unreachable, /keep it in a note meanwhile/);
 	assert.doesNotMatch(unreachable, /list_apps|describe_app|execute|show_app/, "no tool it is not offered");
 	assert.equal((unreachable.match(/Cliquet/g) ?? []).length, 2, "named only to say never to name it");

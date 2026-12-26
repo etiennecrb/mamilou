@@ -66,6 +66,8 @@ export async function alone(
 	}
 	return {
 		harness,
+		/** Where an extension that installs others does it. */
+		registry,
 		storage,
 		send,
 		/** What the model says next, for a turn under way. */

@@ -27,8 +27,9 @@ import { workspaceExtension } from "../extensions/sandbox/workspace.ts";
 import { type Skill, type SkillsNeeds, skillsExtension } from "../extensions/skills/skills.ts";
 import { limitsExtension } from "../extensions/usage/caps.ts";
 import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
-import { withAssistant } from "../i18n.ts";
+import { APPS_SERVICE, withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
+import { appsConversation } from "./cliquet-apps-needs.ts";
 import { notesNeeds } from "./notes-needs.ts";
 import { assistantExtension } from "./tools.ts";
 import { workspaceNeeds } from "./workspace-files.ts";
@@ -108,7 +109,15 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	// The prompt's section on the family's apps goes with their connector, there only with a Cliquet of the deployment's;
 	// while its tools are not installed, it says only that the apps can't be reached.
 	if (familyApps) {
-		extras[FAMILY_APPS] = [install(appsExtension(later.appsInstalled))];
+		extras[FAMILY_APPS] = [
+			install(
+				appsExtension({
+					serviceName: APPS_SERVICE,
+					conversationIn: async (read, id, context) => appsConversation(await threadState(read, id, context)),
+					installed: later.appsInstalled,
+				}),
+			),
+		];
 	}
 
 	// Pictures from Wikimedia Commons need no key: they are always there, and come into the workspace as assets. Saving

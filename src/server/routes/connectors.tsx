@@ -1,12 +1,9 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import {
-	CatalogError,
-	MODES_LISTED,
-	type Mode,
-	type Review,
-	waitsForSignIn,
-} from "../../extensions/connectors/catalog-model.ts";
+import type { ReviewShown } from "../../agent/connector-modes.ts";
+import type { Mode } from "../../extensions/approvals/approvals-needs.ts";
+import { MODES_LISTED } from "../../extensions/approvals/modes.ts";
+import { CatalogError, waitsForSignIn } from "../../extensions/connectors/catalog-model.ts";
 import { t } from "../../i18n.ts";
 import type { AddValues } from "../../ui/connector-form.tsx";
 import { ReviewView } from "../../ui/connector-review.tsx";
@@ -51,7 +48,7 @@ export function connectorRoutes(app: Hono<Env>): void {
 	}
 
 	/** Review `review`'s content. */
-	async function reviewMain(c: Context, review: Review, error?: string) {
+	async function reviewMain(c: Context, review: ReviewShown, error?: string) {
 		return (<ReviewView review={review} language={languageOf(c)} error={error} />).toString();
 	}
 

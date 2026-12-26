@@ -12,27 +12,30 @@ import {
 	type SubmissionId,
 } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
-import { config, serviceAccountKeyOf } from "../config.ts";
+import { config } from "../config.ts";
+import { copyAllowances, forgetAllowances, takeBack } from "../extensions/approvals/allowances.ts";
 import type { ApprovalsNeeds } from "../extensions/approvals/approvals-needs.ts";
 import type { ApprovalAnswer } from "../extensions/approvals/cards.ts";
 import { decisions } from "../extensions/approvals/decisions.ts";
 import { allowed } from "../extensions/approvals/gate.ts";
 import { screen } from "../extensions/approvals/guard.ts";
-import { allowTool, approvalExtension, modeIn, ownModes, takeBack } from "../extensions/approvals/modes.ts";
-import { calendarExtension } from "../extensions/calendar/calendar.ts";
+import { approvalExtension, ownersModes, ownModes } from "../extensions/approvals/modes.ts";
 import { calendarApprovals } from "../extensions/calendar/calendar-changes.ts";
-import { googleCalendar } from "../extensions/calendar/google-calendar.ts";
 import { type FamilyApps, familyApps } from "../extensions/cliquet-apps/apps.ts";
+import { copyBuilder } from "../extensions/cliquet-apps/apps-builder.ts";
+import { appsListing } from "../extensions/cliquet-apps/apps-listing.ts";
 import { makingApps } from "../extensions/cliquet-apps/apps-making.ts";
 import { flatView } from "../extensions/cliquet-apps/apps-model.ts";
 import { appsPages } from "../extensions/cliquet-apps/apps-pages.ts";
+import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { type CliquetSetup, cliquetEmbed } from "../extensions/cliquet-apps/cliquet.ts";
 import { type CliquetAccounts, cliquetAccounts } from "../extensions/cliquet-apps/cliquet-accounts.ts";
 import { catalog } from "../extensions/connectors/catalog.ts";
 import { connectorHost } from "../extensions/connectors/connector-host.ts";
 import {
+	builtInServer,
 	connectedIn,
-	forgetOwnModes,
+	copySwitches,
 	forgetPersonalKey,
 	personalKeyIn,
 	SignInsDoc,
@@ -78,7 +81,6 @@ import { type ConversationCost, ledger } from "../extensions/usage/usage.ts";
 import { startSpend } from "../extensions/usage/usage-model.ts";
 import { usagePage } from "../extensions/usage/usage-page.ts";
 import { assistantName, t } from "../i18n.ts";
-import { publicFetch } from "../shared/address.ts";
 import { isSha, openFileStore } from "../shared/file-store.ts";
 import { fileType } from "../shared/file-type.ts";
 import type { Language } from "../shared/language.ts";
@@ -86,16 +88,13 @@ import { type BuiltModels, checkKeys, entryOf, isFaux } from "../shared/models.t
 import { sealer } from "../shared/seal.ts";
 import { type Voices, voices } from "../shared/voice.ts";
 import { buildModels } from "./build-models.ts";
-import { fauxApps } from "./dev-apps.ts";
-import {
-	DEV_KEY_ADDRESS,
-	DEV_MCP_ADDRESS,
-	DEV_SIGN_IN_ADDRESS,
-	devKeyFetch,
-	devMcpConnection,
-	devSignInFetch,
-} from "./dev-mcp.ts";
+import { toolLabelKey } from "./built-in-connectors.ts";
+import { cliquetAppsNeeds } from "./cliquet-apps-needs.ts";
+import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-modes.ts";
+import { connectorsNeeds } from "./connectors-needs.ts";
+import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
+import { familyCalendar } from "./family-calendar.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { collectIntoProject, dropOtherProjects, libraryNeeds } from "./library-needs.ts";
@@ -108,6 +107,7 @@ import { conversationTexts, find, type SearchResults, type SearchSources } from 
 import { SKILLS_DIR } from "./skills-dir.ts";
 import { openSandbox, readyConversations, startClocks, sweepFiles } from "./startup.ts";
 import { renameStored } from "./stored-names.ts";
+import { moveToOwners } from "./stored-owners.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { toolNamer } from "./tool-labels.ts";
 import { usageNeeds } from "./usage-needs.ts";
@@ -159,6 +159,7 @@ export async function openAgent(
 
 	// First of all: the purge finds the deleted conversations by a stored name, and would find none under an older one.
 	await renameStored(config.databasePath);
+	await moveToOwners(config.databasePath);
 	// Deleted threads are erased now, before the Harness opens and caches anything (see threads.ts).
 	const purged = await purgeDeleted(config.databasePath);
 	if (purged.length > 0) {
@@ -185,7 +186,7 @@ export async function openAgent(
 				run: async () => {
 					setImmediate(() => {
 						void appsAgain();
-						void host.relist();
+						void serviceTools.relist();
 						void apps.refreshPeople();
 						removing.finishInterrupted().catch((error) => {
 							if (!closing.signal.aborted) {
@@ -246,7 +247,7 @@ export async function openAgent(
 		usage: forUsage,
 		later: {
 			connectors: () => host.any(),
-			appsInstalled: () => host.appsService() !== undefined,
+			appsInstalled: () => serviceTools.service() !== undefined,
 			carryOut: (proposal, choice, card) => routines.carryOut(proposal, choice, card),
 			brings: (skill, api) => brings(skill, api),
 			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
@@ -259,8 +260,8 @@ export async function openAgent(
 	// The connectors as the catalog says: the built-in MCP servers, connected with the typed key or the deployment's,
 	// the family calendar, the servers the owner added, and each tool as its mode says (`modes.ts`), a call on Ask
 	// waiting on a card until someone allows it, one on auto mode judged by the guard (`guard.ts`) first. The catalog is
-	// applied once the Harness is open, and again at each change on the owner's page (`connector-host.ts`). The guard
-	// reads the Harness, which exists by the time a tool runs.
+	// applied once the Harness is open, and again at each change on the owner's page (`connector-host.ts`), with the
+	// owner's modes (`connector-modes.ts`). The guard reads the Harness, which exists by the time a tool runs.
 	const seal = config.connectorKey === undefined ? undefined : sealer(config.connectorKey);
 	// Made once the Harness is open, before anything signs in.
 	let signing: SignIns;
@@ -285,24 +286,29 @@ export async function openAgent(
 		return "person" in audience ? audience.person : undefined;
 	}
 	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
-	const calendar = { client: () => host.calendar(), timeZone: config.timeZone };
+	const calendar = familyCalendar({ deployed: config.googleCalendar, timeZone: config.timeZone, allowed });
 	const rules: ApprovalsNeeds["rules"] = {
-		...calendarApprovals(calendar),
+		...calendarApprovals({ client: calendar.client, timeZone: config.timeZone }),
 		...libraryApprovals(forLibrary, () => harness),
 		...routineApprovals(forRoutines, () => harness),
 	};
-	const host = connectorHost({
-		registry,
+	const startOf = (name: string) => startsOn(name, builtInServers);
+	const modes = ownersModes({ startOf });
+	// With the faux model, the faux server's sign-in goes to the faux authorization server (`dev-mcp.ts`), never the
+	// network.
+	const devSignIn = faux && config.appUrl !== undefined ? (signInServer ?? devSignInFetch(config.appUrl)) : undefined;
+	const forConnectors = connectorsNeeds({
 		head,
 		tail,
 		extras,
-		approvals: (tools, catalog) =>
+		approvals: (tools, setByEach) =>
 			approvalExtension({
 				tools,
-				catalog,
 				rules,
+				mode: modes.mode,
 				asksWhen: (name) => apps?.asksWhen(name),
 				personOf: actingPerson,
+				setByEach,
 				judge: (call, callContext) =>
 					screen(
 						{ harness, models, model: roles.guard.model, closing: closing.signal, charge: costs.charge },
@@ -311,30 +317,46 @@ export async function openAgent(
 					),
 				asked: (call) => approving.asked(call),
 			}),
+		personOf: actingPerson,
+		tidy: (label, sentence) =>
+			tidyConnectorSentence(
+				models,
+				light,
+				{ label, sentence },
+				AbortSignal.any([closing.signal, AbortSignal.timeout(TIDY_TIMEOUT_MS)]),
+				costs.charge("connector"),
+			),
+		context,
+		keys: config,
+		calendarDeployed: config.googleCalendar !== undefined,
+		calendar,
+		modes,
+		naming,
+		faux,
+		devSignIn,
+		later: { harness: () => harness, conversations: () => reads },
+	});
+	const builtInServers = forConnectors.builtIn.flatMap((connector) => builtInServer(connector) ?? []);
+	const host = connectorHost({
+		...forConnectors,
+		registry,
 		...(seal === undefined ? {} : { sealer: seal }),
-		// With the faux model, the faux addresses reach the faux MCP servers (`dev-mcp.ts`), never the network: the ones
-		// that take each person's sign-in or key through a `fetch` of their own, which hears the headers.
-		...(faux
-			? {
-					connectionFor: (address: string) =>
-						address === DEV_MCP_ADDRESS ? async () => devMcpConnection() : fauxApps.connectionFor(address),
-					fetchFor: (address: string) =>
-						address === DEV_KEY_ADDRESS || address === DEV_SIGN_IN_ADDRESS ? devKeyFetch() : undefined,
-				}
-			: {}),
-		// The family calendar needs a service account's key, and is reached without MCP (`google-calendar.ts`).
-		calendar: (key) => {
-			const client = googleCalendar({ key, calendarId: key.calendarId, timeZone: config.timeZone });
-			return { client, extension: calendarExtension({ ...calendar, allowed }) };
-		},
-		labels: naming.labels,
-		name: naming.name,
-		// The deployment's own Cliquet, as the account the family's apps act as (`cliquet-accounts.ts`), made once the
-		// Harness is open.
-		...(cliquet === undefined
-			? {}
-			: {
-					familyApps: {
+		signIns: () => signing,
+		personalKeyOf: async (person, connector) =>
+			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		forgetPersonalKey: (person, connector, sealed) =>
+			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
+		isConnected: async (person, connector) =>
+			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
+	});
+	// The deployment's own Cliquet, as the account the family's apps act as (`cliquet-accounts.ts`), and its tools as it
+	// lists them (`apps-listing.ts`), which the connectors install. The accounts and the family's apps are made once the
+	// Harness is open, before the catalog is first applied.
+	const serviceTools = appsListing({
+		reach:
+			cliquet === undefined
+				? undefined
+				: {
 						connection: (caller) => {
 							if (accounts === undefined) {
 								throw new Error("the family's apps service was reached before the Harness opened");
@@ -347,22 +369,14 @@ export async function openAgent(
 						listed: () => void appsAgain(),
 						...(cliquet.retryMs === undefined ? {} : { retryMs: cliquet.retryMs }),
 					},
-				}),
-		// The family's apps exist once the Harness is open, before the catalog is first applied.
-		appsHooks: () => apps.hooks(),
-		signIns: () => signing,
-		personalKeyOf: async (person, connector) =>
-			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		forgetPersonalKey: (person, connector, sealed) =>
-			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
-		isConnected: async (person, connector) =>
-			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		personOf: actingPerson,
+		hooks: () => apps.hooks(),
+		installed: () => host.installed(FAMILY_APPS),
+		install: (service) => host.install(FAMILY_APPS, service),
 	});
 
 	// The search of the added connectors' tools, which are in no request until found (`tool-search.ts`). Outside the
 	// default list: a conversation adds it while it has such a connector on (`connectors.ts`).
-	registry.install(toolSearchExtension(() => host.state()));
+	registry.install(toolSearchExtension(() => host.state(), forConnectors.offered));
 	// The app's own jobs: no conversation selects them, and Pi Durable runs a task without that.
 	registry.install(jobs.extension);
 
@@ -414,7 +428,6 @@ export async function openAgent(
 		now,
 		rules,
 		withheld: (conversation, person, call) => withheld(conversation, person, `approval:${call}`),
-		allowTool: (tx, id, tool, person) => allowTool(tx, id, tool, { by: person, at: now() }),
 		answered,
 	});
 	const replies = questionReplies({
@@ -456,17 +469,12 @@ export async function openAgent(
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
 	// message (`connectors.ts`).
 	const keeper = connectors({
+		...forConnectors,
 		harness,
 		context,
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
-		mode: (name) => modeIn(host.state(), name),
-		audienceOf: async (id, reader) => {
-			const thread = reader === undefined ? await threadOf(id) : await readThread(id, reader);
-			return { owner: threadOwner(thread), shared: !("person" in audienceOf(thread)) };
-		},
-		isShared: async (tx, id) => !("person" in audienceOf(await tx.doc(Thread, id))),
 	});
 	// The forks of conversations: branches, and the versions of a thread (`forks.ts`).
 	const forks = forkings({
@@ -480,6 +488,16 @@ export async function openAgent(
 		records: allConversations,
 		lastMessageOf,
 		inherit: keeper.inherit,
+		toolLabelKey,
+		// What a conversation was given beside its messages, each kept by its own extension: a branch has the switches and
+		// the apps' builder of its source, as Pi Durable forks them, but asks again for the tools allowed there; a version
+		// has all of it.
+		branched: forgetAllowances,
+		copied: async (tx, from, to) => {
+			await copySwitches(tx, from, to);
+			await copyAllowances(tx, from, to);
+			await copyBuilder(tx, from, to);
+		},
 	});
 	// The accounts in the deployment's own Cliquet (`cliquet-accounts.ts`), each made at its first need.
 	if (cliquet !== undefined) {
@@ -495,73 +513,76 @@ export async function openAgent(
 			...(seal === undefined ? {} : { sealer: seal }),
 		});
 	}
+	const forApps = cliquetAppsNeeds({
+		harness,
+		conversations: reads,
+		isOff: (name) => modes.mode(name) === "never",
+		follow: (tx, id, owner) => keeper.select(tx, id, new Map(), owner),
+		later: { messenger: () => ({ sendDecision, withheld }) },
+	});
 	// The family's apps, in the family's apps service (`apps.ts`): their list, kept for the prompt and the Apps page,
 	// and whom each call acts as.
 	apps = familyApps({
+		...forApps,
 		harness,
 		context,
-		service: () => host.appsService(),
-		conversations: reads,
+		service: serviceTools.service,
 		...(accounts === undefined ? {} : { accounts }),
 		now,
-		follow: () => host.relist(),
+		follow: serviceTools.relist,
 		store,
 	});
 	// What a conversation that makes one is given (`apps-making.ts`).
-	const brings = makingApps({ conversations: reads, host, select: keeper.select, mayBuild: apps.mayBuild });
-	// The sign-ins of the connectors each person signs in to (`signin.ts`). With the faux model, the faux server's
-	// sign-in goes to the faux authorization server (`dev-mcp.ts`), never the network.
-	const devSignIn = faux && config.appUrl !== undefined ? (signInServer ?? devSignInFetch(config.appUrl)) : undefined;
+	const brings = makingApps({ ...forApps, service: serviceTools.service, mayBuild: apps.mayBuild });
+	// The sign-ins of the connectors each person signs in to (`signin.ts`).
 	signing = signIns({
+		...forConnectors,
 		harness,
 		context,
 		...(seal === undefined ? {} : { sealer: seal }),
 		...(config.appUrl === undefined ? {} : { appUrl: config.appUrl }),
 		now,
-		fetchFor: (address) => (devSignIn !== undefined && address === DEV_SIGN_IN_ADDRESS ? devSignIn : publicFetch),
 	});
 	// The owner's catalog of connectors (`catalog.ts`), applied by the host now, before a resumed run can call a tool,
 	// and again at each change.
 	const owned = catalog({
+		...forConnectors,
 		harness,
 		context,
 		...(seal === undefined ? {} : { sealer: seal }),
 		now,
 		read: (address, headers, id) => host.read(address, headers, id),
-		tidy: (label, sentence) =>
-			tidyConnectorSentence(
-				models,
-				light,
-				{ label, sentence },
-				AbortSignal.any([closing.signal, AbortSignal.timeout(TIDY_TIMEOUT_MS)]),
-				costs.charge("connector"),
-			),
-		validKey: (id, value) => id !== "calendar" || serviceAccountKeyOf(value) !== undefined,
 		signIn: () => signing.problem(),
-		changed: () => host.refresh(harness, context),
-		// Everyone's sign-in or key to a connector removed goes with it, and the modes each person set on its tools.
-		forgetSignIns: async (tx, id) => {
-			await signing.forget(tx, id);
-			await forgetOwnModes(tx, id);
-		},
 	});
 	await host.refresh(harness, context);
 	// The family's apps service, listed before a resumed run can call its tools, as the other built-in servers are, and
 	// the family's apps as it lists them now, and who may build where Cliquet may not have it, not awaited.
 	if (cliquet !== undefined) {
-		await host.relist();
+		await serviceTools.relist();
 		void appsAgain();
 	}
 
 	// What a person's page and the owner's do with the connectors (`connector-pages.ts`).
 	const connectorsPages = connectorPages({
+		...forConnectors,
 		catalog: owned,
 		connectors: keeper,
-		ownModes: ownModes({ harness, context }),
 		signIns: signing,
 		host,
-		alwaysAsks: (tool) => Object.hasOwn(rules, tool),
 	});
+	// The owner's catalog with their tools' modes, and the ones each person sets for themselves.
+	const catalogOf = ownersPages(
+		ownersCatalog({
+			harness,
+			context,
+			catalog: owned,
+			startOf,
+			alwaysAsks: (tool) => Object.hasOwn(rules, tool),
+			changed: () => host.refresh(harness, context),
+		}),
+		connectorsPages,
+	);
+	const ownModesOf = ownModes({ harness, context, settable });
 
 	// The files sent ahead of their message (`uploads.ts`).
 	const sentFiles = uploads({ store, computer, modelOf: (entry) => entryOf(built, entry).model });
@@ -685,7 +706,13 @@ export async function openAgent(
 	const conversationText = conversationTexts(harness);
 
 	// What a person does with the family's apps, on their page and through their screens (`apps-pages.ts`).
-	const appsOf = appsPages({ harness, apps, accounts, host, readThread, sendDecision, withheld });
+	const appsOf = appsPages({
+		...forApps,
+		harness,
+		apps,
+		accounts,
+		listing: cliquet === undefined ? undefined : serviceTools,
+	});
 	// What a person does to a thread (`thread-actions.ts`).
 	const actionsOf = threadActions({
 		harness,
@@ -825,14 +852,22 @@ export async function openAgent(
 							)
 						: undefined,
 					// The apps they see, never another person's own.
-					apps: host.appsOn() ? flatView(await apps.view(person)) : undefined,
+					apps: cliquet === undefined ? undefined : flatView(await apps.view(person)),
 					documents: computer,
 					textOf: conversationText,
 				};
 				return find(sources, query, language);
 			},
 			/** Their connectors in Settings, and their own connections to the ones each person's (`connector-pages.ts`). */
-			connectors: connectorsPages.of(person),
+			connectors: {
+				...connectorsPages.of(person),
+				/**
+				 * The tools of connector `id`, each person's, with the modes they set for themselves, stricter than the
+				 * owner's (`modes`), and setting one (`setMode`): an OwnModeError for a connector that is the family's, a
+				 * tool not of it or a mode looser than the owner's. Their next call goes by it.
+				 */
+				...ownModesOf(person),
+			},
 			/**
 			 * The entries of MODELS the composer offers, and the one each conversation they write in answers with
 			 * (`model-choice.ts`). A name that is no entry is refused with UnknownEntry.
@@ -856,8 +891,8 @@ export async function openAgent(
 			},
 			/** The family's apps they see, their screens and what they do with them (`apps-pages.ts`). */
 			apps: appsOf(person),
-			/** The connectors' catalog, for the owner alone (`catalog.ts`): `undefined` for anyone else. */
-			catalog: person === config.ownerEmail ? connectorsPages.owners(person) : undefined,
+			/** The connectors' catalog, for the owner alone (`connector-modes.ts`): `undefined` for anyone else. */
+			catalog: person === config.ownerEmail ? catalogOf(person) : undefined,
 			/** What they spent this month, in dollars, at the catalog's prices and the voices' settings' (`usage.ts`). */
 			spend: (): Promise<number> => costs.spentBy(person),
 			/**
@@ -933,11 +968,11 @@ export async function openAgent(
 		/** Whether there is a sandbox: the libraries exist only with one. */
 		computer,
 		/** Whether the deployment has a Cliquet of its own: the Apps page and the screens exist only then. */
-		appsOn: () => host.appsOn(),
+		appsOn: () => cliquet !== undefined,
 		/** Whether `sha` is a screens' page kept from the family's apps service, which the screens' route serves. */
 		isRenderer: (sha: string) => apps.isRenderer(sha),
 		/** Whether the family calendar is connected. */
-		calendar: host.calendar() !== undefined,
+		calendar: calendar.client() !== undefined,
 		/** The interface's names for the tools `i18n.ts` does not name; filled in by the startup request, if any. */
 		toolLabels: naming.labels,
 		/** What a person sees and does, by their address: every request's own agent. */
@@ -973,6 +1008,7 @@ export async function openAgent(
 			descriptions.close();
 			// The MCP servers first: a call in flight then ends as a failed tool result, where closing the Harness first
 			// would wait for it, since an MCP call does not stop on abort (`mcp.ts`), up to its timeout.
+			serviceTools.stop();
 			await host.close();
 			await removing.over();
 			await costs.close();

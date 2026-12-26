@@ -4,15 +4,15 @@
 // and forgotten when it is refused there too. This is the only module that opens a connector's sealed key.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { McpFetch } from "@earendil-works/pi-mcp";
 import { publicFetch } from "../../shared/address.ts";
 import { readMcpServer } from "../../shared/mcp.ts";
 import { keyedFetch, PersonalKeyError, type RequestKey } from "../../shared/mcp-auth.ts";
-import { type McpConnection, type McpServerOptions, within } from "../../shared/mcp-connection.ts";
+import { type McpServerOptions, within } from "../../shared/mcp-connection.ts";
 import { type Sealed, type Sealer, sameSealed } from "../../shared/seal.ts";
 import { keyPurpose, personalKeyPurpose, personalKeyValue } from "./catalog-keys.ts";
 import type { ReadAs } from "./catalog-listing.ts";
 import { type CatalogEntry, CatalogError, type CatalogKey, type PersonalKey } from "./catalog-model.ts";
+import type { ConnectorsNeeds } from "./connectors-needs.ts";
 import type { SignIns } from "./signin.ts";
 
 /**
@@ -22,15 +22,8 @@ import type { SignIns } from "./signin.ts";
 const KEY_CHECK_MS = 5_000;
 
 /** What reaching a server works with: the seal, the way out, and what each person's connection holds. */
-export type AccessDeps = {
+export type AccessDeps = Pick<ConnectorsNeeds, "connectionFor" | "fetchFor" | "personOf"> & {
 	sealer?: Sealer;
-	/** The connection to use for a catalog address instead of the network, as the faux server's (`dev-mcp.ts`). */
-	connectionFor?(address: string): (() => Promise<McpConnection>) | undefined;
-	/**
-	 * How requests to a catalog address leave instead of `publicFetch`, as to the faux server that takes each person's
-	 * key (`dev-mcp.ts`): the headers go with them, which a connection (`connectionFor`) never sees.
-	 */
-	fetchFor?(address: string): McpFetch | undefined;
 	/** The sign-ins of the connectors each person signs in to (`signin.ts`), made once the Harness is open. */
 	signIns(): SignIns;
 	/**
@@ -49,11 +42,6 @@ export type AccessDeps = {
 	 * Whether `person` is connected to connector `connector` now, with their key or a sign-in's token; read at each call.
 	 */
 	isConnected(person: string, connector: string): Promise<boolean>;
-	/**
-	 * Whose sign-in or key a call of conversation `id` carries: its owner's while it is private; none once it is
-	 * shared, since nobody connects for another person.
-	 */
-	personOf(id: ConversationId): Promise<string | undefined>;
 };
 
 /** What the model reads when a connector each person's is called in a shared conversation. */

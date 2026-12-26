@@ -6,7 +6,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
-import { APPS_SERVICE, type MessageKey } from "../../i18n.ts";
 import type { McpHooks } from "../../shared/mcp.ts";
 import type { McpFailure } from "../../shared/mcp-failures.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
@@ -17,6 +16,7 @@ import { type AppsReach, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
 import { type AppsCaller, type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { CliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 
 /**
  * Whether a `build_app` program may publish the app: it names `publish` at all, as `builder.publish(…)` does, or a
@@ -58,11 +58,11 @@ function toolGone(tool: string, failure: McpFailure): boolean {
  * What the model reads when the service no longer has tool `tool`, instead of the service's bare answer: once its
  * tools were read again (`read`), or while they still are.
  */
-function toolGoneText(tool: string, read: boolean): string {
+function toolGoneText(service: string, tool: string, read: boolean): string {
 	const tools = read
 		? "its tools changed, and were read again: go on with the tools you are offered from your next step"
 		: "its tools changed, and are being read again: try again in a moment, with the tools you are offered then";
-	return `${APPS_SERVICE} answered, but it no longer has the tool ${tool}: ${tools}. ${APPS_SERVICE} is up, so this is not an outage.`;
+	return `${service} answered, but it no longer has the tool ${tool}: ${tools}. ${service} is up, so this is not an outage.`;
 }
 
 /** Whether `promise` settled within `ms`; it goes on either way. */
@@ -79,11 +79,11 @@ async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boo
 }
 
 /** What the model reads when a call of the service got no answer: a lost connection or a timeout. */
-function unreachableText(failure: McpFailure): string {
-	return `${APPS_SERVICE} could not be reached, or did not answer in time (${failure.text}). If the call made a change, it may or may not have been made: look in the app before you make it again.`;
+function unreachableText(service: string, failure: McpFailure): string {
+	return `${service} could not be reached, or did not answer in time (${failure.text}). If the call made a change, it may or may not have been made: look in the app before you make it again.`;
 }
 
-type AppsCallsDeps = {
+type AppsCallsDeps = Pick<CliquetAppsNeeds, "serviceName"> & {
 	lists: Pick<AppsLists, "refresh" | "refreshBoth" | "forget">;
 	reach: AppsReach;
 	sharing: Pick<AppsSharing, "noteMade" | "sharedApps">;
@@ -94,11 +94,13 @@ type AppsCallsDeps = {
 	/** The Harness clock. */
 	now(): number;
 	/**
-	 * List the service's tools again, as the connector host follows them (`relist` in `apps-listing.ts`). Never
-	 * throws.
+	 * List the service's tools again, and install them (`relist` in `apps-listing.ts`). Never throws.
 	 */
 	follow(): Promise<void>;
 };
+
+/** Why a publish asks, whatever its tool's mode, as the code its card says it by. */
+type NewVersion = "approvalBecauseNewVersion" | "approvalBecauseNewVersionOwn";
 
 /** Whom a call acts as, as plain data: a caller, or why nobody may make it. */
 type ActsAs = AppsCaller | AppsRefusal;
@@ -106,7 +108,7 @@ type ActsAs = AppsCaller | AppsRefusal;
 /** When a call asks a person first, whatever its tool's mode says, and whom it acts as. */
 export type AsksFirst = {
 	/** The code of the reason its card gives; `undefined` for a call that goes as its mode says. */
-	because: (args: unknown, id: ConversationId, context: Context) => Promise<MessageKey | undefined>;
+	because: (args: unknown, id: ConversationId, context: Context) => Promise<NewVersion | undefined>;
 	/** Whom the call would act as now, as plain data that whoever asks gives back below. */
 	actsAs: (args: unknown, id: ConversationId) => Promise<ActsAs>;
 	/** Whether two of those are one: a yes lets the call go as whom it was asked about alone. */
@@ -133,7 +135,7 @@ export function appsCalls(deps: AppsCallsDeps) {
 	 * the service's list, asked now, says is published already, or any that publishes when it cannot say. The card says
 	 * whose data it is: the person's for an app of theirs that the family does not have, the family's for any other.
 	 */
-	async function newVersion(args: unknown, id: ConversationId): Promise<MessageKey | undefined> {
+	async function newVersion(args: unknown, id: ConversationId): Promise<NewVersion | undefined> {
 		if (!publishes(args)) {
 			return undefined;
 		}
@@ -264,12 +266,12 @@ export function appsCalls(deps: AppsCallsDeps) {
 				},
 				failed: async (tool, failure) => {
 					if (!failure.answered) {
-						return unreachableText(failure);
+						return unreachableText(deps.serviceName, failure);
 					}
 					if (!toolGone(tool, failure)) {
 						return undefined;
 					}
-					return toolGoneText(tool, await settlesWithin(readAgain(), TOOLS_READ_WAIT_MS));
+					return toolGoneText(deps.serviceName, tool, await settlesWithin(readAgain(), TOOLS_READ_WAIT_MS));
 				},
 			};
 		},

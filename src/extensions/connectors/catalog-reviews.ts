@@ -6,14 +6,18 @@
 //
 // A key of the family's is sealed here, for the connector. The owner's own, typed when they add one each person's, is
 // kept as their connection (`keepPersonalKey`), and goes with its review when it is never confirmed.
+//
+// The modes are not kept here: a server read comes with the ones to propose, and each change says, inside the commit the
+// app opens, which reviews and connectors it let go of (`LetGo`), whose modes go too.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
 import { publicAddress } from "../../shared/address.ts";
+import { mcpToolName } from "../../shared/mcp-names.ts";
 import type { Sealed, Sealer } from "../../shared/seal.ts";
 import { plain } from "../../shared/stored.ts";
 import { catalogSeals, checkedKey, personalKeyOf, personalKeyPurpose } from "./catalog-keys.ts";
-import { changesOf, type ReadAs, reviewed, type ServerRead, serverReader } from "./catalog-listing.ts";
+import { changesOf, type ReadAs, type Reviewed, reviewed, type ServerRead, serverReader } from "./catalog-listing.ts";
 import {
 	Catalog,
 	type CatalogEntry,
@@ -22,12 +26,12 @@ import {
 	checkedLabel,
 	checkedSentence,
 	entryOf,
-	type Mode,
 	type Review,
 	readCatalog,
 	waitsForSignIn,
 } from "./catalog-model.ts";
-import { BUILT_IN_CONNECTORS, builtInServer, isPersonal, keepPersonalKey } from "./connector-model.ts";
+import { builtInServer, forgetSignIns, isPersonal, keepPersonalKey } from "./connector-model.ts";
+import type { ConnectorsNeeds, LetGo } from "./connectors-needs.ts";
 
 /** How long a review waits for the owner's answer before it is let go. */
 const REVIEW_TTL_MS = 60 * 60_000;
@@ -37,13 +41,13 @@ const REVIEW_TTL_MS = 60 * 60_000;
  * has where an id goes (`/connectors/reviews/…`, `/connectors/modes`, `connector-add`), and the one name in lower case
  * that every object already has.
  */
-const RESERVED_IDS = new Set([
-	...BUILT_IN_CONNECTORS.flatMap((connector) => [connector.id, builtInServer(connector) ?? connector.id]),
+const reservedIds = (builtIn: ConnectorsNeeds["builtIn"]) => [
+	...builtIn.flatMap((connector) => [connector.id, builtInServer(connector) ?? connector.id]),
 	"reviews",
 	"modes",
 	"add",
 	"constructor",
-]);
+];
 
 /** A new connector's id, from its label: lower-case letters and digits, unique among `taken`. */
 function connectorId(label: string, taken: ReadonlySet<string>): string {
@@ -56,7 +60,7 @@ function connectorId(label: string, taken: ReadonlySet<string>): string {
 			.slice(0, 18) || "connector";
 	for (let n = 1; ; n++) {
 		const id = n === 1 ? base : `${base}${n}`;
-		if (!taken.has(id) && !RESERVED_IDS.has(id)) {
+		if (!taken.has(id)) {
 			return id;
 		}
 	}
@@ -86,8 +90,8 @@ type ConnectorForm = {
 	prefix?: string;
 };
 
-/** What the owner answers to a review: a mode for each tool, and whose sentence to keep, Mamilou's or their own. */
-type Choice = { modes: Readonly<Record<string, Mode>>; sentence: "tidied" | "yours" };
+/** Whose sentence the owner keeps of a review: Mamilou's or their own. */
+type Choice = { sentence: "tidied" | "yours" };
 
 /**
  * What a new connector says of itself: Mamilou's sentence, with the owner's kept beside it, or the owner's own.
@@ -116,16 +120,13 @@ function confirmed(review: Review, before: CatalogEntry | undefined, choice: Cho
 		...(review.signIn === undefined ? {} : { signIn: plain(review.signIn) }),
 		...(review.personalKey === undefined ? {} : { personalKey: plain(review.personalKey) }),
 		on: before?.on ?? true,
-		tools: review.tools.map((tool) => ({
-			...plain(tool),
-			mode: (Object.hasOwn(choice.modes, tool.name) ? choice.modes[tool.name] : undefined) ?? tool.mode,
-		})),
+		tools: plain(review.tools),
 		...(review.guidance === undefined ? {} : { guidance: review.guidance }),
 	};
 }
 
 /** What the reviews work with: the open Harness, the sealer when CONNECTOR_KEY is set, and how a server is read. */
-export type CatalogReviewsDeps = {
+export type CatalogReviewsDeps = Pick<ConnectorsNeeds, "builtIn" | "handsOutAccess" | "keepReview" | "tidy"> & {
 	harness: Harness;
 	context: Context;
 	sealer?: Sealer;
@@ -133,17 +134,12 @@ export type CatalogReviewsDeps = {
 	read: ServerRead;
 	/** Whether a connector can take each person's sign-in: CONNECTOR_KEY and APP_URL are set, or what is missing. */
 	signIn(): CatalogProblem | undefined;
-	/** Mamilou's tidying of a connector's sentence, or `undefined` when she gave none. */
-	tidy(label: string, sentence: string): Promise<string | undefined>;
-	/** Called after every change, outside the commit: the app installs and uninstalls what it now says. */
-	changed(): Promise<void>;
-	/** Inside `tx`, forget everyone's sign-in to connector `id` (`signin.ts`): it is removed, or was never kept. */
-	forgetSignIns(tx: Tx, id: string): Promise<void>;
 };
 
 /** The reviews: a connector proposed or read again, then confirmed by the owner, or let go of. */
 export function catalogReviews(deps: CatalogReviewsDeps) {
-	const { harness, context, sealer, now } = deps;
+	const { harness, context, sealer, now, handsOutAccess } = deps;
+	const reserved = reservedIds(deps.builtIn);
 	const readServer = serverReader(deps.read);
 	const { sealing, sealedKey, clientOf } = catalogSeals(sealer);
 
@@ -151,35 +147,42 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 	const proposing = new Set<string>();
 
 	/**
-	 * Store `review`, letting go of the ones that waited too long, with the owner's own connection made for one when no
-	 * connector keeps it; and keep `ownKey`, the key the owner typed to read it, as their connection to it.
+	 * Store `review` with the modes proposed for its tools (`read`), letting go of the ones that waited too long, with
+	 * the owner's own connection made for one when no connector keeps it; and keep `ownKey`, the key the owner typed to
+	 * read it, as their connection to it. `known` are the tools the connector has already.
 	 */
-	async function keep(review: Review, ownKey?: Sealed): Promise<void> {
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Catalog);
-			for (const [id, listed] of Object.entries(doc.reviews)) {
-				if (listed.at <= now() - REVIEW_TTL_MS) {
-					delete doc.reviews[id];
-					if (
-						isPersonal(listed) &&
-						!Object.hasOwn(doc.entries, listed.connector) &&
-						listed.connector !== review.connector
-					) {
-						await deps.forgetSignIns(tx, listed.connector);
+	const keep = (review: Review, proposed: Reviewed["proposed"], known: readonly string[], ownKey?: Sealed) =>
+		deps.keepReview({
+			review: review.id,
+			proposed,
+			known,
+			keep: async (tx) => {
+				const letGo: LetGo = { reviews: [], connectors: [] };
+				const doc = await tx.doc(Catalog);
+				for (const [id, listed] of Object.entries(doc.reviews)) {
+					if (listed.at <= now() - REVIEW_TTL_MS) {
+						const { connector } = listed;
+						const nobodys = isPersonal(listed) && !Object.hasOwn(doc.entries, connector);
+						delete doc.reviews[id];
+						letGo.reviews.push(id);
+						if (nobodys && connector !== review.connector) {
+							await forgetSignIns(tx, connector);
+							letGo.connectors.push(connector);
+						}
 					}
 				}
-			}
-			doc.reviews[review.id] = review;
-			if (ownKey !== undefined) {
-				await keepPersonalKey(tx, review.by, review.connector, ownKey);
-			}
-		}, context);
-	}
+				doc.reviews[review.id] = review;
+				if (ownKey !== undefined) {
+					await keepPersonalKey(tx, review.by, review.connector, ownKey);
+				}
+				return letGo;
+			},
+		});
 
 	/**
 	 * What a review of a server each person signs in to starts with: its client, and no tool until the owner signs in.
 	 */
-	function signInRead(id: string, form: ConnectorForm): Pick<Review, "signIn" | "tools"> {
+	function signInRead(id: string, form: ConnectorForm): Pick<Review, "signIn"> & Reviewed {
 		const missing = deps.signIn();
 		if (missing !== undefined) {
 			throw new CatalogError(missing);
@@ -188,19 +191,15 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 		if ((form.key?.trim() ?? "") !== "") {
 			throw new CatalogError("badKey");
 		}
-		return { signIn: clientOf(id, form.clientId, form.clientSecret), tools: [] };
+		return { signIn: clientOf(id, form.clientId, form.clientSecret), tools: [], proposed: {} };
 	}
 
 	/**
 	 * What a review of a server with a key of the family's, or none, starts with: the key, and the server read with it.
 	 */
-	async function keyRead(
-		id: string,
-		address: string,
-		form: ConnectorForm,
-	): Promise<Partial<Review> & Pick<Review, "tools">> {
+	async function keyRead(id: string, address: string, form: ConnectorForm): Promise<Partial<Review> & Reviewed> {
 		const key = sealedKey(id, form.header, form.key);
-		const read = reviewed(await readServer(address, { ...(key === undefined ? {} : { key }) }, id), id);
+		const read = reviewed(await readServer(address, { ...(key === undefined ? {} : { key }) }, id), id, handsOutAccess);
 		return { ...(key === undefined ? {} : { key }), ...read };
 	}
 
@@ -214,7 +213,7 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 		address: string,
 		by: string,
 		form: ConnectorForm,
-	): Promise<{ read: Partial<Review> & Pick<Review, "tools">; ownKey?: Sealed }> {
+	): Promise<{ read: Partial<Review> & Reviewed; ownKey?: Sealed }> {
 		const personalKey = personalKeyOf(form.header, form.prefix);
 		const signIn = form.signIn === true ? signInRead(id, { ...form, key: "" }) : undefined;
 		const typed = (form.key ?? "").trim();
@@ -228,7 +227,11 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 		const seal = sealing();
 		const listing = await readServer(address, { typed: { ...personalKey, value } }, id);
 		return {
-			read: { personalKey, ...(signIn === undefined ? {} : { signIn: signIn.signIn }), ...reviewed(listing, id) },
+			read: {
+				personalKey,
+				...(signIn === undefined ? {} : { signIn: signIn.signIn }),
+				...reviewed(listing, id, handsOutAccess),
+			},
 			ownKey: seal.seal(value, personalKeyPurpose(id, by)),
 		};
 	}
@@ -251,16 +254,18 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 			...Object.values(state.reviews).map((listed) => listed.connector),
 			...(state.retired ?? []),
 			...proposing,
+			...reserved,
 		];
 		const id = connectorId(label, new Set(taken));
 		proposing.add(id);
 		try {
 			// Tidied while the server is read: the two wait on nothing of each other.
 			const tidying = deps.tidy(label, sentence).catch(() => undefined);
-			const { read, ownKey } =
+			const { read: made, ownKey } =
 				form.personalKey === true
 					? await personalKeyRead(id, address.href, by, form)
 					: { read: form.signIn === true ? signInRead(id, form) : await keyRead(id, address.href, form) };
+			const { proposed, ...read } = made;
 			const tidied = await tidying;
 			const review: Review = {
 				id: crypto.randomUUID(),
@@ -273,7 +278,7 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 				by,
 				at: now(),
 			};
-			await keep(review, ownKey);
+			await keep(review, proposed, [], ownKey);
 			return review.id;
 		} finally {
 			proposing.delete(id);
@@ -290,7 +295,9 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 			throw new CatalogError("gone");
 		}
 		const as: ReadAs = isPersonal(entry) ? { own: by } : { ...(entry.key === undefined ? {} : { key: entry.key }) };
-		const next = reviewed(await readServer(entry.address, as, id), id, entry.tools);
+		const { proposed, ...next } = reviewed(await readServer(entry.address, as, id), id, handsOutAccess);
+		const before = new Set(entry.tools.map((tool) => tool.name));
+		const known = next.tools.filter((tool) => before.has(tool.name)).map((tool) => mcpToolName(id, tool.name));
 		const review: Review = {
 			id: crypto.randomUUID(),
 			connector: id,
@@ -306,7 +313,7 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 			by,
 			at: now(),
 		};
-		await keep(review);
+		await keep(review, proposed, known);
 		return review.id;
 	}
 
@@ -326,66 +333,78 @@ export function catalogReviews(deps: CatalogReviewsDeps) {
 			throw new CatalogError("gone");
 		}
 		const listing = await readServer(review.address, { signIn: { person: review.by, review: id } }, review.connector);
-		const next = reviewed(listing, review.connector);
-		await harness.commit(async (tx) => {
-			const waiting = (await tx.doc(Catalog)).reviews[id];
-			if (waiting?.signIn === undefined) {
-				throw new CatalogError("gone");
-			}
-			waiting.tools = next.tools;
-			if (next.guidance === undefined) {
-				delete waiting.guidance;
-			} else {
-				waiting.guidance = next.guidance;
-			}
-			if (registered !== undefined && waiting.signIn.clientId === undefined) {
-				waiting.signIn.registered = registered;
-			}
-		}, context);
+		const { proposed, ...next } = reviewed(listing, review.connector, handsOutAccess);
+		await deps.keepReview({
+			review: id,
+			proposed,
+			known: [],
+			keep: async (tx) => {
+				const waiting = (await tx.doc(Catalog)).reviews[id];
+				if (waiting?.signIn === undefined) {
+					throw new CatalogError("gone");
+				}
+				waiting.tools = next.tools;
+				if (next.guidance === undefined) {
+					delete waiting.guidance;
+				} else {
+					waiting.guidance = next.guidance;
+				}
+				if (registered !== undefined && waiting.signIn.clientId === undefined) {
+					waiting.signIn.registered = registered;
+				}
+				return { reviews: [], connectors: [] };
+			},
+		});
 	}
 
 	/**
-	 * The owner confirms review `id`, with a mode for each tool and the sentence they keep: the connector is stored as
-	 * it was read, and installed. Returns its id.
+	 * Inside `tx`, the owner confirms review `id`, with the sentence they keep: the connector is stored as it was read.
+	 * Returns it, with the connector it takes the place of when it was read again.
 	 */
-	async function confirm(by: string, id: string, choice: Choice): Promise<string> {
-		let made: string | undefined;
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Catalog);
-			const review = doc.reviews[id];
-			if (review === undefined || review.at <= now() - REVIEW_TTL_MS) {
-				throw new CatalogError("gone");
-			}
-			// A server each person signs in to is read only once the owner did, on its review: it is in no Settings yet.
-			if (waitsForSignIn(review)) {
-				throw new CatalogError("notSignedIn");
-			}
-			const before = doc.entries[review.connector];
-			// A connector read again must still be there, and a new one's id must still be free.
-			if ((review.again === true) !== (before !== undefined)) {
-				throw new CatalogError("gone");
-			}
-			doc.entries[review.connector] = { ...confirmed(review, before, choice), by, at: now() };
-			delete doc.reviews[id];
-			made = review.connector;
-		}, context);
-		await deps.changed();
-		return made ?? "";
+	async function confirm(
+		tx: Tx,
+		by: string,
+		id: string,
+		choice: Choice,
+	): Promise<{ entry: CatalogEntry; before: CatalogEntry | undefined }> {
+		const doc = await tx.doc(Catalog);
+		const review = doc.reviews[id];
+		if (review === undefined || review.at <= now() - REVIEW_TTL_MS) {
+			throw new CatalogError("gone");
+		}
+		// A server each person signs in to is read only once the owner did, on its review: it is in no Settings yet.
+		if (waitsForSignIn(review)) {
+			throw new CatalogError("notSignedIn");
+		}
+		const kept = doc.entries[review.connector];
+		// A connector read again must still be there, and a new one's id must still be free.
+		if ((review.again === true) !== (kept !== undefined)) {
+			throw new CatalogError("gone");
+		}
+		const before = kept === undefined ? undefined : plain(kept);
+		const entry = { ...confirmed(review, before, choice), by, at: now() };
+		doc.entries[entry.id] = entry;
+		delete doc.reviews[id];
+		return { entry: plain(entry), before };
 	}
 
 	/**
-	 * Let review `id` go unconfirmed: the owner's own connection made for it, a sign-in or a key, goes too, when no
-	 * connector keeps it.
+	 * Inside `tx`, let review `id` go unconfirmed: the owner's own connection made for it, a sign-in or a key, goes too,
+	 * when no connector keeps it.
 	 */
-	async function cancel(id: string): Promise<void> {
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Catalog);
-			const review = doc.reviews[id];
-			delete doc.reviews[id];
-			if (review !== undefined && isPersonal(review) && !Object.hasOwn(doc.entries, review.connector)) {
-				await deps.forgetSignIns(tx, review.connector);
-			}
-		}, context);
+	async function cancel(tx: Tx, id: string): Promise<LetGo> {
+		const doc = await tx.doc(Catalog);
+		const review = doc.reviews[id];
+		if (review === undefined) {
+			return { reviews: [id], connectors: [] };
+		}
+		const { connector } = review;
+		const nobodys = isPersonal(review) && !Object.hasOwn(doc.entries, connector);
+		delete doc.reviews[id];
+		if (nobodys) {
+			await forgetSignIns(tx, connector);
+		}
+		return { reviews: [id], connectors: nobodys ? [connector] : [] };
 	}
 
 	return { propose, reread, review: waitingReview, readSignedIn, confirm, cancel };

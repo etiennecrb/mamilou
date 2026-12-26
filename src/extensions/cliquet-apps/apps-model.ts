@@ -3,8 +3,6 @@
 // call's name in the transcript. The interface reads this module, so it reaches no configuration.
 
 import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
-import { t } from "../../i18n.ts";
-import type { Language } from "../../shared/language.ts";
 import { APP_DESCRIBE_TOOL, APP_SHOW_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
 
 /** The skill that makes an app, which brings the builder's tools into its conversation (`skills/creating-apps`). */
@@ -273,11 +271,15 @@ export function screenCallOf(args: unknown): ScreenCall | undefined {
 /**
  * The step a call of the family's endpoint shows as, from its arguments: the app, then what was done, as "Shopping ·
  * opened"; a program the model ran over the app is the app alone. `undefined` for a call that names no app, which
- * keeps the connector's label.
+ * keeps the connector's label. `say` is the page's own copy of the two steps that have one.
  */
-export function appCallLabel(tool: string, args: unknown, language: Language): string | undefined {
+export function appCallLabel(
+	tool: string,
+	args: unknown,
+	say: (step: "appsListed" | "appOpened") => string,
+): string | undefined {
 	if (tool === APPS_LIST_TOOL) {
-		return t(language, "appsListed");
+		return say("appsListed");
 	}
 	const app = stringArgument(args, "app");
 	if (app === undefined) {
@@ -288,5 +290,5 @@ export function appCallLabel(tool: string, args: unknown, language: Language): s
 		const view = stringArgument(args, "view");
 		return view === undefined ? named : `${named} · ${words(view)}`;
 	}
-	return tool === APP_DESCRIBE_TOOL ? `${named} · ${t(language, "appOpened")}` : named;
+	return tool === APP_DESCRIBE_TOOL ? `${named} · ${say("appOpened")}` : named;
 }

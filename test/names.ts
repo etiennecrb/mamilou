@@ -26,8 +26,8 @@ const DECLARING: Readonly<Record<string, { sort: keyof Names; property?: string 
 	defineEntry: { sort: "messages" },
 };
 
-/** The module that holds an older version's names, to rename them: history, not what the app stores now. */
-const HISTORY = join("src", "agent", "stored-names.ts");
+/** The modules that hold an older version's names, to convert what it stored: history, not what the app stores now. */
+const HISTORY = ["stored-names.ts", "stored-owners.ts"].map((name) => join("src", "agent", name));
 
 /** The properties of a message as Pi Durable takes it (its `EntryDraft`). */
 const OF_A_MESSAGE = new Set(["kind", "model", "data", "head", "edits"]);
@@ -56,8 +56,8 @@ function propertiesOf(object: ObjectLiteralExpression): Map<string, Expression> 
 }
 
 /**
- * The names the project at `root` gives in its `src/`, but for `HISTORY`. The app declares no message's kind to Pi Durable, so a message is
- * known by its place, or by its shape: an object with a `kind`, something else a message has, and nothing it has not.
+ * The names the project at `root` gives in its `src/`, but for `HISTORY`. The app declares no message's kind to Pi
+ * Durable, so a message is known by its place, or by its shape: an object with a `kind`, something else a message has, and nothing it has not.
  * Throws at a name it cannot read, but an extension's: a connector's is made from its server's, and stores nothing.
  */
 export function namesIn(root: string): Names {
@@ -88,7 +88,7 @@ export function namesIn(root: string): Names {
 			}
 		};
 		const paths = program.getSourceFileNames().filter((name) => resolve(name).startsWith(source));
-		for (const path of paths.filter((name) => relative(root, name) !== HISTORY)) {
+		for (const path of paths.filter((name) => !HISTORY.includes(relative(root, name)))) {
 			const file = program.getSourceFile(path);
 			const visit = (node: Node): void => {
 				const place = () => {

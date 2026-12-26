@@ -6,7 +6,9 @@ import { context, openAgent } from "../src/agent/agent.ts";
 import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
 import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
 import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import { FAMILY_APPS } from "../src/extensions/cliquet-apps/apps-service.ts";
+import { APPS_SERVICE } from "../src/i18n.ts";
 import { APP_PAGE_TYPE } from "../src/shared/mcp-connection.ts";
 import { mcpToolName } from "../src/shared/mcp-names.ts";
 
@@ -24,11 +26,14 @@ export const openApps = () => openAgent(undefined, undefined, undefined, devCliq
 export type AppsDeps = Parameters<typeof familyApps>[0];
 
 /** Conversations that are all alike, for the family's apps: `person`'s turn, in a shared one unless told otherwise. */
-export const conversationsOf = (person: string, shared = true) =>
-	({
-		threadOf: async () => ({ owner: person, shared }),
-		turnPersonOf: async () => person,
-	}) as unknown as AppsDeps["conversations"];
+export const conversationsOf = (person: string, shared = true): Pick<AppsDeps, "conversationOf" | "turnPersonOf"> => ({
+	conversationOf: async () => ({ owner: person, shared, scheduled: false }),
+	turnPersonOf: async () => person,
+});
+
+/** The `apps` section, for the service as the app names it. */
+export const promptOf = (kept: Parameters<typeof appsPrompt>[1], audience?: Parameters<typeof appsPrompt>[2]) =>
+	appsPrompt(APPS_SERVICE, kept, audience);
 
 /** A harness that keeps the apps' lists alone, in memory: none at first. */
 export function listsOnly(): AppsDeps["harness"] {
@@ -52,7 +57,8 @@ export const appsOver = (given: Partial<AppsDeps> & Pick<AppsDeps, "service">) =
 	familyApps({
 		harness: listsOnly(),
 		context,
-		conversations: conversationsOf(OWNER),
+		serviceName: APPS_SERVICE,
+		...conversationsOf(OWNER),
 		now: () => 0,
 		follow: async () => {},
 		store: { put: async () => ({ sha: "0".repeat(64), size: 0 }), size: async () => undefined },

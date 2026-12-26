@@ -41,11 +41,17 @@ export function stricter(mode: Mode, other: Mode | undefined): Mode {
 /** Whether `mode` lets more go than `other`; a word that is no mode does. */
 export const isLooser = (mode: Mode, other: Mode) => STRICTNESS.indexOf(mode) < STRICTNESS.indexOf(other);
 
-/** What the gate works with: what the app gives, and what keeps the cards. */
-export type GateDeps = Pick<
-	ApprovalsNeeds,
-	"tools" | "rules" | "mode" | "asksWhen" | "ownMode" | "allowedHere" | "judge"
-> & {
+/** What the gate works with: what the app gives, who allows each tool's calls (`modes.ts`), and what keeps the cards. */
+export type GateDeps = Pick<ApprovalsNeeds, "tools" | "rules" | "asksWhen" | "judge"> & {
+	/** Tool `name`'s mode, for everyone. A tool with a rule asks at least, whatever this says. */
+	mode: (name: string) => Mode;
+	/**
+	 * The mode of tool `name` for the person a conversation's calls act as, read at each call; it only makes the tool
+	 * stricter. `undefined` for a tool nobody sets for themselves.
+	 */
+	ownMode: (name: string) => ((api: HookApi, context: Context) => Promise<Mode | undefined>) | undefined;
+	/** Whether a person allowed tool `name` for the rest of the call's conversation. */
+	allowedHere: (api: HookApi, name: string, context: Context) => Promise<boolean>;
 	/**
 	 * Keeps the call's card and shows it, once however often it is told, and says it is `open`. `written` when a message
 	 * waits already in the conversation: the card is then not kept, and the person is not asked.
@@ -112,7 +118,7 @@ type Gated = {
 	mode: Mode;
 	rule: Rule | undefined;
 	when: AskWhen | undefined;
-	own: ReturnType<ApprovalsNeeds["ownMode"]>;
+	own: ReturnType<GateDeps["ownMode"]>;
 	declared: readonly string[];
 };
 

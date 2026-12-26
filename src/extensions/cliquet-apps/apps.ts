@@ -25,7 +25,6 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { FileStore } from "../../shared/file-store.ts";
-import type { Conversations } from "../conversations/conversations.ts";
 import { appsCallers } from "./apps-callers.ts";
 import { appsCalls } from "./apps-calls.ts";
 import { appsLists, type ReachedApps } from "./apps-lists.ts";
@@ -36,15 +35,14 @@ import { APP_DELETE_TOOL } from "./apps-service.ts";
 import { appsSharing } from "./apps-sharing.ts";
 import { CliquetError } from "./cliquet.ts";
 import { type AppsCaller, type CliquetAccounts, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import type { CliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 
 /** What the family's apps work with. */
-type AppsDeps = {
+type AppsDeps = Pick<CliquetAppsNeeds, "serviceName" | "conversationOf" | "turnPersonOf"> & {
 	harness: Harness;
 	context: Context;
 	/** The family's apps service as installed now. */
 	service(): AppsInstalled | undefined;
-	/** Whose a conversation is, whether it is shared, and whose turn it answers. */
-	conversations: Pick<Conversations, "threadOf" | "turnPersonOf">;
 	/** The accounts in the deployment's Cliquet, which share an app with the family's group. */
 	accounts?: Pick<
 		CliquetAccounts,
@@ -60,8 +58,7 @@ type AppsDeps = {
 	/** The Harness clock. */
 	now(): number;
 	/**
-	 * List the service's tools again, as the connector host follows them (`relist` in `apps-listing.ts`). Never
-	 * throws.
+	 * List the service's tools again, and install them (`relist` in `apps-listing.ts`). Never throws.
 	 */
 	follow(): Promise<void>;
 	/** Where a screens' page read from the family's apps service is kept, by its hash. */
@@ -85,14 +82,14 @@ function sharingError(error: unknown): AppsError {
  * model's calls.
  */
 export function familyApps(deps: AppsDeps) {
-	const { harness, context, accounts, now } = deps;
+	const { harness, context, accounts, now, serviceName, conversationOf, turnPersonOf } = deps;
 	const reach = appsReach(() => deps.service());
 	const sharing = appsSharing({ harness, context, reach, accounts });
 	const lists = appsLists({ harness, context, reach, sharing, accounts, now });
-	const callers = appsCallers({ conversations: deps.conversations, lists, accounts });
+	const callers = appsCallers({ conversationOf, turnPersonOf, lists, accounts });
 	const { mayBuild, callerOf, screenCaller } = callers;
 	const screens = appsScreens({ lists, reach, screenCaller, store: deps.store, now });
-	const calls = appsCalls({ lists, reach, sharing, accounts, callers, now, follow: deps.follow });
+	const calls = appsCalls({ serviceName, lists, reach, sharing, accounts, callers, now, follow: deps.follow });
 	const { refresh, refreshPerson } = lists;
 	const { groupRole, ownApp, sharedApps, shareRow } = sharing;
 

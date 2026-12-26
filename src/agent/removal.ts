@@ -9,6 +9,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, type Harness, InboxDoc, LiveDoc, type SetTimer } from "@earendil-works/pi-durable";
 import type { FamilyApps } from "../extensions/cliquet-apps/apps.ts";
 import type { LeavingApps } from "../extensions/cliquet-apps/apps-lists.ts";
+import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { callerKey } from "../extensions/cliquet-apps/cliquet-accounts.ts";
 import { FAMILY_ACCOUNT } from "../extensions/cliquet-apps/cliquet-login.ts";
 import { CliquetPeople, isLeaving } from "../extensions/cliquet-apps/cliquet-people.ts";
@@ -141,7 +142,7 @@ type RemovalDeps = {
 	/** Whether the deployment has a Cliquet of its own, where a person removed may have an account to delete. */
 	cliquet: boolean;
 	routines: Pick<RoutineChanges, "stopClocks">;
-	host: Pick<ConnectorHost, "drop" | "dropCaller">;
+	host: Pick<ConnectorHost, "drop">;
 	signIns: Pick<SignIns, "revokeForgotten">;
 };
 
@@ -239,7 +240,7 @@ export function removals(deps: RemovalDeps) {
 			...left.deleted.map(async (id) => (await harness.conversation(id, context))?.abort(context)),
 			...left.staying.map((id) => stopTurnsOf(id, leaver)),
 			...Object.keys(left.forgotten).map((connector) => host.drop(connector, leaver)),
-			...(["own", "family"] as const).map((scope) => host.dropCaller(callerKey({ person: leaver, scope }))),
+			...(["own", "family"] as const).map((scope) => host.drop(FAMILY_APPS, callerKey({ person: leaver, scope }))),
 		]).then((ends) => {
 			for (const end of ends) {
 				if (end.status === "rejected" && !closing.aborted) {

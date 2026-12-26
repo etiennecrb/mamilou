@@ -14,7 +14,7 @@ import { mock, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
 import type { DevKeyRequest } from "../src/agent/dev-mcp.ts";
-import type { CatalogEntry } from "../src/extensions/connectors/catalog-model.ts";
+import type { EntryWithModes } from "./catalog-fixture.ts";
 import type { Connectors, Whose } from "./connector-fixture.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: a key needs no sign-in's address.
@@ -32,12 +32,12 @@ const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, d
 const { SettingsDialog } = await import("../src/ui/settings.tsx");
 
 /** The faux dictionary's tools, as a review keeps them. */
-const TOOLS: CatalogEntry["tools"] = [
+const TOOLS: EntryWithModes["tools"] = [
 	{ name: "lookup_word", description: "Looks up a word.", inputSchema: { type: "object" }, mode: "always" },
 ];
 
 /** A catalog entry at `address`, each person's or the family's as `rest` says. */
-function entry(id: string, address: string, rest: Partial<CatalogEntry>): CatalogEntry {
+function entry(id: string, address: string, rest: Partial<EntryWithModes>): EntryWithModes {
 	return { id, label: id, sentence: "Words.", address, on: true, tools: TOOLS, by: OWNER, at: 1, ...rest };
 }
 
@@ -111,7 +111,7 @@ function refusalOf(
  * server the faux one. Without `appUrl`, nobody can sign in. With `keyCheckMs`, checking a refused key may take that.
  */
 async function withKeys(
-	entries: CatalogEntry[],
+	entries: EntryWithModes[],
 	use: (keys: Keys) => Promise<void>,
 	appUrl?: string,
 	keyCheckMs?: number,

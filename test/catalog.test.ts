@@ -3,30 +3,29 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createRegistry, defineDoc, Harness, type JsonObject } from "@earendil-works/pi-durable";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Tool } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import type { Agent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_MCP_ADDRESS, devMcpConnection } from "../src/agent/dev-mcp.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { modeIn } from "../src/extensions/approvals/modes.ts";
-import { catalog } from "../src/extensions/connectors/catalog.ts";
+import type { Mode } from "../src/extensions/approvals/approvals-needs.ts";
+import { type ModesByTool, modeIn, ownersModes } from "../src/extensions/approvals/modes.ts";
+import { ACCESS_TOOLS } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { reviewed } from "../src/extensions/connectors/catalog-listing.ts";
-import { Catalog, CatalogError, type CatalogState } from "../src/extensions/connectors/catalog-model.ts";
+import { Catalog, CatalogError } from "../src/extensions/connectors/catalog-model.ts";
 import { createApp } from "../src/server/app.tsx";
 import { isPublicIp, publicAddress, publicFetch } from "../src/shared/address.ts";
 import { storedMcpServer } from "../src/shared/mcp.ts";
+import { mcpToolName } from "../src/shared/mcp-names.ts";
 import { sealer } from "../src/shared/seal.ts";
 import { ReviewView } from "../src/ui/connector-review.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";
+import { connectorNeeds, modesOf, type OwnedCatalog, ownedCatalog, startOf } from "./catalog-fixture.ts";
 import { problemOf } from "./connector-fixture.ts";
 import { overLoopback, type Sent } from "./loopback.ts";
 
@@ -133,6 +132,12 @@ const tool = (name: string, more: Partial<Tool> = {}): Tool => ({
 	...more,
 });
 
+/** What a review of a server that lists `listing`, as connector `id`, keeps, each tool with the mode proposed for it. */
+function reviewOf(listing: Parameters<typeof reviewed>[0], id: string) {
+	const { tools, proposed, ...review } = reviewed(listing, id, (name) => ACCESS_TOOLS.has(name));
+	return { ...review, tools: tools.map((listed) => ({ ...listed, mode: proposed[mcpToolName(id, listed.name)] })) };
+}
+
 test("a review proposes each tool's mode from what the server says of it, and keeps its words cleaned and cut", () => {
 	const tools = [
 		tool("read_it", { annotations: { readOnlyHint: true } }),
@@ -156,7 +161,7 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 		tool("odd_call", { annotations: { readOnlyHint: true }, _meta: { ui: { visibility: "app" } } }),
 		...Array.from({ length: 30 }, (_, i) => tool(`more_${i}`, { annotations: { readOnlyHint: true } })),
 	];
-	const review = reviewed({ tools, instructions: "Use it‮ well." }, "x");
+	const review = reviewOf({ tools, instructions: "Use it‮ well." }, "x");
 	assert.deepEqual(
 		review.tools.slice(0, 3).map((listed) => listed.mode),
 		["always", "ask", "auto"],
@@ -181,7 +186,7 @@ test("a review proposes each tool's mode from what the server says of it, and ke
 	assert.ok(!review.tools[2]?.description.includes("​") && (review.tools[2]?.description.length ?? 0) <= 1_001);
 	assert.equal(review.guidance, "Use it well.");
 	assert.throws(
-		() => reviewed({ tools: [] }, "x"),
+		() => reviewOf({ tools: [] }, "x"),
 		(error) => error instanceof CatalogError && error.problem === "noTools",
 	);
 });
@@ -190,7 +195,7 @@ test("a server's words that are no text count as none", () => {
 	const odd = { description: 5, title: ["x"], annotations: { title: {} } } as unknown as Partial<Tool>;
 	const bare = { description: null, title: null, annotations: null } as unknown as Partial<Tool>;
 	const listed = [tool("look_up", odd), tool("add_word", bare)];
-	const { tools } = reviewed({ tools: listed, instructions: {} as unknown as string }, "x");
+	const { tools } = reviewOf({ tools: listed, instructions: {} as unknown as string }, "x");
 	assert.deepEqual(
 		tools.map(({ name, title, description }) => ({ name, title, description })),
 		[
@@ -207,7 +212,7 @@ test("a review of a server that lists 40 tools proposes each one's mode from its
 		{},
 	];
 	const listed = Array.from({ length: 40 }, (_, i) => tool(`tool_${i}`, kinds[i % 3]));
-	const review = reviewed({ tools: listed }, "x");
+	const review = reviewOf({ tools: listed }, "x");
 	assert.equal(review.tools.length, 40);
 	assert.deepEqual(
 		review.tools.map((one) => one.mode),
@@ -216,15 +221,15 @@ test("a review of a server that lists 40 tools proposes each one's mode from its
 	// A listing too large to review is refused all the same.
 	const many = Array.from({ length: 201 }, (_, i) => tool(`tool_${i}`));
 	assert.throws(
-		() => reviewed({ tools: many }, "x"),
+		() => reviewOf({ tools: many }, "x"),
 		(error) => error instanceof CatalogError && error.problem === "tooLarge",
 	);
-	assert.equal(reviewed({ tools: many.slice(0, 200) }, "x").tools.length, 200);
+	assert.equal(reviewOf({ tools: many.slice(0, 200) }, "x").tools.length, 200);
 });
 
 /** The catalog on a fresh Harness, reading `listing` for the server at any address, with every change counted. */
 async function withCatalog(
-	use: (owned: ReturnType<typeof catalog>, harness: Harness, changes: { count: number }) => Promise<void>,
+	use: (owned: OwnedCatalog, harness: Harness, changes: { count: number }) => Promise<void>,
 	listing: (
 		address: string,
 	) => { tools: Tool[]; instructions?: string } | Promise<{ tools: Tool[]; instructions?: string }> = () => ({
@@ -237,16 +242,14 @@ async function withCatalog(
 		context,
 	);
 	const changes = { count: 0 };
-	const owned = catalog({
+	const modes = modesOf();
+	const owned = ownedCatalog({
+		needs: connectorNeeds(() => harness, modes, { tidy: async (_label, sentence) => `Tidied: ${sentence}` }),
 		harness,
-		context,
 		sealer: sealer(randomBytes(32)),
 		now: () => 1_000,
 		read: async (address) => listing(address),
-		tidy: async (_label, sentence) => `Tidied: ${sentence}`,
-		validKey: () => true,
 		signIn: () => undefined,
-		forgetSignIns: async () => undefined,
 		changed: async () => {
 			changes.count += 1;
 		},
@@ -429,28 +432,20 @@ test("a review that waits for the owner's sign-in sends them to sign in on it, a
 	);
 });
 
-test("a tool's mode is its catalog connector's, else the one the owner set, else where it starts", () => {
-	const state: CatalogState = {
-		entries: {
-			dict: {
-				id: "dict",
-				label: "Dictionary",
-				sentence: "Words.",
-				address: "https://dict.example/mcp",
-				on: true,
-				tools: [{ name: "send", description: "Sends.", inputSchema: {}, mode: "ask" }],
-				by: "me@localhost",
-				at: 1,
-			},
-		},
-		builtIn: {},
-		modes: { note_edit: "auto" },
-		reviews: {},
-	};
-	assert.equal(modeIn(state, "mcp__dict__send"), "ask");
-	assert.equal(modeIn(state, "note_edit"), "auto");
-	assert.equal(modeIn(state, "mcp__exa__web_fetch_exa"), "auto");
-	assert.equal(modeIn(state, "current_time"), "always");
+test("a tool's mode is the one the owner set, else where it starts, and Never for one with none that should have one", () => {
+	const modes = {
+		mcp__dict__send: "ask",
+		note_edit: "auto",
+		mcp__dict__odd: "sometimes" as Mode,
+	} satisfies ModesByTool;
+	assert.equal(modeIn(modes, "mcp__dict__send", startOf), "ask");
+	assert.equal(modeIn(modes, "note_edit", startOf), "auto");
+	assert.equal(modeIn(modes, "mcp__exa__web_fetch_exa", startOf), "auto");
+	assert.equal(modeIn(modes, "current_time", startOf), "always");
+	assert.equal(modeIn(modes, "mcp__dict__other", startOf), "never", "an added connector's tool, its mode missing");
+	assert.equal(modeIn(modes, "mcp__dict__odd", startOf), "never", "a stored word that is no mode");
+	const read = ownersModes({ startOf });
+	assert.equal(read.mode("current_time"), "never", "before the modes are read");
 });
 
 test("a catalog connector is built from the tools the owner reviewed, and connects only at its first call", async () => {
@@ -613,118 +608,9 @@ test("a tool that now says it destroys something is a change to review, though i
 	);
 });
 
-test("a stored catalog with an entry marked as the family's apps service migrates: the entry is a plain connector with its id and its builder's tools Never, and the owner's modes go to the built-in's tools", async () => {
-	const tools = (modes: Record<string, string>) =>
-		Object.entries(modes).map(([name, mode]) => ({ name, description: name, inputSchema: { type: "object" }, mode }));
-	const entry = (id: string, modes: Record<string, string>, extra: Record<string, unknown> = {}) => ({
-		id,
-		label: id,
-		sentence: "s",
-		address: `https://${id}.example/me/mcp`,
-		on: true,
-		tools: tools(modes),
-		by: "me@localhost",
-		at: 1,
-		...extra,
-	});
-	// As version 1 stored it: the marked entry followed its service, and kept the owner's mode of a tool it dropped.
-	const old = {
-		entries: {
-			cliquet: entry(
-				"cliquet",
-				{
-					list_apps: "always",
-					execute: "ask",
-					build_app: "always",
-					delete_app: "ask",
-					upload_app_file: "auto",
-					create_token: "never",
-					grant_access: "always",
-				},
-				{
-					followed: { at: 5, changes: { added: [], removed: ["docs"], changed: [], guidance: false } },
-					modesKept: { docs: "never" },
-				},
-			),
-			dict: entry("dict", { look_up: "ask" }),
-		},
-		builtIn: {},
-		modes: { mcp__exa__web_fetch_exa: "always", mcp__family_apps__build_app: "ask" },
-		reviews: {},
-		appsService: "cliquet",
-	};
-	const migrated = Catalog.definition.migrate?.(structuredClone(old), 1);
-	assert.ok(migrated);
-	assert.equal("appsService" in migrated, false, "nothing is marked any more");
-	assert.deepEqual(Object.keys(migrated.entries), ["cliquet", "dict"], "each entry keeps its id");
-	// Its builder's tools go to every conversation now, where a publish over an app's data would not ask: Never.
-	assert.deepEqual(
-		migrated.entries.cliquet,
-		entry("cliquet", {
-			list_apps: "always",
-			execute: "ask",
-			build_app: "never",
-			delete_app: "never",
-			upload_app_file: "never",
-			create_token: "never",
-			grant_access: "always",
-		}),
-		"the marked one is a plain connector, its tools as they were, its builder's Never",
-	);
-	assert.equal(modeIn(migrated, "mcp__cliquet__build_app"), "never");
-	assert.equal(modeIn(migrated, "mcp__cliquet__execute"), "ask", "the rest keep their modes");
-	assert.deepEqual(migrated.entries.dict, old.entries.dict, "an entry never marked is as it was");
-	assert.deepEqual(migrated.modes, {
-		mcp__exa__web_fetch_exa: "always",
-		// A mode the owner set for the built-in's tool already stands.
-		mcp__family_apps__build_app: "ask",
-		// The owner's modes carry over, as they were, but those the service's table gives the tool anyway.
-		mcp__family_apps__execute: "ask",
-		mcp__family_apps__delete_app: "ask",
-		mcp__family_apps__upload_app_file: "auto",
-		mcp__family_apps__grant_access: "always",
-		mcp__family_apps__docs: "never",
-	});
-	for (const [name, mode] of Object.entries(migrated.modes)) {
-		assert.equal(modeIn(migrated, name), mode);
-	}
-	assert.equal(modeIn(migrated, "mcp__family_apps__list_apps"), "always", "the table's own");
-	assert.equal(modeIn(migrated, "mcp__family_apps__create_token"), "never");
-
-	// And as the Harness opens a catalog version 1 stored.
-	const dir = mkdtempSync(join(tmpdir(), "mamilou-catalog-"));
-	const first = await Harness.open(
-		await openNodeSqliteStorage(join(dir, "app.sqlite")),
-		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
-		context,
-	);
-	const CatalogV1 = defineDoc<JsonObject>({
-		kind: "connectors.catalog",
-		version: 1,
-		scope: "session",
-		initial: () => ({}),
-		checkpointWhen: () => true,
-	});
-	await first.commit(async (tx) => {
-		Object.assign(await tx.doc(CatalogV1), structuredClone(old));
-	}, context);
-	await first.close(context);
-	const second = await Harness.open(
-		await openNodeSqliteStorage(join(dir, "app.sqlite")),
-		{ models: buildModels(FAUX_MODELS).models, registry: createRegistry() },
-		context,
-	);
-	try {
-		assert.deepEqual(await second.snapshot(Catalog, context), migrated);
-	} finally {
-		await second.close(context);
-		rmSync(dir, { recursive: true, force: true });
-	}
-});
-
 test("each built-in connector says in a badge whether it is ready, and where its key comes from only when it has one", async () => {
 	const row = (id: string, available: boolean, key: "typed" | "deployment" | "none") => ({
-		connector: { id, builtIn: true as const, label: "connectorWeb" as const, about: "connectorWebAbout" as const },
+		connector: { id, builtIn: true as const },
 		available,
 		on: true,
 		keyed: true,

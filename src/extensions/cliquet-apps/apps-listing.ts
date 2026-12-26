@@ -1,18 +1,17 @@
-// The family's apps service, the built-in connector `family-apps`, as the connector host installs it
-// (`connector-host.ts`). It is there when the deployment has a Cliquet of its own (`cliquet-accounts.ts`), at its
-// private address, with plain `fetch`, each call through the connection of the account it acts as (`apps-callers.ts`).
-// Its tools follow what the service lists to the family's account, which may build (`relist`): at the start, at night,
-// when the Apps page opens and when a call names a tool it no longer has (`apps.ts`), and again while it could not be
-// listed, on its own too until its first listing works, as when Cliquet was not listening yet at the start
-// (`retryFamily`). A new listing builds it again, as `apps-service.ts` defines it: its screens drawn, the builder's
-// tools apart, which making an app brings, and the hooks of the family's apps.
+// The family's apps service as it is listed and built, for the app to install as its connector `family-apps`. It is
+// there when the deployment has a Cliquet of its own (`cliquet-accounts.ts`), at its private address, with plain
+// `fetch`, each call through the connection of the account it acts as (`apps-callers.ts`). Its tools follow what the
+// service lists to the family's account, which may build (`relist`): at the start, at night, when the Apps page opens
+// and when a call names a tool it no longer has (`apps.ts`), and again while it could not be listed, on its own too
+// until its first listing works, as when Cliquet was not listening yet at the start (`retryFamily`). A new listing
+// builds it again, as `apps-service.ts` defines it: its screens drawn, the builder's tools apart, which making an app
+// brings, and the hooks of the family's apps.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { type McpHooks, type McpServer, readMcpServer, storedMcpServer } from "../../shared/mcp.ts";
 import { bearerAuth, bearerConnection } from "../../shared/mcp-auth.ts";
 import type { McpConnection, McpServerOptions } from "../../shared/mcp-connection.ts";
-import { reviewed, toolOf } from "../connectors/catalog-listing.ts";
-import type { CatalogEntry } from "../connectors/catalog-model.ts";
+import { cleanListing, type ListedTool, toolOf } from "../../shared/mcp-listing.ts";
 import type { AppsInstalled } from "./apps-reach.ts";
 import { APPS_BUILDER_EXTENSION, buildsApps, FAMILY_APPS, isBuilderTool, splitGuidance } from "./apps-service.ts";
 import { type AppsCaller, type AppsConnection, callerKey, callerOfKey } from "./cliquet-accounts.ts";
@@ -45,20 +44,20 @@ const FAMILY_FIRST_RETRY_MS = 2_000;
 /** The service as installed: its server, and what tells whether a listing changes it. */
 type Installed = { server: McpServer; fingerprint: string };
 
-/** What the listings work with: how the service is reached, when there is one, and the host that installs it. */
+/** What the listings work with: how the service is reached, when there is one, and where it is installed. */
 type AppsListingDeps = {
 	reach: FamilyAppsReach | undefined;
 	/** What the family's apps add around the model's calls of their service (`apps-calls.ts`). */
 	hooks(): McpHooks | undefined;
-	/** The service as the host has it installed now. */
+	/** The service as installed now. */
 	installed(): Installed | undefined;
 	/** Install it in place of what is. */
 	install(service: Installed): void;
 };
 
 export function appsListing({ reach, hooks, installed, install }: AppsListingDeps) {
-	/** The family's apps service's tools as last listed, cleaned as a review cleans them, while it is installed. */
-	let familyTools: CatalogEntry["tools"] = [];
+	/** The family's apps service's tools as last listed, cleaned (`cleanListing`), while it is installed. */
+	let familyTools: ListedTool[] = [];
 
 	/**
 	 * The family's apps service's options as `caller`, the family's account by default: its endpoint, as the bearer of
@@ -79,30 +78,31 @@ export function appsListing({ reach, hooks, installed, install }: AppsListingDep
 
 	/**
 	 * List the family's apps service's tools as the family's account, which may build, and build it again when they or
-	 * its guidance changed: cleaned as a review cleans them, the builder's apart, with the hooks of the family's apps,
+	 * its guidance changed: cleaned (`cleanListing`), the builder's apart, with the hooks of the family's apps,
 	 * each call made as whom it acts as. Throws when it cannot be listed.
 	 */
 	async function listFamily(reach: FamilyAppsReach): Promise<void> {
 		const options = familyOptions(reach);
-		const read = reviewed(await readMcpServer(options), FAMILY_APPS);
-		// Their modes are the approvals' business, and a tool's screens' page changes with each version of the service.
+		const { tools: listed, guidance: said } = cleanListing(await readMcpServer(options), FAMILY_APPS);
+		const tools = listed.map(({ tool }) => tool);
+		// A tool's screens' page changes with each version of the service.
 		const fingerprint = JSON.stringify({
-			guidance: read.guidance,
-			tools: read.tools.map(({ mode: _mode, resourceUri, ...tool }) => ({
+			guidance: said,
+			tools: tools.map(({ resourceUri, ...tool }) => ({
 				...tool,
 				screens: resourceUri !== undefined,
 			})),
 		});
 		const before = installed();
-		familyTools = read.tools;
+		familyTools = tools;
 		if (before?.fingerprint === fingerprint) {
 			return;
 		}
-		const guidance = splitGuidance(read.guidance);
+		const guidance = splitGuidance(said);
 		const server = storedMcpServer(
 			options,
 			{
-				tools: read.tools.map(toolOf),
+				tools: tools.map(toolOf),
 				...(guidance.endpoint === undefined ? {} : { instructions: guidance.endpoint }),
 			},
 			"",
@@ -210,3 +210,5 @@ export function appsListing({ reach, hooks, installed, install }: AppsListingDep
 
 	return { relist, service, stop };
 }
+
+export type AppsListing = ReturnType<typeof appsListing>;
