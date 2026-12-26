@@ -8,6 +8,7 @@ import type { config } from "../config.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
 import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
+import { ASSETS_DIR, keepAsset } from "../extensions/conversations/files.ts";
 import { audienceOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { commonsExtension } from "../extensions/images/commons.ts";
 import { libraryExtension } from "../extensions/library/library-tools.ts";
@@ -102,7 +103,16 @@ export function appExtensions(deps: AppExtensionsDeps) {
 
 	// Pictures from Wikimedia Commons need no key: they are always there, and come into the workspace as assets. Saving
 	// one only for a document needs the workspace.
-	const tail: Extension[] = [install(commonsExtension(store, { computer, contact: settings.wikimediaContact }))];
+	const tail: Extension[] = [
+		install(
+			commonsExtension({
+				folder: computer ? ASSETS_DIR : undefined,
+				contact: settings.wikimediaContact,
+				fetch,
+				keep: (api, bytes, name, context) => keepAsset(store, api, context, bytes, name),
+			}),
+		),
+	];
 	let library: Extension | undefined;
 	if (computer) {
 		// `read`, `write`, `edit` and `bash` exist only with a sandbox to run them in (`sandbox.ts`); without one there is
