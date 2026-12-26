@@ -1,18 +1,18 @@
 // The owner's things under a new address: `OWNER_EMAIL` changed, and what was theirs under the one before follows.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ConversationId, Harness } from "@earendil-works/pi-durable";
+import type { Harness } from "@earendil-works/pi-durable";
 import { config } from "../config.ts";
 import { moveAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import { moveCliquetPerson } from "../extensions/cliquet-apps/cliquet-people.ts";
-import { forEachThread } from "../extensions/conversations/threads.ts";
+import { moveThreads } from "../extensions/conversations/thread-owners.ts";
 import { Notes } from "../extensions/notes/notes.ts";
 import { Push } from "../extensions/notifications/push.ts";
 import { moveProfile, recordedOwner, recordOwner } from "../extensions/people/people.ts";
 import { Routines } from "../extensions/routines/routines.ts";
 import { handOverSpend } from "../extensions/usage/usage.ts";
 import { monthOf } from "../extensions/usage/usage-model.ts";
-import { plain } from "../shared/stored.ts";
+import { plain, replaced } from "../shared/stored.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -42,7 +42,6 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 				count += 1;
 			}
 		}
-		const swap = (list: readonly string[]) => [...new Set(list.map((email) => (email === from ? to : email)))];
 		const routines = await tx.doc(Routines);
 		for (const routine of routines.routines) {
 			if (routine.owner === from) {
@@ -56,25 +55,13 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 				routine.changedBy = to;
 			}
 			if (routine.muted?.includes(from) === true) {
-				routine.muted = swap(routine.muted);
+				routine.muted = replaced(routine.muted, from, to);
 			}
 		}
-		const conversations: ConversationId[] = [];
-		await forEachThread(tx, (thread, id) => {
-			conversations.push(id);
-			if (thread.owner === from) {
-				thread.owner = to;
-				count += 1;
-			}
-			if (thread.pinnedBy.includes(from)) {
-				thread.pinnedBy = swap(thread.pinnedBy);
-			}
-			if (thread.archivedBy.includes(from)) {
-				thread.archivedBy = swap(thread.archivedBy);
-			}
-		});
+		const threads = await moveThreads(tx, from, to);
+		count += threads.moved;
 		await moveProfile(tx, from, to);
-		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), conversations);
+		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), threads.conversations);
 		// And their account in Cliquet, whose login and address never change there, with their list of apps and those
 		// they hid.
 		await moveCliquetPerson(tx, from, to);

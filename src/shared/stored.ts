@@ -48,3 +48,8 @@ export function changed<T>(list: readonly T[], change: (item: T) => T): T[] | un
 	});
 	return any ? after : undefined;
 }
+
+/** `list` with `to` in the place of `from`, each once. */
+export function replaced(list: readonly string[], from: string, to: string): string[] {
+	return [...new Set(list.map((item) => (item === from ? to : item)))];
+}

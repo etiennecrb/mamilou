@@ -4,8 +4,9 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import { type Conversations, NotYours } from "../extensions/conversations/conversations.ts";
-import { Files } from "../extensions/conversations/files.ts";
-import { forEachThread, Thread, versionsOf } from "../extensions/conversations/threads.ts";
+import { listedFilesIn } from "../extensions/conversations/files.ts";
+import * as threads from "../extensions/conversations/thread-owners.ts";
+import { isShared, placeThread, versionsOf } from "../extensions/conversations/threads.ts";
 import { wholeView } from "../extensions/conversations/transcript.ts";
 import { eraseLibrary } from "../extensions/library/library.ts";
 import type { EditRevisions, NotesData, Source } from "../extensions/notes/note-model.ts";
@@ -26,7 +27,6 @@ import { giveRoutinesOf } from "../extensions/routines/routine-changes.ts";
 import type { Language } from "../shared/language.ts";
 import { collectIntoProject, dropOtherProjects } from "./library-needs.ts";
 import { notesNeeds } from "./notes-needs.ts";
-import { isShared } from "./routines-needs.ts";
 
 const context = BACKGROUND_CONTEXT;
 const { hasPage } = notesNeeds;
@@ -49,16 +49,10 @@ async function purgeWhole(tx: Tx, ids: readonly number[]): Promise<number[]> {
  * back with a project of the same id. Inside a commit.
  */
 async function endProjects(tx: Tx, ids: readonly number[]): Promise<void> {
-	const gone = new Set(ids);
 	for (const id of ids) {
 		await eraseLibrary(tx, id);
 	}
-	await forEachThread(tx, async (thread, id) => {
-		if (thread.project !== undefined && gone.has(thread.project)) {
-			delete thread.project;
-			await dropOtherProjects(tx, id, undefined);
-		}
-	});
+	await threads.endProjects(tx, ids, (tx, id) => dropOtherProjects(tx, id, undefined));
 }
 
 /**
@@ -152,11 +146,7 @@ export function notebook(deps: NotebookDeps) {
 							if (result.note.project !== true) {
 								return;
 							}
-							await forEachThread(tx, (thread) => {
-								if (thread.project === id && thread.shared !== true) {
-									thread.shared = true;
-								}
-							});
+							await threads.shareThreadsOf(tx, id);
 							await giveRoutinesOf(tx, id, isShared);
 						}, context);
 					},
@@ -213,21 +203,11 @@ export function notebook(deps: NotebookDeps) {
 						}
 						await harness.commit(async (tx) => {
 							for (const version of await versionsOf(tx, id)) {
-								const thread = await tx.doc(Thread, version);
+								const shared = target === undefined ? undefined : target.owner === undefined;
+								await placeThread(tx, version, { project: target?.id, shared });
 								await dropOtherProjects(tx, version, target?.id);
-								if (target === undefined) {
-									delete thread.project;
-									continue;
-								}
-								thread.project = target.id;
-								if (target.owner === undefined) {
-									thread.shared = true;
-								} else {
-									delete thread.shared;
-								}
-								if (computer) {
-									const files = (await tx.doc(Files, version)).files;
-									await collectIntoProject(tx, version, files, by(), language);
+								if (target !== undefined && computer) {
+									await collectIntoProject(tx, version, await listedFilesIn(tx, version), by(), language);
 								}
 							}
 						}, context);

@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { Allowances } from "../extensions/approvals/allowances.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
-import { Files, removedKey } from "../extensions/conversations/files.ts";
+import { removedKeys } from "../extensions/conversations/files.ts";
 import type { LibraryContext, librarian } from "../extensions/library/librarian.ts";
 import type { LibraryNeeds } from "../extensions/library/library-needs.ts";
 
@@ -37,7 +37,7 @@ export const panels =
 		await readThread(id, person);
 		const { project } = await librariesOf(harness, id, context);
 		const library = await shownIn(id);
-		const removed = ((await harness.snapshot(Files, id, context))?.removed ?? []).map(removedKey);
+		const removed = await removedKeys(harness, id, context);
 		const allowed = Object.keys((await harness.snapshot(Allowances, id, context))?.tools ?? {});
 		return { project, ...(library === undefined ? {} : { library }), removed, allowed };
 	};

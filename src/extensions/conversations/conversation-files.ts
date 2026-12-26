@@ -7,7 +7,7 @@ import { type FileStore, isSha } from "../../shared/file-store.ts";
 import { artifactPath } from "./artifacts.ts";
 import type { Conversations } from "./conversations.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
-import { Files, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
+import { Files, listedFiles, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { readable } from "./threads.ts";
 import { wholeView } from "./transcript.ts";
 
@@ -29,8 +29,8 @@ export function conversationFiles({ harness, store, threadOf, handOver }: Conver
 			if (!isSha(sha) || !readable(await threadOf(id), person)) {
 				return undefined;
 			}
-			const files = (await harness.snapshot(Files, id, context))?.files.filter((listed) => listed.sha === sha);
-			const file = files?.find((listed) => listed.name === name) ?? files?.[0];
+			const files = (await listedFiles(harness, id, context)).filter((listed) => listed.sha === sha);
+			const file = files.find((listed) => listed.name === name) ?? files[0];
 			return file !== undefined && (await store.size(sha)) !== undefined ? file : undefined;
 		},
 		/**

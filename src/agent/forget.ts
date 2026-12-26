@@ -9,22 +9,9 @@
 // Removing a person from the family deletes their private conversations this way, all at once (`removeThreadsOf`).
 
 import type { Context } from "@earendil-works/chord/context";
-import {
-	type ConversationId,
-	type Harness,
-	InboxDoc,
-	LiveDoc,
-	type Storage,
-	type Tx,
-} from "@earendil-works/pi-durable";
-import {
-	deletionOf,
-	forEachThread,
-	isForgotten,
-	markDeleted,
-	threadOwner,
-	threadsOf,
-} from "../extensions/conversations/threads.ts";
+import type { ConversationId, Harness, Storage, Tx } from "@earendil-works/pi-durable";
+import { handOnThreads } from "../extensions/conversations/thread-owners.ts";
+import { deletionOf, isForgotten, markDeleted, threadsOf } from "../extensions/conversations/threads.ts";
 import { forgetInLibraries, Library } from "../extensions/library/library.ts";
 import { type Source, unnamed } from "../extensions/notes/note-model.ts";
 import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
@@ -83,37 +70,9 @@ export async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Pro
 }
 
 /**
- * Whose each thing going on in conversation `id` is, were `owner` the conversation's: the run under way, which is its
- * input's writer's and else the owner's, as `turnPersonOf` in `conversations.ts` says whose turn it is; and each input
- * waiting for its turn (`payerOf`). A routine's run and an input that names nobody fall back on the owner.
- */
-async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => string | undefined)[]> {
-	const whose: ((owner: string) => string | undefined)[] = [];
-	const run = (await tx.doc(LiveDoc, id)).run;
-	if (run !== undefined) {
-		const first = run.first === undefined ? undefined : await tx.entry(run.first);
-		whose.push((owner) => messages.payerOf(first, owner) ?? owner);
-	}
-	for (const item of (await tx.doc(InboxDoc, id)).items) {
-		if (item.mode !== "write") {
-			whose.push((owner) => messages.payerOf(item.entry, owner));
-		}
-	}
-	return whose;
-}
-
-/**
  * Inside the commit that removes `leaver` from the family (`leaving.ts`), before its first table write: their private
- * conversations are deleted as their owner deletes one (`deleteThreads`), quiet runs included; those they shared with
- * the family stay, with every message, and are `heir`'s from then on; and no thread, whoever's, is starred or archived
- * by them any more. A thread is stored whole, so no older revision of one that stays names them.
- *
- * Nothing under way changes whose it is. A deleted conversation keeps them as its owner, until the next start erases
- * it, or for as long as a branch that stays reads through it: a run still under way there acts as its owner until the
- * caller aborts it, and must never act as the heir, in whose notes it would write. Nobody reads a deleted conversation,
- * its owner included (`readable`). And a shared one stays theirs while a run or a waiting input there is theirs only
- * because the conversation is, as a routine's run is: its tools ask whose turn it is at each call, and would act as
- * the heir from this commit on.
+ * conversations are deleted as their owner deletes one (`deleteThreads`), quiet runs included, and those they shared
+ * with the family are `heir`'s from then on, but for what still goes on there as them (`handOnThreads`).
  *
  * Returns what the caller does once the commit is stored. `stopped` are the conversations it deleted, and `running`
  * those that stay in which a run or a waiting input is still the leaver's: both to abort, so that nothing goes on as
@@ -129,30 +88,7 @@ export async function removeThreadsOf(
 ): Promise<{ stopped: ConversationId[]; running: ConversationId[]; kept: ConversationId[] }> {
 	const theirs = await threadsOf(tx, leaver);
 	const stopped = theirs.private.length === 0 ? [] : await deleteThreads(tx, theirs.private);
-	const running: ConversationId[] = [];
-	const kept: ConversationId[] = [];
-	await forEachThread(tx, async (thread, id) => {
-		for (const list of ["pinnedBy", "archivedBy"] as const) {
-			if (thread[list].includes(leaver)) {
-				thread[list] = thread[list].filter((person) => person !== leaver);
-			}
-		}
-		if (thread.visibility === "deleted" || thread.visibility === "tombstone") {
-			return;
-		}
-		kept.push(id);
-		// Only a shared conversation holds an input of someone who is not its owner, and none of theirs is private now.
-		const going = thread.shared === true ? await goingOn(tx, id) : [];
-		const owner = threadOwner(thread);
-		if (going.some((whose) => whose(owner) === leaver)) {
-			running.push(id);
-		}
-		// What is its owner's for want of a writer would change hands with it: until that is over, it stays theirs.
-		if (thread.owner === leaver && going.every((whose) => whose(leaver) === whose(heir))) {
-			thread.owner = heir;
-		}
-	});
-	return { stopped, running, kept };
+	return { stopped, ...(await handOnThreads(tx, leaver, heir, messages)) };
 }
 
 /**

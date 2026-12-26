@@ -7,7 +7,7 @@
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
-import { Files, removedKey } from "./files.ts";
+import { removedKey, removedKeys } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";
 import { cardAnswerOf, isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
@@ -140,7 +140,7 @@ export function forkings(deps: ForkDeps) {
 		if ((data.by ?? threadOwner(await deps.threadOf(conversation.id))) !== person) {
 			throw new ForkError(`message ${entry} is not ${person}'s`);
 		}
-		const removed = new Set(((await harness.snapshot(Files, conversation.id, context))?.removed ?? []).map(removedKey));
+		const removed = new Set(await removedKeys(harness, conversation.id, context));
 		const files = data.files.filter((file) => !removed.has(removedKey(file)));
 		const said = text ?? data.text;
 		if (said.trim() === "" && files.length === 0) {

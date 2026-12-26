@@ -11,7 +11,7 @@ import { builderGiven } from "../extensions/cliquet-apps/apps-builder.ts";
 import { ACCESS_TOOLS } from "../extensions/cliquet-apps/apps-service.ts";
 import type { ConnectorsNeeds } from "../extensions/connectors/connectors-needs.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
-import { audienceOf, Thread, threadOwner } from "../extensions/conversations/threads.ts";
+import { audienceOf, isShared, threadOwner } from "../extensions/conversations/threads.ts";
 import { RUN_TOOLS } from "../extensions/routines/routines.ts";
 import { assistantName } from "../i18n.ts";
 import { publicFetch } from "../shared/address.ts";
@@ -83,7 +83,7 @@ export function connectorsNeeds({
 			const thread = reader === undefined ? await threadOf(id) : await readThread(id, reader);
 			return { owner: threadOwner(thread), shared: !("person" in audienceOf(thread)) };
 		},
-		isShared: async (tx, id) => !("person" in audienceOf(await tx.doc(Thread, id))),
+		isShared,
 		personOf,
 		// With the faux model, the faux addresses reach the faux MCP servers (`dev-mcp.ts`), never the network: the ones
 		// that take each person's sign-in or key through a `fetch` of their own, which hears the headers.

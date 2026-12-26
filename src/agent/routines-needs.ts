@@ -8,7 +8,17 @@ import type { Connectors } from "../extensions/connectors/connectors.ts";
 import { cardAnswerOf } from "../extensions/conversations/message-model.ts";
 import type { Messenger } from "../extensions/conversations/messaging.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
-import { audienceOf, isForgotten, readable, Thread, Title, threadState } from "../extensions/conversations/threads.ts";
+import {
+	audienceOf,
+	hideRun,
+	isForgotten,
+	isShared,
+	markRun,
+	placeThread,
+	readable,
+	setTitle,
+	threadState,
+} from "../extensions/conversations/threads.ts";
 import { reasonOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
@@ -39,9 +49,6 @@ type RoutinesNeedsDeps = {
 		notifications(): Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "deliver">;
 	};
 };
-
-/** Inside a commit, whether the family reads conversation `id`: a project given takes its routines with it so. */
-export const isShared: RoutinesNeeds["isShared"] = async (tx, id) => (await tx.doc(Thread, id)).shared === true;
 
 export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps): RoutinesNeeds {
 	const threadOf = (id: ConversationId) => threadState(later.harness(), id, context);
@@ -91,17 +98,11 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 		async openConversation(tx, run) {
 			const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 			await later.models().runIn(tx, id, run.entry);
-			const thread = await tx.doc(Thread, id);
-			thread.owner = run.owner;
-			thread.routine = run.routine;
+			await markRun(tx, id, run.owner, run.routine);
 			const project = projectNote(await tx.doc(Notes), run.project);
-			if (project !== undefined) {
-				thread.project = project.id;
-			}
-			if (run.family || (project !== undefined && project.owner === undefined)) {
-				thread.shared = true;
-			}
-			(await tx.doc(Title, id)).title = run.title;
+			const shared = run.family || (project !== undefined && project.owner === undefined);
+			await placeThread(tx, id, { project: project?.id, shared });
+			await setTitle(tx, id, run.title);
 			// The connectors its owner has today, once it is marked shared: a family's run is offered nobody's own
 			// connectors from its first turn. Its later messages follow the owner's choices as any conversation's do.
 			await later.connectors().select(tx, id, new Map(), run.owner);
@@ -118,12 +119,7 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 			return { failed, error, line };
 		},
 		reasonOf,
-		async hideRun(tx, id) {
-			const thread = await tx.doc(Thread, id);
-			if (thread.quiet !== false) {
-				thread.quiet = true;
-			}
-		},
+		hideRun,
 		async notify(id, told, notice) {
 			const { readers, deliver } = later.notifications();
 			const thread = await threadOf(id);

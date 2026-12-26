@@ -142,6 +142,10 @@ export async function threadState(
 	return (await read.snapshot(Thread, id, context)) ?? Thread.definition.initial();
 }
 
+/** Whether a thread is deleted for everyone, its data erased or not. */
+export const isDeleted = ({ visibility }: Pick<ThreadState, "visibility">): boolean =>
+	visibility === "deleted" || visibility === "tombstone";
+
 /**
  * What a fork of the app's is, written once, on the fork, in the commit that makes it: a `version` of a thread, which
  * takes the thread's place in the lists while it holds its latest message, or a `branch`, a thread of its own. `of` is
@@ -200,6 +204,84 @@ export function audienceOf(state: ThreadState): Audience {
 /** Whether `person` reads a thread: their own, or a shared one, unless it is deleted or the app's own. */
 export function readable(state: ThreadState, person: string): boolean {
 	return state.visibility === "visible" && (state.shared === true || threadOwner(state) === person);
+}
+
+/** Whom a thread speaks for (`audienceOf`), and its project: what is in reach there. */
+type Place = { audience: Audience; project: number | undefined };
+
+const placeOfThread = (state: ThreadState): Place => ({ audience: audienceOf(state), project: state.project });
+
+/**
+ * Whom conversation `id` speaks for, and its project, as `read` has them. One without its thread document is the
+ * owner's, as one from before people is.
+ */
+export async function placeOf(read: Pick<Harness, "snapshot">, id: ConversationId, context: Context): Promise<Place> {
+	return placeOfThread(await threadState(read, id, context));
+}
+
+/** Whom conversation `id` speaks for, and its project, inside a commit, before its first table write. */
+export async function placeIn(tx: Tx, id: ConversationId): Promise<Place> {
+	return placeOfThread(await tx.doc(Thread, id));
+}
+
+/** Whose conversation `id` is (`threadOwner`), inside a commit, before its first table write. */
+export async function ownerOf(tx: Tx, id: ConversationId): Promise<string> {
+	return threadOwner(await tx.doc(Thread, id));
+}
+
+/** Whether the family reads conversation `id`, inside a commit. */
+export async function isShared(tx: Tx, id: ConversationId): Promise<boolean> {
+	return (await tx.doc(Thread, id)).shared === true;
+}
+
+/**
+ * Inside a commit, put conversation `id` in `project`, or in none, and have the family read it when it is `shared`, or
+ * its owner alone; who reads it stays as it is when that is `undefined`.
+ */
+export async function placeThread(
+	tx: Tx,
+	id: ConversationId,
+	{ project, shared }: { project: number | undefined; shared: boolean | undefined },
+): Promise<void> {
+	const thread = await tx.doc(Thread, id);
+	if (project === undefined) {
+		delete thread.project;
+	} else {
+		thread.project = project;
+	}
+	if (shared === true) {
+		thread.shared = true;
+	} else if (shared === false) {
+		delete thread.shared;
+	}
+}
+
+/** Inside a commit: conversation `id` is a run of `routine`, which is `owner`'s. */
+export async function markRun(tx: Tx, id: ConversationId, owner: string, routine: number): Promise<void> {
+	const thread = await tx.doc(Thread, id);
+	thread.owner = owner;
+	thread.routine = routine;
+}
+
+/**
+ * Inside a commit, before its first table write: run `id` stays out of the lists until someone writes in it, unless
+ * someone has.
+ */
+export async function hideRun(tx: Tx, id: ConversationId): Promise<void> {
+	const thread = await tx.doc(Thread, id);
+	if (thread.quiet !== false) {
+		thread.quiet = true;
+	}
+}
+
+/** Inside a commit: conversation `id` is the app's own, which nobody reads. */
+export async function markAppsOwn(tx: Tx, id: ConversationId): Promise<void> {
+	(await tx.doc(Thread, id)).visibility = "app";
+}
+
+/** Inside a commit: conversation `id` is called `title`. */
+export async function setTitle(tx: Tx, id: ConversationId, title: string): Promise<void> {
+	(await tx.doc(Title, id)).title = title;
 }
 
 /** `list` with `person` in it, or out of it. */
@@ -319,9 +401,7 @@ export async function deletionOf(tx: Tx, ids: readonly ConversationId[]): Promis
 	const live = all.filter((known) => isLive(known) && !chain.has(known.record.id)).map((known) => known.record);
 	const needed = ancestorsOf(live, new Map(all.map((known) => [known.record.id, known.record])));
 	const gone = all.filter(
-		(known) =>
-			known.record.owner === undefined &&
-			(chain.has(known.record.id) || known.visibility === "deleted" || known.visibility === "tombstone"),
+		(known) => known.record.owner === undefined && (chain.has(known.record.id) || isDeleted(known)),
 	);
 	const forgotten = new Set(chain);
 	for (let grew = true; grew; ) {
@@ -413,13 +493,20 @@ export async function isForgotten(tx: Tx, id: ConversationId): Promise<boolean> 
 		if (record === undefined) {
 			return true;
 		}
-		const { visibility } = await tx.doc(Thread, current);
-		if (visibility === "deleted" || visibility === "tombstone") {
+		if (isDeleted(await tx.doc(Thread, current))) {
 			return true;
 		}
 		current = record.owner?.conversationId;
 	}
 	return false;
+}
+
+/**
+ * Whether people can still open conversation `id`, inside a commit: neither forgotten (`isForgotten`) nor the app's
+ * own. It runs before the commit's first table write.
+ */
+export async function isVisible(tx: Tx, id: ConversationId): Promise<boolean> {
+	return !(await isForgotten(tx, id)) && (await tx.doc(Thread, id)).visibility === "visible";
 }
 
 /**

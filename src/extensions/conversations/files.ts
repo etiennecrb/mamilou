@@ -22,6 +22,7 @@ import {
 import { cleanName, freeName, isNumberOf } from "../../shared/file-names.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { fileType } from "../../shared/file-type.ts";
+import { plain } from "../../shared/stored.ts";
 
 /**
  * A message or a library names a file it cannot carry: one not stored (an upload swept away while its page stayed open)
@@ -110,6 +111,29 @@ export const Files = defineDoc<ConversationFiles>({
 	// A short list of small records: stored whole at every change, like `conversations.title`.
 	checkpointWhen: () => true,
 });
+
+/** The files conversation `id` lists, as `read` has them. */
+export async function listedFiles(
+	read: Pick<DocumentReader, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<readonly StoredFile[]> {
+	return (await read.snapshot(Files, id, context))?.files ?? [];
+}
+
+/** The files conversation `id` lists, inside a commit, before its first table write. */
+export async function listedFilesIn(tx: Tx, id: ConversationId): Promise<StoredFile[]> {
+	return plain<StoredFile[]>((await tx.doc(Files, id)).files);
+}
+
+/** The files the person deleted from conversation `id`, as `read` has them, by `removedKey`. */
+export async function removedKeys(
+	read: Pick<DocumentReader, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<string[]> {
+	return ((await read.snapshot(Files, id, context))?.removed ?? []).map(removedKey);
+}
 
 /**
  * Add files of one origin to a conversation's files and return them as listed. Each gets a name no other file of that
@@ -253,6 +277,46 @@ export async function placedFiles(
 	} else {
 		doc.restore = left.map(({ sha, name, path }) => ({ sha, name, path }));
 	}
+}
+
+/**
+ * Inside a commit, before its first table write, list libraries' `files` in conversation `id`, each in place of the
+ * same library's file listed before: its other version.
+ */
+export async function listLibraryFiles(
+	tx: Tx,
+	id: ConversationId,
+	files: readonly (StoredFile & Required<Pick<StoredFile, "library">>)[],
+): Promise<void> {
+	const doc = await tx.doc(Files, id);
+	const next = doc.files.map((file) => ({ ...file }));
+	for (const given of files) {
+		const index = next.findIndex(
+			({ origin, library }) =>
+				origin === "library" && library?.note === given.library.note && library.file === given.library.file,
+		);
+		next.splice(index === -1 ? next.length : index, 1, given);
+	}
+	doc.files = next;
+}
+
+/**
+ * Inside a commit, before its first table write, take out of conversation `id`'s files those that `leaves` says, and
+ * out of its workspace before the next command, as a file the person deleted.
+ */
+export async function dropFiles(tx: Tx, id: ConversationId, leaves: (file: StoredFile) => boolean): Promise<void> {
+	const doc = await tx.doc(Files, id);
+	const files = plain<StoredFile[]>(doc.files);
+	const leaving = files.filter(leaves);
+	if (leaving.length === 0) {
+		return;
+	}
+	const removed = leaving.map((file): RemovedFile => {
+		const path = workspacePath(file);
+		return { sha: file.sha, name: file.name, origin: file.origin, ...(path === undefined ? {} : { path }) };
+	});
+	doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), ...removed];
+	doc.files = files.filter((file) => !leaves(file));
 }
 
 /** List `artifact`, which the assistant handed over in conversation `id`, inside a commit: once, however often it is. */

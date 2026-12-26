@@ -8,7 +8,7 @@ import type { Conversations } from "./conversations.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { Messenger, OutgoingMessage } from "./messaging.ts";
 import type { modelChoices } from "./model-choice.ts";
-import { Fork, Thread, type ThreadState } from "./threads.ts";
+import { Fork, placeThread, Thread, type ThreadState } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -133,19 +133,7 @@ export function newChats(deps: NewChatsDeps) {
 			const shared = project?.family === true;
 			const thread = await threadOf(conversation.id);
 			if (thread.project !== project?.id || (thread.shared === true) !== shared) {
-				await harness.commit(async (tx) => {
-					const doc = await tx.doc(Thread, conversation.id);
-					if (project === undefined) {
-						delete doc.project;
-					} else {
-						doc.project = project.id;
-					}
-					if (shared) {
-						doc.shared = true;
-					} else {
-						delete doc.shared;
-					}
-				}, context);
+				await harness.commit((tx) => placeThread(tx, conversation.id, { project: project?.id, shared }), context);
 			}
 			await deps.giveLibrary(conversation, options.library ?? true);
 			// Its connectors as the draft's switches left them, and its entry of MODELS; the message then sets its agent
