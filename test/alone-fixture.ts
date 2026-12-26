@@ -1,0 +1,59 @@
+// What the tests of an extension on its own share (`alone-….test.ts`): Pi Durable in memory, with that extension and
+// nothing of the app, and a model that answers what the test says.
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { JsonObject, ToolResultMessage } from "@earendil-works/pi-ai";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { createRegistry, type Extension, Harness, type HarnessOptions } from "@earendil-works/pi-durable";
+import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+
+/** Pi Durable with `extensions` alone, on memory. */
+export async function alone(extensions: readonly Extension[], options: Pick<HarnessOptions, "env" | "now"> = {}) {
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	for (const extension of extensions) {
+		registry.install(extension);
+	}
+	const harness = await Harness.open(
+		new MemoryStorage(),
+		{ models, registry, settings: { extensions: [...extensions] }, ...options },
+		context,
+	);
+	const { provider, id: modelId } = faux.getModel();
+	const root = await harness.root(context, { agent: { model: { provider, modelId } } });
+	return {
+		harness,
+		/** The one conversation, whose agent has the extensions. */
+		root,
+		/**
+		 * A message the model answers with a call of `tool`: what the model read before it called, its instructions
+		 * included, and the call's result.
+		 */
+		async call(tool: string, args: JsonObject): Promise<{ read: string; result: ToolResultMessage }> {
+			let read = "";
+			let result: ToolResultMessage | undefined;
+			faux.setResponses([
+				(transcript) => {
+					read = JSON.stringify(transcript.messages);
+					return fauxAssistantMessage(fauxToolCall(tool, args), { stopReason: "toolUse" });
+				},
+				(transcript) => {
+					result = transcript.messages.findLast((message) => message.role === "toolResult");
+					return fauxAssistantMessage("Done.");
+				},
+			]);
+			await (await root.submit({ type: "input", content: "Please." }, context)).wait(context);
+			if (result === undefined) {
+				throw new Error(`${tool} gave no result`);
+			}
+			return { read, result };
+		},
+		close: () => harness.close(context),
+	};
+}
+
+/** The text of a tool's result. */
+export const textOf = (result: Pick<ToolResultMessage, "content">) =>
+	result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
