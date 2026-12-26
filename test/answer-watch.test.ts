@@ -8,7 +8,8 @@ import { endsOnError } from "../src/agent/answer-watch.ts";
 type Entries = Parameters<typeof endsOnError>[0];
 
 const entry = (message: object) => ({ kind: "pi.any", model: [message] });
-const MESSAGE = entry({ role: "user" });
+const MESSAGE = { ...entry({ role: "user" }), kind: "conversations.message" };
+const SUMMARY = entry({ role: "user" });
 const FAILED = entry({ role: "assistant", stopReason: "error" });
 const CALLED = entry({ role: "assistant", stopReason: "toolUse" });
 const RESULT = entry({ role: "toolResult" });
@@ -20,6 +21,7 @@ const CASES: [string, object[], boolean][] = [
 	["ends on it, with a notice after", [MESSAGE, FAILED, NOTICE], true],
 	["ends on it, and another person's run started since", [MESSAGE, FAILED, MESSAGE, ANSWERED], true],
 	["went on after a failure that was tried again", [MESSAGE, FAILED, CALLED, RESULT], false],
+	["went on after a compaction the failure asked for", [MESSAGE, FAILED, SUMMARY, CALLED, RESULT], false],
 	["read another message on the way, then failed", [MESSAGE, CALLED, RESULT, MESSAGE, FAILED], true],
 	["failed before any answer", [MESSAGE], false],
 ];
