@@ -30,6 +30,7 @@ const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await
 	"../src/extensions/people/people.ts"
 );
 const { forgetModesOf, Modes } = await import("../src/extensions/approvals/modes.ts");
+const { CliquetTokens, forgetCliquetTokens } = await import("../src/extensions/cliquet-apps/tokens-kept.ts");
 const { forgetDevices, Push, withDevice } = await import("../src/extensions/notifications/push.ts");
 const { sandboxState } = await import("../src/extensions/sandbox/sandbox.ts");
 const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
@@ -193,6 +194,34 @@ test("the modes a person set for themselves go with them, from every revision, a
 		);
 		await harness.commit((tx) => forgetModesOf(tx, MARIE), context);
 		assert.deepEqual(await harness.snapshot(Modes, context), kept, "again, nothing changes");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("the tokens of an account in Cliquet go with it, and one renewed is replaced, in every revision", async () => {
+	const { path, harness } = await bare("tokens");
+	const holding = (word: string) =>
+		storedRevisions(path, [CliquetTokens.definition.kind]).filter(({ content }) => content.includes(word)).length;
+	// Made-up words where the sealed values are.
+	const sealed = (data: string) => ({ iv: "iv", tag: "tag", data });
+	try {
+		await harness.commit(async (tx) => {
+			(await tx.doc(CliquetTokens)).logins = {
+				marie: { own: sealed("hers-first"), family: sealed("hers-everywhere") },
+				lea: { own: sealed("the-other") },
+			};
+		}, context);
+		await harness.commit(async (tx) => {
+			const { marie } = (await tx.doc(CliquetTokens)).logins;
+			assert.ok(marie);
+			marie.own = sealed("hers-renewed");
+		}, context);
+		assert.equal(holding("hers-first"), 0, "the one replaced is nowhere");
+		assert.ok(holding("hers-renewed") > 0);
+		await harness.commit((tx) => forgetCliquetTokens(tx, "marie"), context);
+		assert.equal(holding("hers-") + holding("marie"), 0, "nothing of hers is left");
+		assert.ok(holding("the-other") > 0);
 	} finally {
 		await harness.close(context);
 	}
