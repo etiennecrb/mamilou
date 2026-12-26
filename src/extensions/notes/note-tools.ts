@@ -2,11 +2,9 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import {
-	type ConversationId,
 	defineExtension,
 	defineTool,
 	type Extension,
-	type Harness,
 	LiveDoc,
 	type LiveState,
 	section,
@@ -15,8 +13,6 @@ import {
 import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { plain } from "../../shared/stored.ts";
 import { quote } from "../../shared/text.ts";
-import { audienceOf, chatSource, Thread, threadState } from "../conversations/threads.ts";
-import { nameOf, People } from "../people/people.ts";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { changeSince, changesText, type NoteChange, type Seen } from "./note-changes.ts";
 import type { NoteEdit } from "./note-edit.ts";
@@ -31,12 +27,14 @@ import {
 	type NoteDetails,
 	type NoteState,
 	type NotesData,
+	type Source,
+	unnamed,
 } from "./note-model.ts";
 import { NoteError, noteOf, numberOf } from "./note-names.ts";
 import { notesPrompt, noteText, projectPrompt } from "./note-prompt.ts";
-import type { Audience } from "./note-readers.ts";
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
 import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";
+import type { NotesNeeds } from "./notes-needs.ts";
 
 const NOTE_REF =
 	"The note: its title, another of its names, or its #number, as the index gives them. Family is a note too.";
@@ -73,47 +71,38 @@ function refuseUnseenNumber(
 	);
 }
 
-/**
- * Who conversation `id`'s notes are for (`audienceOf`): its owner while it is private, the family once it is shared.
- * A conversation without its thread document is the owner's, as one from before people is.
- */
-async function conversationAudience(
-	read: Pick<Harness, "snapshot">,
-	id: ConversationId,
-	context: Context,
-): Promise<Audience> {
-	return audienceOf(await threadState(read, id, context));
-}
-
-const openNote = defineTool({
-	name: NOTE_OPEN_TOOL,
-	description:
-		"Read a note in full: its Markdown text, and the revision a whole new text names. Without a note, list the archived notes, which the index leaves out.",
-	parameters: obj({
-		note: opt(str({ description: NOTE_REF })),
-	}),
-	// It changes no note: running it again returns the note as it is then.
-	replay: "safe",
-	execute: async (args, api, context) => {
-		const audience = await conversationAudience(api, api.conversationId, context);
-		const data = notesFor(await readNotes(api, context), audience);
-		if (args.note === undefined || args.note.trim() === "") {
-			const archived = data.notes.filter((note) => note.state === "archived");
-			const text =
-				archived.length === 0
-					? "No archived notes."
-					: ["Archived notes:", ...archived.map((note) => `- ${note.title} (#${note.id}): ${note.summary}`)].join("\n");
-			return { output: [{ type: "text", text }] };
-		}
-		const note = noteOf(data, args.note);
-		// What it read is what the next message's changes are counted from (`changeSince`).
-		await api.commit((tx) => seeNote(tx, api.conversationId, note, api.now()), context);
-		return {
-			output: [{ type: "text", text: noteText(note) }],
-			details: { note: { id: note.id, title: note.title } } satisfies NoteDetails,
-		};
-	},
-});
+const openNote = ({ placeOf }: NotesNeeds) =>
+	defineTool({
+		name: NOTE_OPEN_TOOL,
+		description:
+			"Read a note in full: its Markdown text, and the revision a whole new text names. Without a note, list the archived notes, which the index leaves out.",
+		parameters: obj({
+			note: opt(str({ description: NOTE_REF })),
+		}),
+		// It changes no note: running it again returns the note as it is then.
+		replay: "safe",
+		execute: async (args, api, context) => {
+			const { audience } = await placeOf(api, api.conversationId, context);
+			const data = notesFor(await readNotes(api, context), audience);
+			if (args.note === undefined || args.note.trim() === "") {
+				const archived = data.notes.filter((note) => note.state === "archived");
+				const text =
+					archived.length === 0
+						? "No archived notes."
+						: ["Archived notes:", ...archived.map((note) => `- ${note.title} (#${note.id}): ${note.summary}`)].join(
+								"\n",
+							);
+				return { output: [{ type: "text", text }] };
+			}
+			const note = noteOf(data, args.note);
+			// What it read is what the next message's changes are counted from (`changeSince`).
+			await api.commit((tx) => seeNote(tx, api.conversationId, note, api.now()), context);
+			return {
+				output: [{ type: "text", text: noteText(note) }],
+				details: { note: { id: note.id, title: note.title } } satisfies NoteDetails,
+			};
+		},
+	});
 
 /** Why show_note's `anchors` name no part of note `title`: which of them is not in it, and what to give instead. */
 function missedAnchor(title: string, anchors: Anchors, miss: Miss): string {
@@ -127,89 +116,91 @@ function missedAnchor(title: string, anchors: Anchors, miss: Miss): string {
 	return `${given} is not a whole line of ${title}${under}${after}. ${hint} from and to each name one whole line as note_open shows it; its list marker and box may be left out.`;
 }
 
-const showNote = defineTool({
-	name: SHOW_NOTE_TOOL,
-	description: [
-		"Show the person a note, or a part of it, in your answer where you call it, for them to read or to tick its checklist there: each box they tick there is ticked in the note.",
-		"Use it whenever someone will act on a list: a list copied into your text cannot be ticked. It is drawn from the note as it is whenever they look, never as a copy, so do not repeat what it shows in your text.",
-		"Name the part by one of its headings, or by its first and last lines, each a whole line of the note as note_open shows it, whose list marker and box may be left out; with neither, the whole note.",
-	].join(" "),
-	parameters: obj({
-		note: str({ description: `${NOTE_REF} ${NUMBER_SEEN}` }),
-		section: opt(
-			str({
-				description:
-					"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
-			}),
-		),
-		from: opt(
-			str({
-				description:
-					"The first line to show: a whole line of the note as note_open shows it, whose list marker and box may be left out. Without to, the list or paragraph it starts.",
-			}),
-		),
-		to: opt(str({ description: "With from, the last line to show: a whole line too." })),
-	}),
-	// It changes no note: running it again shows the note as it is then.
-	replay: "safe",
-	execute: async (args, api, context) => {
-		const thread = await threadState(api, api.conversationId, context);
-		const data = notesFor(await readNotes(api, context), audienceOf(thread));
-		const seen = (await api.snapshot(NotesSeen, api.conversationId, context))?.notes ?? {};
-		refuseUnseenNumber(data, args.note, seen, thread.project);
-		const note = noteOf(data, args.note);
-		if (note.state === "trashed") {
-			throw new NoteError(`${note.title} is in the trash: nothing of it can be shown.`);
-		}
-		const given = (anchor: string | undefined) => (anchor === undefined || anchor.trim() === "" ? undefined : anchor);
-		const anchors: Anchors = { section: given(args.section), from: given(args.from), to: given(args.to) };
-		if (anchors.to !== undefined && anchors.from === undefined) {
-			throw new NoteError("Give from with to: the first line to show and the last.");
-		}
-		const range = locateExcerpt(note.body, anchors);
-		if ("anchor" in range) {
-			throw new NoteError(missedAnchor(note.title, anchors, range));
-		}
-		// What they tick there reaches the model with their next message, as the result says: the changes to a note the
-		// conversation never read before count from here (`changeSince`), and to Family are in the prompt.
-		if (note.special === undefined && seen[String(note.id)] === undefined) {
-			await api.commit((tx) => seeNote(tx, api.conversationId, note, api.now()), context);
-		}
-		const part = anchors.section === undefined ? note.title : `${note.title} › ${anchors.section}`;
-		const shown = excerptText(note.body, range);
-		return {
-			output: [
-				{
-					type: "text",
-					text: [
-						`Shown in your answer: ${part} (#${note.id}), as it is whenever they look; they can tick its boxes there, and what they change reaches you with their next message. It shows now:`,
-						shown === "" ? "(Nothing yet.)" : shown,
-					].join("\n"),
-				},
-			],
-			details: { note: { id: note.id, title: note.title }, ...anchors } satisfies ExcerptDetails,
-		};
-	},
-});
+const showNote = ({ placeOf }: NotesNeeds) =>
+	defineTool({
+		name: SHOW_NOTE_TOOL,
+		description: [
+			"Show the person a note, or a part of it, in your answer where you call it, for them to read or to tick its checklist there: each box they tick there is ticked in the note.",
+			"Use it whenever someone will act on a list: a list copied into your text cannot be ticked. It is drawn from the note as it is whenever they look, never as a copy, so do not repeat what it shows in your text.",
+			"Name the part by one of its headings, or by its first and last lines, each a whole line of the note as note_open shows it, whose list marker and box may be left out; with neither, the whole note.",
+		].join(" "),
+		parameters: obj({
+			note: str({ description: `${NOTE_REF} ${NUMBER_SEEN}` }),
+			section: opt(
+				str({
+					description:
+						"One of its headings: the part under it, up to the next heading of its level, which grows as lines are added to it.",
+				}),
+			),
+			from: opt(
+				str({
+					description:
+						"The first line to show: a whole line of the note as note_open shows it, whose list marker and box may be left out. Without to, the list or paragraph it starts.",
+				}),
+			),
+			to: opt(str({ description: "With from, the last line to show: a whole line too." })),
+		}),
+		// It changes no note: running it again shows the note as it is then.
+		replay: "safe",
+		execute: async (args, api, context) => {
+			const { audience, project } = await placeOf(api, api.conversationId, context);
+			const data = notesFor(await readNotes(api, context), audience);
+			const seen = (await api.snapshot(NotesSeen, api.conversationId, context))?.notes ?? {};
+			refuseUnseenNumber(data, args.note, seen, project);
+			const note = noteOf(data, args.note);
+			if (note.state === "trashed") {
+				throw new NoteError(`${note.title} is in the trash: nothing of it can be shown.`);
+			}
+			const given = (anchor: string | undefined) => (anchor === undefined || anchor.trim() === "" ? undefined : anchor);
+			const anchors: Anchors = { section: given(args.section), from: given(args.from), to: given(args.to) };
+			if (anchors.to !== undefined && anchors.from === undefined) {
+				throw new NoteError("Give from with to: the first line to show and the last.");
+			}
+			const range = locateExcerpt(note.body, anchors);
+			if ("anchor" in range) {
+				throw new NoteError(missedAnchor(note.title, anchors, range));
+			}
+			// What they tick there reaches the model with their next message, as the result says: the changes to a note the
+			// conversation never read before count from here (`changeSince`), and to Family are in the prompt.
+			if (note.special === undefined && seen[String(note.id)] === undefined) {
+				await api.commit((tx) => seeNote(tx, api.conversationId, note, api.now()), context);
+			}
+			const part = anchors.section === undefined ? note.title : `${note.title} › ${anchors.section}`;
+			const shown = excerptText(note.body, range);
+			return {
+				output: [
+					{
+						type: "text",
+						text: [
+							`Shown in your answer: ${part} (#${note.id}), as it is whenever they look; they can tick its boxes there, and what they change reaches you with their next message. It shows now:`,
+							shown === "" ? "(Nothing yet.)" : shown,
+						].join("\n"),
+					},
+				],
+				details: { note: { id: note.id, title: note.title }, ...anchors } satisfies ExcerptDetails,
+			};
+		},
+	});
 
-const searchNote = defineTool({
-	name: NOTE_SEARCH_TOOL,
-	description: [
-		"Search the notes this conversation may see, as grep does: the lines of their text that match a pattern, with their line numbers, grouped by note.",
-		"Use it before you save a fact or start a note, to find where its topic is already written, and change or link that note rather than write the fact again.",
-		"The pattern is a regular expression in RE2's syntax, as ripgrep's: no look-ahead or look-behind, no backreferences. Case is ignored unless caseSensitive.",
-		"A match does not open a note: open it, or name it by its title, before you edit it.",
-	].join(" "),
-	parameters: NOTE_SEARCH_PARAMETERS,
-	// It only reads, and a match is not a note seen: running it again finds what the notes hold then.
-	replay: "safe",
-	execute: async (args, api, context) => {
-		// The audience as it is now: a conversation shared since searches only the family's notes.
-		const audience = await conversationAudience(api, api.conversationId, context);
-		const data = notesFor(await readNotes(api, context), audience);
-		return { output: [{ type: "text", text: searchNotes(data, args, () => api.now()) }] };
-	},
-});
+const searchNote = ({ placeOf }: NotesNeeds) =>
+	defineTool({
+		name: NOTE_SEARCH_TOOL,
+		description: [
+			"Search the notes this conversation may see, as grep does: the lines of their text that match a pattern, with their line numbers, grouped by note.",
+			"Use it before you save a fact or start a note, to find where its topic is already written, and change or link that note rather than write the fact again.",
+			"The pattern is a regular expression in RE2's syntax, as ripgrep's: no look-ahead or look-behind, no backreferences. Case is ignored unless caseSensitive.",
+			"A match does not open a note: open it, or name it by its title, before you edit it.",
+		].join(" "),
+		parameters: NOTE_SEARCH_PARAMETERS,
+		// It only reads, and a match is not a note seen: running it again finds what the notes hold then.
+		replay: "safe",
+		execute: async (args, api, context) => {
+			// The audience as it is now: a conversation shared since searches only the family's notes.
+			const { audience } = await placeOf(api, api.conversationId, context);
+			const data = notesFor(await readNotes(api, context), audience);
+			return { output: [{ type: "text", text: searchNotes(data, args, () => api.now()) }] };
+		},
+	});
 
 /**
  * What `note_edit` takes: the edits the model makes, without those only a page makes (`lines`, `project`, `family`).
@@ -284,6 +275,7 @@ async function changedElsewhere(
 	api: ToolExecutionApi,
 	was: readonly Note[],
 	seen: Readonly<Record<string, Seen>>,
+	names: NotesNeeds["names"],
 	context: Context,
 ): Promise<string[]> {
 	const changes: NoteChange[] = [];
@@ -297,80 +289,95 @@ async function changedElsewhere(
 			changes.push(change);
 		}
 	}
-	const people = await api.snapshot(People, context);
-	return changesText(changes, (person) => nameOf(people, person));
+	return changesText(changes, await names(api, context));
 }
 
-const editNote = defineTool({
-	name: NOTE_EDIT_TOOL,
-	description: [
-		"Save what is worth keeping, before you answer and without being asked: a fact about the person or their family, a line of a list, where a plan or a project stands.",
-		"Change one note, or create it: its name and summary, its Markdown text, and whether it is active, archived or in the trash.",
-		"All of a call applies, or none of it when one part fails, and the result says why.",
-	].join(" "),
-	parameters: NOTE_EDIT_PARAMETERS,
-	execute: async (args, api, context) => {
-		// The schema refuses other keys, the page's own fields among them; only its own fields go on all the same.
-		const { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state } = args;
-		const edit: NoteEdit = { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state };
-		const { result, was, lastSeen } = await api.commit(async (tx) => {
-			// Without the conversation once it was deleted, as when this commits just after the deletion.
-			const by = await chatSource(tx, api.conversationId, {
-				at: api.now(),
-				...turnOf(await tx.doc(LiveDoc, api.conversationId)),
-			});
-			// Read in the commit, so a conversation shared meanwhile edits with the family's audience, not its owner's.
-			const thread = await tx.doc(Thread, api.conversationId);
-			const audience = audienceOf(thread);
-			// The note it changes, and the one it merges into, which takes its text and names.
-			const visible = notesFor(await tx.doc(Notes), audience);
-			const seen = (await tx.doc(NotesSeen, api.conversationId)).notes;
-			refuseUnseenNumber(visible, create === true ? undefined : note, seen, thread.project);
-			refuseUnseenNumber(visible, mergeInto, seen, thread.project);
-			const before = { notes: plain(visible.notes), seen: plain(seen) };
-			const edited = await editNotes(tx, edit, by, audience);
-			// The note it names, and the one that was merged into.
-			const written = new Set([edited.note.id, ...edited.changed]);
-			for (const note of edited.data.notes.filter(({ id }) => written.has(id))) {
-				await seeNote(tx, api.conversationId, note, by.at);
-			}
-			return { result: edited, was: before.notes.filter(({ id }) => written.has(id)), lastSeen: before.seen };
-		}, context);
-		const report = [result.report, ...(await changedElsewhere(api, was, lastSeen, context))].join("\n");
-		const details: NoteDetails = { note: { id: result.note.id, title: result.note.title } };
-		const before = was.find(({ id }) => id === result.note.id);
-		// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
-		if (mergeInto === undefined && result.note.state === (before?.state ?? "active")) {
-			details.revision = {
-				...(before === undefined ? {} : { before: before.revision }),
-				after: result.note.revision,
+const editNote = ({ placeIn, isForgotten, hasPage, names }: NotesNeeds) =>
+	defineTool({
+		name: NOTE_EDIT_TOOL,
+		description: [
+			"Save what is worth keeping, before you answer and without being asked: a fact about the person or their family, a line of a list, where a plan or a project stands.",
+			"Change one note, or create it: its name and summary, its Markdown text, and whether it is active, archived or in the trash.",
+			"All of a call applies, or none of it when one part fails, and the result says why.",
+		].join(" "),
+		parameters: NOTE_EDIT_PARAMETERS,
+		execute: async (args, api, context) => {
+			// The schema refuses other keys, the page's own fields among them; only its own fields go on all the same.
+			const { note, create, title, summary, aliases, append, replace, text, revision, mergeInto, state } = args;
+			const edit: NoteEdit = {
+				note,
+				create,
+				title,
+				summary,
+				aliases,
+				append,
+				replace,
+				text,
+				revision,
+				mergeInto,
+				state,
 			};
-		}
-		return { output: [{ type: "text", text: report }], details };
-	},
-});
+			const { result, was, lastSeen } = await api.commit(async (tx) => {
+				// Without the conversation once it was deleted, as when this commits just after the deletion.
+				const here: Source = {
+					by: "chat",
+					at: api.now(),
+					conversation: api.conversationId,
+					...turnOf(await tx.doc(LiveDoc, api.conversationId)),
+				};
+				const by = (await isForgotten(tx, api.conversationId)) ? unnamed(here) : here;
+				// Read in the commit, so a conversation shared meanwhile edits with the family's audience, not its owner's.
+				const { audience, project } = await placeIn(tx, api.conversationId);
+				// The note it changes, and the one it merges into, which takes its text and names.
+				const visible = notesFor(await tx.doc(Notes), audience);
+				const seen = (await tx.doc(NotesSeen, api.conversationId)).notes;
+				refuseUnseenNumber(visible, create === true ? undefined : note, seen, project);
+				refuseUnseenNumber(visible, mergeInto, seen, project);
+				const before = { notes: plain(visible.notes), seen: plain(seen) };
+				const edited = await editNotes(tx, edit, by, audience, hasPage);
+				// The note it names, and the one that was merged into.
+				const written = new Set([edited.note.id, ...edited.changed]);
+				for (const note of edited.data.notes.filter(({ id }) => written.has(id))) {
+					await seeNote(tx, api.conversationId, note, by.at);
+				}
+				return { result: edited, was: before.notes.filter(({ id }) => written.has(id)), lastSeen: before.seen };
+			}, context);
+			const report = [result.report, ...(await changedElsewhere(api, was, lastSeen, names, context))].join("\n");
+			const details: NoteDetails = { note: { id: result.note.id, title: result.note.title } };
+			const before = was.find(({ id }) => id === result.note.id);
+			// Only a change of one note's content is undone from its chip: an archive, a trash or a merge stays.
+			if (mergeInto === undefined && result.note.state === (before?.state ?? "active")) {
+				details.revision = {
+					...(before === undefined ? {} : { before: before.revision }),
+					after: result.note.revision,
+				};
+			}
+			return { output: [{ type: "text", text: report }], details };
+		},
+	});
 
 /**
  * The `notes` section, with the notes the conversation's audience sees; the `project` section of a conversation in a
  * project; and the note tools. Every conversation selects it: notes need no sandbox.
  */
-export function notesExtension(): Extension {
+export function notesExtension(needs: NotesNeeds): Extension {
+	const { placeOf } = needs;
 	return defineExtension({
 		name: "notes",
 		sections: [
 			section("notes", async (input, context) => {
-				const audience = await conversationAudience(input.read, input.conversationId, context);
-				return notesPrompt(notesFor(await readNotes(input.read, context), audience), audience);
+				const { audience } = await placeOf(input.read, input.conversationId, context);
+				return notesPrompt(notesFor(await readNotes(input.read, context), audience), audience, needs.tools);
 			}),
 			section("project", async (input, context) => {
-				const thread = await input.read.snapshot(Thread, input.conversationId, context);
-				if (thread?.project === undefined) {
+				const { audience, project } = await placeOf(input.read, input.conversationId, context);
+				if (project === undefined) {
 					return undefined;
 				}
-				const notes = notesFor(await readNotes(input.read, context), audienceOf(thread));
-				return projectPrompt(projectNote(notes, thread.project));
+				const notes = notesFor(await readNotes(input.read, context), audience);
+				return projectPrompt(projectNote(notes, project));
 			}),
 		],
-		tools: [openNote, searchNote, editNote, showNote],
+		tools: [openNote(needs), searchNote(needs), editNote(needs), showNote(needs)],
 	});
 }

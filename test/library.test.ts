@@ -16,6 +16,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { buildModels } from "../src/agent/build-models.ts";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
 import type { Messenger } from "../src/extensions/conversations/messaging.ts";
@@ -174,7 +175,7 @@ test("a request to read the library is a card, never a step, and asks only for t
 /** A Harness on memory, with the notes and library extensions, closed after `run`. */
 async function withHarness(run: (harness: Harness) => Promise<void>) {
 	const registry = createRegistry();
-	registry.install(notesExtension());
+	registry.install(notesExtension(notesNeeds));
 	registry.install(libraryExtension());
 	const harness = await Harness.open(
 		new MemoryStorage(),
@@ -266,9 +267,15 @@ test("a family file opens only once granted, its project's without asking, and a
 		);
 		const kitchen = await harness.commit(
 			(tx) =>
-				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
-					person: "me@localhost",
-				}),
+				editNotes(
+					tx,
+					{ note: "Kitchen", create: true, summary: "The new kitchen.", project: true },
+					page(),
+					{
+						person: "me@localhost",
+					},
+					notesNeeds.hasPage,
+				),
 			context,
 		);
 		const quote = { sha: sha("d"), name: "quote.pdf", size: 900, type: "application/pdf" };
@@ -388,9 +395,15 @@ test("a project's file asked for as the conversation leaves the project does not
 		);
 		const kitchen = await harness.commit(
 			(tx) =>
-				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
-					person: "me@localhost",
-				}),
+				editNotes(
+					tx,
+					{ note: "Kitchen", create: true, summary: "The new kitchen.", project: true },
+					page(),
+					{
+						person: "me@localhost",
+					},
+					notesNeeds.hasPage,
+				),
 			context,
 		);
 		await harness.commit(async (tx) => {
@@ -434,9 +447,15 @@ test("a project collects its conversations' uploads and artifacts, an artifact o
 		);
 		const kitchen = await harness.commit(
 			(tx) =>
-				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
-					person: "me@localhost",
-				}),
+				editNotes(
+					tx,
+					{ note: "Kitchen", create: true, summary: "The new kitchen.", project: true },
+					page(),
+					{
+						person: "me@localhost",
+					},
+					notesNeeds.hasPage,
+				),
 			context,
 		);
 		await harness.commit(async (tx) => {
@@ -480,9 +499,15 @@ test("a file a conversation hands its project after it was deleted keeps who add
 		);
 		const kitchen = await harness.commit(
 			(tx) =>
-				editNotes(tx, { note: "Kitchen", create: true, summary: "The new kitchen.", project: true }, page(), {
-					person: "me@localhost",
-				}),
+				editNotes(
+					tx,
+					{ note: "Kitchen", create: true, summary: "The new kitchen.", project: true },
+					page(),
+					{
+						person: "me@localhost",
+					},
+					notesNeeds.hasPage,
+				),
 			context,
 		);
 		// The deletion committed while an upload or an artifact was under way.

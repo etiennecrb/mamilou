@@ -92,6 +92,7 @@ import {
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
+import { notesNeeds } from "./notes-needs.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
@@ -683,6 +684,7 @@ export async function openAgent(
 		computer,
 		ownThread,
 		readThread,
+		hasPage: notesNeeds.hasPage,
 		tidyProject: summaryTidier({
 			harness,
 			models,

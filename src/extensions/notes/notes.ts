@@ -40,7 +40,6 @@ import {
 import { changed, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visibleLine } from "../../shared/text.ts";
 import { DAY_MS } from "../../shared/zone.ts";
-import { isForgotten, Thread } from "../conversations/threads.ts";
 import type { Seen } from "./note-changes.ts";
 import { applyEdit, type EditResult, type NoteEdit, touched } from "./note-edit.ts";
 import { linkedConversations, unlinked } from "./note-links.ts";
@@ -64,6 +63,7 @@ import {
 } from "./note-model.ts";
 import { NoteError, nameTaken } from "./note-names.ts";
 import { type Audience, reaches } from "./note-readers.ts";
+import type { NotesNeeds } from "./notes-needs.ts";
 
 /** How many past versions of a note are kept. */
 const VERSIONS_MAX = 20;
@@ -195,18 +195,17 @@ async function keepVersions(tx: Tx, before: NotesData, changed: readonly number[
 const linksOf = (note: Note) => linkedConversations(`${note.summary}\n\n${note.body}`);
 
 /**
- * Refuse a link `after` adds to a conversation that is not there: one never made, or deleted, whose page is gone, or
- * one that lives off a deleted one (`isForgotten`). The conversation making the edit is there, unless it was deleted
+ * Refuse a link `after` adds to a conversation that is not there, as `hasPage` says: one never made, or deleted, whose
+ * page is gone, or one that lives off a deleted one. The conversation making the edit is there, unless it was deleted
  * meanwhile, and `by` no longer names it.
  */
-async function checkLinks(tx: Tx, before: Note | undefined, after: Note, by: Source) {
+async function checkLinks(tx: Tx, before: Note | undefined, after: Note, by: Source, hasPage: NotesNeeds["hasPage"]) {
 	const known = before === undefined ? new Set<number>() : linksOf(before);
 	for (const id of linksOf(after)) {
 		if (known.has(id) || id === by.conversation) {
 			continue;
 		}
-		const conversation = id as ConversationId;
-		if ((await isForgotten(tx, conversation)) || (await tx.doc(Thread, conversation)).visibility !== "visible") {
+		if (!(await hasPage(tx, id as ConversationId))) {
 			throw new NoteError(
 				`There is no conversation /c/${id}: link only a conversation a note_edit result gave you, or one the note already links.`,
 			);
@@ -216,14 +215,21 @@ async function checkLinks(tx: Tx, before: Note | undefined, after: Note, by: Sou
 
 /**
  * Apply `edit` by `by` for `audience` inside a commit, with the versions it makes. The edit sees only the notes
- * `audience` sees: another person's note is one that does not exist, for the model and the page alike.
+ * `audience` sees: another person's note is one that does not exist, for the model and the page alike. `hasPage` says
+ * which conversations a link may name.
  */
-export async function editNotes(tx: Tx, edit: NoteEdit, by: Source, audience: Audience): Promise<EditResult> {
+export async function editNotes(
+	tx: Tx,
+	edit: NoteEdit,
+	by: Source,
+	audience: Audience,
+	hasPage: NotesNeeds["hasPage"],
+): Promise<EditResult> {
 	const doc = await tx.doc(Notes);
 	const before = plain<NotesData>(doc);
 	const result = applyEdit(notesFor(before, audience), edit, by, audience);
 	const old = before.notes.find((note) => note.id === result.note.id);
-	await checkLinks(tx, old, result.note, by);
+	await checkLinks(tx, old, result.note, by, hasPage);
 	await keepVersions(tx, before, result.changed, by);
 	writeNotes(doc, before, result.data);
 	return result;
@@ -295,6 +301,9 @@ async function noteOfChip(tx: Tx, id: number, seen: number, doing: string, audie
 	return current;
 }
 
+/** For an edit from a chip, which changes no text: it adds no link (`checkLinks`). */
+const noLink = async () => false;
+
 /**
  * Undo an answer's `edit` of note `id`, from its chip, or do it again (`redo`), for `audience`: put back the note's
  * version from before it, or the one it made, by `restoreVersion`'s rules, so what the note holds now becomes a version
@@ -319,7 +328,7 @@ export async function undoEdit(
 				`${current.title} was given to the family since: undoing its start would take it from everyone. Move it to the trash on its page if it should go.`,
 			);
 		}
-		return (await editNotes(tx, { note: `#${id}`, state: redo ? "active" : "trashed" }, by, audience)).note;
+		return (await editNotes(tx, { note: `#${id}`, state: redo ? "active" : "trashed" }, by, audience, noLink)).note;
 	}
 	const revision = redo ? edit.after : edit.before;
 	if (current.revision === revision) {
@@ -347,7 +356,7 @@ export async function shareFromChip(tx: Tx, id: number, seen: number, by: Source
 	if (current.state === "trashed") {
 		throw new NoteError(`${current.title} is in the trash: restore it before giving it to the family.`);
 	}
-	return (await editNotes(tx, { note: `#${id}`, family: true }, by, audience)).note;
+	return (await editNotes(tx, { note: `#${id}`, family: true }, by, audience, noLink)).note;
 }
 
 /** Each note the transcript's `note_edit` calls changed, by id, with each call's revisions, in order. */

@@ -26,6 +26,7 @@ import { limitsExtension } from "../extensions/usage/caps.ts";
 import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
 import { withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
+import { notesNeeds } from "./notes-needs.ts";
 import { assistantExtension } from "./tools.ts";
 import { workspaceNeeds } from "./workspace-files.ts";
 
@@ -85,7 +86,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		}),
 	);
 	// Notes and routines need nothing but their documents, so every conversation has them, with or without a sandbox.
-	const notes = install(notesExtension());
+	const notes = install(notesExtension(notesNeeds));
 	const search = install(conversationSearchExtension(later.search));
 	const routines = install(
 		routinesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer, tasks: routineTasks }),

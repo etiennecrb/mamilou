@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { type ConversationId, type JsonObject, LiveDoc } from "@earendil-works/pi-durable";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { audienceOf, Thread } from "../src/extensions/conversations/threads.ts";
 import { SHOW_NOTE_TOOL } from "../src/extensions/notes/excerpt.ts";
 import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
@@ -71,7 +72,7 @@ test("the note tools read and write the notes, and a failed edit leaves them as 
 	await withHarness(async (harness) => {
 		// Two conversations call the tools below, and keep what they saw of the notes.
 		const [first, second] = await twoConversations(harness);
-		const tools = notesExtension().tools ?? [];
+		const tools = notesExtension(notesNeeds).tools ?? [];
 		const edit = tools.find((tool) => tool.name === NOTE_EDIT_TOOL);
 		const open = tools.find((tool) => tool.name === NOTE_OPEN_TOOL);
 		assert.ok(edit && open);
@@ -194,7 +195,13 @@ test("a bare number names only a note this conversation opened or wrote, and a t
 		// In a conversation shared with the family, the same: by number once it wrote it, by title always.
 		await harness.commit(async (tx) => {
 			(await tx.doc(Thread, shared)).shared = true;
-			await editNotes(tx, { note: "Chores", create: true, summary: "Who does what at home." }, page(), FAMILY);
+			await editNotes(
+				tx,
+				{ note: "Chores", create: true, summary: "Who does what at home." },
+				page(),
+				FAMILY,
+				notesNeeds.hasPage,
+			);
 		}, context);
 		await assert.rejects(edit(shared, { note: "#6", append: "- [ ] Dishes" }), unseen(6, "Chores"));
 		await assert.rejects(show(shared, "#3"), /There is no note "#3"/, "not a note of the family's");
@@ -214,7 +221,7 @@ test("Family and a conversation's own project, which its prompt gives, are named
 			noteTool(SHOW_NOTE_TOOL).execute({ note }, toolApi(harness, conversation, 1_000), context);
 		const kitchen = await harness.commit(async (tx) => {
 			const project = { note: "Kitchen", create: true, summary: "Redoing the kitchen.", project: true } as const;
-			const { note } = await editNotes(tx, project, { ...page(), person: OWNER }, ME);
+			const { note } = await editNotes(tx, project, { ...page(), person: OWNER }, ME, notesNeeds.hasPage);
 			(await tx.doc(Thread, inProject)).project = note.id;
 			(await tx.doc(Thread, alsoInProject)).project = note.id;
 			return note.id;
@@ -248,7 +255,10 @@ test("note_edit says what changed elsewhere in the note since the conversation r
 			note: "Garden",
 			lines: [{ op: "check", line: 0, text: "- [ ] Sow the beans", done: true }],
 		} satisfies NoteEdit;
-		await harness.commit((tx) => editNotes(tx, tick, { ...page(2_000), person: OWNER }, ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, tick, { ...page(2_000), person: OWNER }, ME, notesNeeds.hasPage),
+			context,
+		);
 		assert.equal(
 			(await edit(writer, 3_000, { note: "Garden", append: "- [ ] Weed" })).split("\n").slice(1).join("\n"),
 			[
@@ -331,7 +341,7 @@ test("an answer that edits a note many times leaves one version, from before its
 			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
 			context,
 		);
-		const edit = (notesExtension().tools ?? []).find((tool) => tool.name === NOTE_EDIT_TOOL);
+		const edit = (notesExtension(notesNeeds).tools ?? []).find((tool) => tool.name === NOTE_EDIT_TOOL);
 		assert.ok(edit);
 		/** The run answering `message`, as Pi Durable shows it while it goes on. */
 		const answering = (message: string) =>
@@ -397,7 +407,8 @@ test("an edit has the revisions its chip undoes unless it moved the note, whatev
 
 test("an answer's edit of a note's names alone is undone and done again from its chip, as one of its text is", async () => {
 	await withHarness(async (harness) => {
-		const edit = (change: NoteEdit, by: Source) => harness.commit((tx) => editNotes(tx, change, by, ME), context);
+		const edit = (change: NoteEdit, by: Source) =>
+			harness.commit((tx) => editNotes(tx, change, by, ME, notesNeeds.hasPage), context);
 		const { note } = await edit({ ...films, append: "- [ ] Dune" }, chat(3, 1_000));
 		let at = 2_000;
 		for (const change of [{ title: "Cinema" }, { aliases: ["Movies", "Flicks"] }]) {
@@ -434,10 +445,20 @@ test("an answer's edit of a note's names alone is undone and done again from its
 
 test("a version keeps a note as it was before another writer changed it, and restoring it can be undone too", async () => {
 	await withHarness(async (harness) => {
-		await harness.commit((tx) => editNotes(tx, { ...films, append: "- [ ] Dune" }, chat(3, 1_000), ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, { ...films, append: "- [ ] Dune" }, chat(3, 1_000), ME, notesNeeds.hasPage),
+			context,
+		);
 		const id = (await readNotes(harness, context)).notes.at(-1)?.id ?? 0;
 		await harness.commit(
-			(tx) => editNotes(tx, { note: `#${id}`, replace: [{ old: "- [ ] Dune", new: "" }] }, chat(4, 2_000), ME),
+			(tx) =>
+				editNotes(
+					tx,
+					{ note: `#${id}`, replace: [{ old: "- [ ] Dune", new: "" }] },
+					chat(4, 2_000),
+					ME,
+					notesNeeds.hasPage,
+				),
 			context,
 		);
 		const versions = await readVersions(harness, id, context);
@@ -455,7 +476,10 @@ test("a version keeps a note as it was before another writer changed it, and res
 		assert.equal((await readVersions(harness, id, context)).length, 2, "the note before the restore is a version");
 
 		// A note in the trash takes no version back, as it takes no edit.
-		await harness.commit((tx) => editNotes(tx, { note: `#${id}`, state: "trashed" }, page(4_000), ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, { note: `#${id}`, state: "trashed" }, page(4_000), ME, notesNeeds.hasPage),
+			context,
+		);
 		await assert.rejects(
 			harness.commit((tx) => restoreVersion(tx, id, saved, page(5_000), ME), context),
 			/in the trash/,

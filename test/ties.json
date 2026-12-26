@@ -77,7 +77,7 @@
   "connectors/signin": ["i18n"],
   "conversations/artifacts": ["sandbox/sandbox"],
   "conversations/chat-list": ["i18n", "notes/note-model", "notes/notes", "people/people"],
-  "conversations/conversation-search": ["agent/tools", "i18n", "notes/note-model", "people/people"],
+  "conversations/conversation-search": ["agent/tools", "i18n", "people/people"],
   "conversations/conversations": ["agent/subscriptions"],
   "conversations/files": ["create_artifact"],
   "conversations/fork-making": ["connectors/connector-model", "notes/notes", "routines/routines", "usage/usage-model"],
@@ -149,9 +149,6 @@
     "questions/ask"
   ],
   "notes/note-migrations": ["config", "people/people"],
-  "notes/note-model": ["conversation_search"],
-  "notes/note-prompt": ["conversation_search", "schedule_propose"],
-  "notes/note-tools": ["conversations/threads", "people/people"],
   "notes/notebook": [
     "conversations/conversations",
     "conversations/files",
@@ -161,7 +158,6 @@
     "library/library-tools",
     "routines/routine-changes"
   ],
-  "notes/notes": ["conversations/threads"],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",
