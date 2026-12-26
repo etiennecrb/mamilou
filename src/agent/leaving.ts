@@ -14,10 +14,10 @@ import {
 	SignInsDoc,
 } from "../extensions/connectors/connector-model.ts";
 import { deletedGoingOn, peopleWithThreads } from "../extensions/conversations/thread-owners.ts";
-import { Notes } from "../extensions/notes/notes.ts";
+import { peopleWithNotes } from "../extensions/notes/notes.ts";
 import { forgetDevices, Push } from "../extensions/notifications/push.ts";
 import { forgetProfile, peopleWithProfile } from "../extensions/people/people.ts";
-import { type DroppedRoutines, Routines, removeFromRoutines } from "../extensions/routines/routines.ts";
+import { type DroppedRoutines, peopleWithRoutines, removeFromRoutines } from "../extensions/routines/routines.ts";
 import { foldSpend } from "../extensions/usage/usage.ts";
 import { UsageLimits } from "../extensions/usage/usage-limits.ts";
 import { UsageMonth } from "../extensions/usage/usage-model.ts";
@@ -94,10 +94,8 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 		addAll(Object.keys((await tx.doc(UsageMonth, month, null)).people));
 	}
 	addAll(await peopleWithThreads(tx));
-	addAll((await tx.doc(Notes)).notes.map((note) => note.owner));
-	for (const { owner, changedBy, muted } of (await tx.doc(Routines)).routines) {
-		addAll([owner ?? changedBy, ...(muted ?? [])]);
-	}
+	addAll(await peopleWithNotes(tx));
+	addAll(await peopleWithRoutines(tx));
 	const signIns = await tx.doc(SignInsDoc);
 	add(signIns.people);
 	addAll(Object.values(signIns.pending).map((pending) => pending.person));

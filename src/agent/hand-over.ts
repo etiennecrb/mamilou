@@ -6,13 +6,12 @@ import { config } from "../config.ts";
 import { moveAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import { moveCliquetPerson } from "../extensions/cliquet-apps/cliquet-people.ts";
 import { moveThreads } from "../extensions/conversations/thread-owners.ts";
-import { Notes } from "../extensions/notes/notes.ts";
+import { moveNotes } from "../extensions/notes/notes.ts";
 import { Push } from "../extensions/notifications/push.ts";
 import { moveProfile, recordedOwner, recordOwner } from "../extensions/people/people.ts";
-import { Routines } from "../extensions/routines/routines.ts";
+import { moveRoutines } from "../extensions/routines/routines.ts";
 import { handOverSpend } from "../extensions/usage/usage.ts";
 import { monthOf } from "../extensions/usage/usage-model.ts";
-import { plain, replaced } from "../shared/stored.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -34,32 +33,9 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 		if (from === undefined) {
 			return 0;
 		}
-		let count = 0;
-		const notes = await tx.doc(Notes);
-		for (const [index, note] of notes.notes.entries()) {
-			if (note.owner === from) {
-				notes.notes[index] = { ...plain(note), owner: to };
-				count += 1;
-			}
-		}
-		const routines = await tx.doc(Routines);
-		for (const routine of routines.routines) {
-			if (routine.owner === from) {
-				routine.owner = to;
-				count += 1;
-			}
-			if (routine.setBy === from) {
-				routine.setBy = to;
-			}
-			if (routine.changedBy === from) {
-				routine.changedBy = to;
-			}
-			if (routine.muted?.includes(from) === true) {
-				routine.muted = replaced(routine.muted, from, to);
-			}
-		}
+		const notes = await moveNotes(tx, from, to);
+		const routines = await moveRoutines(tx, from, to);
 		const threads = await moveThreads(tx, from, to);
-		count += threads.moved;
 		await moveProfile(tx, from, to);
 		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), threads.conversations);
 		// And their account in Cliquet, whose login and address never change there, with their list of apps and those
@@ -71,7 +47,7 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 		if (push.devices.some((device) => device.person === from)) {
 			push.devices = push.devices.map((device) => (device.person === from ? { ...device, person: to } : { ...device }));
 		}
-		return count;
+		return notes + routines + threads.moved;
 	}, context);
 	if (from !== undefined) {
 		console.log(`the owner is ${to} now: ${moved} conversation(s) and note(s) of ${from} are theirs`);

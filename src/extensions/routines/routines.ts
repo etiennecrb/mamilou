@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
 import { withDeltas } from "../../shared/scan.ts";
-import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
+import { changed, type Erasable, markErased, plain, replaced, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visible, visibleLine } from "../../shared/text.ts";
 import { isRule, nextDue, RoutineError, type Rule } from "./routine-rules.ts";
 
@@ -311,6 +311,41 @@ export async function removeFromRoutines(tx: Tx, leaver: string, heir: string): 
 		markErased(data);
 	}
 	return dropped;
+}
+
+/**
+ * Inside a commit, before its first table write: the routines of the person at `from` are those of `to`, and so is
+ * what they set up, last changed or muted of the others. Returns how many changed hands.
+ */
+export async function moveRoutines(tx: Tx, from: string, to: string): Promise<number> {
+	let moved = 0;
+	for (const routine of (await tx.doc(Routines)).routines) {
+		if (routine.owner === from) {
+			routine.owner = to;
+			moved += 1;
+		}
+		if (routine.setBy === from) {
+			routine.setBy = to;
+		}
+		if (routine.changedBy === from) {
+			routine.changedBy = to;
+		}
+		if (routine.muted?.includes(from) === true) {
+			routine.muted = replaced(routine.muted, from, to);
+		}
+	}
+	return moved;
+}
+
+/**
+ * Inside a commit, before its first table write: everyone `removeFromRoutines` takes out of the routines. The owner of
+ * each, who last changed each of the family's, which runs as them, and who muted one; not who only set one up.
+ */
+export async function peopleWithRoutines(tx: Tx): Promise<string[]> {
+	return (await tx.doc(Routines)).routines.flatMap(({ owner, changedBy, muted }) => [
+		owner ?? changedBy,
+		...(muted ?? []),
+	]);
 }
 
 /** `runs` with `run` first, or in the place of the run of the same due time, the oldest past RUNS_KEPT dropped. */

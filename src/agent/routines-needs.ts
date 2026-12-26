@@ -21,7 +21,7 @@ import {
 } from "../extensions/conversations/threads.ts";
 import { reasonOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { limitAfter } from "../extensions/conversations/withholding.ts";
-import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
+import { notesFor, notesIn, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { readNames } from "../extensions/people/people.ts";
 import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
@@ -99,7 +99,7 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 			const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 			await later.models().runIn(tx, id, run.entry);
 			await markRun(tx, id, run.owner, run.routine);
-			const project = projectNote(await tx.doc(Notes), run.project);
+			const project = projectNote(await notesIn(tx), run.project);
 			const shared = run.family || (project !== undefined && project.owner === undefined);
 			await placeThread(tx, id, { project: project?.id, shared });
 			await setTitle(tx, id, run.title);
