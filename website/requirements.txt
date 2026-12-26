@@ -1,14 +1,14 @@
 # What builds the docs, for npm run build:docs: Zensical, then the packages it needs, each at an exact version, so a
 # build next year is the one that was reviewed. Dependabot keeps them current. docs-theme/ copies two of zensical-ui's
 # parts: compare them when it changes.
-zensical==0.1.6
+zensical==0.1.7
 click==8.5.1
 Jinja2==3.1.6
 Markdown==3.11.4
 MarkupSafe==3.0.4
 pathspec==1.1.1
 Pygments==2.21.0
-pymdown-extensions==14.0
+pymdown-extensions==14.0.1
 PyYAML==6.0.5
 tomli==2.5.0
-zensical-ui==0.0.45
+zensical-ui==0.0.46
