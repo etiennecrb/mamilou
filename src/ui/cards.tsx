@@ -23,8 +23,8 @@ import {
 	letRun,
 	toolCalls,
 } from "../extensions/conversations/steps.ts";
-import type { LibraryRequestDetails } from "../extensions/library/library.ts";
-import { ANSWER, type AnswerData, GRANT, type GrantData, REPLIED } from "../extensions/questions/ask.ts";
+import { GRANT, type GrantData, grantedOf, type LibraryRequestDetails } from "../extensions/library/library.ts";
+import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts";
 import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
@@ -130,11 +130,13 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "grant": {
 			const { paths } = (details ?? {}) as Partial<LibraryRequestDetails>;
+			const answer =
+				cards?.grants.get(call.id) ?? (allowed === undefined ? undefined : grantedOf(details, allowed.choice));
 			return (
 				<GrantCard
 					call={call}
 					paths={Array.isArray(paths) ? paths : undefined}
-					draw={{ post: post("grants"), answer: cards?.grants.get(call.id), files: cards?.files ?? new Map(), web }}
+					draw={{ post: post("grants"), answer, files: cards?.files ?? new Map(), web }}
 					language={language}
 				/>
 			);
@@ -222,10 +224,9 @@ function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<stri
 		}
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
 			const waited = part.type === "toolCall" && (calls.held.has(part.id) || calls.asked?.has(part.id));
-			// Of those from before calls waited, a question and a change to the calendar take no answer any more: nothing waits
-			// for it.
+			// Of those from before calls waited, the others take no answer any more: nothing waits for it.
 			const kind = waited ? undefined : cardOf(part, calls)?.kind;
-			if (part.type === "toolCall" && (kind === "grant" || kind === "routine") && shown.has(part.id)) {
+			if (part.type === "toolCall" && kind === "routine" && shown.has(part.id)) {
 				open.add(part.id);
 			}
 		}

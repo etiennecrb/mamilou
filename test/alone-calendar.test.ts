@@ -6,14 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { JsonValue } from "@earendil-works/chord/json";
-import { contentText, type JsonObject } from "@earendil-works/pi-ai";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { contentText } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type { Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AskedCalls } from "../src/extensions/approvals/cards.ts";
-import { type Decisions, decisions } from "../src/extensions/approvals/decisions.ts";
-import { allowed, approvalGate } from "../src/extensions/approvals/gate.ts";
+import { allowed } from "../src/extensions/approvals/gate.ts";
 import { calendarExtension } from "../src/extensions/calendar/calendar.ts";
 import { calendarApprovals } from "../src/extensions/calendar/calendar-changes.ts";
 import {
@@ -23,10 +21,9 @@ import {
 	outcomeOf,
 } from "../src/extensions/calendar/calendar-model.ts";
 import { type CalendarClient, CalendarError } from "../src/extensions/calendar/google-calendar.ts";
-import { alone } from "./alone-fixture.ts";
+import { asking } from "./asking-fixture.ts";
 import { until } from "./until.ts";
 
-const ANN = "ann@family";
 const SWIMMING = { title: "Swimming", start: "2030-05-06T18:00", end: "2030-05-06T19:00" };
 const FAIR = { title: "Fair", start: "2030-05-11" };
 
@@ -56,54 +53,12 @@ function fakeCalendar(hold: Record<string, Promise<void>> = {}) {
 }
 
 /** The calendar on `client`, its changes held by the approvals unless `gate` is false, and the cards. */
-async function family(client: CalendarClient, storage?: Storage, gate = true) {
+function family(client: CalendarClient, storage?: Storage, gate = true) {
 	const needs = { client: () => client, timeZone: "Europe/Paris", allowed };
-	const extension = calendarExtension(needs);
-	const rules = calendarApprovals(needs);
-	let cards: Decisions;
-	const approvals = approvalGate({
-		tools: extension.tools ?? [],
-		rules,
-		mode: () => "always",
-		asksWhen: () => undefined,
-		ownMode: () => undefined,
-		allowedHere: async () => false,
-		judge: async () => undefined,
-		asked: (call) => cards.asked(call),
+	return asking([calendarExtension(needs)], calendarApprovals(needs), {
+		gate,
+		...(storage === undefined ? {} : { storage }),
 	});
-	const app = await alone(gate ? [extension, approvals] : [extension], storage === undefined ? {} : { storage });
-	cards = decisions({
-		harness: app.harness,
-		now: () => 7,
-		rules,
-		withheld: async () => false,
-		allowTool: async () => {},
-		answered: () => {},
-	});
-	return {
-		...app,
-		/** The card of the call `ask` makes, once it is open: what it shows. */
-		async card(tool: string, args: JsonObject): Promise<JsonObject | undefined> {
-			app
-				.send([
-					fauxAssistantMessage(fauxToolCall(tool, args, { id: "change" }), { stopReason: "toolUse" }),
-					fauxAssistantMessage("Done."),
-				])
-				.catch(() => {});
-			await until(async () => (await cards.open(app.root.id)).has("change"), "the card");
-			return (await app.harness.snapshot(AskedCalls, app.root.id, context))?.calls.change?.details;
-		},
-		decide: (tool: string, answer: "once" | "refuse", choice?: JsonValue) =>
-			cards.decide(app.root, "change", tool, answer, choice, ANN),
-		/** What the call gave, once the turn is over. */
-		async result() {
-			await app.root.waitForIdle(context);
-			const { items } = await app.root.entries({ order: "ascending" }, 50, undefined, context);
-			const [result] = items.flatMap(({ model }) => model ?? []).filter((message) => message.role === "toolResult");
-			assert.ok(result?.role === "toolResult");
-			return { text: contentText(result.content), isError: result.isError, details: result.details };
-		},
-	};
 }
 
 test("a change waits for a yes, then writes the events picked on its card alone, and the model hears the rest", async () => {

@@ -149,15 +149,15 @@ test("a web call held for approval never ran, so a later request to read the lib
 		toolResult("held", "mcp__exa__web_fetch_exa", { approval: true }),
 		user("No, read my lease instead"),
 		calls([request]),
-		toolResult("ask", "library_request"),
 	];
-	const out = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language: "en" }));
+	const docs = waiting("ask", request.name, { paths: ["library/lease.pdf"] });
+	const out = await html(Entries({ view: { ...view(entries, docs), conversation: { id: 3 } }, language: "en" }));
 	assert.match(out, /id="grant-ask"/);
 	assert.doesNotMatch(out, /grant-web/);
 	const marked = async (...held: unknown[]) => {
 		const [first, call, , ...rest] = entries;
 		const all = [first, call, ...held, ...rest];
-		return (await html(Entries({ view: { ...view(all), conversation: { id: 3 } }, language: "en" }))).includes(
+		return (await html(Entries({ view: { ...view(all, docs), conversation: { id: 3 } }, language: "en" }))).includes(
 			"grant-web",
 		);
 	};

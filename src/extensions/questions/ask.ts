@@ -29,18 +29,6 @@ export const REPLIED = "questions.reply";
  */
 export const ANSWER = "questions.answer";
 
-/**
- * A message that answers a request to read the family library's files (`library_request`): the files the person
- * allowed in this conversation, which the app listed for it before sending this, and those they did not, by path.
- */
-export const GRANT = "library.grant";
-
-/**
- * An answer to a request to read the library: what was allowed and refused, what left the library while the card was
- * open (`gone`), and by whom (`by`, an address).
- */
-export type GrantData = { call: string; allowed: string[]; refused: string[]; gone?: string[]; by?: string };
-
 /** How many questions one call asks at most, and how many options a question has. */
 export const QUESTIONS_MAX = 4;
 const OPTIONS_MIN = 2;

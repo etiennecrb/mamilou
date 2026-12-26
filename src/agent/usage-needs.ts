@@ -17,18 +17,10 @@ const context = BACKGROUND_CONTEXT;
 /**
  * Whether round `entries`, an answer and its calls' results, ends the run: every call shows a card or is
  * `nothing_to_report`, as the tools that end a turn do (`cardResult`). A call that failed ends nothing, nor one that
- * waited in its turn for the person (`calls.asked`), nor a request for library files the conversation may read already,
- * whose result has no card's details.
+ * waited in its turn for the person (`calls.asked`), nor a request for library files, which does or is answered at once.
  */
 function endsRun(entries: readonly EntryRecord[]): boolean {
 	const calls = callStates(entries);
-	const details = new Map<string, unknown>();
-	for (const entry of entries) {
-		const result = firstMessage(entry, "toolResult");
-		if (result !== undefined) {
-			details.set(result.toolCallId, result.details);
-		}
-	}
 	const parts = (entries[0] === undefined ? undefined : firstMessage(entries[0], "assistant"))?.content ?? [];
 	const round = parts.filter((part) => part.type === "toolCall");
 	const ends = (part: (typeof round)[number]) => {
@@ -36,8 +28,7 @@ function endsRun(entries: readonly EntryRecord[]): boolean {
 		if (name === NOTHING_TO_REPORT_TOOL) {
 			return !calls.failed.has(id);
 		}
-		const granted = name === LIBRARY_REQUEST_TOOL && !calls.held.has(id) && details.get(id) === undefined;
-		return !granted && !calls.asked.has(id) && isCard(part, calls);
+		return name !== LIBRARY_REQUEST_TOOL && !calls.asked.has(id) && isCard(part, calls);
 	};
 	return round.length > 0 && round.every(ends);
 }

@@ -241,7 +241,7 @@ test("every new name of the table is one the code stores something under", () =>
 	// Nothing reads the changes to the calendar an older version began to write any more: no call writes one of those.
 	assert.deepEqual(missing(Object.values(documents), names.documents), ["calendar.writes"]);
 	// What older versions wrote there, which the code still reads: the answers that were messages of their own.
-	const read = ["approvals.decision", "calendar.decision", "questions.answer"];
+	const read = ["approvals.decision", "calendar.decision", "library.grant", "questions.answer"];
 	assert.deepEqual(missing(Object.values(entries), names.messages).sort(), read);
 	assert.deepEqual(missing(Object.values(tasks), names.tasks), []);
 	assert.deepEqual(missing([...Object.values(extensions), ...listed], names.extensions), []);

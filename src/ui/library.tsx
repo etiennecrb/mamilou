@@ -5,12 +5,12 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
 import {
+	type Granted,
 	type LibraryData,
 	type LibraryFile,
 	type LibraryVersion,
 	requestedPaths,
 } from "../extensions/library/library.ts";
-import type { GrantData } from "../extensions/questions/ask.ts";
 import { t } from "../i18n.ts";
 import { isInlineImage } from "../shared/file-type.ts";
 import type { Language } from "../shared/language.ts";
@@ -402,7 +402,8 @@ export function LibrarySection({
 export type GrantDraw = {
 	/** Where an answer goes, while the card takes one. */
 	post?: string;
-	answer?: GrantData;
+	/** What it came to, once answered. */
+	answer?: Granted;
 	/** The family library's files, by their path in the workspace (`library/<name>`). */
 	files: ReadonlyMap<string, LibraryFile>;
 	/** Whether the conversation used web tools before the request: what it read there may be what asks. */
@@ -483,7 +484,7 @@ export function GrantCard({
  * The person's answer to a request card, in their bubble: what they allowed, what they did not, and what was no longer
  * there to allow.
  */
-export function grantLine(data: GrantData, files: ReadonlyMap<string, LibraryFile>, language: Language): string {
+export function grantLine(data: Granted, files: ReadonlyMap<string, LibraryFile>, language: Language): string {
 	const line = (key: "grantAllowed" | "grantRefused" | "grantGone", paths: readonly string[] = []) =>
 		paths.length === 0
 			? []

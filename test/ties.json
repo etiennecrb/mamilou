@@ -11,7 +11,6 @@
     "cliquet-apps/apps-service",
     "connectors/catalog-model",
     "connectors/connector-model",
-    "library_request",
     "schedule_delete",
     "schedule_propose"
   ],
@@ -107,22 +106,12 @@
     "connectors/connector-model",
     "connectors/connectors",
     "conversations/files",
-    "conversations/messaging",
     "conversations/threads",
-    "conversations/transcript",
     "notes/note-model",
-    "notes/notes",
-    "questions/ask"
+    "notes/notes"
   ],
   "library/library": ["conversations/files", "notes/note-model"],
-  "library/library-tools": [
-    "conversations/files",
-    "conversations/threads",
-    "notes/note-model",
-    "notes/notes",
-    "questions/ask"
-  ],
-  "questions/ask": ["library.grant"],
+  "library/library-tools": ["conversations/files", "conversations/threads", "notes/note-model", "notes/notes"],
   "routines/routine-changes": [
     "conversations/messaging",
     "conversations/model-choice",

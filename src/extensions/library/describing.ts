@@ -9,14 +9,13 @@
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import type { Harness } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { type Charge, completeText, type RequestImage } from "../../shared/complete.ts";
-import type { FileStore } from "../../shared/file-store.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { runPython } from "../../shared/python.ts";
 import { sentenceOf } from "../../shared/sentence.ts";
 import { applyDescription, emptyLibrary, Library } from "./library.ts";
+import type { LibraryNeeds } from "./library-needs.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
 type Excerpt = { text?: string; image?: RequestImage };
@@ -238,28 +237,21 @@ const DESCRIBE_TIMEOUT_MS = 60_000;
 /** How many files are described at once: a dozen dropped together do not make a dozen requests at a time. */
 const DESCRIBING_MAX = 2;
 
-/** What describing the files needs. */
-export type DescriberNeeds = {
-	harness: Harness;
-	store: FileStore;
-	models: Models;
-	model: Model<Api>;
-	/** Where a file is read, apart from every conversation; `undefined` without a sandbox: then no file is described. */
-	reading: () => ExecutionEnv | undefined;
-	/** The number each library goes by. */
-	libraries: () => Promise<number[]>;
-	/** Ends the requests on close. */
-	signal: AbortSignal;
-	/** Counts what each description costs. */
-	charge: Charge;
-};
-
 /**
  * Describes the files of every library. One waiting for its description (`describing`) is read in the sandbox and
  * described, a few at a time, whenever a library changes and at every start. One that fails is left marked, and tried
  * again at the next start rather than at every change.
  */
-export function describer({ harness, store, models, model, reading, libraries, signal, charge }: DescriberNeeds) {
+export function describer({
+	harness,
+	store,
+	models,
+	model,
+	reading,
+	libraries,
+	signal,
+	charge,
+}: Omit<LibraryNeeds, "allowed">) {
 	const describingNow = new Set<string>();
 	const failed = new Set<string>();
 	const queue: { note: number; id: number; key: string }[] = [];
