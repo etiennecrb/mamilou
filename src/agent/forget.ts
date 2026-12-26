@@ -2,7 +2,7 @@
 // routines and their runs, but nothing names it any more, and a note's link to it becomes plain text. Each document
 // this changes is stored whole, and Pi Durable then drops its older revisions, which still named it: these documents
 // keep no history of their own, and undoing or putting a version back reads the versions they hold. A write that
-// commits after the deletion names it no more (`chatSource` in `threads.ts`). An older revision of a document the
+// commits after the deletion names it no more (`chatSource`). An older revision of a document the
 // deletion did not change, as one that held a file removed since, goes at the next start that erases the conversation
 // (`forgetAtStart`).
 //
@@ -17,8 +17,16 @@ import {
 	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { deletionOf, forEachThread, markDeleted, threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
+import {
+	deletionOf,
+	forEachThread,
+	isForgotten,
+	markDeleted,
+	threadOwner,
+	threadsOf,
+} from "../extensions/conversations/threads.ts";
 import { forgetInLibraries, Library } from "../extensions/library/library.ts";
+import { type Source, unnamed } from "../extensions/notes/note-model.ts";
 import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
 import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/routines.ts";
 import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
@@ -26,6 +34,21 @@ import { everyItem } from "../shared/scan.ts";
 import { markErased } from "../shared/stored.ts";
 import { librariesIn } from "./library-needs.ts";
 import { messages } from "./messages.ts";
+
+/**
+ * Who writes from conversation `conversation`, inside the commit that writes, before its first table write: without
+ * the conversation once it is forgotten (`isForgotten`), so a note or a library file that commits after its deletion
+ * never names it.
+ */
+export async function chatSource(
+	tx: Tx,
+	conversation: ConversationId,
+	source: Omit<Source, "by" | "conversation">,
+): Promise<Source> {
+	const { at, ...rest } = source;
+	const by: Source = { by: "chat", at, conversation, ...rest };
+	return (await isForgotten(tx, conversation)) ? unnamed(by) : by;
+}
 
 /**
  * Forget conversations `ids` in the notes, the libraries, the routines and their runs. Runs in the commit that marks

@@ -11,6 +11,5 @@
   "conversations/messaging": ["agent/answer-watch", "notes/note-changes", "notifications/push", "usage/charging"],
   "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
   "conversations/recap": ["agent/tools", "usage/charging"],
-  "conversations/thread-actions": ["agent/forget", "notes/notes"],
-  "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"]
+  "conversations/thread-actions": ["agent/forget", "notes/notes"]
 }
