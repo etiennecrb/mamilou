@@ -9,7 +9,13 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { AssetDetails, ShownPictures, StoredFile } from "../src/extensions/conversations/files.ts";
+import {
+	ASSETS_DIR,
+	type AssetDetails,
+	keepAsset,
+	type ShownPictures,
+	type StoredFile,
+} from "../src/extensions/conversations/files.ts";
 import {
 	cleanCaption,
 	commonsExtension,
@@ -45,7 +51,12 @@ function fakeCommons(api: unknown, picture: () => Response = () => new Response(
 /** The tools, with a computer to save pictures for unless `computer` is false. */
 const tools = (fetch: typeof globalThis.fetch, computer = true, contact?: string) => {
 	const store = openFileStore(mkdtempSync(join(tmpdir(), "mamilou-commons-")));
-	const extension = commonsExtension(store, { fetch, computer, contact });
+	const extension = commonsExtension({
+		folder: computer ? ASSETS_DIR : undefined,
+		contact,
+		fetch,
+		keep: (api, bytes, name, context) => keepAsset(store, api, context, bytes, name),
+	});
 	const find = extension.tools?.find((tool) => tool.name === FIND_IMAGES_TOOL);
 	const show = extension.tools?.find((tool) => tool.name === SHOW_IMAGES_TOOL);
 	assert.ok(find !== undefined && show !== undefined);

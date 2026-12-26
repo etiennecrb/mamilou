@@ -1,8 +1,7 @@
 // Pictures from Wikimedia Commons, the free media library behind Wikipedia: `find_images` searches it, `show_images`
-// fetches one picture or several and `save_image` one, and each is kept as an asset of the conversation (`files.ts`),
-// which the workspace gets in `assets/`. Pictures shown are drawn in the answer where the call is, together, each with
-// the caption the assistant gave it; one saved for a document only as a small card in its step. All have their author
-// and license.
+// fetches one picture or several and `save_image` one, and each is kept among the conversation's files (`keep`), which
+// the workspace gets. Pictures shown are drawn in the answer where the call is, together, each with the caption the
+// assistant gave it; one saved for a document only as a small card in its step. All have their author and license.
 //
 // Commons has no MCP server and needs no key, so these tools hold no credential. They reach only Commons' API and the
 // hosts it serves pictures from, and the model names a file, never a URL. The picture is fetched here and the page
@@ -18,17 +17,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
 import { formatSize } from "../../shared/file-size.ts";
-import type { FileStore } from "../../shared/file-store.ts";
 import { fileType, isInlineImage } from "../../shared/file-type.ts";
 import { cut, oneLine, visibleLine } from "../../shared/text.ts";
-import {
-	ASSETS_DIR,
-	type AssetDetails,
-	type AssetSource,
-	keepAsset,
-	type ShownPictures,
-	workspacePath,
-} from "../conversations/files.ts";
 
 export const FIND_IMAGES_TOOL = "find_images";
 export const SHOW_IMAGES_TOOL = "show_images";
@@ -37,6 +27,43 @@ export const SHOW_IMAGES_TOOL = "show_images";
  */
 export const SHOW_IMAGE_TOOL = "show_image";
 export const SAVE_IMAGE_TOOL = "save_image";
+
+/** A picture the app kept: its name in the workspace's folder and its size, beside whatever else the app says of it. */
+type KeptPicture = { name: string; size: number };
+
+/** Where a picture comes from, which its credit says: built here from what Commons answers, never by the model. */
+type PictureSource = { site: string; url: string; title: string; author?: string; license?: string };
+
+/**
+ * What a call that saved a picture returns in its details, for the page: the picture as the app kept it, where it comes
+ * from and its size in pixels, and whether it is shown under the answer, with its caption, or only saved.
+ */
+type PictureDetails = {
+	asset: KeptPicture;
+	source: PictureSource;
+	shown: boolean;
+	width?: number;
+	height?: number;
+	caption?: string;
+};
+
+/** What the images need of the app. */
+export type ImagesNeeds = {
+	/**
+	 * The folder of the assistant's workspace that kept pictures go in, relative to its directory, as the model reads
+	 * it; `undefined` with no computer to use a picture on, and then none is saved for a document.
+	 */
+	folder: string | undefined;
+	/** How to reach whoever runs the app, for the User-Agent; `undefined` when they gave nothing. */
+	contact: string | undefined;
+	/** The network's. */
+	fetch: typeof globalThis.fetch;
+	/**
+	 * Keep the picture `bytes`, which call `api` fetched, among its conversation's files, under `name` or a number of it
+	 * that is free in `folder`. The same picture kept again, as after a crash, is the one there already.
+	 */
+	keep: (api: ToolExecutionApi, bytes: Uint8Array, name: string, context: Context) => Promise<KeptPicture>;
+};
 
 const API_URL = "https://commons.wikimedia.org/w/api.php";
 /** Where the API's picture addresses point: thumbnails, and an original narrower than WIDTH as it is. */
@@ -158,7 +185,7 @@ function assetName(title: string, type: string): string {
 }
 
 /** The credit a picture is used with, as the model reads it: title, author, license and source. */
-function creditLine(source: AssetSource): string {
+function creditLine(source: PictureSource): string {
 	const by = source.author === undefined ? "" : ` by ${source.author}`;
 	return `"${source.title}"${by}, ${source.license ?? "license not stated"}, via ${source.site} (${source.url})`;
 }
@@ -208,10 +235,11 @@ function refusal(status: number): Error {
 const SHOW_GUIDE = `${FIND_IMAGES_TOOL} searches Wikimedia Commons, the free media library behind Wikipedia, and ${SHOW_IMAGES_TOOL} shows its pictures in your answer where you call it, each with the caption you give it and credited to its author: write what introduces them, call ${SHOW_IMAGES_TOOL}, then go on with what follows. Pictures shown in one call are drawn together, as a gallery the reader browses, so show the pictures of one thing in one call rather than one call each. Show pictures when seeing something helps: what a place, an animal, a plant, a dish, an artwork or an object looks like, or a flag or a map. Commons has pictures of things with a name, rarely of a mood or an idea. Choose from the results by their description, and show only the pictures that answer the question.`;
 
 /** With a workspace: a picture for a document rather than for the answer. */
-const SAVE_GUIDE = `To use a picture in a document or slides you make rather than to answer with it, save it with ${SAVE_IMAGE_TOOL}: it goes in ${ASSETS_DIR}/, and the person sees it only as a small card with its credit. A picture you show is in ${ASSETS_DIR}/ too.`;
+const saveGuide = (folder: string) =>
+	`To use a picture in a document or slides you make rather than to answer with it, save it with ${SAVE_IMAGE_TOOL}: it goes in ${folder}/, and the person sees it only as a small card with its credit. A picture you show is in ${folder}/ too.`;
 
 /** A kept picture's size, as the model reads it. */
-function sizeOf(kept: Omit<AssetDetails, "shown">): string {
+function sizeOf(kept: Omit<PictureDetails, "shown">): string {
 	return `${kept.width ?? "?"}×${kept.height ?? "?"} pixels, ${formatSize(kept.asset.size)}`;
 }
 
@@ -224,17 +252,11 @@ function userAgent(contact: string | undefined): string {
 }
 
 /**
- * The Commons tools and their guidance; `save_image` only with a `computer` to use the picture on. `contact` is the
- * operator's, for the User-Agent, and `fetch` the network's, replaced in tests. Requests go one at a time, as Wikimedia
- * asks of a client without an account.
+ * The Commons tools and their guidance; `save_image` only with a `folder` to use the picture from. Requests go one at a
+ * time, as Wikimedia asks of a client without an account.
  */
-export function commonsExtension(
-	store: FileStore,
-	options: { computer?: boolean; contact?: string; fetch?: typeof fetch } = {},
-): Extension {
-	const computer = options.computer ?? false;
-	const agent = userAgent(options.contact);
-	const fetchFrom = options.fetch ?? fetch;
+export function commonsExtension({ folder, contact, fetch, keep }: ImagesNeeds): Extension {
+	const agent = userAgent(contact);
 	let last: Promise<unknown> = Promise.resolve();
 
 	function inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -252,7 +274,7 @@ export function commonsExtension(
 		return inTurn(async () => {
 			stopped?.throwIfAborted();
 			const late = AbortSignal.timeout(TIMEOUT_MS);
-			const response = await fetchFrom(url, {
+			const response = await fetch(url, {
 				headers: { "User-Agent": agent },
 				redirect: "error",
 				signal: stopped === undefined ? late : AbortSignal.any([late, stopped]),
@@ -286,7 +308,7 @@ export function commonsExtension(
 
 	const findImages = defineTool({
 		name: FIND_IMAGES_TOOL,
-		description: `Searches Wikimedia Commons for pictures: photos, drawings, maps and flags. Lists each file with its size, author, license and description, best match first; show them with ${SHOW_IMAGES_TOOL}${computer ? `, or save one for a document with ${SAVE_IMAGE_TOOL}` : ""}.`,
+		description: `Searches Wikimedia Commons for pictures: photos, drawings, maps and flags. Lists each file with its size, author, license and description, best match first; show them with ${SHOW_IMAGES_TOOL}${folder === undefined ? "" : `, or save one for a document with ${SAVE_IMAGE_TOOL}`}.`,
 		parameters: obj(
 			{
 				query: str({
@@ -332,12 +354,12 @@ export function commonsExtension(
 		},
 	});
 
-	/** The picture a file names, fetched, checked and kept as an asset of the conversation, with its credit and size. */
+	/** The picture a file names, fetched, checked and kept among the conversation's files, with its credit and size. */
 	async function keepPicture(
 		file: string,
 		api: ToolExecutionApi,
 		context: Context,
-	): Promise<Omit<AssetDetails, "shown">> {
+	): Promise<Omit<PictureDetails, "shown">> {
 		const title = fileTitle(file);
 		const named = {
 			titles: title,
@@ -359,7 +381,7 @@ export function commonsExtension(
 		if (!isInlineImage(type)) {
 			throw new Error(`${page.title} did not come as a picture the conversation can show.`);
 		}
-		const asset = await keepAsset(store, api, context, bytes, assetName(page.title, type));
+		const asset = await keep(api, bytes, assetName(page.title, type), context);
 		// A thumbnail has the width asked for; an original narrower than that comes as it is.
 		const scaled = info.thumburl.includes("/thumb/");
 		const width = scaled ? info.thumbwidth : info.width;
@@ -368,7 +390,7 @@ export function commonsExtension(
 		const author = authorOf(info.extmetadata, 200);
 		const license = metadataText(info.extmetadata?.LicenseShortName?.value, 80);
 		// Details are stored as JSON: a field with no value is left out rather than set to `undefined`.
-		const source: AssetSource = {
+		const source: PictureSource = {
 			site: "Wikimedia Commons",
 			url: `${FILE_PAGE}${encodeURIComponent(page.title.replaceAll(" ", "_")).replace(/%3A/gi, ":")}`,
 			title: metadataText(info.extmetadata?.ObjectName?.value, 200) ?? baseName(page.title),
@@ -406,7 +428,7 @@ export function commonsExtension(
 		// The pictures are stored by their content and listed once: running again after a crash changes nothing.
 		replay: "safe",
 		execute: async (args, api, context) => {
-			const pictures: AssetDetails[] = [];
+			const pictures: PictureDetails[] = [];
 			const lines: string[] = [];
 			const failed: string[] = [];
 			for (const [index, image] of args.images.entries()) {
@@ -414,9 +436,11 @@ export function commonsExtension(
 					const kept = await keepPicture(image.file, api, context);
 					const caption = cleanCaption(image.caption);
 					pictures.push({ ...kept, shown: true, ...(caption === undefined ? {} : { caption }) });
-					// The workspace gets it before the next coding tool runs (`placing.ts`).
+					// The workspace gets it before the next coding tool runs.
 					const where =
-						api.env === undefined ? "" : `, in your workspace as ${workspacePath(kept.asset)} (${sizeOf(kept)})`;
+						api.env === undefined || folder === undefined
+							? ""
+							: `, in your workspace as ${folder}/${kept.asset.name} (${sizeOf(kept)})`;
 					lines.push(`${index + 1}. Shown${where}, credited ${creditLine(kept.source)}.`);
 				} catch (error) {
 					// A Stop ends them all.
@@ -430,28 +454,29 @@ export function commonsExtension(
 			const intro = `${pictures.length === 1 ? "The picture is" : `The ${pictures.length} pictures are`} in the conversation, under what you wrote before this call${api.env === undefined ? "" : "; wherever you use one, credit it the same way"}.`;
 			const missing =
 				failed.length === 0 ? [] : ["These could not be shown, and the others are shown without them:", ...failed];
-			const details: ShownPictures = { pictures };
+			const details: { pictures: PictureDetails[] } = { pictures };
 			return { output: [{ type: "text", text: [intro, ...lines, ...missing].join("\n") }], details };
 		},
 	});
 
-	const saveImage = defineTool({
-		name: SAVE_IMAGE_TOOL,
-		description: `Saves a picture from Wikimedia Commons in your workspace, in ${ASSETS_DIR}/, to use in a document or slides you make. The person sees it only as a small card with its author and license, not under your answer.`,
-		parameters: FILE,
-		// As show_images: running again after a crash changes nothing.
-		replay: "safe",
-		execute: async (args, api, context) => {
-			const kept = await keepPicture(args.file, api, context);
-			const text = `Saved as ${workspacePath(kept.asset)} in your workspace (${sizeOf(kept)}); the workspace gets it before your next command. Wherever you use it, credit it ${creditLine(kept.source)}.`;
-			const details: AssetDetails = { ...kept, shown: false };
-			return { output: [{ type: "text", text }], details };
-		},
-	});
+	const saveImage = (into: string) =>
+		defineTool({
+			name: SAVE_IMAGE_TOOL,
+			description: `Saves a picture from Wikimedia Commons in your workspace, in ${into}/, to use in a document or slides you make. The person sees it only as a small card with its author and license, not under your answer.`,
+			parameters: FILE,
+			// As show_images: running again after a crash changes nothing.
+			replay: "safe",
+			execute: async (args, api, context) => {
+				const kept = await keepPicture(args.file, api, context);
+				const text = `Saved as ${into}/${kept.asset.name} in your workspace (${sizeOf(kept)}); the workspace gets it before your next command. Wherever you use it, credit it ${creditLine(kept.source)}.`;
+				const details: PictureDetails = { ...kept, shown: false };
+				return { output: [{ type: "text", text }], details };
+			},
+		});
 
 	return defineExtension({
 		name: "images",
-		sections: [section("commons", () => (computer ? `${SHOW_GUIDE}\n\n${SAVE_GUIDE}` : SHOW_GUIDE))],
-		tools: computer ? [findImages, showImages, saveImage] : [findImages, showImages],
+		sections: [section("commons", () => (folder === undefined ? SHOW_GUIDE : `${SHOW_GUIDE}\n\n${saveGuide(folder)}`))],
+		tools: folder === undefined ? [findImages, showImages] : [findImages, showImages, saveImage(folder)],
 	});
 }

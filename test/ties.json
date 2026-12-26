@@ -133,7 +133,6 @@
   ],
   "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes", "usage/caps"],
   "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
-  "images/commons": ["conversations/files"],
   "jobs/clocks": [
     "conversations/threads",
     "routines.clock",
