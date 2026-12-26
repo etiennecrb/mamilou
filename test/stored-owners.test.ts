@@ -269,6 +269,21 @@ test("what a conversation was allowed, given and switched goes to three owners, 
 	assert.deepEqual(new Set(ids), new Set(after.documents?.map((row) => row.id)), "every document has its id");
 });
 
+test("a conversation given the builder of a connector the owner had marked as the apps service has none any more", async (t) => {
+	// Named after that connector, before the deployment had its own Cliquet: the version before passed over it too.
+	const given = async (brought: string[]) => {
+		const content = JSON.stringify({ connectors: { apps2: true }, brought });
+		const path = databaseOf(t, `${OWNERS}\n${changing("connectors.allowed", `'${content}'`)}`);
+		printed(t);
+		await moveToOwners(path);
+		const of = (kind: string) => documents(rowsOf(path), kind).find(({ conversation }) => conversation === 840)?.value;
+		assert.deepEqual(of("connectors.switches"), { connectors: { apps2: true } });
+		return of("cliquet-apps.builder");
+	};
+	assert.equal(await given(["mcp-apps2-builder"]), undefined);
+	assert.deepEqual(await given(["mcp-apps2-builder", "mcp-family-apps-builder"]), { given: true });
+});
+
 test("the calendar's account goes to the calendar sealed as it was, and is in nothing else, now or before", async (t) => {
 	// An ID beside another connector's key, which the owner's page could store and nothing read; and the key before this
 	// one, in a revision that an app killed before it dropped it would leave.
@@ -631,11 +646,6 @@ for (const [what, sql, said] of [
 		"a document of a later version",
 		"UPDATE document_revisions SET version = 7 WHERE document_id = (SELECT id FROM documents WHERE kind = 'connectors.catalog');",
 		/connectors\.catalog is at version 7/,
-	],
-	[
-		"an extension nobody knows, given to a conversation",
-		changing("connectors.allowed", `'{"connectors":{},"brought":["mcp-other"]}'`),
-		/conversation 840 was given mcp-other/,
 	],
 	[
 		"what it writes, there already",

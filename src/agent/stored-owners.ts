@@ -202,7 +202,7 @@ function planned(path: string, older: readonly Older[], answers: Answers): Plan 
 	modesMoved(path, plan, only("connectors.catalog"), only("connectors.choices"));
 	tokensMoved(plan, only("connectors.credentials"));
 	for (const document of older.filter(({ kind }) => kind === "connectors.allowed")) {
-		conversationMoved(path, plan, document);
+		conversationMoved(plan, document);
 	}
 	for (const { id, value } of older.filter(({ kind }) => kind === "questions.pending")) {
 		// The call that asked last, which nothing reads: a question now waits in its turn, in `calls`.
@@ -540,7 +540,10 @@ function tokensMoved(plan: Plan, credentials: Older | undefined): void {
 	});
 }
 
-/** The extension a conversation that makes an app was given, the only one ever brought into one. */
+/**
+ * The extension a conversation that makes an app was given. Before the deployment had its own Cliquet, it was named
+ * after the connector the owner had marked as the apps service, `mcp-<id>-builder`: such a name gives nothing any more.
+ */
 const BUILDER = "mcp-family-apps-builder";
 
 /**
@@ -548,7 +551,7 @@ const BUILDER = "mcp-family-apps-builder";
  * `cliquet-apps.builder`, and its switches stay, in `connectors.switches`. The calls held for an answer, and those
  * allowed once, go: a call now waits in its turn (`gate.ts`).
  */
-function conversationMoved(path: string, plan: Plan, { id, conversation, value }: Older): void {
+function conversationMoved(plan: Plan, { id, conversation, value }: Older): void {
 	const {
 		connectors,
 		tools,
@@ -558,13 +561,6 @@ function conversationMoved(path: string, plan: Plan, { id, conversation, value }
 		tools?: Record<string, unknown>;
 		brought?: string[];
 	};
-	const other = brought.find((extension) => extension !== BUILDER);
-	if (other !== undefined) {
-		throw notRenamed(
-			path,
-			`conversation ${conversation} was given ${other}, which this version of the app doesn't know`,
-		);
-	}
 	const add = (kind: string, content: unknown) =>
 		plan.added.push({
 			kind,
@@ -577,7 +573,7 @@ function conversationMoved(path: string, plan: Plan, { id, conversation, value }
 	if (tools !== undefined && Object.keys(tools).length > 0) {
 		add("approvals.allowances", { tools });
 	}
-	if (brought.length > 0) {
+	if (brought.includes(BUILDER)) {
 		add("cliquet-apps.builder", { given: true });
 	}
 	plan.changed.push({ id, kind: "connectors.switches", version: 1, content: { connectors } });
