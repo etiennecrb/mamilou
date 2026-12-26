@@ -10,6 +10,11 @@ export type NotesPlace = { audience: Audience; project: number | undefined };
 /** What the app gives for the notes. People are known by their address. */
 export type NotesNeeds = {
 	/**
+	 * Whose the notes kept before there were people are, all but Family: the owner, by their address and by the name made
+	 * of it (not one they gave since), which the note once called You goes under.
+	 */
+	firstOwner: { address: string; name: string };
+	/**
 	 * The tools of others the prompt tells to use beside the notes, by name, or `undefined` for one there is none of,
 	 * which the prompt then says nothing of: the search of past conversations, and the tool that proposes a reminder.
 	 */

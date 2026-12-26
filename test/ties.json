@@ -148,7 +148,6 @@
     "notes/notes",
     "questions/ask"
   ],
-  "notes/note-migrations": ["config", "people/people"],
   "notes/notebook": [
     "conversations/conversations",
     "conversations/files",

@@ -43,7 +43,7 @@ import { DAY_MS } from "../../shared/zone.ts";
 import type { Seen } from "./note-changes.ts";
 import { applyEdit, type EditResult, type NoteEdit, touched } from "./note-edit.ts";
 import { linkedConversations, unlinked } from "./note-links.ts";
-import { type NoteV1, noteFromV1, notesToV5, noteToV4, noteToV5 } from "./note-migrations.ts";
+import { firstOwner, type NoteV1, noteFromV1, notesToV5, noteToV4, noteToV5 } from "./note-migrations.ts";
 import {
 	type EditRevisions,
 	editRevisionsOf,
@@ -85,7 +85,7 @@ export const Notes = defineDoc<NotesData>({
 		const old = value as unknown as NotesData & { notes: NoteV1[] };
 		const notes = fromVersion >= 2 ? (value as unknown as NotesData) : { ...old, notes: old.notes.map(noteFromV1) };
 		const named = fromVersion >= 4 ? notes : { ...notes, notes: notes.notes.map(noteToV4) };
-		return fromVersion >= 5 ? named : notesToV5(named);
+		return fromVersion >= 5 ? named : notesToV5(named, firstOwner());
 	},
 	checkpointWhen: wholeOnErasure(50),
 });
@@ -112,7 +112,11 @@ export const NoteHistory = defineDocFamily<History, null>({
 		if (fromVersion >= 5) {
 			return named;
 		}
-		return { ...named, versions: named.versions.map((version) => ({ ...version, note: noteToV5(version.note) })) };
+		const owner = firstOwner();
+		return {
+			...named,
+			versions: named.versions.map((version) => ({ ...version, note: noteToV5(version.note, owner) })),
+		};
 	},
 	checkpointWhen: wholeOnErasure(20),
 });

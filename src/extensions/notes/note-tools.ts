@@ -16,6 +16,7 @@ import { quote } from "../../shared/text.ts";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { changeSince, changesText, type NoteChange, type Seen } from "./note-changes.ts";
 import type { NoteEdit } from "./note-edit.ts";
+import { setFirstOwner } from "./note-migrations.ts";
 import {
 	NOTE_EDIT_TOOL,
 	NOTE_OPEN_TOOL,
@@ -361,6 +362,7 @@ const editNote = ({ placeIn, isForgotten, hasPage, names }: NotesNeeds) =>
  * project; and the note tools. Every conversation selects it: notes need no sandbox.
  */
 export function notesExtension(needs: NotesNeeds): Extension {
+	setFirstOwner(needs.firstOwner);
 	const { placeOf } = needs;
 	return defineExtension({
 		name: "notes",
