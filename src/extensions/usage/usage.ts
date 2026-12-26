@@ -34,7 +34,10 @@ import {
 	UsageDay,
 	UsageMonth,
 } from "./usage-model.ts";
-import type { PeopleNamed, UsageNeeds } from "./usage-needs.ts";
+import type { UsageNeeds } from "./usage-needs.ts";
+
+/** What the people are called, as the app says it. */
+type PeopleNamed = Awaited<ReturnType<UsageNeeds["people"]>>;
 
 /** A person's spend in a month as the owner's page lists them: their name, and their cap when they have one. */
 export type PersonSpend = { email: string; name: string; spent: number; cap?: number };

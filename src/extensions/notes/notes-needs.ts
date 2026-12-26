@@ -5,7 +5,7 @@ import type { ConversationId, DocumentReader, Tx } from "@earendil-works/pi-dura
 import type { Audience } from "./note-readers.ts";
 
 /** What a conversation has of the notes: who its notes are for, and the note of the project it is in. */
-export type NotesPlace = { audience: Audience; project: number | undefined };
+type NotesPlace = { audience: Audience; project: number | undefined };
 
 /** What the app gives for the notes. People are known by their address. */
 export type NotesNeeds = {

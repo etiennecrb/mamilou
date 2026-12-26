@@ -102,13 +102,13 @@ type Kept = { limit: Limit; owner: boolean };
 export async function withdrawQueued(
 	tx: Tx,
 	id: ConversationId,
-	judge: (input: { id: SubmissionId; entry?: InputEntry }) => Kept | undefined,
+	judge: (id: SubmissionId, entry: InputEntry | undefined) => Kept | undefined,
 	at: number,
 ): Promise<void> {
 	const inbox = await tx.doc(InboxDoc, id);
 	for (let index = 0; index < inbox.items.length; ) {
 		const item = inbox.items[index];
-		const kept = item === undefined || item.mode === "write" ? undefined : judge(item);
+		const kept = item === undefined || item.mode === "write" ? undefined : judge(item.id, item.entry);
 		if (item === undefined || item.mode === "write" || kept === undefined) {
 			index += 1;
 			continue;
@@ -147,7 +147,7 @@ async function withdrawLeftovers(
 			judged.set(item.id, { limit, owner: payer === owner });
 		}
 	}
-	await withdrawQueued(tx, id, (item) => judged.get(item.id), at);
+	await withdrawQueued(tx, id, (item) => judged.get(item), at);
 }
 
 /**
