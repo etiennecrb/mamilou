@@ -7,19 +7,22 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
+import { SKILLS_DIR } from "../src/agent/skills-dir.ts";
 import { CREATE_MAX } from "../src/extensions/calendar/calendar-model.ts";
+import { APPS_EXTENSION } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/extensions/notes/note-model.ts";
 import { LATE_MS } from "../src/extensions/routines/routines.ts";
+import { SANDBOX_SKILLS_DIR } from "../src/extensions/sandbox/sandbox.ts";
 import {
 	loadSkills,
 	offeredSkills,
 	SKILL_TOOL,
-	SKILLS_DIR,
 	type Skill,
+	type SkillsNeeds,
 	sandboxFiles,
 	skillsExtension,
 } from "../src/extensions/skills/skills.ts";
-import { assistantName, messages, setAssistantName } from "../src/i18n.ts";
+import { assistantName, messages, setAssistantName, withAssistant } from "../src/i18n.ts";
 import { FILE_MAX } from "../src/shared/file-size.ts";
 
 /** A skills folder holding `files`, by path from the folder. */
@@ -47,12 +50,21 @@ async function load(files: Record<string, string | Uint8Array>): Promise<{ skill
 	}
 }
 
+/** What the app gives the extension, with a skill that brings nothing. */
+const needs = (computer: boolean): SkillsNeeds => ({
+	computer,
+	directory: SANDBOX_SKILLS_DIR,
+	hasApps: (agent) => agent.extensions.some((extension) => extension.name === APPS_EXTENSION),
+	withAssistant,
+	brings: async () => undefined,
+});
+
 /**
  * What the extension's section and tool give, in a conversation without the family's apps: the section's text, and the
  * tool's text for some arguments.
  */
 function extensionOf(skills: Skill[], computer: boolean) {
-	const extension = skillsExtension(skills, { computer });
+	const extension = skillsExtension(skills, needs(computer));
 	const tool = extension.tools?.find((candidate) => candidate.name === SKILL_TOOL) as ToolRegistration;
 	const agent = { extensions: [], tools: [] };
 	return {
@@ -262,7 +274,7 @@ test("the skill tool says the assistant's name where a skill's Markdown says {as
 		assert.match(await extension.run({ name: "guide" }), /\n\nYou are Claudine\.$/);
 		assert.equal(await extension.run({ name: "guide", path: "references/more.md" }), "Ask Claudine.\n");
 		assert.equal(await extension.run({ name: "guide", path: "scripts/run.py" }), "print(f'{assistant}')\n");
-		const listed = await skillsExtension(skills, { computer: true }).sections?.[0]?.render(
+		const listed = await skillsExtension(skills, needs(true)).sections?.[0]?.render(
 			{ agent: { extensions: [], tools: [] } } as never,
 			{} as never,
 		);
@@ -411,7 +423,7 @@ test("a skill about the family's apps is listed and loaded only in a conversatio
 			"---\nname: making\ndescription: Make an app.\nmetadata:\n  mamilou-needs: apps\n---\n\n# Make\n",
 	});
 	assert.equal(skills.find((skill) => skill.name === "making")?.needsApps, true);
-	const extension = skillsExtension(skills, { computer: false });
+	const extension = skillsExtension(skills, needs(false));
 	const input = (...names: string[]) =>
 		({ agent: { extensions: names.map((name) => ({ name })), tools: [] } }) as never;
 	const section = (...names: string[]) => extension.sections?.[0]?.render(input(...names), {} as never);
