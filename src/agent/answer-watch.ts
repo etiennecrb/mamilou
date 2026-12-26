@@ -7,6 +7,7 @@ import {
 	type Conversation,
 	type ConversationId,
 	type EntryId,
+	type EntryRecord,
 	type Harness,
 	InboxDoc,
 	LiveDoc,
@@ -57,6 +58,25 @@ type AnswerWatchDeps = {
 	/** Logs what failed, but for what closing the app cut short. */
 	logFailure(what: string, error: unknown): void;
 };
+
+/**
+ * Whether a run that failed says so itself: its last answer in `entries`, those from its message on, is one that
+ * failed. Not one tried again since, which the page doesn't show. A run started after it begins with a message.
+ */
+export async function endsOnError(
+	entries: AsyncIterable<Pick<EntryRecord, "kind" | "model">> | Iterable<Pick<EntryRecord, "kind" | "model">>,
+): Promise<boolean> {
+	let failed = false;
+	for await (const entry of entries) {
+		if (failed && entry.model?.some(({ role }) => role === "user")) {
+			return true;
+		}
+		for (const message of entry.model ?? []) {
+			failed = message.role === "assistant" && message.stopReason === "error";
+		}
+	}
+	return failed;
+}
 
 export function answerWatch(deps: AnswerWatchDeps) {
 	const { harness, owner, threadOf, titleOf, recapTurn, logFailure, cards } = deps;
@@ -324,13 +344,10 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			return steered === undefined ? t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) }) : undefined;
 		}
 		if (settled.reason === "model_error" && settled.entry !== undefined) {
-			// Usually the failed answer is already in the transcript with its error; don't repeat it. Another person's run may
-			// have started since.
+			// Usually the failed answer is already in the transcript with its error; don't repeat it.
 			const after = { order: "ascending", minEntryId: settled.entry } as const;
-			for await (const entry of entriesOf(conversation, after, context)) {
-				if (firstMessage(entry, "assistant")?.stopReason === "error") {
-					return undefined;
-				}
+			if (await endsOnError(entriesOf(conversation, after, context))) {
+				return undefined;
 			}
 		}
 		console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
