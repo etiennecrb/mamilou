@@ -54,6 +54,7 @@ import { forkings } from "../extensions/conversations/forks.ts";
 import { messenger, type OutgoingMessage } from "../extensions/conversations/messaging.ts";
 import { type ModelPicker, modelChoices } from "../extensions/conversations/model-choice.ts";
 import { type NewChat, newChats } from "../extensions/conversations/new-chats.ts";
+import { recaps } from "../extensions/conversations/recap.ts";
 import { threadActions } from "../extensions/conversations/thread-actions.ts";
 import {
 	audienceOf,
@@ -74,7 +75,6 @@ import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
 import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
-import { Removals } from "../extensions/people/removals.ts";
 import type { Reply } from "../extensions/questions/ask.ts";
 import { questionReplies } from "../extensions/questions/replies.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
@@ -95,18 +95,19 @@ import type { Language } from "../shared/language.ts";
 import { type BuiltModels, checkKeys, entryOf, isFaux } from "../shared/models.ts";
 import { sealer } from "../shared/seal.ts";
 import { type Voices, voices } from "../shared/voice.ts";
+import { answerWatch } from "./answer-watch.ts";
 import { buildModels } from "./build-models.ts";
 import { toolLabelKey } from "./built-in-connectors.ts";
 import { cliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-modes.ts";
 import { connectorsNeeds } from "./connectors-needs.ts";
-import { keepInProject, runTask } from "./conversations-needs.ts";
+import { conversationsNeeds, runTask } from "./conversations-needs.ts";
 import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { dropOtherProjects, libraryNeeds } from "./library-needs.ts";
-import { calls, messages, typedIn } from "./messages.ts";
+import { messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
 import { type PanelContext, panels } from "./panel.ts";
@@ -222,7 +223,7 @@ export async function openAgent(
 			harness: () => harness,
 			models: () => choices,
 			connectors: () => keeper,
-			messenger: () => messaging,
+			messenger: () => ({ keptFromModel, explainUnanswered, recapTurn }),
 			cards: () => cards,
 			questionWaiting: (id) => questionWaiting(id),
 			notifications: () => notifications,
@@ -487,6 +488,8 @@ export async function openAgent(
 	const { readers } = notifications;
 	// The owner's alerts at 80% and 100% of the month's budget (`budget-alerts.ts`).
 	const alerts = budgetAlerts({ ...forUsage, costs });
+	// What the conversations ask of the rest (`conversations-needs.ts`).
+	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs });
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -612,11 +615,36 @@ export async function openAgent(
 	// The files sent ahead of their message (`uploads.ts`).
 	const sentFiles = uploads({ store, computer, modelOf: (entry) => entryOf(built, entry).model });
 	const { describeUpload, refusalOf, upload } = sentFiles;
-	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
-	const messaging = messenger({
-		messages,
-		calls,
-		keepInProject,
+	/** Log what failed, but for what closing the app cut short: that is not a failure worth a line in the log. */
+	const logFailure = (what: string, error: unknown) => {
+		if (!closing.signal.aborted) {
+			console.error(what, error);
+		}
+	};
+	// The recap of a turn's steps once it is answered (`recap.ts`), and the watch on each answer (`answer-watch.ts`).
+	const { recapTurn } = recaps({
+		...forChats,
+		threadOf,
+		models,
+		model: light,
+		closing: closing.signal,
+		logFailure,
+	});
+	const { watchAnswer, watchAnswered, watchResumed, explainUnanswered } = answerWatch({
+		cards,
+		questionWaiting,
+		harness,
+		owner: config.ownerEmail,
+		notifications,
+		threadOf,
+		titleOf,
+		recapTurn,
+		logFailure,
+	});
+	// What a person's messages and decisions become (`messaging.ts`).
+	const { sendMessage, sendDecision, withheld, keptFromModel, limitOn, framedAnswer, steer } = messenger({
+		...forChats,
+		watchAnswer,
 		harness,
 		store,
 		now,
@@ -624,14 +652,8 @@ export async function openAgent(
 		computer,
 		models,
 		model: light,
-		charge: costs.charge,
-		limits: { refusalIn: costs.refusalIn, recorded: costs.flush },
-		owner: config.ownerEmail,
-		leaving: async (person) => (await harness.snapshot(Removals, context))?.people[person] !== undefined,
 		closing: closing.signal,
-		notifications,
-		cards,
-		questionWaiting,
+		logFailure,
 		conversations: {
 			threadOf,
 			titleOf,
@@ -643,7 +665,6 @@ export async function openAgent(
 			cardsClosed: cards.wake,
 		},
 	});
-	const { sendMessage, sendDecision, withheld, limitOn, framedAnswer, steer, watchAnswered, watchResumed } = messaging;
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
 	// from would be, when the person reads it, else against this month's caps alone.
 	const voicesOf = voices({

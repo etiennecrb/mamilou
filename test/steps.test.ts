@@ -295,13 +295,16 @@ test("the recap request says which language to write in and what each step did, 
 	const clock = { kind: "tool", name: "current_time", args: "{}", result: "10:00" } as const;
 	const thought = { kind: "thinking" } as const;
 	assert.equal(
-		recapRequest([thought, clock, search, thought], "fr"),
+		recapRequest([thought, clock, search, thought], "fr", "current_time"),
 		'Language: French\n\nSteps:\n- web_search_exa {"query":"météo Lyon"} → Lyon: 18 °C more',
 	);
 	// The clock is named when it is all the group did, and thinking when there was nothing else.
-	assert.equal(recapRequest([thought, clock], "en"), "Language: English\n\nSteps:\n- current_time {} → 10:00");
 	assert.equal(
-		recapRequest([thought, thought], "en"),
+		recapRequest([thought, clock], "en", "current_time"),
+		"Language: English\n\nSteps:\n- current_time {} → 10:00",
+	);
+	assert.equal(
+		recapRequest([thought, thought], "en", "current_time"),
 		"Language: English\n\nSteps:\n- thought it over\n- thought it over",
 	);
 });

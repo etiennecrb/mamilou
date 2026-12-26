@@ -16,8 +16,9 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Input, inputOf } from "../extensions/conversations/message-kinds.ts";
 import { cardAnswerOf, isMessageEntry, withheldAt } from "../extensions/conversations/message-model.ts";
+import { steerRequest } from "../extensions/conversations/messaging.ts";
 import type { recaps } from "../extensions/conversations/recap.ts";
-import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
+import { firstMessage, type Limit, noticeKey, writeNotice } from "../extensions/conversations/steps.ts";
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
 import { byOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
@@ -36,9 +37,6 @@ const UNANSWERED: Partial<Record<string, MessageKey>> = {
 	no_model: "noticeNoModel",
 	model_error: "noticeModelError",
 };
-
-/** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
-export const steerRequest = (id: SubmissionId) => `steer:${id}`;
 
 /** What a watch works with: the open Harness, the notifications, and what the agent knows of a conversation. */
 type AnswerWatchDeps = {
@@ -294,14 +292,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (notice === undefined) {
 			return;
 		}
-		await conversation.submit(
-			{
-				type: "write",
-				requestId: `notice:${settled.id}`,
-				entry: { kind: NOTICE, data: { text: notice } satisfies NoticeData },
-			},
-			context,
-		);
+		await writeNotice(conversation, `notice:${settled.id}`, notice, context);
 	}
 
 	/**

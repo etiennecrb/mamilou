@@ -2,7 +2,7 @@
 // placed as but without a model message, so the model never reads it, and a notice under it says why
 // (`NoticeData.limit`, which the page words in the reader's language).
 //
-// Which limit is reached is asked (`WithholdingDeps`). This asks before an input goes to a conversation: a card's
+// Which limit is reached is asked (`limits` in `conversations-needs.ts`). This asks before an input goes to a conversation: a card's
 // decision, a routine's run, a message moved up, and what a failed run left queued. A message's own is judged in the
 // commit that admits it (`messaging.ts`), and one queued behind a run when that run ends, by whoever watches the runs,
 // who has it withdrawn (`withdrawQueued`).
@@ -170,20 +170,10 @@ export async function limitAfter(
 }
 
 /** What a withholding works with: the open Harness, and the family's limits. */
-export type WithholdingDeps = Pick<ConversationsNeeds, "messages"> & {
+type WithholdingDeps = Pick<ConversationsNeeds, "messages" | "limits" | "owner"> & {
 	harness: Harness;
 	/** The Harness clock. */
 	now(): number;
-	/**
-	 * The family's limits: inside a commit, what keeps a person's next input to a conversation (the family's without
-	 * one) from the model, and what settles once every response stored so far is counted, to await before.
-	 */
-	limits: {
-		refusalIn(tx: Tx, id: ConversationId, person: string | undefined): Promise<Limit | undefined>;
-		recorded(): Promise<void>;
-	};
-	/** The owner's address: a limit's notice to them points to the usage page. */
-	owner: string;
 };
 
 export function withholding({ harness, now, limits, owner, messages }: WithholdingDeps) {

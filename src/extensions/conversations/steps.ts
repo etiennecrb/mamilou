@@ -1,8 +1,9 @@
 // What each part of an answer is to its reader: a step of the work, alone or in a group, a card to answer, or something
 // shown where it was made. And the notices beside them, which the model never sees.
 
+import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
-import type { EntryRecord } from "@earendil-works/pi-durable";
+import type { Conversation, EntryRecord } from "@earendil-works/pi-durable";
 import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
 import { type NoticeCode, noticeTexts } from "./texts.ts";
 
@@ -45,6 +46,17 @@ export function limitNotice(limit: Limit, owner: boolean, stopped = false): Noti
 		...(owner ? { owner: true as const } : {}),
 		...(stopped ? { stopped: true as const } : {}),
 	};
+}
+
+/** Write the notice `text` in `conversation`, once for `requestId` even when asked twice. */
+export async function writeNotice(
+	conversation: Conversation,
+	requestId: string,
+	text: string,
+	context: Context,
+): Promise<void> {
+	const entry = { kind: NOTICE, data: { text } satisfies NoticeData };
+	await conversation.submit({ type: "write", requestId, entry }, context);
 }
 
 /**

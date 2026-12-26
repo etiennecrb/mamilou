@@ -3,11 +3,9 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Api, contentText, type Model, type Models, type ToolCall } from "@earendil-works/pi-ai";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
-import { CURRENT_TIME_TOOL } from "../../agent/tools.ts";
 import { type Charge, completeText } from "../../shared/complete.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { cleanAnswer, oneLine } from "../../shared/text.ts";
-import type { Charger } from "../usage/charging.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
 import {
@@ -24,6 +22,7 @@ import {
 	retriedErrors,
 	stepId,
 } from "./steps.ts";
+import { type ThreadState, threadOwner } from "./threads.ts";
 import { turnEntries } from "./transcript.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -65,12 +64,12 @@ export type StepSummary = { kind: "thinking" } | { kind: "tool"; name: string; a
  * only in a group that did nothing else. Nearly every group thinks and many check the time first, so a recap that
  * names them says nothing the reader did not know.
  */
-function stepsToName(steps: readonly StepSummary[]): StepSummary[] {
+function stepsToName(steps: readonly StepSummary[], clockTool: string): StepSummary[] {
 	const tools = steps.filter((step) => step.kind === "tool");
 	if (tools.length === 0) {
 		return [...steps];
 	}
-	const work = tools.filter((step) => step.name !== CURRENT_TIME_TOOL);
+	const work = tools.filter((step) => step.name !== clockTool);
 	return work.length === 0 ? tools : work;
 }
 
@@ -79,8 +78,8 @@ const ARGS_MAX = 200;
 const RESULT_MAX = 120;
 
 /** The text of a recap request: the language to write in, then one line per step worth naming (`stepsToName`). */
-export function recapRequest(steps: readonly StepSummary[], language: Language): string {
-	const lines = stepsToName(steps).map((step) =>
+export function recapRequest(steps: readonly StepSummary[], language: Language, clockTool: string): string {
+	const lines = stepsToName(steps, clockTool).map((step) =>
 		step.kind === "thinking"
 			? "- thought it over"
 			: `- ${step.name} ${oneLine(step.args, ARGS_MAX)}${step.result === undefined ? "" : ` → ${oneLine(step.result, RESULT_MAX)}`}`,
@@ -96,15 +95,14 @@ export function recapRequest(steps: readonly StepSummary[], language: Language):
 async function generateRecap(
 	models: Models,
 	model: Model<Api>,
-	steps: readonly StepSummary[],
-	language: Language,
+	text: string,
 	signal: AbortSignal,
 	charge: Charge,
 ): Promise<string | undefined> {
 	const answer = await completeText(
 		models,
 		model,
-		{ systemPrompt: RECAP_PROMPT, text: recapRequest(steps, language), maxTokens: 200, what: "recap request", charge },
+		{ systemPrompt: RECAP_PROMPT, text, maxTokens: 200, what: "recap request", charge },
 		signal,
 	);
 	return cleanAnswer(answer, RECAP_MAX, true);
@@ -114,12 +112,10 @@ async function generateRecap(
 export const RECAP_TIMEOUT_MS = 20_000;
 
 /** What a recap is asked of, and how what it costs and what fails is told. */
-type RecapsDeps = Pick<ConversationsNeeds, "calls"> & {
+type RecapsDeps = Pick<ConversationsNeeds, "messages" | "calls" | "clockTool" | "chargeRecap" | "leaving"> & {
 	models: Models;
 	model: Model<Api>;
-	charge: Charger;
-	/** Whether the person who pays for the turn that `message` of conversation `id` started is being removed. */
-	payerLeaves(id: ConversationId, message: EntryRecord | undefined): Promise<boolean>;
+	threadOf(id: ConversationId): Promise<ThreadState>;
 	/** Aborted when the app closes, so a request in flight does not outlive it. */
 	closing: AbortSignal;
 	/** Logs what failed, but for what closing the app cut short. */
@@ -188,7 +184,15 @@ function stepGroups(entries: readonly EntryRecord[], { isCard, isShown, isStep }
 	return groups;
 }
 
-export function recaps({ models, model, charge, payerLeaves, closing, logFailure, calls }: RecapsDeps) {
+export function recaps(deps: RecapsDeps) {
+	const { models, model, closing, logFailure, calls } = deps;
+
+	/** Whether the person who pays for the turn that `message` of conversation `id` started is being removed. */
+	async function payerLeaves(id: ConversationId, message: EntryRecord | undefined): Promise<boolean> {
+		const payer = deps.messages.payerOf(message, threadOwner(await deps.threadOf(id)));
+		return payer !== undefined && (await deps.leaving(payer));
+	}
+
 	/**
 	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
 	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as a
@@ -214,12 +218,15 @@ export function recaps({ models, model, charge, payerLeaves, closing, logFailure
 					return;
 				}
 				// The turn's writer pays for its recap, whoever writes in the conversation since.
-				const charged = charge("recap", { conversation: conversation.id, entry: from });
+				const charged = deps.chargeRecap(conversation.id, from);
 				const text = await generateRecap(
 					models,
 					model,
-					steps.map(({ step }) => step),
-					language,
+					recapRequest(
+						steps.map(({ step }) => step),
+						language,
+						deps.clockTool,
+					),
 					signal,
 					charged,
 				);

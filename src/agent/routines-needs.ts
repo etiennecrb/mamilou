@@ -30,7 +30,7 @@ type RoutinesNeedsDeps = {
 		harness(): Harness;
 		models(): Pick<ReturnType<typeof modelChoices>, "check" | "pickedIn" | "picker" | "runIn">;
 		connectors(): Pick<Connectors, "select">;
-		messenger(): Pick<Messenger, "keptFromModel" | "explainUnanswered" | "recapTurn">;
+		messenger(): Pick<Messenger, "keptFromModel"> & Pick<RoutinesNeeds, "explainUnanswered" | "recapTurn">;
 		cards(): Pick<ReturnType<typeof openCards>, "rests" | "untilRest">;
 		/** The first question a conversation's turn waits on, when it asked one. */
 		questionWaiting: RoutinesNeeds["questionWaiting"];
