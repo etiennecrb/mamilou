@@ -26,7 +26,7 @@ import { formatSize } from "../../shared/file-size.ts";
 import type { Language } from "../../shared/language.ts";
 import { cleanDescription } from "../../shared/sentence.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
-import { cut, visible, visibleLine } from "../../shared/text.ts";
+import { visible } from "../../shared/text.ts";
 import { Files, type LibraryDir, type RemovedFile, type StoredFile, workspacePath } from "../conversations/files.ts";
 import { forgetSource, type Note, type NotesData, type Source } from "../notes/note-model.ts";
 
