@@ -6,7 +6,7 @@ import type { EntryRecord, Harness } from "@earendil-works/pi-durable";
 import { failedCalls, firstMessage } from "../extensions/conversations/steps.ts";
 import { ownerOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { noteCeiling, withdrawQueued } from "../extensions/conversations/withholding.ts";
-import { type notifier, Push } from "../extensions/notifications/push.ts";
+import type { notifier } from "../extensions/notifications/push.ts";
 import { named, nameOf, peopleIn, readPeople } from "../extensions/people/people.ts";
 import { NOTHING_TO_REPORT_TOOL } from "../extensions/routines/routines.ts";
 import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
@@ -47,9 +47,8 @@ export function usageNeeds({ owner, timeZone, later }: UsageNeedsDeps): UsageNee
 		},
 		namedIn: async (tx) => named(await peopleIn(tx)),
 		async notifyOwner(notice) {
-			const devices = (await later.harness().snapshot(Push, context))?.devices ?? [];
 			const sent = await later.notifications().deliver(
-				devices.filter((device) => device.person === owner),
+				(person) => person === owner,
 				(language) => ({ ...notice(language), urgency: "normal" }),
 			);
 			return !sent.includes("failed") || sent.includes("sent");

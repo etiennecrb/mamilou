@@ -7,7 +7,7 @@ import { moveAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import { moveCliquetPerson } from "../extensions/cliquet-apps/cliquet-people.ts";
 import { moveThreads } from "../extensions/conversations/thread-owners.ts";
 import { moveNotes } from "../extensions/notes/notes.ts";
-import { Push } from "../extensions/notifications/push.ts";
+import { moveDevices } from "../extensions/notifications/push.ts";
 import { moveProfile, recordedOwner, recordOwner } from "../extensions/people/people.ts";
 import { moveRoutines } from "../extensions/routines/routines.ts";
 import { handOverSpend } from "../extensions/usage/usage.ts";
@@ -43,10 +43,7 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 		await moveCliquetPerson(tx, from, to);
 		await moveAppsPerson(tx, from, to);
 		// And their devices, so their notifications go on without subscribing again.
-		const push = await tx.doc(Push);
-		if (push.devices.some((device) => device.person === from)) {
-			push.devices = push.devices.map((device) => (device.person === from ? { ...device, person: to } : { ...device }));
-		}
+		await moveDevices(tx, from, to);
 		return notes + routines + threads.moved;
 	}, context);
 	if (from !== undefined) {

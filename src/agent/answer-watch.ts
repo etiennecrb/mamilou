@@ -25,7 +25,7 @@ import { firstMessage, type Limit, noticeKey, writeNotice } from "../extensions/
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
 import { byOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
-import { type notifier, Push } from "../extensions/notifications/push.ts";
+import { deviceLanguage, type notifier } from "../extensions/notifications/push.ts";
 import { offersRunTools, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -202,8 +202,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 
 	/** The language `person` reads on their device, English without one: for what they wait for with no page asking. */
 	async function languageOf(person: string): Promise<Language> {
-		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
-		return devices.find((device) => device.person === person)?.language ?? "en";
+		return (await deviceLanguage(harness, person, context)) ?? "en";
 	}
 
 	/**
