@@ -18,8 +18,7 @@ import {
 	type SubmissionId,
 } from "@earendil-works/pi-durable";
 import { entriesOf } from "../../shared/scan.ts";
-import { oneLine, visible } from "../../shared/text.ts";
-import { firstLineOf } from "../notifications/push.ts";
+import { firstLineOf, oneLine, visible } from "../../shared/text.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { failedCalls, firstMessage } from "./steps.ts";
 

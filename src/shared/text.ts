@@ -106,6 +106,38 @@ export function withoutContext(input: string): string {
 /** How much of a text a one-line preview quotes: a withdrawn message's notice, a failed run's notification. */
 export const PREVIEW_MAX = 80;
 
+/** Longest first line of an answer kept: a line or two on a phone. */
+const FIRST_LINE_MAX = 180;
+
+/**
+ * The first line of an answer, as a notification or a list shows it: its first paragraph's text without the Markdown
+ * that marks it up, past a code block; `undefined` when there is none.
+ */
+export function firstLineOf(markdown: string): string | undefined {
+	let fenced = false;
+	for (const raw of markdown.split("\n")) {
+		const line = raw.trim();
+		if (/^(`{3,}|~{3,})/.test(line)) {
+			fenced = !fenced;
+			continue;
+		}
+		if (fenced || /^(\|.*|[-*_=\s]{3,}|<!--.*)$/.test(line)) {
+			continue;
+		}
+		const text = visibleLine(
+			line
+				.replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)+/, "")
+				.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+				.replace(/(\*\*|__|~~|`)/g, "")
+				.replace(/(^|\W)[*_](\S[^*_]*?)[*_](?=\W|$)/g, "$1$2"),
+		);
+		if (text !== "") {
+			return cut(text, FIRST_LINE_MAX, true);
+		}
+	}
+	return undefined;
+}
+
 /** `text` without its accents, in any case, so "meteo" finds "Météo": a regular expression keeps its meaning. */
 export function unaccented(text: string): string {
 	return text.normalize("NFD").replace(/\p{M}/gu, "");

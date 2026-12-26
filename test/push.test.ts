@@ -7,7 +7,6 @@ import {
 	DEVICES_MAX,
 	type Device,
 	encrypt,
-	firstLineOf,
 	isPushEndpoint,
 	newPushKey,
 	PRESENCE_MS,
@@ -126,6 +125,7 @@ test("the message is declarative, opens the conversation on the page's origin an
 		payloadOf(
 			{ title: "Trip‮ to Lyon", body: `${"word ".repeat(100)}end`, path: "/c/12", tag: "c12", urgency: "normal" },
 			{ language: "fr", origin: "https://mamilou.example" },
+			"Mamilou",
 		),
 	);
 	assert.equal(payload.web_push, 8030);
@@ -135,15 +135,6 @@ test("the message is declarative, opens the conversation on the page's origin an
 	assert.equal(payload.notification.lang, "fr");
 	assert.ok(payload.notification.body.length <= 180);
 	assert.ok(payload.notification.body.endsWith("…"));
-});
-
-test("a notification shows the answer's first line without its Markdown", () => {
-	assert.equal(firstLineOf("## **Lyon**, in short\n\nMore."), "Lyon, in short");
-	assert.equal(firstLineOf("```js\nconst x = 1;\n```\nThat sets [x](https://example.com)."), "That sets x.");
-	assert.equal(firstLineOf("- [ ] buy *bread*\n- milk"), "buy bread");
-	assert.equal(firstLineOf("> `snake_case` stays"), "snake_case stays");
-	assert.equal(firstLineOf("| a | b |\n|---|---|\n\n---\nAfter the table"), "After the table");
-	assert.equal(firstLineOf("\n\n"), undefined);
 });
 
 test("a page counts as reading its conversation until it is hidden or stops saying so", () => {
@@ -162,7 +153,7 @@ test("a page counts as reading its conversation until it is hidden or stops sayi
 });
 
 test("a push service's answer says whether the device is gone, and the request is signed and encrypted", async () => {
-	const key = newPushKey();
+	const sender = { key: newPushKey(), contact: "me@example.com", assistant: "Mamilou" };
 	const message = { title: "Lyon", body: "Here it is", path: "/c/12", tag: "c12", urgency: "high" } as const;
 	const requests: { url: string; init: RequestInit }[] = [];
 	const answering =
@@ -171,13 +162,13 @@ test("a push service's answer says whether the device is gone, and the request i
 			requests.push({ url: String(url), init: init ?? {} });
 			return new Response(null, { status });
 		};
-	assert.equal(await sendPush(key, "me@example.com", DEVICE, message, answering(201)), "sent");
-	assert.equal(await sendPush(key, "me@example.com", DEVICE, message, answering(410)), "gone");
-	assert.equal(await sendPush(key, "me@example.com", DEVICE, message, answering(404)), "gone");
+	assert.equal(await sendPush(sender, DEVICE, message, answering(201)), "sent");
+	assert.equal(await sendPush(sender, DEVICE, message, answering(410)), "gone");
+	assert.equal(await sendPush(sender, DEVICE, message, answering(404)), "gone");
 	const failing: typeof fetch = async () => {
 		throw new TypeError("fetch failed");
 	};
-	assert.equal(await sendPush(key, "me@example.com", DEVICE, message, failing), "failed");
+	assert.equal(await sendPush(sender, DEVICE, message, failing), "failed");
 	const [first] = requests;
 	assert.equal(first?.url, DEVICE.endpoint);
 	assert.equal(first?.init.redirect, "error");
@@ -200,7 +191,8 @@ test("a device at an address no push service has is never sent to", async () => 
 		return new Response(null, { status: 201 });
 	};
 	const message = { title: "t", body: "b", path: "/c/1", tag: "c1", urgency: "normal" } as const;
+	const sender = { key: newPushKey(), contact: "me@example.com", assistant: "Mamilou" };
 	const elsewhere = { ...DEVICE, endpoint: "https://example.com/collect" };
-	assert.equal(await sendPush(newPushKey(), "me@example.com", elsewhere, message, fetcher), "gone");
+	assert.equal(await sendPush(sender, elsewhere, message, fetcher), "gone");
 	assert.ok(!fetched);
 });
