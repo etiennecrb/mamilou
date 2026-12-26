@@ -26,7 +26,8 @@ import { ASK_TOOL, Asking, questionsOf } from "../extensions/questions/ask.ts";
 import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { isLimit, limitAfter } from "../extensions/usage/caps.ts";
 import type { Limit } from "../extensions/usage/usage-limits.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { entryOf, firstEntry } from "../shared/scan.ts";
 import { oneLine, PREVIEW_MAX } from "../shared/text.ts";
 

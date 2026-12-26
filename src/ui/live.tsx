@@ -9,7 +9,8 @@ import { isMessageEntry, MESSAGE, type MessageData } from "../extensions/convers
 import { callStates, retriedErrors } from "../extensions/conversations/steps.ts";
 import { inboxOf, type RequestIds } from "../extensions/conversations/transcript.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { workLabel } from "./activity.tsx";
 import { RefusalLine } from "./answer-toolbar.tsx";
 import { ArrowUpIcon, Spinner } from "./icons.tsx";

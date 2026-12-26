@@ -14,6 +14,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { Tool } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import type { Agent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_MCP_ADDRESS, devMcpConnection } from "../src/agent/dev-mcp.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { modeIn } from "../src/extensions/approvals/modes.ts";
@@ -23,7 +24,6 @@ import { Catalog, CatalogError, type CatalogState } from "../src/extensions/conn
 import { createApp } from "../src/server/app.tsx";
 import { isPublicIp, publicAddress, publicFetch } from "../src/shared/address.ts";
 import { storedMcpServer } from "../src/shared/mcp.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { sealer } from "../src/shared/seal.ts";
 import { ReviewView } from "../src/ui/connector-review.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";

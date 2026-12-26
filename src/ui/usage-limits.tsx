@@ -3,7 +3,8 @@
 
 import type { PersonSpend, UsageReport } from "../extensions/usage/usage.ts";
 import type { LimitName } from "../extensions/usage/usage-limits.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { ErrorAlert, Field, Switch } from "./form.tsx";
 import { fieldOf, moneyOf } from "./money.ts";
 import type { UsageViewProps } from "./usage.tsx";

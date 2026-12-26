@@ -12,8 +12,9 @@ import {
 import { AppsError } from "../../extensions/cliquet-apps/apps-reach.ts";
 import type { ScreenAnswer } from "../../extensions/cliquet-apps/apps-screens.ts";
 import { nameOf } from "../../extensions/people/people.ts";
-import { type Language, type MessageKey, t } from "../../i18n.ts";
+import { type MessageKey, t } from "../../i18n.ts";
 import { isSha } from "../../shared/file-store.ts";
+import type { Language } from "../../shared/language.ts";
 import { SCREEN_PAGE_POLICY } from "../../shared/screens.ts";
 import { type AppsPageData, AppsView, AppView } from "../../ui/apps.tsx";
 import { AppPage, AppsPage } from "../../ui/page.tsx";

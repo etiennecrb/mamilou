@@ -18,7 +18,7 @@ import type { LibraryData } from "../extensions/library/library.ts";
 import { shownNotes } from "../extensions/notes/excerpt.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
 import { editsIn } from "../extensions/notes/notes.ts";
-import type { Language } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { entriesKey, isBusy, type TranscriptBlock, transcriptBlocks, transcriptOf } from "../ui/chat.tsx";
 import { Live } from "../ui/live.tsx";
 import type { Authors } from "../ui/message.tsx";

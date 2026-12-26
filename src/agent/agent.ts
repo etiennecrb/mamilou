@@ -33,6 +33,7 @@ import {
 	SignInsDoc,
 } from "../extensions/connectors/connector-model.ts";
 import { connectorPages } from "../extensions/connectors/connector-pages.ts";
+import { tidyConnectorSentence } from "../extensions/connectors/connector-sentence.ts";
 import { connectors } from "../extensions/connectors/connectors.ts";
 import { type SignIns, signIns } from "../extensions/connectors/signin.ts";
 import { toolSearchExtension } from "../extensions/connectors/tool-search.ts";
@@ -49,10 +50,12 @@ import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
 import { uploads } from "../extensions/conversations/uploads.ts";
 import { type ClockHost, clocks } from "../extensions/jobs/clocks.ts";
+import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
 import type { Source } from "../extensions/notes/note-model.ts";
 import { emptyTrash, notebook } from "../extensions/notes/notebook.ts";
 import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
+import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
 import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
 import type { ApprovalAnswer, Reply } from "../extensions/questions/ask.ts";
@@ -65,14 +68,15 @@ import { budgetAlerts } from "../extensions/usage/budget-alerts.ts";
 import { type ConversationCost, ledger } from "../extensions/usage/usage.ts";
 import { startSpend } from "../extensions/usage/usage-model.ts";
 import { usagePage } from "../extensions/usage/usage-page.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { publicFetch } from "../shared/address.ts";
-import { describer, tidyConnectorSentence } from "../shared/describe.ts";
 import { isSha, openFileStore } from "../shared/file-store.ts";
 import { fileType } from "../shared/file-type.ts";
-import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "../shared/models.ts";
+import type { Language } from "../shared/language.ts";
+import { type BuiltModels, checkKeys, entryOf, isFaux } from "../shared/models.ts";
 import { sealer } from "../shared/seal.ts";
 import { type Voices, voices } from "../shared/voice.ts";
+import { buildModels } from "./build-models.ts";
 import { fauxApps } from "./dev-apps.ts";
 import {
 	DEV_KEY_ADDRESS,
@@ -642,15 +646,16 @@ export async function openAgent(
 	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
 	const chats = chatList({ harness, conversations: reads, waitsOnAnswer });
-	// Library files described in the background, and project summaries tidied (`describe.ts`).
+	// Library files described in the background (`describing.ts`). Its notes each have a library.
 	const descriptions = describer({
 		harness,
 		store,
 		models,
 		model: light,
-		sandbox: () => sandbox,
+		reading: () => sandbox?.worker(),
+		libraries: async () => (await readNotes(harness, BACKGROUND_CONTEXT)).notes.map((note) => note.id),
 		signal: closing.signal,
-		charge: costs.charge,
+		charge: costs.charge("description"),
 	});
 	// What a person does with notes and projects on the pages (`notebook.ts`).
 	const notebooks = notebook({
@@ -658,7 +663,13 @@ export async function openAgent(
 		computer,
 		ownThread,
 		readThread,
-		tidyProject: (id) => descriptions.tidyProject(id),
+		tidyProject: summaryTidier({
+			harness,
+			models,
+			model: light,
+			signal: closing.signal,
+			charge: costs.charge("summary"),
+		}),
 	});
 
 	// The usage page: what the family's usage costs and its limits (`usage-page.ts`).

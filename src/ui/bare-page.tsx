@@ -2,7 +2,8 @@
 // page.
 
 import type { Child } from "hono/jsx";
-import { assistantName, type Language } from "../i18n.ts";
+import { assistantName } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import type { Theme } from "./theme.ts";
 
 /** What a route gives a page outside the shell. */

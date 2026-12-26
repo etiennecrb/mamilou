@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
 import { conversationSearchExtension } from "../src/extensions/conversations/conversation-search.ts";
@@ -33,7 +34,6 @@ import { People } from "../src/extensions/people/people.ts";
 import { ANSWER } from "../src/extensions/questions/ask.ts";
 import { ROUTINE_MESSAGE } from "../src/extensions/routines/routines.ts";
 import { createApp } from "../src/server/app.tsx";
-import { buildModels } from "../src/shared/models.ts";
 
 type ThreadState = Awaited<ReturnType<typeof Thread.definition.initial>>;
 

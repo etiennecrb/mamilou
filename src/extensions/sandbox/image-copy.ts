@@ -7,7 +7,7 @@ import type { ToolExecutionApi, ToolExecutionResult, ToolPark, ToolRegistration 
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { fileType, isInlineImage } from "../../shared/file-type.ts";
-import { runPython } from "./python.ts";
+import { runPython } from "../../shared/python.ts";
 
 /**
  * Turns the image at argv[1] upright, shrinks it into a box of argv[3] by argv[4] pixels, flattens it on white and

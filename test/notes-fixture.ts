@@ -10,11 +10,11 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
 import { initialNotes, type NotesData, type Source } from "../src/extensions/notes/note-model.ts";
 import { notesExtension } from "../src/extensions/notes/note-tools.ts";
-import { buildModels } from "../src/shared/models.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 

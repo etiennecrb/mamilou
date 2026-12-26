@@ -1,5 +1,5 @@
 // Dictation and read aloud's cloud voice (#55): the requests to the OpenAI-compatible endpoints the admin set
-// (TRANSCRIPTION and SPEECH in `config.ts`), each judged against the family's limits before it goes out and charged to
+// (TRANSCRIPTION and SPEECH in the settings), each judged against the family's limits before it goes out and charged to
 // whoever asked once it answers (`charging.ts`).
 //
 // The audio and the text only pass through: nothing here stores them, and a failure logs only the provider's host and
@@ -7,9 +7,17 @@
 // thrown out of a route is logged whole.
 
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
-import type { SpeechSetting, TranscriptionSetting } from "../config.ts";
-import type { Limit } from "../extensions/usage/usage-limits.ts";
-import type { ServiceKind } from "../extensions/usage/usage-model.ts";
+
+/**
+ * What TRANSCRIPTION and SPEECH share: an OpenAI-compatible endpoint's base, its model, and its key when it takes one.
+ */
+type VoiceSetting = { baseUrl: string; model: string; keyVariable?: string; key?: string };
+
+/** TRANSCRIPTION: dictation's speech-to-text (`voice.ts`), at its price per audio minute, in US dollars. */
+export type TranscriptionSetting = VoiceSetting & { pricePerMinute: number };
+
+/** SPEECH: read aloud's cloud voice (`voice.ts`), at its price per million characters, in US dollars. */
+export type SpeechSetting = VoiceSetting & { voice: string; pricePerMillionCharacters: number };
 
 /** The longest recording priced, in seconds: the page stops one at 5 minutes. */
 const RECORDING_MAX_SECONDS = 300;
@@ -62,7 +70,7 @@ const isSeconds = (value: unknown): value is number =>
  * `read` cannot use, is logged as the host and its status or the error's name alone, and thrown as VoiceFailed.
  */
 async function exchange<T>(
-	kind: ServiceKind,
+	kind: "transcription" | "speech",
 	setting: TranscriptionSetting | SpeechSetting,
 	path: string,
 	request: { headers?: Record<string, string>; body: BodyInit; timeout: number },
@@ -170,22 +178,29 @@ export function pricedSeconds(provider: number | undefined, page: number | undef
 }
 
 /**
- * What a voice answered a person: the result, a limit that refused it (`owner` when they are the owner), or a failure.
+ * What a voice answered a person: the result, a limit `L` that refused it (`owner` when they are the owner), or a
+ * failure.
  */
-export type VoiceAnswer<T> =
-	{ status: "done"; value: T } | { status: "refused"; limit: Limit; owner: boolean } | { status: "failed" };
+export type VoiceAnswer<T, L> =
+	{ status: "done"; value: T } | { status: "refused"; limit: L; owner: boolean } | { status: "failed" };
 
 /** What the voices need of the agent. */
-type VoiceDeps = {
+type VoiceDeps<L> = {
 	voices: Voices;
 	/** The owner's address, whom a refusal points to the usage page. */
 	owner: string;
 	/** Conversation `id` when `person` reads it, else `undefined`, as if there were none. */
 	conversation(id: ConversationId, person: string): Promise<Conversation | undefined>;
 	/** The limit that refuses `person` a request now: in `conversation` as a message there, else this month's caps. */
-	refusal(person: string, conversation: Conversation | undefined): Promise<Limit | undefined>;
+	refusal(person: string, conversation: Conversation | undefined): Promise<L | undefined>;
 	/** Record a request of `kind` on `model` that cost `cost`, paid by `person`, into `conversation`'s spend. */
-	charge(kind: ServiceKind, model: string, cost: number, person: string, conversation?: ConversationId): void;
+	charge(
+		kind: "transcription" | "speech",
+		model: string,
+		cost: number,
+		person: string,
+		conversation?: ConversationId,
+	): void;
 };
 
 /**
@@ -193,7 +208,7 @@ type VoiceDeps = {
  * asked from a conversation the person reads is judged and charged as a message there would be; from any other, or
  * none, against this month's caps alone.
  */
-export function voices(deps: VoiceDeps) {
+export function voices<L>(deps: VoiceDeps<L>) {
 	const { transcription, speech } = deps.voices;
 	const send = deps.voices.fetch ?? fetch;
 
@@ -201,10 +216,10 @@ export function voices(deps: VoiceDeps) {
 	async function paid<T>(
 		person: string,
 		open: ConversationId | undefined,
-		kind: ServiceKind,
+		kind: "transcription" | "speech",
 		model: string,
 		run: () => Promise<{ value: T; cost: number }>,
-	): Promise<VoiceAnswer<T>> {
+	): Promise<VoiceAnswer<T, L>> {
 		const conversation = open === undefined ? undefined : await deps.conversation(open, person);
 		const limit = await deps.refusal(person, conversation);
 		if (limit !== undefined) {
@@ -231,7 +246,7 @@ export function voices(deps: VoiceDeps) {
 		transcribe:
 			transcription === undefined
 				? undefined
-				: (recording: Recording, open?: ConversationId): Promise<VoiceAnswer<string>> =>
+				: (recording: Recording, open?: ConversationId): Promise<VoiceAnswer<string, L>> =>
 						paid(person, open, "transcription", transcription.model, async () => {
 							const { text, seconds } = await transcribe(transcription, recording, send);
 							const minutes = pricedSeconds(seconds, recording.seconds) / 60;
@@ -244,7 +259,7 @@ export function voices(deps: VoiceDeps) {
 		speak:
 			speech === undefined
 				? undefined
-				: (text: string, open?: ConversationId): Promise<VoiceAnswer<Uint8Array<ArrayBuffer>>> =>
+				: (text: string, open?: ConversationId): Promise<VoiceAnswer<Uint8Array<ArrayBuffer>, L>> =>
 						paid(person, open, "speech", speech.model, async () => ({
 							value: await speak(speech, text, send),
 							// Characters, as a provider counts them: an emoji is one, not its two UTF-16 halves.

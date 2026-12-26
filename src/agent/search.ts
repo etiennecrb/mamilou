@@ -13,7 +13,8 @@ import { firstMessage } from "../extensions/conversations/steps.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import type { NotesData } from "../extensions/notes/note-model.ts";
 import type { RoutineItem } from "../extensions/routines/routine-changes.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { entriesOf } from "../shared/scan.ts";
 import { unaccented, wholeEnds } from "../shared/text.ts";
 

@@ -5,7 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
-import { FILE_MAX } from "../extensions/conversations/files.ts";
+import { FILE_MAX } from "./file-size.ts";
 import { HEAD_BYTES } from "./file-type.ts";
 
 /** How long a stored file nobody lists is kept: a page may still hold an upload whose message is not sent yet. */

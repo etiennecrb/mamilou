@@ -33,11 +33,14 @@ import {
 import { GUARD_PROMPT } from "../extensions/approvals/guard.ts";
 import { CALENDAR_CREATE_TOOL } from "../extensions/calendar/calendar-model.ts";
 import { CREATING_APPS_SKILL } from "../extensions/cliquet-apps/apps-model.ts";
+import { CONNECTOR_SENTENCE_PROMPT } from "../extensions/connectors/connector-sentence.ts";
 import { TOOL_SEARCH_TOOL } from "../extensions/connectors/tool-search.ts";
 import { RECAP_PROMPT } from "../extensions/conversations/recap.ts";
 import { TITLE_PROMPT } from "../extensions/conversations/title.ts";
+import { FILE_DESCRIPTION_PROMPT } from "../extensions/library/describing.ts";
 import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
 import { CONVERSATION_SEARCH_TOOL, NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "../extensions/notes/note-model.ts";
+import { SUMMARY_PROMPT } from "../extensions/notes/project-summary.ts";
 import { PLAN_TOOL, type PlanStep } from "../extensions/plan/plan.ts";
 import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import {
@@ -48,7 +51,6 @@ import {
 } from "../extensions/routines/routines.ts";
 import { SKILL_TOOL } from "../extensions/skills/skills.ts";
 import { APPS_SERVICE } from "../i18n.ts";
-import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "../shared/describe.ts";
 import { mcpToolName } from "../shared/mcp-names.ts";
 import { withoutContext } from "../shared/text.ts";
 import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";

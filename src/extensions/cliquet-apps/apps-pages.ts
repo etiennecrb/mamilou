@@ -2,7 +2,8 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Harness } from "@earendil-works/pi-durable";
-import { APPS_SERVICE, type Language } from "../../i18n.ts";
+import { APPS_SERVICE } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import { keptScreenOf } from "../../shared/mcp-screens.ts";
 import type { ConnectorHost } from "../connectors/connector-host.ts";

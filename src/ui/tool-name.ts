@@ -3,7 +3,8 @@ import { humanizeToolName, type ToolLabels, toolId } from "../agent/tool-labels.
 import { appCallLabel } from "../extensions/cliquet-apps/apps-model.ts";
 import { namedByArguments } from "../extensions/cliquet-apps/apps-service.ts";
 import { toolLabelKey } from "../extensions/connectors/connector-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import {
 	CalendarIcon,
 	ClockIcon,

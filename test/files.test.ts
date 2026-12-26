@@ -20,7 +20,6 @@ import {
 	addUploads,
 	assetsOf,
 	BadFile,
-	formatSize,
 	type HandedOver,
 	keepAsset,
 	type RemovedFile,
@@ -30,6 +29,7 @@ import { MESSAGE, type MessageData } from "../src/extensions/conversations/messa
 import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { createApp } from "../src/server/app.tsx";
 import { cleanName, numbered } from "../src/shared/file-names.ts";
+import { formatSize } from "../src/shared/file-size.ts";
 import { FileTooLarge, openFileStore } from "../src/shared/file-store.ts";
 import { fileType, isInlineImage } from "../src/shared/file-type.ts";
 import { formatBytes } from "../src/ui/file-link.tsx";

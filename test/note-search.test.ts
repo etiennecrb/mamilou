@@ -17,6 +17,7 @@ import {
 } from "../src/extensions/notes/note-model.ts";
 import { NoteError } from "../src/extensions/notes/note-names.ts";
 import { Notes, NotesSeen, readNotes } from "../src/extensions/notes/notes.ts";
+import { PatternError } from "../src/shared/grep.ts";
 import { noteTool, OWNER, page, toolApi, withHarness } from "./notes-fixture.ts";
 
 /** A note to search, written straight into the notes as it is, its fields given as they are kept. */
@@ -258,7 +259,7 @@ test("note_search refuses a pattern it cannot run at once, saying why, and a cat
 			const started = performance.now();
 			const error = await searchText(harness, mine, { pattern }).catch((caught: unknown) => caught);
 			assert.ok(performance.now() - started < 1_000, `${pattern} is refused before any note is searched`);
-			assert.ok(error instanceof NoteError);
+			assert.ok(error instanceof PatternError);
 			return error.message;
 		};
 		assert.match(await refusal("(a)\\1"), /backreferences, such as "\\1", are not supported\. The syntax is RE2's/);

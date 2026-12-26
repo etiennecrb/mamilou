@@ -17,7 +17,8 @@ import {
 	TRASH_DAYS,
 	type Version,
 } from "../extensions/notes/note-model.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { markOf } from "../shared/text.ts";
 import { DAY_MS } from "../shared/zone.ts";
 import { dayOf, momentOf } from "./dates.ts";

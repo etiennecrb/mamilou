@@ -2,7 +2,8 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import { type AnswerData, answerLine, type Question, questionsOf } from "../extensions/questions/ask.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { OfferedList, OpenCard, YourTurn } from "./card.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 

@@ -17,6 +17,7 @@ import {
 	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { arr, int, obj, opt, str } from "@earendil-works/pi-schema";
+import { formatSize } from "../../shared/file-size.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { fileType, isInlineImage } from "../../shared/file-type.ts";
 import { cut, oneLine, visibleLine } from "../../shared/text.ts";
@@ -24,7 +25,6 @@ import {
 	ASSETS_DIR,
 	type AssetDetails,
 	type AssetSource,
-	formatSize,
 	keepAsset,
 	type ShownPictures,
 	workspacePath,

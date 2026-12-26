@@ -6,7 +6,8 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
-import { monthName, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
+import { monthName } from "../../shared/language.ts";
 import { type notifier, Push } from "../notifications/push.ts";
 import type { Ledger } from "./usage.ts";
 import type { BudgetAlert } from "./usage-model.ts";

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ExecutionEnv, ExecutionError, err, ok, type ShellExecResult } from "@earendil-works/pi-durable/env";
-import { runPython } from "../src/extensions/sandbox/python.ts";
+import { runPython } from "../src/shared/python.ts";
 
 const context = BACKGROUND_CONTEXT;
 

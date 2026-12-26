@@ -1,9 +1,8 @@
 // What changed in a note since a conversation last saw it, for the message or the edit's result that tells the model.
 
-import { cut } from "../../shared/text.ts";
+import { cut, quote } from "../../shared/text.ts";
 import { nameOf, type PeopleData } from "../people/people.ts";
 import { CHECKLIST_LINE, type Note, type Source, type Version } from "./note-model.ts";
-import { quote } from "./note-names.ts";
 
 /** What a conversation last read of a note, or wrote to it: the note's revision then, and when. */
 export type Seen = { revision: number; at: number };

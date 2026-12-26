@@ -4,6 +4,7 @@
 import { BlockList, isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SpeechSetting, TranscriptionSetting } from "./shared/voice.ts";
 
 const env = process.env;
 
@@ -126,17 +127,6 @@ function modelsOf(value: string | undefined): ModelsSetting {
 	const main = role("default");
 	return { models, default: main, guard: role("guard", main), light: role("light", main) };
 }
-
-/**
- * What TRANSCRIPTION and SPEECH share: an OpenAI-compatible endpoint's base, its model, and its key when it takes one.
- */
-type VoiceSetting = { baseUrl: string; model: string; keyVariable?: string; key?: string };
-
-/** TRANSCRIPTION: dictation's speech-to-text (`voice.ts`), at its price per audio minute, in US dollars. */
-export type TranscriptionSetting = VoiceSetting & { pricePerMinute: number };
-
-/** SPEECH: read aloud's cloud voice (`voice.ts`), at its price per million characters, in US dollars. */
-export type SpeechSetting = VoiceSetting & { voice: string; pricePerMillionCharacters: number };
 
 /** What each voice setting holds: a text, a price, or the optional name of the key's variable. */
 type VoiceShape = Record<string, "text" | "price" | "variable">;

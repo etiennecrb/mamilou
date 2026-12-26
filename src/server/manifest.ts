@@ -1,4 +1,5 @@
-import { assistantName, type Language, t } from "../i18n.ts";
+import { assistantName, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 
 /**
  * The web app manifest, in the interface language. The image URLs carry the asset version, so an installed app fetches

@@ -16,8 +16,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { answerWatch, steerRequest } from "../../agent/answer-watch.ts";
-import type { Language } from "../../i18n.ts";
 import type { FileStore } from "../../shared/file-store.ts";
+import type { Language } from "../../shared/language.ts";
 import { collectIntoProject } from "../library/library-tools.ts";
 import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";

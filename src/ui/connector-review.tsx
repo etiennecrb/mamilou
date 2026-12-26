@@ -4,7 +4,8 @@
 import { takesAddress } from "../extensions/connectors/catalog-listing.ts";
 import { type Review, type ReviewChanges, waitsForSignIn } from "../extensions/connectors/catalog-model.ts";
 import { personalOf } from "../extensions/connectors/connector-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { waysText } from "./connector-words.ts";
 import { ModeSelect } from "./connectors.tsx";
 import { ErrorAlert } from "./form.tsx";

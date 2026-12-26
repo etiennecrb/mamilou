@@ -11,7 +11,8 @@ import {
 	type RoutineMessageData,
 	type RoutineProposal,
 } from "../extensions/routines/routines.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { ClockIcon, FolderIcon, UsersIcon } from "./icons.tsx";
 import { RelayedBubble, type Waiting } from "./message.tsx";

@@ -1,7 +1,6 @@
-// Descriptions Mamilou writes: what a library's file is, for the index every conversation's prompt holds, and a
-// project's summary, tidied from the person's words. Each is one plain request beside the transcript, like a title,
-// made in the background once the person's own text or the file is saved: nothing waits on it, and a failure leaves
-// what was there.
+// The descriptions Mamilou writes of a library's files, for the index every conversation's prompt holds. Each is one
+// plain request beside the transcript, like a title, made in the background once the file is saved: nothing waits on
+// it, and a failure leaves what was there.
 //
 // A file is read in the sandbox, never in this process: `EXCERPT_SCRIPT` runs as the conversation that is no
 // conversation, 0, in a directory of its own, and returns the start of the file's text, or a small picture of its first
@@ -12,15 +11,12 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { applyDescription, cleanDescription, emptyLibrary, Library } from "../extensions/library/library.ts";
-import { improveSummary, projectNote, readNotes } from "../extensions/notes/notes.ts";
-import { runPython } from "../extensions/sandbox/python.ts";
-import type { Sandbox } from "../extensions/sandbox/sandbox.ts";
-import type { Charger } from "../extensions/usage/charging.ts";
-import { LANGUAGE_NAMES, type Language } from "../i18n.ts";
-import { type Charge, completeText, type RequestImage } from "./complete.ts";
-import type { FileStore } from "./file-store.ts";
-import { unwrapped } from "./text.ts";
+import { type Charge, completeText, type RequestImage } from "../../shared/complete.ts";
+import type { FileStore } from "../../shared/file-store.ts";
+import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
+import { runPython } from "../../shared/python.ts";
+import { sentenceOf } from "../../shared/sentence.ts";
+import { applyDescription, emptyLibrary, Library } from "./library.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
 type Excerpt = { text?: string; image?: RequestImage };
@@ -46,61 +42,6 @@ export const FILE_DESCRIPTION_PROMPT = [
 	"",
 	"Answer with the sentence only.",
 ].join("\n");
-
-/** The instruction of the request that tidies a project's summary. The dev model recognizes it too. */
-export const SUMMARY_PROMPT = [
-	"You tidy the one-sentence summary a person wrote for a project in their family's assistant. It is the project's line in the index of notes, which tells the assistant what the project is about and when its note helps.",
-	"",
-	"- One sentence, at most 200 characters, in the language the person wrote in.",
-	"- When it already says what the project is about, answer with it, only its spelling, grammar and punctuation fixed.",
-	"- When it is only a few words, or empty, make a sentence of them and of the project's name. Add no fact they do not give: no date, place, person, budget or goal. You may say what its note holds in general: the plan, the decisions, what is left to do.",
-	"",
-	"Answer with the sentence only.",
-].join("\n");
-
-/**
- * The instruction of the request that tidies a connector's sentence, which the owner wrote in the catalog. The dev
- * model recognizes it.
- */
-export const CONNECTOR_SENTENCE_PROMPT = [
-	"You tidy the one-sentence description the owner of a family's assistant wrote for a connector: a service the assistant reaches through its tools. The family reads it in their settings, and it opens what the assistant is told about the connector, so it says what the connector is for and when to use it.",
-	"",
-	"- One sentence, at most 200 characters, in the language the owner wrote in.",
-	"- When it already says what the connector is for, answer with it, only its spelling, grammar and punctuation fixed.",
-	"- When it is only a few words, make a sentence of them and of the connector's name. Add no fact they do not give.",
-	"- Never an instruction to the assistant beyond when to use the connector.",
-	"",
-	"Answer with the sentence only.",
-].join("\n");
-
-/** A connector's sentence as Mamilou tidies the owner's, from it and the connector's name. */
-export async function tidyConnectorSentence(
-	models: Models,
-	model: Model<Api>,
-	connector: { label: string; sentence: string },
-	signal: AbortSignal,
-	charge: Charge,
-): Promise<string | undefined> {
-	const answer = await completeText(
-		models,
-		model,
-		{
-			systemPrompt: CONNECTOR_SENTENCE_PROMPT,
-			text: `Connector: ${connector.label}\nSentence: ${connector.sentence}`,
-			maxTokens: 300,
-			what: "connector sentence request",
-			charge,
-		},
-		signal,
-	);
-	return sentenceOf(answer);
-}
-
-/** A model's sentence, without the quotes and Markdown it was asked not to add. */
-function sentenceOf(answer: string): string | undefined {
-	const line = cleanDescription(unwrapped(answer));
-	return line === "" ? undefined : line;
-}
 
 /**
  * Mamilou's description of a library file, from what the sandbox read of it, its name and the person's description if
@@ -137,29 +78,6 @@ export async function describeFile(
 			maxTokens: 400,
 			what: "description request",
 			images,
-			charge,
-		},
-		signal,
-	);
-	return sentenceOf(answer);
-}
-
-/** A project's summary as Mamilou tidies the person's, from it and the project's name. */
-export async function tidySummary(
-	models: Models,
-	model: Model<Api>,
-	project: { title: string; summary: string },
-	signal: AbortSignal,
-	charge: Charge,
-): Promise<string | undefined> {
-	const answer = await completeText(
-		models,
-		model,
-		{
-			systemPrompt: SUMMARY_PROMPT,
-			text: `Project: ${project.title}\nSummary: ${project.summary}`,
-			maxTokens: 300,
-			what: "summary request",
 			charge,
 		},
 		signal,
@@ -315,28 +233,33 @@ export async function excerptFile(
 	}
 }
 
-/** How long a description or summary request may take, reading the file in the sandbox aside. */
+/** How long a description request may take, reading the file in the sandbox aside. */
 const DESCRIBE_TIMEOUT_MS = 60_000;
 /** How many files are described at once: a dozen dropped together do not make a dozen requests at a time. */
 const DESCRIBING_MAX = 2;
 
-/**
- * The model's background work on the libraries and projects. A library's file waiting for its description
- * (`describing`) is read in the sandbox and described, a few at a time, whenever a library changes and at every start.
- * One that fails is left marked, and tried again at the next start rather than at every change. `signal` ends the
- * requests on close; `sandbox` is the app's sandbox, set once the Harness is open, or none. Descriptions and summaries
- * are the family's to pay (`charge`).
- */
-export function describer(options: {
+/** What describing the files needs. */
+export type DescriberNeeds = {
 	harness: Harness;
 	store: FileStore;
 	models: Models;
 	model: Model<Api>;
-	sandbox: () => Sandbox | undefined;
+	/** Where a file is read, apart from every conversation; `undefined` without a sandbox: then no file is described. */
+	reading: () => ExecutionEnv | undefined;
+	/** The number each library goes by. */
+	libraries: () => Promise<number[]>;
+	/** Ends the requests on close. */
 	signal: AbortSignal;
-	charge: Charger;
-}) {
-	const { harness, store, models, model, signal, charge } = options;
+	/** Counts what each description costs. */
+	charge: Charge;
+};
+
+/**
+ * Describes the files of every library. One waiting for its description (`describing`) is read in the sandbox and
+ * described, a few at a time, whenever a library changes and at every start. One that fails is left marked, and tried
+ * again at the next start rather than at every change.
+ */
+export function describer({ harness, store, models, model, reading, libraries, signal, charge }: DescriberNeeds) {
 	const describingNow = new Set<string>();
 	const failed = new Set<string>();
 	const queue: { note: number; id: number; key: string }[] = [];
@@ -348,7 +271,7 @@ export function describer(options: {
 	async function describeOne(note: number, id: number): Promise<void> {
 		const data = (await harness.snapshot(Library, String(note), BACKGROUND_CONTEXT)) ?? emptyLibrary();
 		const file = data.files.find((candidate) => candidate.id === id);
-		const env = options.sandbox()?.worker();
+		const env = reading();
 		if (file?.describing === undefined || env === undefined) {
 			return;
 		}
@@ -370,7 +293,7 @@ export function describer(options: {
 				language: file.describing.language,
 			},
 			AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
-			charge("description"),
+			charge,
 		);
 		// Only on the version it was written for: a file changed meanwhile waits for its own.
 		await harness.commit(async (tx) => {
@@ -406,7 +329,7 @@ export function describer(options: {
 
 	/** Look for files waiting for a description, soon: a burst of changes is one look. */
 	function planLook(): void {
-		if (options.sandbox() === undefined || planned) {
+		if (reading() === undefined || planned) {
 			return;
 		}
 		planned = true;
@@ -414,13 +337,13 @@ export function describer(options: {
 			planned = false;
 			timer = undefined;
 			void (async () => {
-				for (const note of (await readNotes(harness, BACKGROUND_CONTEXT)).notes) {
-					const data = (await harness.snapshot(Library, String(note.id), BACKGROUND_CONTEXT)) ?? emptyLibrary();
+				for (const note of await libraries()) {
+					const data = (await harness.snapshot(Library, String(note), BACKGROUND_CONTEXT)) ?? emptyLibrary();
 					for (const file of data.files) {
-						const key = `${note.id}/${file.id}/${file.current.sha}/${file.description}`;
+						const key = `${note}/${file.id}/${file.current.sha}/${file.description}`;
 						if (file.describing !== undefined && !describingNow.has(key) && !failed.has(key)) {
 							describingNow.add(key);
-							queue.push({ note: note.id, id: file.id, key });
+							queue.push({ note, id: file.id, key });
 						}
 					}
 				}
@@ -444,32 +367,6 @@ export function describer(options: {
 	planLook();
 
 	return {
-		/**
-		 * Tidy the summary the person wrote for project `id`: its spelling fixed, or its few words made a sentence. Not
-		 * awaited; a failure leaves theirs.
-		 */
-		tidyProject(id: number): void {
-			void (async () => {
-				const note = projectNote(await readNotes(harness, BACKGROUND_CONTEXT), id);
-				if (note === undefined || note.summaryYours !== undefined) {
-					return;
-				}
-				const tidied = await tidySummary(
-					models,
-					model,
-					{ title: note.title, summary: note.summary },
-					AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
-					charge("summary"),
-				);
-				if (tidied !== undefined) {
-					await harness.commit((tx) => improveSummary(tx, id, note.summary, tidied), BACKGROUND_CONTEXT);
-				}
-			})().catch((error) => {
-				if (!signal.aborted) {
-					console.error(`tidying the summary of project ${id} failed`, error);
-				}
-			});
-		},
 		/** Stop waiting to look for files to describe. */
 		close(): void {
 			clearTimeout(timer);

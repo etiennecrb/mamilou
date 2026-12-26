@@ -3,7 +3,8 @@
 
 import type { CatalogProblem, Mode } from "../extensions/connectors/catalog-model.ts";
 import type { PersonalWays } from "../extensions/connectors/connector-model.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 
 /** What the page says of a refusal. */
 const PROBLEMS: Record<CatalogProblem, MessageKey> = {

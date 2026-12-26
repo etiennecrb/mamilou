@@ -9,6 +9,7 @@ import { AgentDoc, createRegistry, defineExtension, defineTool, Harness } from "
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj, str } from "@earendil-works/pi-schema";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_APPS_ENDPOINT, fauxApps } from "../src/agent/dev-apps.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { allow, approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
@@ -29,7 +30,6 @@ import { viewState } from "../src/extensions/conversations/transcript.ts";
 import { loadSkills, SKILLS_DIR } from "../src/extensions/skills/skills.ts";
 import { createApp } from "../src/server/app.tsx";
 import { storedMcpServer } from "../src/shared/mcp.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { approvalLine } from "../src/ui/approval.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";

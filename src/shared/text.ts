@@ -115,3 +115,5 @@ export function unaccented(text: string): string {
 export function markOf(text: string): string {
 	return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
+
+export const quote = (text: string) => `"${text}"`;

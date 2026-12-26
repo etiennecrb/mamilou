@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { cleanName } from "../../shared/file-names.ts";
+import { FILE_MAX, formatSize } from "../../shared/file-size.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { fileType } from "../../shared/file-type.ts";
 import {
@@ -19,9 +20,7 @@ import {
 	type ArtifactDetails,
 	ASSETS_DIR,
 	ATTACHMENTS_DIR,
-	FILE_MAX,
 	Files,
-	formatSize,
 	type StoredFile,
 } from "../conversations/files.ts";
 import { chatSource } from "../conversations/threads.ts";

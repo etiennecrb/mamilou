@@ -1,7 +1,8 @@
 // The entry of MODELS a routine's runs answer with, as its card, its row and its form offer or name it.
 
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 
 /** Whether `models` offer a choice: with a single entry, nothing shows one. */
 export const several = (models: ModelPicker | undefined): models is ModelPicker => (models?.options.length ?? 0) > 1;

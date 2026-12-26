@@ -11,6 +11,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { context } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { fauxApps } from "../src/agent/dev-apps.ts";
 import { AppsDoc, viewFor } from "../src/extensions/cliquet-apps/apps-model.ts";
 import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
@@ -19,7 +20,6 @@ import { CliquetError } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { FAMILY_CALLER } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
 import { CliquetPeople } from "../src/extensions/cliquet-apps/cliquet-people.ts";
 import { createApp } from "../src/server/app.tsx";
-import { buildModels } from "../src/shared/models.ts";
 import {
 	appsOver,
 	conversationsOf,

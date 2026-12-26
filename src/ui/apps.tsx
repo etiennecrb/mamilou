@@ -19,7 +19,8 @@ import {
 	screenCallOf,
 } from "../extensions/cliquet-apps/apps-model.ts";
 import { isPanelTool } from "../extensions/cliquet-apps/apps-service.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";

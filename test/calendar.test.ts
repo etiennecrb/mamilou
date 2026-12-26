@@ -339,7 +339,7 @@ async function withConversation(
 ) {
 	const registry = createRegistry();
 	registry.install(calendarExtension(client, { timeZone: ZONE }));
-	const { buildModels } = await import("../src/shared/models.ts");
+	const { buildModels } = await import("../src/agent/build-models.ts");
 	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
 	try {
 		const chat = await harness.commit(

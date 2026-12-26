@@ -5,7 +5,8 @@
 // the keys come in through `ConnectorKeys`.
 
 import { defineDoc, type Tx } from "@earendil-works/pi-durable";
-import { type Language, type MessageKey, TOOL_LABEL_KEYS, t } from "../../i18n.ts";
+import { type MessageKey, TOOL_LABEL_KEYS, t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { mcpExtensionName } from "../../shared/mcp-names.ts";
 import { type Sealed, sameSealed } from "../../shared/seal.ts";
 import { plain } from "../../shared/stored.ts";

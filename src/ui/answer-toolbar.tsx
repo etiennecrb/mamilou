@@ -3,7 +3,8 @@
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { dateFormat } from "./dates.ts";
 import {
 	ArrowUpToLineIcon,

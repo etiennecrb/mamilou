@@ -27,6 +27,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import type { HandedOver, StoredFile } from "../src/extensions/conversations/files.ts";
 import {
@@ -57,7 +58,6 @@ import {
 } from "../src/extensions/sandbox/sandbox-sprite.ts";
 import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { type FileStore, openFileStore } from "../src/shared/file-store.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
 
 const context = BACKGROUND_CONTEXT;

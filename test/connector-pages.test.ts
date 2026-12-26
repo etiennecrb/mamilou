@@ -12,7 +12,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { OwnToolMode } from "../src/extensions/approvals/modes.ts";
 import type { AddedRow, Review } from "../src/extensions/connectors/catalog-model.ts";
 import type { ConnectorSetting } from "../src/extensions/connectors/connector-model.ts";
-import type { Language } from "../src/i18n.ts";
+import type { Language } from "../src/shared/language.ts";
 
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.APP_URL = "http://127.0.0.1:8765";

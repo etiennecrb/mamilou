@@ -38,7 +38,8 @@ import {
 	type Tx,
 	wrapTool,
 } from "@earendil-works/pi-durable";
-import type { Language, MessageKey } from "../../i18n.ts";
+import type { MessageKey } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import { familyAppsMode } from "../cliquet-apps/apps-service.ts";
 import { Catalog, type CatalogState, catalogToolOf, MODES_LISTED, type Mode } from "../connectors/catalog-model.ts";

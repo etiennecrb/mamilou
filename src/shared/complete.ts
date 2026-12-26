@@ -18,7 +18,7 @@ import {
  */
 export type Charge = (message: AssistantMessage) => void;
 
-/** An image a request carries, base64-encoded: a page or a photo, shrunk in the sandbox (`describe.ts`). */
+/** An image a request carries, base64-encoded: a page or a photo, shrunk in the sandbox (`describing.ts`). */
 export type RequestImage = { data: string; mimeType: string };
 
 /**

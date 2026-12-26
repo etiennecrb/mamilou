@@ -3,8 +3,9 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { AssetDetails } from "../extensions/conversations/files.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { isInlineImage } from "../shared/file-type.ts";
+import type { Language } from "../shared/language.ts";
 import { fileUrl } from "./file-link.tsx";
 import { ArtifactCard, DeletedFile, isRemoved } from "./files.tsx";
 import { FileIcon } from "./icons.tsx";

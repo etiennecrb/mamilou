@@ -2,7 +2,7 @@
 // are, outside any commit. `editNotes` (`notes.ts`) stores the result.
 
 import { plain } from "../../shared/stored.ts";
-import { cut, markOf, visible } from "../../shared/text.ts";
+import { cut, markOf, quote, visible } from "../../shared/text.ts";
 import { type Audience, FAMILY, ownerFor } from "../people/people.ts";
 import { unboxed } from "./note-changes.ts";
 import {
@@ -25,7 +25,6 @@ import {
 	NoteError,
 	nameTaken,
 	noteOf,
-	quote,
 	summaryOf,
 	titleOf,
 } from "./note-names.ts";

@@ -12,7 +12,8 @@ import { type CallStates, callStates, firstMessage, retriedErrors } from "../ext
 import type { RequestIds } from "../extensions/conversations/transcript.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { AnswerToolbar, FailedRetry, type Retry } from "./answer-toolbar.tsx";
 import { cardsOf } from "./cards.tsx";
 import { libraryPaths } from "./library.tsx";

@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { noticeKey } from "../../extensions/conversations/steps.ts";
+import type { Limit } from "../../extensions/usage/usage-limits.ts";
 import { type MessageKey, t } from "../../i18n.ts";
 import { audioType, type VoiceAnswer } from "../../shared/voice.ts";
 import { type Context, type Env, languageOf, me, openOn, TRANSCRIBE_PATH } from "../http.ts";
@@ -25,7 +26,12 @@ function secondsOf(header: string | undefined): number | undefined {
  * words. Not 502, though the provider is a gateway's upstream: Cloudflare puts its own page in place of an origin's 502
  * or 504, and the page takes 502 to 504 for a proxy answering in Mamilou's place.
  */
-function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, done: (value: T) => Response): Response {
+function answered<T>(
+	c: Context,
+	answer: VoiceAnswer<T, Limit>,
+	failed: MessageKey,
+	done: (value: T) => Response,
+): Response {
 	switch (answer.status) {
 		case "done":
 			return done(answer.value);

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
 import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
 import { AppsError } from "../src/extensions/cliquet-apps/apps-reach.ts";
@@ -17,7 +18,6 @@ import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
 import { createApp } from "../src/server/app.tsx";
-import { buildModels } from "../src/shared/models.ts";
 import { until } from "./until.ts";
 
 const OWNER = "me@localhost";

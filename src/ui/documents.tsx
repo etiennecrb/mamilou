@@ -4,7 +4,8 @@
 // (app/notes.js) filters them by name and description.
 
 import type { LibraryData } from "../extensions/library/library.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { ErrorAlert } from "./form.tsx";
 import { FolderIcon, UsersIcon } from "./icons.tsx";
 import { LibrarySection } from "./library.tsx";

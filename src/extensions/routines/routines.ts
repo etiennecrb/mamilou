@@ -17,7 +17,7 @@ import {
 	type Harness,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visible, visibleLine } from "../../shared/text.ts";
 import type { Limit } from "../usage/usage-limits.ts";

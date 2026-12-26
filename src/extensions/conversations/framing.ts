@@ -4,6 +4,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import { sentLine } from "../../agent/tools.ts";
+import { formatSize } from "../../shared/file-size.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { isText } from "../../shared/file-type.ts";
 import { entriesOf } from "../../shared/scan.ts";
@@ -12,7 +13,7 @@ import { changeSince, changesText, type NoteChange, type Seen } from "../notes/n
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "../notes/note-model.ts";
 import { NotesSeen, notesFor, readNotes, readVersions } from "../notes/notes.ts";
 import { nameOf, People } from "../people/people.ts";
-import { ATTACHMENTS_DIR, formatSize, type StoredFile } from "./files.ts";
+import { ATTACHMENTS_DIR, type StoredFile } from "./files.ts";
 import { audienceOf, type ThreadState } from "./threads.ts";
 import { lastMessageAt } from "./transcript.ts";
 

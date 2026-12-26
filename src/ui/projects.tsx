@@ -18,7 +18,8 @@ import {
 	type NotesData,
 	notePath,
 } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { activeProjects, lastActive } from "./active-projects.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";

@@ -9,9 +9,9 @@ import {
 	type Extension,
 	type Harness,
 } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
 import { cleanName } from "../../shared/file-names.ts";
 import { type FileStore, isSha } from "../../shared/file-store.ts";
+import type { Language } from "../../shared/language.ts";
 import { Allowed } from "../connectors/connector-model.ts";
 import type { Connectors } from "../connectors/connectors.ts";
 import { BadFile, Files, removedKey, type StoredFile, type Upload } from "../conversations/files.ts";

@@ -5,7 +5,8 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
 import { initialNotes, type Note, type NotesData } from "../extensions/notes/note-model.ts";
-import { assistantName, type Language, t } from "../i18n.ts";
+import { assistantName, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { dayNumber } from "../shared/zone.ts";
 import { activeProjects } from "./active-projects.ts";
 import { dateFormat } from "./dates.ts";

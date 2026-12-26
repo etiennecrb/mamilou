@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Agent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { modeIn } from "../src/extensions/approvals/modes.ts";
@@ -35,7 +36,6 @@ import { mapExtension } from "../src/extensions/maps/map.ts";
 import { offerRunTools, RUN_TOOLS } from "../src/extensions/routines/routines.ts";
 import { createApp } from "../src/server/app.tsx";
 import { mcpExtensionName } from "../src/shared/mcp-names.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";

@@ -13,8 +13,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
-import type { Language } from "../../i18n.ts";
 import { cleanName } from "../../shared/file-names.ts";
+import type { Language } from "../../shared/language.ts";
 import { Files, type StoredFile } from "../conversations/files.ts";
 import { audienceOf, Thread, threadState } from "../conversations/threads.ts";
 import type { Source } from "../notes/note-model.ts";

@@ -21,18 +21,13 @@ import {
 	defineDocFamily,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
 import { freeName, isNumberOf } from "../../shared/file-names.ts";
+import { formatSize } from "../../shared/file-size.ts";
+import type { Language } from "../../shared/language.ts";
+import { cleanDescription } from "../../shared/sentence.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { cut, visible, visibleLine } from "../../shared/text.ts";
-import {
-	Files,
-	formatSize,
-	type LibraryDir,
-	type RemovedFile,
-	type StoredFile,
-	workspacePath,
-} from "../conversations/files.ts";
+import { Files, type LibraryDir, type RemovedFile, type StoredFile, workspacePath } from "../conversations/files.ts";
 import { forgetSource, type Note, type NotesData, type Source } from "../notes/note-model.ts";
 
 export const LIBRARY_OPEN_TOOL = "library_open";
@@ -49,8 +44,6 @@ export function takesLibraryAway(extensions: AgentState["extensions"] | null | u
 	return extensions != null && !Array.isArray(extensions) && (extensions.remove ?? []).includes(LIBRARY_EXTENSION);
 }
 
-/** Longest description of a file, one sentence: the index line it is. */
-export const DESCRIPTION_MAX = 200;
 /** How many earlier versions of a file a library keeps. */
 const VERSIONS_MAX = 10;
 /** How many files the prompt's index lists; `library_open` lists the rest. */
@@ -202,13 +195,6 @@ function fileOf(data: LibraryData, id: number): LibraryFile {
 		throw new LibraryError("There is no such file in the library.");
 	}
 	return file;
-}
-
-/** A description as the index holds it: one visible line, one sentence long at most. */
-export function cleanDescription(text: string): string {
-	// Its ellipsis within the limit.
-	const line = visibleLine(text);
-	return line.length > DESCRIPTION_MAX ? cut(line, DESCRIPTION_MAX - 1) : line;
 }
 
 /**

@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AuthContext } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import { buildModels } from "../src/agent/build-models.ts";
 import type { ModelsSetting } from "../src/config.ts";
-import { buildModels, checkKeys, entryOf, isFaux } from "../src/shared/models.ts";
+import { checkKeys, entryOf, isFaux } from "../src/shared/models.ts";
 
 /** An environment of the test's own: these variables, and no file. Never the process's, which may hold real keys. */
 function environment(variables: Record<string, string> = {}): AuthContext {

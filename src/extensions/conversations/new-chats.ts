@@ -2,7 +2,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, ConversationRecord, Harness } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { firstEntry } from "../../shared/scan.ts";
 import type { Connectors } from "../connectors/connectors.ts";
 import type { librarian } from "../library/librarian.ts";

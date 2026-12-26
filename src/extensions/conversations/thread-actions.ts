@@ -3,7 +3,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryId, Harness } from "@earendil-works/pi-durable";
 import { deleteThreads } from "../../agent/forget.ts";
-import type { Language } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { dropOtherProjects } from "../library/library.ts";
 import { projectNote, readNotes } from "../notes/notes.ts";
 import { LimitReached } from "../usage/caps.ts";

@@ -13,9 +13,9 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { apply } from "@earendil-works/chord/delta";
 import { createRegistry, defineDoc, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { buildModels } from "../src/agent/build-models.ts";
 import { renameStored, STORED_NAMES } from "../src/agent/stored-names.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { namesIn } from "./names.ts";
 import { bothNames, OLDER, type Row, type Rows, rowsOf } from "./older-database.ts";
 

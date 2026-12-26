@@ -3,7 +3,8 @@
 
 import type { Removal, RemovalRefusal, Removed } from "../agent/removal.ts";
 import { appName } from "../extensions/cliquet-apps/apps-model.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { CheckIcon, XIcon } from "./icons.tsx";
 import { type Named, personId } from "./usage-limits.tsx";
 

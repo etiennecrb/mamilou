@@ -17,7 +17,8 @@ import {
 	type ToolRow,
 } from "../extensions/connectors/catalog-model.ts";
 import { connectorCopy } from "../extensions/connectors/connector-model.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";
 import { modeText, waysText } from "./connector-words.ts";
 import { EmptyState } from "./empty.tsx";
