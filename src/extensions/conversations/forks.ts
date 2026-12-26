@@ -8,10 +8,11 @@ import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc
 import { type MessageKey, t } from "../../i18n.ts";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
 import { offersRunTools } from "../routines/routines.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";
-import { cardAnswerOf, decidesCard, isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
+import { cardAnswerOf, isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { firstMessage } from "./steps.ts";
 import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
@@ -26,7 +27,8 @@ const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_paus
 
 /** What the forks are given: what makes them (`fork-making.ts`), and what their versions are read from. */
 type ForkDeps = ForkMakingDeps &
-	ThreadVersionsDeps & {
+	ThreadVersionsDeps &
+	Pick<ConversationsNeeds, "messages"> & {
 		/** Whether conversation `id`'s turn is at rest on its cards: it may be forked then, as when it is over. */
 		rests: (id: ConversationId) => Promise<boolean>;
 		/** The app's own copy of tool `name`, its code; `undefined` for a tool it has none for. */
@@ -81,7 +83,7 @@ export function forkings(deps: ForkDeps) {
 		let answered = false;
 		for await (const later of entriesOf(conversation, { order: "ascending", minEntryId: entry }, context)) {
 			if (isMessageEntry(later)) {
-				return decidesCard(later) ? later.id : at;
+				return deps.messages.decidesCard(later) ? later.id : at;
 			}
 			if (answered && later.kind === "pi.assistant") {
 				return at;

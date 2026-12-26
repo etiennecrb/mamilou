@@ -21,9 +21,11 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { entriesOf } from "../../shared/scan.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
+import type { MessageKinds } from "./message-kinds.ts";
 import { isMessageEntry } from "./message-model.ts";
 import { type Limit, limitNotice, NOTICE, type NoticeData } from "./steps.ts";
-import { payerOf, Thread, type ThreadState, threadOwner } from "./threads.ts";
+import { Thread, type ThreadState, threadOwner } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -125,6 +127,7 @@ async function withdrawLeftovers(
 	tx: Tx,
 	id: ConversationId,
 	refusal: (payer: string | undefined) => Promise<Limit | undefined>,
+	payerOf: MessageKinds["payerOf"],
 	owner: string,
 	at: number,
 ): Promise<void> {
@@ -167,7 +170,7 @@ export async function limitAfter(
 }
 
 /** What a withholding works with: the open Harness, and the family's limits. */
-export type WithholdingDeps = {
+export type WithholdingDeps = Pick<ConversationsNeeds, "messages"> & {
 	harness: Harness;
 	/** The Harness clock. */
 	now(): number;
@@ -183,7 +186,7 @@ export type WithholdingDeps = {
 	owner: string;
 };
 
-export function withholding({ harness, now, limits, owner }: WithholdingDeps) {
+export function withholding({ harness, now, limits, owner, messages }: WithholdingDeps) {
 	/**
 	 * Before an input goes to conversation `conversation`: the inputs a failed run left queued there, which its run would
 	 * place first, are judged as a run's end judges them (`withdrawLeftovers`), so a capped person's never reaches the
@@ -197,7 +200,7 @@ export function withholding({ harness, now, limits, owner }: WithholdingDeps) {
 		await limits.recorded();
 		await harness.commit(async (tx) => {
 			const refusal = (payer: string | undefined) => limits.refusalIn(tx, conversation.id, payer);
-			await withdrawLeftovers(tx, conversation.id, refusal, owner, now());
+			await withdrawLeftovers(tx, conversation.id, refusal, messages.payerOf, owner, now());
 		}, context);
 	}
 

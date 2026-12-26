@@ -6,11 +6,13 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type {
 	Conversation,
 	ConversationId,
+	EntryRecord,
 	JsonObject,
 	TaskId,
 	ToolRegistration,
 	Tx,
 } from "@earendil-works/pi-durable";
+import type { Charge } from "../../shared/complete.ts";
 
 /**
  * Who allows a tool's calls: nobody can (`never`), each waits for a person (`ask`), a judge says which wait (`auto`),
@@ -120,6 +122,13 @@ export type ApprovalsNeeds = {
 	settable: (tx: Tx, group: string) => Promise<readonly { name: string; label: string }[] | "gone" | "family">;
 	/** Judges a call on auto mode; without a verdict (`undefined`), the call asks. */
 	judge: (call: JudgedCall, context: Context) => Promise<Verdict | undefined>;
+	/**
+	 * What a person typed in entry `entry` of a conversation, which is all the judge takes for their words: `undefined`
+	 * for any other entry, such as an answer on a card, whose words the model or the app wrote.
+	 */
+	typed: (entry: EntryRecord) => string | undefined;
+	/** What a judgement made in conversation `id` is charged with. */
+	chargeJudge: (id: ConversationId) => Charge;
 	/**
 	 * Whether a limit keeps `person`'s answer to call `call` from the model: the card then stays open, and the app says
 	 * why. Asked before anything is written.

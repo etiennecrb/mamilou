@@ -13,12 +13,7 @@ import { type Charge, completeText } from "../../shared/complete.ts";
 import { entriesOf } from "../../shared/scan.ts";
 import { cleanAnswer, cut } from "../../shared/text.ts";
 import { addressKey, WEB_FETCH_TOOL, WEB_TOOLS, webSourcesOf } from "../../shared/web.ts";
-import { MESSAGE } from "../conversations/message-model.ts";
-import { textOfUserEntry } from "../conversations/said.ts";
-import { firstMessage } from "../conversations/steps.ts";
-import { ROUTINE_MESSAGE, type RoutineMessageData } from "../routines/routines.ts";
-import type { Charger } from "../usage/charging.ts";
-import type { JudgedCall, Verdict } from "./approvals-needs.ts";
+import type { ApprovalsNeeds, JudgedCall, Verdict } from "./approvals-needs.ts";
 
 /** How long the judge may take before the call waits on a card instead. */
 const GUARD_TIMEOUT_MS = 10_000;
@@ -209,7 +204,7 @@ const READ_MAX = 400;
  * decision carries text the model or the app wrote. Only a search's results count as found: a fetched page's body could
  * list any address it likes.
  */
-async function readFor(harness: Harness, id: ConversationId, context: Context) {
+async function readFor({ harness, typed }: Pick<GuardDeps, "harness" | "typed">, id: ConversationId, context: Context) {
 	const messages: string[] = [];
 	const found = new Set<string>();
 	const conversation = await harness.conversation(id, context);
@@ -217,12 +212,11 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 		return { messages, found };
 	}
 	for await (const entry of entriesOf(conversation, { order: "descending" }, context, READ_MAX)) {
-		if (entry.kind === ROUTINE_MESSAGE) {
-			messages.unshift((entry.data as RoutineMessageData).prompt);
-		} else if (entry.kind === MESSAGE) {
-			messages.unshift(textOfUserEntry(entry));
+		const words = typed(entry);
+		if (words !== undefined) {
+			messages.unshift(words);
 		}
-		const result = firstMessage(entry, "toolResult");
+		const result = entry.model?.find((message) => message.role === "toolResult");
 		if (result?.toolName.startsWith(WEB_TOOLS) === true && result.toolName !== WEB_FETCH_TOOL) {
 			for (const source of webSourcesOf(contentText(result.content, "\n"))) {
 				const key = addressKey(source.url);
@@ -236,21 +230,26 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 }
 
 /**
- * What the guard works with: the Harness, the models and the judge's model, the app's closing signal, and the ledger's
- * charge, which bills a judgement to its conversation.
+ * What the guard works with: the Harness, the models and the judge's model, the app's closing signal, what a person
+ * typed and what a judgement is charged with.
  */
-type GuardDeps = { harness: Harness; models: Models; model: Model<Api>; closing: AbortSignal; charge: Charger };
+type GuardDeps = Pick<ApprovalsNeeds, "typed" | "chargeJudge"> & {
+	harness: Harness;
+	models: Models;
+	model: Model<Api>;
+	closing: AbortSignal;
+};
 
 /**
  * Auto mode's screen of `call`: allowed without a request when it only sends addresses a search listed, otherwise as
  * the judge says, from the person's own words; `undefined` when it gave no verdict.
  */
 export async function screen(deps: GuardDeps, call: JudgedCall, context: Context): Promise<Verdict | undefined> {
-	const { messages, found } = await readFor(deps.harness, call.conversationId, context);
+	const { messages, found } = await readFor(deps, call.conversationId, context);
 	if (onlyFoundAddresses(call.arguments, found, call.declared)) {
 		return { decision: "allow" };
 	}
 	const signals = [deps.closing, ...(context.abortSignal === undefined ? [] : [context.abortSignal])];
-	const charge = deps.charge("guard", { conversation: call.conversationId });
+	const charge = deps.chargeJudge(call.conversationId);
 	return judge(deps.models, deps.model, { messages, tool: call.tool, arguments: call.arguments }, signals, charge);
 }

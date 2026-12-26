@@ -8,17 +8,16 @@ import { type Charge, completeText } from "../../shared/complete.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { cleanAnswer, oneLine } from "../../shared/text.ts";
 import type { Charger } from "../usage/charging.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
 import {
+	type CallKinds,
 	callStates,
 	callStepId,
 	firstMessage,
 	GROUP_MIN,
 	groupId,
-	isCard,
 	isScreen,
-	isShown,
-	isStep,
 	letRun,
 	NOTICE,
 	ranCall,
@@ -115,7 +114,7 @@ async function generateRecap(
 export const RECAP_TIMEOUT_MS = 20_000;
 
 /** What a recap is asked of, and how what it costs and what fails is told. */
-type RecapsDeps = {
+type RecapsDeps = Pick<ConversationsNeeds, "calls"> & {
 	models: Models;
 	model: Model<Api>;
 	charge: Charger;
@@ -135,7 +134,7 @@ type NamedStep = { id: string; step: StepSummary };
  * file, a screen's chip, a response that stopped or failed, a notice, and the answer to a card, which the call it let run
  * goes under, end a group. One is empty where two ends meet.
  */
-function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
+function stepGroups(entries: readonly EntryRecord[], { isCard, isShown, isStep }: CallKinds): NamedStep[][] {
 	const hidden = retriedErrors(entries);
 	const calls = callStates(entries);
 	const results = new Map<string, string>();
@@ -189,7 +188,7 @@ function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
 	return groups;
 }
 
-export function recaps({ models, model, charge, payerLeaves, closing, logFailure }: RecapsDeps) {
+export function recaps({ models, model, charge, payerLeaves, closing, logFailure, calls }: RecapsDeps) {
 	/**
 	 * Name each group of steps in a turn that has just been answered, from its message (`from`) to its answer (`to`):
 	 * one recap request per group of at least GROUP_MIN steps (`stepGroups`), its phrase written as a
@@ -202,7 +201,7 @@ export function recaps({ models, model, charge, payerLeaves, closing, logFailure
 		const read = await turnEntries(conversation, from, to);
 		// A message steered into the run starts a turn of its own on the page, which its own submission recaps.
 		const next = read.findIndex((entry) => entry.id !== from && isMessageEntry(entry));
-		for (const steps of stepGroups(next === -1 ? read : read.slice(0, next))) {
+		for (const steps of stepGroups(next === -1 ? read : read.slice(0, next), calls)) {
 			const first = steps[0];
 			if (first === undefined || steps.length < GROUP_MIN) {
 				continue;

@@ -2,7 +2,6 @@
 // other entries stand for the person's message. The interface reads this module, so it reaches no configuration.
 
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { SCREEN_MESSAGE } from "../cliquet-apps/apps-model.ts";
 import type { StoredFile } from "./files.ts";
 
 /**
@@ -54,12 +53,6 @@ export function isMessageEntry(entry: Pick<EntryRecord, "kind" | "data" | "model
 		(!entry.kind.startsWith("pi.") &&
 			(entry.model?.some((message) => message.role === "user") === true || withheldAt(entry) !== undefined))
 	);
-}
-
-/** Whether an entry is a person's answer to a card as a message of its own, from before the cards waited in their turn. */
-export function decidesCard(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {
-	const { call } = (entry.data ?? {}) as { call?: unknown };
-	return isMessageEntry(entry) && entry.kind !== SCREEN_MESSAGE && typeof call === "string";
 }
 
 /** How a person answered the card of call `call`, while its turn waited: the line of the transcript says it. */

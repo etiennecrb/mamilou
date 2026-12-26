@@ -98,6 +98,7 @@ import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { collectIntoProject, dropOtherProjects, libraryNeeds } from "./library-needs.ts";
+import { calls, messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
 import { type PanelContext, panels } from "./panel.ts";
@@ -210,7 +211,7 @@ export async function openAgent(
 			harness: () => harness,
 			models: () => choices,
 			connectors: () => keeper,
-			messenger: () => messages,
+			messenger: () => messaging,
 			cards: () => cards,
 			questionWaiting: (id) => questionWaiting(id),
 			notifications: () => notifications,
@@ -250,7 +251,7 @@ export async function openAgent(
 			appsInstalled: () => serviceTools.service() !== undefined,
 			carryOut: (proposal, choice, card) => routines.carryOut(proposal, choice, card),
 			brings: (skill, api) => brings(skill, api),
-			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
+			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone, messages }),
 		},
 	});
 
@@ -316,7 +317,14 @@ export async function openAgent(
 				setByEach,
 				judge: (call, callContext) =>
 					screen(
-						{ harness, models, model: roles.guard.model, closing: closing.signal, charge: costs.charge },
+						{
+							harness,
+							models,
+							model: roles.guard.model,
+							closing: closing.signal,
+							typed: typedIn,
+							chargeJudge: (conversation) => costs.charge("guard", { conversation }),
+						},
 						call,
 						callContext,
 					),
@@ -416,7 +424,7 @@ export async function openAgent(
 	// What commits store, for the pages and the times each conversation was last written in (`subscriptions.ts`).
 	const watched = subscriptions(harness, host);
 	// Whose each conversation is, who reads it, what it is called and when it was last written in (`conversations.ts`).
-	const reads = conversations({ harness, now, onCommit: watched.onCommit });
+	const reads = conversations({ harness, now, onCommit: watched.onCommit, messages });
 	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
 	const { titleOf, lastMessageOf } = reads;
 	/** Tells `person`, who answered a card of `conversation`, how its turn ends. */
@@ -482,6 +490,7 @@ export async function openAgent(
 	});
 	// The forks of conversations: branches, and the versions of a thread (`forks.ts`).
 	const forks = forkings({
+		messages,
 		harness,
 		context,
 		now,
@@ -593,7 +602,9 @@ export async function openAgent(
 	const sentFiles = uploads({ store, computer, modelOf: (entry) => entryOf(built, entry).model });
 	const { describeUpload, refusalOf, upload } = sentFiles;
 	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
-	const messages = messenger({
+	const messaging = messenger({
+		messages,
+		calls,
 		harness,
 		store,
 		now,
@@ -621,7 +632,7 @@ export async function openAgent(
 			cardsClosed: cards.wake,
 		},
 	});
-	const { sendMessage, sendDecision, withheld, limitOn, framedAnswer, steer, watchAnswered, watchResumed } = messages;
+	const { sendMessage, sendDecision, withheld, limitOn, framedAnswer, steer, watchAnswered, watchResumed } = messaging;
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
 	// from would be, when the person reads it, else against this month's caps alone.
 	const voicesOf = voices({
