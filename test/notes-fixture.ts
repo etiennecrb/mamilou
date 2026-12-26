@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { buildModels } from "../src/agent/build-models.ts";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
 import { initialNotes, type NotesData, type Source } from "../src/extensions/notes/note-model.ts";
@@ -45,7 +46,7 @@ export const filmsOf = (data: NotesData) => data.notes.find((note) => note.title
 
 /** The notes extension's tool named `name`. */
 export function noteTool(name: string) {
-	const tool = (notesExtension().tools ?? []).find((candidate) => candidate.name === name);
+	const tool = (notesExtension(notesNeeds).tools ?? []).find((candidate) => candidate.name === name);
 	assert.ok(tool);
 	return tool;
 }
@@ -57,7 +58,7 @@ export async function opened(
 	run: (harness: Harness) => Promise<void>,
 ) {
 	const registry = createRegistry();
-	registry.install(notesExtension());
+	registry.install(notesExtension(notesNeeds));
 	for (const extension of extensions) {
 		registry.install(extension);
 	}

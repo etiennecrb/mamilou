@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, type Harness } from "@earendil-works/pi-durable";
 import { forgetAtStart, forgetConversations } from "../src/agent/forget.ts";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import type { StoredFile } from "../src/extensions/conversations/files.ts";
 import { openDatabase, Thread } from "../src/extensions/conversations/threads.ts";
 import {
@@ -90,7 +91,8 @@ async function withDatabase(run: (harness: Harness, disk: OnDisk) => Promise<voi
 test("a link to a conversation that is not there is refused, and forgetting one makes its links plain text everywhere", async () => {
 	await withHarness(async (harness) => {
 		const [kept, gone] = await twoConversations(harness);
-		const edit = (change: NoteEdit, by: Source) => harness.commit((tx) => editNotes(tx, change, by, ME), context);
+		const edit = (change: NoteEdit, by: Source) =>
+			harness.commit((tx) => editNotes(tx, change, by, ME, notesNeeds.hasPage), context);
 		await assert.rejects(
 			edit({ note: "Family", append: "- Likes tea ([why](/c/999))" }, chat(kept)),
 			/no conversation \/c\/999/,
@@ -149,7 +151,8 @@ test("deleting a conversation drops every stored revision that named it, and a n
 		// Opened as the app opens its database, which overwrites what it drops.
 		assert.equal((await db.get<{ secure_delete: number }>("PRAGMA secure_delete"))?.secure_delete, 1);
 		const [kept, gone] = await twoConversations(harness);
-		const edit = (change: NoteEdit, by: Source) => harness.commit((tx) => editNotes(tx, change, by, ME), context);
+		const edit = (change: NoteEdit, by: Source) =>
+			harness.commit((tx) => editNotes(tx, change, by, ME, notesNeeds.hasPage), context);
 		await edit({ note: "Family", append: "- Likes tea" }, chat(kept, 1_000));
 		await edit({ note: "Family", append: `- Hates long flights ([why](/c/${gone}))` }, chat(gone, 2_000));
 		const kitchen = (await edit({ note: "Kitchen", create: true, summary: "The kitchen.", project: true }, page(3_000)))
@@ -243,7 +246,8 @@ test("deleting a conversation drops every stored revision that named it, and a n
 
 test("a document deleted from a library, or with its project's note, leaves its name in no stored revision", async () => {
 	await withDatabase(async (harness, { path }) => {
-		const edit = (change: NoteEdit, at: number) => harness.commit((tx) => editNotes(tx, change, page(at), ME), context);
+		const edit = (change: NoteEdit, at: number) =>
+			harness.commit((tx) => editNotes(tx, change, page(at), ME, notesNeeds.hasPage), context);
 		const kitchen = (await edit({ note: "Kitchen", create: true, summary: "The kitchen.", project: true }, 1_000)).note;
 		const change = (by: Parameters<typeof writeLibrary>[2]) =>
 			harness.commit((tx) => writeLibrary(tx, kitchen.id, by), context);
@@ -380,10 +384,13 @@ test("a note edit that commits after its conversation was deleted names neither 
 
 test("only a note in the trash is deleted for good, with its versions", async () => {
 	await withHarness(async (harness) => {
-		await harness.commit((tx) => editNotes(tx, { ...films }, chat(3, 1_000), ME), context);
+		await harness.commit((tx) => editNotes(tx, { ...films }, chat(3, 1_000), ME, notesNeeds.hasPage), context);
 		const id = (await readNotes(harness, context)).notes.at(-1)?.id ?? 0;
 		assert.deepEqual(await harness.commit((tx) => purgeNotes(tx, [id]), context), []);
-		await harness.commit((tx) => editNotes(tx, { note: `#${id}`, state: "trashed" }, page(2_000), ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, { note: `#${id}`, state: "trashed" }, page(2_000), ME, notesNeeds.hasPage),
+			context,
+		);
 		assert.equal((await readVersions(harness, id, context)).length, 1);
 		assert.deepEqual(await harness.commit((tx) => purgeNotes(tx, [id]), context), [id]);
 		assert.equal((await readNotes(harness, context)).notes.length, 1, "Family is left");

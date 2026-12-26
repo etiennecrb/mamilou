@@ -29,6 +29,7 @@ import {
 	shareFromChip,
 	undoEdit,
 } from "./notes.ts";
+import type { NotesNeeds } from "./notes-needs.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -99,12 +100,14 @@ type NotebookDeps = {
 	ownThread: Conversations["ownThread"];
 	/** The same, for what everyone who reads it does. */
 	readThread: Conversations["readThread"];
+	/** Whether a conversation has a page a note may link (`NotesNeeds`). */
+	hasPage: NotesNeeds["hasPage"];
 	/** Tidies a project's summary in the background (`project-summary.ts`). */
 	tidyProject(note: number): void;
 };
 
 export function notebook(deps: NotebookDeps) {
-	const { harness, computer, ownThread, readThread, tidyProject } = deps;
+	const { harness, computer, ownThread, readThread, hasPage, tidyProject } = deps;
 	return {
 		/**
 		 * What `person` does with notes and projects: `visibleNotes` are those they read, and `by` says a change is
@@ -142,7 +145,7 @@ export function notebook(deps: NotebookDeps) {
 					/** A change from the page. A project's summary they wrote is then tidied, in the background. */
 					async edit(edit: NoteEdit) {
 						const before = await readNotes(harness, context);
-						const result = await harness.commit((tx) => editNotes(tx, edit, by(), audience), context);
+						const result = await harness.commit((tx) => editNotes(tx, edit, by(), audience, hasPage), context);
 						// Only a summary they changed: one they left alone stays as it is.
 						const was = before.notes.find((note) => note.id === result.note.id)?.summary;
 						if (result.note.project === true && result.note.summary !== was) {
@@ -169,7 +172,7 @@ export function notebook(deps: NotebookDeps) {
 					 */
 					async share(id: number): Promise<void> {
 						await harness.commit(async (tx) => {
-							const result = await editNotes(tx, { note: `#${id}`, family: true }, by(), audience);
+							const result = await editNotes(tx, { note: `#${id}`, family: true }, by(), audience, hasPage);
 							if (result.note.project !== true) {
 								return;
 							}
@@ -229,7 +232,8 @@ export function notebook(deps: NotebookDeps) {
 					async create(title: string, summary: string): Promise<number> {
 						const words = summary.trim() === "" ? title : summary;
 						const result = await harness.commit(
-							(tx) => editNotes(tx, { note: title, create: true, summary: words, project: true }, by(), audience),
+							(tx) =>
+								editNotes(tx, { note: title, create: true, summary: words, project: true }, by(), audience, hasPage),
 							context,
 						);
 						tidyProject(result.note.id);
@@ -284,6 +288,7 @@ export function notebook(deps: NotebookDeps) {
 									{ note: `#${id}`, project: true, state: archived ? "archived" : "active" },
 									by(),
 									audience,
+									hasPage,
 								),
 							context,
 						);
@@ -303,6 +308,7 @@ export function notebook(deps: NotebookDeps) {
 								{ note: `#${id}`, project: false, ...(trashNote ? { state: "trashed" as const } : {}) },
 								by(),
 								audience,
+								hasPage,
 							);
 							await endProjects(tx, [id]);
 						}, context);

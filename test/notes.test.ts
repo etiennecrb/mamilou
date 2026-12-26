@@ -12,11 +12,12 @@ import { createRegistry, defineDoc, defineDocFamily, Harness, type JsonObject } 
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { buildModels } from "../src/agent/build-models.ts";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { CONVERSATION_SEARCH_TOOL } from "../src/extensions/conversations/conversation-search.ts";
 import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
 import { noteFromV1 } from "../src/extensions/notes/note-migrations.ts";
 import {
-	CONVERSATION_SEARCH_TOOL,
 	initialNotes,
 	NOTE_SEARCH_TOOL,
 	NOTE_TITLE_MAX,
@@ -284,7 +285,7 @@ test("the prompt holds Family whole with its revision, and the index, without wh
 		{ note: "Japan trip", create: true, summary: "Planning April." },
 		{ note: "Japan trip", state: "archived" },
 	]);
-	const prompt = notesPrompt(data);
+	const prompt = notesPrompt(data, FAMILY, notesNeeds.tools);
 	assert.ok(!prompt.includes("## You"), "there is no You any more");
 	assert.match(prompt, /## Family \(revision 2, 27 of 6000 characters\)\n- Marie is allergic to nuts/);
 	assert.match(prompt, /- Films to watch \(#\d+, also called movies\): Films we want to see together\./);
@@ -292,12 +293,15 @@ test("the prompt holds Family whole with its revision, and the index, without wh
 	assert.ok(!prompt.includes("Japan"));
 	// Adding to a topic changes nothing the prompt shows, so its cache holds; a change to Family does.
 	const more = applyEdit(data, { note: "Films to watch", append: "- [ ] Alien" }, chat(3)).data;
-	assert.equal(notesPrompt(more), prompt);
-	assert.notEqual(notesPrompt(applyEdit(more, { note: "Family", append: "- Tea" }, chat(3)).data), prompt);
+	assert.equal(notesPrompt(more, FAMILY, notesNeeds.tools), prompt);
+	assert.notEqual(
+		notesPrompt(applyEdit(more, { note: "Family", append: "- Tea" }, chat(3)).data, FAMILY, notesNeeds.tools),
+		prompt,
+	);
 });
 
 test("the prompt has days kept as dates, and a dated to-do's reminder proposed by its real tool only after a yes", () => {
-	const prompt = notesPrompt(initialNotes());
+	const prompt = notesPrompt(initialNotes(), FAMILY, notesNeeds.tools);
 	assert.match(prompt, /as its date, from the <context> block[^\n]*never "tomorrow"/);
 	assert.match(
 		prompt,
@@ -308,7 +312,7 @@ test("the prompt has days kept as dates, and a dated to-do's reminder proposed b
 });
 
 test("the prompt asks to search the notes before saving a fact or starting a note, and shows a fact found and changed there", () => {
-	const prompt = notesPrompt(initialNotes());
+	const prompt = notesPrompt(initialNotes(), FAMILY, notesNeeds.tools);
 	const rule = prompt.indexOf(
 		`- Before you save a fact that may already be in a note, and before you start a note, search the notes' text with ${NOTE_SEARCH_TOOL}: when a note already holds it, change it there or link that note`,
 	);
@@ -322,7 +326,7 @@ test("the prompt asks to search the notes before saving a fact or starting a not
 });
 
 test("the prompt asks to search past conversations for something said before that no note holds, and shows it", () => {
-	const prompt = notesPrompt(initialNotes());
+	const prompt = notesPrompt(initialNotes(), FAMILY, notesNeeds.tools);
 	const exam = prompt.indexOf(`- "Léo's exam moved to 4 April"`);
 	const example = prompt.indexOf(
 		`- "Book the place Marie mentioned for her birthday": no note holds it, so search past conversations for "birthday|anniversaire" with ${CONVERSATION_SEARCH_TOOL}, find "For my birthday I'd love the Little Owl" that Marie wrote in a conversation shared with the family, add "- Place: the Little Owl, Marie's wish" to the note on her birthday, as it is what someone said, then answer.`,
@@ -409,7 +413,7 @@ test("notes stored as lists of items open as Markdown, with their versions, and 
 	await old.close(context);
 
 	const registry = createRegistry();
-	registry.install(notesExtension());
+	registry.install(notesExtension(notesNeeds));
 	const harness = await Harness.open(await storage(), { models: buildModels(FAUX_MODELS).models, registry }, context);
 	try {
 		const data = await readNotes(harness, context);
@@ -424,7 +428,10 @@ test("notes stored as lists of items open as Markdown, with their versions, and 
 		assert.equal(data.notes[1]?.owner, undefined);
 		assert.equal(notesFor(data, FAMILY).notes.length, 1, "a shared conversation does not see it");
 		assert.equal((await readVersions(harness, 1, context))[0]?.note.body, "");
-		await harness.commit((tx) => editNotes(tx, { note: "You", append: "- Tea" }, chat(4, 5_000), ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, { note: "You", append: "- Tea" }, chat(4, 5_000), ME, notesNeeds.hasPage),
+			context,
+		);
 		assert.equal((await readNotes(harness, context)).notes[0]?.body, "- Prefers short answers\n\n- Tea");
 		assert.equal((await readVersions(harness, 1, context)).length, 2);
 	} finally {
@@ -462,9 +469,9 @@ test("a person sees their own notes and the family's, a shared conversation only
 		NoteError,
 	);
 	// The index of a private conversation marks the family's notes; a shared one's holds no one's own.
-	assert.match(notesPrompt(notesFor(data, ME), ME), /- Films to watch \(#\d+, the family's\): /);
-	assert.match(notesPrompt(notesFor(data, ME), ME), /- Gift ideas \(#\d+\): For Marie's birthday\./);
-	assert.doesNotMatch(notesPrompt(notesFor(data, FAMILY), FAMILY), /Gift ideas/);
+	assert.match(notesPrompt(notesFor(data, ME), ME, notesNeeds.tools), /- Films to watch \(#\d+, the family's\): /);
+	assert.match(notesPrompt(notesFor(data, ME), ME, notesNeeds.tools), /- Gift ideas \(#\d+\): For Marie's birthday\./);
+	assert.doesNotMatch(notesPrompt(notesFor(data, FAMILY), FAMILY, notesNeeds.tools), /Gift ideas/);
 });
 
 test("a name that a person's own note and the family's both answer to is their own, whichever came first", () => {
@@ -481,7 +488,7 @@ test("a name that a person's own note and the family's both answer to is their o
 test("a note keeps the names it has when another answers to one: what a person writes in theirs never goes to the family's", async () => {
 	await withHarness(async (harness) => {
 		const edit = (asked: NoteEdit, at: number, audience: Audience = ME) =>
-			harness.commit((tx) => editNotes(tx, asked, chat(3, at), audience), context);
+			harness.commit((tx) => editNotes(tx, asked, chat(3, at), audience, notesNeeds.hasPage), context);
 		const { note: own } = await edit(
 			{ note: "My health", create: true, summary: "My tests.", aliases: ["Health"], append: "- a first line" },
 			1_000,
@@ -521,16 +528,27 @@ test("a note given to the family keeps what it said while it was private from ev
 	await withHarness(async (harness) => {
 		const owned = (at: number): Source => ({ ...page(at), person: OWNER });
 		await harness.commit(
-			(tx) => editNotes(tx, { ...films, append: "- [ ] Dune\n- Surprise for Marie" }, chat(3, 1_000), ME),
+			(tx) =>
+				editNotes(tx, { ...films, append: "- [ ] Dune\n- Surprise for Marie" }, chat(3, 1_000), ME, notesNeeds.hasPage),
 			context,
 		);
 		const id = (await readNotes(harness, context)).notes.at(-1)?.id ?? 0;
 		// The owner takes the private line out on the page, then gives the note to the family.
 		await harness.commit(
-			(tx) => editNotes(tx, { note: `#${id}`, replace: [{ old: "- Surprise for Marie", new: "" }] }, owned(2_000), ME),
+			(tx) =>
+				editNotes(
+					tx,
+					{ note: `#${id}`, replace: [{ old: "- Surprise for Marie", new: "" }] },
+					owned(2_000),
+					ME,
+					notesNeeds.hasPage,
+				),
 			context,
 		);
-		await harness.commit((tx) => editNotes(tx, { note: `#${id}`, family: true }, owned(3_000), ME), context);
+		await harness.commit(
+			(tx) => editNotes(tx, { note: `#${id}`, family: true }, owned(3_000), ME, notesNeeds.hasPage),
+			context,
+		);
 		const versions = await readVersions(harness, id, context);
 		const secret = versions.find((version) => version.note.body.includes("Surprise"));
 		assert.ok(secret, "the history holds the line its owner took out");

@@ -24,12 +24,14 @@ import { openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
-import { conversationSearchExtension } from "../src/extensions/conversations/conversation-search.ts";
+import {
+	CONVERSATION_SEARCH_TOOL,
+	conversationSearchExtension,
+} from "../src/extensions/conversations/conversation-search.ts";
 import { isMessageEntry, MESSAGE } from "../src/extensions/conversations/message-model.ts";
 import { firstMessage } from "../src/extensions/conversations/steps.ts";
 import { Fork, Thread, Title } from "../src/extensions/conversations/threads.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
-import { CONVERSATION_SEARCH_TOOL } from "../src/extensions/notes/note-model.ts";
 import { People } from "../src/extensions/people/people.ts";
 import { ANSWER } from "../src/extensions/questions/ask.ts";
 import { ROUTINE_MESSAGE } from "../src/extensions/routines/routines.ts";

@@ -12,6 +12,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { buildModels } from "../src/agent/build-models.ts";
 import { forgetConversations } from "../src/agent/forget.ts";
+import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { openDatabase } from "../src/extensions/conversations/threads.ts";
 import { addToLibrary, Library, setDescription, writeLibrary } from "../src/extensions/library/library.ts";
@@ -55,7 +56,7 @@ async function withDatabase(run: (harness: Harness, path: string) => Promise<voi
 
 /** One edit of the notes for `audience`, in a commit of its own. Returns the note's id. */
 async function edit(harness: Harness, change: NoteEdit, by: Source, audience: Audience): Promise<number> {
-	return (await harness.commit((tx) => editNotes(tx, change, by, audience), context)).note.id;
+	return (await harness.commit((tx) => editNotes(tx, change, by, audience, notesNeeds.hasPage), context)).note.id;
 }
 
 /** One change of library `note`, in a commit of its own. */

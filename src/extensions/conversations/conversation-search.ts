@@ -53,7 +53,6 @@ import {
 } from "../../shared/grep.ts";
 import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
-import { CONVERSATION_SEARCH_TOOL } from "../notes/note-model.ts";
 import { nameOf, People } from "../people/people.ts";
 import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { openingTitle, textOfUserEntry } from "./said.ts";
@@ -71,6 +70,9 @@ import {
 	versionRoot,
 } from "./threads.ts";
 import { withheldAt } from "./withholding.ts";
+
+/** The search of what people wrote in past conversations, by the name the model calls it by. */
+export const CONVERSATION_SEARCH_TOOL = "conversation_search";
 
 /**
  * How long a search may run, on the Harness's clock, listing the conversations included: longer than note_search's,
