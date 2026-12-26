@@ -55,6 +55,9 @@ export const People = defineDoc<PeopleData>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say what people are called, and their pictures. */
+export const PEOPLE_KEPT_IN: readonly string[] = [People.definition.kind];
+
 /** What people are called, and their pictures. */
 export async function readPeople(read: Pick<Harness, "snapshot">, context: Context): Promise<PeopleData> {
 	return (await read.snapshot(People, context)) ?? People.definition.initial();

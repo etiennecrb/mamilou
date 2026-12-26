@@ -58,6 +58,9 @@ export const Modes = defineDoc<ModesData>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say the modes of the tools, set or proposed. */
+export const MODES_KEPT_IN: readonly string[] = [Modes.definition.kind];
+
 /** What `modes` says of tool `name`: `undefined` when it says nothing, Never when what it says is no mode. */
 function setIn(modes: Readonly<Record<string, Mode>> | undefined, name: string): Mode | undefined {
 	if (modes === undefined || !Object.hasOwn(modes, name)) {

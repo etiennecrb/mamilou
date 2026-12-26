@@ -112,6 +112,9 @@ export const Files = defineDoc<ConversationFiles>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say which files a conversation lists. */
+export const FILES_KEPT_IN: readonly string[] = [Files.definition.kind];
+
 /** The files conversation `id` lists, as `read` has them. */
 export async function listedFiles(
 	read: Pick<DocumentReader, "snapshot">,

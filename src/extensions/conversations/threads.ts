@@ -133,6 +133,9 @@ export const Thread = defineDoc<ThreadState>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say what a conversation is called, whose it is and how each person lists it. */
+export const THREADS_KEPT_IN: readonly string[] = [Title.definition.kind, Thread.definition.kind];
+
 /** Conversation `id`'s thread, as `read` stores it: as every thread starts while it stores none. */
 export async function threadState(
 	read: Pick<Harness, "snapshot">,

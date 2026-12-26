@@ -19,6 +19,9 @@ export const Allowances = defineDoc<{ tools: Record<string, Allowance> }>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say which tools are allowed in a conversation. */
+export const ALLOWANCES_KEPT_IN: readonly string[] = [Allowances.definition.kind];
+
 /** The tools allowed for the rest of conversation `id`, by name, as `read` has them. */
 export async function allowedTools(
 	read: Pick<DocumentReader, "snapshot">,
