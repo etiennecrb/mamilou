@@ -23,6 +23,7 @@ import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { inputOf, summaryOf } from "./message-kinds.ts";
 import { MESSAGE, type MessageData, type ModelSwitch } from "./message-model.ts";
+import { joinsTurn } from "./own-turn.ts";
 import { storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, sentBefore } from "./transcript.ts";
@@ -174,9 +175,8 @@ export function messenger(deps: MessengerDeps) {
 
 	/**
 	 * Inside a commit, before its first table write, the cards the turn under way in conversation `id` waits on, for
-	 * input `entry`, written instead of an answer. The turn reads it (`steer`) when it is of the person that turn is for.
-	 * Another's must not run with that person's rights, nor on their budget: it starts a run of its own next
-	 * (`followUp`), as does anyone's in the family's own run. `undefined` when no card is open.
+	 * input `entry`, written instead of an answer. The turn reads it (`steer`) when it is of the person that turn is for,
+	 * and any other starts a run of its own next (`followUp`, `joinsTurn`). `undefined` when no card is open.
 	 */
 	async function openCards(
 		tx: Tx,
@@ -187,10 +187,7 @@ export function messenger(deps: MessengerDeps) {
 		if (cards === undefined) {
 			return undefined;
 		}
-		const first = (await tx.doc(LiveDoc, id)).run?.first;
-		const whose = threadOwner(await tx.doc(Thread, id));
-		const started = first === undefined ? undefined : await tx.entry(first);
-		const apart = payerOf(started, whose) !== payerOf(entry, whose);
+		const apart = !(await joinsTurn(tx, id, deps.messages))(entry);
 		return { rests: cards.rests, close: () => cards.close(apart), whenBusy: apart ? "followUp" : "steer" };
 	}
 

@@ -15,12 +15,12 @@ import { Decision } from "./gate.ts";
 const context = BACKGROUND_CONTEXT;
 
 /** What the decisions work with: the open Harness, its clock, and what the app gives, the rules being the gate's. */
-type DecisionsDeps = Pick<ApprovalsNeeds, "rules" | "withheld" | "answered"> & {
+type DecisionsDeps = Pick<ApprovalsNeeds, "rules" | "withheld" | "answered" | "joinsTurn"> & {
 	harness: Harness;
 	now: () => number;
 };
 
-export function decisions({ harness, now, rules, withheld, answered }: DecisionsDeps) {
+export function decisions({ harness, now, rules, withheld, answered, joinsTurn }: DecisionsDeps) {
 	/** The calls of conversation `id` that wait for an answer now, by their id. */
 	async function open(id: ConversationId): Promise<Map<string, AskedCall>> {
 		const [asked, live] = await Promise.all([
@@ -30,10 +30,13 @@ export function decisions({ harness, now, rules, withheld, answered }: Decisions
 		return openCalls(asked?.calls, live);
 	}
 
-	/** Keep the card of `call`, unless it is kept already or a message waits (`GateDeps`). */
+	/** Keep the card of `call`, unless it is kept already or a message of the turn's own waits (`GateDeps`). */
 	async function asked(call: Asking): Promise<Keeping> {
 		const { conversation: id, call: callId, ...record } = call;
-		return harness.commit(async (tx) => keepWaiting(tx, id, await tx.doc(AskedCalls, id), callId, record), context);
+		return harness.commit(
+			async (tx) => keepWaiting(tx, id, await tx.doc(AskedCalls, id), callId, record, joinsTurn),
+			context,
+		);
 	}
 
 	/**

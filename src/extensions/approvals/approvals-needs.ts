@@ -13,6 +13,7 @@ import type {
 	Tx,
 } from "@earendil-works/pi-durable";
 import type { Charge } from "../../shared/complete.ts";
+import type { JoinsTurn } from "../../shared/waiting-calls.ts";
 
 /**
  * Who allows a tool's calls: nobody can (`never`), each waits for a person (`ask`), a judge says which wait (`auto`),
@@ -136,4 +137,6 @@ export type ApprovalsNeeds = {
 	withheld: (conversation: Conversation, person: string, call: string) => Promise<boolean>;
 	/** Told once `person` answered a card of `conversation`, whose turn goes on. */
 	answered: (conversation: Conversation, person: string) => void;
+	/** Which messages a conversation's turn under way reads: one that waits keeps its calls from asking. */
+	joinsTurn: JoinsTurn;
 };

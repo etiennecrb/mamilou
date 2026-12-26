@@ -5,7 +5,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Conversation, type ConversationId, type Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
-import { closedCalls, closing, openCalls, WROTE } from "../../shared/waiting-calls.ts";
+import { closedCalls, closing, type JoinsTurn, openCalls, WROTE } from "../../shared/waiting-calls.ts";
 import {
 	type AnswerData,
 	Asking,
@@ -32,6 +32,8 @@ export type QuestionsNeeds = {
 	framed: (conversation: Conversation, person: string, text: string) => Promise<string>;
 	/** Told once `person` answered a card of `conversation`, whose turn goes on. */
 	answered: (conversation: Conversation, person: string) => void;
+	/** Which messages a conversation's turn under way reads: one that waits keeps a question from being asked. */
+	joinsTurn: JoinsTurn;
 };
 
 /** The answers to the questions of `harness`, whose clock is `now`. */
@@ -41,7 +43,7 @@ export function questionReplies({
 	withheld,
 	framed,
 	answered,
-}: QuestionsNeeds & { harness: Harness; now: () => number }) {
+}: Omit<QuestionsNeeds, "joinsTurn"> & { harness: Harness; now: () => number }) {
 	/** What conversation `id` keeps of its questions, and its run. */
 	async function kept(id: ConversationId) {
 		const [asking, live] = await Promise.all([

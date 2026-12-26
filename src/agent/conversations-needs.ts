@@ -8,6 +8,7 @@ import { copyBuilder } from "../extensions/cliquet-apps/apps-builder.ts";
 import { copySwitches } from "../extensions/connectors/connector-model.ts";
 import type { Connectors } from "../extensions/connectors/connectors.ts";
 import type { ConversationsNeeds } from "../extensions/conversations/conversations-needs.ts";
+import { joinsTurn } from "../extensions/conversations/own-turn.ts";
 import { changedNotes } from "../extensions/notes/note-changed.ts";
 import { NOTE_EDIT_TOOL } from "../extensions/notes/note-model.ts";
 import { NotesSeen, notesChangedBy, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
@@ -25,6 +26,7 @@ import { ARTIFACT_TOOL } from "../extensions/sandbox/workspace.ts";
 import type { Ledger } from "../extensions/usage/usage.ts";
 import { carrySpend } from "../extensions/usage/usage-model.ts";
 import { t } from "../i18n.ts";
+import type { JoinsTurn } from "../shared/waiting-calls.ts";
 import { toolLabelKey } from "./built-in-connectors.ts";
 import { chatSource, deleteThreads } from "./forget.ts";
 import { collectIntoProject, dropOtherProjects } from "./library-needs.ts";
@@ -41,6 +43,9 @@ export const runTask: ConversationsNeeds["runTask"] = {
 	conversation: "conversation",
 	erased: ["conversation", "title", "prompt", "by", "changedBy", "owner"],
 };
+
+/** Which messages a conversation's turn under way reads, for the calls that ask. */
+export const ownTurn: JoinsTurn = (tx, id) => joinsTurn(tx, id, messages);
 
 /** What people are called and their pictures, as `harness` has them. */
 export const peopleOf = (harness: Pick<Harness, "snapshot">): ConversationsNeeds["people"] => {

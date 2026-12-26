@@ -22,6 +22,7 @@ import { until } from "./until.ts";
 const OWNER = "me@localhost";
 const ZOE = "zoe@family";
 const EDIT = "note_edit";
+const ROOM = { question: "Which room first?", options: [{ label: "Kitchen" }, { label: "Bathroom" }] };
 
 /** What the push service was sent, by the device. */
 const pushed: { device: string; urgency: string | null; body: string }[] = [];
@@ -305,6 +306,74 @@ test("a queued message a limit kept is judged when another's ends the turn, and 
 			assert.equal(await turnOf(conversation), movedUp ? ZOE : MAX);
 			assert.equal(requests, 2);
 			await me.usage?.setLimits({ personCaps: { [ZOE]: null } });
+			await conversation.abort(context);
+		});
+	}
+});
+
+const search = fauxToolCall("find_images", { query: "milk" }, { id: "search" });
+
+/** A shared conversation of `me`'s whose turn searches until `searching` settles, as ZOE reads it too. */
+async function atWork(agent: Agent, me: Me, text: string) {
+	await agent.as(ZOE).setName("Zoe");
+	const id = await me.start({ text, files: [] }, `approvals-${text}`, "en");
+	const conversation = await me.get(id);
+	assert.ok(conversation);
+	await until(async () => (await listed(me, id)).running, "the turn");
+	await me.share(id, true);
+	const theirs = await agent.as(ZOE).get(id);
+	assert.ok(theirs);
+	return { zoe: agent.as(ZOE), conversation, theirs };
+}
+
+test("a turn asks on while another person's message waits for it to end, and not while one of its own does", async () => {
+	const milk = fauxToolCall(EDIT, { note: "Shopping", append: "- [ ] milk" }, { id: "milk" });
+	const next = fauxAssistantMessage(
+		[
+			fauxToolCall(EDIT, { note: "Shopping", append: "- [ ] bread" }, { id: "bread" }),
+			fauxToolCall("ask_user", { questions: [ROOM] }, { id: "room" }),
+		],
+		{ stopReason: "toolUse" },
+	);
+	for (const [who, closes] of [
+		[ZOE, true],
+		[ZOE, false],
+		[OWNER, false],
+	] as const) {
+		const held = Promise.withResolvers<void>();
+		searching = held.promise;
+		const first = fauxAssistantMessage(closes ? [search, milk] : [search], { stopReason: "toolUse" });
+		const rounds = { "add milk": [first, next], "Zoe: add soap": writes("soap", "Shopping", "soap") };
+		await asking(rounds, async (agent, me) => {
+			const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+			const asked = async () => Object.keys((await me.asked(conversation.id))["approvals.waiting"]?.calls ?? {});
+			if (closes) {
+				await until(async () => (await asked()).includes("milk"), "the first card");
+			}
+			await (who === ZOE ? zoe : me).send(
+				who === ZOE ? theirs : conversation,
+				{ text: "add soap", files: [] },
+				"s",
+				"en",
+			);
+			held.resolve();
+			if (who === OWNER) {
+				await until(async () => Object.keys(await results(conversation)).length === 3, "the round");
+				const { bread = "", room = "" } = await results(conversation);
+				assert.match(bread, /^The person wrote again meanwhile/);
+				assert.match(room, /^The person wrote again meanwhile/);
+				assert.deepEqual(await asked(), []);
+				return;
+			}
+			await until(async () => (await listed(me, conversation.id)).waiting, "the cards of the next round");
+			assert.equal(await turnOf(conversation), OWNER);
+			assert.ok((await asked()).includes("bread"), "the call asks");
+			assert.equal(await me.approve(conversation, "bread", EDIT, "once"), "sent");
+			assert.equal(await me.answer(conversation, "room", { picked: [[1]], texts: [""] }), "sent", "and the question");
+			await until(async () => (await asked()).includes("soap"), "the other's own turn, next");
+			assert.equal(await turnOf(conversation), ZOE);
+			const { bread = "" } = await results(conversation);
+			assert.doesNotMatch(bread, /did not run/);
 			await conversation.abort(context);
 		});
 	}

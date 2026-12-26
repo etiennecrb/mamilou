@@ -187,6 +187,7 @@ async function garden(answers: AssistantMessage[], setting: Setting, use: (garde
 			rules: { water },
 			withheld: async () => it.setting.limited === true,
 			answered: () => {},
+			joinsTurn: async () => () => true,
 		});
 		const [first] = (await it.harness.commit((tx) => tx.scanConversations({}, 1), context)).items;
 		const found = first === undefined ? undefined : await it.harness.conversation(first.id, context);

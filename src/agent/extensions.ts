@@ -30,6 +30,7 @@ import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
 import { APPS_SERVICE, withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
 import { appsConversation } from "./cliquet-apps-needs.ts";
+import { ownTurn } from "./conversations-needs.ts";
 import { notesNeeds } from "./notes-needs.ts";
 import { assistantExtension } from "./tools.ts";
 import { workspaceNeeds } from "./workspace-files.ts";
@@ -81,7 +82,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 
 	// What it says of the web, maps and the calendar follows each conversation's extensions (`tools.ts`).
 	const assistant = install(assistantExtension({ timeZone, computer, connectors: later.connectors }));
-	const questions = install(questionsExtension());
+	const questions = install(questionsExtension({ joinsTurn: ownTurn }));
 	const plan = install(planExtension());
 	const people = install(
 		peopleExtension({
