@@ -10,11 +10,11 @@ import { forEachThread, Thread, versionsOf } from "../conversations/threads.ts";
 import { wholeView } from "../conversations/transcript.ts";
 import { dropOtherProjects, eraseLibrary } from "../library/library.ts";
 import { collectIntoProject } from "../library/library-tools.ts";
-import { reaches } from "../people/people.ts";
 import { giveRoutinesOf } from "../routines/routine-changes.ts";
 import type { NoteEdit } from "./note-edit.ts";
 import type { EditRevisions, NotesData, Source } from "./note-model.ts";
 import { NoteError } from "./note-names.ts";
+import { reaches } from "./note-readers.ts";
 import {
 	editNotes,
 	editsIn,

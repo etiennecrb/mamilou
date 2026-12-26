@@ -1,7 +1,6 @@
 // What changed in a note since a conversation last saw it, for the message or the edit's result that tells the model.
 
 import { cut, quote } from "../../shared/text.ts";
-import { nameOf, type PeopleData } from "../people/people.ts";
 import { CHECKLIST_LINE, type Note, type Source, type Version } from "./note-model.ts";
 
 /** What a conversation last read of a note, or wrote to it: the note's revision then, and when. */
@@ -144,11 +143,11 @@ const CHANGE_LINE_MAX = 80;
 
 /**
  * A note's change as the model reads it: who changed it, and the lines ticked, unticked, added and removed, a few of
- * them quoted; or, its text then not kept, only that it changed.
+ * them quoted; or, its text then not kept, only that it changed. `nameOf` is what the person at an address is called.
  */
-export function changeText(change: NoteChange, people: PeopleData | undefined): string {
+export function changeText(change: NoteChange, nameOf: (person: string) => string): string {
 	const who = [
-		...change.people.map((email) => `by ${nameOf(people, email)}`),
+		...change.people.map((email) => `by ${nameOf(email)}`),
 		...change.conversations.map((id) => `in conversation /c/${id}`),
 	];
 	const head = `- ${change.title} (#${change.id}), changed${who.length === 0 ? "" : ` ${who.join(" and ")}`}`;
@@ -181,12 +180,12 @@ export function changeText(change: NoteChange, people: PeopleData | undefined): 
 }
 
 /** The notes that changed, a line each, as a message's <context> block tells them, or the result of an edit of one. */
-export function changesText(changes: readonly NoteChange[], people: PeopleData | undefined): string[] {
+export function changesText(changes: readonly NoteChange[], nameOf: (person: string) => string): string[] {
 	if (changes.length === 0) {
 		return [];
 	}
 	return [
 		"Notes changed since you last read them; open one again before relying on what you read of it then:",
-		...changes.map((change) => changeText(change, people)),
+		...changes.map((change) => changeText(change, nameOf)),
 	];
 }

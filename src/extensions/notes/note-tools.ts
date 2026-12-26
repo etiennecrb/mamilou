@@ -16,7 +16,7 @@ import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema
 import { plain } from "../../shared/stored.ts";
 import { quote } from "../../shared/text.ts";
 import { audienceOf, chatSource, Thread, threadState } from "../conversations/threads.ts";
-import { type Audience, People } from "../people/people.ts";
+import { nameOf, People } from "../people/people.ts";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
 import { changeSince, changesText, type NoteChange, type Seen } from "./note-changes.ts";
 import type { NoteEdit } from "./note-edit.ts";
@@ -34,6 +34,7 @@ import {
 } from "./note-model.ts";
 import { NoteError, noteOf, numberOf } from "./note-names.ts";
 import { notesPrompt, noteText, projectPrompt } from "./note-prompt.ts";
+import type { Audience } from "./note-readers.ts";
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
 import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";
 
@@ -296,7 +297,8 @@ async function changedElsewhere(
 			changes.push(change);
 		}
 	}
-	return changesText(changes, await api.snapshot(People, context));
+	const people = await api.snapshot(People, context);
+	return changesText(changes, (person) => nameOf(people, person));
 }
 
 const editNote = defineTool({

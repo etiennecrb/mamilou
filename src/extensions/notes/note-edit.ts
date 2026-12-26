@@ -3,7 +3,6 @@
 
 import { plain } from "../../shared/stored.ts";
 import { cut, markOf, quote, visible } from "../../shared/text.ts";
-import { type Audience, FAMILY, ownerFor } from "../people/people.ts";
 import { unboxed } from "./note-changes.ts";
 import {
 	CHECKLIST_LINE,
@@ -28,6 +27,7 @@ import {
 	summaryOf,
 	titleOf,
 } from "./note-names.ts";
+import { type Audience, FAMILY, ownerFor } from "./note-readers.ts";
 
 /** Topic notes the index lists at most: past it, another waits for one to be archived or merged. */
 const INDEX_MAX = 60;
