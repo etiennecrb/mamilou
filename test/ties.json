@@ -148,15 +148,6 @@
     "notes/notes",
     "questions/ask"
   ],
-  "notes/notebook": [
-    "conversations/conversations",
-    "conversations/files",
-    "conversations/threads",
-    "conversations/transcript",
-    "library/library",
-    "library/library-tools",
-    "routines/routine-changes"
-  ],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",

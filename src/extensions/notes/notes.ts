@@ -438,9 +438,9 @@ export async function purgeNotes(tx: Tx, ids: readonly number[]): Promise<number
 }
 
 /**
- * What removing `person` from the family erases of the notes (`removeNotesOf` in `notebook.ts`): how many notes are
- * theirs, projects aside, and how many projects, in any state, the archive and the trash included. For the dialog
- * that removes them (`removal.ts`), from the notes as a commit or a snapshot reads them.
+ * What removing `person` from the family erases of the notes (`eraseNotesOf`): how many notes are theirs, projects
+ * aside, and how many projects, in any state, the archive and the trash included. For the dialog that removes them,
+ * from the notes as a commit or a snapshot reads them.
  */
 export function notesOf(data: NotesData, person: string): { notes: number; projects: number } {
 	const theirs = data.notes.filter((note) => note.owner === person);
@@ -449,13 +449,13 @@ export function notesOf(data: NotesData, person: string): { notes: number; proje
 }
 
 /**
- * Inside the commit that removes `leaver` from the family (`removeNotesOf` in `notebook.ts`): erase every note and
- * project that is theirs for good, in any state, with its versions, and not through the trash, which only they could
- * restore from. In the history of each note that stays, the versions saved while it was theirs go too: only they
- * could read those (`reaches`), with whatever they deleted before giving the note to the family. A note that stays no
- * longer says it was merged into one of theirs. Who wrote what in a note that stays is left as it is. Each document
- * this changes is stored whole, the notes too, so no older revision keeps what they wrote. It reads and writes
- * documents only, and run again it changes nothing. Returns the ids of the notes it erased.
+ * Inside the commit that removes `leaver` from the family: erase every note and project that is theirs for good, in any
+ * state, with its versions, and not through the trash, which only they could restore from. In the history of each note
+ * that stays, the versions saved while it was theirs go too: only they could read those (`reaches`), with whatever they
+ * deleted before giving the note to the family. A note that stays no longer says it was merged into one of theirs. Who
+ * wrote what in a note that stays is left as it is. Each document this changes is stored whole, the notes too, so no
+ * older revision keeps what they wrote. It reads and writes documents only, and run again it changes nothing. Returns
+ * the ids of the notes it erased.
  */
 export async function eraseNotesOf(tx: Tx, leaver: string): Promise<number[]> {
 	const doc = await tx.doc(Notes);
