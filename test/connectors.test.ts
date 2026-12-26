@@ -15,8 +15,11 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Agent } from "../src/agent/agent.ts";
-import { calendarExtension } from "../src/agent/calendar.ts";
-import type { CatalogState } from "../src/agent/catalog-model.ts";
+import { assistantExtension } from "../src/agent/tools.ts";
+import { FAUX_MODELS } from "../src/config.ts";
+import { modeIn } from "../src/extensions/approvals/modes.ts";
+import { calendarExtension } from "../src/extensions/calendar/calendar.ts";
+import type { CatalogState } from "../src/extensions/connectors/catalog-model.ts";
 import {
 	Allowed,
 	BUILT_IN_CONNECTORS,
@@ -25,17 +28,14 @@ import {
 	connectorOn,
 	SignInsDoc,
 	toolLabelKey,
-} from "../src/agent/connector-model.ts";
-import { connectors, reselect } from "../src/agent/connectors.ts";
-import { NotYours } from "../src/agent/conversations.ts";
-import { mapExtension } from "../src/agent/map.ts";
-import { mcpExtensionName } from "../src/agent/mcp-names.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { modeIn } from "../src/agent/modes.ts";
-import { offerRunTools, RUN_TOOLS } from "../src/agent/routines.ts";
-import { assistantExtension } from "../src/agent/tools.ts";
-import { FAUX_MODELS } from "../src/config.ts";
+} from "../src/extensions/connectors/connector-model.ts";
+import { connectors, reselect } from "../src/extensions/connectors/connectors.ts";
+import { NotYours } from "../src/extensions/conversations/conversations.ts";
+import { mapExtension } from "../src/extensions/maps/map.ts";
+import { offerRunTools, RUN_TOOLS } from "../src/extensions/routines/routines.ts";
 import { createApp } from "../src/server/app.tsx";
+import { mcpExtensionName } from "../src/shared/mcp-names.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";

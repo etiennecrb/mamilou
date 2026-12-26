@@ -15,19 +15,21 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { LimitsChange } from "../src/agent/usage-limits.ts";
+import type { LimitsChange } from "../src/extensions/usage/usage-limits.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
 
 process.env.TZ = "Europe/Paris";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { NotYours } = await import("../src/agent/conversations.ts");
+const { NotYours } = await import("../src/extensions/conversations/conversations.ts");
 const { handOver } = await import("../src/agent/hand-over.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
-const { RECAP } = await import("../src/agent/recap.ts");
-const { capReached, LimitsError, UsageLimits, WARN_AT, CEILING } = await import("../src/agent/usage-limits.ts");
-const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
+const { RECAP } = await import("../src/extensions/conversations/recap.ts");
+const { capReached, LimitsError, UsageLimits, WARN_AT, CEILING } = await import(
+	"../src/extensions/usage/usage-limits.ts"
+);
+const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Priced = ReturnType<typeof costlyModels>["priced"][number];

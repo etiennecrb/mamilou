@@ -1,16 +1,16 @@
-// Routines in a conversation (`agent/routines.ts`): the card a proposal shows in its turn, the person's decision on
+// Routines in a conversation (`routines.ts`): the card a proposal shows in its turn, the person's decision on
 // it, and a run's first message.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
-import type { ModelPicker } from "../agent/model-choice.ts";
-import { nextDue, type Rule } from "../agent/routine-rules.ts";
+import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
+import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
 import {
 	actionOf,
 	type RoutineDecisionData,
 	type RoutineMessageData,
 	type RoutineProposal,
-} from "../agent/routines.ts";
+} from "../extensions/routines/routines.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { ClockIcon, FolderIcon, UsersIcon } from "./icons.tsx";

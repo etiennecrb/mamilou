@@ -1,7 +1,7 @@
 // The active projects, in the order the sidebar, the Projects page and the project dialog show them.
 
-import type { ChatSummary } from "../agent/chat-list.ts";
-import type { Note, NotesData } from "../agent/note-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import type { Note, NotesData } from "../extensions/notes/note-model.ts";
 
 /** A project the project dialog offers: its note's id and title, and whether it is the family's. */
 export type ProjectSummary = { id: number; title: string; family: boolean };

@@ -3,11 +3,11 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { AnswerData } from "../agent/ask.ts";
-import type { StoredFile } from "../agent/files.ts";
-import type { VersionSlot } from "../agent/fork-model.ts";
-import type { ModelSwitch, NoteChangeShown } from "../agent/message-model.ts";
-import { nameOf, type PeopleData, pictureOf } from "../agent/people.ts";
+import type { StoredFile } from "../extensions/conversations/files.ts";
+import type { VersionSlot } from "../extensions/conversations/fork-model.ts";
+import type { ModelSwitch, NoteChangeShown } from "../extensions/conversations/message-model.ts";
+import { nameOf, type PeopleData, pictureOf } from "../extensions/people/people.ts";
+import type { AnswerData } from "../extensions/questions/ask.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { AnswerLines } from "./ask.tsx";
 import { MessageFiles } from "./files.tsx";

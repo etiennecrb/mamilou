@@ -1,5 +1,5 @@
 # The image of the local sandbox: when the assistant's commands run on the app's own host rather than in a Fly Sprite,
-# each conversation gets a throwaway container made from it (src/agent/). It holds the programs a Sprite gets, from the
+# each conversation gets a throwaway container made from it (src/extensions/sandbox/). It holds the programs a Sprite gets, from the
 # lists `scripts/sprite.sh bootstrap` reads: the Ubuntu packages of scripts/sandbox-packages.txt, and the pinned Python
 # libraries of scripts/sandbox-requirements.txt in a virtual environment at /opt/mamilou/python. Built from the
 # repository's root, then checked as the app runs it:

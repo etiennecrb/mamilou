@@ -54,7 +54,7 @@ export function monthName(month: string, language: Language, options: { year?: b
 
 /**
  * The service that keeps the family's apps, as the interface and the assistant's prompt name it. Its name may change,
- * so it is written here alone; what the app knows of its tools is in `agent/apps-service.ts`.
+ * so it is written here alone; what the app knows of its tools is in `apps-service.ts`.
  */
 export const APPS_SERVICE = "Cliquet";
 
@@ -1990,7 +1990,7 @@ export const messages: Record<Language, Record<MessageKey, string>> = { en, fr }
 
 /**
  * The tools the interface names itself, beside the connectors' (`BUILT_IN_CONNECTORS` in
- * `src/agent/connector-model.ts`, read through `toolLabelKey` there). A tool missing from both gets a label from the
+ * `connector-model.ts`, read through `toolLabelKey` there). A tool missing from both gets a label from the
  * model (`src/agent/tool-labels.ts`), or its own title when the owner added its connector, and shows its id until then.
  */
 export const TOOL_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {

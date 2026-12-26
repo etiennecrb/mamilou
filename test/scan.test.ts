@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, Cursor } from "@earendil-works/pi-durable";
-import { entriesOf, everyItem } from "../src/agent/scan.ts";
+import { entriesOf, everyItem } from "../src/shared/scan.ts";
 
 /** The numbers under `count`, given in pages, and where each page read of them started. */
 function numbers(count: number) {

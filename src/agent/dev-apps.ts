@@ -29,10 +29,10 @@ import {
 	type ReadResourceResult,
 	type Tool,
 } from "@earendil-works/pi-mcp";
+import { namePart, objectOf, ownerPart } from "../extensions/cliquet-apps/apps-model.ts";
+import type { CliquetSetup } from "../extensions/cliquet-apps/cliquet.ts";
 import { APPS_SERVICE } from "../i18n.ts";
-import { namePart, objectOf, ownerPart } from "./apps-model.ts";
-import type { CliquetSetup } from "./cliquet.ts";
-import { APP_PAGE_TYPE, type McpConnection } from "./mcp-connection.ts";
+import { APP_PAGE_TYPE, type McpConnection } from "../shared/mcp-connection.ts";
 
 /** The address the faux Cliquet answers at: its person's endpoint. */
 export const DEV_APPS_ENDPOINT = "https://faux.invalid/apps/me/mcp";

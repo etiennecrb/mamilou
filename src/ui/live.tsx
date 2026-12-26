@@ -4,11 +4,11 @@
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationView, EntryRecord, InboxState, LiveState } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { LibraryData } from "../agent/library.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "../agent/message-model.ts";
-import { callStates, retriedErrors } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { inboxOf, type RequestIds } from "../agent/transcript.ts";
+import { isMessageEntry, MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
+import { callStates, retriedErrors } from "../extensions/conversations/steps.ts";
+import { inboxOf, type RequestIds } from "../extensions/conversations/transcript.ts";
+import type { LibraryData } from "../extensions/library/library.ts";
 import { type Language, t } from "../i18n.ts";
 import { workLabel } from "./activity.tsx";
 import { RefusalLine } from "./answer-toolbar.tsx";

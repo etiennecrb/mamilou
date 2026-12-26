@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { familyApps } from "../src/agent/apps.ts";
-import { AppsDoc } from "../src/agent/apps-model.ts";
-import { FAMILY_APPS } from "../src/agent/apps-service.ts";
 import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
-import { APP_PAGE_TYPE } from "../src/agent/mcp-connection.ts";
-import { mcpToolName } from "../src/agent/mcp-names.ts";
+import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
+import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { FAMILY_APPS } from "../src/extensions/cliquet-apps/apps-service.ts";
+import { APP_PAGE_TYPE } from "../src/shared/mcp-connection.ts";
+import { mcpToolName } from "../src/shared/mcp-names.ts";
 
 /** The owner, as every request is without Cloudflare Access. */
 export const OWNER = "me@localhost";

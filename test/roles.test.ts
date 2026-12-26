@@ -7,12 +7,12 @@ import { test } from "node:test";
 import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { completeText } from "../src/agent/complete.ts";
 import { devModelProvider } from "../src/agent/dev-model.ts";
-import { GUARD_PROMPT } from "../src/agent/guard.ts";
-import { entriesOf } from "../src/agent/models.ts";
-import { RECAP, RECAP_PROMPT } from "../src/agent/recap.ts";
-import { TITLE_PROMPT } from "../src/agent/title.ts";
+import { GUARD_PROMPT } from "../src/extensions/approvals/guard.ts";
+import { RECAP, RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
+import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
+import { completeText } from "../src/shared/complete.ts";
+import { entriesOf } from "../src/shared/models.ts";
 import { until } from "./until.ts";
 
 const OWNER = "me@localhost";

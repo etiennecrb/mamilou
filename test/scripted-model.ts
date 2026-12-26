@@ -5,8 +5,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { devModelProvider } from "../src/agent/dev-model.ts";
-import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
-import { withoutContext } from "../src/agent/text.ts";
+import { type BuiltModels, entriesOf } from "../src/shared/models.ts";
+import { withoutContext } from "../src/shared/text.ts";
 
 /** An answer of the test's own; a promise holds it back until the test gives it, or its request is aborted. */
 type Scripted = AssistantMessage | Promise<AssistantMessage>;

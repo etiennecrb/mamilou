@@ -6,6 +6,7 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import {
 	type AppRow,
 	type AppsView as AppsSeen,
@@ -16,9 +17,8 @@ import {
 	ownerPart,
 	type ScreenMessageData,
 	screenCallOf,
-} from "../agent/apps-model.ts";
-import { isPanelTool } from "../agent/apps-service.ts";
-import { type ToolLabels, toolId } from "../agent/tool-labels.ts";
+} from "../extensions/cliquet-apps/apps-model.ts";
+import { isPanelTool } from "../extensions/cliquet-apps/apps-service.ts";
 import { type Language, t } from "../i18n.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";

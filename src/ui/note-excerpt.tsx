@@ -1,8 +1,8 @@
-// A note in an answer, as `show_note` shows it (`agent/excerpt.ts`).
+// A note in an answer, as `show_note` shows it (`excerpt.ts`).
 
 import type { Child } from "hono/jsx";
-import { type ExcerptDetails, excerptOf, excerptText, withoutTitle } from "../agent/excerpt.ts";
-import { type NotesData, notePath } from "../agent/note-model.ts";
+import { type ExcerptDetails, excerptOf, excerptText, withoutTitle } from "../extensions/notes/excerpt.ts";
+import { type NotesData, notePath } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { NotebookIcon } from "./icons.tsx";
 import { markdown } from "./markdown.ts";

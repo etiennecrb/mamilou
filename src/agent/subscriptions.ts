@@ -10,19 +10,19 @@ import {
 	LiveDoc,
 	type LiveState,
 } from "@earendil-works/pi-durable";
-import { AppsDoc } from "./apps-model.ts";
-import { Asking } from "./ask.ts";
-import { Catalog } from "./catalog-model.ts";
-import type { ConnectorHost } from "./connector-host.ts";
-import { Allowed, Connections, SignInsDoc } from "./connector-model.ts";
-import { Files } from "./files.ts";
-import { Library } from "./library.ts";
-import { isMessageEntry } from "./message-model.ts";
-import { ModelChoice } from "./model-choice.ts";
-import { NoteHistory, Notes } from "./notes.ts";
-import { People } from "./people.ts";
-import { RoutineRuns, Routines } from "./routines.ts";
-import { Thread, Title } from "./threads.ts";
+import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
+import { Catalog } from "../extensions/connectors/catalog-model.ts";
+import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
+import { Allowed, Connections, SignInsDoc } from "../extensions/connectors/connector-model.ts";
+import { Files } from "../extensions/conversations/files.ts";
+import { isMessageEntry } from "../extensions/conversations/message-model.ts";
+import { ModelChoice } from "../extensions/conversations/model-choice.ts";
+import { Thread, Title } from "../extensions/conversations/threads.ts";
+import { Library } from "../extensions/library/library.ts";
+import { NoteHistory, Notes } from "../extensions/notes/notes.ts";
+import { People } from "../extensions/people/people.ts";
+import { Asking } from "../extensions/questions/ask.ts";
+import { RoutineRuns, Routines } from "../extensions/routines/routines.ts";
 
 /**
  * The documents the sidebar and a page's chrome draw. The notes are among them: the notes deleting a thread leaves as

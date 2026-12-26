@@ -8,11 +8,11 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { LibraryError } from "../src/agent/library.ts";
-import { initialNotes } from "../src/agent/note-model.ts";
-import { findNote, NoteError } from "../src/agent/note-names.ts";
-import { NoteHistory, Notes } from "../src/agent/notes.ts";
-import { Thread } from "../src/agent/threads.ts";
+import { Thread } from "../src/extensions/conversations/threads.ts";
+import { LibraryError } from "../src/extensions/library/library.ts";
+import { initialNotes } from "../src/extensions/notes/note-model.ts";
+import { findNote, NoteError } from "../src/extensions/notes/note-names.ts";
+import { NoteHistory, Notes } from "../src/extensions/notes/notes.ts";
 import { createApp } from "../src/server/app.tsx";
 import { until } from "./until.ts";
 

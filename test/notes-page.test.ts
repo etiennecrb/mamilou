@@ -1,8 +1,8 @@
 // The Notes page, a note's pane, and a project's page.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
-import { initialNotes, type Note } from "../src/agent/note-model.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
+import { initialNotes, type Note } from "../src/extensions/notes/note-model.ts";
 import { t } from "../src/i18n.ts";
 import { AppsView } from "../src/ui/apps.tsx";
 import { FolderIcon, ListChecksIcon, NotebookIcon } from "../src/ui/icons.tsx";

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
 import { preferredLanguage } from "../src/i18n.ts";
 import { ConversationPage, ThreadActions, ThreadHeader } from "../src/ui/conversation-page.tsx";
 import { OfflinePage } from "../src/ui/offline.tsx";

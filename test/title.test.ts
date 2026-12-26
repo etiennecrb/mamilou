@@ -8,7 +8,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { devModelProvider } from "../src/agent/dev-model.ts";
-import { cleanTitle, generateTitle, TITLE_MAX, titleFrom } from "../src/agent/title.ts";
+import { cleanTitle, generateTitle, TITLE_MAX, titleFrom } from "../src/extensions/conversations/title.ts";
 
 // The settings are read once, by the first module that needs them, which the dev model's imports reach: the last test
 // opens the agent in a directory of its own, so it is set before anything is imported.

@@ -18,7 +18,7 @@ import {
 	subscriptionOf,
 	vapidAuthorization,
 	withDevice,
-} from "../src/agent/push.ts";
+} from "../src/extensions/notifications/push.ts";
 
 // RFC 8291, Appendix A.
 const RFC = {

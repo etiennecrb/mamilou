@@ -1,7 +1,7 @@
 // The chips at the end of an answer, one for each note it saved to, and what each does.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { initialNotes, type Note } from "../src/agent/note-model.ts";
+import { initialNotes, type Note } from "../src/extensions/notes/note-model.ts";
 import { Entries } from "../src/ui/chat.tsx";
 import { assistant, calls, html, toolCall, toolResult, user, view } from "./render-fixture.ts";
 

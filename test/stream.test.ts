@@ -8,9 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress, createGunzip } from "node:zlib";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { type Context, Hono } from "hono";
-import { NotYours } from "../src/agent/conversations.ts";
-import { initialNotes } from "../src/agent/note-model.ts";
 import type { ToolLabels } from "../src/agent/tool-labels.ts";
+import { NotYours } from "../src/extensions/conversations/conversations.ts";
+import { initialNotes } from "../src/extensions/notes/note-model.ts";
 import { assetVersion } from "../src/server/assets.ts";
 import {
 	type ChromeSource,

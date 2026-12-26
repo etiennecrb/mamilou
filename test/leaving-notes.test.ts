@@ -11,15 +11,15 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { forgetConversations } from "../src/agent/forget.ts";
-import { addToLibrary, Library, setDescription, writeLibrary } from "../src/agent/library.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { applyEdit, type NoteEdit } from "../src/agent/note-edit.ts";
-import { initialNotes, type Source } from "../src/agent/note-model.ts";
-import { removeNotesOf } from "../src/agent/notebook.ts";
-import { editNotes, Notes, notesFor, notesOf, readNotes, readVersions } from "../src/agent/notes.ts";
-import { type Audience, FAMILY } from "../src/agent/people.ts";
-import { openDatabase } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { openDatabase } from "../src/extensions/conversations/threads.ts";
+import { addToLibrary, Library, setDescription, writeLibrary } from "../src/extensions/library/library.ts";
+import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
+import { initialNotes, type Source } from "../src/extensions/notes/note-model.ts";
+import { removeNotesOf } from "../src/extensions/notes/notebook.ts";
+import { editNotes, Notes, notesFor, notesOf, readNotes, readVersions } from "../src/extensions/notes/notes.ts";
+import { type Audience, FAMILY } from "../src/extensions/people/people.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { notWhole, storedRevisions } from "./revisions.ts";
 
 /** The administrator, who stays; Marie, who leaves; Léa, who stays. */

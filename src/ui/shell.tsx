@@ -3,8 +3,8 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { ChatSummary } from "../agent/chat-list.ts";
-import type { NotesData } from "../agent/note-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import type { NotesData } from "../extensions/notes/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { projectsOf } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";

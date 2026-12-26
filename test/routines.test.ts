@@ -45,17 +45,19 @@ const {
 	ROUTINE_MESSAGE,
 	Routines,
 	routinesOf,
-} = await import("../src/agent/routines.ts");
-const { clocks } = await import("../src/agent/clocks.ts");
-const { routineChanges } = await import("../src/agent/routine-changes.ts");
-const { buildModels } = await import("../src/agent/models.ts");
+} = await import("../src/extensions/routines/routines.ts");
+const { clocks } = await import("../src/extensions/jobs/clocks.ts");
+const { routineChanges } = await import("../src/extensions/routines/routine-changes.ts");
+const { buildModels } = await import("../src/shared/models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
-const { instantAt, nextDue, ruleOf, RoutineError } = await import("../src/agent/routine-rules.ts");
-const { routinesPrompt, routineText, routineDecisionText } = await import("../src/agent/routine-prompt.ts");
+const { instantAt, nextDue, ruleOf, RoutineError } = await import("../src/extensions/routines/routine-rules.ts");
+const { routinesPrompt, routineText, routineDecisionText } = await import(
+	"../src/extensions/routines/routine-prompt.ts"
+);
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
-const { Thread } = await import("../src/agent/threads.ts");
+const { Thread } = await import("../src/extensions/conversations/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
-const { isRoutineProposal, isStep } = await import("../src/agent/steps.ts");
+const { isRoutineProposal, isStep } = await import("../src/extensions/conversations/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { RoutineCard, RoutineBubble, routineDecisionLine } = await import("../src/ui/routine-card.tsx");
 const { ruleWords } = await import("../src/ui/routine-words.ts");

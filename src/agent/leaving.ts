@@ -3,20 +3,25 @@
 // together, and lists whom something is kept for. When the commit runs, and what follows it, is `removal.ts`'s.
 
 import { type ConversationId, InboxDoc, LiveDoc, type Tx } from "@earendil-works/pi-durable";
-import { removeAppsPerson } from "./apps-lists.ts";
-import { AppsDoc } from "./apps-model.ts";
-import { CliquetPeople } from "./cliquet-people.ts";
-import { type Connection, Connections, forgetConnectionsOf, SignInsDoc } from "./connector-model.ts";
+import { removeAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
+import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
+import { CliquetPeople } from "../extensions/cliquet-apps/cliquet-people.ts";
+import {
+	type Connection,
+	Connections,
+	forgetConnectionsOf,
+	SignInsDoc,
+} from "../extensions/connectors/connector-model.ts";
+import { forEachThread } from "../extensions/conversations/threads.ts";
+import { removeNotesOf } from "../extensions/notes/notebook.ts";
+import { Notes } from "../extensions/notes/notes.ts";
+import { forgetDevices, Push } from "../extensions/notifications/push.ts";
+import { forgetProfile, People } from "../extensions/people/people.ts";
+import { type DroppedRoutines, Routines, removeFromRoutines } from "../extensions/routines/routines.ts";
+import { foldSpend } from "../extensions/usage/usage.ts";
+import { UsageLimits } from "../extensions/usage/usage-limits.ts";
+import { UsageMonth } from "../extensions/usage/usage-model.ts";
 import { removeThreadsOf } from "./forget.ts";
-import { removeNotesOf } from "./notebook.ts";
-import { Notes } from "./notes.ts";
-import { forgetProfile, People } from "./people.ts";
-import { forgetDevices, Push } from "./push.ts";
-import { type DroppedRoutines, Routines, removeFromRoutines } from "./routines.ts";
-import { forEachThread } from "./threads.ts";
-import { foldSpend } from "./usage.ts";
-import { UsageLimits } from "./usage-limits.ts";
-import { UsageMonth } from "./usage-model.ts";
 
 /** What the commit that removes a person leaves to do (`removePerson`). */
 export type LeftToDo = {

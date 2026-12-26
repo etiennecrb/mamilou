@@ -1,7 +1,7 @@
 // What the viewer shows of a file: Markdown, a table, JSON or plain text.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { StoredFile } from "../agent/files.ts";
+import type { StoredFile } from "../extensions/conversations/files.ts";
 import { type Language, t } from "../i18n.ts";
 import { markdown } from "./markdown.ts";
 

@@ -1,8 +1,8 @@
 import type { Child } from "hono/jsx";
-import { appCallLabel } from "../agent/apps-model.ts";
-import { namedByArguments } from "../agent/apps-service.ts";
-import { toolLabelKey } from "../agent/connector-model.ts";
 import { humanizeToolName, type ToolLabels, toolId } from "../agent/tool-labels.ts";
+import { appCallLabel } from "../extensions/cliquet-apps/apps-model.ts";
+import { namedByArguments } from "../extensions/cliquet-apps/apps-service.ts";
+import { toolLabelKey } from "../extensions/connectors/connector-model.ts";
 import { type Language, t } from "../i18n.ts";
 import {
 	CalendarIcon,

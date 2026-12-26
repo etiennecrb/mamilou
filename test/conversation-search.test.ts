@@ -21,19 +21,19 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openAgent } from "../src/agent/agent.ts";
-import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
-import { ANSWER } from "../src/agent/ask.ts";
-import { conversationSearchExtension } from "../src/agent/conversation-search.ts";
-import { isMessageEntry, MESSAGE } from "../src/agent/message-model.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { CONVERSATION_SEARCH_TOOL } from "../src/agent/note-model.ts";
-import { People } from "../src/agent/people.ts";
-import { ROUTINE_MESSAGE } from "../src/agent/routines.ts";
-import { firstMessage } from "../src/agent/steps.ts";
-import { Fork, Thread, Title } from "../src/agent/threads.ts";
-import { viewState } from "../src/agent/transcript.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { conversationSearchExtension } from "../src/extensions/conversations/conversation-search.ts";
+import { isMessageEntry, MESSAGE } from "../src/extensions/conversations/message-model.ts";
+import { firstMessage } from "../src/extensions/conversations/steps.ts";
+import { Fork, Thread, Title } from "../src/extensions/conversations/threads.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { CONVERSATION_SEARCH_TOOL } from "../src/extensions/notes/note-model.ts";
+import { People } from "../src/extensions/people/people.ts";
+import { ANSWER } from "../src/extensions/questions/ask.ts";
+import { ROUTINE_MESSAGE } from "../src/extensions/routines/routines.ts";
 import { createApp } from "../src/server/app.tsx";
+import { buildModels } from "../src/shared/models.ts";
 
 type ThreadState = Awaited<ReturnType<typeof Thread.definition.initial>>;
 

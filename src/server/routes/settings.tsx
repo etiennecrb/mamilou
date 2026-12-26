@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { CatalogError, MODES_LISTED } from "../../agent/catalog-model.ts";
-import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../agent/modes.ts";
-import { NAME_MAX } from "../../agent/people.ts";
+import { OwnModeError, type OwnModeProblem, type OwnToolMode } from "../../extensions/approvals/modes.ts";
+import { CatalogError, MODES_LISTED } from "../../extensions/connectors/catalog-model.ts";
+import { NAME_MAX } from "../../extensions/people/people.ts";
 import { t } from "../../i18n.ts";
 import { ADMINISTRATORS, ConnectorRow, OwnModeLine, ownModeText } from "../../ui/connector-settings.tsx";
 import { problemText } from "../../ui/connector-words.ts";

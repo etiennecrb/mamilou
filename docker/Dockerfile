@@ -27,9 +27,9 @@ RUN npm run build
 FROM node:${NODE_VERSION}-bookworm-slim@${NODE_DIGEST} AS runtime
 
 # sqlite3 is for consistent backups of the database; the app does not call it. No sandbox backend is
-# installed: the assistant's commands run off-box, in a Fly Sprite (src/agent/sandbox-sprite.ts) or in a container on
-# the host's Docker (src/agent/sandbox-docker.ts), which the app reaches through Docker's socket with no docker CLI,
-# not in an in-guest bubblewrap. cloudflared is pinned by version and checked by digest: bump both together.
+# installed: the assistant's commands run off-box, in a Fly Sprite or in a container on the host's Docker
+# (sandbox-sprite.ts and sandbox-docker.ts in src/extensions/sandbox/), which the app reaches through Docker's socket
+# with no docker CLI, not in an in-guest bubblewrap. cloudflared is pinned by version and checked by digest: bump both together.
 ARG CLOUDFLARED_VERSION=2026.10.2
 ARG TARGETARCH
 RUN apt-get update \
@@ -55,7 +55,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
-# The skills are read from here at startup (src/agent/skills.ts), as they are in the repository.
+# The skills are read from here at startup (src/extensions/skills/skills.ts), as they are in the repository.
 COPY skills ./skills
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh

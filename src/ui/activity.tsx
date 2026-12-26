@@ -4,11 +4,11 @@
 import type { ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { assetOf } from "../agent/files.ts";
-import { GROUP_MIN, groupId } from "../agent/steps.ts";
-import { upTo } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import { assetOf } from "../extensions/conversations/files.ts";
+import { GROUP_MIN, groupId } from "../extensions/conversations/steps.ts";
 import { type Language, t } from "../i18n.ts";
+import { upTo } from "../shared/text.ts";
 import { ChevronRightIcon, Spinner } from "./icons.tsx";
 import { AssetChip } from "./pictures.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";

@@ -14,7 +14,7 @@ process.env.TZ = "Europe/Paris";
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels } = await import("./costly-model.ts");
 const { RemovalRefused } = await import("../src/agent/removal.ts");
-const { WARN_AT, CEILING } = await import("../src/agent/usage-limits.ts");
+const { WARN_AT, CEILING } = await import("../src/extensions/usage/usage-limits.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { moneyOf } = await import("../src/ui/money.ts");
 

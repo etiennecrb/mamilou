@@ -1,7 +1,7 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { projectNote } from "../../agent/notes.ts";
+import { projectNote } from "../../extensions/notes/notes.ts";
 import { t } from "../../i18n.ts";
 import { NotesHeader, ProjectPage, ProjectsPage } from "../../ui/page.tsx";
 import { ProjectDetailsForm, ProjectMenu } from "../../ui/projects.tsx";

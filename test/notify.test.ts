@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { NOTICE } from "../src/agent/steps.ts";
+import { NOTICE } from "../src/extensions/conversations/steps.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 
 const OWNER = "me@localhost";

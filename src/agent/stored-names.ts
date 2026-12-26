@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { SqliteExecutor } from "@earendil-works/chord/sqlite";
 import type { DocumentId } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, type SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { openDatabase } from "./threads.ts";
+import { openDatabase } from "../extensions/conversations/threads.ts";
 
 /**
  * Each older name with its new one: of the documents, the messages in a conversation, the background tasks, and the

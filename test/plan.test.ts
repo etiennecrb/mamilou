@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { PLAN_STEPS_MAX, planOf, stepsOf } from "../src/agent/plan.ts";
+import { PLAN_STEPS_MAX, planOf, stepsOf } from "../src/extensions/plan/plan.ts";
 
 let nextId = 1;
 const call = (id: string, args: unknown) => ({

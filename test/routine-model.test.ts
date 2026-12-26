@@ -15,8 +15,8 @@ process.env.TZ = "Europe/Paris";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devModelProvider } = await import("../src/agent/dev-model.ts");
-const { entriesOf } = await import("../src/agent/models.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
+const { entriesOf } = await import("../src/shared/models.ts");
+const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { RoutineCard } = await import("../src/ui/routine-card.tsx");
 type Agent = Awaited<ReturnType<typeof openAgent>>;

@@ -9,8 +9,8 @@
 # in a document's fields, the fonts Office documents expect, and HEIC conversion for iPhone photos, with the HEVC
 # decoder libheif only suggests, without which heif-convert reads none. python3-venv makes the environment of
 # sandbox-requirements.txt, whose pinned Pillow, first in every conversation's PATH, is what the app runs to shrink
-# every image `read` brings back, since the app decodes none itself (src/agent/image-copy.ts); python3-pil is Ubuntu's,
-# for the rest.
+# every image `read` brings back, since the app decodes none itself (src/extensions/sandbox/image-copy.ts);
+# python3-pil is Ubuntu's, for the rest.
 jq
 poppler-utils
 qpdf

@@ -4,20 +4,26 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { SandboxConfig } from "../config.ts";
-import type { Connectors } from "./connectors.ts";
-import type { Conversations } from "./conversations.ts";
-import type { FileStore } from "./file-store.ts";
-import { Files } from "./files.ts";
-import { dropOtherProjects, emptyLibrary, holdsOtherProject, Library, libraryShas } from "./library.ts";
-import type { modelChoices } from "./model-choice.ts";
-import { readNotes } from "./notes.ts";
-import { People } from "./people.ts";
-import { type Sandbox, type SandboxOptions, sandboxForgotten } from "./sandbox.ts";
-import { openDockerSandbox } from "./sandbox-docker.ts";
-import { openSpriteSandbox } from "./sandbox-sprite.ts";
-import { type Skill, sandboxFiles } from "./skills.ts";
-import { Thread } from "./threads.ts";
-import type { Ledger } from "./usage.ts";
+import type { Connectors } from "../extensions/connectors/connectors.ts";
+import type { Conversations } from "../extensions/conversations/conversations.ts";
+import { Files } from "../extensions/conversations/files.ts";
+import type { modelChoices } from "../extensions/conversations/model-choice.ts";
+import { Thread } from "../extensions/conversations/threads.ts";
+import {
+	dropOtherProjects,
+	emptyLibrary,
+	holdsOtherProject,
+	Library,
+	libraryShas,
+} from "../extensions/library/library.ts";
+import { readNotes } from "../extensions/notes/notes.ts";
+import { People } from "../extensions/people/people.ts";
+import { type Sandbox, type SandboxOptions, sandboxForgotten } from "../extensions/sandbox/sandbox.ts";
+import { openDockerSandbox } from "../extensions/sandbox/sandbox-docker.ts";
+import { openSpriteSandbox } from "../extensions/sandbox/sandbox-sprite.ts";
+import { type Skill, sandboxFiles } from "../extensions/skills/skills.ts";
+import type { Ledger } from "../extensions/usage/usage.ts";
+import type { FileStore } from "../shared/file-store.ts";
 
 const context = BACKGROUND_CONTEXT;
 

@@ -3,10 +3,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { SCREEN_MESSAGE } from "../src/agent/apps-model.ts";
-import { APPROVAL, GRANT } from "../src/agent/ask.ts";
-import { CALENDAR_ANSWER } from "../src/agent/calendar-model.ts";
-import { ROUTINE_DECISION } from "../src/agent/routines.ts";
+import { CALENDAR_ANSWER } from "../src/extensions/calendar/calendar-model.ts";
+import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { APPROVAL, GRANT } from "../src/extensions/questions/ask.ts";
+import { ROUTINE_DECISION } from "../src/extensions/routines/routines.ts";
 import { t } from "../src/i18n.ts";
 import { AnswerMenu } from "../src/ui/answer-toolbar.tsx";
 import { Entries } from "../src/ui/chat.tsx";

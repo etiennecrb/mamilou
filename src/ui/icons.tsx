@@ -1,6 +1,6 @@
 // The icons are Lucide's, some of them from Feather: their licences are in icons.LICENSE, beside this file.
 import type { Child } from "hono/jsx";
-import { FAMILY_APPS } from "../agent/apps-service.ts";
+import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 
 export function PlusIcon() {
 	return (

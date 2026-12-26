@@ -1,10 +1,11 @@
-// The owner's connectors page (`/connectors`): the catalog (`agent/catalog.ts`), which only the owner reaches, as is a
+// The owner's connectors page (`/connectors`): the catalog (`catalog.ts`), which only the owner reaches, as is a
 // server's review (`connector-review.tsx`). Every change posts and answers with the page's content, which htmx morphs
 // into `#notes-main` as the page's other changes are (its target and swap are inherited), and the page's stream sends
 // again as the catalog changes; a mode's select and a default's switch post on change and answer nothing, since they
 // already show what they say.
 
 import type { Child } from "hono/jsx";
+import type { ToolLabels } from "../agent/tool-labels.ts";
 import {
 	type AddedRow,
 	type BuiltInRow,
@@ -14,9 +15,8 @@ import {
 	MODES_LISTED,
 	type Mode,
 	type ToolRow,
-} from "../agent/catalog-model.ts";
-import { connectorCopy } from "../agent/connector-model.ts";
-import type { ToolLabels } from "../agent/tool-labels.ts";
+} from "../extensions/connectors/catalog-model.ts";
+import { connectorCopy } from "../extensions/connectors/connector-model.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";
 import { modeText, waysText } from "./connector-words.ts";

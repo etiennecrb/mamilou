@@ -8,18 +8,31 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, type Harness } from "@earendil-works/pi-durable";
-import type { StoredFile } from "../src/agent/files.ts";
 import { forgetAtStart, forgetConversations } from "../src/agent/forget.ts";
-import { addToLibrary, Library, removeFromLibrary, restoreLibraryVersion, writeLibrary } from "../src/agent/library.ts";
-import { collectIntoProject } from "../src/agent/library-tools.ts";
-import type { NoteEdit } from "../src/agent/note-edit.ts";
-import { NOTE_EDIT_TOOL, type Source, TRASH_DAYS } from "../src/agent/note-model.ts";
-import { NoteError } from "../src/agent/note-names.ts";
-import { emptyTrash } from "../src/agent/notebook.ts";
-import { editNotes, notesChangedBy, purgeNotes, readNotes, readVersions, restoreVersion } from "../src/agent/notes.ts";
-import { type Routine, RoutineRuns, Routines } from "../src/agent/routines.ts";
-import { plain } from "../src/agent/stored.ts";
-import { openDatabase, Thread } from "../src/agent/threads.ts";
+import type { StoredFile } from "../src/extensions/conversations/files.ts";
+import { openDatabase, Thread } from "../src/extensions/conversations/threads.ts";
+import {
+	addToLibrary,
+	Library,
+	removeFromLibrary,
+	restoreLibraryVersion,
+	writeLibrary,
+} from "../src/extensions/library/library.ts";
+import { collectIntoProject } from "../src/extensions/library/library-tools.ts";
+import type { NoteEdit } from "../src/extensions/notes/note-edit.ts";
+import { NOTE_EDIT_TOOL, type Source, TRASH_DAYS } from "../src/extensions/notes/note-model.ts";
+import { NoteError } from "../src/extensions/notes/note-names.ts";
+import { emptyTrash } from "../src/extensions/notes/notebook.ts";
+import {
+	editNotes,
+	notesChangedBy,
+	purgeNotes,
+	readNotes,
+	readVersions,
+	restoreVersion,
+} from "../src/extensions/notes/notes.ts";
+import { type Routine, RoutineRuns, Routines } from "../src/extensions/routines/routines.ts";
+import { plain } from "../src/shared/stored.ts";
 import {
 	chat,
 	DAY_MS,

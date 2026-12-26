@@ -9,9 +9,9 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { AddedRow, Review } from "../src/agent/catalog-model.ts";
-import type { ConnectorSetting } from "../src/agent/connector-model.ts";
-import type { OwnToolMode } from "../src/agent/modes.ts";
+import type { OwnToolMode } from "../src/extensions/approvals/modes.ts";
+import type { AddedRow, Review } from "../src/extensions/connectors/catalog-model.ts";
+import type { ConnectorSetting } from "../src/extensions/connectors/connector-model.ts";
 import type { Language } from "../src/i18n.ts";
 
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
@@ -19,12 +19,12 @@ process.env.APP_URL = "http://127.0.0.1:8765";
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { createApp } = await import("../src/server/app.tsx");
-const { Catalog } = await import("../src/agent/catalog-model.ts");
-const { keyPurpose } = await import("../src/agent/catalog-keys.ts");
+const { Catalog } = await import("../src/extensions/connectors/catalog-model.ts");
+const { keyPurpose } = await import("../src/extensions/connectors/catalog-keys.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_REFUSED, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import(
 	"../src/agent/dev-mcp.ts"
 );
-const { sealer } = await import("../src/agent/seal.ts");
+const { sealer } = await import("../src/shared/seal.ts");
 const { APP, withConnectors } = await import("./connector-fixture.ts");
 const { ReviewView } = await import("../src/ui/connector-review.tsx");
 const { ConnectorsView } = await import("../src/ui/connectors.tsx");

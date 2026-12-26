@@ -4,11 +4,7 @@
 import type { AssistantMessage, ImageContent, TextContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../agent/commons.ts";
-import { excerptDetailsOf, SHOW_NOTE_TOOL } from "../agent/excerpt.ts";
-import { artifactOf, assetOf, assetsOf } from "../agent/files.ts";
-import { MAP_TOOL, mapOf } from "../agent/map.ts";
-import type { NotesData, NoteVersions } from "../agent/note-model.ts";
+import { artifactOf, assetOf, assetsOf } from "../extensions/conversations/files.ts";
 import {
 	type CallStates,
 	type Card,
@@ -22,9 +18,13 @@ import {
 	noticeKey,
 	runsOf,
 	stepId,
-} from "../agent/steps.ts";
-import { WEB_TOOLS } from "../agent/web.ts";
+} from "../extensions/conversations/steps.ts";
+import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../extensions/images/commons.ts";
+import { MAP_TOOL, mapOf } from "../extensions/maps/map.ts";
+import { excerptDetailsOf, SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
+import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
+import { WEB_TOOLS } from "../shared/web.ts";
 import { Activity, type StepDraw, type StepItem, type ToolResult } from "./activity.tsx";
 import type { Answer } from "./answer-toolbar.tsx";
 import { ScreenChip } from "./apps.tsx";

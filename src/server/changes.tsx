@@ -1,11 +1,11 @@
 // What a change to a note, a library, a project or a routine answers with: what it came from, drawn again, saying why
 // when it could not be made.
 
-import { LibraryError } from "../agent/library.ts";
-import type { NoteEdit } from "../agent/note-edit.ts";
-import type { Note } from "../agent/note-model.ts";
-import { NoteError } from "../agent/note-names.ts";
-import { RoutineError } from "../agent/routine-rules.ts";
+import { LibraryError } from "../extensions/library/library.ts";
+import type { NoteEdit } from "../extensions/notes/note-edit.ts";
+import type { Note } from "../extensions/notes/note-model.ts";
+import { NoteError } from "../extensions/notes/note-names.ts";
+import { RoutineError } from "../extensions/routines/routine-rules.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/note.tsx";

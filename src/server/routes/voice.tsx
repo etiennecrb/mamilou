@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
-import { noticeKey } from "../../agent/steps.ts";
-import { audioType, type VoiceAnswer } from "../../agent/voice.ts";
+import { noticeKey } from "../../extensions/conversations/steps.ts";
 import { type MessageKey, t } from "../../i18n.ts";
+import { audioType, type VoiceAnswer } from "../../shared/voice.ts";
 import { type Context, type Env, languageOf, me, openOn, TRANSCRIBE_PATH } from "../http.ts";
 
 /**
@@ -38,7 +38,7 @@ function answered<T>(c: Context, answer: VoiceAnswer<T>, failed: MessageKey, don
 }
 
 /**
- * Dictation and read aloud's cloud voice (`agent/voice.ts`), for the conversation open on the page, or none. Each is
+ * Dictation and read aloud's cloud voice (`voice.ts`), for the conversation open on the page, or none. Each is
  * not found while its setting is not. Nothing here keeps or logs the audio or the text.
  */
 export function voiceRoutes(app: Hono<Env>): void {

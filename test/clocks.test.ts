@@ -9,11 +9,11 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { awaitWithContext, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
-import { clocks } from "../src/agent/clocks.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { ruleOf } from "../src/agent/routine-rules.ts";
-import { addRoutine, RoutineRuns, Routines } from "../src/agent/routines.ts";
-import { openDatabase } from "../src/agent/threads.ts";
+import { openDatabase } from "../src/extensions/conversations/threads.ts";
+import { clocks } from "../src/extensions/jobs/clocks.ts";
+import { ruleOf } from "../src/extensions/routines/routine-rules.ts";
+import { addRoutine, RoutineRuns, Routines } from "../src/extensions/routines/routines.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { until } from "./until.ts";
 

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type ContainerConfig, DockerEngine, demuxer } from "../src/agent/docker.ts";
+import { type ContainerConfig, DockerEngine, demuxer } from "../src/extensions/sandbox/docker.ts";
 import { fakeDocker, frame, type Program } from "./fake-docker.ts";
 
 const config: ContainerConfig = {

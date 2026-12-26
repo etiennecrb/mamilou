@@ -4,10 +4,10 @@
 // display naming only: the model keeps seeing the `mcp__<server>__<tool>` names.
 
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import { toolLabelKey } from "../extensions/connectors/connector-model.ts";
 import type { Language } from "../i18n.ts";
-import { type Charge, completeText } from "./complete.ts";
-import { toolLabelKey } from "./connector-model.ts";
-import { cleanAnswer, oneLine } from "./text.ts";
+import { type Charge, completeText } from "../shared/complete.ts";
+import { cleanAnswer, oneLine } from "../shared/text.ts";
 
 /**
  * Labels written by the model: tool name → language → label. Filled in place, so a page rendered before the answer

@@ -5,16 +5,22 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { isInlineImage } from "../agent/file-type.ts";
-import { ARTIFACT_TOOL, artifactOf, assetsOf, removedKey, type StoredFile } from "../agent/files.ts";
-import type { LibraryContext, PanelContext } from "../agent/librarian.ts";
-import { MESSAGE, type MessageData } from "../agent/message-model.ts";
-import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type NoteDetails, type NotesData, notePath } from "../agent/note-model.ts";
-import { type PlanStep, planOf } from "../agent/plan.ts";
-import { failedCalls, firstMessage } from "../agent/steps.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { WEB_TOOLS, type WebSource, webSourcesOf } from "../agent/web.ts";
+import { ARTIFACT_TOOL, artifactOf, assetsOf, removedKey, type StoredFile } from "../extensions/conversations/files.ts";
+import { MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
+import { failedCalls, firstMessage } from "../extensions/conversations/steps.ts";
+import type { LibraryContext, PanelContext } from "../extensions/library/librarian.ts";
+import {
+	NOTE_EDIT_TOOL,
+	NOTE_OPEN_TOOL,
+	type NoteDetails,
+	type NotesData,
+	notePath,
+} from "../extensions/notes/note-model.ts";
+import { type PlanStep, planOf } from "../extensions/plan/plan.ts";
 import { type Language, t } from "../i18n.ts";
+import { isInlineImage } from "../shared/file-type.ts";
+import { WEB_TOOLS, type WebSource, webSourcesOf } from "../shared/web.ts";
 import { extensionOf, FileTypeIcon, fileLink, fileUrl, formatBytes } from "./file-link.tsx";
 import {
 	CheckIcon,

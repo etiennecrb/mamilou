@@ -4,8 +4,8 @@ import type { Hono, Context as HonoContext } from "hono";
 import { getCookie } from "hono/cookie";
 import type { JSX } from "hono/jsx/jsx-runtime";
 import type { Agent } from "../agent/agent.ts";
-import { isSha } from "../agent/file-store.ts";
 import { isLanguage, type Language, preferredLanguage } from "../i18n.ts";
+import { isSha } from "../shared/file-store.ts";
 import { isTheme, type Theme } from "../ui/theme.ts";
 
 /**

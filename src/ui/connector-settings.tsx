@@ -1,11 +1,11 @@
 // Connectors in Settings: the ones a person's conversations have, each with its switch, their own connection to those
-// that are each person's, and their own modes for their tools (`agent/connector-model.ts`, `agent/modes.ts`). The
+// that are each person's, and their own modes for their tools (`connector-model.ts`, `modes.ts`). The
 // owner's catalog of them is `connectors.tsx`'s.
 
 import type { Child } from "hono/jsx";
-import { KEY_MAX, MODES_LISTED } from "../agent/catalog-model.ts";
-import { type ConnectorSetting, connectorCopy } from "../agent/connector-model.ts";
-import type { OwnModeProblem, OwnToolMode } from "../agent/modes.ts";
+import type { OwnModeProblem, OwnToolMode } from "../extensions/approvals/modes.ts";
+import { KEY_MAX, MODES_LISTED } from "../extensions/connectors/catalog-model.ts";
+import { type ConnectorSetting, connectorCopy } from "../extensions/connectors/connector-model.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { modeText } from "./connector-words.ts";
 import { Fold } from "./fold.tsx";

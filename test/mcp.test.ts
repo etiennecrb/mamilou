@@ -10,6 +10,7 @@ import {
 	McpSessionExpiredError,
 	type Tool,
 } from "@earendil-works/pi-mcp";
+import { assistantExtension } from "../src/agent/tools.ts";
 import {
 	type Callers,
 	type McpServer,
@@ -17,12 +18,11 @@ import {
 	personalMcpServer,
 	readMcpServer,
 	storedMcpServer,
-} from "../src/agent/mcp.ts";
-import { bearerAuth, keyedFetch, PersonalKeyError } from "../src/agent/mcp-auth.ts";
-import type { McpConnection } from "../src/agent/mcp-connection.ts";
-import { mcpToolName } from "../src/agent/mcp-names.ts";
-import { keptScreenOf } from "../src/agent/mcp-screens.ts";
-import { assistantExtension } from "../src/agent/tools.ts";
+} from "../src/shared/mcp.ts";
+import { bearerAuth, keyedFetch, PersonalKeyError } from "../src/shared/mcp-auth.ts";
+import type { McpConnection } from "../src/shared/mcp-connection.ts";
+import { mcpToolName } from "../src/shared/mcp-names.ts";
+import { keptScreenOf } from "../src/shared/mcp-screens.ts";
 
 const search: Tool = {
 	name: "web_search_exa",

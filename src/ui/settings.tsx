@@ -2,9 +2,9 @@
 // `connector-settings.tsx`'s.
 
 import type { Child } from "hono/jsx";
-import type { ConnectorSetting } from "../agent/connector-model.ts";
-import type { OwnToolMode } from "../agent/modes.ts";
-import { NAME_MAX } from "../agent/people.ts";
+import type { OwnToolMode } from "../extensions/approvals/modes.ts";
+import type { ConnectorSetting } from "../extensions/connectors/connector-model.ts";
+import { NAME_MAX } from "../extensions/people/people.ts";
 import { LANGUAGES, type Language, t } from "../i18n.ts";
 import { ConnectorSettings } from "./connector-settings.tsx";
 import { Dialog } from "./dialog.tsx";
@@ -41,7 +41,7 @@ export type Viewer = {
 	modes?: Readonly<Record<string, readonly OwnToolMode[]>>;
 	/** Whether they are the owner, who manages the connectors' catalog (`/connectors`). */
 	owner?: boolean;
-	/** What their conversations cost this month, in US dollars at the catalog's prices (`agent/usage.ts`). */
+	/** What their conversations cost this month, in US dollars at the catalog's prices (`usage.ts`). */
 	spend?: number;
 };
 

@@ -7,8 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { ANSWER, ASK_TOOL, answersOf, answerText, questionsOf } from "../src/agent/ask.ts";
-import { viewState } from "../src/agent/transcript.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { ANSWER, ASK_TOOL, answersOf, answerText, questionsOf } from "../src/extensions/questions/ask.ts";
 import { Entries, isBusy } from "../src/ui/chat.tsx";
 import { Live } from "../src/ui/live.tsx";
 

@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
-import { NotYours } from "../../agent/conversations.ts";
-import { isSha } from "../../agent/file-store.ts";
-import { FILE_MAX } from "../../agent/files.ts";
-import type { AddMode } from "../../agent/library.ts";
+import { NotYours } from "../../extensions/conversations/conversations.ts";
+import { FILE_MAX } from "../../extensions/conversations/files.ts";
+import type { AddMode } from "../../extensions/library/library.ts";
+import { isSha } from "../../shared/file-store.ts";
 import { RefusedChip, UploadChip } from "../../ui/uploads.tsx";
 import { fileResponse, previewResponse } from "../files.tsx";
 import {

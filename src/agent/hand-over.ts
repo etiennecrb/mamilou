@@ -3,16 +3,16 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { config } from "../config.ts";
-import { moveAppsPerson } from "./apps-lists.ts";
-import { moveCliquetPerson } from "./cliquet-people.ts";
-import { Notes } from "./notes.ts";
-import { People } from "./people.ts";
-import { Push } from "./push.ts";
-import { Routines } from "./routines.ts";
-import { plain } from "./stored.ts";
-import { forEachThread } from "./threads.ts";
-import { handOverSpend } from "./usage.ts";
-import { monthOf } from "./usage-model.ts";
+import { moveAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
+import { moveCliquetPerson } from "../extensions/cliquet-apps/cliquet-people.ts";
+import { forEachThread } from "../extensions/conversations/threads.ts";
+import { Notes } from "../extensions/notes/notes.ts";
+import { Push } from "../extensions/notifications/push.ts";
+import { People } from "../extensions/people/people.ts";
+import { Routines } from "../extensions/routines/routines.ts";
+import { handOverSpend } from "../extensions/usage/usage.ts";
+import { monthOf } from "../extensions/usage/usage-model.ts";
+import { plain } from "../shared/stored.ts";
 
 const context = BACKGROUND_CONTEXT;
 

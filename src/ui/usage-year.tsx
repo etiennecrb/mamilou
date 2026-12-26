@@ -1,6 +1,6 @@
 // The usage page's year: a square for each of its days, shaded by what the family's usage cost that day.
 
-import type { UsageReport } from "../agent/usage.ts";
+import type { UsageReport } from "../extensions/usage/usage.ts";
 import { type Language, monthName, t } from "../i18n.ts";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { amountOf } from "./money.ts";

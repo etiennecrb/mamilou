@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Sprites the assistant's commands run in (src/agent/sandbox-sprite.ts): the deployment's, kept local ones such as
-# mamilou-dev, and throwaway ones for local instances, one each, so that instances running side by side never share
+# The Sprites the assistant's commands run in (src/extensions/sandbox/sandbox-sprite.ts): the deployment's, kept local
+# ones such as mamilou-dev, and throwaway ones for local instances, one each, so that instances side by side never share
 # one. Conversation IDs start at 1 in every database, and two instances on one Sprite would open each other's /work/<id>.
 #
 #   scripts/sprite.sh list                    # the organisation's Sprites, and what each one is
@@ -26,8 +26,8 @@
 #
 # The Sprite's egress is deny-all. An install allows the apt mirrors its sources name, and PyPI when a Python library is
 # missing, for the length of the install only, and denies everything again on the way out, failure included.
-# Conversations stay offline throughout: each runs in a network namespace with no route out (src/agent/sandbox-sprite.ts).
-# The app also sets deny-all again at its next start.
+# Conversations stay offline throughout: each runs in a network namespace with no route out
+# (src/extensions/sandbox/sandbox-sprite.ts). The app also sets deny-all again at its next start.
 set -Eeuo pipefail
 
 # The programs and the Python libraries, from the lists the image shares, so the two cannot drift. One item per line,
@@ -195,7 +195,7 @@ ls /work >/dev/null 2>&1 && fail "/work lists the other conversations" || ok "th
 # The launcher mounts its own /tmp, /var/tmp and /run/lock, whose mount points find still names.
 shared=$(find / -xdev -type d -perm -0002 ! -path /tmp ! -path /var/tmp ! -path /run/lock 2>/dev/null | tr "\n" " ")
 [ -z "${shared}" ] && ok "no folder is shared with the other conversations" ||
-	fail "folders every conversation writes in: ${shared}(the launcher in src/agent/sandbox-sprite.ts covers those the setup lists)"
+	fail "folders every conversation writes in: ${shared}(the launcher in src/extensions/sandbox/sandbox-sprite.ts covers those the setup lists)"
 secrets=$(env | cut -d= -f1 | grep -E "TOKEN|KEY|SECRET|PASSWORD" | tr "\n" " ")
 [ -z "${secrets}" ] && ok "no secret in its environment" || fail "secret-looking variables: ${secrets}"
 if [ -r /opt/mamilou/skills/.version ]; then

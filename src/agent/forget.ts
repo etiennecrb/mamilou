@@ -17,14 +17,21 @@ import {
 	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { payerOf } from "./caps.ts";
-import { forgetInLibraries, Library } from "./library.ts";
-import { forgetInNotes, NoteHistory, Notes } from "./notes.ts";
-import { forgetInRoutines, RoutineRuns, Routines } from "./routines.ts";
-import { forgetInSandbox } from "./sandbox.ts";
-import { everyItem } from "./scan.ts";
-import { markErased } from "./stored.ts";
-import { deletionOf, forEachThread, markDeleted, type ThreadState, threadOwner, threadsOf } from "./threads.ts";
+import {
+	deletionOf,
+	forEachThread,
+	markDeleted,
+	type ThreadState,
+	threadOwner,
+	threadsOf,
+} from "../extensions/conversations/threads.ts";
+import { forgetInLibraries, Library } from "../extensions/library/library.ts";
+import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
+import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/routines.ts";
+import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
+import { payerOf } from "../extensions/usage/caps.ts";
+import { everyItem } from "../shared/scan.ts";
+import { markErased } from "../shared/stored.ts";
 
 /**
  * Forget conversations `ids` in the notes, the libraries, the routines and their runs. Runs in the commit that marks

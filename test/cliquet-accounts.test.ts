@@ -9,16 +9,16 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { cliquetEmbed } from "../src/agent/cliquet.ts";
-import { cliquetAccounts } from "../src/agent/cliquet-accounts.ts";
-import { emailLogin, FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
-import { CliquetPeople, moveCliquetPerson } from "../src/agent/cliquet-people.ts";
-import { tokenPurpose } from "../src/agent/cliquet-tokens.ts";
-import { SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
-import { bearerConnection } from "../src/agent/mcp-auth.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
+import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
+import { cliquetAccounts } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
+import { emailLogin, FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
+import { CliquetPeople, moveCliquetPerson } from "../src/extensions/cliquet-apps/cliquet-people.ts";
+import { tokenPurpose } from "../src/extensions/cliquet-apps/cliquet-tokens.ts";
+import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
+import { bearerConnection } from "../src/shared/mcp-auth.ts";
+import { buildModels } from "../src/shared/models.ts";
+import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
 
 /**
  * A faux Cliquet, the accounts over it in a fresh Harness, the number of tokens minted so far, the path of each PUT the

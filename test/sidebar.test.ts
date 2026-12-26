@@ -1,8 +1,8 @@
 // The sidebar: its threads in groups, their menus and dialogs, its projects, its foot, and the search it opens.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
-import { initialNotes } from "../src/agent/note-model.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
+import { initialNotes } from "../src/extensions/notes/note-model.ts";
 import { t } from "../src/i18n.ts";
 import { SearchDialog, SearchResultsList } from "../src/ui/search.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";

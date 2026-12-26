@@ -7,16 +7,16 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { Voices } from "../src/agent/voice.ts";
 import type { SpeechSetting, TranscriptionSetting } from "../src/config.ts";
+import type { Voices } from "../src/shared/voice.ts";
 import { fakeClock } from "./fake-clock.ts";
 
 process.env.TZ = "Europe/Paris";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { UsageDay } = await import("../src/agent/usage-model.ts");
-const { audioType, pricedSeconds, speak, transcribe, VoiceFailed } = await import("../src/agent/voice.ts");
+const { buildModels } = await import("../src/shared/models.ts");
+const { UsageDay } = await import("../src/extensions/usage/usage-model.ts");
+const { audioType, pricedSeconds, speak, transcribe, VoiceFailed } = await import("../src/shared/voice.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { t } = await import("../src/i18n.ts");
 

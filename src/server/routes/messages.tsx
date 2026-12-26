@@ -1,9 +1,9 @@
 import type { EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
-import { isConnectorId } from "../../agent/catalog-model.ts";
-import { BadFile } from "../../agent/files.ts";
-import type { OutgoingMessage } from "../../agent/messaging.ts";
-import type { NewChat } from "../../agent/new-chats.ts";
+import { isConnectorId } from "../../extensions/connectors/catalog-model.ts";
+import { BadFile } from "../../extensions/conversations/files.ts";
+import type { OutgoingMessage } from "../../extensions/conversations/messaging.ts";
+import type { NewChat } from "../../extensions/conversations/new-chats.ts";
 import {
 	type Env,
 	field,

@@ -45,12 +45,12 @@ function timeZoneOf(value: string | undefined): string {
 /** What each MODELS entry says: a model as "provider/modelId", and the thinking level of the conversations it runs. */
 type ModelEntry = { model: string; thinking: string };
 
-/** MODELS: the named models, and the entry each role uses (`agent/models.ts` checks them against the catalog). */
+/** MODELS: the named models, and the entry each role uses (`models.ts` checks them against the catalog). */
 export type ModelsSetting = {
 	models: Record<string, ModelEntry>;
 	/** Every conversation's. */
 	default: string;
-	/** The judge of the calls of a tool on auto mode (`agent/guard.ts`). */
+	/** The judge of the calls of a tool on auto mode (`guard.ts`). */
 	guard: string;
 	/** The one-shot requests: titles, tool labels, file descriptions, step recaps and tidied sentences. */
 	light: string;
@@ -132,10 +132,10 @@ function modelsOf(value: string | undefined): ModelsSetting {
  */
 type VoiceSetting = { baseUrl: string; model: string; keyVariable?: string; key?: string };
 
-/** TRANSCRIPTION: dictation's speech-to-text (`agent/voice.ts`), at its price per audio minute, in US dollars. */
+/** TRANSCRIPTION: dictation's speech-to-text (`voice.ts`), at its price per audio minute, in US dollars. */
 export type TranscriptionSetting = VoiceSetting & { pricePerMinute: number };
 
-/** SPEECH: read aloud's cloud voice (`agent/voice.ts`), at its price per million characters, in US dollars. */
+/** SPEECH: read aloud's cloud voice (`voice.ts`), at its price per million characters, in US dollars. */
 export type SpeechSetting = VoiceSetting & { voice: string; pricePerMillionCharacters: number };
 
 /** What each voice setting holds: a text, a price, or the optional name of the key's variable. */
@@ -278,7 +278,7 @@ function speechOf(value: string | undefined): SpeechSetting | undefined {
 	return voiceOf("SPEECH", value, SPEECH_SHAPE) as SpeechSetting | undefined;
 }
 
-/** Where the assistant's commands run (`agent/sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
+/** Where the assistant's commands run (`sandbox.ts`): a Fly Sprite, or a container per conversation on Docker. */
 export type SandboxConfig =
 	{ kind: "sprite"; token: string; name: string } | { kind: "docker"; socket: string; image: string; name: string };
 
@@ -477,7 +477,7 @@ const signIn = signInOf(setting("SIGN_IN"));
 const owner = ownerOf(setting("OWNER_EMAIL"), signIn.mode !== "local");
 
 /**
- * The family calendar (`agent/google-calendar.ts`, its proposals in `agent/calendar.ts`): a Google service account's
+ * The family calendar (`google-calendar.ts`, its proposals in `calendar.ts`): a Google service account's
  * JSON key, and the ID of the calendar shared with it. A key needs an ID: there is no calendar to fall back on. A key
  * that is not one stops the start, without quoting it.
  */
@@ -500,7 +500,7 @@ function calendarOf(
 
 /**
  * A Google service account's JSON key, as GOOGLE_CALENDAR_KEY holds it and as the owner types it in the catalog
- * (`agent/catalog.ts`); `undefined` when `key` is not one.
+ * (`catalog.ts`); `undefined` when `key` is not one.
  */
 export function serviceAccountKeyOf(key: string): { clientEmail: string; privateKey: string } | undefined {
 	let parsed: { client_email?: unknown; private_key?: unknown } | undefined;
@@ -541,7 +541,7 @@ function appUrlOf(value: string | undefined): string | undefined {
 	return url.origin;
 }
 
-/** Length of CONNECTOR_KEY, in bytes (`agent/seal.ts`). */
+/** Length of CONNECTOR_KEY, in bytes (`seal.ts`). */
 const CONNECTOR_KEY_BYTES = 32;
 
 /** CONNECTOR_KEY's bytes: 32, base64-encoded, as `openssl rand -base64 32` writes them. */
@@ -558,7 +558,7 @@ function connectorKeyOf(value: string | undefined): Uint8Array | undefined {
 
 const connectorKey = connectorKeyOf(setting("CONNECTOR_KEY"));
 
-/** The deployment's own Cliquet (`agent/cliquet.ts`): its address, and the secret its embed API takes. */
+/** The deployment's own Cliquet (`cliquet.ts`): its address, and the secret its embed API takes. */
 type CliquetConfig = { url: string; embedToken: string };
 
 /**
@@ -598,7 +598,7 @@ export const config = {
 	host: setting("HOST") ?? "127.0.0.1",
 	dataDir,
 	databasePath: join(dataDir, DATABASE_FILE),
-	/** The files people attach and the assistant hands back, each named by its SHA-256 (`agent/file-store.ts`). */
+	/** The files people attach and the assistant hands back, each named by its SHA-256 (`file-store.ts`). */
 	filesDir: join(dataDir, "files"),
 	/** The named models and the role of each; without MODELS, the local fake model, "faux/faux-1", is every role. */
 	models: modelsOf(setting("MODELS")),
@@ -624,7 +624,7 @@ export const config = {
 	/** The family's Google Calendar, which the assistant reads and changes with the person's approval. */
 	googleCalendar: calendarOf(setting("GOOGLE_CALENDAR_KEY"), setting("GOOGLE_CALENDAR_ID")),
 	/**
-	 * The key the keys typed in the connectors' catalog are sealed with (`agent/seal.ts`). Without it, the owner adds
+	 * The key the keys typed in the connectors' catalog are sealed with (`seal.ts`). Without it, the owner adds
 	 * only connectors that take no key, and the built-in ones keep the deployment's.
 	 */
 	connectorKey,
@@ -641,7 +641,7 @@ export const config = {
 		name: setting("SANDBOX_NAME"),
 	}),
 	/**
-	 * The contact the Commons tools give Wikimedia in their User-Agent (`agent/commons.ts`): the owner's address. Without
+	 * The contact the Commons tools give Wikimedia in their User-Agent (`commons.ts`): the owner's address. Without
 	 * it, Commons counts the app as unidentified and allows it 10 requests a minute instead of 200.
 	 */
 	wikimediaContact: owner,

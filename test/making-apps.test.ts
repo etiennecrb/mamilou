@@ -6,8 +6,8 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openAgent } from "../src/agent/agent.ts";
-import { cliquetEmbed } from "../src/agent/cliquet.ts";
 import { devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
+import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { createApp } from "../src/server/app.tsx";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;

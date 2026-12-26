@@ -2,7 +2,7 @@
 // to a page that is not there, and turned into plain text once their conversation is deleted.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { linkedConversations, unlinked } from "../src/agent/note-links.ts";
+import { linkedConversations, unlinked } from "../src/extensions/notes/note-links.ts";
 
 const linked = (text: string) => [...linkedConversations(text)].sort((a, b) => a - b);
 

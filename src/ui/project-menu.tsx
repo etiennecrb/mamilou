@@ -1,6 +1,6 @@
 // A project's menu, as its row in the sidebar, its tile on the Projects page and its own page's header have it.
 
-import type { Note } from "../agent/note-model.ts";
+import type { Note } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { ArchiveIcon, ArchiveRestoreIcon, PlusIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";

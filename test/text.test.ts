@@ -1,8 +1,8 @@
 // The text helpers: what a line, a title or a name keeps when it is cut to a length.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanRoutineTitle, TITLE_MAX } from "../src/agent/routines.ts";
-import { cut, oneLine } from "../src/agent/text.ts";
+import { cleanRoutineTitle, TITLE_MAX } from "../src/extensions/routines/routines.ts";
+import { cut, oneLine } from "../src/shared/text.ts";
 
 /** One emoji, which a string counts as two characters. */
 const PARTY = "🎉";

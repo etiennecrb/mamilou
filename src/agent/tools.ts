@@ -3,15 +3,15 @@
 
 import { defineExtension, defineTool, type Extension, type PromptInput, section } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
+import { APPS_EXTENSION } from "../extensions/cliquet-apps/apps-service.ts";
+import { connectorExtensions, connectorServerExtension } from "../extensions/connectors/connector-model.ts";
+import { SHOW_IMAGES_TOOL } from "../extensions/images/commons.ts";
+import { MAP_TOOL } from "../extensions/maps/map.ts";
+import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
+import { PLAN_TOOL } from "../extensions/plan/plan.ts";
+import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
-import { APPS_EXTENSION } from "./apps-service.ts";
-import { ASK_TOOL } from "./ask.ts";
-import { SHOW_IMAGES_TOOL } from "./commons.ts";
-import { connectorExtensions, connectorServerExtension } from "./connector-model.ts";
-import { SHOW_NOTE_TOOL } from "./excerpt.ts";
-import { MAP_TOOL } from "./map.ts";
-import { PLAN_TOOL } from "./plan.ts";
-import { dayNumber } from "./zone.ts";
+import { dayNumber } from "../shared/zone.ts";
 
 // Tools run inside this process, next to your API keys and the database, so only add tools here
 // that cannot be steered into reading or leaking them. Shell and file tools run in the sandbox

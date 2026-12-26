@@ -2,14 +2,14 @@
 // and the composer, with its panel beside them.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
-import type { ChatSummary } from "../agent/chat-list.ts";
-import type { ConnectorSwitch } from "../agent/connector-model.ts";
-import type { PanelContext } from "../agent/librarian.ts";
-import type { ModelPicker } from "../agent/model-choice.ts";
-import type { NotesData, NoteVersions } from "../agent/note-model.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import type { RequestIds } from "../agent/transcript.ts";
-import type { ConversationCost } from "../agent/usage.ts";
+import type { ConnectorSwitch } from "../extensions/connectors/connector-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
+import type { RequestIds } from "../extensions/conversations/transcript.ts";
+import type { PanelContext } from "../extensions/library/librarian.ts";
+import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
+import type { ConversationCost } from "../extensions/usage/usage.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
 import { AnswerMenu } from "./answer-toolbar.tsx";
 import { Entries, isBusy } from "./chat.tsx";

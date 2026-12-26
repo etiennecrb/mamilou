@@ -1,8 +1,8 @@
 // The panel beside a conversation: its panes, and what its overview lists.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
-import { initialNotes } from "../src/agent/note-model.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
+import { initialNotes } from "../src/extensions/notes/note-model.ts";
 import { t } from "../src/i18n.ts";
 import { ConversationPage } from "../src/ui/conversation-page.tsx";
 import { PanelBody, PanelCount, panelOf } from "../src/ui/panel-overview.tsx";

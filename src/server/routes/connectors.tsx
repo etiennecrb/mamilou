@@ -1,6 +1,12 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { CatalogError, MODES_LISTED, type Mode, type Review, waitsForSignIn } from "../../agent/catalog-model.ts";
+import {
+	CatalogError,
+	MODES_LISTED,
+	type Mode,
+	type Review,
+	waitsForSignIn,
+} from "../../extensions/connectors/catalog-model.ts";
 import { t } from "../../i18n.ts";
 import type { AddValues } from "../../ui/connector-form.tsx";
 import { ReviewView } from "../../ui/connector-review.tsx";

@@ -2,7 +2,7 @@
 // text file's preview.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
 import { Entries } from "../src/ui/chat.tsx";
 import { ConversationPage } from "../src/ui/conversation-page.tsx";
 import { ArtifactCard, MessageFiles } from "../src/ui/files.tsx";

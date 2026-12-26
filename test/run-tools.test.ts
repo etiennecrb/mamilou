@@ -11,8 +11,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { AgentDoc, type Conversation, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
-import { routinesExtension } from "../src/agent/routine-tools.ts";
-import { offerRunTools, ROUTINE_MESSAGE, RUN_TOOLS } from "../src/agent/routines.ts";
+import { routinesExtension } from "../src/extensions/routines/routine-tools.ts";
+import { offerRunTools, ROUTINE_MESSAGE, RUN_TOOLS } from "../src/extensions/routines/routines.ts";
 
 const ANSWER = "Nothing new, but here is what I found.";
 const REFUSED = /Only a scheduled run can use this/;

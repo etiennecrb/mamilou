@@ -21,19 +21,21 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 process.env.TZ = "Europe/Paris";
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { payerOf } = await import("../src/agent/caps.ts");
-const { NotYours } = await import("../src/agent/conversations.ts");
-const { openFileStore } = await import("../src/agent/file-store.ts");
+const { payerOf } = await import("../src/extensions/usage/caps.ts");
+const { NotYours } = await import("../src/extensions/conversations/conversations.ts");
+const { openFileStore } = await import("../src/shared/file-store.ts");
 const { removeThreadsOf } = await import("../src/agent/forget.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
-const { buildModels } = await import("../src/agent/models.ts");
-const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import("../src/agent/people.ts");
-const { forgetDevices, Push, withDevice } = await import("../src/agent/push.ts");
-const { sandboxState } = await import("../src/agent/sandbox.ts");
-const { ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
-const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/agent/threads.ts");
-const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/agent/usage-model.ts");
-const { foldSpend, ledger } = await import("../src/agent/usage.ts");
+const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
+const { buildModels } = await import("../src/shared/models.ts");
+const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import(
+	"../src/extensions/people/people.ts"
+);
+const { forgetDevices, Push, withDevice } = await import("../src/extensions/notifications/push.ts");
+const { sandboxState } = await import("../src/extensions/sandbox/sandbox.ts");
+const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
+const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/extensions/conversations/threads.ts");
+const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
+const { foldSpend, ledger } = await import("../src/extensions/usage/usage.ts");
 const { naming, storedRevisions } = await import("./revisions.ts");
 type Me = ReturnType<Awaited<ReturnType<typeof openAgent>>["as"]>;
 

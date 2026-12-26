@@ -12,28 +12,67 @@ import {
 } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
+import { screen } from "../extensions/approvals/guard.ts";
+import { approvals, modeIn, ownModes } from "../extensions/approvals/modes.ts";
+import { calendarExtension } from "../extensions/calendar/calendar.ts";
+import { calendarDecisions } from "../extensions/calendar/calendar-decisions.ts";
+import { googleCalendar } from "../extensions/calendar/google-calendar.ts";
+import { type FamilyApps, familyApps } from "../extensions/cliquet-apps/apps.ts";
+import { makingApps } from "../extensions/cliquet-apps/apps-making.ts";
+import { flatView } from "../extensions/cliquet-apps/apps-model.ts";
+import { appsPages } from "../extensions/cliquet-apps/apps-pages.ts";
+import { type CliquetSetup, cliquetEmbed } from "../extensions/cliquet-apps/cliquet.ts";
+import { type CliquetAccounts, cliquetAccounts } from "../extensions/cliquet-apps/cliquet-accounts.ts";
+import { catalog } from "../extensions/connectors/catalog.ts";
+import { connectorHost } from "../extensions/connectors/connector-host.ts";
+import {
+	connectedIn,
+	forgetOwnModes,
+	forgetPersonalKey,
+	personalKeyIn,
+	SignInsDoc,
+} from "../extensions/connectors/connector-model.ts";
+import { connectorPages } from "../extensions/connectors/connector-pages.ts";
+import { connectors } from "../extensions/connectors/connectors.ts";
+import { type SignIns, signIns } from "../extensions/connectors/signin.ts";
+import { toolSearchExtension } from "../extensions/connectors/tool-search.ts";
+import { type ChatSummary, chatList } from "../extensions/conversations/chat-list.ts";
+import { conversationFiles } from "../extensions/conversations/conversation-files.ts";
+import { conversations } from "../extensions/conversations/conversations.ts";
+import type { ForkMarks } from "../extensions/conversations/fork-model.ts";
+import { forkings } from "../extensions/conversations/forks.ts";
+import { messenger, type OutgoingMessage } from "../extensions/conversations/messaging.ts";
+import { type ModelPicker, modelChoices } from "../extensions/conversations/model-choice.ts";
+import { type NewChat, newChats } from "../extensions/conversations/new-chats.ts";
+import { threadActions } from "../extensions/conversations/thread-actions.ts";
+import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../extensions/conversations/threads.ts";
+import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
+import { uploads } from "../extensions/conversations/uploads.ts";
+import { type ClockHost, clocks } from "../extensions/jobs/clocks.ts";
+import { librarian } from "../extensions/library/librarian.ts";
+import type { Source } from "../extensions/notes/note-model.ts";
+import { emptyTrash, notebook } from "../extensions/notes/notebook.ts";
+import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
+import { notifier } from "../extensions/notifications/push.ts";
+import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
+import type { ApprovalAnswer, Reply } from "../extensions/questions/ask.ts";
+import { routineChanges } from "../extensions/routines/routine-changes.ts";
+import type { Rule } from "../extensions/routines/routine-rules.ts";
+import { routineRuns } from "../extensions/routines/routine-runs.ts";
+import { type Sandbox, sandboxState } from "../extensions/sandbox/sandbox.ts";
+import { loadSkills, offeredSkills, SKILLS_DIR } from "../extensions/skills/skills.ts";
+import { budgetAlerts } from "../extensions/usage/budget-alerts.ts";
+import { type ConversationCost, ledger } from "../extensions/usage/usage.ts";
+import { startSpend } from "../extensions/usage/usage-model.ts";
+import { usagePage } from "../extensions/usage/usage-page.ts";
 import { type Language, t } from "../i18n.ts";
-import { publicFetch } from "./address.ts";
-import { type FamilyApps, familyApps } from "./apps.ts";
-import { makingApps } from "./apps-making.ts";
-import { flatView } from "./apps-model.ts";
-import { appsPages } from "./apps-pages.ts";
-import type { ApprovalAnswer, Reply } from "./ask.ts";
-import { budgetAlerts } from "./budget-alerts.ts";
-import { calendarExtension } from "./calendar.ts";
-import { calendarDecisions } from "./calendar-decisions.ts";
-import { catalog } from "./catalog.ts";
-import { type ChatSummary, chatList } from "./chat-list.ts";
-import { type CliquetSetup, cliquetEmbed } from "./cliquet.ts";
-import { type CliquetAccounts, cliquetAccounts } from "./cliquet-accounts.ts";
-import { type ClockHost, clocks } from "./clocks.ts";
-import { connectorHost } from "./connector-host.ts";
-import { connectedIn, forgetOwnModes, forgetPersonalKey, personalKeyIn, SignInsDoc } from "./connector-model.ts";
-import { connectorPages } from "./connector-pages.ts";
-import { connectors } from "./connectors.ts";
-import { conversationFiles } from "./conversation-files.ts";
-import { conversations } from "./conversations.ts";
-import { describer, tidyConnectorSentence } from "./describe.ts";
+import { publicFetch } from "../shared/address.ts";
+import { describer, tidyConnectorSentence } from "../shared/describe.ts";
+import { isSha, openFileStore } from "../shared/file-store.ts";
+import { fileType } from "../shared/file-type.ts";
+import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "../shared/models.ts";
+import { sealer } from "../shared/seal.ts";
+import { type Voices, voices } from "../shared/voice.ts";
 import { fauxApps } from "./dev-apps.ts";
 import {
 	DEV_KEY_ADDRESS,
@@ -44,47 +83,14 @@ import {
 	devSignInFetch,
 } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
-import { isSha, openFileStore } from "./file-store.ts";
-import { fileType } from "./file-type.ts";
 import { forgetAtStart } from "./forget.ts";
-import type { ForkMarks } from "./fork-model.ts";
-import { forkings } from "./forks.ts";
-import { googleCalendar } from "./google-calendar.ts";
-import { screen } from "./guard.ts";
 import { handOver } from "./hand-over.ts";
-import { librarian } from "./librarian.ts";
-import { messenger, type OutgoingMessage } from "./messaging.ts";
-import { type ModelPicker, modelChoices } from "./model-choice.ts";
-import { type BuiltModels, buildModels, checkKeys, entryOf, isFaux } from "./models.ts";
-import { approvals, modeIn, ownModes } from "./modes.ts";
-import { type NewChat, newChats } from "./new-chats.ts";
-import type { Source } from "./note-model.ts";
-import { emptyTrash, notebook } from "./notebook.ts";
-import { notesFor, projectNote, readNotes } from "./notes.ts";
-import { isPicture, People, type PeopleData, profileOf } from "./people.ts";
-import { notifier } from "./push.ts";
 import { type PersonRemovals, Removals, removals } from "./removal.ts";
-import { routineChanges } from "./routine-changes.ts";
-import type { Rule } from "./routine-rules.ts";
-import { routineRuns } from "./routine-runs.ts";
-import { type Sandbox, sandboxState } from "./sandbox.ts";
-import { sealer } from "./seal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
-import { type SignIns, signIns } from "./signin.ts";
-import { loadSkills, offeredSkills, SKILLS_DIR } from "./skills.ts";
 import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
 import { renameStored } from "./stored-names.ts";
 import { subscriptions } from "./subscriptions.ts";
-import { threadActions } from "./thread-actions.ts";
-import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "./threads.ts";
 import { toolNamer } from "./tool-labels.ts";
-import { toolSearchExtension } from "./tool-search.ts";
-import { type RequestIds, requestIdsOf } from "./transcript.ts";
-import { uploads } from "./uploads.ts";
-import { type ConversationCost, ledger } from "./usage.ts";
-import { startSpend } from "./usage-model.ts";
-import { usagePage } from "./usage-page.ts";
-import { type Voices, voices } from "./voice.ts";
 
 export const context = BACKGROUND_CONTEXT;
 

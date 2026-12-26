@@ -9,22 +9,27 @@ import { AgentDoc, createRegistry, defineExtension, defineTool, Harness } from "
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj, str } from "@earendil-works/pi-schema";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { appCallLabel, appName } from "../src/agent/apps-model.ts";
-import { appsPrompt } from "../src/agent/apps-prompt.ts";
-import { FAMILY_APPS, familyAppsMode, isBuilderTool, splitGuidance } from "../src/agent/apps-service.ts";
-import { reviewed } from "../src/agent/catalog-listing.ts";
-import type { CatalogState } from "../src/agent/catalog-model.ts";
-import { FAMILY_CALLER } from "../src/agent/cliquet-accounts.ts";
-import { Allowed } from "../src/agent/connector-model.ts";
-import { connectors } from "../src/agent/connectors.ts";
 import { DEV_APPS_ENDPOINT, fauxApps } from "../src/agent/dev-apps.ts";
-import { storedMcpServer } from "../src/agent/mcp.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { allow, approvalExtension, modeIn } from "../src/agent/modes.ts";
-import { loadSkills, SKILLS_DIR } from "../src/agent/skills.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
-import { viewState } from "../src/agent/transcript.ts";
+import { allow, approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
+import { appCallLabel, appName } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
+import {
+	FAMILY_APPS,
+	familyAppsMode,
+	isBuilderTool,
+	splitGuidance,
+} from "../src/extensions/cliquet-apps/apps-service.ts";
+import { FAMILY_CALLER } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
+import { reviewed } from "../src/extensions/connectors/catalog-listing.ts";
+import type { CatalogState } from "../src/extensions/connectors/catalog-model.ts";
+import { Allowed } from "../src/extensions/connectors/connector-model.ts";
+import { connectors } from "../src/extensions/connectors/connectors.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { loadSkills, SKILLS_DIR } from "../src/extensions/skills/skills.ts";
 import { createApp } from "../src/server/app.tsx";
+import { storedMcpServer } from "../src/shared/mcp.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { approvalLine } from "../src/ui/approval.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";
