@@ -2,7 +2,7 @@
 // without another card, unless something about the call asks by itself (`gate.ts`).
 
 import type { Context } from "@earendil-works/chord/context";
-import { type ConversationId, defineDoc, type HookApi, type Tx } from "@earendil-works/pi-durable";
+import { type ConversationId, type DocumentReader, defineDoc, type HookApi, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
 
 /** Who allowed a tool in a conversation, by their address, and when. */
@@ -19,9 +19,18 @@ export const Allowances = defineDoc<{ tools: Record<string, Allowance> }>({
 	checkpointWhen: () => true,
 });
 
+/** The tools allowed for the rest of conversation `id`, by name, as `read` has them. */
+export async function allowedTools(
+	read: Pick<DocumentReader, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<string[]> {
+	return Object.keys((await read.snapshot(Allowances, id, context))?.tools ?? {});
+}
+
 /** Whether tool `name` is allowed for the rest of the conversation whose call `api` is the hook of. */
 export async function allowedHere(api: HookApi, name: string, context: Context): Promise<boolean> {
-	return Object.hasOwn((await api.snapshot(Allowances, api.conversationId, context))?.tools ?? {}, name);
+	return (await allowedTools(api, api.conversationId, context)).includes(name);
 }
 
 /** Inside `tx`, allow tool `tool` for the rest of conversation `id`, as `allowance` says. */

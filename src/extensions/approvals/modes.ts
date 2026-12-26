@@ -71,6 +71,20 @@ function setIn(modes: Readonly<Record<string, Mode>> | undefined, name: string):
 export const modeIn = (tools: ModesByTool | undefined, name: string, startOf: ApprovalsNeeds["startOf"]): Mode =>
 	setIn(tools, name) ?? startOf(name);
 
+/** The owner's modes, of the tools they set one of, as `read` has them. */
+export async function readModes(read: Pick<Harness, "snapshot">, context: Context): Promise<Readonly<ModesByTool>> {
+	return (await read.snapshot(Modes, context))?.tools ?? {};
+}
+
+/** The modes proposed for the tools of the server under review `review`, as `read` has them. */
+export async function readProposed(
+	read: Pick<Harness, "snapshot">,
+	review: string,
+	context: Context,
+): Promise<Readonly<ModesByTool>> {
+	return (await read.snapshot(Modes, context))?.reviews[review] ?? {};
+}
+
 /** The mode `person` set for themselves on tool `name`, which `group` brings, when they set one. */
 function ownModeIn(
 	data: Pick<ModesData, "people"> | undefined,
@@ -92,7 +106,7 @@ export function ownersModes({ startOf }: Pick<ApprovalsNeeds, "startOf">) {
 		mode: (name: string): Mode => (tools === undefined ? "never" : modeIn(tools, name, startOf)),
 		/** Read the modes again; when they can't be, the ones read before stay. */
 		async read(harness: Pick<Harness, "snapshot">, context: Context): Promise<void> {
-			tools = plain((await harness.snapshot(Modes, context))?.tools ?? {});
+			tools = plain(await readModes(harness, context));
 		},
 	};
 }
@@ -137,9 +151,19 @@ export async function forgetModes(tx: Tx, names: readonly string[]): Promise<voi
 	}
 }
 
-/** Inside `tx`, propose `modes` for the tools of the server under review `review`, in place of any proposed before. */
-export async function proposeModes(tx: Tx, review: string, modes: Readonly<Record<string, Mode>>): Promise<void> {
-	(await tx.doc(Modes)).reviews[review] = { ...modes };
+/**
+ * Inside `tx`, propose `modes` for the tools of the server under review `review`, in place of any proposed before. The
+ * tools `known`, which its connector has already, keep the owner's mode, until the owner says otherwise.
+ */
+export async function proposeModes(
+	tx: Tx,
+	review: string,
+	modes: Readonly<Record<string, Mode>>,
+	known: readonly string[],
+): Promise<void> {
+	const doc = await tx.doc(Modes);
+	const kept = Object.fromEntries(known.map((name) => [name, modeOrNever(doc.tools, name)]));
+	doc.reviews[review] = { ...modes, ...kept };
 }
 
 /** Inside `tx`, the modes proposed for review `review`, which is over: they are forgotten. */

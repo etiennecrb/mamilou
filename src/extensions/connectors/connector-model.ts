@@ -3,7 +3,8 @@
 // catalog of the ones the owner added is in `catalog-model.ts`, and what a conversation runs with in `connectors.ts`.
 // The interface reads this module, so it reaches no configuration.
 
-import { type ConversationId, defineDoc, type Tx } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import { type ConversationId, defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { mcpExtensionName } from "../../shared/mcp-names.ts";
 import { type Sealed, sameSealed } from "../../shared/seal.ts";
 import { filledKeys, plain } from "../../shared/stored.ts";
@@ -99,6 +100,26 @@ export function personalKeyIn(doc: SignInsData | undefined, person: string, conn
  */
 export function connectedIn(doc: SignInsData | undefined, person: string, connector: string): boolean {
 	return doc?.people[person]?.[connector]?.connected === true;
+}
+
+/** The key `person` typed for `connector`, sealed (`personalKeyIn`), as `read` has it. */
+export async function personalKeyOf(
+	read: Pick<Harness, "snapshot">,
+	person: string,
+	connector: string,
+	context: Context,
+): Promise<Sealed | undefined> {
+	return personalKeyIn(await read.snapshot(SignInsDoc, context), person, connector);
+}
+
+/** Whether `person` is connected to `connector` (`connectedIn`), as `read` has it. */
+export async function isConnected(
+	read: Pick<Harness, "snapshot">,
+	person: string,
+	connector: string,
+	context: Context,
+): Promise<boolean> {
+	return connectedIn(await read.snapshot(SignInsDoc, context), person, connector);
 }
 
 /** Inside `tx`, keep `sealed`, the key `person` typed for `connector`, as their connection to it, in place of any. */
