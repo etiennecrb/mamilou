@@ -9,7 +9,7 @@ import { ANSWERED, type AnsweredData, APPROVAL, type ApprovalData } from "../ext
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
 import { nameOf } from "../extensions/people/people.ts";
-import { ANSWER, type AnswerData, GRANT, type GrantData } from "../extensions/questions/ask.ts";
+import { ANSWER, type AnswerData, GRANT, type GrantData, REPLIED } from "../extensions/questions/ask.ts";
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
@@ -58,6 +58,7 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 		<OwnBubble text={text} author={authorName(authors, by)} queued={queued} language={language} />
 	);
 	switch (entry.kind) {
+		case REPLIED:
 		case ANSWER: {
 			const data = entry.data as AnswerData;
 			return <OwnBubble answer={data} author={authorName(authors, data.by)} queued={queued} language={language} />;

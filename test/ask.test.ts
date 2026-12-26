@@ -1,17 +1,26 @@
 // Questions to the person: an ask_user call shows as a card, open until the person answers or writes something else,
-// and the answer is their next message, which the model reads as text.
+// and the answer is its result, which the model reads as text. Before, the call ended its turn, and the answer was the
+// person's next message: those transcripts still read as they did.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { isBusy } from "../src/agent/open-cards.ts";
+import { isBusy, withAsked } from "../src/agent/open-cards.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
-import { ANSWER, ASK_TOOL, answersOf, answerText, questionsOf } from "../src/extensions/questions/ask.ts";
+import {
+	ANSWER,
+	ASK_TOOL,
+	Asking,
+	answersOf,
+	answerText,
+	questionsOf,
+	REPLIED,
+} from "../src/extensions/questions/ask.ts";
 import { Entries } from "../src/ui/chat.tsx";
 import { Live } from "../src/ui/live.tsx";
+import { until } from "./until.ts";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -47,6 +56,14 @@ const answer = (call: string, answers: unknown[]) => ({
 	kind: ANSWER,
 	data: { call, answers },
 	model: [{ role: "user", content: "…", timestamp: 0 }],
+});
+/** The documents of a turn that waits on question `call`. */
+const waiting = (call: string) => ({
+	"pi.live": {
+		run: { taskId: 1, inputs: [] },
+		tools: [{ callId: call, name: ASK_TOOL, status: "sleeping", taskId: 2 }],
+	},
+	[Asking.definition.kind]: { call: "", calls: { [call]: { task: 2, questions: [] } } },
 });
 const view = (entries: unknown[], docs: Record<string, unknown> = {}) =>
 	// biome-ignore lint/suspicious/noExplicitAny: test fixtures stand in for Pi Durable's records
@@ -103,7 +120,7 @@ test("the model reads each question quoted, then the person's answer to it", () 
 
 test("a lone question with one answer offers its options as buttons that send it, and a field for one's own", async () => {
 	const out = await html(
-		Entries({ view: view([user("plan the cleaning"), response([ask("c1", [room])]), result("c1")]), language: "en" }),
+		Entries({ view: view([user("plan the cleaning"), response([ask("c1", [room])])], waiting("c1")), language: "en" }),
 	);
 	assert.match(out, /<div class="ask" id="question-c1">/);
 	// Each option sends the card's form with its position; the words typed go in a form of their own.
@@ -128,7 +145,7 @@ test("a lone question with one answer offers its options as buttons that send it
 
 test("several questions, or one with several answers, make one form with one Send", async () => {
 	const out = await html(
-		Entries({ view: view([user("plan"), response([ask("c2", [room, days])]), result("c2")]), language: "fr" }),
+		Entries({ view: view([user("plan"), response([ask("c2", [room, days])])], waiting("c2")), language: "fr" }),
 	);
 	assert.equal(out.match(/<form /g)?.length, 1);
 	assert.match(out, /<input class="input" type="radio" name="q0" value="1" aria-keyshortcuts="2"\/>/);
@@ -137,7 +154,7 @@ test("several questions, or one with several answers, make one form with one Sen
 	assert.match(out, /<legend class="ask-title"><span class="ask-progress">1 sur 2<\/span>Which room first\?<\/legend>/);
 	assert.match(out, /<span class="ask-progress">2 sur 2<\/span>/);
 	const english = await html(
-		Entries({ view: view([user("plan"), response([ask("c2", [room, days])]), result("c2")]), language: "en" }),
+		Entries({ view: view([user("plan"), response([ask("c2", [room, days])])], waiting("c2")), language: "en" }),
 	);
 	assert.match(english, /<span class="ask-progress">1 of 2<\/span>/);
 	assert.match(out, /<p class="ask-hint">Plusieurs choix possibles<\/p>/);
@@ -187,6 +204,13 @@ test("a message written instead of an answer closes the card, and a question who
 	assert.ok(!written.includes("<form"));
 	assert.match(written, /data-state="closed"/);
 
+	// One that ended its turn, as they did before: nothing waits for its answer any more.
+	const old = await html(
+		Entries({ view: view([user("plan"), response([ask("c4", [room])]), result("c4")]), language: "en" }),
+	);
+	assert.ok(!old.includes("<form"));
+	assert.match(old, /id="question-c4" data-state="closed"/);
+
 	const failed = await html(
 		Entries({ view: view([user("plan"), response([ask("c5", [room])]), result("c5", true)]), language: "en" }),
 	);
@@ -218,102 +242,116 @@ test("a card the model is still writing shows in the live part as it comes, with
 	assert.ok(!out.includes("<form"));
 });
 
-/** Waits until the conversation is idle with `done` true of its transcript, polling the committed view. */
-async function settled(conversation: Conversation, done: (entries: readonly { kind: string }[]) => boolean) {
-	const deadline = Date.now() + 15_000;
-	while (Date.now() < deadline) {
-		const view = await viewState(conversation, context);
+/** The conversation as `me` sees it, once its turn is over or waits on a card, and `done` of its transcript. */
+async function settled(me: Me, conversation: Conversation, done: (entries: readonly { kind: string }[]) => boolean) {
+	let shown: ReturnType<typeof withAsked> | undefined;
+	await until(async () => {
+		const state = await viewState(conversation, context);
 		try {
-			if (!isBusy(view.value) && done(view.value.entries)) {
-				return view.value;
-			}
+			const page = withAsked(state.value, await me.asked(conversation.id));
+			shown = !isBusy(page) && done(page.entries) ? page : undefined;
+			return shown !== undefined;
 		} finally {
-			view.dispose();
+			state.dispose();
 		}
-		await sleep(50);
-	}
-	assert.fail("the dev model did not settle within 15 s");
+	}, "the turn");
+	assert.ok(shown);
+	return shown as typeof shown & ReturnType<typeof view>;
 }
 
-/** The ask_user call in a transcript. */
-function askedIn(entries: readonly { model?: readonly { role: string; content?: unknown }[] }[]): ToolCall {
-	for (const entry of entries) {
-		for (const message of entry.model ?? []) {
-			if (message.role === "assistant" && Array.isArray(message.content)) {
-				const call = message.content.find((part: ToolCall) => part.type === "toolCall" && part.name === ASK_TOOL);
-				if (call !== undefined) {
-					return call;
-				}
-			}
-		}
-	}
-	assert.fail("no ask_user call");
+type Me = ReturnType<Awaited<ReturnType<typeof openAgent>>["as"]>;
+
+/** Starts a conversation of `me` that says `text`, whose turn then waits on a question, and that question's call. */
+async function asked(me: Me, text: string) {
+	const conversation = await me.get(await me.start({ text, files: [] }, `ask-${text}`, "en"));
+	assert.ok(conversation);
+	await until(async () => (await row(me, conversation)).waiting, "the question");
+	const shown = await settled(me, conversation, () => true);
+	const call = (shown.entries as { model?: readonly { role: string; content?: unknown }[] }[])
+		.flatMap((entry) => entry.model ?? [])
+		.flatMap((message) => (message.role === "assistant" ? (message.content as ToolCall[]) : []))
+		.find((part) => part.type === "toolCall" && part.name === ASK_TOOL);
+	assert.ok(call);
+	return { conversation, shown, call };
 }
 
-test("the assistant's question ends its turn, and the card's answer is the next message, sent once", async () => {
+/** What the sidebar says of `conversation`. */
+async function row(me: Me, conversation: Conversation) {
+	const chat = (await me.list("en")).find((listed) => listed.id === conversation.id);
+	return { running: chat?.running === true, waiting: chat?.waiting === true };
+}
+
+test("the assistant's question waits in its turn, and the card's answer is its result, given once", async () => {
 	const agent = await openAgent();
-	let conversation: Conversation | undefined;
+	const me = agent.as(OWNER);
 	try {
-		conversation = await agent
-			.as(OWNER)
-			.get(await agent.as(OWNER).start({ text: "ask me where to start", files: [] }, "ask-start", "en"));
-		assert.ok(conversation);
-		// The run ends on the call's result, with no request after it: the card waits for the person, idle.
-		const asked = await settled(conversation, (entries) => entries.some((entry) => entry.kind === "pi.tool-result"));
-		assert.equal(asked.entries.at(-1)?.kind, "pi.tool-result");
-		const call = askedIn(asked.entries);
-		const row = async () => (await agent.as(OWNER).list("en")).find((chat) => chat.id === conversation?.id);
-		assert.deepEqual(
-			{ running: (await row())?.running, waiting: (await row())?.waiting },
-			{ running: false, waiting: true },
-			"the sidebar marks a thread whose question waits",
-		);
-		assert.match(await html(Entries({ view: asked, language: "en" })), /<form data-ask="true"/);
+		const { conversation, shown, call } = await asked(me, "ask me where to start");
+		// The turn waits for the person, with no result yet and nothing that runs.
+		assert.equal(shown.entries.at(-1)?.kind, "pi.assistant");
+		assert.deepEqual(await row(me, conversation), { running: false, waiting: true }, "the sidebar marks the thread");
+		assert.match(await html(Entries({ view: shown, language: "en" })), /<form data-ask="true"/);
 
 		// Nothing picked is no answer; an unknown call is no open question.
-		assert.equal(await agent.as(OWNER).answer(conversation, call.id, { picked: [], texts: [" "] }, "en"), "empty");
-		assert.equal(await agent.as(OWNER).answer(conversation, "nope", { picked: [[0]], texts: [] }, "en"), "closed");
+		assert.equal(await me.answer(conversation, call.id, { picked: [], texts: [" "] }), "empty");
+		assert.equal(await me.answer(conversation, "nope", { picked: [[0]], texts: [] }), "closed");
 
-		assert.equal(await agent.as(OWNER).answer(conversation, call.id, { picked: [[1]], texts: [] }, "en"), "sent");
+		assert.equal(await me.answer(conversation, call.id, { picked: [[1]], texts: [] }), "sent");
 		// A second tap, or a retried POST, finds the answer already sent.
-		assert.equal(await agent.as(OWNER).answer(conversation, call.id, { picked: [[0]], texts: [] }, "en"), "sent");
+		assert.equal(await me.answer(conversation, call.id, { picked: [[0]], texts: [] }), "sent");
 
-		const answered = await settled(conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
-		assert.equal(answered.entries.filter((entry) => entry.kind === ANSWER).length, 1);
-		assert.equal((await row())?.waiting, false);
+		const answered = await settled(me, conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
+		assert.equal(answered.entries.filter((entry: { kind: string }) => entry.kind === REPLIED).length, 1);
+		assert.deepEqual(await row(me, conversation), { running: false, waiting: false });
 		const out = await html(Entries({ view: answered, language: "en" }));
 		assert.ok(!out.includes("<form"));
 		assert.match(out, /<li data-picked="true"><span class="ask-mark"><svg.*?<\/svg><\/span><span>Bathroom/);
-		// The model read the question and the answer as text.
-		assert.match(out, /Noted:.*?Which room should we start with\?.*?Bathroom/s);
+		// The answer is the person's bubble, and the turn goes on under it: the model read the question and the answer.
+		assert.match(out, /<div class="bubble-own">.*?Bathroom.*?Noted:.*?Which room should we start with\?.*?Bathroom/s);
 	} finally {
-		await conversation?.abort(context);
 		await agent.close();
 	}
 });
 
 test("a message written instead closes the question: the card no longer takes an answer, nor the sidebar marks it", async () => {
 	const agent = await openAgent();
-	let conversation: Conversation | undefined;
+	const me = agent.as(OWNER);
 	try {
-		conversation = await agent
-			.as(OWNER)
-			.get(await agent.as(OWNER).start({ text: "ask me several questions", files: [] }, "ask-instead", "en"));
-		assert.ok(conversation);
-		const asked = await settled(conversation, (entries) => entries.some((entry) => entry.kind === "pi.tool-result"));
-		const call = askedIn(asked.entries);
+		const { conversation, call } = await asked(me, "ask me several questions");
 		assert.equal(questionsOf(call.arguments).length, 2);
-		await agent
-			.as(OWNER)
-			.send(conversation, { text: "let's do it another day", files: [] }, "ask-instead-message", "en");
-		assert.equal(
-			await agent.as(OWNER).answer(conversation, call.id, { picked: [[0], [1]], texts: [] }, "en"),
-			"closed",
-		);
-		await settled(conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
-		assert.equal((await agent.as(OWNER).list("en")).find((chat) => chat.id === conversation?.id)?.waiting, false);
+		await me.send(conversation, { text: "let's do it another day", files: [] }, "ask-instead-message", "en");
+		assert.equal(await me.answer(conversation, call.id, { picked: [[0], [1]], texts: [] }), "closed");
+		const shown = await settled(me, conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
+		assert.equal((await row(me, conversation)).waiting, false);
+		assert.match(await html(Entries({ view: shown, language: "en" })), /id="question-[^"]*" data-state="closed"/);
 	} finally {
-		await conversation?.abort(context);
+		await agent.close();
+	}
+});
+
+test("in a shared conversation, the model reads who answered, and a branch made at the question shows it closed", async () => {
+	const agent = await openAgent();
+	const me = agent.as(OWNER);
+	try {
+		const { conversation, shown, call } = await asked(me, "ask me where to start");
+		const answerEntry = shown.entries.at(-1);
+		assert.ok(answerEntry);
+		const branched = await me.get(await me.branch(conversation, answerEntry.id));
+		assert.ok(branched);
+		const there = await settled(me, branched, () => true);
+		assert.match(await html(Entries({ view: there, language: "en" })), /id="question-[^"]*" data-state="closed"/);
+		assert.equal(await me.answer(branched, call.id, { picked: [[0]], texts: [] }), "closed");
+
+		await me.share(conversation.id, true);
+		const zoe = agent.as("zoe@family");
+		const theirs = await zoe.get(conversation.id);
+		assert.ok(theirs);
+		assert.equal(await zoe.answer(theirs, call.id, { picked: [[0]], texts: [] }), "sent");
+		const answered = await settled(me, conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
+		const read = (answered.entries as { model?: readonly { role: string; content?: { text?: string }[] }[] }[])
+			.flatMap((entry) => entry.model ?? [])
+			.find((message) => message.role === "toolResult")?.content?.[0]?.text;
+		assert.match(read ?? "", /^<context>\nSent [^\n]*\n<\/context>\n+zoe: > Which room/i);
+	} finally {
 		await agent.close();
 	}
 });

@@ -11,9 +11,8 @@ import {
 } from "@earendil-works/pi-durable";
 import type { subscriptions } from "../../agent/subscriptions.ts";
 import { entriesOf, entryOf } from "../../shared/scan.ts";
-import { isMessageEntry, withheldAt } from "./message-model.ts";
+import { isMessageEntry, startsTurn, writtenAt } from "./message-model.ts";
 import { openingTitle } from "./said.ts";
-import { firstMessage } from "./steps.ts";
 import { allRecords, payerOf, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -93,8 +92,8 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 	const lastMessages = new Map<ConversationId, number>();
 	onCommit((publication) => {
 		for (const change of publication.changes) {
-			if (change.type === "entry" && isMessageEntry(change.value)) {
-				const at = firstMessage(change.value, "user")?.timestamp ?? withheldAt(change.value) ?? now();
+			if (change.type === "entry" && startsTurn(change.value)) {
+				const at = writtenAt(change.value) ?? now();
 				const known = lastMessages.get(change.value.conversationId);
 				lastMessages.set(change.value.conversationId, known === undefined ? at : Math.max(known, at));
 			}
@@ -112,8 +111,8 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 			return undefined;
 		}
 		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
-			if (isMessageEntry(entry)) {
-				const at = firstMessage(entry, "user")?.timestamp ?? withheldAt(entry) ?? now();
+			if (startsTurn(entry)) {
+				const at = writtenAt(entry) ?? now();
 				// A message committed during the read is later than this one.
 				const latest = Math.max(lastMessages.get(id) ?? at, at);
 				lastMessages.set(id, latest);

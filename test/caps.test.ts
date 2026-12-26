@@ -31,7 +31,7 @@ after(restore);
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
-const { ANSWER, ASK_TOOL } = await import("../src/extensions/questions/ask.ts");
+const { ASK_TOOL, REPLIED } = await import("../src/extensions/questions/ask.ts");
 const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
 const { NOTICE } = await import("../src/extensions/conversations/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
@@ -217,16 +217,18 @@ test("a card's answer and an edit are refused at the cap: the card stays open fo
 	try {
 		const me = agent.as(OWNER);
 		const id = await me.start({ text: "ask me where to start", files: [] }, "caps-ask", "en");
-		const conversation = await idle(agent, id);
+		const conversation = await me.get(id);
+		assert.ok(conversation);
+		await until(async () => (await me.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
 		const call = await askedCall(conversation);
 		await agent.usageRecorded();
 		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
 		const before = priced.length;
 		const reply = { picked: [[1]], texts: [] };
-		assert.equal(await me.answer(conversation, call, reply, "en"), "sent");
-		assert.equal(await me.answer(conversation, call, reply, "en"), "sent");
+		assert.equal(await me.answer(conversation, call, reply), "sent");
+		assert.equal(await me.answer(conversation, call, reply), "sent");
 		let entries = await entriesOf(conversation);
-		assert.equal(entries.filter((entry) => entry.kind === ANSWER).length, 0, "not answered");
+		assert.equal(entries.filter((entry) => entry.kind === REPLIED).length, 0, "not answered");
 		assert.equal(limitNotices(entries).length, 1, "one notice, however often it is tapped");
 		assert.equal((limitNotices(entries)[0]?.data as NoticeData | undefined)?.owner, true);
 		assert.equal(await askedCall(conversation), call, "the card is still open");
@@ -239,10 +241,10 @@ test("a card's answer and an edit are refused at the cap: the card stays open fo
 		assert.equal(priced.length, before, "nothing reached the model");
 
 		await me.usage?.setLimits({ personCaps: { [OWNER]: null } });
-		assert.equal(await me.answer(conversation, call, reply, "en"), "sent");
+		assert.equal(await me.answer(conversation, call, reply), "sent");
 		await idle(agent, id);
 		entries = await entriesOf(conversation);
-		assert.equal(entries.filter((entry) => entry.kind === ANSWER).length, 1);
+		assert.equal(entries.filter((entry) => entry.kind === REPLIED).length, 1);
 		assert.equal(entries.at(-1)?.kind, "pi.assistant");
 	} finally {
 		await agent.close();
@@ -505,7 +507,7 @@ test("a capped message written while someone else's run goes on comes after that
 	}
 });
 
-test("a capped message queued behind a run that ends on a card is kept from the model when the card shows", async () => {
+test("a capped message queued behind a run that then asks is kept from the model at its end, and the run asks nobody", async () => {
 	const { agent, priced } = await open("2029-03-06T09:00:00Z");
 	try {
 		const { mine, yours } = await sharedAtYourCap(agent, "hello");
@@ -516,11 +518,11 @@ test("a capped message queued behind a run that ends on a card is kept from the 
 		await mine.waitForIdle(context);
 		const entries = await entriesOf(mine);
 		assertWithheld(entries, "me too", "person");
-		assert.match(JSON.stringify(entries.at(-3)?.model), /"role":"toolResult"/, "after the card's round");
+		assert.match(JSON.stringify(entries.at(-3)?.model), /so they were not asked/, "after the run's answer");
 		const way = await taken(yours, "your-turn");
 		assert.deepEqual({ type: way.type, reason: way.reason }, { type: "input", reason: "person" });
 		await agent.usageRecorded();
-		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 1, "the card's alone");
+		assert.equal(priced.slice(before).filter((item) => item.kind === "conversation").length, 2, "the run's alone");
 	} finally {
 		await agent.close();
 	}
@@ -692,7 +694,9 @@ test("a routine's run past its payer's cap never reaches the model, says why on 
 	try {
 		const me = agent.as(OWNER);
 		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+		pushed.length = 0;
 		const id = await approvedRoutine(agent, "What time is it?");
+		await until(() => pushed.some(({ body }) => body === "Noted:"), "the push of the answer to the approval");
 		await me.usage?.setLimits({ personCaps: { [OWNER]: await me.spend() } });
 		const before = priced.length;
 		pushed.length = 0;
@@ -748,7 +752,9 @@ test("a routine's run stopped at its conversation's ceiling says so on its line 
 	try {
 		const me = agent.as(OWNER);
 		assert.ok(await me.push.add({ endpoint: `${ENDPOINT}mine`, ...KEYS }, "en", "https://mamilou.example"));
+		pushed.length = 0;
 		const id = await approvedRoutine(agent, "make a plan");
+		await until(() => pushed.some(({ body }) => body === "Noted:"), "the push of the answer to the approval");
 		await me.usage?.setLimits({ ceiling: 0.6 });
 		const before = priced.length;
 		pushed.length = 0;

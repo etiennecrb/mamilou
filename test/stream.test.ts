@@ -67,7 +67,7 @@ function fixture(entries: unknown[]) {
 		versions: async () => new Map(),
 		forks: async () => ({ branch: true }),
 		requests: async () => ({ entries: new Map(), queued: new Map() }),
-		asked: async () => undefined,
+		asked: async () => ({}),
 		model: async () => ({ options: [], current: "Normal" }),
 		composer: async () => drawn.composer,
 		spend: async () => drawn.spend,

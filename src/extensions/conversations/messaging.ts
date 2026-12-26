@@ -21,16 +21,7 @@ import type { Language } from "../../shared/language.ts";
 import { collectIntoProject } from "../library/library-tools.ts";
 import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";
-import {
-	ANSWER,
-	type AnswerData,
-	ASK_TOOL,
-	Asking,
-	answersOf,
-	answerText,
-	questionsOf,
-	type Reply,
-} from "../questions/ask.ts";
+import { Asking } from "../questions/ask.ts";
 import type { Charger } from "../usage/charging.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
@@ -48,7 +39,7 @@ import {
 	versionsOf,
 } from "./threads.ts";
 import { generateTitle } from "./title.ts";
-import { byOf, lastMessageAt, openCall, sentBefore } from "./transcript.ts";
+import { byOf, lastMessageAt, sentBefore } from "./transcript.ts";
 import { LimitReached, type WithholdingDeps, withholdIn, withholding } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -94,6 +85,8 @@ type MessengerDeps = {
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
 	/** Whether a turn is at rest on its cards, for who waits on it (`answer-watch.ts`). */
 	cards: Parameters<typeof answerWatch>[0]["cards"];
+	/** The first question a turn waits on, for the same (`answer-watch.ts`). */
+	questionWaiting: Parameters<typeof answerWatch>[0]["questionWaiting"];
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
@@ -118,7 +111,7 @@ type MessengerDeps = {
 		 * that commit admits, and whether nothing else of that turn goes on. `undefined` when none is open.
 		 */
 		openCards(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(): void } | undefined>;
-		/** Told after a commit that closed cards of conversation `id`: their calls end, and the turn reads the input. */
+		/** Told after a commit that may have closed cards of conversation `id`: their calls end, and the turn reads the input. */
 		cardsClosed(id: ConversationId): Promise<void>;
 	};
 };
@@ -130,7 +123,7 @@ export function messenger(deps: MessengerDeps) {
 	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner, leaving } = deps;
 	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel, openCards, cardsClosed } =
 		deps.conversations;
-	const { contentOf, framed } = framing({ harness, store, now, timeZone, computer, threadOf });
+	const { contentOf, framed, framedAnswer } = framing({ harness, store, now, timeZone, computer, threadOf });
 	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({ harness, now, limits, owner });
 	const { recapTurn } = recaps({
 		models,
@@ -145,6 +138,7 @@ export function messenger(deps: MessengerDeps) {
 	});
 	const { watchAnswer, ...watch } = answerWatch({
 		cards: deps.cards,
+		questionWaiting: deps.questionWaiting,
 		harness,
 		owner,
 		notifications: deps.notifications,
@@ -372,41 +366,6 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
-	 * Answer a question card: what the person picked and typed becomes their next message, which the model reads as
-	 * text (`answerText`). Only an open question takes an answer (`openCall`). The request ID is the call's, so a
-	 * question is answered once, and a retried POST finds that answer rather than a question now closed.
-	 */
-	async function answer(
-		conversation: Conversation,
-		call: string,
-		reply: Reply,
-		language: Language,
-		person: string,
-	): Promise<"sent" | "closed" | "empty"> {
-		const requestId = `answer:${call}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
-			return "sent";
-		}
-		const asked = await openCall(conversation, call, ASK_TOOL);
-		if (asked === undefined) {
-			return "closed";
-		}
-		const answers = answersOf(questionsOf(asked.arguments), reply);
-		if (answers === undefined) {
-			return "empty";
-		}
-		if (await withheld(conversation, person, requestId)) {
-			return "sent";
-		}
-		const data: AnswerData = { call, answers, by: person };
-		return sendDecision(conversation, person, language, {
-			requestId,
-			text: answerText(answers),
-			entry: { kind: ANSWER, data },
-		});
-	}
-
-	/**
 	 * Have the running answer read a queued message at its next step rather than after it: in one commit, the follow-up
 	 * leaves the queue and goes in again as a steer, which Pi Durable places after the current tool round. With no tool
 	 * round left, the steer waits for the answer and starts the next one, as the follow-up would have; where a failed run
@@ -442,11 +401,14 @@ export function messenger(deps: MessengerDeps) {
 			}
 			// Out of the queue before the steer goes in: with no run under way, the queue is what the steer's run takes up.
 			items.splice(index, 1);
+			// Read now, it is what the person writes instead of answering the cards the turn waits on.
+			(await openCards(tx, conversation.id))?.close();
 			const again = { type: "input", content, requestId, ...(entry === undefined ? {} : { entry }) } as const;
 			const steer = await conversation.admit(tx, { ...again, whenBusy: "steer" });
 			tx.settleSubmission(id, { status: "unanswered", reason: "aborted" });
 			return steer;
 		}, context);
+		await cardsClosed(conversation.id);
 		if (admitted === undefined) {
 			return outcome();
 		}
@@ -462,7 +424,7 @@ export function messenger(deps: MessengerDeps) {
 		withheld,
 		keptFromModel,
 		limitOn,
-		answer,
+		framedAnswer,
 		steer,
 		recapTurn,
 		...watch,

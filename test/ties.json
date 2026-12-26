@@ -90,7 +90,6 @@
     "library/library-tools",
     "notes/note-changes",
     "notifications/push",
-    "questions.answer",
     "questions/ask",
     "usage/charging"
   ],

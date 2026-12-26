@@ -63,6 +63,7 @@ import { notifier } from "../extensions/notifications/push.ts";
 import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
 import { Removals } from "../extensions/people/removals.ts";
 import type { Reply } from "../extensions/questions/ask.ts";
+import { questionReplies } from "../extensions/questions/replies.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
 import { routineClocks } from "../extensions/routines/routine-clock.ts";
 import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
@@ -95,7 +96,7 @@ import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
-import { openCards } from "./open-cards.ts";
+import { detailsOf, openCards } from "./open-cards.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
@@ -372,22 +373,33 @@ export async function openAgent(
 	const reads = conversations({ harness, now, onCommit: watched.onCommit });
 	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
 	const { titleOf, lastMessageOf } = reads;
-	// The cards the turns under way wait on (`open-cards.ts`).
-	const cards = openCards(harness, watched.onCommit);
-	// What a person decides on them (`decisions.ts`): made before a resumed run can ask, and before the messenger, which
-	// it tells and which closes them.
+	/** Tells `person`, who answered a card of `conversation`, how its turn ends. */
+	const answered = (conversation: Conversation, person: string) => {
+		watchAnswered(conversation, person).catch((error) =>
+			console.error(`watching the turn of conversation ${conversation.id} for who answered failed`, error),
+		);
+	};
+	// What a person answers on the cards a turn waits on, to allow a call (`decisions.ts`) and to a question
+	// (`replies.ts`): made before a resumed run can ask, and before the messenger, which they tell and which closes them.
 	const approving = decisions({
 		harness,
 		now,
 		rules,
 		withheld: (conversation, person, call) => withheld(conversation, person, `approval:${call}`),
 		allowTool: (tx, id, tool, person) => allowTool(tx, id, tool, { by: person, at: now() }),
-		answered: (conversation, person) => {
-			watchAnswered(conversation, person).catch((error) =>
-				console.error(`watching the turn of conversation ${conversation.id} for who answered failed`, error),
-			);
-		},
+		answered,
 	});
+	const replies = questionReplies({
+		harness,
+		now,
+		withheld: (conversation, person, call) => withheld(conversation, person, `answer:${call}`),
+		framed: (conversation, person, text) => framedAnswer(conversation, person, text),
+		answered,
+	});
+	// The cards the turns under way wait on (`open-cards.ts`).
+	const cards = openCards(harness, watched.onCommit, [approving, replies]);
+	/** The first question conversation `id`'s turn waits on, when it asked one. */
+	const questionWaiting = async (id: ConversationId) => (await replies.waiting(id))[0]?.question;
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
 		...forUsage,
@@ -436,7 +448,7 @@ export async function openAgent(
 		configureModel: choices.forkIn,
 		threadOf,
 		rests: cards.rests,
-		waitingCalls: async (id) => (await cards.asked(id))?.calls ?? {},
+		waitingCalls: async (id) => detailsOf(await cards.asked(id)),
 		records: allConversations,
 		lastMessageOf,
 		inherit: keeper.inherit,
@@ -535,10 +547,9 @@ export async function openAgent(
 		withheld,
 		keptFromModel,
 		limitOn,
-		answer,
+		framedAnswer,
 		steer,
 		waitsOnAnswer,
-		questionWaiting,
 		watchAnswered,
 		watchResumed,
 		explainUnanswered,
@@ -558,6 +569,7 @@ export async function openAgent(
 		closing: closing.signal,
 		notifications,
 		cards,
+		questionWaiting,
 		conversations: {
 			threadOf,
 			titleOf,
@@ -565,8 +577,8 @@ export async function openAgent(
 			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
 			beforeMessage: keeper.sync,
 			switchModel: choices.switchIn,
-			openCards: approving.closing,
-			cardsClosed: approving.wake,
+			openCards: cards.closing,
+			cardsClosed: cards.wake,
 		},
 	});
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
@@ -929,8 +941,9 @@ export async function openAgent(
 			...filesOf(person),
 			send: (conversation: Conversation, message: OutgoingMessage, requestId: string, language: Language) =>
 				sendMessage(conversation, message, requestId, language, person),
-			answer: (conversation: Conversation, call: string, reply: Reply, language: Language) =>
-				answer(conversation, call, reply, language, person),
+			/** Answer the card of a question that waits, in a conversation they write in. */
+			answer: (conversation: Conversation, call: string, reply: Reply) =>
+				replies.answer(conversation, call, reply, person),
 			steer: (conversation: Conversation, id: SubmissionId, language: Language) =>
 				steer(conversation, id, language, person),
 		};

@@ -12,6 +12,7 @@ import { textOfUserEntry } from "../extensions/conversations/said.ts";
 import { firstMessage } from "../extensions/conversations/steps.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import type { NotesData } from "../extensions/notes/note-model.ts";
+import { type AnswerData, answerText, REPLIED } from "../extensions/questions/ask.ts";
 import type { RoutineItem } from "../extensions/routines/routine-changes.ts";
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -377,6 +378,9 @@ export function conversationTexts(harness: Harness) {
 	function partsOf(entry: EntryRecord): string {
 		if (isMessageEntry(entry)) {
 			return textOfUserEntry(entry);
+		}
+		if (entry.kind === REPLIED) {
+			return answerText((entry.data as AnswerData).answers);
 		}
 		const answer = firstMessage(entry, "assistant");
 		return answer === undefined

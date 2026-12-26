@@ -7,38 +7,51 @@ import {
 	type CommitPublication,
 	type ConversationId,
 	type Harness,
+	type JsonObject,
 	LiveDoc,
 	type LiveState,
+	type Tx,
 } from "@earendil-works/pi-durable";
-import { AskedCalls, type AskedState, openCalls } from "../extensions/approvals/cards.ts";
+import { AskedCalls } from "../extensions/approvals/cards.ts";
+import { Asking } from "../extensions/questions/ask.ts";
+import { closedCalls, openCalls, type WaitingCall } from "../shared/waiting-calls.ts";
+
+/** The documents the extensions that ask keep their calls in, by their kind. */
+const KEPT_IN: ReadonlySet<string> = new Set([AskedCalls.definition.kind, Asking.definition.kind]);
+
+/** What a conversation keeps of the calls that asked, by the kind of the document. */
+export type AskedState = Readonly<Record<string, { readonly calls?: Readonly<Record<string, WaitingCall>> }>>;
 
 /** What says which cards are open in a conversation: its run, and the calls that asked. */
-type Kept = { live: LiveState | undefined; asked: AskedState | undefined };
+type Kept = { live: LiveState | undefined; asked: AskedState };
 
 /** The calls of a conversation that wait for an answer, by id. */
 export function openCardsIn({ live, asked }: Kept): ReadonlySet<string> {
-	return new Set(openCalls(asked, live).keys());
+	return new Set(Object.values(asked).flatMap(({ calls }) => [...openCalls(calls, live).keys()]));
+}
+
+/** Whether nothing of a turn whose run is `live` goes on, but for the calls `open`, some of which wait. */
+function atRest(live: LiveState | undefined, open: ReadonlySet<string>): boolean {
+	return open.size > 0 && (live?.tools ?? []).every((slot) => slot.status === "done" || open.has(slot.callId));
 }
 
 /** Whether a conversation's turn is at rest: nothing of it goes on, but for cards that wait for an answer. */
 export function restsIn(kept: Kept): boolean {
-	const open = openCardsIn(kept);
-	return open.size > 0 && (kept.live?.tools ?? []).every((slot) => slot.status === "done" || open.has(slot.callId));
+	return atRest(kept.live, openCardsIn(kept));
 }
 
 /** What a page's view keeps of them, among its documents: Pi Durable's view holds its own alone. */
 type Docs = { readonly docs: Readonly<Record<string, unknown>> };
 
-const ASKED = AskedCalls.definition.kind;
-
 /** `view` with what the calls that asked keep, `asked`, for a page to draw their cards from. */
-export function withAsked<View extends Docs>(view: View, asked: AskedState | undefined): View {
-	return asked === undefined ? view : { ...view, docs: { ...view.docs, [ASKED]: asked } };
+export function withAsked<View extends Docs>(view: View, asked: AskedState): View {
+	return { ...view, docs: { ...view.docs, ...asked } };
 }
 
 /** What a page's view says of its open cards. */
 export function keptIn({ docs }: Docs): Kept {
-	return { live: docs["pi.live"] as LiveState | undefined, asked: docs[ASKED] as AskedState | undefined };
+	const asked = [...KEPT_IN].flatMap((kind) => (docs[kind] === undefined ? [] : [[kind, docs[kind]]]));
+	return { live: docs["pi.live"] as LiveState | undefined, asked: Object.fromEntries(asked) as AskedState };
 }
 
 /** Whether a run is going, which shows the Stop button: not one at rest, which waits for the person as when it is over. */
@@ -47,22 +60,46 @@ export function isBusy(view: Docs): boolean {
 	return kept.live?.run !== undefined && !restsIn(kept);
 }
 
-/** What the cards of the calls that asked show, by the call: a call that waits, or runs, has no result to say it. */
-export function waitingDetails(view: Docs): ReadonlyMap<string, unknown> {
-	return new Map(Object.entries(keptIn(view).asked?.calls ?? {}).map(([call, { details }]) => [call, details]));
+/** What the cards of the calls `asked` keeps show, by the call: a call that waits, or runs, has no result to say it. */
+export function detailsOf(asked: AskedState): ReadonlyMap<string, JsonObject> {
+	const calls = Object.values(asked).flatMap((kept) => Object.entries(kept.calls ?? {}));
+	return new Map(calls.map(([id, call]) => [id, (call as { details?: JsonObject }).details ?? {}]));
 }
 
-/** The open conversations' cards, read from what is stored and followed as it changes. */
-export function openCards(harness: Harness, onCommit: (listener: (publication: CommitPublication) => void) => void) {
+/** What the cards of the calls that asked show, by the call, in a page's view. */
+export const waitingDetails = (view: Docs) => detailsOf(keptIn(view).asked);
+
+/** What each extension that asks does with a message written back instead of an answer. */
+type Asker = {
+	/** Inside a commit, its cards open in a conversation, and what closes them with the message. */
+	closing(tx: Tx, id: ConversationId): Promise<{ waiting: readonly string[]; close(): void }>;
+	/** After a commit, ends the calls whose cards a message closed. */
+	wake(id: ConversationId): Promise<void>;
+};
+
+/** The open conversations' cards, those of `askers`, read from what is stored and followed as it changes. */
+export function openCards(
+	harness: Harness,
+	onCommit: (listener: (publication: CommitPublication) => void) => void,
+	askers: readonly Asker[],
+) {
 	/** What the last commits said of each conversation with a run, and whether it was at rest then. */
 	const followed = new Map<ConversationId, Kept & { rests: boolean }>();
 	const listeners = new Set<(id: ConversationId) => void>();
 
-	async function read(id: ConversationId): Promise<Kept> {
-		const [live, asked] = await Promise.all([
-			harness.snapshot(LiveDoc, id, context),
+	async function askedIn(id: ConversationId): Promise<AskedState> {
+		const [calls, questions] = await Promise.all([
 			harness.snapshot(AskedCalls, id, context),
+			harness.snapshot(Asking, id, context),
 		]);
+		return {
+			...(calls === undefined ? {} : { [AskedCalls.definition.kind]: calls }),
+			...(questions === undefined ? {} : { [Asking.definition.kind]: questions }),
+		};
+	}
+
+	async function read(id: ConversationId): Promise<Kept> {
+		const [live, asked] = await Promise.all([harness.snapshot(LiveDoc, id, context), askedIn(id)]);
 		return { live, asked };
 	}
 
@@ -74,14 +111,16 @@ export function openCards(harness: Harness, onCommit: (listener: (publication: C
 			}
 			const id = change.conversationId;
 			const { kind } = change.record;
-			if (kind !== LiveDoc.definition.kind && kind !== ASKED) {
+			if (kind !== LiveDoc.definition.kind && !KEPT_IN.has(kind)) {
 				continue;
 			}
-			const kept = followed.get(id) ?? { live: undefined, asked: undefined, rests: false };
+			const kept = followed.get(id) ?? { live: undefined, asked: {}, rests: false };
 			const value = change.kind === "change" ? change.value : undefined;
 			followed.set(
 				id,
-				kind === ASKED ? { ...kept, asked: value as AskedState } : { ...kept, live: value as LiveState },
+				kind === LiveDoc.definition.kind
+					? { ...kept, live: value as LiveState }
+					: { ...kept, asked: { ...kept.asked, [kind]: (value ?? {}) as AskedState[string] } },
 			);
 			changed.add(id);
 		}
@@ -103,16 +142,57 @@ export function openCards(harness: Harness, onCommit: (listener: (publication: C
 		}
 	});
 
+	async function wake(id: ConversationId): Promise<void> {
+		const { live, asked } = followed.get(id) ?? {};
+		if (!Object.values(asked ?? {}).some(({ calls }) => closedCalls(calls, live).length > 0)) {
+			return;
+		}
+		for (const asker of askers) {
+			await asker.wake(id);
+		}
+	}
+
 	return {
 		/** Whether conversation `id`'s turn is at rest on its cards. */
 		rests: async (id: ConversationId): Promise<boolean> => restsIn(await read(id)),
 		/** What conversation `id` keeps of the calls that asked, for its page (`withAsked`). */
-		asked: async (id: ConversationId): Promise<AskedState | undefined> => harness.snapshot(AskedCalls, id, context),
-		/** Follow the runs the last process left, before they go on: a card it showed already is not a new one. */
+		asked: askedIn,
+		/**
+		 * Inside `tx`, the cards open in conversation `id`, for a message written back instead of an answer: `close` closes
+		 * them with it, and `rests` says that nothing else of the turn goes on. `undefined` when none is open. Their calls
+		 * end once `wake` tells them, after the commit (`waiting-calls.ts`).
+		 */
+		async closing(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(): void } | undefined> {
+			const live = await tx.doc(LiveDoc, id);
+			// Nothing waits in a turn that is over, and a commit that opens a document stores it.
+			if (live.run === undefined) {
+				return undefined;
+			}
+			const cards = await Promise.all(askers.map((asker) => asker.closing(tx, id)));
+			const open = new Set(cards.flatMap(({ waiting }) => waiting));
+			if (open.size === 0) {
+				return undefined;
+			}
+			return {
+				rests: atRest(live as LiveState, open),
+				close() {
+					for (const card of cards) {
+						card.close();
+					}
+				},
+			};
+		},
+		/** Tell the calls of conversation `id` whose cards a message closed. */
+		wake,
+		/**
+		 * Follow the runs the last process left, before they go on: a card it showed already is not a new one, and a call
+		 * whose card a message closed just before the app stopped is told.
+		 */
 		async resume(ids: Iterable<ConversationId>): Promise<void> {
 			for (const id of ids) {
 				const kept = await read(id);
 				followed.set(id, { ...kept, rests: restsIn(kept) });
+				await wake(id);
 			}
 		},
 		/** Settles, as "rests", once conversation `id`'s turn is at rest on its cards; never, once `signal` is aborted. */

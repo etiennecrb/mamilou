@@ -12,6 +12,7 @@ import { firstMessage } from "../src/extensions/conversations/steps.ts";
 import { initialNotes } from "../src/extensions/notes/note-model.ts";
 import { ASK_TOOL } from "../src/extensions/questions/ask.ts";
 import { createApp } from "../src/server/app.tsx";
+import { until } from "./until.ts";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Me = ReturnType<Agent["as"]>;
@@ -106,14 +107,15 @@ test("a card's answer is found by what was picked, never by what the app told th
 	const app = createApp(agent);
 	try {
 		const ann = agent.as(ANN);
-		const id = await chat(ann, "ask me where to start");
+		const id = await ann.start({ text: "ask me where to start", files: [] }, "search-ask", "en");
+		await until(async () => (await ann.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
 		const conversation = await ann.get(id);
 		assert.ok(conversation);
 		const asked = (await conversation.entries({}, 100, undefined, context)).items
 			.flatMap((entry) => firstMessage(entry, "assistant")?.content ?? [])
 			.find((part) => part.type === "toolCall" && part.name === ASK_TOOL);
 		assert.ok(asked?.type === "toolCall");
-		assert.equal(await ann.answer(conversation, asked.id, { picked: [[0]], texts: [""] }, "en"), "sent");
+		assert.equal(await ann.answer(conversation, asked.id, { picked: [[0]], texts: [""] }), "sent");
 		await conversation.waitForIdle(context);
 		const found = new RegExp(`href="/c/${id}"`);
 		assert.match(await search(app, "ann", "kitchen"), found);

@@ -7,10 +7,9 @@ import type { Context } from "hono";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { parseAccept } from "hono/utils/accept";
 import { context } from "../agent/agent.ts";
-import { isBusy, withAsked } from "../agent/open-cards.ts";
+import { type AskedState, isBusy, withAsked } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { config } from "../config.ts";
-import type { AskedState } from "../extensions/approvals/cards.ts";
 import { NotYours } from "../extensions/conversations/conversations.ts";
 import type { ForkMarks } from "../extensions/conversations/fork-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
@@ -271,7 +270,7 @@ export type ChromeSource = {
 	/** What the reader may fork in the conversation, for the transcript's buttons. */
 	forks(): Promise<ForkMarks>;
 	/** What the calls that asked the person keep, which the transcript draws their cards from. */
-	asked(): Promise<AskedState | undefined>;
+	asked(): Promise<AskedState>;
 	/** The request IDs of the latest messages, which the page finds the one it shows as pending by. */
 	requests(): Promise<RequestIds>;
 	/** The entries of MODELS, and the one the conversation answers with, which a new routine's card offers. */

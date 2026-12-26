@@ -56,7 +56,9 @@ type RoutineRunsDeps = {
 		 * Settles, as "rests", once conversation `id`'s turn waits on its cards alone; never, once `signal` is aborted.
 		 */
 		untilRest(id: ConversationId, signal: AbortSignal): Promise<"rests">;
-	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "keptFromModel">;
+		/** The first question conversation `id`'s turn waits on, when it asked one: a card to allow a call has none. */
+		questionWaiting(id: ConversationId): Promise<string | undefined>;
+	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "keptFromModel">;
 };
 
 /** A run's work, which the clocks reach. */
@@ -191,7 +193,7 @@ export function routineRuns(
 	/** A run that waits for an answer in `conversation`, with the question it asked, if it asked one. */
 	async function waiting(conversation: Conversation): Promise<RunOutcome> {
 		// The model's words, read in other conversations as a run's line: one line, nothing a reader cannot see.
-		const asked = await questionWaiting(conversation);
+		const asked = await questionWaiting(conversation.id);
 		const question = asked === undefined ? "" : oneLine(visible(asked), PREVIEW_MAX);
 		return { state: "waiting", ...(question === "" ? {} : { text: question }) };
 	}

@@ -24,7 +24,7 @@ import { byOf, openCall, openProposals, turnEnd } from "../extensions/conversati
 import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
 import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
-import { ASK_TOOL, Asking, questionsOf } from "../extensions/questions/ask.ts";
+import { Asking } from "../extensions/questions/ask.ts";
 import { offersRunTools, ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -57,6 +57,8 @@ type AnswerWatchDeps = {
 	recapTurn: ReturnType<typeof recaps>["recapTurn"];
 	/** Whether conversation `id`'s turn is at rest on its cards, and hearing when one comes to be. */
 	cards: Pick<OpenCards, "rests" | "onRest">;
+	/** The first question conversation `id`'s turn waits on, when it asked one: a card to allow a call has none. */
+	questionWaiting(id: ConversationId): Promise<string | undefined>;
 	/** Logs what failed, but for what closing the app cut short. */
 	logFailure(what: string, error: unknown): void;
 };
@@ -88,8 +90,8 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			return false;
 		}
 		return (
-			((await openCall(conversation, call, ASK_TOOL)) ?? (await openCall(conversation, call, LIBRARY_REQUEST_TOOL))) !==
-				undefined || (await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
+			(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) !== undefined ||
+			(await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
 		);
 	}
 
@@ -239,7 +241,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 				return;
 			}
 			const named = await titleOf(id);
-			const question = await questionWaiting(conversation);
+			const question = await deps.questionWaiting(conversation.id);
 			for (const person of new Set([...people.wrote, ...people.answered])) {
 				if (!readers.reads(person, id) && readable(thread, person)) {
 					await notify(person, id, (language) => ({
@@ -358,7 +360,6 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			}
 			const named = await titleOf(conversation.id);
 			const asked = stopped === undefined && end?.failed === false && (await waitsOnAnswer(conversation.id));
-			const question = asked ? await questionWaiting(conversation) : undefined;
 			const line = (language: Language) => {
 				if (stopped !== undefined) {
 					return t(language, noticeKey(stopped, person === owner, true));
@@ -366,7 +367,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 				if (end === undefined || end.failed) {
 					return t(language, "pushNoAnswer");
 				}
-				return asked ? (question ?? t(language, "threadWaiting")) : (end.line ?? t(language, "pushAnswered"));
+				return asked ? t(language, "threadWaiting") : (end.line ?? t(language, "pushAnswered"));
 			};
 			await notify(person, conversation.id, (language) => ({
 				// iOS already says it is from Mamilou, on a line of its own under the title.
@@ -395,12 +396,5 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		return false;
 	}
 
-	/** The first question a conversation waits on, when it asked one: a documents request or a calendar card has none. */
-	async function questionWaiting(conversation: Conversation): Promise<string | undefined> {
-		const call = (await harness.snapshot(Asking, conversation.id, context))?.call ?? "";
-		const asked = call === "" ? undefined : await openCall(conversation, call, ASK_TOOL);
-		return asked === undefined ? undefined : questionsOf(asked.arguments)[0]?.question;
-	}
-
-	return { watchAnswer, watchAnswered, watchResumed, waitsOnAnswer, questionWaiting, explainUnanswered };
+	return { watchAnswer, watchAnswered, watchResumed, waitsOnAnswer, explainUnanswered };
 }
