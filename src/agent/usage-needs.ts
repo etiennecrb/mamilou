@@ -11,14 +11,15 @@ import { nameOf, People, type PeopleData } from "../extensions/people/people.ts"
 import { NOTHING_TO_REPORT_TOOL } from "../extensions/routines/routines.ts";
 import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
 import { messages } from "./messages.ts";
+import { endsOnCards } from "./open-cards.ts";
 
 const context = BACKGROUND_CONTEXT;
 
 /**
- * Whether round `entries`, an answer and its calls' results, ends the run: every call is `nothing_to_report`, the one
- * tool that ends a turn. A call that failed ends nothing.
+ * Whether round `entries`, an answer and its calls' results, has nothing to report: every call is `nothing_to_report`,
+ * the one tool that ends a turn. A call that failed ends nothing.
  */
-function endsRun(entries: readonly EntryRecord[]): boolean {
+function isQuiet(entries: readonly EntryRecord[]): boolean {
 	const failed = failedCalls(entries);
 	const parts = (entries[0] === undefined ? undefined : firstMessage(entries[0], "assistant"))?.content ?? [];
 	const round = parts.filter((part) => part.type === "toolCall");
@@ -57,7 +58,7 @@ export function usageNeeds({ owner, timeZone, later }: UsageNeedsDeps): UsageNee
 		startedBy: messages.startedBy,
 		ownerOf: async (tx, id) => threadOwner(await tx.doc(Thread, id)),
 		ownerNow: async (read, id, context) => threadOwner(await threadState(read, id, context)),
-		endsRun,
+		endsRun: async (round, read, id, context) => isQuiet(round) || (await endsOnCards(read, id, context)),
 		withdrawQueued,
 		noteCeiling,
 	};

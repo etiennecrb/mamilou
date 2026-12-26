@@ -6,6 +6,7 @@ import {
 	AgentDoc,
 	type Conversation,
 	type ConversationId,
+	type EntryId,
 	type Harness,
 	InboxDoc,
 	LiveDoc,
@@ -14,6 +15,7 @@ import {
 	type SubmissionId,
 	type SubmissionRecord,
 } from "@earendil-works/pi-durable";
+import type { AskedMark } from "../extensions/approvals/cards.ts";
 import { type Input, inputOf } from "../extensions/conversations/message-kinds.ts";
 import { cardAnswerOf, isMessageEntry, withheldAt } from "../extensions/conversations/message-model.ts";
 import { steerRequest } from "../extensions/conversations/messaging.ts";
@@ -321,9 +323,10 @@ export function answerWatch(deps: AnswerWatchDeps) {
 	}
 
 	/**
-	 * Tell the person whose message this was how it ended, unless they stopped it: the first line of the answer, the
-	 * question it waits on, that there was none, or the limit that `stopped` the run. Never about a conversation they no
-	 * longer read, or one of their pages shows now. A failure is only logged: the answer is in the transcript either way.
+	 * Tell the person whose message this was how it ended, unless they stopped it: the first line of the answer, that
+	 * there was none, or the limit that `stopped` the run. Never about a turn that ended on its cards, another person
+	 * having written instead: they were told of it at rest. Nor about a conversation they no longer read, or one of their
+	 * pages shows now. A failure is only logged: the answer is in the transcript either way.
 	 */
 	async function notifyTurn(
 		conversation: Conversation,
@@ -339,6 +342,9 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		}
 		try {
 			if (readers.reads(person, conversation.id) || !readable(await threadOf(conversation.id), person)) {
+				return;
+			}
+			if (settled.status === "done" && stopped === undefined && (await endedOnCards(conversation, settled.answer))) {
 				return;
 			}
 			const end = settled.status === "done" ? await turnEnd(conversation, settled.entry, settled.answer) : undefined;
@@ -365,6 +371,23 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		} catch (error) {
 			logFailure(`notifying about conversation ${conversation.id} failed`, error);
 		}
+	}
+
+	/**
+	 * Whether a turn that ended with `answer`, no limit having stopped it, ended on its cards: `answer` made calls, and
+	 * the result of one says that nobody answered it.
+	 */
+	async function endedOnCards(conversation: Conversation, answer: EntryId): Promise<boolean> {
+		for await (const entry of entriesOf(conversation, { order: "ascending", minEntryId: answer }, context)) {
+			if (isMessageEntry(entry)) {
+				return false;
+			}
+			const details = firstMessage(entry, "toolResult")?.details as Partial<AskedMark> | undefined;
+			if (details?.asked !== undefined && details.asked.by === undefined) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -66,10 +66,11 @@ export type ConversationsNeeds = {
 		waiting: (id: ConversationId) => Promise<ReadonlyMap<string, JsonObject>>;
 		/**
 		 * Inside a commit, the cards the turn under way in conversation `id` waits on: how to close them, for the input
-		 * that commit admits, and whether nothing else of that turn goes on. `undefined` when none is open.
+		 * that commit admits, and whether nothing else of that turn goes on (`rests`). `undefined` when none is open. For an
+		 * input that starts a run `apart`, a turn at rest ends with its cards, before another request to the model.
 		 */
-		open: (tx: Tx, id: ConversationId) => Promise<{ rests: boolean; close: () => void } | undefined>;
-		/** Told after a commit that may have closed cards of conversation `id`: their calls end, and the turn reads the input. */
+		open: (tx: Tx, id: ConversationId) => Promise<{ rests: boolean; close: (apart: boolean) => void } | undefined>;
+		/** Told after a commit that may have closed cards of conversation `id`: their calls end, and the turn goes on, or ends. */
 		closed: (id: ConversationId) => Promise<void>;
 	};
 	/** What the others keep of a conversation, in a fork of it: each inside the commit that makes the fork. */

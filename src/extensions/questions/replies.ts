@@ -15,6 +15,7 @@ import {
 	REPLIED,
 	Replied,
 	type Reply,
+	WROTE_APART,
 	WROTE_BACK,
 } from "./ask.ts";
 
@@ -120,9 +121,13 @@ export function questionReplies({
 			const { calls, live } = await kept(id);
 			const closed = closedCalls(calls, live);
 			if (closed.length > 0) {
-				const wrote = { text: WROTE_BACK, by: "" };
 				await harness.commit(
-					(tx) => Promise.all(closed.map(([call, task]) => tx.signal(task, Replied, call, wrote))),
+					(tx) =>
+						Promise.all(
+							closed.map(([call, { task, apart }]) =>
+								tx.signal(task, Replied, call, { text: apart === undefined ? WROTE_BACK : WROTE_APART, by: "" }),
+							),
+						),
 					context,
 				);
 			}

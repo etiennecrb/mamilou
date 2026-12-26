@@ -2,10 +2,11 @@
 // which draw them, and by the app, for which a turn at rest on its cards is not one at work: nothing spins, the sidebar
 // says it is the reader's turn, and the people who wait for it are told.
 
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { type Context, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
 	type CommitPublication,
 	type ConversationId,
+	type DocumentReader,
 	type Harness,
 	type JsonObject,
 	LiveDoc,
@@ -14,7 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { AskedCalls } from "../extensions/approvals/cards.ts";
 import { Asking } from "../extensions/questions/ask.ts";
-import { closedCalls, openCalls, type WaitingCall } from "../shared/waiting-calls.ts";
+import { type Apart, closedCalls, endsTurn, openCalls, type WaitingCall } from "../shared/waiting-calls.ts";
 
 /** The documents the extensions that ask keep their calls in, by their kind. */
 const KEPT_IN: ReadonlySet<string> = new Set([AskedCalls.definition.kind, Asking.definition.kind]);
@@ -72,10 +73,37 @@ export const waitingDetails = (view: Docs) => detailsOf(keptIn(view).asked);
 /** What each extension that asks does with a message written back instead of an answer. */
 type Asker = {
 	/** Inside a commit, its cards open in a conversation, and what closes them with the message. */
-	closing(tx: Tx, id: ConversationId): Promise<{ waiting: readonly string[]; close(): void }>;
+	closing(tx: Tx, id: ConversationId): Promise<{ waiting: readonly string[]; close(apart?: Apart): void }>;
 	/** After a commit, ends the calls whose cards a message closed. */
 	wake(id: ConversationId): Promise<void>;
 };
+
+/** What `reader` has of conversation `id`'s run and of the calls that asked. */
+async function keptNow(reader: Pick<DocumentReader, "snapshot">, id: ConversationId, context: Context): Promise<Kept> {
+	const [live, calls, questions] = await Promise.all([
+		reader.snapshot(LiveDoc, id, context),
+		reader.snapshot(AskedCalls, id, context),
+		reader.snapshot(Asking, id, context),
+	]);
+	const asked = {
+		...(calls === undefined ? {} : { [AskedCalls.definition.kind]: calls }),
+		...(questions === undefined ? {} : { [Asking.definition.kind]: questions }),
+	};
+	return { live, asked };
+}
+
+/**
+ * Whether conversation `id`'s turn ends with the round that is over, as `reader` has it: a message of another person's
+ * closed its cards, and starts a run of its own.
+ */
+export async function endsOnCards(
+	reader: Pick<DocumentReader, "snapshot">,
+	id: ConversationId,
+	context: Context,
+): Promise<boolean> {
+	const { live, asked } = await keptNow(reader, id, context);
+	return Object.values(asked).some(({ calls }) => endsTurn(calls, live));
+}
 
 /** The open conversations' cards, those of `askers`, read from what is stored and followed as it changes. */
 export function openCards(
@@ -87,21 +115,8 @@ export function openCards(
 	const followed = new Map<ConversationId, Kept & { rests: boolean }>();
 	const listeners = new Set<(id: ConversationId) => void>();
 
-	async function askedIn(id: ConversationId): Promise<AskedState> {
-		const [calls, questions] = await Promise.all([
-			harness.snapshot(AskedCalls, id, context),
-			harness.snapshot(Asking, id, context),
-		]);
-		return {
-			...(calls === undefined ? {} : { [AskedCalls.definition.kind]: calls }),
-			...(questions === undefined ? {} : { [Asking.definition.kind]: questions }),
-		};
-	}
-
-	async function read(id: ConversationId): Promise<Kept> {
-		const [live, asked] = await Promise.all([harness.snapshot(LiveDoc, id, context), askedIn(id)]);
-		return { live, asked };
-	}
+	const askedIn = async (id: ConversationId) => (await read(id)).asked;
+	const read = (id: ConversationId) => keptNow(harness, id, context);
 
 	onCommit((publication) => {
 		const changed = new Set<ConversationId>();
@@ -160,9 +175,10 @@ export function openCards(
 		/**
 		 * Inside `tx`, the cards open in conversation `id`, for a message written back instead of an answer: `close` closes
 		 * them with it, and `rests` says that nothing else of the turn goes on. `undefined` when none is open. Their calls
-		 * end once `wake` tells them, after the commit (`waiting-calls.ts`).
+		 * end once `wake` tells them, after the commit (`waiting-calls.ts`), and a turn at rest with them, when the message
+		 * is to be read `apart` from it.
 		 */
-		async closing(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(): void } | undefined> {
+		async closing(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(apart: boolean): void } | undefined> {
 			const live = await tx.doc(LiveDoc, id);
 			// Nothing waits in a turn that is over, and a commit that opens a document stores it.
 			if (live.run === undefined) {
@@ -173,11 +189,13 @@ export function openCards(
 			if (open.size === 0) {
 				return undefined;
 			}
+			const rests = atRest(live as LiveState, open);
 			return {
-				rests: atRest(live as LiveState, open),
-				close() {
+				rests,
+				close(apart) {
+					const left = rests ? "ends" : "goesOn";
 					for (const card of cards) {
-						card.close();
+						card.close(apart ? left : undefined);
 					}
 				},
 			};

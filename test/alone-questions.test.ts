@@ -128,6 +128,41 @@ test("a message written back closes the question, even when the app stops before
 	});
 });
 
+test("a message of another person's ends the turn at rest on the question, over a restart too, and comes next", async () => {
+	for (const restarts of [false, true]) {
+		await within(async (folder) => {
+			const before = await questions(folder);
+			await before.asks();
+			let read = "";
+			const [, done] = asking;
+			const next = [
+				(transcript: { messages: readonly unknown[] }) => {
+					read = JSON.stringify(transcript.messages.at(-1));
+					return done as NonNullable<typeof done>;
+				},
+			];
+			before.answers(next);
+			await before.root.commit(async (tx) => {
+				(await before.replies.closing(tx, before.root.id)).close("ends");
+				await before.root.admit(tx, { type: "input", content: "Never mind.", requestId: "back" });
+			}, context);
+			let app = before;
+			if (restarts) {
+				await before.close();
+				app = await questions(folder);
+				app.answers(next);
+				app.harness.resume();
+			}
+			await app.replies.wake(app.root.id);
+			const ended = await app.ended();
+			assert.deepEqual(ended.read, ["Someone wrote instead of answering: their message comes after this turn."]);
+			assert.deepEqual(ended.details, [{ asked: {} }]);
+			assert.match(read, /Never mind\./, "the one request since is the message's own");
+			await app.close();
+		});
+	}
+});
+
 test("a message that waits already keeps the question from being asked", async () => {
 	await within(async (folder) => {
 		const app = await questions(folder);

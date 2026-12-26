@@ -169,7 +169,7 @@ export function limitsExtension(needs: LimitsNeeds): Extension {
 					return items.length === 0 ? undefined : { kind: "tasks", tasks: [hookTask(Withhold, { items })] };
 				},
 				// A round is done and its responses stored: the run stops here, before another request, once its conversation
-				// spent its ceiling, whoever pays. A cap does not stop it. A round that ends the run on its own (a card) would
+				// spent its ceiling, whoever pays. A cap does not stop it. A round that ends the run on its own would
 				// place the queued inputs in the commit that ends it, as an answer does: each is judged now.
 				afterTools: async (assistant, results, api, context) => {
 					const { limits, spent } = await spending(api, 0, context);
@@ -181,7 +181,8 @@ export function limitsExtension(needs: LimitsNeeds): Extension {
 						return undefined;
 					}
 					const round = await Promise.all([assistant, ...results].map((entry: EntryId) => api.entry(entry, context)));
-					if (!endsRun(round.filter((entry) => entry !== undefined))) {
+					const entries = round.filter((entry) => entry !== undefined);
+					if (!(await endsRun(entries, api, api.conversationId, context))) {
 						return undefined;
 					}
 					return { tasks: [hookTask(Withhold, { items })] };

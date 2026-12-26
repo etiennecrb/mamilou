@@ -36,9 +36,14 @@ export type UsageNeeds = {
 	ownerNow: (read: Pick<DocumentReader, "snapshot">, id: ConversationId, context: Context) => Promise<string>;
 	/**
 	 * Whether a round of tool calls ends its run by itself, so that queued inputs would come next: `round` holds the
-	 * answer that made the calls, then their results.
+	 * answer that made the calls, then their results, in conversation `id` as `read` has it.
 	 */
-	endsRun: (round: readonly EntryRecord[]) => boolean;
+	endsRun: (
+		round: readonly EntryRecord[],
+		read: Pick<DocumentReader, "snapshot">,
+		id: ConversationId,
+		context: Context,
+	) => Promise<boolean>;
 	/**
 	 * Inside a commit, take out of conversation `id`'s queue each input `judge` names a limit for, and settle it: the
 	 * transcript keeps it where the model never reads it, with a notice of that limit under it, worded for its payer

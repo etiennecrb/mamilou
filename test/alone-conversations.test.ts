@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
-import { type Conversation, defineEntry, UserEntry } from "@earendil-works/pi-durable";
+import { type Conversation, defineEntry, InboxDoc, UserEntry } from "@earendil-works/pi-durable";
 import {
 	CONVERSATION_SEARCH_TOOL,
 	conversationSearchExtension,
@@ -15,6 +15,7 @@ import { conversations, NotYours } from "../src/extensions/conversations/convers
 import type { ConversationsNeeds } from "../src/extensions/conversations/conversations-needs.ts";
 import { forkings } from "../src/extensions/conversations/forks.ts";
 import { messageKinds } from "../src/extensions/conversations/message-kinds.ts";
+import { MESSAGE, type MessageData } from "../src/extensions/conversations/message-model.ts";
 import { messenger } from "../src/extensions/conversations/messaging.ts";
 import { callKinds } from "../src/extensions/conversations/steps.ts";
 import { setFirstOwner, Thread } from "../src/extensions/conversations/threads.ts";
@@ -27,11 +28,13 @@ const MARIE = "marie@localhost";
 const NOW = Date.parse("2027-01-12T10:00:00Z");
 
 /** A message a letterbox put in the conversation: a kind no extension of Mamilou's has. */
-const Letter = defineEntry<{ from: string }>("test.letter");
+const Letter = defineEntry<{ from: string; to?: "owner" }>("test.letter");
 
 /** What an app gives the conversations that keeps nothing beside them; `done` says what it was asked to do. */
 function family() {
 	const done: string[] = [];
+	/** Whether a turn under way waits on a card, and how each input that closed it was to be read: `apart` or not. */
+	const card: { open: boolean; closed: boolean[] } = { open: false, closed: [] };
 	const inFork = (what: string) => async () => {
 		done.push(what);
 	};
@@ -42,7 +45,7 @@ function family() {
 				text: (data) => `A letter from ${(data as { from: string }).from}`,
 				quote: undefined,
 				answersCard: false,
-				runOf: () => "family",
+				runOf: (data) => (data as { to?: "owner" }).to ?? "family",
 			},
 		]),
 		calls: callKinds({}, new Set()),
@@ -59,7 +62,8 @@ function family() {
 		cards: {
 			rests: async () => false,
 			waiting: async () => new Map(),
-			open: async () => undefined,
+			open: async () =>
+				card.open ? { rests: true, close: (apart: boolean) => void card.closed.push(apart) } : undefined,
 			closed: async () => {},
 		},
 		fork: {
@@ -84,12 +88,12 @@ function family() {
 		runTask: { kind: "test.run", conversation: "conversation", erased: [] },
 		keepInProject: async () => {},
 	};
-	return { needs, done };
+	return { needs, done, card };
 }
 
 /** The conversations, the first of them Sam's, with the model that names them. */
 async function start() {
-	const { needs, done } = family();
+	const { needs, done, card } = family();
 	const app = await alone(
 		[conversationSearchExtension(() => ({ ...needs, harness, lastMessageOf: chats.lastMessageOf, timeZone: "UTC" }))],
 		{ now: () => NOW },
@@ -104,7 +108,7 @@ async function start() {
 	naming.setResponses([fauxAssistantMessage("The garden shed")]);
 	const models = createModels();
 	models.setProvider(naming.provider);
-	const { sendMessage } = messenger({
+	const { sendMessage, sendDecision, steer } = messenger({
 		...needs,
 		harness,
 		store: openFileStore("/nowhere"),
@@ -137,7 +141,13 @@ async function start() {
 		conversation.commit(async (tx) => {
 			Object.assign(await tx.doc(Thread, conversation.id), { owner, shared });
 		}, context);
-	return { ...app, chats, forks, done, own, sendMessage };
+	return { ...app, chats, forks, done, card, own, sendMessage, sendDecision, steer };
+}
+
+/** The messages that wait in `conversation`'s queue, in order: how each waits, and its text. */
+async function queueOf({ harness, root }: Awaited<ReturnType<typeof start>>) {
+	const { items } = (await harness.snapshot(InboxDoc, root.id, context)) ?? { items: [] };
+	return items.map((item) => [item.mode, (item.entry?.data as MessageData | undefined)?.text ?? ""]);
 }
 
 test("a thread that names nobody is read by nobody until the app says whose it is", async () => {
@@ -192,5 +202,101 @@ test("a message is framed, named, branched, and found by the conversations whose
 		assert.match(await search(), /# A letter from Ann \(\/c\/\d+\)\n- .*, Marie: The shed is sold!$/);
 	} finally {
 		await close();
+	}
+});
+
+test("what is written instead of an answer is read in the turn of whoever it is for, and starts another's own", async () => {
+	for (const [who, apart] of [
+		[SAM, false],
+		[MARIE, true],
+	] as const) {
+		const app = await start();
+		const { root, card, own, sendMessage, sendDecision, steer, answers, close } = app;
+		const held = Promise.withResolvers<void>();
+		const mode = apart ? "followUp" : "steer";
+		try {
+			await own(root, SAM, true);
+			let asked = false;
+			answers([
+				async () => {
+					asked = true;
+					await held.promise;
+					return fauxAssistantMessage("Green.");
+				},
+				...["One.", "Two.", "Three.", "Four."].map((text) => fauxAssistantMessage(text)),
+			]);
+			await sendMessage(root, { text: "Which paint?", files: [] }, "r1", "en", SAM);
+			await until(() => asked, "the turn");
+			await sendMessage(root, { text: "Queued", files: [] }, "r2", "en", who);
+			await sendMessage(root, { text: "Later", files: [] }, "r3", "en", SAM);
+			assert.deepEqual(await queueOf(app), [
+				["followUp", "Queued"],
+				["followUp", "Later"],
+			]);
+
+			card.open = true;
+			await sendMessage(root, { text: "Typed", files: [] }, "r4", "en", who);
+			await sendDecision(root, who, "en", {
+				requestId: "r5",
+				text: "Tapped",
+				entry: { kind: MESSAGE, data: { text: "Tapped", files: [], by: who } },
+			});
+			// Moved up by someone else, it is its writer's still; and another's goes before those already waiting.
+			const [queued] = (await app.harness.snapshot(InboxDoc, root.id, context))?.items ?? [];
+			assert.ok(queued);
+			for (const tap of ["the first", "a retry"]) {
+				assert.equal(await steer(root, queued.id, "en", who === SAM ? MARIE : SAM), "steered", tap);
+			}
+			assert.deepEqual(card.closed, [apart, apart, apart]);
+			const queue = await queueOf(app);
+			assert.deepEqual(queue.filter(([, text]) => text !== "Later").toSorted(), [
+				[mode, "Queued"],
+				[mode, "Tapped"],
+				[mode, "Typed"],
+			]);
+			if (apart) {
+				assert.deepEqual(queue[0], [mode, "Queued"], "moved up, it is the first");
+			}
+		} finally {
+			card.open = false;
+			held.resolve();
+			await root.waitForIdle(context);
+			await close();
+		}
+	}
+});
+
+test("a run nobody wrote is read as its owner's or the family's: any other's message starts one of its own", async () => {
+	for (const [letter, who, apart] of [
+		[{ from: "Ann" }, SAM, true],
+		[{ from: "Ann", to: "owner" }, MARIE, true],
+		[{ from: "Ann", to: "owner" }, SAM, false],
+	] as const) {
+		const app = await start();
+		const { root, card, own, sendMessage, answers, close } = app;
+		const held = Promise.withResolvers<void>();
+		try {
+			await own(root, SAM, true);
+			answers([
+				async () => {
+					await held.promise;
+					return fauxAssistantMessage("Read.");
+				},
+				fauxAssistantMessage("Sold."),
+			]);
+			await root.submit({ type: "input", content: "Sold.", entry: { kind: Letter.kind, data: letter } }, context);
+			card.open = true;
+			await sendMessage(root, { text: "Which one?", files: [] }, "r1", "en", who);
+			assert.deepEqual(
+				[card.closed, await queueOf(app)],
+				[[apart], [[apart ? "followUp" : "steer", "Which one?"]]],
+				`${JSON.stringify(letter)}, ${who}`,
+			);
+		} finally {
+			card.open = false;
+			held.resolve();
+			await root.waitForIdle(context);
+			await close();
+		}
 	}
 });
