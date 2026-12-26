@@ -25,6 +25,7 @@ import { NoteError } from "../src/extensions/notes/note-names.ts";
 import { Notes } from "../src/extensions/notes/notes.ts";
 import { Push } from "../src/extensions/notifications/push.ts";
 import { People } from "../src/extensions/people/people.ts";
+import { Routines } from "../src/extensions/routines/routines.ts";
 import { createApp } from "../src/server/app.tsx";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
@@ -255,7 +256,7 @@ test("a picture outlives the start's sweep, which removes the one it replaced", 
 	}
 });
 
-test("when the owner's address changes, their conversations, notes, stars, name, picture, devices, Cliquet account and apps follow it", async () => {
+test("when the owner's address changes, their conversations, notes, routines, stars, name, picture, devices, Cliquet account and apps follow it", async () => {
 	const agent = await openAgent();
 	const me = agent.as(OWNER);
 	const id = await chat(me, "Please add Paddington to my films list");
@@ -287,6 +288,14 @@ test("when the owner's address changes, their conversations, notes, stars, name,
 			const apps = await tx.doc(AppsDoc);
 			apps.people = { [OWNER]: { own: [films] }, [MARIE]: { own: [] } };
 			apps.hidden = { [OWNER]: ["family/old-chores"], [MARIE]: ["family/shopping"] };
+			(await tx.doc(Thread, id)).archivedBy = [OWNER, MARIE, "etienne@example.org"];
+			const rule = { repeat: "daily", time: "07:30" } as const;
+			const by = { setBy: OWNER, setAt: 1, changedBy: OWNER, changedAt: 1 };
+			(await tx.doc(Routines)).routines = [
+				{ id: 1, title: "Morning", prompt: "Say hello", rule, owner: OWNER, ...by },
+				{ id: 2, title: "Bins", prompt: "Which bin?", rule, muted: [OWNER, MARIE, "etienne@example.org"], ...by },
+				{ id: 3, title: "Reading", prompt: "A book", rule, owner: MARIE, ...by, setBy: MARIE, changedBy: MARIE },
+			];
 		}, context);
 		await handOver(harness, "etienne@example.org");
 		assert.deepEqual((await harness.snapshot(CliquetPeople, context))?.people, {
@@ -302,6 +311,17 @@ test("when the owner's address changes, their conversations, notes, stars, name,
 		const thread = await harness.snapshot(Thread, id, context);
 		assert.equal(thread?.owner, "etienne@example.org");
 		assert.deepEqual(thread?.pinnedBy, ["etienne@example.org"]);
+		assert.deepEqual(thread?.archivedBy, ["etienne@example.org", MARIE], "once, under one address");
+		const routines = (await harness.snapshot(Routines, context))?.routines ?? [];
+		assert.deepEqual(
+			routines.map(({ owner, setBy, changedBy, muted }) => [owner, setBy, changedBy, muted]),
+			[
+				["etienne@example.org", "etienne@example.org", "etienne@example.org", undefined],
+				[undefined, "etienne@example.org", "etienne@example.org", ["etienne@example.org", MARIE]],
+				[MARIE, MARIE, MARIE, undefined],
+			],
+			"their routines, what they set up and what they muted are theirs, and nobody else's change",
+		);
 		const notes = (await harness.snapshot(Notes, context))?.notes ?? [];
 		assert.ok(notes.filter((note) => note.owner !== undefined).every((note) => note.owner === "etienne@example.org"));
 		assert.ok(notes.some((note) => note.title === "Films list" && note.owner === "etienne@example.org"));
