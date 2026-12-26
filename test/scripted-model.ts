@@ -25,14 +25,19 @@ function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
 /**
  * The models for `openAgent`: a message is answered first with what `answers` holds under its text (after its writer's
  * name in a shared conversation, as the model reads it), all at once, then by the dev model, which answers every other
- * message and request.
+ * message and request. `heard` is told each request's instructions, the title's and the recaps' included.
  */
-export function scriptedModels(answers: Readonly<Record<string, Scripted>>): BuiltModels {
+export function scriptedModels(
+	answers: Readonly<Record<string, Scripted>>,
+	heard: (instructions: string) => void = () => {},
+): BuiltModels {
 	const dev = devModelProvider();
 	const left = new Map(Object.entries(answers));
 	const scripted: Provider = {
 		...dev,
 		streamSimple: (model, transcript, options) => {
+			const [first] = transcript.messages;
+			heard(first?.role === "system" ? contentText(first.content) : "");
 			// The app may change its instructions after a message: they follow it.
 			const last = transcript.messages.findLast((message) => message.role !== "system");
 			const asked = last?.role === "user" ? contentText(last.content) : "";

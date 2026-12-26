@@ -62,8 +62,11 @@ export type RunWork = {
 	conversationFor: (tx: Tx, routine: Routine, by: string | undefined) => Promise<ConversationId>;
 	/** A run's work, outside any commit: its message sent, which a retry finds, and its answer waited for. */
 	run: (input: RunInput, context: Context) => Promise<RunOutcome>;
-	/** Inside the commit that records how a run went: what its conversation keeps of it. Returns what its line says. */
-	settle: (tx: Tx, input: RunInput, outcome: RunOutcome) => Promise<string | undefined>;
+	/**
+	 * Inside the commit that records how a run went: what its conversation keeps of it. Returns what its line says, or
+	 * `goesOn` for one that came to rest on a card someone answered since: it has not ended.
+	 */
+	settle: (tx: Tx, input: RunInput, outcome: RunOutcome) => Promise<{ text?: string } | "goesOn">;
 	/** Tell whom a run concerns how it went. */
 	notify: (input: RunInput, outcome: RunOutcome) => Promise<void>;
 };
@@ -180,32 +183,41 @@ export function routineClocks(needs: Pick<RoutinesNeeds, "timeZone" | "now" | "h
 		version: 1,
 		initial: () => ({ phase: "run" }),
 		phases: {
-			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top. One that
-			// breaks has failed, but for what closing the app cuts short, which goes on at the next start.
+			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top, as it does
+			// for a run that goes on after all. One that breaks has failed, but for what closing the app cuts short, which
+			// goes on at the next start.
 			run: async (task, runtime, context) => {
-				const outcome = await work()
-					.run(task.input, context)
-					.catch((error: unknown): RunOutcome => {
-						if (runtime.signal.aborted) {
-							throw error;
-						}
-						console.error(`a run of schedule ${task.input.routine} failed`, error);
-						return { state: "failed" };
-					});
-				await runtime.commit(async (tx) => {
-					const text = await work().settle(tx, task.input, outcome);
-					const runs = await tx.doc(RoutineRuns, String(task.input.routine), null);
-					const run = runs.runs.find((listed) => listed.due === task.input.due);
-					if (run !== undefined) {
-						runs.runs = withRun(runs.runs, {
-							...run,
-							state: outcome.state,
-							...(text === undefined ? {} : { text }),
-							...(outcome.limit === undefined ? {} : { limit: outcome.limit }),
+				let goesOn = false;
+				do {
+					const outcome = await work()
+						.run(task.input, context)
+						.catch((error: unknown): RunOutcome => {
+							if (runtime.signal.aborted) {
+								throw error;
+							}
+							console.error(`a run of schedule ${task.input.routine} failed`, error);
+							return { state: "failed" };
 						});
-					}
-					return { status: "running", checkpoint: { phase: "notify", outcome } };
-				}, context);
+					await runtime.commit(async (tx) => {
+						const settled = await work().settle(tx, task.input, outcome);
+						goesOn = settled === "goesOn";
+						if (settled === "goesOn") {
+							return undefined;
+						}
+						const { text } = settled;
+						const runs = await tx.doc(RoutineRuns, String(task.input.routine), null);
+						const run = runs.runs.find((listed) => listed.due === task.input.due);
+						if (run !== undefined) {
+							runs.runs = withRun(runs.runs, {
+								...run,
+								state: outcome.state,
+								...(text === undefined ? {} : { text }),
+								...(outcome.limit === undefined ? {} : { limit: outcome.limit }),
+							});
+						}
+						return { status: "running", checkpoint: { phase: "notify", outcome } };
+					}, context);
+				} while (goesOn);
 			},
 			// A crash between telling and finishing tells again: a notification twice rather than none.
 			notify: async (task, runtime, context) => {

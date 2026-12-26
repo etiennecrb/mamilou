@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
 import { allowed } from "../extensions/approvals/gate.ts";
 import type { Connectors } from "../extensions/connectors/connectors.ts";
+import { cardAnswerOf } from "../extensions/conversations/message-model.ts";
 import type { Messenger } from "../extensions/conversations/messaging.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
 import { audienceOf, isForgotten, readable, Thread, Title, threadState } from "../extensions/conversations/threads.ts";
@@ -14,6 +15,7 @@ import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/not
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { nameOf, People } from "../extensions/people/people.ts";
 import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
+import { entriesOf } from "../shared/scan.ts";
 import { sentLine } from "../shared/zone.ts";
 import type { openCards } from "./open-cards.ts";
 
@@ -31,7 +33,7 @@ type RoutinesNeedsDeps = {
 		models(): Pick<ReturnType<typeof modelChoices>, "check" | "pickedIn" | "picker" | "runIn">;
 		connectors(): Pick<Connectors, "select">;
 		messenger(): Pick<Messenger, "keptFromModel"> & Pick<RoutinesNeeds, "explainUnanswered" | "recapTurn">;
-		cards(): Pick<ReturnType<typeof openCards>, "rests" | "untilRest">;
+		cards(): Pick<ReturnType<typeof openCards>, "rests" | "untilRest" | "closing">;
 		/** The first question a conversation's turn waits on, when it asked one. */
 		questionWaiting: RoutinesNeeds["questionWaiting"];
 		notifications(): Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "deliver">;
@@ -77,6 +79,18 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 		waitsOnAnswer: (id) => later.cards().rests(id),
 		questionWaiting: later.questionWaiting,
 		untilRest: (id, signal) => later.cards().untilRest(id, signal),
+		stillRests: async (tx, id) => (await later.cards().closing(tx, id))?.rests === true,
+		async answeredIn(id) {
+			const conversation = await later.harness().conversation(id, context);
+			const people = new Set<string>();
+			for await (const entry of conversation === undefined ? [] : entriesOf(conversation, {}, context)) {
+				const answer = cardAnswerOf(entry);
+				if (answer !== undefined) {
+					people.add(answer.by);
+				}
+			}
+			return people;
+		},
 		async openConversation(tx, run) {
 			const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 			await later.models().runIn(tx, id, run.entry);

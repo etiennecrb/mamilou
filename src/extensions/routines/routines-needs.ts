@@ -80,6 +80,13 @@ export type RoutinesNeeds = {
 	questionWaiting: (id: ConversationId) => Promise<string | undefined>;
 	/** Settles, as "rests", once conversation `id`'s turn waits on its cards alone; never, once `signal` is aborted. */
 	untilRest: (id: ConversationId, signal: AbortSignal) => Promise<"rests">;
+	/**
+	 * Inside a commit, before its first table write, whether conversation `id`'s turn still waits on its cards alone: not
+	 * once a person answered, or wrote back.
+	 */
+	stillRests: (tx: Tx, id: ConversationId) => Promise<boolean>;
+	/** Who answered a card in conversation `id`, by their addresses. */
+	answeredIn: (id: ConversationId) => Promise<ReadonlySet<string>>;
 
 	/**
 	 * Inside the commit that opens a run, make the run's conversation: `owner`'s, whom it acts as, named `title`, on the

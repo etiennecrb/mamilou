@@ -47,6 +47,8 @@ function family(at: string) {
 	/** The runs' conversations, by their names. */
 	const opened: { title: string; owner: string }[] = [];
 	const later: { app?: Awaited<ReturnType<typeof asking>> } = {};
+	/** Whether a run came to rest on a card, which was answered before that was kept (`checked`): not unless a test asks. */
+	const rest = { heard: true, checked: Promise.withResolvers<void>() };
 	const root = () => {
 		assert.ok(later.app);
 		return later.app.root;
@@ -68,7 +70,13 @@ function family(at: string) {
 		allowed,
 		waitsOnAnswer: async () => false,
 		questionWaiting: async () => undefined,
-		untilRest: () => new Promise<never>(() => {}),
+		untilRest: () => (rest.heard ? new Promise<never>(() => {}) : Promise.resolve("rests")),
+		async stillRests() {
+			rest.heard = true;
+			rest.checked.resolve();
+			return false;
+		},
+		answeredIn: async () => new Set(),
 		async openConversation(tx, { title, owner }) {
 			const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
 			const { model } = await tx.doc(AgentDoc, root().id);
@@ -103,7 +111,7 @@ function family(at: string) {
 			}
 		},
 	};
-	return { clock, place, told, opened, needs, later };
+	return { clock, place, told, opened, rest, needs, later };
 }
 
 /** The routines on what the database at `path` stores, their clocks armed as a start does. */
@@ -249,6 +257,30 @@ test("a run cut off as it answers goes on at the next start, its message sent on
 		held.resolve();
 		await until(() => before.told.length > 0, "the first app's own end");
 		await Promise.all([before.close(), after.close()]);
+	});
+});
+
+test("a run whose card is answered just as it comes to rest goes on, and says once how it ends", async () => {
+	await inFolder(async (folder) => {
+		const app = await start(join(folder, "db.sqlite"), "2027-01-11T10:00:00Z");
+		await app.card(SCHEDULE_PROPOSE_TOOL, MORNING);
+		await app.decide(SCHEDULE_PROPOSE_TOOL, "once", {}, SAM);
+		await app.result();
+		await app.asleep();
+		app.rest.heard = false;
+		app.answers([
+			async () => {
+				await app.rest.checked.promise;
+				return fauxAssistantMessage("Swimming at six.");
+			},
+		]);
+		app.clock.advance(DUE);
+		await until(() => app.told.length > 0, "the run's end");
+		const [run] = (await app.routine())?.runs ?? [];
+		assert.deepEqual([run?.state, run?.text], ["answered", "Swimming at six."]);
+		assert.deepEqual(app.told, ["Swimming at six."]);
+		assert.equal((await app.sent(run?.conversation as ConversationId)).length, 1, "its message is sent once");
+		await app.close();
 	});
 });
 
