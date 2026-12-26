@@ -132,14 +132,6 @@
   ],
   "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes", "usage/caps"],
   "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
-  "jobs/clocks": [
-    "conversations/threads",
-    "routines.clock",
-    "routines.run",
-    "routines/routine-rules",
-    "routines/routines",
-    "usage/usage-limits"
-  ],
   "library/librarian": [
     "connectors/connector-model",
     "connectors/connectors",
@@ -182,7 +174,6 @@
     "conversations/model-choice",
     "conversations/threads",
     "conversations/transcript",
-    "jobs/clocks",
     "notes/note-model",
     "notes/notes"
   ],
@@ -195,7 +186,6 @@
     "conversations/threads",
     "conversations/transcript",
     "i18n",
-    "jobs/clocks",
     "notes/notes",
     "notifications/push",
     "people/people",

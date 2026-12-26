@@ -1,14 +1,15 @@
-// What a start does before the runs the last stop cut short go on: it opens the sandbox, sets every conversation right,
-// and removes the stored files nothing lists.
+// What a start does before the runs the last stop cut short go on: it opens the sandbox, arms the clocks, sets every
+// conversation right, and removes the stored files nothing lists.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type ConversationId, type Harness, LiveDoc } from "@earendil-works/pi-durable";
+import { type ConversationId, type Harness, LiveDoc, type TaskRecord, type Tx } from "@earendil-works/pi-durable";
 import type { SandboxConfig } from "../config.ts";
 import type { Connectors } from "../extensions/connectors/connectors.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
 import { Files } from "../extensions/conversations/files.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
 import { Thread } from "../extensions/conversations/threads.ts";
+import type { jobClocks } from "../extensions/jobs/clocks.ts";
 import {
 	dropOtherProjects,
 	emptyLibrary,
@@ -24,6 +25,7 @@ import { openSpriteSandbox } from "../extensions/sandbox/sandbox-sprite.ts";
 import { type Skill, sandboxFiles } from "../extensions/skills/skills.ts";
 import type { Ledger } from "../extensions/usage/usage.ts";
 import type { FileStore } from "../shared/file-store.ts";
+import { everyItem } from "../shared/scan.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -65,6 +67,38 @@ export function openSandbox({ harness, settings, owner, forget, skills }: Sandbo
 			);
 	}
 	return sandbox;
+}
+
+/** An extension's clocks at a start: they see every task of the app's own conversation, then those missing are armed. */
+type Clocks = {
+	starting: () => {
+		see: (task: TaskRecord<unknown, unknown, unknown>) => void;
+		arm: (tx: Tx) => Promise<void>;
+	};
+};
+
+/**
+ * At every start, before `resume()`: make the app's own conversation the first time, then give a clock to every job and
+ * every running routine that lacks one, in one commit.
+ */
+export async function startClocks(
+	harness: Harness,
+	jobs: Clocks & Pick<ReturnType<typeof jobClocks>, "openHome">,
+	routines: Clocks,
+): Promise<void> {
+	// Its own commit: a transaction reads no table after writing one.
+	const conversationId = await jobs.openHome(harness, context);
+	await harness.commit(async (tx) => {
+		const clocks = [jobs.starting(), routines.starting()];
+		for await (const task of everyItem((cursor, limit) => tx.scanTasks({ conversationId }, limit, cursor))) {
+			for (const { see } of clocks) {
+				see(task);
+			}
+		}
+		for (const { arm } of clocks) {
+			await arm(tx);
+		}
+	}, context);
 }
 
 type ConversationsAtStart = {

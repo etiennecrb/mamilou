@@ -46,7 +46,9 @@ const {
 	Routines,
 	routinesOf,
 } = await import("../src/extensions/routines/routines.ts");
-const { clocks } = await import("../src/extensions/jobs/clocks.ts");
+const { jobClocks } = await import("../src/extensions/jobs/clocks.ts");
+const { routineClocks } = await import("../src/extensions/routines/routine-clock.ts");
+const { startClocks } = await import("../src/agent/startup.ts");
 const { routineChanges } = await import("../src/extensions/routines/routine-changes.ts");
 const { buildModels } = await import("../src/agent/build-models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
@@ -1611,25 +1613,26 @@ test("the clocks of the routines a removal dropped are stopped, and stopping the
 		throw new Error("no run opens in this test");
 	};
 	const now = () => Date.parse("2027-01-23T05:00:00Z");
-	const Clock = clocks({
+	const jobs = jobClocks({ jobs: [], claim: async () => {} });
+	const Clock = routineClocks({
 		timeZone: TZ,
 		now,
-		jobs: [],
+		home: jobs.home,
 		conversationFor: never,
 		run: never,
 		settle: never,
 		notify: never,
 	});
 	const registry = createRegistry();
-	registry.install(Clock.jobs);
-	registry.install(defineExtension({ name: "routines", tasks: Clock.routineTasks }));
+	registry.install(jobs.extension);
+	registry.install(defineExtension({ name: "routines", tasks: Clock.tasks }));
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels(FAUX_MODELS).models, registry, now },
 		BACKGROUND_CONTEXT,
 	);
 	try {
-		await Clock.startClocks(harness, BACKGROUND_CONTEXT);
+		await startClocks(harness, jobs, Clock);
 		harness.resume();
 		// Only the Harness and the clocks are used: nothing runs.
 		const routines = routineChanges({

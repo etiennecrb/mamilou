@@ -1,4 +1,4 @@
-// A run of a routine, as its clock opens it (`clocks.ts`): its conversation, its message and its answer, what the
+// A run of a routine, as its clock opens it (`routine-clock.ts`): its conversation, its message and its answer, what the
 // conversation keeps of it, and who hears of it.
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
@@ -11,12 +11,12 @@ import type { Messenger } from "../conversations/messaging.ts";
 import type { modelChoices } from "../conversations/model-choice.ts";
 import { readable, Thread, type ThreadState, Title } from "../conversations/threads.ts";
 import { reasonOf, turnEnd } from "../conversations/transcript.ts";
-import type { ClockHost, RunInput, RunOutcome } from "../jobs/clocks.ts";
 import { Notes, projectNote } from "../notes/notes.ts";
 import { type notifier, Push } from "../notifications/push.ts";
 import { nameOf, type PeopleData } from "../people/people.ts";
 import { limitAfter } from "../usage/caps.ts";
 import type { Limit } from "../usage/usage-limits.ts";
+import type { RoutineClockNeeds, RunInput, RunOutcome } from "./routine-clock.ts";
 import { routineMessageText } from "./routine-prompt.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
@@ -51,7 +51,9 @@ type RoutineRunsDeps = {
 };
 
 /** A run's work, which the clocks reach. */
-export function routineRuns(deps: RoutineRunsDeps): Pick<ClockHost, "conversationFor" | "run" | "settle" | "notify"> {
+export function routineRuns(
+	deps: RoutineRunsDeps,
+): Pick<RoutineClockNeeds, "conversationFor" | "run" | "settle" | "notify"> {
 	const { harness, now, timeZone, models, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
 	const { threadOf, peopleNow, explainUnanswered, recapTurn, waitsOnAnswer, questionWaiting, keptFromModel } =
