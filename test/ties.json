@@ -1,8 +1,5 @@
 {
-  "agent/agent": ["connectors.credentials"],
-  "agent/connector-modes": ["approvals.modes", "connectors.catalog"],
   "agent/open-cards": ["approvals.waiting", "questions.pending"],
-  "agent/panel": ["approvals.allowances"],
   "agent/subscriptions": [
     "approvals.allowances",
     "approvals.modes",

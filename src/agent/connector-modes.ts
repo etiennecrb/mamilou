@@ -17,10 +17,11 @@ import type { ApprovalsNeeds, Mode } from "../extensions/approvals/approvals-nee
 import {
 	forgetModes,
 	forgetOwnModes,
-	Modes,
 	modeIn,
 	modeOrNever,
 	proposeModes,
+	readModes,
+	readProposed,
 	setModes,
 	takeProposed,
 } from "../extensions/approvals/modes.ts";
@@ -30,20 +31,17 @@ import type { catalog } from "../extensions/connectors/catalog.ts";
 import {
 	type AddedRow,
 	type BuiltInRow,
-	Catalog,
 	type CatalogEntry,
 	CatalogError,
 	type CatalogPage,
 	type CatalogTool,
-	catalogToolOf,
-	entryOf,
+	isCatalogTool,
+	personalTools,
 	type Review,
 } from "../extensions/connectors/catalog-model.ts";
-import { isPersonal } from "../extensions/connectors/connector-model.ts";
 import type { connectorPages } from "../extensions/connectors/connector-pages.ts";
 import type { ConnectorsNeeds, LetGo } from "../extensions/connectors/connectors-needs.ts";
 import { mcpToolName } from "../shared/mcp-names.ts";
-import { plain } from "../shared/stored.ts";
 import { CALENDAR } from "./built-in-connectors.ts";
 
 /** What the name the model calls an MCP server's tool by starts with. */
@@ -63,15 +61,7 @@ export function startsOn(name: string, servers: readonly string[]): Mode {
 }
 
 /** The tools of connector `id`, each person's, as its person may set them (`settable` in `approvals-needs.ts`). */
-export const settable: ApprovalsNeeds["settable"] = async (tx, id) => {
-	const entry = entryOf(await tx.doc(Catalog), id);
-	if (entry === undefined) {
-		return "gone";
-	}
-	return isPersonal(entry)
-		? entry.tools.map((tool) => ({ name: mcpToolName(entry.id, tool.name), label: tool.title ?? tool.name }))
-		: "family";
-};
+export const settable: ApprovalsNeeds["settable"] = personalTools;
 
 /** Inside `tx`, forget the modes of the reviews over, and those each person set on a connector nobody has any more. */
 async function forgetLetGo(tx: Tx, { reviews, connectors }: LetGo): Promise<void> {
@@ -88,10 +78,7 @@ export function reviewKeeper(harness: () => Harness, context: Context): Connecto
 	return ({ review, proposed, known, keep }) =>
 		harness().commit(async (tx) => {
 			await forgetLetGo(tx, await keep(tx));
-			const { tools } = await tx.doc(Modes);
-			// A tool the connector has already keeps its mode, until the owner says otherwise.
-			const kept = Object.fromEntries(known.map((name) => [name, modeOrNever(tools, name)]));
-			await proposeModes(tx, review, { ...proposed, ...kept });
+			await proposeModes(tx, review, proposed, known);
 		}, context);
 }
 
@@ -214,7 +201,7 @@ export function ownersCatalog({
 		if (found === undefined) {
 			return undefined;
 		}
-		const proposed = (await harness.snapshot(Modes, context))?.reviews[id];
+		const proposed = await readProposed(harness, id, context);
 		const { connector, tools, ...rest } = found;
 		return {
 			...rest,
@@ -227,7 +214,7 @@ export function ownersCatalog({
 	const setMode = (name: string, to: Mode): Promise<void> =>
 		changing(async (tx) => {
 			// A connector's tool is there only while the connector is, and a built-in one that always asks has none to set.
-			if (catalogToolOf(plain(await tx.doc(Catalog)), name) === undefined && alwaysAsks(name)) {
+			if (!(await isCatalogTool(tx, name)) && alwaysAsks(name)) {
 				throw new CatalogError("gone");
 			}
 			await setModes(tx, { [name]: to });
@@ -268,7 +255,7 @@ export function ownersCatalog({
 		builtIn,
 		/** The owner's page `listed`, with its tools' modes. */
 		async withModes({ builtIn, added, own, ...rest }: CatalogPage): Promise<ModesPage> {
-			const set = (await harness.snapshot(Modes, context))?.tools;
+			const set = await readModes(harness, context);
 			const { key, calendarId } = await calendar.shown(harness, context);
 			// What the owner sets the family calendar up with is the calendar's to keep, so the connectors say nothing of it.
 			const account = { keyed: true, key, calendar: true, ...(calendarId === undefined ? {} : { calendarId }) };

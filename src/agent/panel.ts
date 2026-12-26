@@ -2,7 +2,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness } from "@earendil-works/pi-durable";
-import { Allowances } from "../extensions/approvals/allowances.ts";
+import { allowedTools } from "../extensions/approvals/allowances.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
 import { removedKeys } from "../extensions/conversations/files.ts";
 import type { LibraryContext, librarian } from "../extensions/library/librarian.ts";
@@ -38,6 +38,6 @@ export const panels =
 		const { project } = await librariesOf(harness, id, context);
 		const library = await shownIn(id);
 		const removed = await removedKeys(harness, id, context);
-		const allowed = Object.keys((await harness.snapshot(Allowances, id, context))?.tools ?? {});
+		const allowed = await allowedTools(harness, id, context);
 		return { project, ...(library === undefined ? {} : { library }), removed, allowed };
 	};

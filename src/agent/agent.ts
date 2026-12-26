@@ -34,10 +34,9 @@ import { catalog } from "../extensions/connectors/catalog.ts";
 import { connectorHost } from "../extensions/connectors/connector-host.ts";
 import {
 	builtInServer,
-	connectedIn,
 	forgetPersonalKey,
-	personalKeyIn,
-	SignInsDoc,
+	isConnected,
+	personalKeyOf,
 } from "../extensions/connectors/connector-model.ts";
 import { connectorPages } from "../extensions/connectors/connector-pages.ts";
 import { tidyConnectorSentence } from "../extensions/connectors/connector-sentence.ts";
@@ -362,12 +361,10 @@ export async function openAgent(
 		registry,
 		...(seal === undefined ? {} : { sealer: seal }),
 		signIns: () => signing,
-		personalKeyOf: async (person, connector) =>
-			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		personalKeyOf: (person, connector) => personalKeyOf(harness, person, connector, context),
 		forgetPersonalKey: (person, connector, sealed) =>
 			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
-		isConnected: async (person, connector) =>
-			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
+		isConnected: (person, connector) => isConnected(harness, person, connector, context),
 	});
 	// The deployment's own Cliquet, as the account the family's apps act as (`cliquet-accounts.ts`), and its tools as it
 	// lists them (`apps-listing.ts`), which the connectors install. The accounts and the family's apps are made once the

@@ -8,13 +8,14 @@
 // The interface reads this module for its types and limits, so it reaches no configuration.
 
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness } from "@earendil-works/pi-durable";
+import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import type { AddressProblem } from "../../shared/address.ts";
 import type { ListedTool } from "../../shared/mcp-listing.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import type { Sealed } from "../../shared/seal.ts";
+import { plain } from "../../shared/stored.ts";
 import { visibleLine } from "../../shared/text.ts";
-import type { ConnectorView, PersonalWays } from "./connector-model.ts";
+import { type ConnectorView, isPersonal, type PersonalWays } from "./connector-model.ts";
 
 /** Longest name of a connector. */
 export const CONNECTOR_LABEL_MAX = 40;
@@ -224,6 +225,29 @@ export function catalogToolOf(
 		toolsByName.set(state, byName);
 	}
 	return byName.get(name);
+}
+
+/** Whether the model calls a catalog connector's tool `name`, inside a commit, before its first table write. */
+export async function isCatalogTool(tx: Tx, name: string): Promise<boolean> {
+	return catalogToolOf(plain<CatalogState>(await tx.doc(Catalog)), name) !== undefined;
+}
+
+/**
+ * The tools of connector `id`, each by the name the model calls it by and what it is called, inside a commit, before its
+ * first table write: only a connector each person's gives them. `gone` when there is none by that id, and `family` when
+ * it is the family's.
+ */
+export async function personalTools(
+	tx: Tx,
+	id: string,
+): Promise<{ name: string; label: string }[] | "gone" | "family"> {
+	const entry = entryOf(await tx.doc(Catalog), id);
+	if (entry === undefined) {
+		return "gone";
+	}
+	return isPersonal(entry)
+		? entry.tools.map((tool) => ({ name: mcpToolName(entry.id, tool.name), label: tool.title ?? tool.name }))
+		: "family";
 }
 
 /** Whether review `review` waits for the owner to sign in to its server before it can be read and confirmed. */
