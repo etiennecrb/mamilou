@@ -19,11 +19,10 @@ import type { recaps } from "../extensions/conversations/recap.ts";
 import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
 import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
-import { byOf, openProposals, turnEnd } from "../extensions/conversations/transcript.ts";
+import { byOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
-import { Asking } from "../extensions/questions/ask.ts";
-import { offersRunTools, ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
+import { offersRunTools, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { entriesOf, entryOf, firstEntry } from "../shared/scan.ts";
@@ -50,8 +49,8 @@ type AnswerWatchDeps = {
 	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
 	titleOf(id: ConversationId): Promise<string | undefined>;
 	recapTurn: ReturnType<typeof recaps>["recapTurn"];
-	/** Whether conversation `id`'s turn is at rest on its cards, and hearing when one comes to be. */
-	cards: Pick<OpenCards, "rests" | "onRest">;
+	/** Hears when a conversation's turn comes to rest on its cards. */
+	cards: Pick<OpenCards, "onRest">;
 	/** The first question conversation `id`'s turn waits on, when it asked one: a card to allow a call has none. */
 	questionWaiting(id: ConversationId): Promise<string | undefined>;
 	/** Logs what failed, but for what closing the app cut short. */
@@ -66,26 +65,6 @@ export function answerWatch(deps: AnswerWatchDeps) {
 	// Those whose outcome someone who answered a card hears too, by submission and person.
 	const heard = new Set<string>();
 	cards.onRest((id) => void notifyRest(id));
-
-	/**
-	 * Whether a conversation waits on the person's answer: its turn is at rest on its cards, or the question it records
-	 * (`questions.pending`) is still open in the transcript. That check catches a message that was queued while the
-	 * question was being asked, and so cleared the record before it was written.
-	 */
-	async function waitsOnAnswer(id: ConversationId): Promise<boolean> {
-		if (await cards.rests(id)) {
-			return true;
-		}
-		const call = (await harness.snapshot(Asking, id, context))?.call ?? "";
-		if (call === "") {
-			return false;
-		}
-		const conversation = await harness.conversation(id, context);
-		if (conversation === undefined) {
-			return false;
-		}
-		return (await openProposals(conversation, ROUTINE_PROPOSAL_TOOLS)).some((proposal) => proposal.call === call);
-	}
 
 	/**
 	 * Once a message is answered, tell `person`, who sent it, and recap the turn; if it gets no answer, say why, and tell
@@ -351,7 +330,6 @@ export function answerWatch(deps: AnswerWatchDeps) {
 				return;
 			}
 			const named = await titleOf(conversation.id);
-			const asked = stopped === undefined && end?.failed === false && (await waitsOnAnswer(conversation.id));
 			const line = (language: Language) => {
 				if (stopped !== undefined) {
 					return t(language, noticeKey(stopped, person === owner, true));
@@ -359,13 +337,13 @@ export function answerWatch(deps: AnswerWatchDeps) {
 				if (end === undefined || end.failed) {
 					return t(language, "pushNoAnswer");
 				}
-				return asked ? t(language, "threadWaiting") : (end.line ?? t(language, "pushAnswered"));
+				return end.line ?? t(language, "pushAnswered");
 			};
 			await notify(person, conversation.id, (language) => ({
 				// iOS already says it is from Mamilou, on a line of its own under the title.
 				title: named ?? t(language, "newConversation"),
 				body: line(language),
-				urgency: asked ? "high" : "normal",
+				urgency: "normal",
 			}));
 		} catch (error) {
 			logFailure(`notifying about conversation ${conversation.id} failed`, error);
@@ -388,5 +366,5 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		return false;
 	}
 
-	return { watchAnswer, watchAnswered, watchResumed, waitsOnAnswer, explainUnanswered };
+	return { watchAnswer, watchAnswered, watchResumed, explainUnanswered };
 }

@@ -20,7 +20,7 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devCliquet } = await import("../src/agent/dev-apps.ts");
-const { RUN_TOOLS, ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
+const { RUN_TOOLS, ROUTINE_MESSAGE, ROUTINE_PROPOSAL_TOOLS } = await import("../src/extensions/routines/routines.ts");
 const { STORED_NAMES } = await import("../src/agent/stored-names.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
@@ -215,7 +215,8 @@ test("a schedule set up before runs at its next time, and its card still says wh
 		assert.equal(page.match(/>Scheduled: Dev schedule</g)?.length, 2, "both approved");
 		const conversation = await me.get(ID.shared);
 		assert.ok(conversation);
-		assert.equal(await me.decideRoutine(conversation, "dev-call-8", true, false, "en"), "sent", "not decided again");
+		const again = await me.approve(conversation, "dev-call-8", ROUTINE_PROPOSAL_TOOLS, "once");
+		assert.equal(again, "closed", "not decided again");
 
 		const due = Date.parse("2026-12-15T06:30:00Z");
 		clock.advance(due);

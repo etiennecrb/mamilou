@@ -12,7 +12,6 @@ import {
 	pickedOf,
 	proposalOf,
 } from "../extensions/calendar/calendar-model.ts";
-import { isMessageEntry } from "../extensions/conversations/message-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import {
 	type CallStates,
@@ -25,7 +24,12 @@ import {
 } from "../extensions/conversations/steps.ts";
 import { GRANT, type GrantData, grantedOf, type LibraryRequestDetails } from "../extensions/library/library.ts";
 import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts";
-import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../extensions/routines/routines.ts";
+import {
+	ROUTINE_DECISION,
+	type RoutineDecisionData,
+	routineOutcomeOf,
+	routineProposalOf,
+} from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
 import { ApprovalCard } from "./approval.tsx";
@@ -41,7 +45,7 @@ import { RoutineCard } from "./routine-card.tsx";
 export type Cards = {
 	/** The conversation, where their answers are sent. */
 	conversation: ConversationId;
-	/** Those that still take an answer. */
+	/** Those that still take an answer: the calls that wait for one in their turn. */
 	open: ReadonlySet<string>;
 	/** Those asked after the conversation used a web tool: what it read there may be what asks. */
 	afterWeb: ReadonlySet<string>;
@@ -67,17 +71,10 @@ export type Cards = {
 export function cardsOf(
 	entries: readonly EntryRecord[],
 	calls: CallStates,
-	{
-		waits,
-		...page
-	}: Pick<Cards, "conversation" | "files" | "timeZone" | "now" | "models" | "waiting"> & {
-		/** Those that wait in their turn. */
-		waits: ReadonlySet<string>;
-	},
+	page: Pick<Cards, "conversation" | "open" | "files" | "timeZone" | "now" | "models" | "waiting">,
 ): Cards {
 	return {
 		...page,
-		open: new Set([...openCards(entries, calls), ...waits]),
 		afterWeb: cardsAfterWeb(entries, calls),
 		allowed: byCall<AnsweredData>(entries, ANSWERED),
 		answers: new Map([...byCall<AnswerData>(entries, ANSWER), ...byCall<AnswerData>(entries, REPLIED)]),
@@ -157,13 +154,16 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "routine": {
 			const proposal = routineProposalOf(details);
+			const answer =
+				cards?.routines.get(call.id) ??
+				(allowed === undefined ? undefined : routineOutcomeOf(details, allowed.answer !== "refuse", over));
 			return proposal === undefined || cards === undefined ? null : (
 				<RoutineCard
 					call={call}
 					proposal={proposal}
 					draw={{
 						post: post("schedule"),
-						answer: cards.routines.get(call.id),
+						answer,
 						web,
 						now: cards.now,
 						models: cards.models,
@@ -203,33 +203,4 @@ function cardsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<
 		}
 	}
 	return after;
-}
-
-/**
- * The cards that end their turn and still take an answer, by call id: those shown since the person's last message, their
- * call answered without error. Writing something else instead closes them, as an answer does. The server asks the same
- * of storage before it takes an answer (`openCall` and `openProposals`, transcript.ts). One held for approval waits in
- * its turn instead, or was asked before calls did, and takes none.
- */
-function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
-	const open = new Set<string>();
-	const shown = new Set<string>();
-	for (const entry of entries.toReversed()) {
-		if (isMessageEntry(entry)) {
-			break;
-		}
-		const result = firstMessage(entry, "toolResult");
-		if (result !== undefined && !result.isError) {
-			shown.add(result.toolCallId);
-		}
-		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-			const waited = part.type === "toolCall" && (calls.held.has(part.id) || calls.asked?.has(part.id));
-			// Of those from before calls waited, the others take no answer any more: nothing waits for it.
-			const kind = waited ? undefined : cardOf(part, calls)?.kind;
-			if (part.type === "toolCall" && kind === "routine" && shown.has(part.id)) {
-				open.add(part.id);
-			}
-		}
-	}
-	return open;
 }

@@ -9,6 +9,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
 import type { ModelsSetting } from "../src/config.ts";
 import { fakeClock } from "./fake-clock.ts";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 process.env.TZ = "Europe/Paris";
@@ -165,7 +166,7 @@ test("a task approved untouched from a conversation on an entry runs on it, and 
 	assert.doesNotMatch(changePage, /name="entry"/, "a change's card offers no entry");
 	const opened = await me.get(other);
 	assert.ok(opened);
-	assert.equal(await me.decideRoutine(opened, change, true, undefined, "en"), "sent");
+	await approveRoutine(me, opened, change);
 	await decided(agent, other);
 	const changed = await routineOf(agent, deep);
 	assert.equal(changed.rule.time, "08:00");

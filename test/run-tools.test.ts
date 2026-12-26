@@ -31,7 +31,16 @@ async function withStockSearch(
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(routinesExtension({ timeZone: "UTC", now: Date.now, waitsOnAnswer: async () => false, tasks: [] }));
+	registry.install(
+		routinesExtension({
+			timeZone: "UTC",
+			now: Date.now,
+			waitsOnAnswer: async () => false,
+			tasks: [],
+			allowed: async () => undefined,
+			carryOut: async () => ({}),
+		}),
+	);
 	registry.install(createToolSearchExtension());
 	const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
 	try {

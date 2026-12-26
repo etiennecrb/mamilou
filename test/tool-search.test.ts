@@ -594,6 +594,8 @@ test("the app's search never finds the tools of a routine's run, though they wai
 		now: Date.now,
 		waitsOnAnswer: async () => false,
 		tasks: [],
+		allowed: async () => undefined,
+		carryOut: async () => ({}),
 	});
 	const runTools = (routines.tools ?? []).filter((tool) => tool.deferred === true);
 	assert.deepEqual(names(runTools), RUN_TOOLS);

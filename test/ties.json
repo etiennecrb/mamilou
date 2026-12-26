@@ -7,13 +7,7 @@
     "routines/routines",
     "usage/charging"
   ],
-  "approvals/modes": [
-    "cliquet-apps/apps-service",
-    "connectors/catalog-model",
-    "connectors/connector-model",
-    "schedule_delete",
-    "schedule_propose"
-  ],
+  "approvals/modes": ["cliquet-apps/apps-service", "connectors/catalog-model", "connectors/connector-model"],
   "cliquet-apps/apps": ["conversations/conversations"],
   "cliquet-apps/apps-callers": ["conversations/conversations"],
   "cliquet-apps/apps-calls": ["i18n"],
@@ -84,7 +78,6 @@
     "library/library-tools",
     "notes/note-changes",
     "notifications/push",
-    "questions/ask",
     "usage/charging"
   ],
   "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
@@ -113,10 +106,8 @@
   "library/library": ["conversations/files", "notes/note-model"],
   "library/library-tools": ["conversations/files", "conversations/threads", "notes/note-model", "notes/notes"],
   "routines/routine-changes": [
-    "conversations/messaging",
     "conversations/model-choice",
     "conversations/threads",
-    "conversations/transcript",
     "notes/note-model",
     "notes/notes"
   ],
@@ -134,6 +125,6 @@
     "people/people",
     "usage/usage-limits"
   ],
-  "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people", "questions/ask"],
+  "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people"],
   "routines/routines": ["usage/usage-limits"]
 }

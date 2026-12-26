@@ -46,6 +46,7 @@ import { PLAN_TOOL, type PlanStep } from "../extensions/plan/plan.ts";
 import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
+	ROUTINE_PROPOSAL_TOOLS,
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_PAUSE_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
@@ -56,6 +57,9 @@ import { mcpToolName } from "../shared/mcp-names.ts";
 import { withoutContext } from "../shared/text.ts";
 import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";
 import { CURRENT_TIME_TOOL } from "./tools.ts";
+
+/** The tools whose calls wait for the person to approve what they would change, and say what became of it. */
+const DECIDED_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...ROUTINE_PROPOSAL_TOOLS]);
 
 /** The leading system message's text: its content, then its sections (a conversation's prompt is all sections). */
 function systemText(messages: readonly Message[]): string {
@@ -201,16 +205,12 @@ export function devModelProvider(ids?: readonly string[]) {
 			const answer = withoutContext(contentText(last.content));
 			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${answer}`)]);
 		}
-		// So does what became of a change to the calendar, or of one the person refused, its call's result too.
-		if (last?.role === "toolResult" && CALENDAR_PROPOSAL_TOOLS.has(last.toolName)) {
+		// So does what became of a change to the calendar or to a routine, or of one the person refused.
+		if (last?.role === "toolResult" && DECIDED_TOOLS.has(last.toolName)) {
 			return fauxAssistantMessage([
 				fauxThinking("The person decided."),
 				fauxText(`Noted:\n\n${contentText(last.content)}`),
 			]);
-		}
-		// A decision on a routine card says what became of it (`routineDecisionText`).
-		if (/^I (approved|did not approve)/.test(question)) {
-			return fauxAssistantMessage([fauxThinking("The person decided."), fauxText(`Noted:\n\n${question}`)]);
 		}
 		if (
 			/\b(add|ajoute)\b.*\b(calendar|agenda)\b/i.test(question) &&

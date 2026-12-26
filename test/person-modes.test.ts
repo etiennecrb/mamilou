@@ -14,6 +14,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { JudgedCall, Verdict } from "../src/extensions/approvals/approvals-needs.ts";
 import type { CatalogEntry, Mode } from "../src/extensions/connectors/catalog-model.ts";
 import type { Called } from "./gated-calls.ts";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
@@ -438,7 +439,7 @@ test("a person's own routine's run goes by the mode they set for themselves", as
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideRoutine(conversation, call.id, true, false, "en"), "sent");
+		await approveRoutine(me, conversation, call.id, { family: false });
 		await until(async () => (await me.routines.list()).length === 1, "the routine");
 		const routine = (await me.routines.list())[0]?.routine.id;
 		assert.ok(routine !== undefined);

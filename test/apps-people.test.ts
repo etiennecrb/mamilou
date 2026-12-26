@@ -18,6 +18,7 @@ import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
 import { createApp } from "../src/server/app.tsx";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 const OWNER = "me@localhost";
@@ -182,7 +183,7 @@ test("each person's prompt names their own apps, saying whether the family has t
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideRoutine(card, call.id, true, true, "en"), "sent");
+		await approveRoutine(me, card, call.id, { family: true });
 		await until(async () => (await me.routines.list()).length === 1, "the routine");
 		const [routine] = await me.routines.list();
 		assert.ok(routine);
