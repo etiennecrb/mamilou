@@ -4,7 +4,7 @@
 import { config } from "../config.ts";
 import { CONVERSATION_SEARCH_TOOL } from "../extensions/conversations/conversation-search.ts";
 import { audienceOf, isForgotten, Thread, type ThreadState, threadState } from "../extensions/conversations/threads.ts";
-import type { NotesNeeds, NotesPlace } from "../extensions/notes/notes-needs.ts";
+import type { NotesNeeds } from "../extensions/notes/notes-needs.ts";
 import { addressName, nameOf, People } from "../extensions/people/people.ts";
 import { SCHEDULE_PROPOSE_TOOL } from "../extensions/routines/routines.ts";
 
@@ -12,7 +12,7 @@ import { SCHEDULE_PROPOSE_TOOL } from "../extensions/routines/routines.ts";
  * A conversation's notes: its owner's while it is private, the family's once it is shared (`audienceOf`). One without
  * its thread document is the owner's, as one from before people is.
  */
-const placeOf = (thread: ThreadState): NotesPlace => ({ audience: audienceOf(thread), project: thread.project });
+const placeOf = (thread: ThreadState) => ({ audience: audienceOf(thread), project: thread.project });
 
 export const notesNeeds: NotesNeeds = {
 	firstOwner: { address: config.ownerEmail, name: addressName(config.ownerEmail) },

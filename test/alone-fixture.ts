@@ -1,26 +1,55 @@
 // What the tests of an extension on its own share (`alone-….test.ts`): Pi Durable in memory, with that extension and
 // nothing of the app, and a model that answers what the test says.
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { JsonObject, ToolResultMessage } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	type JsonObject,
+	type Provider,
+	type ToolResultMessage,
+} from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { createRegistry, type Extension, Harness, type HarnessOptions } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
-/** Pi Durable with `extensions` alone, on memory. */
+/** `provider`, each of whose answers costs `dollars`. */
+function priced(provider: Provider, dollars: number): Provider {
+	return {
+		...provider,
+		streamSimple: (model, transcript, options) => {
+			const answer = createAssistantMessageEventStream();
+			void (async () => {
+				for await (const event of provider.streamSimple(model, transcript, options)) {
+					if (event.type === "done") {
+						event.message.usage.cost.total = dollars;
+					}
+					answer.push(event);
+				}
+				answer.end();
+			})();
+			return answer;
+		},
+	};
+}
+
+/** Pi Durable with `extensions` alone, on memory, where each answer costs `cost` dollars, nothing unless given. */
 export async function alone(
 	extensions: readonly Extension[],
-	options: Pick<HarnessOptions, "env" | "now" | "setTimer"> = {},
+	{
+		cost = 0,
+		...options
+	}: Pick<HarnessOptions, "env" | "now" | "setTimer" | "conversationCreated"> & { cost?: number } = {},
 ) {
 	const faux = fauxProvider();
 	const models = createModels();
-	models.setProvider(faux.provider);
+	models.setProvider(priced(faux.provider, cost));
 	const registry = createRegistry();
 	for (const extension of extensions) {
 		registry.install(extension);
 	}
+	const storage = new MemoryStorage();
 	const harness = await Harness.open(
-		new MemoryStorage(),
+		storage,
 		{ models, registry, settings: { extensions: [...extensions] }, ...options },
 		context,
 	);
@@ -33,6 +62,8 @@ export async function alone(
 	}
 	return {
 		harness,
+		storage,
+		send,
 		/** The one conversation, whose agent has the extensions. */
 		root,
 		/** What the model reads of a message, its instructions included. */

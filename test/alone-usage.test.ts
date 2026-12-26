@@ -3,43 +3,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createAssistantMessageEventStream, type Provider } from "@earendil-works/pi-ai";
-import { createModels } from "@earendil-works/pi-ai/models";
-import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { obj } from "@earendil-works/pi-schema";
 import { budgetAlerts } from "../src/extensions/usage/budget-alerts.ts";
 import { limitsExtension } from "../src/extensions/usage/caps.ts";
 import { ledger } from "../src/extensions/usage/usage.ts";
 import { startSpend } from "../src/extensions/usage/usage-model.ts";
-import type { OwnerNotice, UsageNeeds } from "../src/extensions/usage/usage-needs.ts";
+import type { UsageNeeds } from "../src/extensions/usage/usage-needs.ts";
+import { alone } from "./alone-fixture.ts";
 
 const OWNER = "me@localhost";
 const LEA = "lea@localhost";
 
-/** `provider`, each of whose answers costs a dollar. */
-function dollarEach(provider: Provider): Provider {
-	return {
-		...provider,
-		streamSimple: (model, transcript, options) => {
-			const priced = createAssistantMessageEventStream();
-			void (async () => {
-				for await (const event of provider.streamSimple(model, transcript, options)) {
-					if (event.type === "done") {
-						event.message.usage.cost.total = 1;
-					}
-					priced.push(event);
-				}
-				priced.end();
-			})();
-			return priced;
-		},
-	};
-}
-
 test("an answer is charged to who asked, the owner hears of the budget, and the limits stop what comes next", async () => {
-	const notices: OwnerNotice[] = [];
+	const notices: ReturnType<Parameters<UsageNeeds["notifyOwner"]>[0]>[] = [];
 	const stopped: boolean[] = [];
 	const needs: UsageNeeds = {
 		owner: OWNER,
@@ -72,36 +50,28 @@ test("an answer is charged to who asked, the owner hears of the budget, and the 
 			}),
 		],
 	});
-	const faux = fauxProvider();
-	const models = createModels();
-	models.setProvider(dollarEach(faux.provider));
-	const registry = createRegistry();
-	const extensions = [look, limitsExtension(needs)];
-	for (const extension of extensions) {
-		registry.install(extension);
-	}
-	const storage = new MemoryStorage();
 	const now = () => Date.parse("2029-03-06T09:00:00Z");
-	const harness = await Harness.open(
-		storage,
-		{ models, registry, settings: { extensions }, now, conversationCreated: (tx, { id }) => startSpend(tx, id) },
-		context,
-	);
+	const { harness, storage, root, send, close } = await alone([look, limitsExtension(needs)], {
+		cost: 1,
+		now,
+		conversationCreated: (tx, { id }) => startSpend(tx, id),
+	});
 	const costs = ledger({ ...needs, harness, storage, context, now });
 	const alerts = budgetAlerts({ ...needs, costs });
 	try {
 		await costs.setLimits({ budget: 1, ceiling: 1 });
-		const { provider, id: modelId } = faux.getModel();
-		const root = await harness.root(context, { agent: { model: { provider, modelId } } });
 		// The first request costs all the conversation may: the second is never made.
-		faux.setResponses([
+		let went = false;
+		await send([
 			fauxAssistantMessage(fauxToolCall("look", {}), { stopReason: "toolUse" }),
-			fauxAssistantMessage("Nothing new."),
+			() => {
+				went = true;
+				return fauxAssistantMessage("Nothing new.");
+			},
 		]);
-		await (await root.submit({ type: "input", content: "Anything new?" }, context)).wait(context);
 		await costs.flush();
 		assert.deepEqual(stopped, [false], "the run is Léa's, who can't raise the limit");
-		assert.equal(faux.state.callCount, 1);
+		assert.equal(went, false);
 
 		const { total, people } = await costs.report(await needs.people());
 		assert.equal(total, 1);
@@ -120,6 +90,6 @@ test("an answer is charged to who asked, the owner hears of the budget, and the 
 		});
 	} finally {
 		await costs.close();
-		await harness.close(context);
+		await close();
 	}
 });

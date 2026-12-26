@@ -31,7 +31,10 @@ import {
 } from "@earendil-works/pi-durable";
 import { type Limit, type Limits, limitReached, limitsOf, UsageLimits } from "./usage-limits.ts";
 import { ConversationSpend, type MonthTotals, monthOf, pendingCost, plus, UsageMonth } from "./usage-model.ts";
-import type { InputData, UsageNeeds } from "./usage-needs.ts";
+import type { UsageNeeds } from "./usage-needs.ts";
+
+/** A queued input, as the app says who has the run it starts. */
+type InputData = Parameters<UsageNeeds["startedBy"]>[0];
 
 /** Queued inputs an answer keeps from the model: each submission, its limit, and whether its writer is the owner. */
 type Withheld = { items: { id: SubmissionId; limit: Limit; owner: boolean }[] };
@@ -120,7 +123,7 @@ export function limitsExtension(needs: LimitsNeeds): Extension {
 			withdraw: (task, runtime, context) =>
 				runtime.commit(async (tx) => {
 					const judged = new Map(task.input.items.map((item) => [item.id, item]));
-					await withdrawQueued(tx, runtime.conversationId, (item) => judged.get(item.id), runtime.now());
+					await withdrawQueued(tx, runtime.conversationId, (item) => judged.get(item), runtime.now());
 					return { status: "terminal", outcome: { status: "completed", result: null } };
 				}, context),
 		},
@@ -142,9 +145,9 @@ export function limitsExtension(needs: LimitsNeeds): Extension {
 					const id = runtime.conversationId;
 					await noteCeiling(tx, id, task.input.owner);
 					const whose = await ownerOf(tx, id);
-					const judge = (item: { entry?: InputData }) => ({
+					const judge = (_item: SubmissionId, entry: InputData | undefined) => ({
 						limit: "ceiling" as const,
-						owner: payerOf(item.entry, whose) === owner,
+						owner: payerOf(entry, whose) === owner,
 					});
 					await withdrawQueued(tx, id, judge, runtime.now());
 					return { status: "terminal", outcome: { status: "completed", result: { terminate: true } } };
