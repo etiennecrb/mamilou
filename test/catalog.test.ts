@@ -375,8 +375,10 @@ test("a key no header can carry is refused, since the error that sending it give
 		}
 		await owned.builtIn("web", { key: { value: " a-key " } });
 		// A service account's key is a JSON file, sent in no header.
-		await owned.builtIn("calendar", { key: { value: '{\n  "private_key": "x"\n}', calendarId: "family@example.com" } });
+		const value = '{\n  "client_email": "x@example.com", "private_key": "a made-up PRIVATE KEY"\n}';
+		await owned.builtIn("calendar", { key: { value, calendarId: "family@example.com" } });
 		assert.deepEqual(Object.keys((await owned.state()).builtIn).sort(), ["calendar", "web"]);
+		assert.deepEqual((await owned.state()).builtIn.calendar, {}, "the calendar keeps its key itself");
 	});
 });
 

@@ -2,9 +2,8 @@
 // writing the ones they allowed. A change is proposed whole: the events as they will be, and those of today beside
 // them, read when it is asked, so what is written is what the person saw.
 
-import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
-import type { JsonObject, ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { JsonObject } from "@earendil-works/pi-durable";
 import {
 	CalendarInputError,
 	changedEvent,
@@ -25,29 +24,17 @@ import {
 	pickedOf,
 	proposedEvents,
 } from "./calendar-model.ts";
+import type { CalendarNeeds } from "./calendar-needs.ts";
 import { type CalendarClient, CalendarError, EVENT_ID, type GoogleEvent, UnansweredWrite } from "./google-calendar.ts";
 
-/** What the calendar needs of the app it is in. */
-export type CalendarNeeds = {
-	/** The family calendar as it is connected now; `undefined` once it no longer is. */
-	client: () => CalendarClient | undefined;
-	/** The zone the family's times are in. */
-	timeZone: string;
-	/**
-	 * Who said yes to the call that `api` is, and what it then does: what the tool's rule of `calendarApprovals` made of
-	 * their choice (`choose`). `undefined` when nobody did, whatever the reason: the call then changes nothing.
-	 */
-	allowed: (
-		api: Pick<ToolExecutionApi, "memo">,
-		context: Context,
-	) => Promise<{ by: string; runs: JsonValue } | undefined>;
-};
+/** What the changes work with: the family calendar as it is connected now, `undefined` once it no longer is. */
+type ChangesDeps = Pick<CalendarNeeds, "timeZone"> & { client: () => CalendarClient | undefined };
 
 /** What a call writes once allowed: the events of `proposal` the person picked, by their place on the card. */
 export type AllowedChange = { proposal: Proposal; picked: number[] };
 
 /** The calendar as it is connected, or an error the model reads. */
-export function connected(client: CalendarNeeds["client"]): CalendarClient {
+export function connected(client: ChangesDeps["client"]): CalendarClient {
 	const calendar = client();
 	if (calendar === undefined) {
 		throw new CalendarError("The family calendar is not connected any more.");
@@ -171,7 +158,7 @@ async function currentEvent(client: CalendarClient, eventId: string): Promise<Go
 }
 
 /** What a call proposes, checked, once the event it changes is read. */
-type Propose = (args: unknown, needs: Pick<CalendarNeeds, "client" | "timeZone">) => Promise<Proposal>;
+type Propose = (args: unknown, needs: ChangesDeps) => Promise<Proposal>;
 
 const PROPOSE: Readonly<Record<string, Propose>> = {
 	[CALENDAR_CREATE_TOOL]: async (args) => ({
@@ -198,7 +185,7 @@ const PROPOSE: Readonly<Record<string, Propose>> = {
  * How each tool that changes the calendar asks the person first, by the tool's name, for the app to hold its calls by:
  * always, and for one call at a time. The card shows the proposal, and the person picks its events by their place.
  */
-export function calendarApprovals(needs: Pick<CalendarNeeds, "client" | "timeZone">) {
+export function calendarApprovals(needs: ChangesDeps) {
 	const rule = (propose: Propose) => ({
 		atLeast: "ask" as const,
 		/** Checks the call, an error for a wrong one, and reads the event it changes. It writes nothing. */

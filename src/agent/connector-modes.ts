@@ -1,6 +1,6 @@
-// Who allows the connectors' tools: the connectors keep the tools and the approvals keep the modes (`modes.ts`), and
-// this keeps the two in step. Each change of the owner's that touches both is one commit, opened here, in which each
-// does its part:
+// The owner's page of the connectors, over what three extensions keep: the connectors keep the tools, the approvals who
+// allows them (`modes.ts`), and the calendar the account it is opened with (`calendar-account.ts`). Each change of the
+// owner's that touches the modes too is one commit, opened here, in which each does its part:
 //
 // | The owner… | Connectors | Approvals |
 // | --- | --- | --- |
@@ -8,6 +8,8 @@
 // | confirms a review | store the tools as they were read | the connector's modes are the ones the owner chose, else proposed, and no other |
 // | lets a review go | forget it, and the owner's sign-in or key made for it | forget the modes it proposed |
 // | removes a connector | forget it, and everyone's sign-in or key | forget its tools' modes, and those each person set |
+//
+// The family calendar's key goes to the calendar, and its default, on or off, to the connectors as any other's.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
@@ -22,6 +24,7 @@ import {
 	setModes,
 	takeProposed,
 } from "../extensions/approvals/modes.ts";
+import type { FamilyCalendar } from "../extensions/calendar/calendar-account.ts";
 import { familyAppsMode } from "../extensions/cliquet-apps/apps-service.ts";
 import type { catalog } from "../extensions/connectors/catalog.ts";
 import {
@@ -41,6 +44,7 @@ import type { connectorPages } from "../extensions/connectors/connector-pages.ts
 import type { ConnectorsNeeds, LetGo } from "../extensions/connectors/connectors-needs.ts";
 import { mcpToolName } from "../shared/mcp-names.ts";
 import { plain } from "../shared/stored.ts";
+import { CALENDAR } from "./built-in-connectors.ts";
 
 /** What the name the model calls an MCP server's tool by starts with. */
 const MCP_PREFIX = "mcp__";
@@ -100,9 +104,11 @@ const namesOf = (entry: Pick<CatalogEntry, "id" | "tools">) =>
  * person whatever it says, so that it has none to set (`closed`).
  */
 export type ToolRow = { name: string; mode: Mode; closed: boolean };
+/** A built-in connector's row, and whether its key is the family calendar's account, with the calendar's ID beside it. */
+type AppsRow = Omit<BuiltInRow, "tools"> & { tools: ToolRow[]; calendar: boolean; calendarId?: string };
 /** The owner's page, its tools with their modes. */
 export type ModesPage = Omit<CatalogPage, "builtIn" | "added" | "own"> & {
-	builtIn: (Omit<BuiltInRow, "tools"> & { tools: ToolRow[] })[];
+	builtIn: AppsRow[];
 	added: (Omit<AddedRow, "tools"> & { tools: ToolRow[] })[];
 	own: ToolRow[];
 };
@@ -114,6 +120,8 @@ type OwnersCatalogDeps = {
 	harness: Harness;
 	context: Context;
 	catalog: ReturnType<typeof catalog>;
+	/** What the owner sets the family calendar up with. */
+	calendar: Pick<FamilyCalendar, "keep" | "shown">;
 	/** The mode tool `name` starts in, before the owner sets one. */
 	startOf: (name: string) => Mode;
 	/** Whether each call of tool `name` asks a person whatever its mode. */
@@ -123,7 +131,15 @@ type OwnersCatalogDeps = {
 };
 
 /** The connectors' catalog as the owner changes it, with their tools' modes. */
-export function ownersCatalog({ harness, context, catalog, startOf, alwaysAsks, changed }: OwnersCatalogDeps) {
+export function ownersCatalog({
+	harness,
+	context,
+	catalog,
+	calendar,
+	startOf,
+	alwaysAsks,
+	changed,
+}: OwnersCatalogDeps) {
 	/** Commits `change`, then has what it changed installed. */
 	async function changing<T>(change: (tx: Tx) => Promise<T>): Promise<T> {
 		const made = await harness.commit(change, context);
@@ -217,6 +233,27 @@ export function ownersCatalog({ harness, context, catalog, startOf, alwaysAsks, 
 			await setModes(tx, { [name]: to });
 		});
 
+	/**
+	 * Change built-in connector `id`: its default, or the key typed for it (`null` drops it), which for the family
+	 * calendar is its account, with the calendar's ID.
+	 */
+	const builtIn = (
+		id: string,
+		{ key, on }: { on?: boolean; key?: { value: string; calendarId?: string } | null },
+	): Promise<void> =>
+		changing(async (tx) => {
+			if (id === CALENDAR && key !== undefined) {
+				const problem = await calendar.keep(tx, key);
+				if (problem !== undefined) {
+					throw new CatalogError(problem);
+				}
+			}
+			await catalog.builtIn(tx, id, {
+				...(on === undefined ? {} : { on }),
+				...(id === CALENDAR || key === undefined ? {} : { key: key?.value ?? null }),
+			});
+		});
+
 	return {
 		sealing: catalog.sealing,
 		state: catalog.state,
@@ -228,14 +265,13 @@ export function ownersCatalog({ harness, context, catalog, startOf, alwaysAsks, 
 		update,
 		remove,
 		setMode,
-		/** Change a built-in connector's default or key (`builtIn` in `catalog.ts`). */
-		async builtIn(...change: Parameters<typeof catalog.builtIn>): Promise<void> {
-			await catalog.builtIn(...change);
-			await changed();
-		},
+		builtIn,
 		/** The owner's page `listed`, with its tools' modes. */
 		async withModes({ builtIn, added, own, ...rest }: CatalogPage): Promise<ModesPage> {
 			const set = (await harness.snapshot(Modes, context))?.tools;
+			const { key, calendarId } = await calendar.shown(harness, context);
+			// What the owner sets the family calendar up with is the calendar's to keep, so the connectors say nothing of it.
+			const account = { keyed: true, key, calendar: true, ...(calendarId === undefined ? {} : { calendarId }) };
 			const row = (name: string): ToolRow => ({
 				name,
 				mode: modeIn(set, name, startOf),
@@ -243,7 +279,11 @@ export function ownersCatalog({ harness, context, catalog, startOf, alwaysAsks, 
 			});
 			return {
 				...rest,
-				builtIn: builtIn.map((listed) => ({ ...listed, tools: listed.tools.map(row) })),
+				builtIn: builtIn.map((listed) => ({
+					...listed,
+					...(listed.connector.id === CALENDAR ? account : { calendar: false }),
+					tools: listed.tools.map(row),
+				})),
 				added: added.map((listed) => ({ ...listed, tools: listed.tools.map(row) })),
 				own: own.map(row),
 			};

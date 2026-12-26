@@ -41,6 +41,7 @@ import {
 	connectedIn,
 	connectorExtensions,
 	connectorOn,
+	ownerSetsUp,
 	type PersonalWays,
 	personalKeyIn,
 	personalOf,
@@ -48,7 +49,6 @@ import {
 	SignInsDoc,
 	Switches,
 	TOOL_SEARCH_EXTENSION,
-	takesKey,
 } from "./connector-model.ts";
 import type { BuiltInConnector, ConnectorsNeeds } from "./connectors-needs.ts";
 
@@ -60,8 +60,8 @@ function listedOf(builtIn: readonly BuiltInConnector[], state: CatalogState | un
 			extensions: connectorExtensions(connector),
 			brought: connector.brings,
 			fallback: state?.builtIn[connector.id]?.on ?? true,
-			// One that takes no key is set up by the deployment alone: until it is, there is nothing to show of it.
-			shownUnset: takesKey(connector),
+			// One the owner can't set up is the deployment's to: until it is, there is nothing to show of it.
+			shownUnset: ownerSetsUp(connector),
 		})),
 		...Object.values(state?.entries ?? {}).map((entry) => ({
 			view: { id: entry.id, builtIn: false as const, label: entry.label, about: entry.sentence },

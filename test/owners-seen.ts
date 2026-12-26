@@ -1,5 +1,5 @@
 // What everyone finds of the connectors, the apps and the modes in a database, through the app: what the pages read, and
-// what becomes of each call the model makes. Run on the database of `test/owners.sql` by the app at bd7ecd8, it gave
+// what becomes of each call the model makes. Run on the database of `test/owners.sql` by the app at 1a7ce37, it gave
 // `test/owners-seen.json`; the test runs it on the app as it is.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -22,16 +22,18 @@ export const [ALEX, SAM, NOA] = ["alex@localhost", "sam@localhost", "noa@localho
 export const CONVERSATIONS = {
 	/** Alex's, where two of the family's tools are allowed and Maps is on; its branch, and two versions of it. */
 	allowed: [1, ALEX],
-	branch: [67, ALEX],
-	version: [81, ALEX],
-	anew: [101, ALEX],
+	branch: [69, ALEX],
+	version: [83, ALEX],
+	anew: [103, ALEX],
 	/** Sam's, with one of their own connector's tools allowed. */
-	sams: [120, SAM],
+	sams: [122, SAM],
 	/** Noa's, where an app was made, and its branch. */
-	made: [153, NOA],
-	madeBranch: [181, NOA],
+	made: [156, NOA],
+	madeBranch: [184, NOA],
 	/** Alex's, shared with the family. */
-	shared: [195, ALEX],
+	shared: [198, ALEX],
+	/** Of a person who left since, who had allowed a tool in it: shared with the family, it is Alex's now. */
+	left: [634, ALEX],
 } as const satisfies Record<string, readonly [number, string]>;
 
 /** Models that call the tool a message names, `call <tool> <arguments>`, and keep what each request was given. */

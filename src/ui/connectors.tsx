@@ -10,7 +10,8 @@ import type { ModesPage, ToolRow } from "../agent/connector-modes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { Mode } from "../extensions/approvals/approvals-needs.ts";
 import { MODES_LISTED } from "../extensions/approvals/modes.ts";
-import { CALENDAR_ID_MAX, KEY_MAX } from "../extensions/connectors/catalog-model.ts";
+import { ACCOUNT_KEY_MAX, CALENDAR_ID_MAX } from "../extensions/calendar/calendar-model.ts";
+import { KEY_MAX } from "../extensions/connectors/catalog-model.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";
@@ -194,7 +195,14 @@ function BuiltInCard({
 				>
 					<Field id={`${id}-key-value`} label={t(language, row.calendar ? "catalogServiceKey" : "catalogKey")}>
 						{row.calendar ? (
-							<textarea class="textarea" id={`${id}-key-value`} name="key" rows={3} required maxlength={KEY_MAX} />
+							<textarea
+								class="textarea"
+								id={`${id}-key-value`}
+								name="key"
+								rows={3}
+								required
+								maxlength={ACCOUNT_KEY_MAX}
+							/>
 						) : (
 							<input
 								class="input"

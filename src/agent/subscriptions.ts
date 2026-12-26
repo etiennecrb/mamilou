@@ -13,6 +13,7 @@ import {
 import { Allowances } from "../extensions/approvals/allowances.ts";
 import { AskedCalls } from "../extensions/approvals/cards.ts";
 import { Modes } from "../extensions/approvals/modes.ts";
+import { CalendarAccount } from "../extensions/calendar/calendar-account.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
 import { Catalog } from "../extensions/connectors/catalog-model.ts";
 import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
@@ -129,13 +130,16 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 				),
 			/** Call `listener` when the family's apps' list is stored. */
 			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
-			/** Call `listener` when the connectors' catalog is stored, and again once what it says is in use. */
+			/** Call `listener` when what the catalog's page shows is stored, and again once it is in use. */
 			subscribeCatalog: (listener: () => void) =>
-				subscribeInstalled([Catalog.definition.kind, Modes.definition.kind], listener),
+				subscribeInstalled(
+					[Catalog, CalendarAccount, Modes].map(({ definition }) => definition.kind),
+					listener,
+				),
 			/** Call `listener` when what a composer offers changes: the catalog, who connected what, and what each chose. */
 			subscribeConnectors: (listener: () => void) =>
 				subscribeInstalled(
-					[Catalog, Connections, SignInsDoc, Modes].map(({ definition }) => definition.kind),
+					[Catalog, CalendarAccount, Connections, SignInsDoc, Modes].map(({ definition }) => definition.kind),
 					listener,
 				),
 			/** Call `listener` when a routine or its runs are stored. */

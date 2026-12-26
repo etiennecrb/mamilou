@@ -24,10 +24,8 @@ export const CONNECTOR_SENTENCE_MAX = 200;
 export const KEY_HEADER_MAX = 64;
 /** Longest word before each person's key in its header, such as `Bearer`. */
 export const KEY_PREFIX_MAX = 32;
-/** Longest key: a service account's JSON key, the family calendar's, is the longest kind. */
+/** Longest key. */
 export const KEY_MAX = 8_000;
-/** Longest calendar ID. */
-export const CALENDAR_ID_MAX = 300;
 
 /** A connector's id: the namespace of its tools' names, fixed once it is made. */
 const CONNECTOR_ID = /^[a-z0-9]{1,20}$/;
@@ -117,8 +115,6 @@ type BuiltInChoice = {
 	on?: boolean;
 	/** A key typed in place of the deployment's, sealed. */
 	key?: Sealed;
-	/** The family calendar's ID, typed with its key. */
-	calendarId?: string;
 };
 
 /** The catalog as stored. */
@@ -155,12 +151,9 @@ export type BuiltInRow = {
 	connector: ConnectorView;
 	available: boolean;
 	on: boolean;
-	/** Whether the owner may type a key for it: none for the family's apps, which the deployment's Cliquet sets up. */
+	/** Whether the owner may type a key for its server here. */
 	keyed: boolean;
 	key: "typed" | "deployment" | "none";
-	/** Whether its key is a service account's JSON key, with a calendar ID beside it. */
-	calendar: boolean;
-	calendarId?: string;
 	/** Its tools, by the name the model calls them by. */
 	tools: string[];
 };

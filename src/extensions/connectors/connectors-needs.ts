@@ -22,11 +22,8 @@ export type BuiltInConnector = {
 				key: string | undefined;
 		  }
 		| undefined;
-	/**
-	 * For one the app builds itself from an account (`buildAccount`), a key that is a JSON file and the ID of what it
-	 * opens: whether the deployment has one. `undefined` for any other.
-	 */
-	account: { deployed: boolean } | undefined;
+	/** Whether the app builds it from an account it keeps (`accounts`), which the owner may give. */
+	account: boolean;
 	/** Its MCP server's name, for one the app reaches and installs itself, with no key (`install` in `connector-host.ts`). */
 	server: string | undefined;
 	/** Its extensions beside its MCP server's, by name: the app's own tools that go with it. */
@@ -58,9 +55,6 @@ export type ReadForReview = {
 	keep: (tx: Tx) => Promise<LetGo>;
 };
 
-/** What the owner typed for a connector the app builds from an account: the key, and the ID of what it opens. */
-export type TypedAccount = { value: string; opens: string };
-
 /** What the app gives the connectors. */
 export type ConnectorsNeeds = {
 	/** The app's own connectors, in the order Settings and the composer list them. */
@@ -82,12 +76,10 @@ export type ConnectorsNeeds = {
 	/** The tools nobody allows or sets anything for, by name: the model has them where they are of use alone. */
 	modeless: readonly string[];
 	/**
-	 * The extension of built-in connector `id` made from an account: the one the owner typed, when it is one, else the
-	 * deployment's; `undefined` with neither. The same one while the account is.
+	 * What the app builds from the accounts it keeps, as they are now, by the built-in connector's id: none for one with
+	 * no account to use, and the same extension while the account is. Read before what the owner changed is installed.
 	 */
-	buildAccount: (id: string, typed: TypedAccount | undefined) => Extension | undefined;
-	/** Whether `value`, which the owner typed as built-in connector `id`'s account, is the key of one. */
-	isAccount: (id: string, value: string) => boolean;
+	accounts: () => Promise<ReadonlyMap<string, Extension>>;
 	/** What the pages call tool `name`, which came with a connector the owner added; `undefined` once it is gone. */
 	setLabel: (name: string, label: string | undefined) => void;
 	/** Have the tools of a built-in connector's server named for the pages. */

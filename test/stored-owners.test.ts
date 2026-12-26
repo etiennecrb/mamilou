@@ -20,6 +20,7 @@ import { FAUX_MODELS } from "../src/config.ts";
 import { mcpToolName } from "../src/shared/mcp-names.ts";
 import { OLDER, type Row, type Rows, rowsOf } from "./older-database.ts";
 
+/** The database of 1a7ce37, whose calls and conversations its first lines tell. */
 const OWNERS = readFileSync(new URL("./owners.sql", import.meta.url), "utf8");
 
 const [ALEX, SAM] = ["alex@localhost", "sam@localhost"];
@@ -42,7 +43,9 @@ function run(path: string, sql: string): void {
 /** What the conversion prints. */
 function printed(t: TestContext): string[] {
 	const lines: string[] = [];
-	t.mock.method(console, "log", (line: string) => lines.push(line));
+	for (const method of ["log", "error"] as const) {
+		t.mock.method(console, method, (line: string) => lines.push(line));
+	}
 	return lines;
 }
 
@@ -88,6 +91,7 @@ function sealedIn(value: Json): string[] {
 /** What the conversion reads and what it writes, and the marks, whose documents may change. */
 const MOVED = [
 	...["connectors.catalog", "connectors.choices", "connectors.credentials", "connectors.allowed"],
+	...["questions.pending", "calendar.writes", "calendar.account"],
 	...["connectors.switches", "approvals.modes", "approvals.allowances", "cliquet-apps.builder", "cliquet-apps.tokens"],
 	"sandbox.ownership",
 ];
@@ -112,7 +116,7 @@ test("every mode goes to the approvals, the owner's, those of a review that wait
 	const lines = printed(t);
 	await moveToOwners(path);
 	const after = rowsOf(path);
-	assert.deepEqual(lines, ["gave each extension what another stored for it: 9 new documents"]);
+	assert.equal(lines[0], "gave each extension what another stored for it: 11 new documents");
 
 	const modes = only(after, "approvals.modes");
 	assert.equal(modes.version, 1);
@@ -149,12 +153,14 @@ test("every mode goes to the approvals, the owner's, those of a review that wait
 	assert.equal(Object.keys(proposed).length, 2);
 	assert.deepEqual(reviews, proposed);
 	const { modes: _set, ...catalog } = structuredClone(was.value);
+	delete catalog.builtIn.calendar.key;
+	delete catalog.builtIn.calendar.calendarId;
 	for (const holder of [...Object.values<Json>(catalog.entries), ...Object.values<Json>(catalog.reviews)]) {
 		for (const tool of holder.tools) {
 			delete tool.mode;
 		}
 	}
-	same(is.value, catalog, "the catalog is what it was, without its modes");
+	same(is.value, catalog, "the catalog is what it was, without its modes and the calendar's account");
 	assert.deepEqual(only(after, "connectors.choices").value, {
 		people: only(before, "connectors.choices").value.people,
 	});
@@ -217,23 +223,28 @@ test("what a conversation was allowed, given and switched goes to three owners, 
 		const kept = documents(after, kind);
 		return Object.fromEntries(kept.map(({ conversation, value }) => [conversation, value]));
 	};
-	const familys = {
-		mcp__familywords__save_word: { by: ALEX, at: 1797238803450 },
-		mcp__familywords__send_postcard: { by: ALEX, at: 1797238803670 },
-	};
-	assert.deepEqual(by("approvals.allowances"), {
-		1: { tools: familys },
-		81: { tools: familys },
-		101: { tools: familys },
-		120: { tools: { mcp__keywords__save_word: { by: SAM, at: 1797238808096 } } },
-		195: { tools: { mcp__familywords__save_word: { by: ALEX, at: 1797238811076 } } },
-	});
-	assert.deepEqual(by("cliquet-apps.builder"), { 153: { given: true }, 181: { given: true } });
-	const maps = { connectors: { maps: true } };
-	const none = { connectors: {} };
-	assert.deepEqual(by("connectors.switches"), {
-		...{ 1: maps, 67: maps, 81: maps, 101: maps, 120: none, 153: none, 181: none, 195: none, 230: none },
-	});
+	const older = documents(before, "connectors.allowed");
+	const allowed = Object.fromEntries(
+		older.flatMap(({ conversation, value }) => (value.tools ? [[conversation, { tools: value.tools }]] : [])),
+	);
+	assert.deepEqual(by("approvals.allowances"), allowed);
+	const familys = ["mcp__familywords__save_word", "mcp__familywords__send_postcard"];
+	assert.deepEqual(
+		Object.fromEntries(Object.entries<Json>(allowed).map(([id, { tools }]) => [id, Object.keys(tools)])),
+		{
+			...{ 1: familys, 83: familys, 103: familys, 198: ["mcp__familywords__save_word"] },
+			...{ 122: ["mcp__keywords__save_word"], 634: ["mcp__keywords__save_word"] },
+		},
+	);
+	assert.deepEqual(by("cliquet-apps.builder"), { 156: { given: true }, 184: { given: true } });
+	const switches = by("connectors.switches");
+	assert.deepEqual(
+		switches,
+		Object.fromEntries(older.map(({ conversation, value }) => [conversation, { connectors: value.connectors }])),
+	);
+	for (const id of [1, 69, 83, 103]) {
+		assert.deepEqual(switches[id], { connectors: { maps: true } });
+	}
 	assert.deepEqual(documents(after, "connectors.allowed"), []);
 	assert.ok(!(after.document_revisions ?? []).some((row) => /"held":|"brought":/.test(row.content as string)));
 
@@ -251,14 +262,97 @@ test("what a conversation was allowed, given and switched goes to three owners, 
 	assert.deepEqual(new Set(ids), new Set(after.documents?.map((row) => row.id)), "every document has its id");
 });
 
+test("the calendar's account goes to the calendar sealed as it was, and is in nothing else, now or before", async (t) => {
+	// An ID beside another connector's key, which the owner's page could store and nothing read; and the key before this
+	// one, in a revision that an app killed before it dropped it would leave.
+	const path = databaseOf(
+		t,
+		`${OWNERS}
+			INSERT INTO document_revisions SELECT document_id, seq - 1, kind, version, content FROM document_revisions
+				WHERE document_id = (SELECT id FROM documents WHERE kind = 'connectors.catalog');
+			${changing("connectors.catalog", `json_set(content, '$.builtIn.maps.calendarId', 'maps@example.com')`)}`,
+	);
+	const { maps, calendar } = only(rowsOf(path), "connectors.catalog").value.builtIn;
+	assert.deepEqual([calendar.calendarId, sealedIn(calendar).length], ["family@example.com", 1]);
+	printed(t);
+	await moveToOwners(path);
+	const after = rowsOf(path);
+
+	const account = only(after, "calendar.account");
+	assert.equal(account.version, 1);
+	same(account.value, { key: calendar.key, calendarId: calendar.calendarId }, "the key is sealed as it was");
+	same(
+		only(after, "connectors.catalog").value.builtIn,
+		{ maps: { on: false, key: maps.key }, calendar: { on: true } },
+		"whether each is on stays, and the other's key",
+	);
+	const { data } = calendar.key;
+	const holding = Object.entries(after).flatMap(([table, rows]) =>
+		rows
+			.filter((row) => Object.values(row).some((value) => typeof value === "string" && value.includes(data)))
+			.map((row) => [table, row.document_id]),
+	);
+	assert.deepEqual(holding, [["document_revisions", account.id]]);
+	assert.ok(!JSON.stringify(after.document_revisions).includes("maps@example.com"));
+});
+
+test("a calendar that uses the deployment's account, or none, gets no document", async (t) => {
+	const path = databaseOf(
+		t,
+		OWNERS + changing("connectors.catalog", `json_set(content, '$.builtIn', json('{"calendar":{"on":true}}'))`),
+	);
+	printed(t);
+	await moveToOwners(path);
+	const after = rowsOf(path);
+	assert.deepEqual(documents(after, "calendar.account"), []);
+	assert.deepEqual(only(after, "connectors.catalog").value.builtIn, { calendar: { on: true } });
+});
+
+test("the question asked last and the calendar's writes, which nothing reads, go; and a change cut off in the middle is told of", async (t) => {
+	// A call of the same id in another conversation, which was told what became of its change: it says nothing of this one.
+	const path = databaseOf(
+		t,
+		`${OWNERS}
+			INSERT INTO record_ids VALUES (9100, 'document');
+			INSERT INTO documents SELECT 9100, kind, family, key_value, scope_kind, 1, 1, 2,
+				json_set(record, '$.id', 9100, '$.retiredAt', 2) FROM documents WHERE kind = 'calendar.writes' LIMIT 1;
+			INSERT INTO document_revisions VALUES (9100, 1, 'base', 1, '{"calls":["cal-9"]}');
+			UPDATE document_revisions SET content = '{"calls":["cut-calendar","cal-1"]}' WHERE document_id =
+				(SELECT id FROM documents WHERE kind = 'calendar.writes' AND owner_id = 807);
+			UPDATE durable_metadata SET next_id = '9101';`,
+	);
+	const before = rowsOf(path);
+	const writes = Object.fromEntries(
+		documents(before, "calendar.writes").map(({ conversation, value }) => [conversation, value.calls]),
+	);
+	assert.deepEqual(writes, { 242: ["cal-1", "cal-3", "cal-4", "cal-5"], 807: ["cut-calendar", "cal-1"] });
+	const asking = documents(before, "questions.pending");
+	assert.equal(asking.find(({ conversation }) => conversation === 700)?.value.call, "open-question");
+
+	const lines = printed(t);
+	await moveToOwners(path);
+	assert.deepEqual(lines.slice(1), [
+		"a change to the calendar approved in conversation 807 was cut off as the app stopped: it may be saved or not, so look in the calendar",
+	]);
+	const after = rowsOf(path);
+	assert.ok(!(after.documents ?? []).some((row) => row.kind === "calendar.writes"));
+	assert.deepEqual(
+		documents(after, "questions.pending"),
+		asking.map((document) => ({ ...document, value: {} })),
+	);
+	const ids = new Set(after.documents?.map((row) => row.id));
+	assert.ok((after.document_revisions ?? []).every((row) => ids.has(row.document_id as number)));
+});
+
 test("a second start changes nothing", async (t) => {
 	const path = databaseOf(t, OWNERS);
 	const lines = printed(t);
 	await moveToOwners(path);
 	const once = rowsOf(path);
+	assert.equal(lines.splice(0).length, 2);
 	await moveToOwners(path);
 	assert.deepEqual(rowsOf(path), once);
-	assert.equal(lines.length, 1);
+	assert.deepEqual(lines, []);
 });
 
 /** SQL that changes the last whole value of the document of `kind`. */
@@ -289,7 +383,7 @@ for (const [what, sql, said] of [
 	[
 		"an extension nobody knows, given to a conversation",
 		changing("connectors.allowed", `'{"connectors":{},"brought":["mcp-other"]}'`),
-		/conversation 230 was given mcp-other/,
+		/conversation 840 was given mcp-other/,
 	],
 	[
 		"what it writes, there already",
