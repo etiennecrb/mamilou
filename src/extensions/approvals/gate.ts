@@ -30,7 +30,7 @@ import {
 import { bool, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
 import { endingTurn, type Keeping, turnEnd } from "../../shared/waiting-calls.ts";
 import type { ApprovalsNeeds, Asking, AskWhen, Mode, Prepared, Rule } from "./approvals-needs.ts";
-import { type ApprovalAnswer, type ApprovalDetails, AskedCalls, type AskedMark } from "./cards.ts";
+import { type ApprovalAnswer, type ApprovalDetails, type AskedMark, approvalCalls } from "./cards.ts";
 
 /** The modes from the loosest to the strictest. */
 const STRICTNESS: readonly Mode[] = ["always", "auto", "ask", "never"];
@@ -363,7 +363,7 @@ export function approvalGate(needs: GateDeps): Extension {
 		name: "approvals",
 		tasks: [TurnEnd],
 		hooks: [
-			endingTurn(TurnEnd, (api, context) => api.snapshot(AskedCalls, api.conversationId, context)),
+			endingTurn(TurnEnd, approvalCalls),
 			hook(ToolTask, {
 				// A call another tool makes reaches no card: a tool the gate holds takes the model's calls only.
 				beforeTool: (call, api, context) => (call.parent === undefined ? pass(call, api, context) : undefined),

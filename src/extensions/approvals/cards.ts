@@ -3,7 +3,7 @@
 
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
-import type { WaitingCall, WROTE } from "../../shared/waiting-calls.ts";
+import { type WaitingCall, type WROTE, waitingCalls } from "../../shared/waiting-calls.ts";
 
 /** How a person answers: this call once, the tool for the rest of the conversation, or not. */
 export type ApprovalAnswer = "once" | "always" | "refuse";
@@ -85,3 +85,6 @@ export const AskedCalls = defineDoc<{ calls: Record<string, AskedCall> }>({
 	initial: () => ({ calls: {} }),
 	checkpointWhen: () => true,
 });
+
+/** Those calls, for the app, which tells the ones of every extension that asks together. */
+export const approvalCalls = waitingCalls(AskedCalls);

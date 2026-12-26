@@ -13,15 +13,24 @@ import {
 	type LiveState,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { AskedCalls } from "../extensions/approvals/cards.ts";
-import { Asking } from "../extensions/questions/ask.ts";
-import { type Apart, closedCalls, endsTurn, openCalls, type WaitingCall } from "../shared/waiting-calls.ts";
+import { approvalCalls } from "../extensions/approvals/cards.ts";
+import { questionCalls } from "../extensions/questions/ask.ts";
+import {
+	type Apart,
+	closedCalls,
+	endsTurn,
+	type KeptCalls,
+	openCalls,
+	type WaitingCalls,
+} from "../shared/waiting-calls.ts";
 
-/** The documents the extensions that ask keep their calls in, by their kind. */
-const KEPT_IN: ReadonlySet<string> = new Set([AskedCalls.definition.kind, Asking.definition.kind]);
+/** The calls that asked, of each extension that asks, by the kind of the document it keeps them in. */
+const ASKED: ReadonlyMap<string, WaitingCalls> = new Map(
+	[approvalCalls, questionCalls].map((calls) => [calls.keptIn, calls]),
+);
 
 /** What a conversation keeps of the calls that asked, by the kind of the document. */
-export type AskedState = Readonly<Record<string, { readonly calls?: Readonly<Record<string, WaitingCall>> }>>;
+export type AskedState = Readonly<Record<string, KeptCalls>>;
 
 /** What says which cards are open in a conversation: its run, and the calls that asked. */
 type Kept = { live: LiveState | undefined; asked: AskedState };
@@ -51,7 +60,7 @@ export function withAsked<View extends Docs>(view: View, asked: AskedState): Vie
 
 /** What a page's view says of its open cards. */
 export function keptIn({ docs }: Docs): Kept {
-	const asked = [...KEPT_IN].flatMap((kind) => (docs[kind] === undefined ? [] : [[kind, docs[kind]]]));
+	const asked = [...ASKED.keys()].flatMap((kind) => (docs[kind] === undefined ? [] : [[kind, docs[kind]]]));
 	return { live: docs["pi.live"] as LiveState | undefined, asked: Object.fromEntries(asked) as AskedState };
 }
 
@@ -80,16 +89,12 @@ type Asker = {
 
 /** What `reader` has of conversation `id`'s run and of the calls that asked. */
 async function keptNow(reader: Pick<DocumentReader, "snapshot">, id: ConversationId, context: Context): Promise<Kept> {
-	const [live, calls, questions] = await Promise.all([
+	const [live, asked] = await Promise.all([
 		reader.snapshot(LiveDoc, id, context),
-		reader.snapshot(AskedCalls, id, context),
-		reader.snapshot(Asking, id, context),
+		Promise.all([...ASKED].map(async ([kind, calls]) => [kind, await calls.read(reader, id, context)] as const)),
 	]);
-	const asked = {
-		...(calls === undefined ? {} : { [AskedCalls.definition.kind]: calls }),
-		...(questions === undefined ? {} : { [Asking.definition.kind]: questions }),
-	};
-	return { live, asked };
+	const kept = asked.flatMap(([kind, calls]) => (calls === undefined ? [] : [[kind, calls] as const]));
+	return { live, asked: Object.fromEntries(kept) };
 }
 
 /**
@@ -126,16 +131,17 @@ export function openCards(
 			}
 			const id = change.conversationId;
 			const { kind } = change.record;
-			if (kind !== LiveDoc.definition.kind && !KEPT_IN.has(kind)) {
+			const calls = ASKED.get(kind);
+			if (kind !== LiveDoc.definition.kind && calls === undefined) {
 				continue;
 			}
 			const kept = followed.get(id) ?? { live: undefined, asked: {}, rests: false };
 			const value = change.kind === "change" ? change.value : undefined;
 			followed.set(
 				id,
-				kind === LiveDoc.definition.kind
+				calls === undefined
 					? { ...kept, live: value as LiveState }
-					: { ...kept, asked: { ...kept.asked, [kind]: (value ?? {}) as AskedState[string] } },
+					: { ...kept, asked: { ...kept.asked, [kind]: calls.of(value) } },
 			);
 			changed.add(id);
 		}

@@ -11,7 +11,7 @@ import {
 	type LiveState,
 } from "@earendil-works/pi-durable";
 import { Allowances } from "../extensions/approvals/allowances.ts";
-import { AskedCalls } from "../extensions/approvals/cards.ts";
+import { approvalCalls } from "../extensions/approvals/cards.ts";
 import { Modes } from "../extensions/approvals/modes.ts";
 import { CalendarAccount } from "../extensions/calendar/calendar-account.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
@@ -25,7 +25,7 @@ import { Thread, Title } from "../extensions/conversations/threads.ts";
 import { Library } from "../extensions/library/library.ts";
 import { NoteHistory, Notes } from "../extensions/notes/notes.ts";
 import { People } from "../extensions/people/people.ts";
-import { Asking } from "../extensions/questions/ask.ts";
+import { questionCalls } from "../extensions/questions/ask.ts";
 import { RoutineRuns, Routines } from "../extensions/routines/routines.ts";
 
 /**
@@ -36,8 +36,8 @@ import { RoutineRuns, Routines } from "../extensions/routines/routines.ts";
 const CHROME_KINDS: ReadonlySet<string> = new Set([
 	Title.definition.kind,
 	Thread.definition.kind,
-	Asking.definition.kind,
-	AskedCalls.definition.kind,
+	questionCalls.keptIn,
+	approvalCalls.keptIn,
 	Notes.definition.kind,
 	Library.definition.kind,
 	AgentDoc.definition.kind,
