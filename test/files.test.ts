@@ -14,10 +14,7 @@ import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-wor
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
 import { context as agentContext, openAgent } from "../src/agent/agent.ts";
-import { artifactPath, handOvers, inWorkspace } from "../src/agent/artifacts.ts";
-import { cleanName, numbered } from "../src/agent/file-names.ts";
-import { FileTooLarge, openFileStore } from "../src/agent/file-store.ts";
-import { fileType, isInlineImage } from "../src/agent/file-type.ts";
+import { artifactPath, handOvers, inWorkspace } from "../src/extensions/conversations/artifacts.ts";
 import {
 	ARTIFACT_TOOL,
 	addUploads,
@@ -28,10 +25,13 @@ import {
 	keepAsset,
 	type RemovedFile,
 	type StoredFile,
-} from "../src/agent/files.ts";
-import { MESSAGE, type MessageData } from "../src/agent/message-model.ts";
-import { workspaceExtension } from "../src/agent/workspace.ts";
+} from "../src/extensions/conversations/files.ts";
+import { MESSAGE, type MessageData } from "../src/extensions/conversations/message-model.ts";
+import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { createApp } from "../src/server/app.tsx";
+import { cleanName, numbered } from "../src/shared/file-names.ts";
+import { FileTooLarge, openFileStore } from "../src/shared/file-store.ts";
+import { fileType, isInlineImage } from "../src/shared/file-type.ts";
 import { formatBytes } from "../src/ui/file-link.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */

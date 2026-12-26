@@ -1,8 +1,8 @@
 // When a routine runs, in the reader's language: its rule, the days between which it runs, and the time of one run.
 
-import type { Rule } from "../agent/routine-rules.ts";
-import { localDay } from "../agent/zone.ts";
+import type { Rule } from "../extensions/routines/routine-rules.ts";
 import { type Language, locale, t } from "../i18n.ts";
+import { localDay } from "../shared/zone.ts";
 import { dateFormat, wallDay, weekdayName } from "./dates.ts";
 
 /** A local `HH:MM` as the person's language writes it. */

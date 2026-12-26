@@ -18,7 +18,7 @@ import {
 	Harness,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import type { NoticeData } from "../src/agent/steps.ts";
+import type { NoticeData } from "../src/extensions/conversations/steps.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 import { until } from "./until.ts";
@@ -31,13 +31,13 @@ after(restore);
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { costlyModels, PRICES } = await import("./costly-model.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
-const { ANSWER, ASK_TOOL } = await import("../src/agent/ask.ts");
-const { MESSAGE } = await import("../src/agent/message-model.ts");
-const { NOTICE } = await import("../src/agent/steps.ts");
+const { ANSWER, ASK_TOOL } = await import("../src/extensions/questions/ask.ts");
+const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
+const { NOTICE } = await import("../src/extensions/conversations/steps.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 const { RoutineList } = await import("../src/ui/routines.tsx");
-const { ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
-const { UsageMonth } = await import("../src/agent/usage-model.ts");
+const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
+const { UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
 const { createApp } = await import("../src/server/app.tsx");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;

@@ -30,28 +30,28 @@ import {
 	fauxThinking,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { APPS_SERVICE } from "../i18n.ts";
-import { CREATING_APPS_SKILL } from "./apps-model.ts";
-import { ASK_TOOL } from "./ask.ts";
-import { CALENDAR_CREATE_TOOL } from "./calendar-model.ts";
-import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "./describe.ts";
-import { SHOW_NOTE_TOOL } from "./excerpt.ts";
-import { GUARD_PROMPT } from "./guard.ts";
-import { mcpToolName } from "./mcp-names.ts";
-import { CONVERSATION_SEARCH_TOOL, NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "./note-model.ts";
-import { PLAN_TOOL, type PlanStep } from "./plan.ts";
-import { RECAP_PROMPT } from "./recap.ts";
+import { GUARD_PROMPT } from "../extensions/approvals/guard.ts";
+import { CALENDAR_CREATE_TOOL } from "../extensions/calendar/calendar-model.ts";
+import { CREATING_APPS_SKILL } from "../extensions/cliquet-apps/apps-model.ts";
+import { TOOL_SEARCH_TOOL } from "../extensions/connectors/tool-search.ts";
+import { RECAP_PROMPT } from "../extensions/conversations/recap.ts";
+import { TITLE_PROMPT } from "../extensions/conversations/title.ts";
+import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
+import { CONVERSATION_SEARCH_TOOL, NOTE_EDIT_TOOL, NOTE_SEARCH_TOOL } from "../extensions/notes/note-model.ts";
+import { PLAN_TOOL, type PlanStep } from "../extensions/plan/plan.ts";
+import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
 	SCHEDULE_DELETE_TOOL,
 	SCHEDULE_PAUSE_TOOL,
 	SCHEDULE_PROPOSE_TOOL,
-} from "./routines.ts";
-import { SKILL_TOOL } from "./skills.ts";
-import { withoutContext } from "./text.ts";
-import { TITLE_PROMPT } from "./title.ts";
+} from "../extensions/routines/routines.ts";
+import { SKILL_TOOL } from "../extensions/skills/skills.ts";
+import { APPS_SERVICE } from "../i18n.ts";
+import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "../shared/describe.ts";
+import { mcpToolName } from "../shared/mcp-names.ts";
+import { withoutContext } from "../shared/text.ts";
 import { TOOL_LABEL_PROMPT, toolId } from "./tool-labels.ts";
-import { TOOL_SEARCH_TOOL } from "./tool-search.ts";
 import { CURRENT_TIME_TOOL } from "./tools.ts";
 
 /** The leading system message's text: its content, then its sections (a conversation's prompt is all sections). */

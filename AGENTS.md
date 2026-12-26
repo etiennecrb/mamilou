@@ -13,7 +13,9 @@ Mamilou is a family AI assistant: each person of one family signs in through Clo
 | `ARCHITECTURE.md` | The main architectural decisions, each with its reason |
 | `SECURITY.md`, `CONTRIBUTING.md` | How to report a vulnerability, and why pull requests are closed for now |
 | `src/server/` | HTTP: the entrypoint, the middleware (`app.tsx`), the routes by area (`routes/`), what they answer with (a page's frame in `frame.tsx`, its content in `contents.tsx`, a change's answer in `changes.tsx`) and the live updates (`stream.ts`) |
-| `src/agent/` | The assistant on Pi Durable: conversations, notes, routines, libraries, connectors, apps, the sandbox and the tools. Knows nothing of HTTP. `agent.ts` puts it together; the modules of one subject start alike (`apps-…`, `catalog-…`, `note-…`), and its `…-model.ts` holds its shapes and names |
+| `src/agent/` | The assistant on Pi Durable, put together from the extensions by `agent.ts` and `extensions.ts`; its start, what spans several extensions, such as a person who leaves, and the services that stand in during development (`dev-…`). Knows nothing of HTTP |
+| `src/extensions/` | A folder for each thing the assistant can do or keep: conversations, notes, routines, libraries, connectors, apps, the sandbox and the rest. The modules of one subject start alike (`apps-…`, `catalog-…`, `note-…`), and its `…-model.ts` holds its shapes and names |
+| `src/shared/` | What several extensions use and knows none of them: the MCP client, the models, the sealing of secrets, files, text and dates |
 | `src/ui/` | The pages, in Hono JSX |
 | `src/config.ts`, `src/i18n.ts` | The environment variables, and the English and French copy |
 | `public/` | The page's client modules (`app/`), the service worker, the icons and the manifest |

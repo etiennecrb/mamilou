@@ -1,4 +1,4 @@
-// Who a request is from, by address (`agent/people.ts`), as SIGN_IN picks it (`config.ts`).
+// Who a request is from, by address (`people.ts`), as SIGN_IN picks it (`config.ts`).
 //
 // Behind Cloudflare Access, the person its signed token names: Access puts the token in `Cf-Access-Jwt-Assertion` on
 // every request it lets through, signed with the team's key, and this checks the signature, the issuer (the team), the

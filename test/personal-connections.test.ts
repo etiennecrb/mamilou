@@ -11,7 +11,7 @@ process.env.APP_URL = "http://127.0.0.1:8765";
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
-const { waitsForSignIn } = await import("../src/agent/catalog-model.ts");
+const { waitsForSignIn } = await import("../src/extensions/connectors/catalog-model.ts");
 const { DEV_KEY_HEADER, DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 
 const OWNER = "me@localhost";

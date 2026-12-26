@@ -4,16 +4,16 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
-import type { GrantData } from "../agent/ask.ts";
-import { isInlineImage } from "../agent/file-type.ts";
 import {
 	DESCRIPTION_MAX,
 	type LibraryData,
 	type LibraryFile,
 	type LibraryVersion,
 	requestedPaths,
-} from "../agent/library.ts";
+} from "../extensions/library/library.ts";
+import type { GrantData } from "../extensions/questions/ask.ts";
 import { type Language, t } from "../i18n.ts";
+import { isInlineImage } from "../shared/file-type.ts";
 import { DecisionCard, OfferedList } from "./card.tsx";
 import { dayOf, momentOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";

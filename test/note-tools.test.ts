@@ -7,8 +7,9 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { type ConversationId, type JsonObject, LiveDoc } from "@earendil-works/pi-durable";
-import { SHOW_NOTE_TOOL } from "../src/agent/excerpt.ts";
-import { applyEdit, type NoteEdit } from "../src/agent/note-edit.ts";
+import { audienceOf, Thread } from "../src/extensions/conversations/threads.ts";
+import { SHOW_NOTE_TOOL } from "../src/extensions/notes/excerpt.ts";
+import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
 import {
 	editState,
 	initialNotes,
@@ -17,12 +18,18 @@ import {
 	type Note,
 	type NoteDetails,
 	type Source,
-} from "../src/agent/note-model.ts";
-import { NoteError } from "../src/agent/note-names.ts";
-import { notesExtension } from "../src/agent/note-tools.ts";
-import { editNotes, NotesSeen, readNotes, readVersions, restoreVersion, undoEdit } from "../src/agent/notes.ts";
-import { FAMILY } from "../src/agent/people.ts";
-import { audienceOf, Thread } from "../src/agent/threads.ts";
+} from "../src/extensions/notes/note-model.ts";
+import { NoteError } from "../src/extensions/notes/note-names.ts";
+import { notesExtension } from "../src/extensions/notes/note-tools.ts";
+import {
+	editNotes,
+	NotesSeen,
+	readNotes,
+	readVersions,
+	restoreVersion,
+	undoEdit,
+} from "../src/extensions/notes/notes.ts";
+import { FAMILY } from "../src/extensions/people/people.ts";
 import {
 	chat,
 	films,

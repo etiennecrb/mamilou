@@ -4,8 +4,8 @@
 // limits are today's. The owner sees totals by person, never anyone's conversations. This month's page ends with the
 // people who can be removed from the family (`usage-removal.tsx`).
 
-import type { PersonSpend, UsageReport } from "../agent/usage.ts";
-import type { LimitName } from "../agent/usage-limits.ts";
+import type { PersonSpend, UsageReport } from "../extensions/usage/usage.ts";
+import type { LimitName } from "../extensions/usage/usage-limits.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dateFormat } from "./dates.ts";
 import { CheckIcon, ChevronDownIcon, CircleDollarSignIcon } from "./icons.tsx";

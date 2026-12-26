@@ -6,14 +6,14 @@
 import { type AssistantMessage, contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "../src/agent/describe.ts";
 import { devModelProvider } from "../src/agent/dev-model.ts";
-import { GUARD_PROMPT } from "../src/agent/guard.ts";
-import { type BuiltModels, entriesOf } from "../src/agent/models.ts";
-import { RECAP_PROMPT } from "../src/agent/recap.ts";
-import { TITLE_PROMPT } from "../src/agent/title.ts";
 import { TOOL_LABEL_PROMPT } from "../src/agent/tool-labels.ts";
-import type { OneShotKind } from "../src/agent/usage-model.ts";
+import { GUARD_PROMPT } from "../src/extensions/approvals/guard.ts";
+import { RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
+import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
+import type { OneShotKind } from "../src/extensions/usage/usage-model.ts";
+import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "../src/shared/describe.ts";
+import { type BuiltModels, entriesOf } from "../src/shared/models.ts";
 
 /** What each answer costs, in dollars, by the dev model's name: sums of these are exact in binary. */
 export const PRICES = { "faux-chat": 0.25, "faux-judge": 0.0625, "faux-quick": 0.03125 } as const;

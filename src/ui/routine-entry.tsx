@@ -1,6 +1,6 @@
 // The entry of MODELS a routine's runs answer with, as its card, its row and its form offer or name it.
 
-import type { ModelPicker } from "../agent/model-choice.ts";
+import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import { type Language, t } from "../i18n.ts";
 
 /** Whether `models` offer a choice: with a single entry, nothing shows one. */

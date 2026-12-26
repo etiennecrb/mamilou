@@ -1,8 +1,14 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { type Removal, RemovalRefused } from "../../agent/removal.ts";
-import { CEILING, type LimitName, type LimitsChange, LimitsError, WARN_AT } from "../../agent/usage-limits.ts";
 import { config } from "../../config.ts";
+import {
+	CEILING,
+	type LimitName,
+	type LimitsChange,
+	LimitsError,
+	WARN_AT,
+} from "../../extensions/usage/usage-limits.ts";
 import { t } from "../../i18n.ts";
 import { UsagePage } from "../../ui/page.tsx";
 import { UsageView } from "../../ui/usage.tsx";

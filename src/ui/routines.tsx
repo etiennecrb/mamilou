@@ -1,13 +1,13 @@
-// The Scheduled page (`/scheduled`), which lists the reader's routines (`agent/routines.ts`) and then the family's,
+// The Scheduled page (`/scheduled`), which lists the reader's routines (`routines.ts`) and then the family's,
 // each with its latest runs and a menu that runs it now, pauses it, mutes the family's for the reader, edits it in
 // place (`routine-form.tsx`) or deletes it. A project's page lists its own the same way. There is no New: Mamilou
 // proposes them (`routine-card.tsx`), as she starts notes.
 
 import type { Child } from "hono/jsx";
-import type { ModelPicker } from "../agent/model-choice.ts";
-import type { RoutineItem } from "../agent/routine-changes.ts";
-import type { Rule } from "../agent/routine-rules.ts";
-import type { Routine, Run } from "../agent/routines.ts";
+import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
+import type { RoutineItem } from "../extensions/routines/routine-changes.ts";
+import type { Rule } from "../extensions/routines/routine-rules.ts";
+import type { Routine, Run } from "../extensions/routines/routines.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";

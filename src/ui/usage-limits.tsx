@@ -1,8 +1,8 @@
 // The usage page's form: the family's limits, each person's cap among them, and, with the deployment's own Cliquet, who
 // may have the assistant make apps.
 
-import type { PersonSpend, UsageReport } from "../agent/usage.ts";
-import type { LimitName } from "../agent/usage-limits.ts";
+import type { PersonSpend, UsageReport } from "../extensions/usage/usage.ts";
+import type { LimitName } from "../extensions/usage/usage-limits.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { ErrorAlert, Field, Switch } from "./form.tsx";
 import { fieldOf, moneyOf } from "./money.ts";

@@ -1,7 +1,7 @@
-// A map the assistant showed (`show_map`, `agent/map.ts`): Google's Maps Embed frame, its URL built here from the
+// A map the assistant showed (`show_map`, `map.ts`): Google's Maps Embed frame, its URL built here from the
 // places the call named and the browser key. The page's CSP allows this one frame, and Google's scripts run inside it.
 
-import type { MapView } from "../agent/map.ts";
+import type { MapView } from "../extensions/maps/map.ts";
 import { type Language, t } from "../i18n.ts";
 
 const EMBED_URL = "https://www.google.com/maps/embed/v1/";

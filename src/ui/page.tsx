@@ -2,7 +2,7 @@
 // connectors, the usage), each morphed in from its stream, and an app's own page.
 
 import type { Child } from "hono/jsx";
-import type { NotesData } from "../agent/note-model.ts";
+import type { NotesData } from "../extensions/notes/note-model.ts";
 import { t } from "../i18n.ts";
 import { AppDeleteDialog } from "./apps.tsx";
 import { SearchIcon, XIcon } from "./icons.tsx";

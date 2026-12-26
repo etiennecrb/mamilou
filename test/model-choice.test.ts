@@ -9,12 +9,12 @@ import { contentText, type Provider } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { NotYours } from "../src/agent/conversations.ts";
 import { devModelProvider } from "../src/agent/dev-model.ts";
-import { MESSAGE } from "../src/agent/message-model.ts";
-import { ModelChoice, UnknownEntry } from "../src/agent/model-choice.ts";
-import { entriesOf } from "../src/agent/models.ts";
 import type { ModelsSetting } from "../src/config.ts";
+import { NotYours } from "../src/extensions/conversations/conversations.ts";
+import { MESSAGE } from "../src/extensions/conversations/message-model.ts";
+import { ModelChoice, UnknownEntry } from "../src/extensions/conversations/model-choice.ts";
+import { entriesOf } from "../src/shared/models.ts";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

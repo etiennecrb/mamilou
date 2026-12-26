@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type CallToolResult, McpError, McpHttpError } from "@earendil-works/pi-mcp";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { APPS_UNREACHABLE_PROMPT, appsExtension } from "../src/agent/apps-prompt.ts";
-import { FAMILY_APPS } from "../src/agent/apps-service.ts";
 import { DEV_APPS_ENDPOINT, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
-import { storedMcpServer } from "../src/agent/mcp.ts";
-import { viewState } from "../src/agent/transcript.ts";
+import { APPS_UNREACHABLE_PROMPT, appsExtension } from "../src/extensions/cliquet-apps/apps-prompt.ts";
+import { FAMILY_APPS } from "../src/extensions/cliquet-apps/apps-service.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { storedMcpServer } from "../src/shared/mcp.ts";
 import { appsOver, family, OWNER, openApps, upgrade } from "./apps-fixture.ts";
 import { until } from "./until.ts";
 

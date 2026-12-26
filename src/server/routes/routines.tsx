@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { ruleOf, WEEKDAYS } from "../../agent/routine-rules.ts";
-import { PROMPT_MAX, type RoutineFields, TITLE_MAX } from "../../agent/routines.ts";
 import { config } from "../../config.ts";
+import { ruleOf, WEEKDAYS } from "../../extensions/routines/routine-rules.ts";
+import { PROMPT_MAX, type RoutineFields, TITLE_MAX } from "../../extensions/routines/routines.ts";
 import { t } from "../../i18n.ts";
 import { RoutinesPage } from "../../ui/page.tsx";
 import { RoutineForm } from "../../ui/routine-form.tsx";

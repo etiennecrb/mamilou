@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import { context } from "../../agent/agent.ts";
-import type { ChatSummary } from "../../agent/chat-list.ts";
-import { THREAD_CHANGES } from "../../agent/threads.ts";
-import { viewState, wholeView } from "../../agent/transcript.ts";
+import type { ChatSummary } from "../../extensions/conversations/chat-list.ts";
+import { THREAD_CHANGES } from "../../extensions/conversations/threads.ts";
+import { viewState, wholeView } from "../../extensions/conversations/transcript.ts";
 import { SpendWarning } from "../../ui/composer.tsx";
 import { authorsOf, renderChrome, renderMenus, renderPage, versionsOf } from "../conversation-page.tsx";
 import { renderThreads, threadsResponse } from "../frame.tsx";

@@ -2,9 +2,9 @@
 // their step, each with its credit.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { isInlineImage } from "../agent/file-type.ts";
-import type { AssetDetails } from "../agent/files.ts";
+import type { AssetDetails } from "../extensions/conversations/files.ts";
 import { type Language, t } from "../i18n.ts";
+import { isInlineImage } from "../shared/file-type.ts";
 import { fileUrl } from "./file-link.tsx";
 import { ArtifactCard, DeletedFile, isRemoved } from "./files.tsx";
 import { FileIcon } from "./icons.tsx";

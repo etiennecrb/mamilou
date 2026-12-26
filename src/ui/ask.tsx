@@ -1,7 +1,7 @@
 // The card of the questions the assistant asks, and the lines of the answer in the person's bubble.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { type AnswerData, answerLine, type Question, questionsOf } from "../agent/ask.ts";
+import { type AnswerData, answerLine, type Question, questionsOf } from "../extensions/questions/ask.ts";
 import { type Language, t } from "../i18n.ts";
 import { OfferedList, OpenCard, YourTurn } from "./card.tsx";
 import { ArrowUpIcon } from "./icons.tsx";

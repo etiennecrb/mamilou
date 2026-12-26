@@ -3,7 +3,7 @@
 // any, the archived projects' last. Each file opens in the panel's viewer, and changes as on a project's page; a search
 // (app/notes.js) filters them by name and description.
 
-import type { LibraryData } from "../agent/library.ts";
+import type { LibraryData } from "../extensions/library/library.ts";
 import { type Language, t } from "../i18n.ts";
 import { ErrorAlert } from "./form.tsx";
 import { FolderIcon, UsersIcon } from "./icons.tsx";

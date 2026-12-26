@@ -1,7 +1,7 @@
 // The composer: its files, its microphone, its model, what it says offline, and the copy of a message on its way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
 import { t } from "../src/i18n.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { ConversationPage } from "../src/ui/conversation-page.tsx";

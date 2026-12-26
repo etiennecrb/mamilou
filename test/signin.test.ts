@@ -15,16 +15,21 @@ import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durabl
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
-import { personalKeyPurpose, signInPurpose } from "../src/agent/catalog-keys.ts";
-import { Catalog, CatalogError } from "../src/agent/catalog-model.ts";
-import { Connections, forgetConnectionsOf, keepPersonalKey, SignInsDoc } from "../src/agent/connector-model.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
-import { personalMcpServer } from "../src/agent/mcp.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { sealer } from "../src/agent/seal.ts";
-import { signIns } from "../src/agent/signin.ts";
-import { openDatabase } from "../src/agent/threads.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { personalKeyPurpose, signInPurpose } from "../src/extensions/connectors/catalog-keys.ts";
+import { Catalog, CatalogError } from "../src/extensions/connectors/catalog-model.ts";
+import {
+	Connections,
+	forgetConnectionsOf,
+	keepPersonalKey,
+	SignInsDoc,
+} from "../src/extensions/connectors/connector-model.ts";
+import { signIns } from "../src/extensions/connectors/signin.ts";
+import { openDatabase } from "../src/extensions/conversations/threads.ts";
+import { personalMcpServer } from "../src/shared/mcp.ts";
+import { buildModels } from "../src/shared/models.ts";
+import { sealer } from "../src/shared/seal.ts";
 import { notWhole, storedRevisions } from "./revisions.ts";
 
 const APP = "http://127.0.0.1:8765";

@@ -9,8 +9,8 @@ import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { NOTE_SEARCH_TOOL } from "../src/agent/note-model.ts";
-import { viewState } from "../src/agent/transcript.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { NOTE_SEARCH_TOOL } from "../src/extensions/notes/note-model.ts";
 import { createApp } from "../src/server/app.tsx";
 import { naming, storedRevisions } from "./revisions.ts";
 

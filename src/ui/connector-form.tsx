@@ -1,6 +1,5 @@
 // The form the owner adds a connector with, and the fields of it that a connector's card on their page edits too.
 
-import { ADDRESS_MAX } from "../agent/address.ts";
 import {
 	CLIENT_MAX,
 	CONNECTOR_LABEL_MAX,
@@ -8,8 +7,9 @@ import {
 	KEY_HEADER_MAX,
 	KEY_MAX,
 	KEY_PREFIX_MAX,
-} from "../agent/catalog-model.ts";
+} from "../extensions/connectors/catalog-model.ts";
 import { type Language, t } from "../i18n.ts";
+import { ADDRESS_MAX } from "../shared/address.ts";
 import { ErrorAlert, Field } from "./form.tsx";
 
 /** A connector's name and sentence, as the owner writes them. */

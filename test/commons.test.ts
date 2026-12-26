@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { AssetDetails, ShownPictures, StoredFile } from "../src/extensions/conversations/files.ts";
 import {
 	cleanCaption,
 	commonsExtension,
@@ -16,9 +17,8 @@ import {
 	fileTitle,
 	SAVE_IMAGE_TOOL,
 	SHOW_IMAGES_TOOL,
-} from "../src/agent/commons.ts";
-import { openFileStore } from "../src/agent/file-store.ts";
-import type { AssetDetails, ShownPictures, StoredFile } from "../src/agent/files.ts";
+} from "../src/extensions/images/commons.ts";
+import { openFileStore } from "../src/shared/file-store.ts";
 import { toolLabel } from "../src/ui/tool-name.ts";
 
 const context = BACKGROUND_CONTEXT;

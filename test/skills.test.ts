@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
-import { CREATE_MAX } from "../src/agent/calendar-model.ts";
-import { FILE_MAX } from "../src/agent/files.ts";
-import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/agent/note-model.ts";
-import { LATE_MS } from "../src/agent/routines.ts";
+import { CREATE_MAX } from "../src/extensions/calendar/calendar-model.ts";
+import { FILE_MAX } from "../src/extensions/conversations/files.ts";
+import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/extensions/notes/note-model.ts";
+import { LATE_MS } from "../src/extensions/routines/routines.ts";
 import {
 	loadSkills,
 	offeredSkills,
@@ -19,7 +19,7 @@ import {
 	type Skill,
 	sandboxFiles,
 	skillsExtension,
-} from "../src/agent/skills.ts";
+} from "../src/extensions/skills/skills.ts";
 import { assistantName, messages, setAssistantName } from "../src/i18n.ts";
 
 /** A skills folder holding `files`, by path from the folder. */

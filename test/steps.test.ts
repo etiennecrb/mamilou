@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { RECAP, RECAP_MAX, recapRequest } from "../src/agent/recap.ts";
-import { callStates, groupId, isCard, isShown, isStep, runsOf, stepId } from "../src/agent/steps.ts";
-import { cleanAnswer } from "../src/agent/text.ts";
-import { viewState } from "../src/agent/transcript.ts";
+import { RECAP, RECAP_MAX, recapRequest } from "../src/extensions/conversations/recap.ts";
+import { callStates, groupId, isCard, isShown, isStep, runsOf, stepId } from "../src/extensions/conversations/steps.ts";
+import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { cleanAnswer } from "../src/shared/text.ts";
 import { Entries, entriesKey } from "../src/ui/chat.tsx";
 import { Live } from "../src/ui/live.tsx";
 

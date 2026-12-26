@@ -11,24 +11,24 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { familyApps } from "../src/agent/apps.ts";
-import { removeAppsPerson } from "../src/agent/apps-lists.ts";
-import { AppsDoc } from "../src/agent/apps-model.ts";
-import { appsPrompt } from "../src/agent/apps-prompt.ts";
-import { cliquetEmbed } from "../src/agent/cliquet.ts";
+import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
+import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
+import { removeAppsPerson } from "../src/extensions/cliquet-apps/apps-lists.ts";
+import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
+import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
+import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import {
 	type AppsCaller,
 	callerKey,
 	callerOfKey,
 	cliquetAccounts,
 	FAMILY_CALLER,
-} from "../src/agent/cliquet-accounts.ts";
-import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/agent/cliquet-login.ts";
-import { CliquetPeople } from "../src/agent/cliquet-people.ts";
-import { SignInsDoc } from "../src/agent/connector-model.ts";
-import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { SEAL_KEY_BYTES, sealer } from "../src/agent/seal.ts";
+} from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
+import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
+import { CliquetPeople } from "../src/extensions/cliquet-apps/cliquet-people.ts";
+import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
+import { buildModels } from "../src/shared/models.ts";
+import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
 import { conversationsOf } from "./apps-fixture.ts";
 
 /** Made-up people of the family. */

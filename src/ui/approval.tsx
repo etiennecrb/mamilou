@@ -1,10 +1,10 @@
 // The card of a call held for the person's approval, and the line that says what they answered.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../agent/ask.ts";
-import { upTo, withHiddenShown } from "../agent/text.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../extensions/questions/ask.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { upTo, withHiddenShown } from "../shared/text.ts";
 import { OpenCard } from "./card.tsx";
 import { Fold } from "./fold.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";

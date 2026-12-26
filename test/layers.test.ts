@@ -44,7 +44,7 @@ function chainTo(file: string, forbidden: (path: string) => boolean, seen = new 
 }
 
 const modulesOf = (dir: string) =>
-	readdirSync(join(SRC, dir))
+	readdirSync(join(SRC, dir), { recursive: true, encoding: "utf8" })
 		.filter((name) => /\.tsx?$/.test(name))
 		.map((name) => join(SRC, dir, name));
 const shown = (chain: string[]) => chain.map((path) => relative(SRC, path)).join(" -> ");
@@ -65,7 +65,7 @@ test("no interface module reaches config.ts, not even through the agent modules 
 });
 
 test("no agent module reaches the server or the interface", () => {
-	for (const file of modulesOf("agent")) {
+	for (const file of ["agent", "extensions", "shared"].flatMap(modulesOf)) {
 		const chain = chainTo(file, (path) => path.startsWith(join(SRC, "server")) || path.startsWith(join(SRC, "ui")));
 		assert.equal(chain, undefined, chain && shown(chain));
 	}

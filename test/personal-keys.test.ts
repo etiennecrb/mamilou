@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
-import type { CatalogEntry } from "../src/agent/catalog-model.ts";
 import type { DevKeyRequest } from "../src/agent/dev-mcp.ts";
+import type { CatalogEntry } from "../src/extensions/connectors/catalog-model.ts";
 import type { Connectors, Whose } from "./connector-fixture.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: a key needs no sign-in's address.
@@ -23,10 +23,10 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 9).toString("base64");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { APP, ANN, BOB, OWNER, problemOf, withConnectors } = await import("./connector-fixture.ts");
-const { Catalog, CatalogError, waitsForSignIn } = await import("../src/agent/catalog-model.ts");
-const { keyPurpose, personalKeyPurpose, signInPurpose } = await import("../src/agent/catalog-keys.ts");
-const { keyedFetch, PersonalKeyError } = await import("../src/agent/mcp-auth.ts");
-const { keepPersonalKey, SignInsDoc } = await import("../src/agent/connector-model.ts");
+const { Catalog, CatalogError, waitsForSignIn } = await import("../src/extensions/connectors/catalog-model.ts");
+const { keyPurpose, personalKeyPurpose, signInPurpose } = await import("../src/extensions/connectors/catalog-keys.ts");
+const { keyedFetch, PersonalKeyError } = await import("../src/shared/mcp-auth.ts");
+const { keepPersonalKey, SignInsDoc } = await import("../src/extensions/connectors/connector-model.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_KEY_REFUSED, DEV_SIGN_IN_ADDRESS, devKeyFetch, devSignInFetch } =
 	await import("../src/agent/dev-mcp.ts");
 const { SettingsDialog } = await import("../src/ui/settings.tsx");

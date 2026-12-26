@@ -16,10 +16,10 @@ import {
 	SPECIAL_LIMITS,
 	TRASH_DAYS,
 	type Version,
-} from "../agent/note-model.ts";
-import { markOf } from "../agent/text.ts";
-import { DAY_MS } from "../agent/zone.ts";
+} from "../extensions/notes/note-model.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { markOf } from "../shared/text.ts";
+import { DAY_MS } from "../shared/zone.ts";
 import { dayOf, momentOf } from "./dates.ts";
 import { Fold } from "./fold.tsx";
 import { EditFooter, ErrorAlert, InlineEdit, LineField, type RefusedSave, WAS } from "./form.tsx";

@@ -6,17 +6,17 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import type { Harness, JsonObject } from "@earendil-works/pi-durable";
-import { SHOW_NOTE_TOOL } from "../src/agent/excerpt.ts";
+import { Thread } from "../src/extensions/conversations/threads.ts";
+import { SHOW_NOTE_TOOL } from "../src/extensions/notes/excerpt.ts";
 import {
 	NOTE_EDIT_TOOL,
 	NOTE_OPEN_TOOL,
 	NOTE_SEARCH_TOOL,
 	type Note,
 	type NotesData,
-} from "../src/agent/note-model.ts";
-import { NoteError } from "../src/agent/note-names.ts";
-import { Notes, NotesSeen, readNotes } from "../src/agent/notes.ts";
-import { Thread } from "../src/agent/threads.ts";
+} from "../src/extensions/notes/note-model.ts";
+import { NoteError } from "../src/extensions/notes/note-names.ts";
+import { Notes, NotesSeen, readNotes } from "../src/extensions/notes/notes.ts";
 import { noteTool, OWNER, page, toolApi, withHarness } from "./notes-fixture.ts";
 
 /** A note to search, written straight into the notes as it is, its fields given as they are kept. */

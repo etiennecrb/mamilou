@@ -20,7 +20,7 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 7).toString("base64");
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
 const { devCliquet } = await import("../src/agent/dev-apps.ts");
-const { RUN_TOOLS, ROUTINE_MESSAGE } = await import("../src/agent/routines.ts");
+const { RUN_TOOLS, ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
 const { STORED_NAMES } = await import("../src/agent/stored-names.ts");
 const { createApp } = await import("../src/server/app.tsx");
 

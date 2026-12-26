@@ -2,13 +2,19 @@ import { readFile } from "node:fs/promises";
 import type { Conversation } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { appName, namePart, objectOf, SCREEN_MESSAGE_MAX, type ScreenCall } from "../../agent/apps-model.ts";
-import { AppsError } from "../../agent/apps-reach.ts";
-import type { ScreenAnswer } from "../../agent/apps-screens.ts";
-import { isSha } from "../../agent/file-store.ts";
-import { nameOf } from "../../agent/people.ts";
-import { SCREEN_PAGE_POLICY } from "../../agent/screens.ts";
+import {
+	appName,
+	namePart,
+	objectOf,
+	SCREEN_MESSAGE_MAX,
+	type ScreenCall,
+} from "../../extensions/cliquet-apps/apps-model.ts";
+import { AppsError } from "../../extensions/cliquet-apps/apps-reach.ts";
+import type { ScreenAnswer } from "../../extensions/cliquet-apps/apps-screens.ts";
+import { nameOf } from "../../extensions/people/people.ts";
 import { type Language, type MessageKey, t } from "../../i18n.ts";
+import { isSha } from "../../shared/file-store.ts";
+import { SCREEN_PAGE_POLICY } from "../../shared/screens.ts";
 import { type AppsPageData, AppsView, AppView } from "../../ui/apps.tsx";
 import { AppPage, AppsPage } from "../../ui/page.tsx";
 import { frameOf, renderThreads } from "../frame.tsx";

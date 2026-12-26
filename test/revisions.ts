@@ -1,7 +1,7 @@
 // What Pi Durable stored of the app's documents, every revision of them, read beside the app as a second reader: what a
 // deleted conversation leaves must be gone from the older revisions too, not only from the current value.
 import { DatabaseSync } from "node:sqlite";
-import { ROUTINE_RUN_TASK } from "../src/agent/routines.ts";
+import { ROUTINE_RUN_TASK } from "../src/extensions/routines/routines.ts";
 
 /** The documents whose stored revisions never name a deleted conversation. */
 export const FORGETTING = [

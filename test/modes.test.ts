@@ -18,7 +18,7 @@ import {
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { obj, str } from "@earendil-works/pi-schema";
 import type { Agent } from "../src/agent/agent.ts";
-import { type ApprovalDetails, Asking, isApprovalRequest } from "../src/agent/ask.ts";
+import { FAUX_MODELS } from "../src/config.ts";
 import {
 	type Guard,
 	type GuardCall,
@@ -26,12 +26,12 @@ import {
 	onlyFoundAddresses,
 	parseVerdict,
 	type Verdict,
-} from "../src/agent/guard.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { allow, approvalExtension, approvals, modeOf } from "../src/agent/modes.ts";
-import { addressKey, webSourcesOf } from "../src/agent/web.ts";
-import { FAUX_MODELS } from "../src/config.ts";
+} from "../src/extensions/approvals/guard.ts";
+import { allow, approvalExtension, approvals, modeOf } from "../src/extensions/approvals/modes.ts";
+import { type ApprovalDetails, Asking, isApprovalRequest } from "../src/extensions/questions/ask.ts";
 import { createApp } from "../src/server/app.tsx";
+import { buildModels } from "../src/shared/models.ts";
+import { addressKey, webSourcesOf } from "../src/shared/web.ts";
 
 const FETCH = "mcp__exa__web_fetch_exa";
 

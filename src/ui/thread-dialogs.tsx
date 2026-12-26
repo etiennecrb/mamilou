@@ -1,6 +1,6 @@
 // The dialogs that the conversations' and the projects' menus open, once on each page (app/sidebar.js).
 
-import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX } from "../agent/note-model.ts";
+import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import type { ProjectSummary } from "./active-projects.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";

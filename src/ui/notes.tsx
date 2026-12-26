@@ -2,7 +2,7 @@
 // panel beside it (`note.tsx`).
 
 import type { Child } from "hono/jsx";
-import { type Note, type NotesData, notePath, TRASH_DAYS } from "../agent/note-model.ts";
+import { type Note, type NotesData, notePath, TRASH_DAYS } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { dayOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";

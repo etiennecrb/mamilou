@@ -4,19 +4,26 @@
 import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { SCREEN_MESSAGE, type ScreenMessageData } from "../agent/apps-model.ts";
-import { ANSWER, type AnswerData, APPROVAL, type ApprovalData, GRANT, type GrantData } from "../agent/ask.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData } from "../agent/calendar-model.ts";
-import { nameOf } from "../agent/people.ts";
+import type { ToolLabels } from "../agent/tool-labels.ts";
+import { CALENDAR_ANSWER, type CalendarAnswerData } from "../extensions/calendar/calendar-model.ts";
+import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
+import { nameOf } from "../extensions/people/people.ts";
+import {
+	ANSWER,
+	type AnswerData,
+	APPROVAL,
+	type ApprovalData,
+	GRANT,
+	type GrantData,
+} from "../extensions/questions/ask.ts";
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
 	type RoutineDecisionData,
 	type RoutineMessageData,
-} from "../agent/routines.ts";
-import { withoutContext } from "../agent/text.ts";
-import type { ToolLabels } from "../agent/tool-labels.ts";
+} from "../extensions/routines/routines.ts";
 import type { Language } from "../i18n.ts";
+import { withoutContext } from "../shared/text.ts";
 import { approvalLine } from "./approval.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";

@@ -14,27 +14,27 @@ import {
 	LiveDoc,
 	type SetTimer,
 } from "@earendil-works/pi-durable";
-import type { FamilyApps } from "./apps.ts";
-import type { LeavingApps } from "./apps-lists.ts";
-import { payerOf } from "./caps.ts";
-import { callerKey } from "./cliquet-accounts.ts";
-import { FAMILY_ACCOUNT } from "./cliquet-login.ts";
-import { CliquetPeople, isLeaving } from "./cliquet-people.ts";
-import type { ConnectorHost } from "./connector-host.ts";
-import type { Conversations } from "./conversations.ts";
+import type { FamilyApps } from "../extensions/cliquet-apps/apps.ts";
+import type { LeavingApps } from "../extensions/cliquet-apps/apps-lists.ts";
+import { callerKey } from "../extensions/cliquet-apps/cliquet-accounts.ts";
+import { FAMILY_ACCOUNT } from "../extensions/cliquet-apps/cliquet-login.ts";
+import { CliquetPeople, isLeaving } from "../extensions/cliquet-apps/cliquet-people.ts";
+import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
+import { FLOW_TIMEOUT_MS, type SignIns } from "../extensions/connectors/signin.ts";
+import type { Conversations } from "../extensions/conversations/conversations.ts";
+import { TITLE_TIMEOUT_MS } from "../extensions/conversations/messaging.ts";
+import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
+import { threadsOf } from "../extensions/conversations/threads.ts";
+import { Notes, notesOf } from "../extensions/notes/notes.ts";
+import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
+import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
+import { routinesOf } from "../extensions/routines/routines.ts";
+import { payerOf } from "../extensions/usage/caps.ts";
+import type { Ledger } from "../extensions/usage/usage.ts";
+import { CONNECT_TIMEOUT_MS } from "../shared/mcp-connection.ts";
+import { plain } from "../shared/stored.ts";
+import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS } from "../shared/voice.ts";
 import { keptFor, type LeftToDo, removePerson } from "./leaving.ts";
-import { CONNECT_TIMEOUT_MS } from "./mcp-connection.ts";
-import { TITLE_TIMEOUT_MS } from "./messaging.ts";
-import { Notes, notesOf } from "./notes.ts";
-import { nameOf, People, type PeopleData } from "./people.ts";
-import { RECAP_TIMEOUT_MS } from "./recap.ts";
-import type { RoutineChanges } from "./routine-changes.ts";
-import { routinesOf } from "./routines.ts";
-import { FLOW_TIMEOUT_MS, type SignIns } from "./signin.ts";
-import { plain } from "./stored.ts";
-import { threadsOf } from "./threads.ts";
-import type { Ledger } from "./usage.ts";
-import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS } from "./voice.ts";
 
 /**
  * Why a person is not removed from the family: `owner`, they are the administrator; `appsAccount`, it is the address of

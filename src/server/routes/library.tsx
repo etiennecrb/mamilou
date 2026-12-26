@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
-import { emptyLibrary, type LibraryData, LibraryError } from "../../agent/library.ts";
 import { config } from "../../config.ts";
+import { emptyLibrary, type LibraryData, LibraryError } from "../../extensions/library/library.ts";
 import { t } from "../../i18n.ts";
 import { DescriptionForm, LibraryHistory } from "../../ui/library.tsx";
 import { DocumentsPage } from "../../ui/page.tsx";

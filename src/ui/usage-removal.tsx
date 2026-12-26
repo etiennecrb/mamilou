@@ -1,8 +1,8 @@
 // The end of the owner's usage page, this month only: the people who can be removed from the family, each through a
 // dialog that says what goes and what stays, asks for their address again, and says after what the removal did.
 
-import { appName } from "../agent/apps-model.ts";
 import type { Removal, RemovalRefusal, Removed } from "../agent/removal.ts";
+import { appName } from "../extensions/cliquet-apps/apps-model.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { CheckIcon, XIcon } from "./icons.tsx";
 import { type Named, personId } from "./usage-limits.tsx";

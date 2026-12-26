@@ -5,8 +5,8 @@
 // mark only for a page the turn's web tools did return, numbered by the app in the order the answer first cites each,
 // which the chips under the answer show too: a page the model made up or misremembered stays a plain link.
 
-import { WEB_FETCH_TOOL, type WebSource, webSourcesOf } from "../agent/web.ts";
 import { type Language, t } from "../i18n.ts";
+import { WEB_FETCH_TOOL, type WebSource, webSourcesOf } from "../shared/web.ts";
 import { GlobeIcon } from "./icons.tsx";
 import { linksOf, type Marks, pageKey } from "./markdown.ts";
 

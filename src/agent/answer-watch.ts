@@ -13,22 +13,22 @@ import {
 	type SubmissionId,
 	type SubmissionRecord,
 } from "@earendil-works/pi-durable";
+import { CALENDAR_PROPOSAL_TOOLS } from "../extensions/calendar/calendar-model.ts";
+import { Allowed } from "../extensions/connectors/connector-model.ts";
+import type { recaps } from "../extensions/conversations/recap.ts";
+import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
+import { firstMessage, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
+import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
+import { byOf, openCall, openProposals, turnEnd } from "../extensions/conversations/transcript.ts";
+import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
+import { type notifier, Push } from "../extensions/notifications/push.ts";
+import { ASK_TOOL, Asking, questionsOf } from "../extensions/questions/ask.ts";
+import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
+import { isLimit, limitAfter } from "../extensions/usage/caps.ts";
+import type { Limit } from "../extensions/usage/usage-limits.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
-import { ASK_TOOL, Asking, questionsOf } from "./ask.ts";
-import { CALENDAR_PROPOSAL_TOOLS } from "./calendar-model.ts";
-import { isLimit, limitAfter } from "./caps.ts";
-import { Allowed } from "./connector-model.ts";
-import { LIBRARY_REQUEST_TOOL } from "./library.ts";
-import { type notifier, Push } from "./push.ts";
-import type { recaps } from "./recap.ts";
-import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "./routines.ts";
-import { type Input, inputOf, quoteOf } from "./said.ts";
-import { entryOf, firstEntry } from "./scan.ts";
-import { firstMessage, NOTICE, type NoticeData, noticeKey } from "./steps.ts";
-import { oneLine, PREVIEW_MAX } from "./text.ts";
-import { readable, type ThreadState, threadOwner } from "./threads.ts";
-import { byOf, openCall, openProposals, turnEnd } from "./transcript.ts";
-import type { Limit } from "./usage-limits.ts";
+import { entryOf, firstEntry } from "../shared/scan.ts";
+import { oneLine, PREVIEW_MAX } from "../shared/text.ts";
 
 const context = BACKGROUND_CONTEXT;
 

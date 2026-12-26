@@ -4,8 +4,8 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { applyEdit } from "../src/agent/note-edit.ts";
-import { initialNotes, type NotesData, type Source } from "../src/agent/note-model.ts";
+import { applyEdit } from "../src/extensions/notes/note-edit.ts";
+import { initialNotes, type NotesData, type Source } from "../src/extensions/notes/note-model.ts";
 import { createApp } from "../src/server/app.tsx";
 import { markdown } from "../src/ui/markdown.ts";
 

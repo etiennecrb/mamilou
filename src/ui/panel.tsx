@@ -5,10 +5,10 @@
 
 import type { ConversationId } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { PanelContext } from "../agent/librarian.ts";
-import type { NotesData } from "../agent/note-model.ts";
-import type { PlanStep } from "../agent/plan.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import type { PanelContext } from "../extensions/library/librarian.ts";
+import type { NotesData } from "../extensions/notes/note-model.ts";
+import type { PlanStep } from "../extensions/plan/plan.ts";
 import { type Language, t } from "../i18n.ts";
 import { ArrowLeftIcon, DownloadIcon, ListIcon, ShareIcon, XIcon } from "./icons.tsx";
 import { NoteRegion } from "./note.tsx";

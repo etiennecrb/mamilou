@@ -27,9 +27,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
-import { type FileStore, openFileStore } from "../src/agent/file-store.ts";
-import type { HandedOver, StoredFile } from "../src/agent/files.ts";
-import { buildModels } from "../src/agent/models.ts";
+import { FAUX_MODELS } from "../src/config.ts";
+import type { HandedOver, StoredFile } from "../src/extensions/conversations/files.ts";
 import {
 	conversationDir,
 	fitsArchive,
@@ -38,7 +37,7 @@ import {
 	sandboxForgotten,
 	sandboxState,
 	tarArchive,
-} from "../src/agent/sandbox.ts";
+} from "../src/extensions/sandbox/sandbox.ts";
 import {
 	DOCKER_DAEMON_SCRIPT,
 	DOCKER_FOLDER_SCRIPT,
@@ -47,7 +46,7 @@ import {
 	type DockerSandboxOptions,
 	daemonLoader,
 	openDockerSandbox,
-} from "../src/agent/sandbox-docker.ts";
+} from "../src/extensions/sandbox/sandbox-docker.ts";
 import {
 	ENTER_SCRIPT,
 	launchCommand,
@@ -55,9 +54,10 @@ import {
 	SETUP_SCRIPT,
 	SKILLS_SCRIPT,
 	type SpriteSandboxOptions,
-} from "../src/agent/sandbox-sprite.ts";
-import { workspaceExtension } from "../src/agent/workspace.ts";
-import { FAUX_MODELS } from "../src/config.ts";
+} from "../src/extensions/sandbox/sandbox-sprite.ts";
+import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
+import { type FileStore, openFileStore } from "../src/shared/file-store.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
 
 const context = BACKGROUND_CONTEXT;

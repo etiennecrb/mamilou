@@ -1,11 +1,16 @@
-// A proposed change to the family calendar, as a card in its turn (`agent/calendar.ts`). While it is open, the person
+// A proposed change to the family calendar, as a card in its turn (`calendar.ts`). While it is open, the person
 // approves it, unticking the new events they do not want, or leaves the calendar as it is; once decided, or followed by
 // another message, it stays as a record, the events written ticked.
 
 import type { ToolCall } from "@earendil-works/pi-ai";
-import { type CalendarAnswerData, type EventView, type Proposal, proposedEvents } from "../agent/calendar-model.ts";
-import { DAY } from "../agent/zone.ts";
+import {
+	type CalendarAnswerData,
+	type EventView,
+	type Proposal,
+	proposedEvents,
+} from "../extensions/calendar/calendar-model.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
+import { DAY } from "../shared/zone.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { dateFormat, wallDay } from "./dates.ts";
 import { ClockIcon, MapPinIcon } from "./icons.tsx";

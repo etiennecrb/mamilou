@@ -3,10 +3,10 @@
 // `thread-menu.tsx` and `project-menu.tsx`, and the dialogs behind those menus in `thread-dialogs.tsx`.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import type { ChatSummary } from "../agent/chat-list.ts";
-import { initialNotes, type Note, type NotesData } from "../agent/note-model.ts";
-import { dayNumber } from "../agent/zone.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import { initialNotes, type Note, type NotesData } from "../extensions/notes/note-model.ts";
 import { assistantName, type Language, t } from "../i18n.ts";
+import { dayNumber } from "../shared/zone.ts";
 import { activeProjects } from "./active-projects.ts";
 import { dateFormat } from "./dates.ts";
 import {

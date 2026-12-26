@@ -1,11 +1,11 @@
 // A conversation's page, or the draft's, and the chrome its stream sends again.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
-import type { PageView } from "../agent/fork-model.ts";
-import type { PanelContext } from "../agent/librarian.ts";
-import type { NoteVersions } from "../agent/note-model.ts";
-import { editsIn, projectNote } from "../agent/notes.ts";
 import { config } from "../config.ts";
+import type { PageView } from "../extensions/conversations/fork-model.ts";
+import type { PanelContext } from "../extensions/library/librarian.ts";
+import type { NoteVersions } from "../extensions/notes/note-model.ts";
+import { editsIn, projectNote } from "../extensions/notes/notes.ts";
 import { ComposerMenus } from "../ui/composer.tsx";
 import {
 	ConversationPage,

@@ -15,10 +15,12 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { ASK_TOOL, Asking, type GrantData } from "../src/agent/ask.ts";
-import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT, tidySummary } from "../src/agent/describe.ts";
-import { Files, type StoredFile, workspacePath } from "../src/agent/files.ts";
-import { librarian } from "../src/agent/librarian.ts";
+import { FAUX_MODELS } from "../src/config.ts";
+import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
+import type { Messenger } from "../src/extensions/conversations/messaging.ts";
+import { isGrantRequest, isStep } from "../src/extensions/conversations/steps.ts";
+import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
+import { librarian } from "../src/extensions/library/librarian.ts";
 import {
 	addToLibrary,
 	applyDescription,
@@ -37,16 +39,14 @@ import {
 	restoreLibraryVersion,
 	setDescription,
 	writeLibrary,
-} from "../src/agent/library.ts";
-import { collectIntoProject, librariesOf, libraryExtension } from "../src/agent/library-tools.ts";
-import type { Messenger } from "../src/agent/messaging.ts";
-import { buildModels } from "../src/agent/models.ts";
-import type { Source } from "../src/agent/note-model.ts";
-import { notesExtension } from "../src/agent/note-tools.ts";
-import { editNotes } from "../src/agent/notes.ts";
-import { isGrantRequest, isStep } from "../src/agent/steps.ts";
-import { chatSource, Thread } from "../src/agent/threads.ts";
-import { FAUX_MODELS } from "../src/config.ts";
+} from "../src/extensions/library/library.ts";
+import { collectIntoProject, librariesOf, libraryExtension } from "../src/extensions/library/library-tools.ts";
+import type { Source } from "../src/extensions/notes/note-model.ts";
+import { notesExtension } from "../src/extensions/notes/note-tools.ts";
+import { editNotes } from "../src/extensions/notes/notes.ts";
+import { ASK_TOOL, Asking, type GrantData } from "../src/extensions/questions/ask.ts";
+import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT, tidySummary } from "../src/shared/describe.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { DocumentsView } from "../src/ui/documents.tsx";
 import { MessageFiles } from "../src/ui/files.tsx";

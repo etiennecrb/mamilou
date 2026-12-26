@@ -1,10 +1,10 @@
 // What every page is framed with: the sidebar's list, who the reader is, and their settings.
 
-import type { ChatSummary } from "../agent/chat-list.ts";
-import type { ConnectorSetting } from "../agent/connector-model.ts";
-import { OwnModeError, type OwnToolMode } from "../agent/modes.ts";
-import { nameOf, pictureOf } from "../agent/people.ts";
 import { config } from "../config.ts";
+import { OwnModeError, type OwnToolMode } from "../extensions/approvals/modes.ts";
+import type { ConnectorSetting } from "../extensions/connectors/connector-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import { nameOf, pictureOf } from "../extensions/people/people.ts";
 import type { Viewer } from "../ui/settings.tsx";
 import type { Frame } from "../ui/shell.tsx";
 import { ThreadList } from "../ui/sidebar.tsx";

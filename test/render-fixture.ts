@@ -1,6 +1,6 @@
 // What the interface's tests draw: entries, calls and results as the transcript holds them, conversations as the
 // sidebar lists them, and the HTML of what they drew.
-import type { ChatSummary } from "../src/agent/chat-list.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
 
 /** A summary's own fields: the person's, not shared, last written in now, as a list read today shows it. */
 export const MINE = {

@@ -8,10 +8,16 @@
 // `ProjectDeleteDialog` in `ui/thread-dialogs.tsx`, which the sidebar's project menus open too).
 
 import type { Child } from "hono/jsx";
-import type { ChatSummary } from "../agent/chat-list.ts";
-import { excerptOf, excerptText, withoutTitle } from "../agent/excerpt.ts";
-import type { LibraryData } from "../agent/library.ts";
-import { NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData, notePath } from "../agent/note-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import type { LibraryData } from "../extensions/library/library.ts";
+import { excerptOf, excerptText, withoutTitle } from "../extensions/notes/excerpt.ts";
+import {
+	NOTE_SUMMARY_MAX,
+	NOTE_TITLE_MAX,
+	type Note,
+	type NotesData,
+	notePath,
+} from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { activeProjects, lastActive } from "./active-projects.ts";
 import { dayOf, momentOf } from "./dates.ts";

@@ -12,7 +12,7 @@ import { fauxAssistantMessage, fauxText, fauxThinking } from "@earendil-works/pi
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { type ConversationId, Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
-import type { Voices } from "../src/agent/voice.ts";
+import type { Voices } from "../src/shared/voice.ts";
 import { lastAnswer } from "./answers.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
@@ -36,24 +36,24 @@ const push = pushService();
 after(() => push.restore());
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { AppsDoc, objectOf } = await import("../src/agent/apps-model.ts");
-const { FAMILY_ACCOUNT } = await import("../src/agent/cliquet-login.ts");
+const { AppsDoc, objectOf } = await import("../src/extensions/cliquet-apps/apps-model.ts");
+const { FAMILY_ACCOUNT } = await import("../src/extensions/cliquet-apps/cliquet-login.ts");
 const { costlyModels } = await import("./costly-model.ts");
-const { cliquetEmbed } = await import("../src/agent/cliquet.ts");
-const { CliquetPeople } = await import("../src/agent/cliquet-people.ts");
-const { Connections, SignInsDoc } = await import("../src/agent/connector-model.ts");
+const { cliquetEmbed } = await import("../src/extensions/cliquet-apps/cliquet.ts");
+const { CliquetPeople } = await import("../src/extensions/cliquet-apps/cliquet-people.ts");
+const { Connections, SignInsDoc } = await import("../src/extensions/connectors/connector-model.ts");
 const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
 const { DEV_SIGN_IN_ADDRESS, devSignInFetch } = await import("../src/agent/dev-mcp.ts");
-const { Notes } = await import("../src/agent/notes.ts");
-const { People } = await import("../src/agent/people.ts");
-const { Push } = await import("../src/agent/push.ts");
-const { RECAP, RECAP_PROMPT } = await import("../src/agent/recap.ts");
+const { Notes } = await import("../src/extensions/notes/notes.ts");
+const { People } = await import("../src/extensions/people/people.ts");
+const { Push } = await import("../src/extensions/notifications/push.ts");
+const { RECAP, RECAP_PROMPT } = await import("../src/extensions/conversations/recap.ts");
 const { RemovalRefused, Removals } = await import("../src/agent/removal.ts");
-const { ROUTINE_MESSAGE, Routines } = await import("../src/agent/routines.ts");
-const { forEachThread, Thread } = await import("../src/agent/threads.ts");
-const { UsageLimits } = await import("../src/agent/usage-limits.ts");
-const { UsageMonth } = await import("../src/agent/usage-model.ts");
-const { TRANSCRIPTION_TIMEOUT_MS } = await import("../src/agent/voice.ts");
+const { ROUTINE_MESSAGE, Routines } = await import("../src/extensions/routines/routines.ts");
+const { forEachThread, Thread } = await import("../src/extensions/conversations/threads.ts");
+const { UsageLimits } = await import("../src/extensions/usage/usage-limits.ts");
+const { UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
+const { TRANSCRIPTION_TIMEOUT_MS } = await import("../src/shared/voice.ts");
 
 const DATABASE = join(process.env.DATA_DIR ?? "", "app.sqlite");
 /** The first bytes of a PNG, which is all that says a file is one. */

@@ -1,9 +1,9 @@
 // A server's review (`/connectors/reviews/:id`): what the app read of a connector the owner adds, or reads again, for
-// them to confirm before anything of it is used (`agent/catalog-reviews.ts`).
+// them to confirm before anything of it is used (`catalog-reviews.ts`).
 
-import { takesAddress } from "../agent/catalog-listing.ts";
-import { type Review, type ReviewChanges, waitsForSignIn } from "../agent/catalog-model.ts";
-import { personalOf } from "../agent/connector-model.ts";
+import { takesAddress } from "../extensions/connectors/catalog-listing.ts";
+import { type Review, type ReviewChanges, waitsForSignIn } from "../extensions/connectors/catalog-model.ts";
+import { personalOf } from "../extensions/connectors/connector-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { waysText } from "./connector-words.ts";
 import { ModeSelect } from "./connectors.tsx";

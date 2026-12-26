@@ -1,7 +1,7 @@
 // The files of the message being written, as chips in the composer (app/composer.js).
 
-import { FILE_MAX, type Upload } from "../agent/files.ts";
-import type { UploadRefusal } from "../agent/uploads.ts";
+import { FILE_MAX, type Upload } from "../extensions/conversations/files.ts";
+import type { UploadRefusal } from "../extensions/conversations/uploads.ts";
 import { type Language, type MessageKey, t } from "../i18n.ts";
 import { formatBytes } from "./file-link.tsx";
 import { FileIcon, LoaderIcon, XIcon } from "./icons.tsx";

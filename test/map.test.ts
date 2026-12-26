@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 // Read by config.ts when it is first imported, so before anything that imports it.
 process.env.GOOGLE_MAPS_EMBED_KEY = "browser-key";
-const { mapExtension, mapOf } = await import("../src/agent/map.ts");
+const { mapExtension, mapOf } = await import("../src/extensions/maps/map.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { toolLabel } = await import("../src/ui/tool-name.ts");
 

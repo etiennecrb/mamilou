@@ -5,17 +5,17 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ConversationId, EntryRecord, Harness } from "@earendil-works/pi-durable";
+import { type AppsData, appName, appPath, shownApps } from "../extensions/cliquet-apps/apps-model.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import { isMessageEntry } from "../extensions/conversations/message-model.ts";
+import { textOfUserEntry } from "../extensions/conversations/said.ts";
+import { firstMessage } from "../extensions/conversations/steps.ts";
+import type { LibraryData } from "../extensions/library/library.ts";
+import type { NotesData } from "../extensions/notes/note-model.ts";
+import type { RoutineItem } from "../extensions/routines/routine-changes.ts";
 import { type Language, t } from "../i18n.ts";
-import { type AppsData, appName, appPath, shownApps } from "./apps-model.ts";
-import type { ChatSummary } from "./chat-list.ts";
-import type { LibraryData } from "./library.ts";
-import { isMessageEntry } from "./message-model.ts";
-import type { NotesData } from "./note-model.ts";
-import type { RoutineItem } from "./routine-changes.ts";
-import { textOfUserEntry } from "./said.ts";
-import { entriesOf } from "./scan.ts";
-import { firstMessage } from "./steps.ts";
-import { unaccented, wholeEnds } from "./text.ts";
+import { entriesOf } from "../shared/scan.ts";
+import { unaccented, wholeEnds } from "../shared/text.ts";
 
 /** The groups of results, in the order the dialog shows them. */
 const SEARCH_GROUPS = ["conversations", "notes", "documents", "routines", "apps", "actions"] as const;

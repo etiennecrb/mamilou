@@ -16,8 +16,8 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Proposal } from "../src/agent/calendar-model.ts";
-import type { CalendarClient, GoogleEvent } from "../src/agent/google-calendar.ts";
+import type { Proposal } from "../src/extensions/calendar/calendar-model.ts";
+import type { CalendarClient, GoogleEvent } from "../src/extensions/calendar/google-calendar.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 	modulusLength: 2048,
@@ -81,19 +81,21 @@ process.env.GOOGLE_CALENDAR_KEY = JSON.stringify({
 process.env.GOOGLE_CALENDAR_ID = CALENDAR_ID;
 
 const { context, openAgent } = await import("../src/agent/agent.ts");
-const { viewState } = await import("../src/agent/transcript.ts");
+const { viewState } = await import("../src/extensions/conversations/transcript.ts");
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const { Asking } = await import("../src/agent/ask.ts");
+const { Asking } = await import("../src/extensions/questions/ask.ts");
 const { CALENDAR_ANSWER, CALENDAR_CREATE_TOOL, CALENDAR_DELETE_TOOL, CALENDAR_LIST_TOOL, CALENDAR_UPDATE_TOOL } =
-	await import("../src/agent/calendar-model.ts");
-const { CalendarInputError, changesOf, instantOf, writeOf } = await import("../src/agent/calendar-events.ts");
-const { calendarExtension } = await import("../src/agent/calendar.ts");
-const { decisionText, writeProposal } = await import("../src/agent/calendar-decisions.ts");
-const { CalendarError, googleCalendar } = await import("../src/agent/google-calendar.ts");
-const { isCalendarProposal, isStep } = await import("../src/agent/steps.ts");
+	await import("../src/extensions/calendar/calendar-model.ts");
+const { CalendarInputError, changesOf, instantOf, writeOf } = await import(
+	"../src/extensions/calendar/calendar-events.ts"
+);
+const { calendarExtension } = await import("../src/extensions/calendar/calendar.ts");
+const { decisionText, writeProposal } = await import("../src/extensions/calendar/calendar-decisions.ts");
+const { CalendarError, googleCalendar } = await import("../src/extensions/calendar/google-calendar.ts");
+const { isCalendarProposal, isStep } = await import("../src/extensions/conversations/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { CalendarCard, calendarLine } = await import("../src/ui/calendar.tsx");
 const { Entries, isBusy } = await import("../src/ui/chat.tsx");
@@ -337,7 +339,7 @@ async function withConversation(
 ) {
 	const registry = createRegistry();
 	registry.install(calendarExtension(client, { timeZone: ZONE }));
-	const { buildModels } = await import("../src/agent/models.ts");
+	const { buildModels } = await import("../src/shared/models.ts");
 	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
 	try {
 		const chat = await harness.commit(
@@ -915,7 +917,7 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 });
 
 test("a card's second tap while its first decision is written answers as sent and decides nothing, then the card is free", async () => {
-	const { oneDecisionAtATime } = await import("../src/agent/transcript.ts");
+	const { oneDecisionAtATime } = await import("../src/extensions/conversations/transcript.ts");
 	const onlyOnce = oneDecisionAtATime();
 	let release: (value: "sent") => void = () => undefined;
 	let decided = 0;

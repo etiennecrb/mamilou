@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { buildModels } from "../src/agent/models.ts";
+import { buildModels } from "../src/shared/models.ts";
 
 const appDir = fileURLToPath(new URL("..", import.meta.url));
 const text = (name: string) => readFileSync(join(appDir, name), "utf8");

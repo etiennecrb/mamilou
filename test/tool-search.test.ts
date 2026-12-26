@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import { AgentDoc, CompactionEntry, type Conversation, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
-import type { CatalogEntry, Mode } from "../src/agent/catalog-model.ts";
+import type { CatalogEntry, Mode } from "../src/extensions/connectors/catalog-model.ts";
 import type { Connectors } from "./connector-fixture.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
@@ -19,10 +19,10 @@ const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { ANN, OWNER, withConnectors } = await import("./connector-fixture.ts");
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, DEV_MCP_ADDRESS, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
-const { ownModes } = await import("../src/agent/modes.ts");
-const { routinesExtension } = await import("../src/agent/routine-tools.ts");
-const { RUN_TOOLS } = await import("../src/agent/routines.ts");
-const { TOOL_SEARCH_TOOL, toolSearchExtension } = await import("../src/agent/tool-search.ts");
+const { ownModes } = await import("../src/extensions/approvals/modes.ts");
+const { routinesExtension } = await import("../src/extensions/routines/routine-tools.ts");
+const { RUN_TOOLS } = await import("../src/extensions/routines/routines.ts");
+const { TOOL_SEARCH_TOOL, toolSearchExtension } = await import("../src/extensions/connectors/tool-search.ts");
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 

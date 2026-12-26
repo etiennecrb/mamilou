@@ -11,7 +11,7 @@ import {
 	type NoteDetails,
 	notePath,
 	type Version,
-} from "../agent/note-model.ts";
+} from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
 import { NotebookIcon, UsersIcon } from "./icons.tsx";
 import { noteTitle } from "./note.tsx";

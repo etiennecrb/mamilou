@@ -3,11 +3,11 @@
 // the last change failed.
 
 import { raw } from "hono/html";
-import type { ChatSummary } from "../agent/chat-list.ts";
-import type { Note, NotesData } from "../agent/note-model.ts";
-import { projectNote } from "../agent/notes.ts";
-import { nameOf } from "../agent/people.ts";
 import { config } from "../config.ts";
+import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
+import type { Note, NotesData } from "../extensions/notes/note-model.ts";
+import { projectNote } from "../extensions/notes/notes.ts";
+import { nameOf } from "../extensions/people/people.ts";
 import { DocumentsView } from "../ui/documents.tsx";
 import { NoteGone, NoteRegion, NoteView } from "../ui/note.tsx";
 import { NotesIndex } from "../ui/notes.tsx";

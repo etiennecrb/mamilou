@@ -6,11 +6,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { ASK_TOOL } from "../src/agent/ask.ts";
-import type { ChatSummary } from "../src/agent/chat-list.ts";
-import { initialNotes } from "../src/agent/note-model.ts";
 import { find, GROUP_MAX, snippetOf, TEXT_CONVERSATIONS, written } from "../src/agent/search.ts";
-import { firstMessage } from "../src/agent/steps.ts";
+import type { ChatSummary } from "../src/extensions/conversations/chat-list.ts";
+import { firstMessage } from "../src/extensions/conversations/steps.ts";
+import { initialNotes } from "../src/extensions/notes/note-model.ts";
+import { ASK_TOOL } from "../src/extensions/questions/ask.ts";
 import { createApp } from "../src/server/app.tsx";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;

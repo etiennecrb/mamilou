@@ -2,7 +2,7 @@
 // answer becomes, against a fake fetch.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CliquetError, type CliquetGroup, cliquetEmbed } from "../src/agent/cliquet.ts";
+import { CliquetError, type CliquetGroup, cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 
 const TOKEN = "embed-test-token-0123456789abcdef0123456789";
 

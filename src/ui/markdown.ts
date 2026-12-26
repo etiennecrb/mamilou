@@ -2,9 +2,9 @@
 // what a person writes.
 
 import MarkdownIt, { type Token } from "markdown-it";
-import { isChecklistLine } from "../agent/note-model.ts";
-import { addressKey } from "../agent/web.ts";
+import { isChecklistLine } from "../extensions/notes/note-model.ts";
 import { type Language, t } from "../i18n.ts";
+import { addressKey } from "../shared/web.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
 
 // Model output is untrusted: `html: false` escapes any raw HTML the model writes, and markdown-it's

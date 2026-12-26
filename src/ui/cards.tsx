@@ -4,13 +4,13 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import { ANSWER, type AnswerData, type ApprovalDetails, GRANT, type GrantData } from "../agent/ask.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../agent/calendar-model.ts";
-import type { LibraryRequestDetails } from "../agent/library.ts";
-import { isMessageEntry } from "../agent/message-model.ts";
-import type { ModelPicker } from "../agent/model-choice.ts";
-import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../agent/routines.ts";
-import { type CallStates, type Card, cardOf, firstMessage, isCard, isHeld } from "../agent/steps.ts";
+import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../extensions/calendar/calendar-model.ts";
+import { isMessageEntry } from "../extensions/conversations/message-model.ts";
+import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
+import { type CallStates, type Card, cardOf, firstMessage, isCard, isHeld } from "../extensions/conversations/steps.ts";
+import type { LibraryRequestDetails } from "../extensions/library/library.ts";
+import { ANSWER, type AnswerData, type ApprovalDetails, GRANT, type GrantData } from "../extensions/questions/ask.ts";
+import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
 import { ApprovalCard } from "./approval.tsx";
@@ -165,7 +165,7 @@ function cardsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<
 /**
  * The cards that still take an answer, by call id: those shown since the person's last message, their call answered
  * without error. Writing something else instead closes them, as an answer does. The server asks the same of storage
- * before it takes an answer (`openCall` and `openProposals`, agent/transcript.ts).
+ * before it takes an answer (`openCall` and `openProposals`, transcript.ts).
  */
 function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
 	const open = new Set<string>();

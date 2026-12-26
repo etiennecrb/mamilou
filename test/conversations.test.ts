@@ -6,8 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CompactionEntry, type Conversation } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { buildModels } from "../src/agent/models.ts";
-import { viewState, wholeView } from "../src/agent/transcript.ts";
+import { viewState, wholeView } from "../src/extensions/conversations/transcript.ts";
+import { buildModels } from "../src/shared/models.ts";
 import { Entries } from "../src/ui/chat.tsx";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
