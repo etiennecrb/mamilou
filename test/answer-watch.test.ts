@@ -1,0 +1,31 @@
+// Whether a run that failed says so in the transcript (`endsOnError` in `answer-watch.ts`): when it doesn't, a notice
+// says why the message got no answer.
+import "./instance.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { endsOnError } from "../src/agent/answer-watch.ts";
+
+type Entries = Parameters<typeof endsOnError>[0];
+
+const entry = (message: object) => ({ kind: "pi.any", model: [message] });
+const MESSAGE = entry({ role: "user" });
+const FAILED = entry({ role: "assistant", stopReason: "error" });
+const CALLED = entry({ role: "assistant", stopReason: "toolUse" });
+const RESULT = entry({ role: "toolResult" });
+const ANSWERED = entry({ role: "assistant", stopReason: "stop" });
+const NOTICE = { kind: "app.notice" };
+
+const CASES: [string, object[], boolean][] = [
+	["ends on the answer that failed", [MESSAGE, CALLED, RESULT, FAILED], true],
+	["ends on it, with a notice after", [MESSAGE, FAILED, NOTICE], true],
+	["ends on it, and another person's run started since", [MESSAGE, FAILED, MESSAGE, ANSWERED], true],
+	["went on after a failure that was tried again", [MESSAGE, FAILED, CALLED, RESULT], false],
+	["read another message on the way, then failed", [MESSAGE, CALLED, RESULT, MESSAGE, FAILED], true],
+	["failed before any answer", [MESSAGE], false],
+];
+
+for (const [what, entries, says] of CASES) {
+	test(`a run that ${what} ${says ? "says so itself" : "needs a notice"}`, async () => {
+		assert.equal(await endsOnError(entries as unknown as Entries), says);
+	});
+}
