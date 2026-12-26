@@ -2,12 +2,9 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, type ConversationRecord, type Harness, LiveDoc } from "@earendil-works/pi-durable";
-import { t } from "../../i18n.ts";
 import type { Language } from "../../shared/language.ts";
-import type { NotesData } from "../notes/note-model.ts";
-import { notesChangedBy, projectNote } from "../notes/notes.ts";
-import { nameOf, People, pictureOf } from "../people/people.ts";
 import type { Conversations } from "./conversations.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Fork, latestVersion, readable, type ThreadState, threadOwner, versionRoot } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -42,7 +39,7 @@ export type ChatSummary = {
 	branches?: number;
 };
 
-type ChatListDeps = {
+type ChatListDeps = Pick<ConversationsNeeds, "people" | "untitled" | "notesOf"> & {
 	harness: Harness;
 	conversations: Pick<Conversations, "allConversations" | "threadOf" | "openingOf" | "titleOf" | "lastMessageOf">;
 	/** Whether conversation `id`'s turn is at rest on its cards: it waits then, and nothing runs. */
@@ -58,7 +55,7 @@ type Version = { record: ConversationRecord; thread: ThreadState; last: number }
  */
 type Threads = { versions: Map<ConversationId, Version[]>; parents: Map<ConversationId, ConversationId> };
 
-export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps) {
+export function chatList({ harness, conversations, waitsOnAnswer, people, untitled, notesOf }: ChatListDeps) {
 	const { allConversations, threadOf, openingOf, titleOf, lastMessageOf } = conversations;
 
 	async function threadsOf(person: string): Promise<Threads> {
@@ -105,14 +102,14 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 		 * left out, as the draft page leaves out a new chat until its first message.
 		 *
 		 * A thread with several versions (`forks.ts`) is one row: the version `showing` names, when it is one, else the
-		 * one someone last wrote in, sorted by the latest message of any. `notes` are the notes they see.
+		 * one someone last wrote in, sorted by the latest message of any.
 		 */
-		async list(person: string, notes: NotesData, language: Language, showing?: ConversationId): Promise<ChatSummary[]> {
+		async list(person: string, language: Language, showing?: ConversationId): Promise<ChatSummary[]> {
+			const notes = await notesOf(person, language);
 			const { versions, parents } = await threadsOf(person);
 			const branches = await countBranches(parents);
-			const changedBy = notesChangedBy(notes);
-			const people = await harness.snapshot(People, context);
-			const named = async (id: ConversationId) => (await titleOf(id)) ?? t(language, "newConversation");
+			const profileOf = await people();
+			const named = async (id: ConversationId) => (await titleOf(id)) ?? untitled(language);
 			const rows: ChatSummary[] = [];
 			for (const [root, all] of versions) {
 				const latest = latestVersion(all);
@@ -128,18 +125,16 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 					pinned: thread.pinnedBy.includes(person) && !archived,
 					archived,
 					mine: owner === person,
-					owner: { email: owner, name: nameOf(people, owner), picture: pictureOf(people, owner) },
+					owner: { email: owner, ...profileOf(owner) },
 					shared: thread.shared === true,
 					lastMessageAt: latest.last,
 					running,
 					waiting,
-					notes: (changedBy.get(id) ?? []).map((note) =>
-						note.special === undefined ? note.title : t(language, "noteFamily"),
-					),
+					notes: notes.changedIn(id),
 				};
-				const project = projectNote(notes, thread.project);
+				const project = notes.project(thread.project);
 				if (project !== undefined) {
-					row.project = { id: project.id, title: project.title, family: project.owner === undefined };
+					row.project = project;
 				}
 				if (thread.routine !== undefined) {
 					row.routine = true;

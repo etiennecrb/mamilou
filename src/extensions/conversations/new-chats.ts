@@ -4,10 +4,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, ConversationRecord, Harness } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
 import { firstEntry } from "../../shared/scan.ts";
-import type { Connectors } from "../connectors/connectors.ts";
-import type { librarian } from "../library/librarian.ts";
-import { notesFor, projectNote, readNotes } from "../notes/notes.ts";
 import type { Conversations } from "./conversations.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { Messenger, OutgoingMessage } from "./messaging.ts";
 import type { modelChoices } from "./model-choice.ts";
 import { Fork, Thread, type ThreadState } from "./threads.ts";
@@ -26,19 +24,17 @@ export type NewChat = {
 	model?: string;
 };
 
-type NewChatsDeps = {
+type NewChatsDeps = Pick<ConversationsNeeds, "notesOf" | "startConnectors" | "giveLibrary"> & {
 	harness: Harness;
 	threadOf: Conversations["threadOf"];
 	/** A new conversation's agent, and the entry of MODELS its draft picked, checked, then set. */
 	models: Pick<ReturnType<typeof modelChoices>, "agentFor" | "check" | "start">;
-	/** Gives a conversation its connectors, as its draft's switches left them. */
-	connectors: Pick<Connectors, "of">;
-	/** Gives a conversation the library, or takes it away. */
-	setAccess: ReturnType<typeof librarian>["setAccess"];
 	sendMessage: Messenger["sendMessage"];
 };
 
-export function newChats({ harness, threadOf, models, connectors, setAccess, sendMessage }: NewChatsDeps) {
+export function newChats(deps: NewChatsDeps) {
+	const { harness, threadOf, models, sendMessage } = deps;
+
 	/** Make conversation `id` `person`'s, before anything is said in it. */
 	async function claim(id: ConversationId, person: string): Promise<void> {
 		if ((await threadOf(id)).owner === person) {
@@ -133,8 +129,8 @@ export function newChats({ harness, threadOf, models, connectors, setAccess, sen
 			// Before the message, so its first turn is already in the project, with or without the library, and shared in
 			// a family project. The empty conversation taken up may have been opened for another draft: all are set either
 			// way.
-			const project = projectNote(notesFor(await readNotes(harness, context), { person }), options.project);
-			const shared = project !== undefined && project.owner === undefined;
+			const project = (await deps.notesOf(person, language)).project(options.project);
+			const shared = project?.family === true;
 			const thread = await threadOf(conversation.id);
 			if (thread.project !== project?.id || (thread.shared === true) !== shared) {
 				await harness.commit(async (tx) => {
@@ -151,10 +147,10 @@ export function newChats({ harness, threadOf, models, connectors, setAccess, sen
 					}
 				}, context);
 			}
-			await setAccess(conversation, options.library ?? true);
+			await deps.giveLibrary(conversation, options.library ?? true);
 			// Its connectors as the draft's switches left them, and its entry of MODELS; the message then sets its agent
 			// to what they give.
-			await connectors.of(person).start(conversation.id, options.connectors ?? {});
+			await deps.startConnectors(person, conversation.id, options.connectors ?? {});
 			await models.start(conversation.id, options.model, person);
 			await sendMessage(conversation, message, requestId, language, person);
 			return conversation.id;

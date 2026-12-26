@@ -3,13 +3,13 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
+	type CommitPublication,
 	type Conversation,
 	type ConversationId,
 	type ConversationRecord,
 	type Harness,
 	LiveDoc,
 } from "@earendil-works/pi-durable";
-import type { subscriptions } from "../../agent/subscriptions.ts";
 import { entriesOf, entryOf } from "../../shared/scan.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { isMessageEntry, startsTurn, writtenAt } from "./message-model.ts";
@@ -34,7 +34,7 @@ type ConversationsDeps = Pick<ConversationsNeeds, "messages"> & {
 	/** The Harness clock. */
 	now(): number;
 	/** Every commit, once stored: the ones that add a message say when it was. */
-	onCommit: ReturnType<typeof subscriptions>["onCommit"];
+	onCommit: (listener: (publication: CommitPublication) => void) => () => void;
 };
 
 export type Conversations = ReturnType<typeof conversations>;

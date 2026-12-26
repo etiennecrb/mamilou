@@ -1,11 +1,10 @@
 // What a person does to a thread: fork it, star or archive it in their own list, name it, share it, delete it.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, ConversationId, EntryId, Harness, Tx } from "@earendil-works/pi-durable";
-import { deleteThreads } from "../../agent/forget.ts";
+import type { Conversation, ConversationId, EntryId, Harness } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
-import { projectNote, readNotes } from "../notes/notes.ts";
 import type { Conversations } from "./conversations.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { Forks, MadeVersion } from "./forks.ts";
 import type { Messenger } from "./messaging.ts";
 import { changeThread, Thread, type ThreadChange, Title, versionsOf } from "./threads.ts";
@@ -14,20 +13,16 @@ import { LimitReached } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 
-type ThreadActionsDeps = {
+type ThreadActionsDeps = Pick<ConversationsNeeds, "owner" | "familyProjects" | "leaveProject" | "deleteThreads"> & {
 	harness: Harness;
 	conversations: Pick<Conversations, "readThread" | "ownThread">;
 	forks: Forks;
-	/** The owner's address: only they are told where to raise a limit. */
-	owner: string;
 	limitOn: Messenger["limitOn"];
 	sendMessage: Messenger["sendMessage"];
-	/** Inside a commit, take out of conversation `id`'s files those of every project but `project`, the one it is in. */
-	dropOtherProjects: (tx: Tx, id: ConversationId, project: number | undefined) => Promise<void>;
 };
 
 export function threadActions(deps: ThreadActionsDeps) {
-	const { harness, forks, owner, limitOn, sendMessage, dropOtherProjects } = deps;
+	const { harness, forks, owner, limitOn, sendMessage } = deps;
 	const { readThread, ownThread } = deps.conversations;
 
 	/** Send the message version `made` starts with, as `person`'s, and go on in it. */
@@ -125,7 +120,7 @@ export function threadActions(deps: ThreadActionsDeps) {
 		 */
 		async remove(conversation: Conversation): Promise<void> {
 			await ownThread(conversation.id, person);
-			const stopped = await harness.commit((tx) => deleteThreads(tx, [conversation.id]), context);
+			const stopped = await harness.commit((tx) => deps.deleteThreads(tx, [conversation.id]), context);
 			for (const id of stopped) {
 				await (await harness.conversation(id, context))?.abort(context);
 			}
@@ -137,14 +132,14 @@ export function threadActions(deps: ThreadActionsDeps) {
 		 */
 		async share(id: ConversationId, shared: boolean): Promise<void> {
 			await ownThread(id, person);
-			const notes = await readNotes(harness, context);
+			const familyProject = await deps.familyProjects();
 			await harness.commit(async (tx) => {
 				for (const version of await versionsOf(tx, id)) {
 					const doc = await tx.doc(Thread, version);
-					const project = projectNote(notes, doc.project);
-					if (project !== undefined && (project.owner === undefined) !== shared) {
+					const family = familyProject(doc.project);
+					if (family !== undefined && family !== shared) {
 						delete doc.project;
-						await dropOtherProjects(tx, version, undefined);
+						await deps.leaveProject(tx, version);
 					}
 					if (shared) {
 						doc.shared = true;

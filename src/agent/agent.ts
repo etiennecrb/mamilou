@@ -106,7 +106,7 @@ import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
-import { dropOtherProjects, libraryNeeds } from "./library-needs.ts";
+import { libraryNeeds } from "./library-needs.ts";
 import { messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
@@ -263,7 +263,7 @@ export async function openAgent(
 			appsInstalled: () => serviceTools.service() !== undefined,
 			carryOut: (proposal, choice, card) => routines.carryOut(proposal, choice, card),
 			brings: (skill, api) => brings(skill, api),
-			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone, messages }),
+			search: () => ({ ...forChats, harness, lastMessageOf, timeZone: config.timeZone }),
 		},
 	});
 
@@ -488,8 +488,6 @@ export async function openAgent(
 	const { readers } = notifications;
 	// The owner's alerts at 80% and 100% of the month's budget (`budget-alerts.ts`).
 	const alerts = budgetAlerts({ ...forUsage, costs });
-	// What the conversations ask of the rest (`conversations-needs.ts`).
-	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs });
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -502,6 +500,8 @@ export async function openAgent(
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
 	});
+	// What the conversations ask of the rest (`conversations-needs.ts`).
+	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs, connectors: keeper });
 	// The forks of conversations: branches, and the versions of a thread (`forks.ts`).
 	const forks = forkings({
 		messages,
@@ -686,11 +686,11 @@ export async function openAgent(
 	});
 	// A new chat's conversation, opened with its first message (`new-chats.ts`).
 	const { start } = newChats({
+		...forChats,
+		giveLibrary: libraries.setAccess,
 		harness,
 		threadOf,
 		models: choices,
-		connectors: keeper,
-		setAccess: libraries.setAccess,
 		sendMessage,
 	});
 	// The routines' runs, which the clocks reach (`routine-runs.ts`): made before `startClocks` and `resume()` can
@@ -763,18 +763,17 @@ export async function openAgent(
 	});
 	// What a person does to a thread (`thread-actions.ts`).
 	const actionsOf = threadActions({
+		...forChats,
 		harness,
 		conversations: reads,
 		forks,
-		owner: config.ownerEmail,
 		limitOn,
 		sendMessage,
-		dropOtherProjects,
 	});
 	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
 	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
-	const chats = chatList({ harness, conversations: reads, waitsOnAnswer: cards.rests });
+	const chats = chatList({ ...forChats, harness, conversations: reads, waitsOnAnswer: cards.rests });
 	// Library files described in the background (`describing.ts`).
 	const descriptions = describer({ harness, store, models, model: light, signal: closing.signal }, forLibrary);
 	// What a person does with notes and projects on the pages (`notebook.ts`).
@@ -820,7 +819,7 @@ export async function openAgent(
 		const visibleNotes = async () => notesFor(await readNotes(harness, context), audience);
 		const by = () => fromPage(person, now());
 		const list = async (language: Language, showing?: ConversationId): Promise<ChatSummary[]> =>
-			chats.list(person, await visibleNotes(), language, showing);
+			chats.list(person, language, showing);
 		const theirNotes = notebooks.of(person, visibleNotes, by);
 		return {
 			/** Their address. */

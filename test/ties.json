@@ -1,11 +1,6 @@
 {
   "conversations/artifacts": ["sandbox/sandbox"],
-  "conversations/chat-list": ["i18n", "notes/note-model", "notes/notes", "people/people"],
-  "conversations/conversation-search": ["i18n", "people/people"],
-  "conversations/conversations": ["agent/subscriptions"],
   "conversations/files": ["create_artifact"],
   "conversations/fork-making": ["notes/notes", "routines/routines", "usage/usage-model"],
-  "conversations/forks": ["i18n", "note_edit", "nothing_to_report", "routines/routines", "schedule_pause"],
-  "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
-  "conversations/thread-actions": ["agent/forget", "notes/notes"]
+  "conversations/forks": ["i18n", "note_edit", "nothing_to_report", "routines/routines", "schedule_pause"]
 }
