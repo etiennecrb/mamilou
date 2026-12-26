@@ -6,31 +6,23 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import {
-	AssistantEntry,
-	createRegistry,
-	Harness,
-	type ToolExecutionApi,
-	ToolResultEntry,
-} from "@earendil-works/pi-durable";
+import { createRegistry, Harness, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { buildModels } from "../src/agent/build-models.ts";
 import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
+import { allowed } from "../src/extensions/approvals/gate.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
-import type { Messenger } from "../src/extensions/conversations/messaging.ts";
 import { cardOf, isStep } from "../src/extensions/conversations/steps.ts";
 import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
 import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
-import { librarian } from "../src/extensions/library/librarian.ts";
 import {
 	addToLibrary,
 	applyDescription,
 	dropOtherProjects,
 	emptyLibrary,
-	grantFiles,
-	grantOf,
+	grantedOf,
 	LIBRARY_OPEN_TOOL,
 	LIBRARY_REQUEST_TOOL,
 	Library,
@@ -43,12 +35,11 @@ import {
 	setDescription,
 	writeLibrary,
 } from "../src/extensions/library/library.ts";
-import { collectIntoProject, librariesOf, libraryExtension } from "../src/extensions/library/library-tools.ts";
+import { collectIntoProject, libraryApprovals, libraryExtension } from "../src/extensions/library/library-tools.ts";
 import type { Source } from "../src/extensions/notes/note-model.ts";
 import { notesExtension } from "../src/extensions/notes/note-tools.ts";
 import { editNotes } from "../src/extensions/notes/notes.ts";
 import { tidySummary } from "../src/extensions/notes/project-summary.ts";
-import { ASK_TOOL, Asking, type GrantData } from "../src/extensions/questions/ask.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { DocumentsView } from "../src/ui/documents.tsx";
 import { MessageFiles } from "../src/ui/files.tsx";
@@ -61,6 +52,7 @@ import {
 	libraryPaths,
 } from "../src/ui/library.tsx";
 import { PanelBody } from "../src/ui/panel-overview.tsx";
+import { asking } from "./asking-fixture.ts";
 
 const page = (at = 1_000): Source => ({ by: "page", at });
 const sha = (digit: string) => digit.repeat(64);
@@ -176,7 +168,7 @@ test("a request to read the library is a card, never a step, and asks only for t
 async function withHarness(run: (harness: Harness) => Promise<void>) {
 	const registry = createRegistry();
 	registry.install(notesExtension(notesNeeds));
-	registry.install(libraryExtension());
+	registry.install(libraryExtension({ allowed }));
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels(FAUX_MODELS).models, registry },
@@ -200,8 +192,9 @@ function toolApi(harness: Harness, conversationId: number, callId = "call-1") {
 	} as unknown as ToolExecutionApi;
 }
 
-const tool = (name: string) => {
-	const found = libraryExtension().tools?.find((candidate) => candidate.name === name);
+/** A tool of the library, for a call that `yes` allows. */
+const tool = (name: string, yes?: Awaited<ReturnType<typeof allowed>>) => {
+	const found = libraryExtension({ allowed: async () => yes }).tools?.find((candidate) => candidate.name === name);
 	assert.ok(found);
 	return found;
 };
@@ -252,7 +245,7 @@ test("a conversation that leaves a project loses its files, out of its list and 
 	});
 });
 
-test("a family file opens only once granted, its project's without asking, and a request shows a card", async () => {
+test("a family file opens only once granted, its project's without asking, and a request is asked first", async () => {
 	await withHarness(async (harness) => {
 		const [chat, other] = await harness.commit(
 			async (tx) => [
@@ -296,95 +289,115 @@ test("a family file opens only once granted, its project's without asking, and a
 		const files = (await harness.snapshot(Files, chat, context))?.files ?? [];
 		assert.deepEqual(files.map(workspacePath), ["project/quote.pdf"]);
 
-		const request = tool(LIBRARY_REQUEST_TOOL);
-		const asked = await request.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat, "call-7"), context);
-		assert.equal(asked.control?.terminate, true, "the request ends the turn, as a question does");
-		assert.deepEqual(asked.details, { paths: ["library/lease.pdf"] });
-		assert.equal((await harness.snapshot(Asking, chat, context))?.call, "call-7");
-		await assert.rejects(request.execute({ paths: ["library/nothing.pdf"] }, toolApi(harness, chat), context));
+		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(() => harness);
+		assert.ok(rule);
+		const ask = (...paths: string[]) => rule.prepare({ paths }, { conversation: chat }, context);
+		const asked = await ask("library/lease.pdf", "library/nothing.pdf");
+		assert.deepEqual("shown" in asked && asked.shown, { paths: ["library/lease.pdf"] });
+		await assert.rejects(ask("library/nothing.pdf"), /has no library\/nothing\.pdf/, "nobody is asked for nothing");
+		const alone = await tool(LIBRARY_REQUEST_TOOL).execute(
+			{ paths: ["library/lease.pdf"] },
+			toolApi(harness, chat),
+			context,
+		);
+		assert.equal(alone.isError, true, "a call nobody allowed gives nothing");
+		assert.equal((await harness.snapshot(Files, chat, context))?.files.length, 1);
 
-		// The person's answer, as the app writes it: the file listed in the conversation's files.
-		const libraries = await librariesOf(harness, chat, context);
-		const leaseFile = libraries.family?.data.files[0];
-		assert.ok(leaseFile);
-		await harness.commit((tx) => grantFiles(tx, chat, [grantOf(leaseFile, 2, "library")]), context);
+		// The person says yes to what the card showed.
+		const chosen = "runs" in asked ? rule.choose(asked.runs ?? null, ["library/lease.pdf"]) : undefined;
+		assert.ok(chosen);
+		const yes = { by: "me@localhost", runs: chosen.runs };
+		await tool(LIBRARY_REQUEST_TOOL, yes).execute({}, toolApi(harness, chat), context);
 		const now = await open.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
 		assert.match(text(now), /Opened library\/lease\.pdf/);
-		const already = await request.execute({ paths: ["library/lease.pdf"] }, toolApi(harness, chat), context);
-		assert.equal(already.control, undefined, "a file already allowed needs no card");
+		const already = await ask("library/lease.pdf");
+		assert.ok("said" in already && !already.failed, "a file already allowed needs no card");
 
 		// Another conversation sees neither the grant nor the project.
 		const elsewhere = text(await open.execute({}, toolApi(harness, other), context));
 		assert.match(elsewhere, /ask with library_request/);
 		assert.doesNotMatch(elsewhere, /quote\.pdf/);
-		assert.notEqual(ASK_TOOL, LIBRARY_REQUEST_TOOL);
 	});
 });
 
-test("an answer to a request names the files that left the library while its card was open", async () => {
+test("a request gives the files left ticked of those shown, and says which it did not give and why", async () => {
 	await withHarness(async (harness) => {
 		const { id } = await harness.commit(
 			async (tx) => await tx.createConversation({ ownership: { kind: "ownerless" } }),
 			context,
 		);
-		const quote = { ...lease, sha: sha("b"), name: "quote.pdf" };
-		await harness.commit(
-			(tx) =>
-				writeLibrary(
-					tx,
-					2,
-					(data) => addToLibrary(addToLibrary(data, lease, page(), "separate").data, quote, page(), "separate").data,
-				),
+		const named = (name: string, character: string) => ({ ...lease, sha: sha(character), name });
+		const add = (file: typeof lease) =>
+			harness.commit((tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, file, page(), "separate").data), context);
+		await add(lease);
+		await add(named("quote.pdf", "b"));
+		await add(named("will.pdf", "c"));
+		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(() => harness);
+		assert.ok(rule);
+		const asked = await rule.prepare(
+			{ paths: ["library/lease.pdf", "library/quote.pdf", "library/will.pdf"] },
+			{ conversation: id },
 			context,
 		);
-		const paths = ["library/lease.pdf", "library/quote.pdf"];
-		const sent: Parameters<Messenger["sendDecision"]>[3][] = [];
-		const libraries = librarian({
-			harness,
-			extensions: { library: undefined },
-			conversations: {
-				withheld: async () => false,
-				sendDecision: async (...[, , , decision]: Parameters<Messenger["sendDecision"]>) => {
-					sent.push(decision);
-					return "sent";
-				},
-			},
-		} as unknown as Parameters<typeof librarian>[0]);
-		/** The model asks for `paths` in `call`, and the person answers once the documents `gone` were deleted. */
-		const answered = async (call: string, gone: readonly number[]) => {
-			const request = tool(LIBRARY_REQUEST_TOOL);
-			const { details } = await request.execute({ paths }, toolApi(harness, id, call), context);
-			const named = { name: LIBRARY_REQUEST_TOOL, arguments: { paths } };
-			const model = [{ role: "assistant", content: [{ type: "toolCall", id: call, ...named }], timestamp: 1 }];
-			const result = { role: "toolResult", toolCallId: call, toolName: LIBRARY_REQUEST_TOOL, isError: false };
-			await harness.commit(async (tx) => {
-				await tx.appendEntry(AssistantEntry, id, { model } as never);
-				const shown = { model: [{ ...result, content: [], details, timestamp: 1 }], data: { diagnostics: [] } };
-				await tx.appendEntry(ToolResultEntry, id, shown as never);
-			}, context);
-			for (const file of gone) {
-				await harness.commit((tx) => writeLibrary(tx, 2, (data) => removeFromLibrary(data, file)), context);
-			}
-			const conversation = await harness.conversation(id, context);
-			assert.ok(conversation);
-			assert.equal(await libraries.grant(conversation, call, paths, true, "en", "me@localhost"), "sent");
-			return sent.at(-1);
-		};
-
-		const one = await answered("call-1", [1]);
-		assert.match(one?.text ?? "", /^I allow library\/quote\.pdf in this conversation: .*\nThe library no longer has /);
-		assert.deepEqual(one?.entry.data, {
-			call: "call-1",
-			allowed: ["library/quote.pdf"],
-			refused: [],
-			gone: ["library/lease.pdf"],
-			by: "me@localhost",
-		});
+		assert.ok("runs" in asked);
+		assert.equal(rule.choose(asked.runs ?? null, []), undefined, "none is a no");
 		assert.equal(
-			grantLine(one?.entry.data as GrantData, new Map(), "en"),
-			"Allowed: library/quote.pdf\nNo longer in the documents: library/lease.pdf",
+			rule.choose(asked.runs ?? null, ["library/passport.pdf"]),
+			undefined,
+			"nor does one the card did not show",
+		);
+		const chosen = rule.choose(asked.runs ?? null, ["library/lease.pdf", "library/quote.pdf", "library/passport.pdf"]);
+		assert.deepEqual(chosen?.choice, ["library/lease.pdf", "library/quote.pdf"]);
+		// The lease leaves the library while the card is open, and another file takes its name.
+		await harness.commit((tx) => writeLibrary(tx, 2, (data) => removeFromLibrary(data, 1)), context);
+		await add(named("lease.pdf", "d"));
+
+		const yes = { by: "me@localhost", runs: chosen?.runs ?? null };
+		const result = await tool(LIBRARY_REQUEST_TOOL, yes).execute({}, toolApi(harness, id), context);
+		assert.ok("output" in result);
+		const listed = (await harness.snapshot(Files, id, context))?.files ?? [];
+		assert.deepEqual(listed.map(workspacePath), ["library/quote.pdf"]);
+		const [said] = result.output ?? [];
+		assert.equal(
+			said?.type === "text" && said.text,
+			[
+				"The person allows library/quote.pdf in this conversation: it is in library/ in your directory before your next command.",
+				"They do not allow library/will.pdf: go on without it.",
+				"The library no longer has library/lease.pdf: go on without it.",
+			].join("\n"),
+		);
+		const outcome = grantedOf({ ...asked.shown, ...(result.details as object) }, chosen?.choice);
+		assert.ok(outcome);
+		assert.equal(
+			grantLine(outcome, new Map(), "en"),
+			"Allowed: library/quote.pdf\nNot allowed: library/will.pdf\nNo longer in the documents: library/lease.pdf",
 		);
 	});
+});
+
+test("a request waits for the person, whose yes brings the files they left ticked into the conversation", async () => {
+	const rules = libraryApprovals(() => app.harness);
+	const app = await asking([notesExtension(notesNeeds), libraryExtension({ allowed })], rules);
+	await app.harness.commit(
+		(tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, lease, page(), "separate").data),
+		context,
+	);
+	const paths = ["library/lease.pdf"];
+	const listed = async () =>
+		((await app.harness.snapshot(Files, app.root.id, context))?.files ?? []).map(workspacePath);
+	assert.deepEqual(await app.card(LIBRARY_REQUEST_TOOL, { paths }), { paths });
+	assert.deepEqual(await listed(), []);
+	assert.equal(await app.decide(LIBRARY_REQUEST_TOOL, "once", paths), "sent");
+	const { text: said, isError, details } = await app.result();
+	assert.ok(!isError);
+	assert.match(said, /^The person allows library\/lease\.pdf in this conversation/);
+	assert.deepEqual(details, { paths, asked: { answer: "once", by: "ann@family" } });
+	assert.deepEqual(await listed(), paths);
+	// Asked for again, it is there already: nobody is asked.
+	const again = await app.call(LIBRARY_REQUEST_TOOL, { paths });
+	assert.ok(!again.result.isError);
+	assert.match(JSON.stringify(again.result.content), /may read library\/lease\.pdf already/);
+	await app.close();
 });
 
 test("a project's file asked for as the conversation leaves the project does not open", async () => {
@@ -614,7 +627,7 @@ test("an open request card offers each file ticked with what it is, and says whe
 		GrantCard({
 			call,
 			paths: ["library/lease.pdf"],
-			draw: { answer: { call: "call-9", allowed: [], refused: ["library/lease.pdf"] }, files, web: false },
+			draw: { answer: { allowed: [], refused: ["library/lease.pdf"] }, files, web: false },
 			language: "fr",
 		}),
 	);
@@ -622,7 +635,7 @@ test("an open request card offers each file ticked with what it is, and says whe
 	assert.doesNotMatch(closed, /<form/);
 	assert.match(closed, /Mamilou demande à lire des documents/);
 	assert.equal(
-		grantLine({ call: "call-9", allowed: ["library/lease.pdf"], refused: ["library/x.pdf"] }, files, "en"),
+		grantLine({ allowed: ["library/lease.pdf"], refused: ["library/x.pdf"] }, files, "en"),
 		"Allowed: lease.pdf\nNot allowed: library/x.pdf",
 	);
 });

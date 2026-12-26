@@ -5,6 +5,7 @@
 import { type ConversationId, createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
+import { allowed } from "../extensions/approvals/gate.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
 import { APPS_EXTENSION, FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
@@ -130,7 +131,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		tail.push(install(workspaceExtension(workspaceNeeds(store))));
 		// The libraries are read in the sandbox, so they exist only with one (`library.ts`); a chat started without the
 		// library removes this extension from its agent.
-		library = install(libraryExtension());
+		library = install(libraryExtension({ allowed }));
 		tail.push(library);
 	}
 	if (skills.length > 0) {

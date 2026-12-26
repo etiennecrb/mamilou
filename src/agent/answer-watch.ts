@@ -19,9 +19,8 @@ import type { recaps } from "../extensions/conversations/recap.ts";
 import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
 import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
-import { byOf, openCall, openProposals, turnEnd } from "../extensions/conversations/transcript.ts";
+import { byOf, openProposals, turnEnd } from "../extensions/conversations/transcript.ts";
 import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
-import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { Asking } from "../extensions/questions/ask.ts";
 import { offersRunTools, ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
@@ -85,10 +84,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (conversation === undefined) {
 			return false;
 		}
-		return (
-			(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) !== undefined ||
-			(await openProposals(conversation, ROUTINE_PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
-		);
+		return (await openProposals(conversation, ROUTINE_PROPOSAL_TOOLS)).some((proposal) => proposal.call === call);
 	}
 
 	/**

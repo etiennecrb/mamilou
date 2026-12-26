@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { CALENDAR_PROPOSAL_TOOLS, CREATE_MAX } from "../../extensions/calendar/calendar-model.ts";
+import { LIBRARY_REQUEST_TOOL } from "../../extensions/library/library.ts";
 import { QUESTIONS_MAX, type Reply } from "../../extensions/questions/ask.ts";
 import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
 
@@ -60,8 +61,8 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// An answer to a request to read the library: the files ticked, allowed or not. The app lists those it allows for the
-	// conversation before the answer goes, never the model. A request no longer open is a conflict, as for a question.
+	// An answer to a request to read the library: the files ticked, allowed or not. The call that waits then
+	// lists those of the card for the conversation, never what the model says next. A request no longer open is a conflict, as for a question.
 	app.post(
 		"/c/:id/grants",
 		onConversation(async (c, conversation) => {
@@ -77,7 +78,8 @@ export function cardRoutes(app: Hono<Env>): void {
 			) {
 				return c.text("Bad answer", 400);
 			}
-			const result = await me(c).grant(conversation, call, paths as string[], decision === "allow", languageOf(c));
+			const answer = decision === "allow" ? "once" : "refuse";
+			const result = await me(c).approve(conversation, call, LIBRARY_REQUEST_TOOL, answer, paths as string[]);
 			return result === "closed" ? c.text("Request closed", 409) : c.body(null, 204);
 		}),
 	);

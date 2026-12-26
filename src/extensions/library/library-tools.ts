@@ -1,15 +1,20 @@
 // The libraries as conversations reach them: which a conversation reads (`librariesOf`), the model's tools that open
-// a file or ask for one, and what a project collects from its conversations. Their stored lists, the cards and the
+// a file or ask for one, what the person is asked first (`libraryApprovals`), and what a project collects from its
+// conversations. Their stored lists, the cards and the
 // text the model reads of them are library.ts's, which the interface reads without reaching the notes' or threads'
 // storage.
 
 import type { Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
 	type ConversationId,
 	defineExtension,
 	defineTool,
 	type Extension,
+	type JsonObject,
 	section,
+	type ToolExecutionApi,
+	type ToolExecutionResult,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
@@ -19,7 +24,6 @@ import { Files, type StoredFile } from "../conversations/files.ts";
 import { audienceOf, Thread, threadState } from "../conversations/threads.ts";
 import type { Source } from "../notes/note-model.ts";
 import { Notes, notesFor, projectNote, readNotes } from "../notes/notes.ts";
-import { showCard } from "../questions/ask.ts";
 import {
 	addToLibrary,
 	emptyLibrary,
@@ -40,6 +44,7 @@ import {
 	type LibraryOpenDetails,
 	type LibraryRequestDetails,
 	libraryPrompt,
+	pathsIn,
 	REQUEST_MAX,
 	type Reader,
 	requestedFiles,
@@ -47,6 +52,7 @@ import {
 	resolve,
 	writeLibrary,
 } from "./library.ts";
+import type { LibraryNeeds } from "./library-needs.ts";
 
 /**
  * The libraries conversation `id` reads, as they are now: the family's, and its project's when the conversation's
@@ -173,58 +179,130 @@ const openFiles = defineTool({
 	},
 });
 
-const requestFiles = defineTool({
-	name: LIBRARY_REQUEST_TOOL,
-	description: [
-		"Ask the person to let this conversation read files of the family's library: a card shows them which, and they allow them or not.",
-		"Say in a sentence why you need them before you call it. This ends your turn: their answer comes as their next message, and the files they allowed are then in library/ in your directory.",
-		`A project's files need no request: open them with ${LIBRARY_OPEN_TOOL}.`,
-	].join(" "),
-	parameters: obj(
-		{
-			paths: arr(str(), { description: PATHS_DESCRIPTION, minItems: 1, maxItems: REQUEST_MAX }),
+/** The files a card shows, by the library's note and their id there: a file added since under a name is another one. */
+type AskedFiles = { note: number; files: { id: number; path: string }[] };
+
+/** What a request gives once allowed: of the files its card showed, those at the paths the person left ticked. */
+type AllowedFiles = AskedFiles & { picked: string[] };
+
+/**
+ * How a request asks the person first, by its tool's name, for the app to hold its calls by: always, and for one call
+ * at a time. The card shows the files asked for that the library has, and the person picks them by their paths. `read`
+ * gives what is stored, once a call asks.
+ */
+export function libraryApprovals(read: () => Reader) {
+	const rule = {
+		atLeast: "ask" as const,
+		/** What the library has of the paths asked for, an error for none of them. It gives nothing. */
+		prepare: async (args: unknown, { conversation }: { conversation: ConversationId }, context: Context) => {
+			const libraries = await librariesOf(read(), conversation, context);
+			const files = requestedFiles(libraries, args);
+			const note = libraries.family?.note;
+			if (files.length === 0 || note === undefined) {
+				throw new LibraryError(
+					`The family's library has no ${requestedPaths(args).join(", ")}: the index gives its files' paths. A project's files open with ${LIBRARY_OPEN_TOOL}.`,
+				);
+			}
+			const paths = files.map(({ path }) => path);
+			const granted = grantedIn((await read().snapshot(Files, conversation, context))?.files ?? []);
+			if (files.every(({ file }) => granted.has(`${note}/${file.id}`))) {
+				return {
+					said: `This conversation may read ${paths.join(", ")} already: open it with ${LIBRARY_OPEN_TOOL}.`,
+					failed: false,
+				};
+			}
+			const runs: AskedFiles = { note, files: files.map(({ path, file }) => ({ id: file.id, path })) };
+			return { shown: { paths } satisfies LibraryRequestDetails as JsonObject, runs: runs as JsonValue };
 		},
-		{ open: true },
-	),
-	// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
-	callers: ["model"],
-	// It only shows what the call holds: running it again shows the same card.
-	replay: "safe",
-	execute: async (args, api, context) => {
-		const libraries = await librariesOf(api, api.conversationId, context);
-		const files = requestedFiles(libraries, args);
-		if (files.length === 0) {
-			throw new LibraryError(
-				`The family's library has no ${requestedPaths(args).join(", ")}: the index gives its files' paths. A project's files open with ${LIBRARY_OPEN_TOOL}.`,
-			);
-		}
-		const listed = (await api.snapshot(Files, api.conversationId, context))?.files ?? [];
-		const granted = grantedIn(listed);
-		const note = libraries.family?.note ?? 0;
-		if (files.every(({ file }) => granted.has(`${note}/${file.id}`))) {
-			return {
-				output: [
-					{
-						type: "text",
-						text: `This conversation may read ${files.map(({ path }) => path).join(", ")} already: open it with ${LIBRARY_OPEN_TOOL}.`,
-					},
-				],
-			};
-		}
-		return showCard(
-			api,
-			"The person sees your request in a card. Their answer comes as their next message.",
-			{ paths: files.map(({ path }) => path) } satisfies LibraryRequestDetails,
-			context,
+		/** The files picked of those shown; `undefined` when none is, which is a no. */
+		choose: (runs: JsonValue, choice: JsonValue | undefined) => {
+			const asked = runs as AskedFiles;
+			const chosen = new Set(pathsIn(choice));
+			const picked = asked.files.map(({ path }) => path).filter((path) => chosen.has(path));
+			return picked.length === 0
+				? undefined
+				: { runs: { ...asked, picked } satisfies AllowedFiles as JsonValue, choice: picked };
+		},
+	};
+	return { [LIBRARY_REQUEST_TOOL]: rule };
+}
+
+/** Give conversation `api.conversationId` the files allowed, and say which it has, and which it does not and why. */
+async function give(
+	{ note, files, picked }: AllowedFiles,
+	api: ToolExecutionApi,
+	context: Context,
+): Promise<ToolExecutionResult> {
+	const { family } = await librariesOf(api, api.conversationId, context);
+	const listed = family?.note === note ? family.data.files : [];
+	const found = files.map(({ id, path }) => ({ path, file: listed.find((file) => file.id === id) }));
+	const chosen = new Set(picked);
+	const given = found.flatMap(({ path, file }) => (file !== undefined && chosen.has(path) ? [{ path, file }] : []));
+	await api.commit(
+		(tx) =>
+			grantFiles(
+				tx,
+				api.conversationId,
+				given.map(({ file }) => grantOf(file, note, "library")),
+			),
+		context,
+	);
+	const gone = found.filter(({ file }) => file === undefined).map(({ path }) => path);
+	const refused = found.filter(({ path, file }) => file !== undefined && !chosen.has(path)).map(({ path }) => path);
+	const lines: string[] = [];
+	if (given.length > 0) {
+		lines.push(
+			`The person allows ${given.map(({ path }) => path).join(", ")} in this conversation: it is in library/ in your directory before your next command.`,
 		);
-	},
-});
+	}
+	if (refused.length > 0) {
+		lines.push(`They do not allow ${refused.join(", ")}: go on without it.`);
+	}
+	if (gone.length > 0) {
+		lines.push(`The library no longer has ${gone.join(", ")}: go on without it.`);
+	}
+	return {
+		output: [{ type: "text", text: lines.join("\n") }],
+		...(gone.length === 0 ? {} : { details: { gone } }),
+	};
+}
+
+/** The tool that asks for files of the family's library, and gives the conversation the ones allowed. */
+const requestFiles = ({ allowed }: Pick<LibraryNeeds, "allowed">) =>
+	defineTool({
+		name: LIBRARY_REQUEST_TOOL,
+		description: [
+			"Ask the person to let this conversation read files of the family's library: a card shows them which, and they allow them or not.",
+			"Say in a sentence why you need them before you call it. The call waits for their answer, and the files they allowed are then in library/ in your directory.",
+			`A project's files need no request: open them with ${LIBRARY_OPEN_TOOL}.`,
+		].join(" "),
+		parameters: obj(
+			{
+				paths: arr(str(), { description: PATHS_DESCRIPTION, minItems: 1, maxItems: REQUEST_MAX }),
+			},
+			{ open: true },
+		),
+		// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
+		callers: ["model"],
+		// Giving a file again is idempotent: running it twice lists nothing twice.
+		replay: "safe",
+		execute: async (_args, api, context) => {
+			const yes = await allowed(api, context);
+			if (yes === undefined) {
+				return {
+					output: [{ type: "text", text: "Nobody allowed this request, so this conversation got no file." }],
+					isError: true,
+				};
+			}
+			return give(yes.runs as AllowedFiles, api, context);
+		},
+	});
 
 /**
  * The `library` section and the two library tools. Installed only with a sandbox, where the files are read; a
  * conversation started without the library has it removed from its agent.
  */
-export function libraryExtension(): Extension {
+export function libraryExtension(needs: Pick<LibraryNeeds, "allowed">): Extension {
 	return defineExtension({
 		name: LIBRARY_EXTENSION,
 		sections: [
@@ -232,7 +310,7 @@ export function libraryExtension(): Extension {
 				libraryPrompt(await librariesOf(input.read, input.conversationId, context)),
 			),
 		],
-		tools: [openFiles, requestFiles],
+		tools: [openFiles, requestFiles(needs)],
 	});
 }
 

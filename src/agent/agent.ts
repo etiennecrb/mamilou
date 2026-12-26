@@ -65,6 +65,7 @@ import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { jobClocks } from "../extensions/jobs/clocks.ts";
 import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
+import { libraryApprovals } from "../extensions/library/library-tools.ts";
 import type { Source } from "../extensions/notes/note-model.ts";
 import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { summaryTidier } from "../extensions/notes/project-summary.ts";
@@ -272,7 +273,7 @@ export async function openAgent(
 	}
 	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
 	const calendar = { client: () => host.calendar(), timeZone: config.timeZone };
-	const rules: ApprovalsNeeds["rules"] = { ...calendarApprovals(calendar) };
+	const rules: ApprovalsNeeds["rules"] = { ...calendarApprovals(calendar), ...libraryApprovals(() => harness) };
 	const host = connectorHost({
 		registry,
 		head,
@@ -602,13 +603,13 @@ export async function openAgent(
 			conversation === undefined ? costs.capFor(person) : limitOn(conversation, () => person),
 		charge: costs.chargeService,
 	});
-	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
+	// What a person does with the libraries (`librarian.ts`).
 	const libraries = librarian({
 		harness,
 		store,
 		extensions: { library },
 		select: keeper.select,
-		conversations: { threadOf, readThread, describeUpload, sendDecision, withheld },
+		conversations: { threadOf, readThread, describeUpload },
 	});
 	// A new chat's conversation, opened with its first message (`new-chats.ts`).
 	const { start } = newChats({
@@ -904,8 +905,6 @@ export async function openAgent(
 			 */
 			start: (message: OutgoingMessage, requestId: string, language: Language, options: NewChat = {}) =>
 				start(message, requestId, language, options, person),
-			grant: (conversation: Conversation, call: string, paths: readonly string[], allow: boolean, language: Language) =>
-				libraries.grant(conversation, call, paths, allow, language, person),
 			/**
 			 * Answer the card of a call of `tools`, or of one of them, that waits in a conversation they write in: allow it once, with
 			 * what they picked on the card (`choice`), allow the tool for the rest of the conversation, or refuse.

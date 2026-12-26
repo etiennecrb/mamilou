@@ -1,6 +1,6 @@
 // What a person does with the libraries (`library.ts`), which the interface calls Documents: a page's changes to their
-// files, what a conversation's panel shows of them, the composer's switch that gives a conversation the library or
-// takes it away, and the family's files a person allows a conversation on a request's card.
+// files, what a conversation's panel shows of them, and the composer's switch that gives a conversation the library or
+// takes it away.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
@@ -15,29 +15,20 @@ import type { Language } from "../../shared/language.ts";
 import { Allowed } from "../connectors/connector-model.ts";
 import type { Connectors } from "../connectors/connectors.ts";
 import { BadFile, Files, removedKey, type StoredFile, type Upload } from "../conversations/files.ts";
-import type { Messenger } from "../conversations/messaging.ts";
 import { readable, type ThreadState } from "../conversations/threads.ts";
-import { openCall, sentBefore } from "../conversations/transcript.ts";
 import type { NotesData, Source } from "../notes/note-model.ts";
 import { readNotes } from "../notes/notes.ts";
-import { GRANT, type GrantData } from "../questions/ask.ts";
 import {
 	type AddMode,
 	addToLibrary,
 	emptyLibrary,
 	familyNote,
-	grantFiles,
-	grantOf,
-	LIBRARY_REQUEST_TOOL,
 	Library,
 	type LibraryData,
 	LibraryError,
-	type LibraryRequestDetails,
 	libraryNote,
 	ownsLibrary,
 	removeFromLibrary,
-	requestedFiles,
-	requestedPaths,
 	restoreLibraryVersion,
 	setDescription,
 	takesLibraryAway,
@@ -88,12 +79,12 @@ type LibrarianDeps = {
 		readThread(id: ConversationId, person: string): Promise<ThreadState>;
 		/** A stored file named for a message or a library; BadFile when it is not stored. */
 		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
-	} & Pick<Messenger, "sendDecision" | "withheld">;
+	};
 };
 
 export function librarian(deps: LibrarianDeps) {
 	const { harness, store, extensions, select } = deps;
-	const { threadOf, readThread, describeUpload, sendDecision, withheld } = deps.conversations;
+	const { threadOf, readThread, describeUpload } = deps.conversations;
 
 	/** Whether conversation `id` reads the library: it does, unless it was started without it, or there is no sandbox. */
 	async function libraryAccess(id: ConversationId): Promise<boolean> {
@@ -115,79 +106,9 @@ export function librarian(deps: LibrarianDeps) {
 		await harness.commit((tx) => select(tx, conversation.id, new Map([[library, on]])), context);
 	}
 
-	/**
-	 * Answer a request to read the family library's files: the files the person allowed (`paths`, of those the
-	 * request asks for, and none when they refused) are listed in the conversation's files first, so its workspace gets
-	 * them, then their answer is its next message, which the model reads as text, with the files its card offered that
-	 * left the library meanwhile. Only an open request takes one, once: the request ID is the call's.
-	 */
-	async function grant(
-		conversation: Conversation,
-		call: string,
-		paths: readonly string[],
-		allow: boolean,
-		language: Language,
-		person: string,
-	): Promise<"sent" | "closed"> {
-		const requestId = `grant:${call}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
-			return "sent";
-		}
-		const asked = await openCall(conversation, call, LIBRARY_REQUEST_TOOL);
-		const libraries = await librariesOf(harness, conversation.id, context);
-		const family = libraries.family;
-		if (asked === undefined || family === undefined) {
-			return "closed";
-		}
-		// Nothing is allowed while a limit keeps the answer from the model: the card waits for it to be raised.
-		if (await withheld(conversation, person, requestId)) {
-			return "sent";
-		}
-		const card = (asked.details as LibraryRequestDetails | undefined) ?? { paths: requestedPaths(asked.arguments) };
-		const requested = requestedFiles(libraries, card);
-		const gone = card.paths.filter((path) => requestedFiles(libraries, { paths: [path] }).length === 0);
-		const chosen = new Set(paths);
-		const allowed = allow ? requested.filter(({ path }) => chosen.has(path)) : [];
-		const refused = requested.filter((file) => !allowed.includes(file));
-		await harness.commit(
-			(tx) =>
-				grantFiles(
-					tx,
-					conversation.id,
-					allowed.map(({ file }) => grantOf(file, family.note, "library")),
-				),
-			context,
-		);
-		const data: GrantData = {
-			call,
-			allowed: allowed.map(({ path }) => path),
-			refused: refused.map(({ path }) => path),
-			...(gone.length === 0 ? {} : { gone }),
-			by: person,
-		};
-		const lines: string[] = [];
-		if (data.allowed.length > 0) {
-			lines.push(
-				`I allow ${data.allowed.join(", ")} in this conversation: it is in library/ in your directory before your next command.`,
-			);
-		}
-		if (data.refused.length > 0) {
-			lines.push(`I do not allow ${data.refused.join(", ")}: go on without it.`);
-		}
-		if (gone.length > 0) {
-			lines.push(`The library no longer has ${gone.join(", ")}: go on without it.`);
-		}
-		return sendDecision(conversation, person, language, {
-			requestId,
-			text: lines.join("\n"),
-			entry: { kind: GRANT, data },
-		});
-	}
-
 	return {
 		/** Give a conversation the library, or take it away. */
 		setAccess: setLibraryAccess,
-		grant,
 		/**
 		 * What `person` does with the libraries they read: the family's, which everyone fills on the Documents page and
 		 * from a conversation's files, their projects' and the family's projects', which their conversations fill. Each

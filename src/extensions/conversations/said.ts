@@ -7,7 +7,7 @@ import type { Language } from "../../shared/language.ts";
 import { withoutContext } from "../../shared/text.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../cliquet-apps/apps-model.ts";
-import { ANSWER, type AnswerData, answerLine, GRANT, type GrantData } from "../questions/ask.ts";
+import { ANSWER, type AnswerData, answerLine } from "../questions/ask.ts";
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
@@ -60,7 +60,7 @@ export const inputOf = ({ entry, content }: Extract<InboxItem, { content: unknow
 
 /**
  * What the person said with an input, for a notice that quotes it, in their words or the page's: a message's text, the
- * options picked on a card, the files or the events it was about, a routine's title.
+ * options picked on a card, the events it was about, a routine's title.
  */
 export function quoteOf({ entry, content }: Input, _language: Language): string {
 	switch (entry?.kind) {
@@ -68,10 +68,6 @@ export function quoteOf({ entry, content }: Input, _language: Language): string 
 			return summaryOf(entry.data as MessageData);
 		case ANSWER:
 			return (entry.data as AnswerData).answers.map(answerLine).join(" · ");
-		case GRANT: {
-			const { allowed, refused, gone = [] } = entry.data as GrantData;
-			return [...allowed, ...refused, ...gone].join(", ");
-		}
 		case CALENDAR_ANSWER:
 			return (entry.data as CalendarAnswerData).events.map((event) => event.title).join(", ");
 		case ROUTINE_MESSAGE:

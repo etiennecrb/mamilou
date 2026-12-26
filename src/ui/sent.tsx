@@ -14,8 +14,9 @@ import {
 	pickedOf,
 } from "../extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
+import { GRANT, type GrantData, grantedOf, LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { nameOf } from "../extensions/people/people.ts";
-import { ANSWER, type AnswerData, GRANT, type GrantData, REPLIED } from "../extensions/questions/ask.ts";
+import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts";
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
@@ -80,6 +81,10 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 				: undefined;
 			if (changes !== undefined) {
 				return said(data.by, calendarLine(changes, language));
+			}
+			const files = data.tool === LIBRARY_REQUEST_TOOL ? grantedOf(details, data.choice) : undefined;
+			if (files !== undefined) {
+				return said(data.by, grantLine(files, draw.files, language));
 			}
 			return said(data.by, approvalLine(data, language, draw.labels, draw.asked.get(data.call)?.arguments));
 		}
