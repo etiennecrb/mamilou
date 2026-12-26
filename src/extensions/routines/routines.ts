@@ -195,6 +195,9 @@ export const RoutineRuns = defineDocFamily<{ runs: Run[] } & Erasable, null>({
 	checkpointWhen: wholeOnErasure(20),
 });
 
+/** The kinds of the documents the routines and their latest runs are in. */
+export const ROUTINES_KEPT_IN: readonly string[] = [Routines.definition.kind, RoutineRuns.definition.kind];
+
 /**
  * Forget conversations `ids` in the routines and their runs (`forgetConversations` in `forget.ts`). A routine no
  * longer names the conversation it was proposed in (`from`): no call of a deleted conversation runs again, so nothing

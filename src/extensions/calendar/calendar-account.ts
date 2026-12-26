@@ -23,6 +23,9 @@ export const CalendarAccount = defineDoc<StoredAccount>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say which account the calendar is read with. */
+export const ACCOUNT_KEPT_IN: readonly string[] = [CalendarAccount.definition.kind];
+
 /** What the key is sealed for: a key sealed for anything else does not open here. Fixed, since the ones kept say it. */
 const KEY_PURPOSE = "connector-key:calendar";
 

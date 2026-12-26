@@ -48,6 +48,9 @@ export const ModelChoice = defineDoc<ModelChoiceData>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say which model is picked for a conversation. */
+export const MODEL_KEPT_IN: readonly string[] = [ModelChoice.definition.kind];
+
 /** A name that is no entry of MODELS, asked for by a page: a forged or stale request. */
 export class UnknownEntry extends Error {}
 

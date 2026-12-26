@@ -142,6 +142,9 @@ export const Catalog = defineDoc<CatalogState>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say what the catalog has. */
+export const CATALOG_KEPT_IN: readonly string[] = [Catalog.definition.kind];
+
 /** The catalog as it is now, outside any commit. */
 export async function readCatalog(read: Pick<Harness, "snapshot">, context: Context): Promise<CatalogState> {
 	return (await read.snapshot(Catalog, context)) ?? Catalog.definition.initial();

@@ -92,6 +92,9 @@ export const Notes = defineDoc<NotesData>({
 	checkpointWhen: wholeOnErasure(50),
 });
 
+/** The kinds of the documents the notes are in. */
+export const NOTES_KEPT_IN: readonly string[] = [Notes.definition.kind];
+
 type History = { versions: Version[]; erasures: number };
 
 /** One note's past versions, oldest first, by the note's id. */
@@ -122,6 +125,9 @@ export const NoteHistory = defineDocFamily<History, null>({
 	},
 	checkpointWhen: wholeOnErasure(20),
 });
+
+/** The kinds of the documents the notes' past versions are in. */
+export const VERSIONS_KEPT_IN: readonly string[] = [NoteHistory.definition.kind];
 
 /**
  * The notes a conversation read, showed or changed, by id, as it last saw each, so that the next message can tell its

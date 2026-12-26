@@ -10,23 +10,23 @@ import {
 	LiveDoc,
 	type LiveState,
 } from "@earendil-works/pi-durable";
-import { Allowances } from "../extensions/approvals/allowances.ts";
+import { ALLOWANCES_KEPT_IN } from "../extensions/approvals/allowances.ts";
 import { approvalCalls } from "../extensions/approvals/cards.ts";
-import { Modes } from "../extensions/approvals/modes.ts";
-import { CalendarAccount } from "../extensions/calendar/calendar-account.ts";
-import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
-import { Catalog } from "../extensions/connectors/catalog-model.ts";
+import { MODES_KEPT_IN } from "../extensions/approvals/modes.ts";
+import { ACCOUNT_KEPT_IN } from "../extensions/calendar/calendar-account.ts";
+import { APPS_KEPT_IN } from "../extensions/cliquet-apps/apps-model.ts";
+import { CATALOG_KEPT_IN } from "../extensions/connectors/catalog-model.ts";
 import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
-import { Connections, SignInsDoc, Switches } from "../extensions/connectors/connector-model.ts";
-import { Files } from "../extensions/conversations/files.ts";
+import { CONNECTIONS_KEPT_IN, SWITCHES_KEPT_IN } from "../extensions/connectors/connector-model.ts";
+import { FILES_KEPT_IN } from "../extensions/conversations/files.ts";
 import { isMessageEntry } from "../extensions/conversations/message-model.ts";
-import { ModelChoice } from "../extensions/conversations/model-choice.ts";
-import { Thread, Title } from "../extensions/conversations/threads.ts";
-import { Library } from "../extensions/library/library.ts";
-import { NoteHistory, Notes } from "../extensions/notes/notes.ts";
-import { People } from "../extensions/people/people.ts";
+import { MODEL_KEPT_IN } from "../extensions/conversations/model-choice.ts";
+import { THREADS_KEPT_IN } from "../extensions/conversations/threads.ts";
+import { LIBRARIES_KEPT_IN } from "../extensions/library/library.ts";
+import { NOTES_KEPT_IN, VERSIONS_KEPT_IN } from "../extensions/notes/notes.ts";
+import { PEOPLE_KEPT_IN } from "../extensions/people/people.ts";
 import { questionCalls } from "../extensions/questions/ask.ts";
-import { RoutineRuns, Routines } from "../extensions/routines/routines.ts";
+import { ROUTINES_KEPT_IN } from "../extensions/routines/routines.ts";
 
 /**
  * The documents the sidebar and a page's chrome draw. The notes are among them: the notes deleting a thread leaves as
@@ -34,14 +34,13 @@ import { RoutineRuns, Routines } from "../extensions/routines/routines.ts";
  * and whether the chat reads it.
  */
 const CHROME_KINDS: ReadonlySet<string> = new Set([
-	Title.definition.kind,
-	Thread.definition.kind,
+	...THREADS_KEPT_IN,
 	questionCalls.keptIn,
 	approvalCalls.keptIn,
-	Notes.definition.kind,
-	Library.definition.kind,
+	...NOTES_KEPT_IN,
+	...LIBRARIES_KEPT_IN,
 	AgentDoc.definition.kind,
-	People.definition.kind,
+	...PEOPLE_KEPT_IN,
 ]);
 
 export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subscribe">) {
@@ -124,30 +123,26 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 			 */
 			subscribeConversation: (id: ConversationId, listener: () => void) =>
 				subscribeDocuments(
-					[Files, Switches, Allowances, ModelChoice].map(({ definition }) => definition.kind),
+					[...FILES_KEPT_IN, ...SWITCHES_KEPT_IN, ...ALLOWANCES_KEPT_IN, ...MODEL_KEPT_IN],
 					listener,
 					id,
 				),
 			/** Call `listener` when the family's apps' list is stored. */
-			subscribeApps: (listener: () => void) => subscribeDocuments([AppsDoc.definition.kind], listener),
+			subscribeApps: (listener: () => void) => subscribeDocuments(APPS_KEPT_IN, listener),
 			/** Call `listener` when what the catalog's page shows is stored, and again once it is in use. */
 			subscribeCatalog: (listener: () => void) =>
-				subscribeInstalled(
-					[Catalog, CalendarAccount, Modes].map(({ definition }) => definition.kind),
-					listener,
-				),
+				subscribeInstalled([...CATALOG_KEPT_IN, ...ACCOUNT_KEPT_IN, ...MODES_KEPT_IN], listener),
 			/** Call `listener` when what a composer offers changes: the catalog, who connected what, and what each chose. */
 			subscribeConnectors: (listener: () => void) =>
 				subscribeInstalled(
-					[Catalog, CalendarAccount, Connections, SignInsDoc, Modes].map(({ definition }) => definition.kind),
+					[...CATALOG_KEPT_IN, ...ACCOUNT_KEPT_IN, ...CONNECTIONS_KEPT_IN, ...MODES_KEPT_IN],
 					listener,
 				),
 			/** Call `listener` when a routine or its runs are stored. */
-			subscribeRoutines: (listener: () => void) =>
-				subscribeDocuments([Routines.definition.kind, RoutineRuns.definition.kind], listener),
+			subscribeRoutines: (listener: () => void) => subscribeDocuments(ROUTINES_KEPT_IN, listener),
 			/** Call `listener` when a note, its history or a library is stored. */
 			subscribeNotes: (listener: () => void) =>
-				subscribeDocuments([Notes.definition.kind, NoteHistory.definition.kind, Library.definition.kind], listener),
+				subscribeDocuments([...NOTES_KEPT_IN, ...VERSIONS_KEPT_IN, ...LIBRARIES_KEPT_IN], listener),
 		},
 	};
 }

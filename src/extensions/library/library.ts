@@ -121,6 +121,9 @@ export const Library = defineDocFamily<LibraryData, null>({
 	checkpointWhen: wholeOnErasure(20),
 });
 
+/** The kinds of the documents that list what the libraries have. */
+export const LIBRARIES_KEPT_IN: readonly string[] = [Library.definition.kind];
+
 /** A library with no file yet, as one starts. */
 export function emptyLibrary(): LibraryData {
 	return { next: 1, files: [] };

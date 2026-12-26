@@ -107,6 +107,9 @@ export const AppsDoc = defineDoc<KeptApps>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that list the apps, and those each person hid. */
+export const APPS_KEPT_IN: readonly string[] = [AppsDoc.definition.kind];
+
 /**
  * Take the apps that are `gone` out of every list `doc` keeps: the family's, each person's own, and those hidden, so a
  * new app of the same name is not hidden.

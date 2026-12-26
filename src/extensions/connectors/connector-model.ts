@@ -85,6 +85,9 @@ export const SignInsDoc = defineDoc<SignInsData>({
 	checkpointWhen: () => true,
 });
 
+/** The kinds of the documents that say who connected what, and what each person turned on or off for themselves. */
+export const CONNECTIONS_KEPT_IN: readonly string[] = [Connections.definition.kind, SignInsDoc.definition.kind];
+
 /**
  * The key `person` typed for `connector`, sealed, when their connection to it is one: `undefined` for a sign-in or
  * none.
@@ -212,6 +215,9 @@ export const Switches = defineDoc<SwitchesData>({
 	initial: () => ({ connectors: {} }),
 	checkpointWhen: () => true,
 });
+
+/** The kinds of the documents that say what someone turned on or off in a conversation. */
+export const SWITCHES_KEPT_IN: readonly string[] = [Switches.definition.kind];
 
 /** Inside the commit that makes conversation `to` a version of `from`, give it the switches `from` has now. */
 export async function copySwitches(tx: Tx, from: ConversationId, to: ConversationId): Promise<void> {
