@@ -14,8 +14,8 @@ import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/not
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { nameOf, People } from "../extensions/people/people.ts";
 import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
+import { sentLine } from "../shared/zone.ts";
 import type { openCards } from "./open-cards.ts";
-import { sentLine } from "./tools.ts";
 
 const context = BACKGROUND_CONTEXT;
 

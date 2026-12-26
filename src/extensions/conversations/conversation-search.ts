@@ -36,7 +36,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { bool, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { RE2JS } from "re2js";
-import { timeText } from "../../agent/tools.ts";
 import { t } from "../../i18n.ts";
 import {
 	APART,
@@ -53,6 +52,7 @@ import {
 } from "../../shared/grep.ts";
 import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
+import { timeText } from "../../shared/zone.ts";
 import { nameOf, People } from "../people/people.ts";
 import { isMessageEntry, MESSAGE, type MessageData, withheldAt } from "./message-model.ts";
 import { openingTitle, textOfUserEntry } from "./said.ts";
