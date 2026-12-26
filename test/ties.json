@@ -8,9 +8,6 @@
     "usage/charging"
   ],
   "approvals/modes": [
-    "calendar_create",
-    "calendar_delete",
-    "calendar_update",
     "cliquet-apps/apps-service",
     "connectors/catalog-model",
     "connectors/connector-model",
@@ -18,8 +15,6 @@
     "schedule_delete",
     "schedule_propose"
   ],
-  "calendar/calendar": ["questions/ask"],
-  "calendar/calendar-decisions": ["conversations/messaging", "conversations/transcript"],
   "cliquet-apps/apps": ["conversations/conversations"],
   "cliquet-apps/apps-callers": ["conversations/conversations"],
   "cliquet-apps/apps-calls": ["i18n"],

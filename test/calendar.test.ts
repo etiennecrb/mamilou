@@ -1,21 +1,13 @@
 // The family calendar: the service account signs its own tokens and reaches only the configured calendar's events, a
 // listing gives the model local times with their weekday, a proposal is checked and shown as a card that writes
-// nothing, and the person's Approve makes the app write the events they picked, once, which the model then reads.
+// nothing, and the person's Approve lets the call write the events they picked, once, which the model then reads.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ToolCall } from "@earendil-works/pi-ai";
-import {
-	type Conversation,
-	type ConversationId,
-	createRegistry,
-	Harness,
-	type ToolExecutionApi,
-	type ToolRegistration,
-} from "@earendil-works/pi-durable";
-import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import type { Conversation, ToolRegistration } from "@earendil-works/pi-durable";
 import type { Proposal } from "../src/extensions/calendar/calendar-model.ts";
 import type { CalendarClient, GoogleEvent } from "../src/extensions/calendar/google-calendar.ts";
 
@@ -86,19 +78,20 @@ const { viewState } = await import("../src/extensions/conversations/transcript.t
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
 
-const { Asking } = await import("../src/extensions/questions/ask.ts");
-const { CALENDAR_ANSWER, CALENDAR_CREATE_TOOL, CALENDAR_DELETE_TOOL, CALENDAR_LIST_TOOL, CALENDAR_UPDATE_TOOL } =
-	await import("../src/extensions/calendar/calendar-model.ts");
+const { ANSWERED } = await import("../src/extensions/approvals/cards.ts");
+const { CALENDAR_CREATE_TOOL, CALENDAR_DELETE_TOOL, CALENDAR_LIST_TOOL, CALENDAR_UPDATE_TOOL } = await import(
+	"../src/extensions/calendar/calendar-model.ts"
+);
 const { CalendarInputError, changesOf, instantOf, writeOf } = await import(
 	"../src/extensions/calendar/calendar-events.ts"
 );
 const { calendarExtension } = await import("../src/extensions/calendar/calendar.ts");
-const { decisionText, writeProposal } = await import("../src/extensions/calendar/calendar-decisions.ts");
+const { calendarApprovals, changeText, writeProposal } = await import("../src/extensions/calendar/calendar-changes.ts");
 const { CalendarError, googleCalendar } = await import("../src/extensions/calendar/google-calendar.ts");
 const { cardOf, isStep } = await import("../src/extensions/conversations/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { CalendarCard, calendarLine } = await import("../src/ui/calendar.tsx");
-const { isBusy } = await import("../src/agent/open-cards.ts");
+const { isBusy, withAsked } = await import("../src/agent/open-cards.ts");
 const { Entries } = await import("../src/ui/chat.tsx");
 
 const html = async (node: unknown) => String(await (node as { toString(): string | Promise<string> }).toString());
@@ -261,8 +254,18 @@ const swimming: GoogleEvent = {
 /** What a tool sees of the Harness here: its clock, at 31 October 2026, 10:00 UTC. */
 const HALLOWEEN = { now: () => Date.UTC(2026, 9, 31, 10) } as never;
 
+/** What the calendar is given here: `client`, and nobody's yes to a call. */
+const needsOf = (client: CalendarClient) => ({ client: () => client, timeZone: ZONE, allowed: async () => undefined });
+
+/** What tool `name`'s card would show for a call with `args`, which reads the event it changes and writes nothing. */
+async function proposed(client: CalendarClient, name: string, args: unknown): Promise<Proposal> {
+	const { shown } = (await calendarApprovals(needsOf(client))[name]?.prepare(args)) ?? {};
+	assert.ok(shown);
+	return (shown as { proposal: Proposal }).proposal;
+}
+
 function tool(client: CalendarClient, name: string): ToolRegistration {
-	const found = calendarExtension(client, { timeZone: ZONE }).tools?.find((candidate) => candidate.name === name);
+	const found = calendarExtension(needsOf(client)).tools?.find((candidate) => candidate.name === name);
 	assert.ok(found);
 	return found;
 }
@@ -321,157 +324,90 @@ test("an event's text keeps nothing a reader cannot see, read from the calendar 
 		JSON.parse(listed)[0].text.split("\n")[1],
 		'- Wed 2026-11-04 10:00–11:30 · "Dentist" · at Cabinet Martin · id ev1 · notes: Bring the card',
 	);
-	await withConversation(client, async (harness, chat) => {
-		const result = await tool(client, CALENDAR_CREATE_TOOL).execute(
-			{ events: [{ title: `Bake sale${hidden}`, start: "2026-11-20", description: `Cakes${hidden}` }] },
-			toolApi(harness, chat),
-			context,
-		);
-		const [event] = (result.details as { proposal: { events: { title: string; description?: string }[] } }).proposal
-			.events;
-		assert.deepEqual([event?.title, event?.description], ["Bake sale", "Cakes"]);
+	const proposal = await proposed(client, CALENDAR_CREATE_TOOL, {
+		events: [{ title: `Bake sale${hidden}`, start: "2026-11-20", description: `Cakes${hidden}` }],
 	});
+	assert.ok(proposal.action === "create");
+	assert.deepEqual([proposal.events[0]?.title, proposal.events[0]?.description], ["Bake sale", "Cakes"]);
 });
 
-/** A Harness on memory with the calendar's tools, closed after `run`, with a conversation to call them in. */
-async function withConversation(
-	client: CalendarClient,
-	run: (harness: Harness, chat: ConversationId) => Promise<void>,
-) {
-	const registry = createRegistry();
-	registry.install(calendarExtension(client, { timeZone: ZONE }));
-	const { buildModels } = await import("../src/agent/build-models.ts");
-	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
-	try {
-		const chat = await harness.commit(
-			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
-			context,
-		);
-		await run(harness, chat);
-	} finally {
-		await harness.close(context);
-	}
-}
-
-/** What a calendar tool sees of the Harness, as conversation `conversationId` calls it with call `callId`. */
-function toolApi(harness: Harness, conversationId: number, callId = "call-1") {
-	return {
-		conversationId,
-		callId,
-		commit: (change: never, ctx: never) => harness.commit(change, ctx),
-	} as unknown as ToolExecutionApi;
-}
-
-test("a proposal is checked, shown in a card that ends the turn, and writes nothing", async () => {
+test("a proposal is checked whole before anybody sees it, and writes nothing", async () => {
 	const { client, asked } = fakeClient();
-	await withConversation(client, async (harness, chat) => {
-		const create = tool(client, CALENDAR_CREATE_TOOL);
-		const result = await create.execute(
+	const events = [
+		{
+			title: " Swimming ",
+			start: "2026-12-02T18:00:00",
+			end: "2026-12-02T19:00",
+			location: "Piscine",
+			recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+		},
+		{ title: "School holidays", start: "2026-12-19", end: "2027-01-03" },
+		{ title: "Bake sale", start: "2026-11-20" },
+	];
+	assert.deepEqual(await proposed(client, CALENDAR_CREATE_TOOL, { events }), {
+		action: "create",
+		events: [
 			{
-				events: [
-					{
-						title: " Swimming ",
-						start: "2026-12-02T18:00:00",
-						end: "2026-12-02T19:00",
-						location: "Piscine",
-						recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
-					},
-					{ title: "School holidays", start: "2026-12-19", end: "2027-01-03" },
-					{ title: "Bake sale", start: "2026-11-20" },
-				],
+				title: "Swimming",
+				start: "2026-12-02T18:00",
+				end: "2026-12-02T19:00",
+				location: "Piscine",
+				recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
 			},
-			toolApi(harness, chat, "call-7"),
-			context,
-		);
-		assert.equal(result.control?.terminate, true, "the proposal ends the turn, as a question does");
-		assert.deepEqual(result.details, {
-			proposal: {
-				action: "create",
-				events: [
-					{
-						title: "Swimming",
-						start: "2026-12-02T18:00",
-						end: "2026-12-02T19:00",
-						location: "Piscine",
-						recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
-					},
-					{ title: "School holidays", start: "2026-12-19", end: "2027-01-03" },
-					{ title: "Bake sale", start: "2026-11-20", end: "2026-11-20" },
-				],
-			},
-		});
-		assert.equal((await harness.snapshot(Asking, chat, context))?.call, "call-7");
-		assert.deepEqual(asked.inserted, [], "nothing is written before the person approves");
-
-		const refused = async (event: Record<string, unknown>, why: RegExp) =>
-			assert.rejects(create.execute({ events: [event] }, toolApi(harness, chat), context), (error: Error) => {
-				assert.ok(error instanceof CalendarInputError);
-				assert.match(error.message, why);
-				return true;
-			});
-		await refused({ title: "Call", start: "2026-11-20T10:00" }, /needs an end/);
-		await refused({ title: "Trip", start: "2026-11-20", end: "2026-11-22T10:00" }, /both as days/);
-		await refused({ title: "Trip", start: "2026-11-22", end: "2026-11-20" }, /before the start/);
-		await refused({ title: "Club", start: "2026-11-20", recurrence: ["FREQ=WEEKLY"] }, /not an RFC 5545/);
-		await refused({ title: "Club", start: "2026-02-30" }, /not a day/);
-		await refused({ title: "Call", start: "2026-11-20T24:00", end: "2026-11-20T25:00" }, /not a day/);
-		await refused({ title: "Call", start: "2026-11-20T10:60", end: "2026-11-20T11:00" }, /not a day/);
-		await refused({ title: "Call", start: "2026-02-30T10:00", end: "2026-02-30T11:00" }, /not a day/);
-		await refused({ title: "Call", start: "2026-11-20T10:00+01:00", end: "2026-11-20T11:00" }, /without a time zone/);
-		await refused({ title: "  ", start: "2026-11-20" }, /needs a title/);
+			{ title: "School holidays", start: "2026-12-19", end: "2027-01-03" },
+			{ title: "Bake sale", start: "2026-11-20", end: "2026-11-20" },
+		],
 	});
+	assert.deepEqual(asked.inserted, [], "nothing is written before the person approves");
+
+	const refused = async (event: Record<string, unknown>, why: RegExp) =>
+		assert.rejects(proposed(client, CALENDAR_CREATE_TOOL, { events: [event] }), (error: Error) => {
+			assert.ok(error instanceof CalendarInputError);
+			assert.match(error.message, why);
+			return true;
+		});
+	await refused({ title: "Call", start: "2026-11-20T10:00" }, /needs an end/);
+	await refused({ title: "Trip", start: "2026-11-20", end: "2026-11-22T10:00" }, /both as days/);
+	await refused({ title: "Trip", start: "2026-11-22", end: "2026-11-20" }, /before the start/);
+	await refused({ title: "Club", start: "2026-11-20", recurrence: ["FREQ=WEEKLY"] }, /not an RFC 5545/);
+	await refused({ title: "Club", start: "2026-02-30" }, /not a day/);
+	await refused({ title: "Call", start: "2026-11-20T24:00", end: "2026-11-20T25:00" }, /not a day/);
+	await refused({ title: "Call", start: "2026-11-20T10:60", end: "2026-11-20T11:00" }, /not a day/);
+	await refused({ title: "Call", start: "2026-02-30T10:00", end: "2026-02-30T11:00" }, /not a day/);
+	await refused({ title: "Call", start: "2026-11-20T10:00+01:00", end: "2026-11-20T11:00" }, /without a time zone/);
+	await refused({ title: "  ", start: "2026-11-20" }, /needs a title/);
 });
 
 test("a change reads the event as it stands, keeps its length when only the start moves, and must change something", async () => {
 	const { client } = fakeClient([dentist, swimming]);
-	await withConversation(client, async (harness, chat) => {
-		const update = tool(client, CALENDAR_UPDATE_TOOL);
-		const moved = await update.execute(
-			{ eventId: "ev1", start: "2026-11-05T14:00", location: "" },
-			toolApi(harness, chat),
-			context,
-		);
-		const proposal = (moved.details as { proposal: Extract<Proposal, { action: "update" }> }).proposal;
-		assert.deepEqual(
-			{ etag: proposal.etag, start: proposal.after.start, end: proposal.after.end, location: proposal.after.location },
-			{ etag: '"e1"', start: "2026-11-05T14:00", end: "2026-11-05T15:30", location: undefined },
-		);
-		assert.equal(proposal.before.location, "Cabinet Martin");
-		assert.deepEqual(changesOf(proposal.before, proposal.after, ZONE), {
-			start: { dateTime: "2026-11-05T14:00:00", timeZone: ZONE },
-			end: { dateTime: "2026-11-05T15:30:00", timeZone: ZONE },
-			location: "",
-		});
+	const update = (args: unknown) => proposed(client, CALENDAR_UPDATE_TOOL, args);
+	const proposal = await update({ eventId: "ev1", start: "2026-11-05T14:00", location: "" });
+	assert.ok(proposal.action === "update");
+	assert.deepEqual(
+		{ etag: proposal.etag, start: proposal.after.start, end: proposal.after.end, location: proposal.after.location },
+		{ etag: '"e1"', start: "2026-11-05T14:00", end: "2026-11-05T15:30", location: undefined },
+	);
+	assert.equal(proposal.before.location, "Cabinet Martin");
+	assert.deepEqual(changesOf(proposal.before, proposal.after, ZONE), {
+		start: { dateTime: "2026-11-05T14:00:00", timeZone: ZONE },
+		end: { dateTime: "2026-11-05T15:30:00", timeZone: ZONE },
+		location: "",
+	});
 
-		await assert.rejects(
-			update.execute({ eventId: "ev1", title: "Dentist" }, toolApi(harness, chat), context),
-			/changes nothing/,
-		);
-		await assert.rejects(
-			update.execute({ eventId: "ev3_20261202T170000Z", recurrence: [] }, toolApi(harness, chat), context),
-			/on the series, ev3/,
-		);
-		await assert.rejects(
-			update.execute({ eventId: "nope", title: "x" }, toolApi(harness, chat), context),
-			/has no event nope/,
-		);
-		const removed = await tool(client, CALENDAR_DELETE_TOOL).execute(
-			{ eventId: "ev1" },
-			toolApi(harness, chat),
-			context,
-		);
-		assert.deepEqual((removed.details as { proposal: Proposal }).proposal, {
-			action: "delete",
-			eventId: "ev1",
-			etag: '"e1"',
-			before: {
-				title: "Dentist",
-				start: "2026-11-04T10:00",
-				end: "2026-11-04T11:30",
-				location: "Cabinet Martin",
-				description: "Bring the\ncard",
-			},
-		});
+	await assert.rejects(update({ eventId: "ev1", title: "Dentist" }), /changes nothing/);
+	await assert.rejects(update({ eventId: "ev3_20261202T170000Z", recurrence: [] }), /on the series, ev3/);
+	await assert.rejects(update({ eventId: "nope", title: "x" }), /has no event nope/);
+	assert.deepEqual(await proposed(client, CALENDAR_DELETE_TOOL, { eventId: "ev1" }), {
+		action: "delete",
+		eventId: "ev1",
+		etag: '"e1"',
+		before: {
+			title: "Dentist",
+			start: "2026-11-04T10:00",
+			end: "2026-11-04T11:30",
+			location: "Cabinet Martin",
+			description: "Bring the\ncard",
+		},
 	});
 });
 
@@ -564,9 +500,9 @@ test("a change Google gives no clear answer to may be made, unlike one it refuse
 		],
 	);
 	assert.equal(
-		decisionText({ call: "c1", action: "create", events: results.slice(0, 2) }),
+		changeText("create", results.slice(0, 2)),
 		[
-			"I approved your proposal.",
+			"The person approved your proposal.",
 			'"Timed out" may or may not be written: Google Calendar gave no clear answer (The operation was aborted due to timeout). Check with calendar_events before proposing it again.',
 			'"Broken" may or may not be written: Google Calendar gave no clear answer (Backend Error (HTTP 503)). Check with calendar_events before proposing it again.',
 		].join("\n"),
@@ -592,31 +528,19 @@ test("a change Google gives no clear answer to may be made, unlike one it refuse
 	]);
 });
 
-test("the model reads what became of each event, and which other cards of the turn closed unanswered", () => {
-	const data = {
-		call: "c1",
-		action: "create" as const,
-		events: [
-			{ title: "Swimming", result: "done" as const, eventId: "new-1" },
-			{ title: "School holidays", result: "refused" as const },
-			{ title: "Bake sale", result: "failed" as const, error: "quota" },
-			{ title: "Fair", result: "unknown" as const },
-		],
-	};
+test("the model reads what became of each event the person was shown", () => {
 	assert.equal(
-		decisionText(data, ["Dentist"]),
+		changeText("create", [
+			{ title: "Swimming", result: "done", eventId: "new-1" },
+			{ title: "School holidays", result: "refused" },
+			{ title: "Bake sale", result: "failed", error: "quota" },
+		]),
 		[
-			"I approved your proposal.",
+			"The person approved your proposal.",
 			'"Swimming" is in the family calendar (id new-1).',
-			'I did not approve adding "School holidays": leave it out.',
+			'The person did not approve adding "School holidays": leave it out.',
 			'Google Calendar refused "Bake sale": quota. Nothing was changed for it.',
-			'"Fair" may or may not be written: the app stopped while writing it. Check with calendar_events before proposing it again.',
-			'Your other proposals of that turn were closed unanswered: "Dentist". Propose them again, one at a time, if they are still wanted.',
 		].join("\n"),
-	);
-	assert.equal(
-		decisionText({ call: "c2", action: "delete", events: [{ title: "Dentist", result: "refused" }] }),
-		'I did not approve deleting "Dentist": leave it as it is.',
 	);
 });
 
@@ -799,14 +723,19 @@ test("a decided card is a record, the events written ticked with their link, and
 	assert.equal(calendarLine(answer, "fr"), "Ajouté à l’agenda : Swimming\nRefusé : School holidays");
 });
 
-/** Waits until the conversation is idle with `done` true of its transcript, polling the committed view. */
-async function settled(conversation: Conversation, done: (entries: readonly { kind: string }[]) => boolean) {
+/** Waits until the conversation is idle, or waits on a card, with `done` true of its transcript, polling the committed view. */
+async function settled(
+	agent: Awaited<ReturnType<typeof openAgent>>,
+	conversation: Conversation,
+	done: (entries: readonly { kind: string }[]) => boolean,
+) {
 	const deadline = Date.now() + 15_000;
 	while (Date.now() < deadline) {
 		const view = await viewState(conversation, context);
 		try {
-			if (!isBusy(view.value) && done(view.value.entries)) {
-				return view.value;
+			const shown = withAsked(view.value, await agent.as(OWNER).asked(conversation.id));
+			if (!isBusy(shown) && done(shown.entries)) {
+				return shown;
 			}
 		} finally {
 			view.dispose();
@@ -841,7 +770,7 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 		const id = await agent.as(OWNER).start({ text: "add swimming to the calendar", files: [] }, "calendar-start", "en");
 		conversation = await agent.as(OWNER).get(id);
 		assert.ok(conversation);
-		const proposed = await settled(conversation, (entries) => entries.some((entry) => entry.kind === "pi.tool-result"));
+		const proposed = await settled(agent, conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
 		const call = proposed.entries
 			.flatMap((entry) => entry.model ?? [])
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
@@ -860,6 +789,7 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 		assert.equal((await app.fetch(decide(id, { call: call.id, decision: "approve", pick: "1" }))).status, 204);
 		// A second tap, or a retried POST, finds the decision already sent.
 		assert.equal((await app.fetch(decide(id, { call: call.id, decision: "approve", pick: ["0", "1"] }))).status, 204);
+		const answered = await settled(agent, conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
 		const posts = google.sent.filter((sent) => sent.method === "POST");
 		assert.equal(posts.length, 1, "the event is written once");
 		assert.deepEqual(JSON.parse(posts[0]?.body ?? "{}"), {
@@ -868,11 +798,13 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 			end: { date: "2027-01-04" },
 		});
 		assert.equal(posts[0]?.url.href, `${EVENTS_URL}?sendUpdates=none`);
-
-		const answered = await settled(conversation, (entries) => entries.at(-1)?.kind === "pi.assistant");
-		const decisions = answered.entries.filter((entry) => entry.kind === CALENDAR_ANSWER);
-		assert.equal(decisions.length, 1);
-		assert.deepEqual((decisions[0]?.data as { events: unknown } | undefined)?.events, [
+		const decisions = answered.entries.filter((entry) => entry.kind === ANSWERED);
+		assert.equal(decisions.length, 1, "one line says the answer");
+		const result = answered.entries
+			.flatMap((entry) => entry.model ?? [])
+			.find((message) => message.role === "toolResult" && message.toolCallId === call.id);
+		assert.ok(result?.role === "toolResult");
+		assert.deepEqual((result.details as { decided: unknown } | undefined)?.decided, [
 			{ title: "Swimming", result: "refused" },
 			{
 				title: "School holidays",
@@ -886,10 +818,10 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 		assert.doesNotMatch(out, /<form/);
 		assert.match(out, /Added to the calendar: School holidays\nNot approved: Swimming/);
 		assert.match(out, /href="https:\/\/www\.google\.com\/calendar\/event\?eid=made1"/);
-		// The model read the decision as text.
+		// The model read what became of each as its call's result.
 		assert.match(
 			out,
-			/Noted:.*?I did not approve adding &quot;Swimming&quot;.*?is in the family calendar \(id made-1\)/s,
+			/Noted:.*?The person did not approve adding &quot;Swimming&quot;.*?is in the family calendar \(id made-1\)/s,
 		);
 		assert.equal((await app.fetch(decide(id, { call: call.id, decision: "refuse" }))).status, 204);
 
@@ -902,8 +834,8 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 		const branchId = await agent.as(OWNER).branch(conversation, card.id);
 		const branch = await agent.as(OWNER).get(branchId);
 		assert.ok(branch);
-		const branched = await settled(branch, () => true);
-		assert.equal(branched.entries.at(-1)?.kind, CALENDAR_ANSWER, "the decision, and not the answer to it");
+		const branched = await settled(agent, branch, () => true);
+		assert.equal(branched.entries.at(-1)?.kind, "pi.tool-result", "what the call did, and not the answer to it");
 		assert.doesNotMatch(await html(Entries({ view: branched, language: "en" })), /<form/);
 		assert.equal(
 			(await app.fetch(decide(branchId, { call: call.id, decision: "approve", pick: ["0", "1"] }))).status,
@@ -915,33 +847,4 @@ test("the assistant proposes, Approve writes the events picked once, and the mod
 		await agent.close();
 		globalThis.fetch = realFetch;
 	}
-});
-
-test("a card's second tap while its first decision is written answers as sent and decides nothing, then the card is free", async () => {
-	const { oneDecisionAtATime } = await import("../src/extensions/conversations/transcript.ts");
-	const onlyOnce = oneDecisionAtATime();
-	let release: (value: "sent") => void = () => undefined;
-	let decided = 0;
-	const first = onlyOnce("call-1", () => {
-		decided += 1;
-		return new Promise<"sent">((resolve) => {
-			release = resolve;
-		});
-	});
-	assert.equal(
-		await onlyOnce("call-1", async () => {
-			decided += 1;
-			return "closed" as const;
-		}),
-		"sent",
-	);
-	assert.equal(await onlyOnce("call-2", async () => "closed" as const), "closed", "another card is decided meanwhile");
-	release("sent");
-	assert.equal(await first, "sent");
-	assert.equal(decided, 1, "the second tap decided nothing");
-	assert.equal(
-		await onlyOnce("call-1", async () => "closed" as const),
-		"closed",
-		"once written, the card is free again",
-	);
 });

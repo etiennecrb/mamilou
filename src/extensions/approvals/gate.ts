@@ -27,7 +27,7 @@ import {
 	wrapTool,
 } from "@earendil-works/pi-durable";
 import { obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
-import type { ApprovalsNeeds, Asking, AskWhen, Mode, Rule } from "./approvals-needs.ts";
+import type { ApprovalsNeeds, Asking, AskWhen, Mode, Prepared, Rule } from "./approvals-needs.ts";
 import type { ApprovalAnswer, ApprovalDetails, AskedMark } from "./cards.ts";
 
 /** The modes from the loosest to the strictest. */
@@ -176,7 +176,12 @@ export function approvalGate(needs: GateDeps): Extension {
 		const { conversationId: id } = api;
 		const args = call.arguments;
 		if (rule !== undefined) {
-			const prepared = await rule.prepare(args, { conversation: id, now: api.now() }, context);
+			let prepared: Prepared;
+			try {
+				prepared = await rule.prepare(args, { conversation: id, now: api.now() }, context);
+			} catch (error) {
+				prepared = { said: error instanceof Error ? error.message : String(error), failed: true };
+			}
 			return "said" in prepared
 				? prepared
 				: { asks: { details: prepared.shown, runs: prepared.runs, once: true as const } };

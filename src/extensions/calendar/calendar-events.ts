@@ -184,7 +184,7 @@ function spanOf(start: string, end: string): { start: string; end: string } {
 	return { start, end };
 }
 
-type EventArgs = {
+export type EventArgs = {
 	title?: string;
 	start?: string;
 	end?: string;

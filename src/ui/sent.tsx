@@ -6,7 +6,13 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { ANSWERED, type AnsweredData, APPROVAL, type ApprovalData } from "../extensions/approvals/cards.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData } from "../extensions/calendar/calendar-model.ts";
+import {
+	CALENDAR_ANSWER,
+	CALENDAR_PROPOSAL_TOOLS,
+	type CalendarAnswerData,
+	outcomeOf,
+	pickedOf,
+} from "../extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
 import { nameOf } from "../extensions/people/people.ts";
 import { ANSWER, type AnswerData, GRANT, type GrantData, REPLIED } from "../extensions/questions/ask.ts";
@@ -21,6 +27,7 @@ import { withoutContext } from "../shared/text.ts";
 import { approvalLine } from "./approval.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";
 import { calendarLine } from "./calendar.tsx";
+import type { CardState } from "./cards.tsx";
 import { type GrantDraw, grantLine } from "./library.tsx";
 import { type Authors, authorName, OwnBubble, type Waiting } from "./message.tsx";
 import { RoutineBubble, routineDecisionLine } from "./routine-card.tsx";
@@ -35,6 +42,8 @@ export type SentDraw = {
 	files: GrantDraw["files"];
 	/** The calls the answers are to, by id: a held one's arguments name its step as its card did. */
 	asked: ReadonlyMap<string, ToolCall>;
+	/** What call `id`, which asked, keeps of its card (`cardState`); nothing in the queue answers one. */
+	card?: (id: string) => CardState;
 	/** How it waits, while it is in the queue. */
 	queued?: Waiting;
 };
@@ -65,6 +74,13 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 		}
 		case ANSWERED: {
 			const data = entry.data as AnsweredData;
+			const { details, over = false } = draw.card?.(data.call) ?? {};
+			const changes = CALENDAR_PROPOSAL_TOOLS.has(data.tool)
+				? outcomeOf(details, pickedOf(data.choice), over)
+				: undefined;
+			if (changes !== undefined) {
+				return said(data.by, calendarLine(changes, language));
+			}
 			return said(data.by, approvalLine(data, language, draw.labels, draw.asked.get(data.call)?.arguments));
 		}
 		case APPROVAL: {

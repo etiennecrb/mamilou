@@ -238,9 +238,10 @@ test("every new name of the table is one the code stores something under", () =>
 	// The extensions an older one was split into, or that kept their name, are what a whole list becomes.
 	const listed = ["mamilou", "questions", "plan", "people", "notes"];
 	const missing = (given: string[], code: ReadonlyMap<string, unknown>) => given.filter((name) => !code.has(name));
-	assert.deepEqual(missing(Object.values(documents), names.documents), []);
+	// Nothing reads the changes to the calendar an older version began to write any more: no call writes one of those.
+	assert.deepEqual(missing(Object.values(documents), names.documents), ["calendar.writes"]);
 	// What older versions wrote there, which the code still reads: the answers that were messages of their own.
-	const read = ["approvals.decision", "questions.answer"];
+	const read = ["approvals.decision", "calendar.decision", "questions.answer"];
 	assert.deepEqual(missing(Object.values(entries), names.messages).sort(), read);
 	assert.deepEqual(missing(Object.values(tasks), names.tasks), []);
 	assert.deepEqual(missing([...Object.values(extensions), ...listed], names.extensions), []);

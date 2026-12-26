@@ -2,7 +2,7 @@
 
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import { plain } from "../../shared/stored.ts";
-import { CLOSED_TOOLS, modeIn, type ownModes } from "../approvals/modes.ts";
+import { modeIn, type ownModes } from "../approvals/modes.ts";
 import type { OwnersCatalog } from "./catalog.ts";
 import { CatalogError, type CatalogPage, catalogToolOf, type Mode, type ToolRow } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
@@ -20,9 +20,11 @@ type ConnectorPagesDeps = {
 	signIns: SignIns;
 	/** What is connected now, whose open connection a changed sign-in or key closes. */
 	host: Pick<ConnectorHost, "tools" | "keyOf" | "drop">;
+	/** Whether each call of tool `tool` asks a person first whatever its mode, so that it has none to set. */
+	alwaysAsks: (tool: string) => boolean;
 };
 
-export function connectorPages({ catalog, connectors, ownModes, signIns, host }: ConnectorPagesDeps) {
+export function connectorPages({ catalog, connectors, ownModes, signIns, host, alwaysAsks }: ConnectorPagesDeps) {
 	// What the owner's page reaches of it: everything but a person's own key, which only that person saves
 	// (`connectors.saveKey`), closing their open connection as it does.
 	const { saveKey: _personsOwn, ...ownersCatalog } = catalog;
@@ -31,7 +33,7 @@ export function connectorPages({ catalog, connectors, ownModes, signIns, host }:
 	async function page(person: string): Promise<CatalogPage> {
 		const [state, settings] = await Promise.all([catalog.state(), connectors.of(person).settings()]);
 		const tools = host.tools();
-		const row = (name: string): ToolRow => ({ name, mode: modeIn(state, name), closed: CLOSED_TOOLS.has(name) });
+		const row = (name: string): ToolRow => ({ name, mode: modeIn(state, name), closed: alwaysAsks(name) });
 		const available = (id: string) => settings.some((listed) => listed.connector.id === id && listed.available);
 		return {
 			sealing: catalog.sealing,
@@ -69,7 +71,7 @@ export function connectorPages({ catalog, connectors, ownModes, signIns, host }:
 			await catalog.update(added.entry.id, { modes: { [added.tool.name]: mode } });
 			return;
 		}
-		if (CLOSED_TOOLS.has(name)) {
+		if (alwaysAsks(name)) {
 			throw new CatalogError("gone");
 		}
 		await catalog.modes({ [name]: mode });

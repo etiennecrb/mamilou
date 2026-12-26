@@ -14,7 +14,10 @@ export const CALENDAR_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([
 	CALENDAR_DELETE_TOOL,
 ]);
 
-/** A message that decides on a proposed change: what became of each event the card showed. */
+/**
+ * A message that decided on a proposed change, from before a call waited for its approval: what became of each event
+ * the card showed. Only transcripts from then have it.
+ */
 export const CALENDAR_ANSWER = "calendar.decision";
 
 /** How many events one proposal adds at most. */
@@ -41,15 +44,19 @@ export type Proposal =
 	| { action: "update"; eventId: string; etag: string; before: EventView; after: EventView }
 	| { action: "delete"; eventId: string; etag: string; before: EventView };
 
-export type CalendarDetails = { proposal: Proposal };
+/**
+ * What a call that changes the calendar keeps for its card: the change it proposes and, as it writes it, what became
+ * of each event, in the card's order.
+ */
+export type CalendarDetails = { proposal: Proposal; decided?: Decided[] };
 
 /**
- * What became of one event of a proposal: `unknown` when nothing says whether it was written. `link` is the event's
- * page in Google Calendar; `error`, what Google said or what went wrong with it.
+ * What became of one event of a proposal: `writing` until its call ends, `unknown` when nothing then says whether it was
+ * written. `link` is the event's page in Google Calendar; `error`, what Google said or what went wrong with it.
  */
 export type Decided = {
 	title: string;
-	result: "refused" | "done" | "failed" | "unknown";
+	result: "refused" | "writing" | "done" | "failed" | "unknown";
 	eventId?: string;
 	link?: string;
 	error?: string;
@@ -91,4 +98,33 @@ export function proposedEvents(proposal: Proposal): EventView[] {
 		case "delete":
 			return [proposal.before];
 	}
+}
+
+/** The places of the events a person picked on a card, as its answer keeps them; none for what is no such answer. */
+export function pickedOf(choice: unknown): number[] {
+	return Array.isArray(choice) ? choice.filter((index): index is number => Number.isInteger(index)) : [];
+}
+
+/**
+ * What became of the change whose card keeps `details`, once a person answered it, picking the events `picked`, none
+ * for a no: what its call said of each so far, the others `writing` until the call is `over`. `undefined` without a
+ * change to show.
+ */
+export function outcomeOf(
+	details: unknown,
+	picked: readonly number[],
+	over: boolean,
+): Pick<CalendarAnswerData, "action" | "events"> | undefined {
+	const proposal = proposalOf(details);
+	if (proposal === undefined) {
+		return undefined;
+	}
+	const { decided } = details as CalendarDetails;
+	const events = proposedEvents(proposal).map(({ title }, index): Decided => {
+		if (!picked.includes(index)) {
+			return { title, result: "refused" };
+		}
+		return decided?.[index] ?? { title, result: over ? "unknown" : "writing" };
+	});
+	return { action: proposal.action, events };
 }

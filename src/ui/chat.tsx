@@ -22,7 +22,7 @@ import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts"
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { AnswerToolbar, FailedRetry, type Retry } from "./answer-toolbar.tsx";
-import { cardsOf } from "./cards.tsx";
+import { cardState, cardsOf } from "./cards.tsx";
 import { libraryPaths } from "./library.tsx";
 import { type Authors, authorName, modelSwitchLabel, OwnBubble } from "./message.tsx";
 import { etagOf, htmlOf } from "./parts.tsx";
@@ -207,6 +207,7 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 		authors: props.authors,
 		files: libraryPaths(props.library),
 		asked: toolCalls(view.entries),
+		card: (id) => cardState(id, draw),
 	};
 	const blocks: Block[] = [];
 	let turn: Turn | undefined;

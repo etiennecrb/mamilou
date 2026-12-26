@@ -8,7 +8,8 @@
 // sandbox (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
 // A catalog connector's tool starts as the owner confirmed it at the review, and one of the family's apps service as
 // its table says, Never for a tool it does not know (`apps-service.ts`). What is closed by construction has no mode
-// (CLOSED_TOOLS): a calendar change, asking for a document and a routine already wait on their own cards.
+// (CLOSED_TOOLS): asking for a document and a routine already wait on their own cards. Nor has one that asks by a rule of
+// its extension's (`Rule`), as a change to the calendar.
 //
 // A connector each person's (`isPersonal`) is the exception: each person may make each of its tools stricter for
 // themselves (`ownModes`), kept in `connectors.choices` (`connector-model.ts`), and the stricter of the owner's mode
@@ -41,17 +42,10 @@ const MODES: ReadonlyMap<string, Mode> = new Map([
 ]);
 
 /**
- * The tools closed by construction, which have no mode: a change to the family calendar, asking for a document and a
- * routine's proposal or deletion each wait on a card of their own already.
+ * The tools closed by construction, which have no mode: asking for a document and a routine's proposal or deletion each
+ * wait on a card of their own already.
  */
-export const CLOSED_TOOLS: ReadonlySet<string> = new Set([
-	"calendar_create",
-	"calendar_update",
-	"calendar_delete",
-	"library_request",
-	"schedule_propose",
-	"schedule_delete",
-]);
+export const CLOSED_TOOLS: ReadonlySet<string> = new Set(["library_request", "schedule_propose", "schedule_delete"]);
 
 /**
  * Tool `name`'s mode before the owner changed it. The family's apps service's tools start as its table says, Never for
