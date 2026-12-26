@@ -20,7 +20,6 @@ import {
 import type { Language } from "../../shared/language.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visible, visibleLine } from "../../shared/text.ts";
-import type { Limit } from "../usage/usage-limits.ts";
 import { isRule, nextDue, RoutineError, type Rule } from "./routine-rules.ts";
 
 export const SCHEDULE_PROPOSE_TOOL = "schedule_propose";
@@ -146,6 +145,12 @@ export async function readRoutines(read: Pick<Harness, "snapshot">, context: Con
 export type RunState = "running" | "answered" | "waiting" | "quiet" | "failed" | "stopped" | "skipped";
 
 /**
+ * What keeps a run from the model or stops it: this month's cap, the family's or its person's, or the ceiling of its
+ * conversation.
+ */
+export type Limit = "family" | "person" | "ceiling";
+
+/**
  * One run of a routine: when it was due, when it began (or was skipped), who asked for it when someone ran it now,
  * its conversation, and how it went, with a line: the answer's first, the question it waits on, the reason it had
  * nothing to report, or why it failed.
@@ -157,7 +162,7 @@ export type Run = {
 	conversation?: ConversationId;
 	state: RunState;
 	text?: string;
-	/** For a failed run, the limit that kept it from the model or stopped it (`caps.ts`). */
+	/** For a failed run, the limit that kept it from the model or stopped it. */
 	limit?: Limit;
 };
 

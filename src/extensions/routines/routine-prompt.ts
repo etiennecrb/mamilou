@@ -3,7 +3,7 @@
 
 import { withContext } from "../../shared/text.ts";
 import { localDay } from "../../shared/zone.ts";
-import { type Audience, reaches } from "../people/people.ts";
+import { type Audience, reaches } from "./routine-readers.ts";
 import { localTime, nextDue, type Rule, weekdayOf } from "./routine-rules.ts";
 import {
 	actionOf,

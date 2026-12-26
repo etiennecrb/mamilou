@@ -8,8 +8,7 @@ import { contentText } from "@earendil-works/pi-ai";
 import type { DocumentReader } from "@earendil-works/pi-durable";
 import { AskedCalls } from "../src/extensions/approvals/cards.ts";
 import { allowed } from "../src/extensions/approvals/gate.ts";
-import { Thread } from "../src/extensions/conversations/threads.ts";
-import { routineChanges } from "../src/extensions/routines/routine-changes.ts";
+import { type RoutineChanges, routineChanges } from "../src/extensions/routines/routine-changes.ts";
 import { routineApprovals, routinesExtension } from "../src/extensions/routines/routine-tools.ts";
 import {
 	addRoutine,
@@ -21,33 +20,30 @@ import { asking } from "./asking-fixture.ts";
 
 const BINS = { title: "Bins", prompt: "Take them out", repeat: "weekly", days: ["tue"], time: "19:00" };
 
-type CarryOut = Parameters<typeof routinesExtension>[0]["carryOut"];
+type CarryOut = RoutineChanges["carryOut"];
+
+/** What the routines need of a private conversation of Ann's, in no project. */
+const needs = {
+	timeZone: "Europe/Paris",
+	now: Date.now,
+	placeOf: async () => ({ audience: { person: "ann@family" }, project: undefined, shared: false, run: false }),
+	projectsFor: async () => () => undefined,
+	waitsOnAnswer: async () => false,
+};
 
 /** The routines' tools, held by the approvals unless `gate` is false, and what their calls carried out. */
 async function family({ gate = true, missing }: { gate?: boolean; missing?: string } = {}) {
 	const done: Parameters<CarryOut>[] = [];
 	const reader: { now?: DocumentReader } = {};
-	const extension = routinesExtension({
-		timeZone: "Europe/Paris",
-		now: Date.now,
-		waitsOnAnswer: async () => false,
-		tasks: [],
-		allowed,
-		carryOut: async (...change) => {
-			done.push(change);
-			return { routine: change[0].id ?? 1, family: change[1].family === true };
-		},
-	});
-	const rules = routineApprovals({
-		read: () => {
-			assert.ok(reader.now);
-			return reader.now;
-		},
-		timeZone: "Europe/Paris",
-		entries: () => ({
-			check: (name) => assert.equal(name, "Deep", "no such entry"),
-			missingIn: async () => missing,
-		}),
+	const carryOut: CarryOut = async (...change) => {
+		done.push(change);
+		return { routine: change[0].id ?? 1, family: change[1].family === true };
+	};
+	const extension = routinesExtension({ ...needs, allowed }, { tasks: [], carryOut });
+	const checkEntry = (name: string) => assert.equal(name, "Deep", "no such entry");
+	const rules = routineApprovals({ ...needs, checkEntry, missingEntry: async () => missing }, () => {
+		assert.ok(reader.now);
+		return reader.now;
 	});
 	const app = await asking([extension], rules, { gate });
 	reader.now = app.harness;
@@ -133,14 +129,20 @@ test("a call made again after a crash finds what it did, and one whose conversat
 	const app = await family();
 	const { harness, root } = app;
 	let now = Date.parse("2027-01-11T05:00:00Z");
-	const { carryOut } = routineChanges({
-		harness,
-		clock: { arm: async () => undefined } as unknown as Parameters<typeof routineChanges>[0]["clock"],
-		now: () => now,
-		timeZone: "Europe/Paris",
-		models: { check: () => {}, pickedIn: async () => undefined },
-		conversations: { threadOf: async () => Thread.definition.initial(), waitsOnAnswer: async () => false },
-	});
+	let gone = false;
+	const { carryOut } = routineChanges(
+		{ harness, clock: { arm: async () => undefined, openRun: async () => {} } },
+		{
+			...needs,
+			now: () => now,
+			checkEntry: () => {},
+			pickedEntry: async () => undefined,
+			isFamilyProject: async () => undefined,
+			isForgotten: async () => gone,
+			isShared: async () => false,
+			reads: async () => true,
+		},
+	);
 	const stored = async () => (await harness.snapshot(Routines, context))?.routines ?? [];
 	const card = { conversation: root.id, call: "one", person: "ann@family" };
 	const rule = { repeat: "once", date: "2027-01-11", time: "19:00" } as const;
@@ -169,9 +171,7 @@ test("a call made again after a crash finds what it did, and one whose conversat
 	assert.deepEqual(await carryOut(change, {}, again), { routine: 1 }, "changed already, as the card said");
 	assert.deepEqual(await carryOut({ ...change, title: "Other" }, {}, again), { routine: 1, missed: "stale" });
 
-	await harness.commit(async (tx) => {
-		(await tx.doc(Thread, root.id)).visibility = "deleted";
-	}, context);
+	gone = true;
 	const daily = { ...proposal, rule: change.rule };
 	assert.deepEqual(await carryOut(daily, {}, { ...card, call: "three" }), { family: false, routine: 2 });
 	assert.equal((await stored()).find(({ id }) => id === 2)?.from, undefined);
