@@ -11,8 +11,7 @@ import type { FamilyApps } from "../extensions/cliquet-apps/apps.ts";
 import type { LeavingApps } from "../extensions/cliquet-apps/apps-lists.ts";
 import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { callerKey } from "../extensions/cliquet-apps/cliquet-accounts.ts";
-import { FAMILY_ACCOUNT } from "../extensions/cliquet-apps/cliquet-login.ts";
-import { CliquetPeople, isLeaving } from "../extensions/cliquet-apps/cliquet-people.ts";
+import { familyAddressesIn, isAccountLeaving, readFamilyAddresses } from "../extensions/cliquet-apps/cliquet-people.ts";
 import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
 import { FLOW_TIMEOUT_MS, type SignIns } from "../extensions/connectors/signin.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
@@ -175,8 +174,7 @@ export function removals(deps: RemovalDeps) {
 		if (email === owner) {
 			return "owner";
 		}
-		const login = (await harness.snapshot(CliquetPeople, context))?.people[email]?.account?.login;
-		if (email === FAMILY_ACCOUNT.email || login === FAMILY_ACCOUNT.login) {
+		if ((await readFamilyAddresses(harness, context)).includes(email)) {
 			return "appsAccount";
 		}
 		if (known.includes(email)) {
@@ -194,17 +192,13 @@ export function removals(deps: RemovalDeps) {
 		const months = await costs.months();
 		const [found, people] = await harness.commit(async (tx) => {
 			const found = await keptFor(tx, months);
-			const accounts = (await tx.doc(CliquetPeople)).people;
 			for (const email of known) {
 				found.add(email);
 			}
-			for (const email of [owner, FAMILY_ACCOUNT.email, ...Object.keys(await removalsIn(tx))]) {
+			for (const email of [owner, ...(await familyAddressesIn(tx)), ...Object.keys(await removalsIn(tx))]) {
 				found.delete(email);
 			}
-			return [
-				[...found].filter((email) => accounts[email]?.account?.login !== FAMILY_ACCOUNT.login),
-				await peopleIn(tx),
-			];
+			return [[...found], await peopleIn(tx)];
 		}, context);
 		return found
 			.map((email) => ({ email, name: nameOf(people, email) }))
@@ -306,9 +300,7 @@ export function removals(deps: RemovalDeps) {
 	}
 
 	/** Whether the account in Cliquet of `email`, removed, is still to be deleted. */
-	async function accountWaits(email: string): Promise<boolean> {
-		return isLeaving((await harness.snapshot(CliquetPeople, context)) ?? CliquetPeople.definition.initial(), email);
-	}
+	const accountWaits = (email: string) => isAccountLeaving(harness, email, context);
 
 	/** The removals going on in the background, by address: a person's next one waits for the one before. */
 	const underWay = new Map<string, Promise<void>>();

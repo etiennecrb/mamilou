@@ -5,7 +5,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
-import { plain } from "../../shared/stored.ts";
+import { filledKeys, plain } from "../../shared/stored.ts";
 import {
 	type AppRow,
 	AppsDoc,
@@ -138,6 +138,16 @@ export async function removeAppsPerson(tx: Tx, person: string): Promise<void> {
 	if (doc.hidden[person] !== undefined) {
 		delete doc.hidden[person];
 	}
+}
+
+/**
+ * Inside commit `tx`, before its first table write: everyone `removeAppsPerson` takes out, by address, with an account
+ * in the service, a setting kept with it, a list of apps or apps they hid.
+ */
+export async function peopleWithApps(tx: Tx): Promise<string[]> {
+	const accounts = await tx.doc(CliquetPeople);
+	const apps = await tx.doc(AppsDoc);
+	return [...filledKeys(accounts.people), ...filledKeys(apps.people), ...filledKeys(apps.hidden)];
 }
 
 /**

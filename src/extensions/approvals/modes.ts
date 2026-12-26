@@ -25,7 +25,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Extension, type Harness, type Tx } from "@earendil-works/pi-durable";
-import { plain } from "../../shared/stored.ts";
+import { filledKeys, plain } from "../../shared/stored.ts";
 import { allowedHere } from "./allowances.ts";
 import type { ApprovalsNeeds, Mode } from "./approvals-needs.ts";
 import { approvalGate, type GateDeps, isLooser, stricter } from "./gate.ts";
@@ -171,6 +171,11 @@ export async function forgetModesOf(tx: Tx, person: string): Promise<void> {
 	if (Object.hasOwn(doc.people, person)) {
 		delete doc.people[person];
 	}
+}
+
+/** Inside `tx`, before its first table write: everyone who set a mode for themselves, by address. */
+export async function peopleWithModes(tx: Tx): Promise<string[]> {
+	return filledKeys((await tx.doc(Modes)).people);
 }
 
 /**

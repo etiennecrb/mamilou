@@ -53,3 +53,8 @@ export function changed<T>(list: readonly T[], change: (item: T) => T): T[] | un
 export function replaced(list: readonly string[], from: string, to: string): string[] {
 	return [...new Set(list.map((item) => (item === from ? to : item)))];
 }
+
+/** The keys `record` has something under: an empty object under one is what a change taken back leaves. */
+export function filledKeys(record: Readonly<Record<string, object>> | undefined): string[] {
+	return Object.entries(record ?? {}).flatMap(([key, kept]) => (Object.keys(kept).length > 0 ? [key] : []));
+}

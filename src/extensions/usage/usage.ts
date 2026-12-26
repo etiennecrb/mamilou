@@ -133,6 +133,18 @@ export async function foldSpend(
 }
 
 /**
+ * Inside a commit, before its first table write: everyone `foldSpend` takes out, by address, with a cap or with spend
+ * in one of `months`.
+ */
+export async function peopleWithSpend(tx: Tx, months: readonly string[]): Promise<string[]> {
+	const people = Object.keys((await tx.doc(UsageLimits)).personCaps);
+	for (const month of months) {
+		people.push(...Object.keys((await tx.doc(UsageMonth, month, null)).people));
+	}
+	return people;
+}
+
+/**
  * The people the limits form lists, by address: whoever spent in the month `totals` are of, the people who gave a
  * name, those `known` lists, and those with a cap.
  */

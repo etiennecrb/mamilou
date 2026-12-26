@@ -71,13 +71,38 @@ export async function moveCliquetPerson(tx: Tx, from: string, to: string): Promi
 }
 
 /** Whether person `email` was removed and a login kept for them waits to be deleted in Cliquet, as `doc` says. */
-export function isLeaving(doc: CliquetPeopleData, email: string): boolean {
+function isLeaving(doc: CliquetPeopleData, email: string): boolean {
 	return Object.values(doc.deleting ?? {}).some((left) => left.address === email);
 }
 
 /** Whether `login` waits to be deleted in Cliquet, as `doc` says, the family's never: no token of it is minted. */
 export function isLeavingLogin(doc: Pick<CliquetPeopleData, "deleting"> | undefined, login: string): boolean {
 	return login !== FAMILY_ACCOUNT.login && doc?.deleting?.[login] !== undefined;
+}
+
+/** Whether person `email` was removed and their account in Cliquet is still to be deleted, as `read` has it. */
+export async function isAccountLeaving(
+	read: Pick<Harness, "snapshot">,
+	email: string,
+	context: Context,
+): Promise<boolean> {
+	return isLeaving((await read.snapshot(CliquetPeople, context)) ?? CliquetPeople.definition.initial(), email);
+}
+
+/** The addresses the family's own account in Cliquet is kept under: its own, and a person's who has its login. */
+const familyAddressesOf = ({ people }: Pick<CliquetPeopleData, "people">): string[] => [
+	FAMILY_ACCOUNT.email,
+	...Object.keys(people).filter((email) => people[email]?.account?.login === FAMILY_ACCOUNT.login),
+];
+
+/** The addresses of the family's own account in Cliquet, as `read` has them: nobody who has one is removed. */
+export async function readFamilyAddresses(read: Pick<Harness, "snapshot">, context: Context): Promise<string[]> {
+	return familyAddressesOf((await read.snapshot(CliquetPeople, context)) ?? CliquetPeople.definition.initial());
+}
+
+/** The same, inside commit `tx`, before its first table write. */
+export async function familyAddressesIn(tx: Tx): Promise<string[]> {
+	return familyAddressesOf(await tx.doc(CliquetPeople));
 }
 
 /** Why nothing is made or minted for a person removed whose account Cliquet may still have. It names nobody. */

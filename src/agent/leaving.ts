@@ -3,24 +3,19 @@
 // together, and lists whom something is kept for. When the commit runs, and what follows it, is `removal.ts`'s.
 
 import type { ConversationId, Tx } from "@earendil-works/pi-durable";
-import { forgetModesOf, Modes } from "../extensions/approvals/modes.ts";
-import { removeAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
-import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
-import { CliquetPeople } from "../extensions/cliquet-apps/cliquet-people.ts";
+import { forgetModesOf, peopleWithModes } from "../extensions/approvals/modes.ts";
+import { peopleWithApps, removeAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import {
 	type Connection,
-	Connections,
 	forgetConnectionsOf,
-	SignInsDoc,
+	peopleWithConnections,
 } from "../extensions/connectors/connector-model.ts";
 import { deletedGoingOn, peopleWithThreads } from "../extensions/conversations/thread-owners.ts";
 import { peopleWithNotes } from "../extensions/notes/notes.ts";
 import { forgetDevices, peopleWithDevices } from "../extensions/notifications/push.ts";
 import { forgetProfile, peopleWithProfile } from "../extensions/people/people.ts";
 import { type DroppedRoutines, peopleWithRoutines, removeFromRoutines } from "../extensions/routines/routines.ts";
-import { foldSpend } from "../extensions/usage/usage.ts";
-import { UsageLimits } from "../extensions/usage/usage-limits.ts";
-import { UsageMonth } from "../extensions/usage/usage-model.ts";
+import { foldSpend, peopleWithSpend } from "../extensions/usage/usage.ts";
 import { removeThreadsOf } from "./forget.ts";
 import { removeNotesOf } from "./notebook.ts";
 
@@ -72,39 +67,15 @@ export async function removePerson(tx: Tx, leaver: string, heir: string, months:
  * history or a routine they set up says: that stays.
  */
 export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<string>> {
-	const found = new Set<string>();
-	/** The addresses a record has something under: an empty one is what a change taken back leaves. */
-	const add = (record: Readonly<Record<string, object>> | undefined) => {
-		for (const [email, kept] of Object.entries(record ?? {})) {
-			if (Object.keys(kept).length > 0) {
-				found.add(email);
-			}
-		}
-	};
-	const addAll = (emails: Iterable<string | undefined>) => {
-		for (const email of emails) {
-			if (email !== undefined) {
-				found.add(email);
-			}
-		}
-	};
-	addAll(await peopleWithProfile(tx));
-	addAll(Object.keys((await tx.doc(UsageLimits)).personCaps));
-	for (const month of months) {
-		addAll(Object.keys((await tx.doc(UsageMonth, month, null)).people));
-	}
-	addAll(await peopleWithThreads(tx));
-	addAll(await peopleWithNotes(tx));
-	addAll(await peopleWithRoutines(tx));
-	const signIns = await tx.doc(SignInsDoc);
-	add(signIns.people);
-	addAll(Object.values(signIns.pending).map((pending) => pending.person));
-	add((await tx.doc(Connections)).people);
-	add((await tx.doc(Modes)).people);
-	addAll(await peopleWithDevices(tx));
-	add((await tx.doc(CliquetPeople)).people);
-	const apps = await tx.doc(AppsDoc);
-	add(apps.people);
-	add(apps.hidden);
-	return found;
+	return new Set([
+		...(await peopleWithProfile(tx)),
+		...(await peopleWithSpend(tx, months)),
+		...(await peopleWithThreads(tx)),
+		...(await peopleWithNotes(tx)),
+		...(await peopleWithRoutines(tx)),
+		...(await peopleWithConnections(tx)),
+		...(await peopleWithModes(tx)),
+		...(await peopleWithDevices(tx)),
+		...(await peopleWithApps(tx)),
+	]);
 }
