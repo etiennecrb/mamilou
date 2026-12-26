@@ -54,8 +54,9 @@ import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
 import { timeText } from "../../shared/zone.ts";
 import { nameOf, People } from "../people/people.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
+import type { MessageKinds } from "./message-kinds.ts";
 import { isMessageEntry, MESSAGE, type MessageData, withheldAt } from "./message-model.ts";
-import { openingTitle, textOfUserEntry } from "./said.ts";
 import { firstMessage } from "./steps.ts";
 import {
 	allRecords,
@@ -103,13 +104,13 @@ type Read = { said: Said[]; opening?: string; after?: EntryId; complete: boolean
 class OutOfTime extends Error {}
 
 /** What a person wrote in `entry`, with its files' names, on one line; `undefined` for any other entry. */
-function saidIn(entry: EntryRecord): Said | undefined {
+function saidIn(entry: EntryRecord, messages: MessageKinds): Said | undefined {
 	if (entry.kind !== MESSAGE && entry.kind !== "pi.user") {
 		return undefined;
 	}
 	const data = entry.kind === MESSAGE ? (entry.data as MessageData) : undefined;
 	const files = data?.files.map((file) => file.name) ?? [];
-	const words = data === undefined ? textOfUserEntry(entry) : data.text;
+	const words = data === undefined ? messages.textOf(entry) : data.text;
 	const text = visibleLine([words, ...(files.length === 0 ? [] : [`(files: ${files.join(", ")})`])].join(" "));
 	if (text === "") {
 		return undefined;
@@ -122,7 +123,7 @@ function saidIn(entry: EntryRecord): Said | undefined {
  * What each conversation's people wrote, by id, read once per process and kept as it is read. A conversation a commit
  * added to is read again from past its last entry read, and so is one a call ran out of time on.
  */
-function messageReader(harness: Harness) {
+function messageReader({ harness, messages }: Pick<ConversationSearchDeps, "harness" | "messages">) {
 	const context = BACKGROUND_CONTEXT;
 	const reads = new Map<ConversationId, Read>();
 	const changes = new Map<ConversationId, number>();
@@ -173,8 +174,8 @@ function messageReader(harness: Harness) {
 			if (!isMessageEntry(entry) || withheldAt(entry) !== undefined) {
 				continue;
 			}
-			known.opening ??= openingTitle(entry);
-			const said = saidIn(entry);
+			known.opening ??= messages.openingTitle(entry);
+			const said = saidIn(entry, messages);
 			if (said !== undefined) {
 				known.said.push(said);
 			}
@@ -199,7 +200,7 @@ function messageReader(harness: Harness) {
 type Reader = ReturnType<typeof messageReader>;
 
 /** What the search needs of the app once its Harness is open: the Harness, and when a conversation was written in. */
-type ConversationSearchDeps = {
+type ConversationSearchDeps = Pick<ConversationsNeeds, "messages"> & {
 	harness: Harness;
 	/** As the list sorts and picks a thread's row by it: any message, a card's answer or a run's prompt included. */
 	lastMessageOf(id: ConversationId): Promise<number | undefined>;
@@ -467,7 +468,7 @@ export function conversationSearchExtension(deps: () => ConversationSearchDeps):
 		replay: "safe",
 		execute: async (args, api) => {
 			const app = deps();
-			reader ??= messageReader(app.harness);
+			reader ??= messageReader(app);
 			const text = await searchConversations(app, reader, api.conversationId, args, () => api.now());
 			return { output: [{ type: "text", text }] };
 		},

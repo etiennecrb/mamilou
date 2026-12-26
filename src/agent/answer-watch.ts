@@ -14,9 +14,9 @@ import {
 	type SubmissionId,
 	type SubmissionRecord,
 } from "@earendil-works/pi-durable";
+import { type Input, inputOf } from "../extensions/conversations/message-kinds.ts";
 import { cardAnswerOf, isMessageEntry, withheldAt } from "../extensions/conversations/message-model.ts";
 import type { recaps } from "../extensions/conversations/recap.ts";
-import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
 import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
 import { byOf, turnEnd } from "../extensions/conversations/transcript.ts";
@@ -27,6 +27,7 @@ import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { entriesOf, entryOf, firstEntry } from "../shared/scan.ts";
 import { oneLine, PREVIEW_MAX } from "../shared/text.ts";
+import { messages } from "./messages.ts";
 import type { OpenCards } from "./open-cards.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -122,7 +123,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			const input = await resumedInput(conversation, record);
 			const person = byOf(input.entry) ?? threadOwner(await threadOf(conversation.id));
 			const language = await languageOf(person);
-			watchAnswer(conversation, submission, quoteOf(input, language), language, person);
+			watchAnswer(conversation, submission, messages.quoteOf(input), language, person);
 		}
 		for (const id of going) {
 			const conversation = await harness.conversation(id, context);

@@ -22,6 +22,7 @@ import {
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
+import { messages } from "../src/agent/messages.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
 import {
@@ -125,6 +126,7 @@ function searchTool(harness: Harness, reading = harness) {
 		harness: reading,
 		lastMessageOf: (id) => lastMessageOf(harness, id),
 		timeZone: ZONE,
+		messages,
 	}));
 	const tool = extension.tools?.find((candidate) => candidate.name === CONVERSATION_SEARCH_TOOL);
 	assert.ok(tool);

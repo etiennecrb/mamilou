@@ -3,16 +3,8 @@
 
 import type { AssistantMessage, Message, ThinkingContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { type MessageKey, t } from "../../i18n.ts";
-import { CALENDAR_PROPOSAL_TOOLS } from "../calendar/calendar-model.ts";
-import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../images/commons.ts";
-import { LIBRARY_REQUEST_TOOL } from "../library/library.ts";
-import { MAP_TOOL } from "../maps/map.ts";
-import { SHOW_NOTE_TOOL } from "../notes/excerpt.ts";
-import { ASK_TOOL } from "../questions/ask.ts";
-import { ROUTINE_PROPOSAL_TOOLS } from "../routines/routines.ts";
-import { ARTIFACT_TOOL } from "./files.ts";
 import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
+import { type NoticeCode, noticeTexts } from "./texts.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
 export const NOTICE = "conversations.notice";
@@ -29,9 +21,10 @@ export type Limit = "family" | "person" | "ceiling";
 export type NoticeData = { text: string; limit?: Limit; owner?: true; stopped?: true };
 
 /**
- * What a limit's notice says, to the owner, who can raise it, or to anyone else; of a run it `stopped`, or an input.
+ * Which notice a limit's is, by the name the page words it under: to the owner, who can raise it, or to anyone else; of
+ * a run it `stopped`, or an input.
  */
-export function noticeKey(limit: Limit, owner: boolean, stopped = false): MessageKey {
+export function noticeKey(limit: Limit, owner: boolean, stopped = false): NoticeCode {
 	if (stopped) {
 		return owner ? "noticeCeilingStoppedOwner" : "noticeCeilingStopped";
 	}
@@ -47,7 +40,7 @@ export function noticeKey(limit: Limit, owner: boolean, stopped = false): Messag
  */
 export function limitNotice(limit: Limit, owner: boolean, stopped = false): NoticeData {
 	return {
-		text: t("en", noticeKey(limit, owner, stopped)),
+		text: noticeTexts[noticeKey(limit, owner, stopped)],
 		limit,
 		...(owner ? { owner: true as const } : {}),
 		...(stopped ? { stopped: true as const } : {}),
@@ -55,18 +48,22 @@ export function limitNotice(limit: Limit, owner: boolean, stopped = false): Noti
 }
 
 /**
- * The lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then the owner.
+ * The names of the lines that say a limit refused an action: by action, for a cap or the ceiling, to anyone else, then
+ * the owner.
  */
 const REFUSALS = {
 	retry: { cap: ["retryCapped", "retryCappedOwner"], ceiling: ["retryCeiling", "retryCeilingOwner"] },
 	steer: { cap: ["steerCapped", "steerCappedOwner"], ceiling: ["steerCeiling", "steerCeilingOwner"] },
-} as const satisfies Record<string, Record<"cap" | "ceiling", readonly [MessageKey, MessageKey]>>;
+} as const;
+
+/** The name of a line that says a limit refused an action, which the page words. */
+type RefusalCode = (typeof REFUSALS)[keyof typeof REFUSALS]["cap" | "ceiling"][number];
 
 /**
- * What the page says when limit `limit` refused the reader `action`, to the owner, who can raise it, or anyone else:
+ * Which line the page says when limit `limit` refused the reader `action`, to the owner, who can raise it, or anyone else:
  * Ask again (`retry`), whose message it would keep from the model again, or a queued message's Send now (`steer`).
  */
-export function refusalKey(limit: Limit, owner: boolean, action: keyof typeof REFUSALS): MessageKey {
+export function refusalKey(limit: Limit, owner: boolean, action: keyof typeof REFUSALS): RefusalCode {
 	return REFUSALS[action][limit === "ceiling" ? "ceiling" : "cap"][owner ? 1 : 0];
 }
 
@@ -191,59 +188,6 @@ export function isHeld(part: Part, calls: CallStates): part is ToolCall {
 const failedUnasked = (id: string, { failed, asked }: CallStates) => failed.has(id) && asked?.has(id) !== true;
 
 /**
- * Whether a part is a question to the person: a call of the ask tool, which shows as a card in its turn. One that
- * failed, its arguments refused, is a step like any other call, so the failure shows.
- */
-function isQuestion(part: Part, calls: CallStates): part is ToolCall {
-	return part.type === "toolCall" && part.name === ASK_TOOL && !failedUnasked(part.id, calls);
-}
-
-/**
- * Whether a part asks the person to let the conversation read library files: a call of the request tool, which shows
- * as a card in its turn. One that failed is a step like any other call, so the failure shows.
- */
-function isGrantRequest(part: Part, calls: CallStates): part is ToolCall {
-	return part.type === "toolCall" && part.name === LIBRARY_REQUEST_TOOL && !failedUnasked(part.id, calls);
-}
-
-/**
- * Whether a part proposes a change to the family calendar: a call that shows as a card the person approves or not. One
- * that failed is a step like any other call, so the failure shows.
- */
-function isCalendarProposal(part: Part, calls: CallStates): part is ToolCall {
-	return part.type === "toolCall" && CALENDAR_PROPOSAL_TOOLS.has(part.name) && !failedUnasked(part.id, calls);
-}
-
-/**
- * Whether a part proposes a routine, a change to one or deleting one: a call that shows as a card the person
- * approves or not. One that failed is a step like any other call, so the failure shows.
- */
-function isRoutineProposal(part: Part, calls: CallStates): part is ToolCall {
-	return part.type === "toolCall" && ROUTINE_PROPOSAL_TOOLS.has(part.name) && !failedUnasked(part.id, calls);
-}
-
-/**
- * The tools whose result the reader sees in the turn, where the call was made: a map, pictures (and the one picture
- * older conversations showed), a note or a part of it, and a file handed over.
- */
-const SHOWN_TOOLS: ReadonlySet<string> = new Set([
-	MAP_TOOL,
-	SHOW_IMAGES_TOOL,
-	SHOW_IMAGE_TOOL,
-	SHOW_NOTE_TOOL,
-	ARTIFACT_TOOL,
-]);
-
-/**
- * Whether a part shows a map or a picture, or hands over a file: a call whose result is drawn where it was made,
- * between what the assistant wrote before and after it. One that failed (`failed`, by call id) is a step like any other
- * call, so the failure shows.
- */
-export function isShown(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && SHOWN_TOOLS.has(part.name) && !failed.has(part.id);
-}
-
-/**
  * Whether a part showed a screen: a call whose result says the server drew one, which the answer offers to open again
  * where the call was made, as a chip. Until its result is in, it is a step like any other call.
  */
@@ -268,43 +212,65 @@ export function toolCalls(entries: readonly EntryRecord[]): Map<string, ToolCall
 	return calls;
 }
 
-/**
- * A call that shows as a card the person answers in its turn: one held for approval, a question, a request to read the
- * library, or a proposed change to the calendar or to a routine.
- */
-export type Card = { kind: "approval" | "question" | "grant" | "calendar" | "routine"; call: ToolCall };
+/** A call that shows as a card the person answers in its turn: one held for approval, or one of a tool that asks. */
+export type Card<Kind extends string = string> = { kind: Kind | "approval"; call: ToolCall };
 
-/** The card a part is, if it is one: a held call first, whatever its tool. The page and its open cards ask here. */
-export function cardOf(part: Part, calls: CallStates): Card | undefined {
-	if (isHeld(part, calls)) {
-		return { kind: "approval", call: part };
-	}
-	if (isQuestion(part, calls)) {
-		return { kind: "question", call: part };
-	}
-	if (isGrantRequest(part, calls)) {
-		return { kind: "grant", call: part };
-	}
-	if (isCalendarProposal(part, calls)) {
-		return { kind: "calendar", call: part };
-	}
-	return isRoutineProposal(part, calls) ? { kind: "routine", call: part } : undefined;
-}
-
-/** Whether a part is a card the person answers in its turn (`cardOf`). */
-export function isCard(part: Part, calls: CallStates): part is ToolCall {
-	return cardOf(part, calls) !== undefined;
-}
+export type CallKinds<Kind extends string = string> = ReturnType<typeof callKinds<Kind>>;
 
 /**
- * Whether a part is a step of the work between two things the assistant writes: a thinking block with something in
- * it, or a tool call other than a card, a map or a file. Text is never a step, nor any of those: what the assistant
- * writes to the reader, asks them, shows them and hands them always shows.
+ * What a call is to its reader, as its tool says: `cards` are the tools that ask the person, by what draws their card,
+ * and `shown` those whose result is drawn where the call was made. The app knows the tools, so it gives them once.
  */
-export function isStep(part: Part, calls: CallStates): part is ThinkingContent | ToolCall {
-	return part.type === "thinking"
-		? part.thinking.trim() !== ""
-		: part.type === "toolCall" && !isCard(part, calls) && !isShown(part, calls.failed) && !isScreen(part, calls);
+export function callKinds<Kind extends string>(
+	cards: Readonly<Record<Kind, ReadonlySet<string>>>,
+	shown: ReadonlySet<string>,
+) {
+	const asking = Object.entries(cards) as [Kind, ReadonlySet<string>][];
+
+	/**
+	 * The card a part is, if it is one: a held call first, whatever its tool. The page and its open cards ask here. A call
+	 * of a tool that asks which failed, its arguments refused, is a step like any other, so the failure shows.
+	 */
+	function cardOf(part: Part, calls: CallStates): Card<Kind> | undefined {
+		if (part.type !== "toolCall") {
+			return undefined;
+		}
+		if (calls.held.has(part.id)) {
+			return { kind: "approval", call: part };
+		}
+		if (failedUnasked(part.id, calls)) {
+			return undefined;
+		}
+		const kind = asking.find(([, tools]) => tools.has(part.name))?.[0];
+		return kind === undefined ? undefined : { kind, call: part };
+	}
+
+	/** Whether a part is a card the person answers in its turn (`cardOf`). */
+	function isCard(part: Part, calls: CallStates): part is ToolCall {
+		return cardOf(part, calls) !== undefined;
+	}
+
+	/**
+	 * Whether a part shows something, or hands over a file: a call whose result is drawn where it was made, between what
+	 * the assistant wrote before and after it. One that failed (`failed`, by call id) is a step like any other call, so
+	 * the failure shows.
+	 */
+	function isShown(part: Part, failed: ReadonlySet<string>): part is ToolCall {
+		return part.type === "toolCall" && shown.has(part.name) && !failed.has(part.id);
+	}
+
+	/**
+	 * Whether a part is a step of the work between two things the assistant writes: a thinking block with something in
+	 * it, or a tool call other than a card, a map or a file. Text is never a step, nor any of those: what the assistant
+	 * writes to the reader, asks them, shows them and hands them always shows.
+	 */
+	function isStep(part: Part, calls: CallStates): part is ThinkingContent | ToolCall {
+		return part.type === "thinking"
+			? part.thinking.trim() !== ""
+			: part.type === "toolCall" && !isCard(part, calls) && !isShown(part, calls.failed) && !isScreen(part, calls);
+	}
+
+	return { cardOf, isCard, isShown, isStep };
 }
 
 /**

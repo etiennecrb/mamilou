@@ -25,6 +25,7 @@ const { NotYours } = await import("../src/extensions/conversations/conversations
 const { openFileStore } = await import("../src/shared/file-store.ts");
 const { removeThreadsOf } = await import("../src/agent/forget.ts");
 const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
+const { messages } = await import("../src/agent/messages.ts");
 const { buildModels } = await import("../src/agent/build-models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import(
 	"../src/extensions/people/people.ts"
@@ -34,9 +35,7 @@ const { CliquetTokens, forgetCliquetTokens } = await import("../src/extensions/c
 const { forgetDevices, Push, withDevice } = await import("../src/extensions/notifications/push.ts");
 const { sandboxState } = await import("../src/extensions/sandbox/sandbox.ts");
 const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
-const { audienceOf, payerOf, Thread, threadOwner, threadsOf } = await import(
-	"../src/extensions/conversations/threads.ts"
-);
+const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/extensions/conversations/threads.ts");
 const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
 const { foldSpend, ledger } = await import("../src/extensions/usage/usage.ts");
 const { usageNeeds } = await import("../src/agent/usage-needs.ts");
@@ -347,7 +346,7 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 		const actsAs = (
 			entry: { kind: string; data?: unknown },
 			thread: NonNullable<Awaited<ReturnType<typeof threads>>[0]>,
-		) => payerOf(entry, threadOwner(thread)) ?? threadOwner(thread);
+		) => messages.payerOf(entry, threadOwner(thread)) ?? threadOwner(thread);
 
 		// The run had nothing to report, as `settleRun` leaves one; a run goes on in her project's conversation; and as
 		// the limits count them, a run of hers goes on in Léa's conversation and a message of hers waits in the owner's.

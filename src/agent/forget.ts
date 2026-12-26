@@ -17,14 +17,7 @@ import {
 	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import {
-	deletionOf,
-	forEachThread,
-	markDeleted,
-	payerOf,
-	threadOwner,
-	threadsOf,
-} from "../extensions/conversations/threads.ts";
+import { deletionOf, forEachThread, markDeleted, threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
 import { forgetInLibraries, Library } from "../extensions/library/library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
 import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/routines.ts";
@@ -32,6 +25,7 @@ import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
 import { everyItem } from "../shared/scan.ts";
 import { markErased } from "../shared/stored.ts";
 import { librariesIn } from "./library-needs.ts";
+import { messages } from "./messages.ts";
 
 /**
  * Forget conversations `ids` in the notes, the libraries, the routines and their runs. Runs in the commit that marks
@@ -75,11 +69,11 @@ async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => 
 	const run = (await tx.doc(LiveDoc, id)).run;
 	if (run !== undefined) {
 		const first = run.first === undefined ? undefined : await tx.entry(run.first);
-		whose.push((owner) => payerOf(first, owner) ?? owner);
+		whose.push((owner) => messages.payerOf(first, owner) ?? owner);
 	}
 	for (const item of (await tx.doc(InboxDoc, id)).items) {
 		if (item.mode !== "write") {
-			whose.push((owner) => payerOf(item.entry, owner));
+			whose.push((owner) => messages.payerOf(item.entry, owner));
 		}
 	}
 	return whose;

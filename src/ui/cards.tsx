@@ -4,6 +4,7 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { type Card, cardOf } from "../agent/messages.ts";
 import { ANSWERED, type AnsweredData, type ApprovalDetails } from "../extensions/approvals/cards.ts";
 import {
 	CALENDAR_ANSWER,
@@ -13,15 +14,7 @@ import {
 	proposalOf,
 } from "../extensions/calendar/calendar-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
-import {
-	type CallStates,
-	type Card,
-	cardOf,
-	firstMessage,
-	isHeld,
-	letRun,
-	toolCalls,
-} from "../extensions/conversations/steps.ts";
+import { type CallStates, firstMessage, isHeld, letRun, toolCalls } from "../extensions/conversations/steps.ts";
 import { GRANT, type GrantData, grantedOf, type LibraryRequestDetails } from "../extensions/library/library.ts";
 import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts";
 import {

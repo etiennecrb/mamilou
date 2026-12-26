@@ -21,21 +21,13 @@ import type { Language } from "../../shared/language.ts";
 import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";
 import type { Charger } from "../usage/charging.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { addUploads, BadFile, Files, type StoredFile, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
+import { inputOf, summaryOf } from "./message-kinds.ts";
 import { MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
 import { recaps } from "./recap.ts";
-import { inputOf, quoteOf, summaryOf } from "./said.ts";
-import {
-	chatSource,
-	payerOf,
-	storedTitle,
-	Thread,
-	type ThreadState,
-	Title,
-	threadOwner,
-	versionsOf,
-} from "./threads.ts";
+import { chatSource, storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, sentBefore } from "./transcript.ts";
 import { LimitReached, type WithholdingDeps, withholdIn, withholding } from "./withholding.ts";
@@ -60,7 +52,7 @@ function shownChange(change: NoteChange): NoteChangeShown {
 export type OutgoingMessage = { text: string; files: readonly { sha: string; name: string }[] };
 
 /** What the messenger works with: the open Harness and stored files, the model, and what the agent knows of a chat. */
-type MessengerDeps = {
+type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls"> & {
 	harness: Harness;
 	store: FileStore;
 	/** The Harness clock. */
@@ -130,10 +122,17 @@ export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
 	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner, leaving } = deps;
+	const { quoteOf, payerOf } = deps.messages;
 	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel, openCards, cardsClosed } =
 		deps.conversations;
 	const { contentOf, framed, framedAnswer } = framing({ harness, store, now, timeZone, computer, threadOf });
-	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({ harness, now, limits, owner });
+	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({
+		harness,
+		now,
+		limits,
+		owner,
+		messages: deps.messages,
+	});
 	const { recapTurn } = recaps({
 		models,
 		model,
@@ -144,6 +143,7 @@ export function messenger(deps: MessengerDeps) {
 		},
 		closing,
 		logFailure,
+		calls: deps.calls,
 	});
 	const { watchAnswer, ...watch } = answerWatch({
 		cards: deps.cards,
@@ -360,7 +360,7 @@ export function messenger(deps: MessengerDeps) {
 		);
 		await cardsClosed(conversation.id);
 		const submission = await submissionOf(conversation, admitted);
-		watchAnswer(conversation, submission, quoteOf({ entry, content: text }, language), language, person);
+		watchAnswer(conversation, submission, quoteOf({ entry, content: text }), language, person);
 		return "sent";
 	}
 
@@ -413,7 +413,7 @@ export function messenger(deps: MessengerDeps) {
 		}
 		const submission = await submissionOf(conversation, admitted);
 		// The message's author hears of its answer, whoever moved it up.
-		watchAnswer(conversation, submission, quoteOf({ entry, content }, language), language, byOf(entry) ?? person);
+		watchAnswer(conversation, submission, quoteOf({ entry, content }), language, byOf(entry) ?? person);
 		return "steered";
 	}
 

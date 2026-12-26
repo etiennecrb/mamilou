@@ -4,16 +4,13 @@
 import type { AssistantMessage, ImageContent, TextContent, ToolCall } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { type Card, cardOf, isShown, isStep } from "../agent/messages.ts";
 import { artifactOf, assetOf, assetsOf } from "../extensions/conversations/files.ts";
 import {
 	type CallStates,
-	type Card,
 	callStepId,
-	cardOf,
 	firstMessage,
 	isScreen,
-	isShown,
-	isStep,
 	letRun,
 	NOTICE,
 	type NoticeData,

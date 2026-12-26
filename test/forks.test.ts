@@ -28,12 +28,12 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { messages as kinds } from "../src/agent/messages.ts";
 import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { Allowances, allowTool } from "../src/extensions/approvals/allowances.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
 import { ARTIFACT_TOOL, Files } from "../src/extensions/conversations/files.ts";
 import { ForkError } from "../src/extensions/conversations/fork-model.ts";
-import { textOfUserEntry } from "../src/extensions/conversations/said.ts";
 import { Fork, Thread } from "../src/extensions/conversations/threads.ts";
 import { viewState, wholeView } from "../src/extensions/conversations/transcript.ts";
 import { NotesSeen } from "../src/extensions/notes/notes.ts";
@@ -760,7 +760,7 @@ test("editing a message makes a version of the thread from it, one row with arro
 		const content = JSON.stringify(sent.model);
 		assert.match(content, /This message replaces an earlier version of it/);
 		assert.match(content, /Checking the time/);
-		assert.equal(textOfUserEntry(sent), "for six");
+		assert.equal(kinds.textOf(sent), "for six");
 
 		// One row, the version written in last, starred and shared like the thread; the open version when it is one.
 		const rows = async (showing?: ConversationId) =>

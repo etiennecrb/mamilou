@@ -8,7 +8,6 @@ import type { ConversationId, EntryRecord, Harness } from "@earendil-works/pi-du
 import { type AppsData, appName, appPath, shownApps } from "../extensions/cliquet-apps/apps-model.ts";
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
 import { isMessageEntry } from "../extensions/conversations/message-model.ts";
-import { textOfUserEntry } from "../extensions/conversations/said.ts";
 import { firstMessage } from "../extensions/conversations/steps.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import type { NotesData } from "../extensions/notes/note-model.ts";
@@ -18,6 +17,7 @@ import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { entriesOf } from "../shared/scan.ts";
 import { unaccented, wholeEnds } from "../shared/text.ts";
+import { messages } from "./messages.ts";
 
 /** The groups of results, in the order the dialog shows them. */
 const SEARCH_GROUPS = ["conversations", "notes", "documents", "routines", "apps", "actions"] as const;
@@ -377,7 +377,7 @@ export function conversationTexts(harness: Harness) {
 
 	function partsOf(entry: EntryRecord): string {
 		if (isMessageEntry(entry)) {
-			return textOfUserEntry(entry);
+			return messages.textOf(entry);
 		}
 		if (entry.kind === REPLIED) {
 			return answerText((entry.data as AnswerData).answers);

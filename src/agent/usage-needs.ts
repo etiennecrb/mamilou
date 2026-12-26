@@ -4,12 +4,13 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { EntryRecord, Harness } from "@earendil-works/pi-durable";
 import { failedCalls, firstMessage } from "../extensions/conversations/steps.ts";
-import { startedBy, Thread, threadOwner, threadState } from "../extensions/conversations/threads.ts";
+import { Thread, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { noteCeiling, withdrawQueued } from "../extensions/conversations/withholding.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
 import { NOTHING_TO_REPORT_TOOL } from "../extensions/routines/routines.ts";
 import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
+import { messages } from "./messages.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -53,7 +54,7 @@ export function usageNeeds({ owner, timeZone, later }: UsageNeedsDeps): UsageNee
 			);
 			return !sent.includes("failed") || sent.includes("sent");
 		},
-		startedBy,
+		startedBy: messages.startedBy,
 		ownerOf: async (tx, id) => threadOwner(await tx.doc(Thread, id)),
 		ownerNow: async (read, id, context) => threadOwner(await threadState(read, id, context)),
 		endsRun,

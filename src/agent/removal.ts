@@ -18,7 +18,7 @@ import { FLOW_TIMEOUT_MS, type SignIns } from "../extensions/connectors/signin.t
 import type { Conversations } from "../extensions/conversations/conversations.ts";
 import { TITLE_TIMEOUT_MS } from "../extensions/conversations/messaging.ts";
 import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
-import { payerOf, threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
+import { threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
 import { Notes, notesOf } from "../extensions/notes/notes.ts";
 import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
 import { Removals, type RemovalsData } from "../extensions/people/removals.ts";
@@ -29,6 +29,7 @@ import { CONNECT_TIMEOUT_MS } from "../shared/mcp-connection.ts";
 import { plain } from "../shared/stored.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS } from "../shared/voice.ts";
 import { keptFor, type LeftToDo, removePerson } from "./leaving.ts";
+import { messages } from "./messages.ts";
 
 /**
  * Why a person is not removed from the family: `owner`, they are the administrator; `appsAccount`, it is the address of
@@ -259,7 +260,7 @@ export function removals(deps: RemovalDeps) {
 	async function stopTurnsOf(id: ConversationId, person: string): Promise<void> {
 		const [thread, inbox] = await Promise.all([threadOf(id), harness.snapshot(InboxDoc, id, context)]);
 		for (const item of inbox?.items ?? []) {
-			if (item.mode !== "write" && payerOf(item.entry, threadOwner(thread)) === person) {
+			if (item.mode !== "write" && messages.payerOf(item.entry, threadOwner(thread)) === person) {
 				await harness.abortSubmission(item.id, context, id);
 			}
 		}

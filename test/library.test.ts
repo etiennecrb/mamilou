@@ -11,11 +11,11 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { buildModels } from "../src/agent/build-models.ts";
 import { collectIntoProject, dropOtherProjects, libraryNeeds } from "../src/agent/library-needs.ts";
+import { cardOf, isStep } from "../src/agent/messages.ts";
 import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import type { allowed } from "../src/extensions/approvals/gate.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
-import { cardOf, isStep } from "../src/extensions/conversations/steps.ts";
 import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
 import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
 import {

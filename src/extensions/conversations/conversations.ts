@@ -11,9 +11,9 @@ import {
 } from "@earendil-works/pi-durable";
 import type { subscriptions } from "../../agent/subscriptions.ts";
 import { entriesOf, entryOf } from "../../shared/scan.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { isMessageEntry, startsTurn, writtenAt } from "./message-model.ts";
-import { openingTitle } from "./said.ts";
-import { allRecords, payerOf, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
+import { allRecords, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -29,7 +29,7 @@ type Opening = { title: string | undefined };
 /** How many of a conversation's first entries are read for the message that titles it. */
 const OPENING_ENTRIES = 20;
 
-type ConversationsDeps = {
+type ConversationsDeps = Pick<ConversationsNeeds, "messages"> & {
 	harness: Harness;
 	/** The Harness clock. */
 	now(): number;
@@ -39,7 +39,7 @@ type ConversationsDeps = {
 
 export type Conversations = ReturnType<typeof conversations>;
 
-export function conversations({ harness, now, onCommit }: ConversationsDeps) {
+export function conversations({ harness, now, onCommit, messages }: ConversationsDeps) {
 	/** Every conversation record in the database, newest first. */
 	async function allConversations(): Promise<ConversationRecord[]> {
 		return harness.commit((tx) => allRecords(tx, "descending"), context);
@@ -65,7 +65,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 			if (!isMessageEntry(entry)) {
 				continue;
 			}
-			opening = { title: openingTitle(entry) };
+			opening = { title: messages.openingTitle(entry) };
 			if (opening.title !== undefined) {
 				break;
 			}
@@ -142,7 +142,7 @@ export function conversations({ harness, now, onCommit }: ConversationsDeps) {
 		]);
 		const entry =
 			first === undefined || conversation === undefined ? undefined : await entryOf(conversation, first, context);
-		return payerOf(entry, threadOwner(thread)) ?? threadOwner(thread);
+		return messages.payerOf(entry, threadOwner(thread)) ?? threadOwner(thread);
 	}
 
 	/** Conversation `id`'s thread, for an action only its owner takes; NotYours for anyone else. */
