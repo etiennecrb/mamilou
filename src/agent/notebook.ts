@@ -26,6 +26,7 @@ import {
 import { giveRoutinesOf } from "../extensions/routines/routine-changes.ts";
 import type { Language } from "../shared/language.ts";
 import { notesNeeds } from "./notes-needs.ts";
+import { isShared } from "./routines-needs.ts";
 
 const context = BACKGROUND_CONTEXT;
 const { hasPage } = notesNeeds;
@@ -156,7 +157,7 @@ export function notebook(deps: NotebookDeps) {
 									thread.shared = true;
 								}
 							});
-							await giveRoutinesOf(tx, id);
+							await giveRoutinesOf(tx, id, isShared);
 						}, context);
 					},
 				},

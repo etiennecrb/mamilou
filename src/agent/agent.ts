@@ -54,7 +54,6 @@ import { threadActions } from "../extensions/conversations/thread-actions.ts";
 import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../extensions/conversations/threads.ts";
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
 import { uploads } from "../extensions/conversations/uploads.ts";
-import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { jobClocks } from "../extensions/jobs/clocks.ts";
 import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
@@ -102,6 +101,7 @@ import { handOver } from "./hand-over.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
+import { routinesNeeds } from "./routines-needs.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
 import { openSandbox, readyConversations, startClocks, sweepFiles } from "./startup.ts";
@@ -198,17 +198,24 @@ export async function openAgent(
 			(await tx.doc(Thread, id)).visibility = "app";
 		},
 	});
-	// The clocks of the routines, in the same conversation (`routine-clock.ts`). What a run does (`runs`) is made once the
-	// Harness is open, before a clock can wake.
-	const Clock = routineClocks({
+	// What the routines ask of the rest (`routines-needs.ts`), most of it open only after the Harness is.
+	const forRoutines = routinesNeeds({
 		timeZone: config.timeZone,
 		now,
 		home: jobs.home,
-		conversationFor: (tx, routine, by) => runs.conversationFor(tx, routine, by),
-		run: (input, runContext) => runs.run(input, runContext),
-		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
-		notify: (input, outcome) => runs.notify(input, outcome),
+		later: {
+			harness: () => harness,
+			models: () => choices,
+			connectors: () => keeper,
+			messenger: () => messages,
+			cards: () => cards,
+			questionWaiting: (id) => questionWaiting(id),
+			notifications: () => notifications,
+		},
 	});
+	// The clocks of the routines, in the same conversation (`routine-clock.ts`). What a run does (`runs`) is made once the
+	// Harness is open, before a clock can wake.
+	const Clock = routineClocks(forRoutines, () => runs);
 	// What the ledger and its limits ask of the rest (`usage-needs.ts`), some of it open only after the Harness is.
 	const forUsage = usageNeeds({
 		owner: config.ownerEmail,
@@ -219,17 +226,15 @@ export async function openAgent(
 	const { registry, head, tail, extras, library } = appExtensions({
 		settings: config,
 		store,
-		now,
 		computer,
 		familyApps: cliquet !== undefined,
 		skills: offered,
+		routines: forRoutines,
 		routineTasks: Clock.tasks,
 		usage: forUsage,
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
-			waitsOnAnswer: (id) => cards.rests(id),
-			allowed,
 			carryOut: (proposal, choice, card) => routines.carryOut(proposal, choice, card),
 			brings: (skill, api) => brings(skill, api),
 			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
@@ -272,11 +277,7 @@ export async function openAgent(
 	const rules: ApprovalsNeeds["rules"] = {
 		...calendarApprovals(calendar),
 		...libraryApprovals(() => harness),
-		...routineApprovals({
-			read: () => harness,
-			timeZone: config.timeZone,
-			entries: () => ({ check: choices.check, missingIn: async (id) => (await choices.picker(id)).missing }),
-		}),
+		...routineApprovals(forRoutines, () => harness),
 	};
 	const host = connectorHost({
 		registry,
@@ -557,19 +558,7 @@ export async function openAgent(
 		modelOf: (entry) => entryOf(built, entry).model,
 	});
 	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
-	const {
-		sendMessage,
-		sendDecision,
-		withheld,
-		keptFromModel,
-		limitOn,
-		framedAnswer,
-		steer,
-		watchAnswered,
-		watchResumed,
-		explainUnanswered,
-		recapTurn,
-	} = messenger({
+	const messages = messenger({
 		harness,
 		store,
 		now,
@@ -596,6 +585,7 @@ export async function openAgent(
 			cardsClosed: cards.wake,
 		},
 	});
+	const { sendMessage, sendDecision, withheld, limitOn, framedAnswer, steer, watchAnswered, watchResumed } = messages;
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
 	// from would be, when the person reads it, else against this month's caps alone.
 	const voicesOf = voices({
@@ -625,33 +615,9 @@ export async function openAgent(
 	});
 	// The routines' runs, which the clocks reach (`routine-runs.ts`): made before `startClocks` and `resume()` can
 	// wake one.
-	const runs = routineRuns({
-		harness,
-		now,
-		timeZone: config.timeZone,
-		models: choices,
-		connectors: keeper,
-		notifications,
-		conversations: {
-			threadOf,
-			peopleNow,
-			limitAfter,
-			untilRest: cards.untilRest,
-			explainUnanswered,
-			recapTurn,
-			questionWaiting,
-			keptFromModel,
-		},
-	});
+	const runs = routineRuns(harness, forRoutines);
 	// What an approved call does to the routines, and what a person changes on the Scheduled page (`routine-changes.ts`).
-	const routines = routineChanges({
-		harness,
-		clock: Clock,
-		now,
-		timeZone: config.timeZone,
-		models: choices,
-		conversations: { threadOf, waitsOnAnswer: cards.rests },
-	});
+	const routines = routineChanges({ harness, clock: Clock }, forRoutines);
 
 	/** Those the owner's page lists whatever they did: the owner and, with FAMILY, those it names. */
 	const knownPeople = [config.ownerEmail, ...(config.signIn.mode === "header" ? config.signIn.family : [])];
@@ -827,7 +793,7 @@ export async function openAgent(
 			notes: theirNotes.notes,
 			projects: theirNotes.projects,
 			/** Their routines and the family's (`routine-changes.ts`). */
-			routines: routines.of(person, visibleNotes),
+			routines: routines.of(person),
 			/** The libraries they read (`librarian.ts`). */
 			library: libraries.of(person, visibleNotes, by),
 			/**
@@ -843,7 +809,7 @@ export async function openAgent(
 				const sources: SearchSources = {
 					conversations: await list(language),
 					notes,
-					routines: await routines.of(person, visibleNotes).list(),
+					routines: await routines.of(person).list(),
 					libraries: computer
 						? await Promise.all(
 								libraryNotes.map(async (note) => ({

@@ -1627,15 +1627,8 @@ test("the clocks of the routines a removal dropped are stopped, and stopping the
 	};
 	const now = () => Date.parse("2027-01-23T05:00:00Z");
 	const jobs = jobClocks({ jobs: [], claim: async () => {} });
-	const Clock = routineClocks({
-		timeZone: TZ,
-		now,
-		home: jobs.home,
-		conversationFor: never,
-		run: never,
-		settle: never,
-		notify: never,
-	});
+	const needs = { timeZone: TZ, now, home: jobs.home };
+	const Clock = routineClocks(needs, () => ({ conversationFor: never, run: never, settle: never, notify: never }));
 	const registry = createRegistry();
 	registry.install(jobs.extension);
 	registry.install(defineExtension({ name: "routines", tasks: Clock.tasks }));
@@ -1648,14 +1641,7 @@ test("the clocks of the routines a removal dropped are stopped, and stopping the
 		await startClocks(harness, jobs, Clock);
 		harness.resume();
 		// Only the Harness and the clocks are used: nothing runs.
-		const routines = routineChanges({
-			harness,
-			clock: Clock,
-			now,
-			timeZone: TZ,
-			notifications: {},
-			conversations: {},
-		} as never);
+		const routines = routineChanges({ harness, clock: Clock }, needs as never);
 		const fields = { title: "Morning", prompt: "What time is it?", rule: ruleOf({ repeat: "daily", time: "07:30" }) };
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(Routines);

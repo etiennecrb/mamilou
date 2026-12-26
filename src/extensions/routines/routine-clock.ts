@@ -32,6 +32,7 @@ import {
 	running,
 	withRun,
 } from "./routines.ts";
+import type { RoutinesNeeds } from "./routines-needs.ts";
 
 /**
  * A run: its message, which holds its routine as it was when the run began, when it was due and who asked for it when
@@ -53,14 +54,8 @@ export type RunOutcome = {
 	limit?: Run["limit"];
 };
 
-/** What the routines' clocks need of the app. */
-export type RoutineClockNeeds = {
-	/** The family's time zone, which the rules' times are in. */
-	timeZone: string;
-	/** The Harness clock. */
-	now: () => number;
-	/** The app's own conversation, inside a commit: it owns the clocks and the runs, and is never deleted. */
-	home: (tx: Tx) => Promise<ConversationId>;
+/** What a clock and a run's task do of a run (`routine-runs.ts`). */
+export type RunWork = {
 	/**
 	 * Inside the commit that opens a run: its conversation, made for a run of `routine` that `by` started, if anyone.
 	 */
@@ -90,14 +85,14 @@ function isBroken({ state, restarts = 0 }: TaskRecord<unknown, unknown, unknown>
 
 /**
  * The routines' clocks, and what arms them: `tasks`, a routine's clock and its runs, go in the extension of the
- * routines (`routine-tools.ts`).
+ * routines (`routine-tools.ts`). `work` is what they do of a run, asked for once one opens or goes on.
  */
-export function routineClocks(needs: RoutineClockNeeds) {
+export function routineClocks(needs: Pick<RoutinesNeeds, "timeZone" | "now" | "home">, work: () => RunWork) {
 	const { timeZone, now, home } = needs;
 
 	/** The run of `routine` due at `due`, opened inside a commit: its conversation, its task and its line. */
 	async function openRun(tx: Tx, routine: Routine, due: number, now: number, by?: string): Promise<void> {
-		const conversation = await needs.conversationFor(tx, routine, by);
+		const conversation = await work().conversationFor(tx, routine, by);
 		const input: RunInput = {
 			routine: routine.id,
 			title: routine.title,
@@ -188,15 +183,17 @@ export function routineClocks(needs: RoutineClockNeeds) {
 			// Sending finds the message a crashed attempt sent (its request ID), so this runs again from its top. One that
 			// breaks has failed, but for what closing the app cuts short, which goes on at the next start.
 			run: async (task, runtime, context) => {
-				const outcome = await needs.run(task.input, context).catch((error: unknown): RunOutcome => {
-					if (runtime.signal.aborted) {
-						throw error;
-					}
-					console.error(`a run of schedule ${task.input.routine} failed`, error);
-					return { state: "failed" };
-				});
+				const outcome = await work()
+					.run(task.input, context)
+					.catch((error: unknown): RunOutcome => {
+						if (runtime.signal.aborted) {
+							throw error;
+						}
+						console.error(`a run of schedule ${task.input.routine} failed`, error);
+						return { state: "failed" };
+					});
 				await runtime.commit(async (tx) => {
-					const text = await needs.settle(tx, task.input, outcome);
+					const text = await work().settle(tx, task.input, outcome);
 					const runs = await tx.doc(RoutineRuns, String(task.input.routine), null);
 					const run = runs.runs.find((listed) => listed.due === task.input.due);
 					if (run !== undefined) {
@@ -212,7 +209,7 @@ export function routineClocks(needs: RoutineClockNeeds) {
 			},
 			// A crash between telling and finishing tells again: a notification twice rather than none.
 			notify: async (task, runtime, context) => {
-				await needs.notify(task.input, task.state.checkpoint.outcome);
+				await work().notify(task.input, task.state.checkpoint.outcome);
 				await runtime.commit(() => terminal, context);
 			},
 		},

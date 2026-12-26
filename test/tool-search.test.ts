@@ -589,14 +589,17 @@ test("a search gives as many tools as asked for, past the ones its person turned
 });
 
 test("the app's search never finds the tools of a routine's run, though they wait to be loaded as a connector's do", async () => {
-	const routines = routinesExtension({
-		timeZone: "UTC",
-		now: Date.now,
-		waitsOnAnswer: async () => false,
-		tasks: [],
-		allowed: async () => undefined,
-		carryOut: async () => ({}),
-	});
+	const routines = routinesExtension(
+		{
+			timeZone: "UTC",
+			now: Date.now,
+			placeOf: async () => ({ audience: { family: true }, project: undefined, shared: true, run: false }),
+			projectsFor: async () => () => undefined,
+			waitsOnAnswer: async () => false,
+			allowed: async () => undefined,
+		},
+		{ tasks: [], carryOut: async () => ({}) },
+	);
 	const runTools = (routines.tools ?? []).filter((tool) => tool.deferred === true);
 	assert.deepEqual(names(runTools), RUN_TOOLS);
 	await withDictionary([entry("dict", [reviewedTool("lookup_word", "always")], {})], async (fixture) => {

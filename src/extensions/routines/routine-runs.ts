@@ -3,22 +3,12 @@
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryId, Harness, Submission, Tx } from "@earendil-works/pi-durable";
-import { sentLine } from "../../agent/tools.ts";
-import { type MessageKey, t } from "../../i18n.ts";
 import { firstEntry } from "../../shared/scan.ts";
 import { oneLine, PREVIEW_MAX, visible } from "../../shared/text.ts";
-import type { Connectors } from "../connectors/connectors.ts";
-import type { Messenger } from "../conversations/messaging.ts";
-import type { modelChoices } from "../conversations/model-choice.ts";
-import { readable, Thread, type ThreadState, Title } from "../conversations/threads.ts";
-import { reasonOf, turnEnd } from "../conversations/transcript.ts";
-import { Notes, projectNote } from "../notes/notes.ts";
-import { type notifier, Push } from "../notifications/push.ts";
-import { nameOf, type PeopleData } from "../people/people.ts";
-import type { Limit } from "../usage/usage-limits.ts";
-import type { RoutineClockNeeds, RunInput, RunOutcome } from "./routine-clock.ts";
+import type { RunInput, RunOutcome, RunWork } from "./routine-clock.ts";
 import { routineMessageText } from "./routine-prompt.ts";
 import {
+	type Limit,
 	NOTHING_TO_REPORT_TOOL,
 	offerRunTools,
 	ROUTINE_MESSAGE,
@@ -30,45 +20,35 @@ import {
 	running,
 	SCHEDULE_PAUSE_TOOL,
 } from "./routines.ts";
+import type { RoutinesNeeds } from "./routines-needs.ts";
+import { texts } from "./texts.ts";
 
 const context = BACKGROUND_CONTEXT;
 
-/** What a run works with: the open Harness, and what the agent does in any conversation. */
-type RoutineRunsDeps = {
-	harness: Harness;
-	/** The Harness clock. */
-	now(): number;
-	timeZone: string;
-	/** Sets a run's conversation on its routine's entry of MODELS (`model-choice.ts`). */
-	models: Pick<ReturnType<typeof modelChoices>, "runIn">;
-	/** Selects the connectors of a run's conversation, as its owner has them. */
-	connectors: Pick<Connectors, "select">;
-	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "deliver">;
-	conversations: {
-		threadOf(id: ConversationId): Promise<ThreadState>;
-		peopleNow(): Promise<PeopleData>;
-		/**
-		 * The limit whose notice follows answer `from` in `conversation`, before the next message: what stopped the run
-		 * there. `undefined` for none.
-		 */
-		limitAfter: (conversation: Conversation, from: EntryId, context: Context) => Promise<Limit | undefined>;
-		/**
-		 * Settles, as "rests", once conversation `id`'s turn waits on its cards alone; never, once `signal` is aborted.
-		 */
-		untilRest(id: ConversationId, signal: AbortSignal): Promise<"rests">;
-		/** The first question conversation `id`'s turn waits on, when it asked one: a card to allow a call has none. */
-		questionWaiting(id: ConversationId): Promise<string | undefined>;
-	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "keptFromModel">;
-};
+/** What a run needs of the app. */
+type RunNeeds = Pick<
+	RoutinesNeeds,
+	| "now"
+	| "names"
+	| "isShared"
+	| "openConversation"
+	| "isOpen"
+	| "sentLine"
+	| "keptFromModel"
+	| "limitAfter"
+	| "untilRest"
+	| "explainUnanswered"
+	| "recapTurn"
+	| "questionWaiting"
+	| "turnEnd"
+	| "reasonOf"
+	| "hideRun"
+	| "notify"
+>;
 
-/** A run's work, which the clocks reach. */
-export function routineRuns(
-	deps: RoutineRunsDeps,
-): Pick<RoutineClockNeeds, "conversationFor" | "run" | "settle" | "notify"> {
-	const { harness, now, timeZone, models, connectors } = deps;
-	const { readers, deliver } = deps.notifications;
-	const { threadOf, peopleNow, limitAfter, untilRest, explainUnanswered, recapTurn, questionWaiting, keptFromModel } =
-		deps.conversations;
+/** A run's work, which the clocks reach, on the open Harness. */
+export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
+	const { now, isShared, limitAfter, untilRest, recapTurn, turnEnd, reasonOf } = needs;
 
 	/** The routine `input` is a run of, as it is now; none once it was deleted. */
 	const routineOf = async (input: RunInput): Promise<Routine | undefined> =>
@@ -76,30 +56,20 @@ export function routineRuns(
 
 	/**
 	 * The conversation of a run of `routine`, made inside the commit that opens it: its owner's, or for the family's,
-	 * shared, and owned by who ran it now (`by`) or last changed it; in its project while that note is one, shared when
-	 * the family's; on its entry of MODELS; named after it, and offered `nothing_to_report` and `schedule_pause`
-	 * until the run ends (`settleRun`).
+	 * shared, and owned by who ran it now (`by`) or last changed it; and offered `nothing_to_report` and
+	 * `schedule_pause` until the run ends (`settleRun`).
 	 */
 	async function runConversation(tx: Tx, routine: Routine, by: string | undefined): Promise<ConversationId> {
-		const record = await tx.createConversation({ ownership: { kind: "ownerless" } });
-		const owner = routine.owner ?? by ?? routine.changedBy;
-		await models.runIn(tx, record.id, routine.entry);
-		const thread = await tx.doc(Thread, record.id);
-		thread.owner = owner;
-		thread.routine = routine.id;
-		const project = projectNote(await tx.doc(Notes), routine.project);
-		if (project !== undefined) {
-			thread.project = project.id;
-		}
-		if (routine.owner === undefined || (project !== undefined && project.owner === undefined)) {
-			thread.shared = true;
-		}
-		(await tx.doc(Title, record.id)).title = routine.title;
-		// The connectors its owner has today, once it is marked shared: a family's run is offered nobody's own connectors
-		// from its first turn. Its later messages follow the owner's choices as any conversation's do.
-		await connectors.select(tx, record.id, new Map(), owner);
-		await offerRunTools(tx, record.id, true);
-		return record.id;
+		const id = await needs.openConversation(tx, {
+			routine: routine.id,
+			title: routine.title,
+			owner: routine.owner ?? by ?? routine.changedBy,
+			family: routine.owner === undefined,
+			project: routine.project,
+			entry: routine.entry,
+		});
+		await offerRunTools(tx, id, true);
+		return id;
 	}
 
 	/**
@@ -109,7 +79,7 @@ export function routineRuns(
 	 */
 	async function runRoutine(input: RunInput, runContext: Context): Promise<RunOutcome> {
 		const conversation = await harness.conversation(input.conversation, runContext);
-		if (conversation === undefined || (await threadOf(input.conversation)).visibility !== "visible") {
+		if (conversation === undefined || !(await needs.isOpen(input.conversation))) {
 			return { state: "stopped" };
 		}
 		const data: RoutineMessageData = {
@@ -121,17 +91,18 @@ export function routineRuns(
 			family: input.family,
 			...(input.by === undefined ? {} : { by: input.by }),
 		};
-		const people = await peopleNow();
-		const content = routineMessageText(data, sentLine(now(), undefined, timeZone), {
+		const nameOf = await needs.names(harness, context);
+		const content = routineMessageText(data, needs.sentLine(now()), {
 			page: `/c/${input.conversation}`,
-			...(input.owner === undefined ? {} : { owner: nameOf(people, input.owner) }),
-			...(input.by === undefined ? {} : { by: nameOf(people, input.by) }),
+			...(input.owner === undefined ? {} : { owner: nameOf(input.owner) }),
+			...(input.by === undefined ? {} : { by: nameOf(input.by) }),
 		});
 		const language = (await routineOf(input))?.language ?? "en";
 		const requestId = `${RUN_REQUEST}${input.routine}:${input.due}`;
 		const entry = { kind: ROUTINE_MESSAGE, data };
 		// Its payer's cap reached, the run's message stays in its conversation under a notice, and goes no further.
-		const capped = await keptFromModel(conversation, input.family ? undefined : input.owner, { requestId, entry });
+		const payer = input.family ? undefined : input.owner;
+		const capped = await needs.keptFromModel(conversation, payer, { requestId, entry });
 		if (capped !== undefined) {
 			return { state: "failed", limit: capped };
 		}
@@ -157,13 +128,13 @@ export function routineRuns(
 		if (settled === "rests") {
 			return waitingIn(conversation, submission);
 		}
-		await explainUnanswered(conversation, settled, input.title, language);
+		await needs.explainUnanswered(conversation, settled, input.title, language);
 		if (settled.status === "unanswered" || settled.type !== "input") {
 			return settled.status === "unanswered" && settled.reason === "aborted"
 				? { state: "stopped" }
 				: { state: "failed" };
 		}
-		// Stopped at its conversation's ceiling (`caps.ts`): the notice says so, and no recap costs more there.
+		// Stopped at its conversation's ceiling: the notice says so, and no recap costs more there.
 		const stopped = await limitAfter(conversation, settled.answer, runContext);
 		if (stopped !== undefined) {
 			return { state: "failed", limit: stopped };
@@ -184,7 +155,7 @@ export function routineRuns(
 	/** A run that waits for an answer in `conversation`, with the question it asked, if it asked one. */
 	async function waiting(conversation: Conversation): Promise<RunOutcome> {
 		// The model's words, read in other conversations as a run's line: one line, nothing a reader cannot see.
-		const asked = await questionWaiting(conversation.id);
+		const asked = await needs.questionWaiting(conversation.id);
 		const question = asked === undefined ? "" : oneLine(visible(asked), PREVIEW_MAX);
 		return { state: "waiting", ...(question === "" ? {} : { text: question }) };
 	}
@@ -221,9 +192,8 @@ export function routineRuns(
 			return undefined;
 		}
 		const routine = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === input.routine);
-		const thread = await tx.doc(Thread, input.conversation);
 		// Others read a routine given away meanwhile: not what this run said in its owner's conversation (`giveToFamily`).
-		const told = routine?.owner === input.owner || thread.shared === true;
+		const told = routine?.owner === input.owner || (await isShared(tx, input.conversation));
 		if (outcome.paused !== undefined && routine !== undefined && running(routine)) {
 			routine.paused = true;
 			if (told) {
@@ -233,18 +203,18 @@ export function routineRuns(
 		}
 		await offerRunTools(tx, input.conversation, false);
 		const capped = outcome.state === "failed" && (outcome.limit === "family" || outcome.limit === "person");
-		if ((outcome.state === "quiet" || capped) && thread.quiet !== false) {
-			thread.quiet = true;
+		if (outcome.state === "quiet" || capped) {
+			await needs.hideRun(tx, input.conversation);
 		}
 		return told ? outcome.text : undefined;
 	}
 
 	/** What a failed run's notification says: that it failed, or the limit that kept it from the model or stopped it. */
-	function failedKey(limit: Limit | undefined): MessageKey {
+	function failedKey(limit: Limit | undefined): "failed" | "ceiling" | "capped" {
 		if (limit === undefined) {
-			return "pushRoutineFailed";
+			return "failed";
 		}
-		return limit === "ceiling" ? "pushRoutineCeiling" : "pushRoutineCapped";
+		return limit === "ceiling" ? "ceiling" : "capped";
 	}
 
 	/**
@@ -259,12 +229,8 @@ export function routineRuns(
 			return;
 		}
 		try {
-			const thread = await threadOf(input.conversation);
 			const routine = await routineOf(input);
 			const told = (person: string): boolean => {
-				if (!readable(thread, person) || readers.reads(person, input.conversation)) {
-					return false;
-				}
 				if (input.by !== undefined) {
 					return person === input.by;
 				}
@@ -276,16 +242,10 @@ export function routineRuns(
 				}
 				return state === "waiting" || routine?.muted?.includes(person) !== true;
 			};
-			const devices = (await harness.snapshot(Push, context))?.devices.filter((device) => told(device.person)) ?? [];
-			await deliver(devices, (language) => ({
+			await needs.notify(input.conversation, told, (language) => ({
 				title: input.title,
-				body:
-					state === "failed"
-						? t(language, failedKey(outcome.limit))
-						: (outcome.text ?? t(language, state === "waiting" ? "threadWaiting" : "pushAnswered")),
-				urgency: state === "waiting" ? "high" : "normal",
-				path: `/c/${input.conversation}`,
-				tag: `c${input.conversation}`,
+				body: state === "failed" ? texts[language][failedKey(outcome.limit)] : (outcome.text ?? texts[language][state]),
+				urgent: state === "waiting",
 			}));
 		} catch (error) {
 			console.error(`notifying about the run in conversation ${input.conversation} failed`, error);

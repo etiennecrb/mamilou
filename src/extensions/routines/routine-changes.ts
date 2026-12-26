@@ -4,10 +4,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
-import type { modelChoices } from "../conversations/model-choice.ts";
-import { isForgotten, readable, Thread, type ThreadState } from "../conversations/threads.ts";
-import type { NotesData } from "../notes/note-model.ts";
-import { projectNote, readNotes } from "../notes/notes.ts";
 import type { routineClocks } from "./routine-clock.ts";
 import { nextDue, RoutineError } from "./routine-rules.ts";
 import type { RoutineChoice } from "./routine-tools.ts";
@@ -28,49 +24,55 @@ import {
 	readRoutines,
 	running,
 } from "./routines.ts";
+import type { RoutinesNeeds } from "./routines-needs.ts";
 
 const context = BACKGROUND_CONTEXT;
 
 /** A routine as the Scheduled page lists it: with its latest runs, and when it next runs while it runs. */
 export type RoutineItem = { routine: Routine; runs: Run[]; next?: number };
 
-/** What these changes work with: the open Harness and its clocks, and what the agent knows of a conversation. */
+/** What these changes work with: the open Harness and its clocks. */
 type RoutineChangesDeps = {
 	harness: Harness;
-	clock: ReturnType<typeof routineClocks>;
-	/** The Harness clock. */
-	now(): number;
-	timeZone: string;
-	/** The entries of MODELS (`model-choice.ts`): a name checked, and a conversation's picked one. */
-	models: Pick<ReturnType<typeof modelChoices>, "check" | "pickedIn">;
-	conversations: {
-		threadOf(id: ConversationId): Promise<ThreadState>;
-		/** Whether a conversation waits on the person's answer to a card. */
-		waitsOnAnswer(id: ConversationId): Promise<boolean>;
-	};
+	clock: Pick<ReturnType<typeof routineClocks>, "arm" | "openRun">;
 };
+
+/** What these changes need of the app. */
+type ChangesNeeds = Pick<
+	RoutinesNeeds,
+	| "now"
+	| "timeZone"
+	| "checkEntry"
+	| "pickedEntry"
+	| "projectsFor"
+	| "isFamilyProject"
+	| "isForgotten"
+	| "isShared"
+	| "reads"
+	| "waitsOnAnswer"
+>;
 
 /**
  * Make `routine` the family's, inside a commit. Everyone reads its runs' lines from then on: one keeps how the run
  * went, and what it said only when the family reads its conversation, not when that was its owner's own. One a run
  * paused stays paused, without the reason that run gave.
  */
-async function giveToFamily(tx: Tx, routine: Routine): Promise<void> {
+async function giveToFamily(tx: Tx, routine: Routine, isShared: RoutinesNeeds["isShared"]): Promise<void> {
 	delete routine.owner;
 	delete routine.pausedBy;
 	const { runs } = await tx.doc(RoutineRuns, String(routine.id), null);
 	for (const run of runs) {
-		if (run.conversation === undefined || (await tx.doc(Thread, run.conversation)).shared !== true) {
+		if (run.conversation === undefined || !(await isShared(tx, run.conversation))) {
 			delete run.text;
 		}
 	}
 }
 
-/** Project `project`'s routines follow it to the family, inside the commit that gives it with its conversations. */
-export async function giveRoutinesOf(tx: Tx, project: number): Promise<void> {
+/** Project `project`'s routines follow it to the family, inside the commit that gives it, after its conversations. */
+export async function giveRoutinesOf(tx: Tx, project: number, isShared: RoutinesNeeds["isShared"]): Promise<void> {
 	for (const routine of (await tx.doc(Routines)).routines) {
 		if (routine.project === project && routine.owner !== undefined) {
-			await giveToFamily(tx, routine);
+			await giveToFamily(tx, routine, isShared);
 		}
 	}
 }
@@ -79,9 +81,8 @@ export async function giveRoutinesOf(tx: Tx, project: number): Promise<void> {
 const isAs = (routine: Routine, { title, prompt, rule }: RoutineProposal) =>
 	JSON.stringify([routine.title, routine.prompt, routine.rule]) === JSON.stringify([title, prompt, rule]);
 
-export function routineChanges(deps: RoutineChangesDeps) {
-	const { harness, clock: Clock, now, timeZone, models } = deps;
-	const { threadOf, waitsOnAnswer } = deps.conversations;
+export function routineChanges({ harness, clock: Clock }: RoutineChangesDeps, needs: ChangesNeeds) {
+	const { now, timeZone, projectsFor, isForgotten, isShared, waitsOnAnswer } = needs;
 
 	/**
 	 * Make the change `proposal` says, as `person` approved it on the card of call `call`: a new routine is theirs or the
@@ -108,15 +109,16 @@ export function routineChanges(deps: RoutineChangesDeps) {
 	): Promise<CarriedOut> {
 		// A project's routine is its project's, which may have been given since its card was shown: the card offers no
 		// choice then.
-		const project = projectNote(await readNotes(harness, context), proposal.project?.id);
-		const family = project === undefined ? (choice.family ?? proposal.family) : project.owner === undefined;
+		const id = proposal.project?.id;
+		const project = id === undefined ? undefined : await needs.isFamilyProject(harness, id, context);
+		const family = project ?? choice.family ?? proposal.family;
 		const { entry, language } = choice;
 		const routine = await harness.commit(async (tx) => {
 			const fields = {
 				...proposal,
 				family,
-				project: proposal.project?.id,
-				entry: entry === undefined ? await models.pickedIn(tx, conversation) : (entry ?? undefined),
+				project: id,
+				entry: entry === undefined ? await needs.pickedEntry(tx, conversation) : (entry ?? undefined),
 			};
 			// One made just after its conversation was deleted doesn't name it (`isForgotten`).
 			const from = (await isForgotten(tx, conversation)) ? undefined : conversation;
@@ -252,9 +254,8 @@ export function routineChanges(deps: RoutineChangesDeps) {
 		 * What `person` does with routines: theirs and the family's. Mamilou proposes them and they approve; on the
 		 * Scheduled page they run one now, pause, archive or mute it, change it or delete it. Each change throws a
 		 * RoutineError, with the reason to show, when it cannot be made, as for a routine they do not reach.
-		 * `visibleNotes` are the notes they read, which name the projects a routine can be in.
 		 */
-		of(person: string, visibleNotes: () => Promise<NotesData>) {
+		of(person: string) {
 			return {
 				/**
 				 * Theirs and the family's, with their latest runs and when each next runs. A run's conversation they no
@@ -270,7 +271,7 @@ export function routineChanges(deps: RoutineChangesDeps) {
 						const runs: Run[] = [];
 						for (const run of await currentRuns(kept, waitsOnAnswer)) {
 							const { conversation, ...rest } = run;
-							runs.push(conversation === undefined || readable(await threadOf(conversation), person) ? run : rest);
+							runs.push(conversation === undefined || (await needs.reads(person, conversation)) ? run : rest);
 						}
 						const next = running(routine) ? nextDue(routine.rule, now(), timeZone) : undefined;
 						items.push({ routine, runs, ...(next === undefined ? {} : { next }) });
@@ -339,21 +340,22 @@ export function routineChanges(deps: RoutineChangesDeps) {
 				 */
 				async edit(id: number, fields: RoutineFields, language: Language): Promise<void> {
 					if (fields.entry !== undefined) {
-						models.check(fields.entry);
+						needs.checkEntry(fields.entry);
 					}
-					const project = fields.project === undefined ? undefined : projectNote(await visibleNotes(), fields.project);
-					if (fields.project !== undefined && project === undefined) {
+					const { project } = fields;
+					const theirs = project === undefined ? undefined : (await projectsFor(harness, { person }, context))(project);
+					if (project !== undefined && theirs === undefined) {
 						throw new RoutineError("There is no such project.");
 					}
 					const checked = checkedFields(
-						{ ...fields, family: project === undefined ? fields.family : project.owner === undefined },
+						{ ...fields, family: theirs === undefined ? fields.family : theirs.family },
 						now(),
 						timeZone,
 					);
 					await changeRoutine(id, person, async (routine, tx) => {
 						const rearm = rewrite(routine, checked, person, language);
 						if (checked.family && routine.owner !== undefined) {
-							await giveToFamily(tx, routine);
+							await giveToFamily(tx, routine, isShared);
 						} else if (!checked.family) {
 							routine.owner = person;
 							delete routine.muted;
@@ -361,7 +363,7 @@ export function routineChanges(deps: RoutineChangesDeps) {
 						if (project === undefined) {
 							delete routine.project;
 						} else {
-							routine.project = project.id;
+							routine.project = project;
 						}
 						if (checked.entry !== undefined) {
 							routine.entry = checked.entry;

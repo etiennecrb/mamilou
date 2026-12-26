@@ -2,7 +2,7 @@
 // with a key to draw maps, with a Cliquet of its own. The connectors' come and go while the app runs
 // (`connector-host.ts`).
 
-import { type ConversationId, createRegistry, type Extension } from "@earendil-works/pi-durable";
+import { createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
 import { allowed } from "../extensions/approvals/gate.ts";
@@ -19,7 +19,9 @@ import { notificationsExtension } from "../extensions/notifications/push.ts";
 import { peopleExtension } from "../extensions/people/people-prompt.ts";
 import { planExtension } from "../extensions/plan/plan.ts";
 import { questionsExtension } from "../extensions/questions/ask.ts";
+import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
 import { routinesExtension } from "../extensions/routines/routine-tools.ts";
+import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
 import { SANDBOX_SKILLS_DIR } from "../extensions/sandbox/sandbox.ts";
 import { workspaceExtension } from "../extensions/sandbox/workspace.ts";
 import { type Skill, type SkillsNeeds, skillsExtension } from "../extensions/skills/skills.ts";
@@ -34,14 +36,14 @@ import { workspaceNeeds } from "./workspace-files.ts";
 type AppExtensionsDeps = {
 	settings: Pick<typeof config, "timeZone" | "googleMapsEmbedKey" | "wikimediaContact">;
 	store: FileStore;
-	/** The Harness clock. */
-	now(): number;
 	/** Whether there is a sandbox to run commands in. */
 	computer: boolean;
 	/** Whether the deployment has a Cliquet of its own, which the family's apps come from. */
 	familyApps: boolean;
 	/** The skills conversations are offered. */
 	skills: readonly Skill[];
+	/** What the routines need (`routines-needs.ts`). */
+	routines: RoutinesNeeds;
 	/** The tasks of the routines' clocks and runs (`routine-clock.ts`). */
 	routineTasks: Extension["tasks"];
 	/** What the family's limits need (`usage-needs.ts`). */
@@ -52,11 +54,8 @@ type AppExtensionsDeps = {
 		connectors(): boolean;
 		/** Whether the family's apps service answers, and its tools are installed. */
 		appsInstalled(): boolean;
-		/** Whether a conversation waits on the person's answer to a card (`open-cards.ts`). */
-		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
-		/** Who said yes to a routine's call, and what it then does; and doing it (`routine-changes.ts`). */
-		allowed: Parameters<typeof routinesExtension>[0]["allowed"];
-		carryOut: Parameters<typeof routinesExtension>[0]["carryOut"];
+		/** What a routine's call does once it was allowed (`routine-changes.ts`). */
+		carryOut: RoutineChanges["carryOut"];
 		/** What loading a skill brings to its conversation (`apps-making.ts`). */
 		brings: SkillsNeeds["brings"];
 		/** What the search of past conversations reads. */
@@ -69,7 +68,7 @@ type AppExtensionsDeps = {
  * between them, and with a connector its `extras`.
  */
 export function appExtensions(deps: AppExtensionsDeps) {
-	const { settings, store, now, computer, familyApps, skills, routineTasks, usage, later } = deps;
+	const { settings, store, computer, familyApps, skills, routineTasks, usage, later } = deps;
 	const { timeZone } = settings;
 	const registry = createRegistry();
 	const install = (extension: Extension): Extension => {
@@ -92,16 +91,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	// Notes and routines need nothing but their documents, so every conversation has them, with or without a sandbox.
 	const notes = install(notesExtension(notesNeeds));
 	const search = install(conversationSearchExtension(later.search));
-	const routines = install(
-		routinesExtension({
-			timeZone,
-			now,
-			waitsOnAnswer: later.waitsOnAnswer,
-			tasks: routineTasks,
-			allowed: later.allowed,
-			carryOut: later.carryOut,
-		}),
-	);
+	const routines = install(routinesExtension(deps.routines, { tasks: routineTasks, carryOut: later.carryOut }));
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
 	const limits = install(limitsExtension(usage));
 	const head = [assistant, questions, plan, people, notes, search, routines, limits];

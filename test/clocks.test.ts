@@ -14,7 +14,7 @@ import { buildModels } from "../src/agent/build-models.ts";
 import { startClocks } from "../src/agent/startup.ts";
 import { openDatabase } from "../src/extensions/conversations/threads.ts";
 import { jobClocks } from "../src/extensions/jobs/clocks.ts";
-import { type RoutineClockNeeds, routineClocks } from "../src/extensions/routines/routine-clock.ts";
+import { type RunWork, routineClocks } from "../src/extensions/routines/routine-clock.ts";
 import { ruleOf } from "../src/extensions/routines/routine-rules.ts";
 import { addRoutine, RoutineRuns, Routines } from "../src/extensions/routines/routines.ts";
 import { fakeClock } from "./fake-clock.ts";
@@ -23,20 +23,21 @@ import { until } from "./until.ts";
 const PARIS = "Europe/Paris";
 const pathOf = (name: string) => join(process.env.DATA_DIR ?? "", `${name}.sqlite`);
 
-/** The clocks started on the database `name`, at `at`; `needs` is what the test changes of what they run. */
-async function start(name: string, at: string, needs: Partial<RoutineClockNeeds> = {}) {
+/** The clocks started on the database `name`, at `at`, in `timeZone`; `work` is what the test changes of what they do of a run. */
+async function start(
+	name: string,
+	at: string,
+	{ timeZone = PARIS, ...work }: Partial<RunWork> & { timeZone?: string } = {},
+) {
 	const clock = fakeClock(Date.parse(at));
 	const jobs = jobClocks({ jobs: [], claim: async () => {} });
-	const Clock = routineClocks({
-		timeZone: PARIS,
-		now: clock.now,
-		home: jobs.home,
+	const Clock = routineClocks({ timeZone, now: clock.now, home: jobs.home }, () => ({
 		conversationFor: async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
 		run: async () => ({ state: "answered" }),
 		settle: async (_tx, _input, outcome) => outcome.text,
 		notify: async () => {},
-		...needs,
-	});
+		...work,
+	}));
 	const registry = createRegistry();
 	registry.install(jobs.extension);
 	registry.install(defineExtension({ name: "routines", tasks: Clock.tasks }));
@@ -194,7 +195,7 @@ test("a run whose work throws has failed, and tells whom it concerns", async (t)
 });
 
 test("a run whose end could not be kept has failed from the next start on", async () => {
-	const settle: RoutineClockNeeds["settle"] = async () => {
+	const settle: RunWork["settle"] = async () => {
 		throw new Error("the disk is full");
 	};
 	const first = await start("unkept", "2027-01-11T05:00:00Z", { settle });
@@ -213,7 +214,7 @@ test("a run whose end could not be kept has failed from the next start on", asyn
 
 test("a run the app stopped in the middle goes on at the next start, and one it stopped too often has failed", async () => {
 	const begun: string[] = [];
-	const host: Partial<RoutineClockNeeds> = {
+	const host: Partial<RunWork> = {
 		run: (_input, runContext) => {
 			begun.push("begun");
 			return awaitWithContext(new Promise(() => {}), runContext);

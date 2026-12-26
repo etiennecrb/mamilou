@@ -104,27 +104,5 @@
     "notes/notes"
   ],
   "library/library": ["conversations/files", "notes/note-model"],
-  "library/library-tools": ["conversations/files", "conversations/threads", "notes/note-model", "notes/notes"],
-  "routines/routine-changes": [
-    "conversations/model-choice",
-    "conversations/threads",
-    "notes/note-model",
-    "notes/notes"
-  ],
-  "routines/routine-prompt": ["people/people"],
-  "routines/routine-runs": [
-    "agent/tools",
-    "connectors/connectors",
-    "conversations/messaging",
-    "conversations/model-choice",
-    "conversations/threads",
-    "conversations/transcript",
-    "i18n",
-    "notes/notes",
-    "notifications/push",
-    "people/people",
-    "usage/usage-limits"
-  ],
-  "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people"],
-  "routines/routines": ["usage/usage-limits"]
+  "library/library-tools": ["conversations/files", "conversations/threads", "notes/note-model", "notes/notes"]
 }

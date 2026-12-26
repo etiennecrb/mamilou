@@ -1,7 +1,7 @@
 // The model's routine tools, a run's own two among them, and how the person is asked first of a routine it proposes, or
 // of a change to one (`routineApprovals`): what reads the stored routines for a conversation. The routines themselves are
 // in `routines.ts`, their rules in `routine-rules.ts` and the text the model reads of them in `routine-prompt.ts`, which
-// reach neither the notes' nor the threads' storage, so the interface reads them.
+// the interface reads too.
 
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -19,10 +19,9 @@ import {
 import { arr, bool, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Language } from "../../shared/language.ts";
 import { plain } from "../../shared/stored.ts";
-import { audienceOf, threadState } from "../conversations/threads.ts";
-import { notesFor, projectNote, readNotes } from "../notes/notes.ts";
-import { type Audience, reaches } from "../people/people.ts";
+import type { RoutineChanges } from "./routine-changes.ts";
 import { outcomeText, routinesPrompt, routineText, ruleText } from "./routine-prompt.ts";
+import { type Audience, reaches } from "./routine-readers.ts";
 import {
 	nextDue,
 	REPEATS,
@@ -34,7 +33,6 @@ import {
 	WEEKDAYS,
 } from "./routine-rules.ts";
 import {
-	type CarriedOut,
 	cleanPrompt,
 	cleanRoutineTitle,
 	currentRuns,
@@ -52,6 +50,7 @@ import {
 	SCHEDULE_PROPOSE_TOOL,
 	TITLE_MAX,
 } from "./routines.ts";
+import type { RoutinesNeeds } from "./routines-needs.ts";
 
 const NOT_ALLOWED = "Nobody approved this, so nothing was scheduled or changed.";
 
@@ -86,22 +85,22 @@ function reachedRoutine(data: Readonly<RoutinesData>, id: number, audience: Audi
 	return routine;
 }
 
-/** The notes, as they are stored. */
-type NotesData = Awaited<ReturnType<typeof readNotes>>;
+/** The projects those who read a conversation read, by id (`RoutinesNeeds["projectsFor"]`). */
+type Projects = Awaited<ReturnType<RoutinesNeeds["projectsFor"]>>;
 
-/** A routine's project as a card shows it, among `notes`. */
-function projectOf(notes: NotesData, id: number | undefined, audience: Audience): RoutineProposal["project"] {
-	const note = projectNote(notesFor(notes, audience), id);
-	return note === undefined ? undefined : { id: note.id, title: note.title, family: note.owner === undefined };
+/** A routine's project as a card shows it, among `projects`. */
+function projectOf(projects: Projects, id: number | undefined): RoutineProposal["project"] {
+	const project = id === undefined ? undefined : projects(id);
+	return id === undefined || project === undefined ? undefined : { id, title: project.title, family: project.family };
 }
 
 /** What `schedule_propose` is called with, as its parameters below describe it. */
 type ProposeArgs = RuleFields & { schedule?: number; title?: string; prompt?: string; family?: boolean };
 
-/** What a proposal is made from: the stored routines and notes, the conversation that asks, and the time. */
+/** What a proposal is made from: the stored routines and projects, the conversation that asks, and the time. */
 type Asked = {
 	routines: Readonly<RoutinesData>;
-	notes: NotesData;
+	projects: Projects;
 	audience: Audience;
 	/** The conversation's project, and whether it is shared. */
 	project: number | undefined;
@@ -121,7 +120,7 @@ function ruleFrom(args: ProposeArgs, base: RuleFields): Rule {
 
 /** A new routine as `args` say, checked. */
 function newProposal(args: ProposeArgs, asked: Asked): RoutineProposal {
-	const { notes, audience, now, timeZone } = asked;
+	const { projects, now, timeZone } = asked;
 	const title = cleanRoutineTitle(args.title ?? "");
 	if (title === "") {
 		throw new RoutineError("A schedule needs a name.");
@@ -134,7 +133,7 @@ function newProposal(args: ProposeArgs, asked: Asked): RoutineProposal {
 	if (next === undefined) {
 		throw new RoutineError(`That time has passed: ${ruleText(made.rule)}.`);
 	}
-	const project = projectOf(notes, asked.project, audience);
+	const project = projectOf(projects, asked.project);
 	return {
 		...made,
 		family: project === undefined ? (args.family ?? asked.shared) : project.family,
@@ -145,7 +144,7 @@ function newProposal(args: ProposeArgs, asked: Asked): RoutineProposal {
 
 /** A change to routine `id` as `args` say, checked against it as it stands. */
 function changeProposal(id: number, args: ProposeArgs, asked: Asked): RoutineProposal {
-	const { routines, notes, audience, now, timeZone } = asked;
+	const { routines, projects, audience, now, timeZone } = asked;
 	const routine = reachedRoutine(routines, id, audience);
 	const after = {
 		title: args.title === undefined ? routine.title : cleanRoutineTitle(args.title),
@@ -163,7 +162,7 @@ function changeProposal(id: number, args: ProposeArgs, asked: Asked): RoutinePro
 	if (next === undefined && routine.paused !== true) {
 		throw new RoutineError(`That time has passed: ${ruleText(after.rule)}.`);
 	}
-	const project = projectOf(notes, routine.project, audience);
+	const project = projectOf(projects, routine.project);
 	return {
 		action: "update",
 		id,
@@ -177,9 +176,9 @@ function changeProposal(id: number, args: ProposeArgs, asked: Asked): RoutinePro
 }
 
 /** Deleting routine `id`, as it stands. */
-function deleteProposal(id: number, { routines, notes, audience }: Asked): RoutineProposal {
+function deleteProposal(id: number, { routines, projects, audience }: Asked): RoutineProposal {
 	const routine = reachedRoutine(routines, id, audience);
-	const project = projectOf(notes, routine.project, audience);
+	const project = projectOf(projects, routine.project);
 	return {
 		action: "delete",
 		id: routine.id,
@@ -225,32 +224,28 @@ function choiceOf(value: JsonValue | undefined): RoutineChoice {
 
 /**
  * How the tools that propose ask the person first, by their names, for the app to hold their calls by: always, and for
- * one call at a time. The card shows the routine as it would be, whole, and beside it as it stands. `read` gives what
- * is stored, once a call asks; `entries` checks a name among those of MODELS, throwing for one that is none, and says
- * a conversation's own that MODELS no longer has, which its card offers all the same.
+ * one call at a time. The card shows the routine as it would be, whole, and beside it as it stands; it
+ * offers a conversation's own entry even when MODELS no longer has it. `read` gives what
+ * is stored, once a call asks.
  */
-export function routineApprovals({
-	read,
-	timeZone,
-	entries,
-}: {
-	read: () => DocumentReader;
-	timeZone: string;
-	entries: () => { check: (name: string) => void; missingIn: (id: ConversationId) => Promise<string | undefined> };
-}) {
+export function routineApprovals(
+	needs: Pick<RoutinesNeeds, "timeZone" | "placeOf" | "projectsFor" | "checkEntry" | "missingEntry">,
+	read: () => DocumentReader,
+) {
+	const { timeZone, placeOf, projectsFor, checkEntry, missingEntry } = needs;
 	const rule = (propose: (args: unknown, asked: Asked) => RoutineProposal) => ({
 		atLeast: "ask" as const,
 		/** Checks the proposal, an error for a wrong one, and reads the routine it changes. It writes nothing. */
 		prepare: async (args: unknown, call: { conversation: ConversationId; now: number }, context: Context) => {
-			const [thread, routines, notes, missing] = await Promise.all([
-				threadState(read(), call.conversation, context),
+			const [place, routines, missing] = await Promise.all([
+				placeOf(read(), call.conversation, context),
 				readRoutines(read(), context),
-				readNotes(read(), context),
-				entries().missingIn(call.conversation),
+				missingEntry(call.conversation),
 			]);
-			const { project, shared } = thread;
-			const asked = { routines, notes, audience: audienceOf(thread), project, shared: shared === true };
-			const proposal = propose(args, { ...asked, now: call.now, timeZone });
+			const { audience, project, shared } = place;
+			const projects = await projectsFor(read(), audience, context);
+			const asked = { routines, projects, audience, project, shared, now: call.now, timeZone };
+			const proposal = propose(args, asked);
 			const runs: AskedRoutine = { proposal, ...(missing === undefined ? {} : { missing }) };
 			return { shown: { routine: proposal } satisfies RoutineDetails as JsonObject, runs: runs as JsonValue };
 		},
@@ -259,7 +254,7 @@ export function routineApprovals({
 			const { proposal, missing } = runs as AskedRoutine;
 			const picked = choiceOf(choice);
 			if (typeof picked.entry === "string" && picked.entry !== missing) {
-				entries().check(picked.entry);
+				checkEntry(picked.entry);
 			}
 			return { runs: { proposal, choice: picked } satisfies ApprovedRoutine as JsonValue };
 		},
@@ -341,36 +336,23 @@ const pauseRoutine = defineTool({
 	},
 });
 
-type RoutinesOptions = {
-	timeZone: string;
-	/** The Harness clock. */
-	now(): number;
-	/** Whether a conversation, a run's, waits on the person's answer to a card. */
-	waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
+/** What the routines' own parts give their tools. */
+type RoutineParts = {
 	/** The tasks of the clocks and the runs (`routine-clock.ts`). */
 	tasks: Extension["tasks"];
-	/**
-	 * Who said yes to the call that `api` is, and what it then does: what the tool's rule of `routineApprovals` made of
-	 * their choice (`choose`). `undefined` when nobody did, whatever the reason: the call then changes nothing.
-	 */
-	allowed: (
-		api: Pick<ToolExecutionApi, "memo">,
-		context: Context,
-	) => Promise<{ by: string; runs: JsonValue } | undefined>;
 	/** Makes the change `proposal` says, as `person` approved it on the card of call `call` (`routine-changes.ts`). */
-	carryOut: (
-		proposal: RoutineProposal,
-		choice: RoutineChoice,
-		card: { conversation: ConversationId; call: string; person: string },
-	) => Promise<CarriedOut>;
+	carryOut: RoutineChanges["carryOut"];
 };
 
 /**
  * `schedule_open`, `schedule_propose`, `schedule_delete`, their rules and the index of routines, which every
  * conversation has; and a run's own tools and rules, which its conversation alone is offered (`RUN_TOOLS`).
  */
-export function routinesExtension(options: RoutinesOptions): Extension {
-	const { timeZone, now, waitsOnAnswer, tasks, allowed, carryOut } = options;
+export function routinesExtension(
+	needs: Pick<RoutinesNeeds, "timeZone" | "now" | "placeOf" | "projectsFor" | "allowed" | "waitsOnAnswer">,
+	{ tasks, carryOut }: RoutineParts,
+): Extension {
+	const { timeZone, now, placeOf, projectsFor, allowed, waitsOnAnswer } = needs;
 	/** What a call that was approved does: the change its card showed, and what became of it. */
 	const approved = async (api: ToolExecutionApi, context: Context) => {
 		const yes = await allowed(api, context);
@@ -453,10 +435,10 @@ export function routinesExtension(options: RoutinesOptions): Extension {
 		// Reading changes nothing, so a crashed call can run again.
 		replay: "safe",
 		execute: async (args, api, context) => {
-			const audience = audienceOf(await threadState(api, api.conversationId, context));
+			const { audience } = await placeOf(api, api.conversationId, context);
 			const routine = reachedRoutine(await readRoutines(api, context), args.schedule, audience);
 			const runs = (await api.snapshot(RoutineRuns, String(routine.id), context))?.runs ?? [];
-			const project = projectOf(await readNotes(api, context), routine.project, audience)?.title;
+			const project = projectOf(await projectsFor(api, audience, context), routine.project)?.title;
 			const text = routineText(routine, await currentRuns(runs, waitsOnAnswer), project, now(), timeZone);
 			return { output: [{ type: "text" as const, text }] };
 		},
@@ -482,14 +464,14 @@ export function routinesExtension(options: RoutinesOptions): Extension {
 		sections: [
 			section("schedules", () => guide(timeZone)),
 			section("schedules-index", async (input, context) => {
-				const thread = await threadState(input.read, input.conversationId, context);
-				return routinesPrompt(await readRoutines(input.read, context), audienceOf(thread));
+				const { audience } = await placeOf(input.read, input.conversationId, context);
+				return routinesPrompt(await readRoutines(input.read, context), audience);
 			}),
 			// Of a routine's conversation only: another tool search than the app's may load a run's tools anywhere.
 			section("scheduled-run", async (input, context) => {
 				const offered = input.agent.tools.some((tool) => tool.name === NOTHING_TO_REPORT_TOOL);
-				const thread = offered ? await threadState(input.read, input.conversationId, context) : undefined;
-				return thread?.routine === undefined ? undefined : RUN_GUIDE;
+				const inRun = offered && (await placeOf(input.read, input.conversationId, context)).run;
+				return inRun ? RUN_GUIDE : undefined;
 			}),
 		],
 		tools: [openRoutine, proposeRoutine, deleteRoutine, nothingToReport, pauseRoutine],
