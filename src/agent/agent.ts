@@ -72,7 +72,7 @@ import type { Source } from "../extensions/notes/note-model.ts";
 import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
-import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
+import { isPicture, type PeopleData, profileOf, readPeople } from "../extensions/people/people.ts";
 import type { Reply } from "../extensions/questions/ask.ts";
 import { questionReplies } from "../extensions/questions/replies.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
@@ -796,8 +796,8 @@ export async function openAgent(
 	};
 
 	/** The people's names, by address. */
-	async function peopleNow(): Promise<PeopleData> {
-		return (await harness.snapshot(People, context)) ?? People.definition.initial();
+	function peopleNow(): Promise<PeopleData> {
+		return readPeople(harness, context);
 	}
 
 	/**
@@ -1026,7 +1026,7 @@ export async function openAgent(
 		 * picture, so no other stored file is reached this way.
 		 */
 		async picture(sha: string): Promise<{ sha: string; size: number; type: string; name: string } | undefined> {
-			if (!isSha(sha) || !isPicture(await harness.snapshot(People, context), sha)) {
+			if (!isSha(sha) || !isPicture(await peopleNow(), sha)) {
 				return undefined;
 			}
 			const size = await store.size(sha);

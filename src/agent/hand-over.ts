@@ -8,7 +8,7 @@ import { moveCliquetPerson } from "../extensions/cliquet-apps/cliquet-people.ts"
 import { forEachThread } from "../extensions/conversations/threads.ts";
 import { Notes } from "../extensions/notes/notes.ts";
 import { Push } from "../extensions/notifications/push.ts";
-import { People } from "../extensions/people/people.ts";
+import { moveProfile, recordedOwner, recordOwner } from "../extensions/people/people.ts";
 import { Routines } from "../extensions/routines/routines.ts";
 import { handOverSpend } from "../extensions/usage/usage.ts";
 import { monthOf } from "../extensions/usage/usage-model.ts";
@@ -25,13 +25,12 @@ const context = BACKGROUND_CONTEXT;
  * startup, before any request.
  */
 export async function handOver(harness: Harness, to: string, at = Date.now()): Promise<void> {
-	const from = (await harness.snapshot(People, context))?.owner;
+	const from = await recordedOwner(harness, context);
 	if (from === to) {
 		return;
 	}
 	const moved = await harness.commit(async (tx) => {
-		const people = await tx.doc(People);
-		people.owner = to;
+		await recordOwner(tx, to);
 		if (from === undefined) {
 			return 0;
 		}
@@ -74,16 +73,7 @@ export async function handOver(harness: Harness, to: string, at = Date.now()): P
 				thread.archivedBy = swap(thread.archivedBy);
 			}
 		});
-		const name = people.names[from];
-		if (name !== undefined) {
-			people.names[to] ??= name;
-			delete people.names[from];
-		}
-		const picture = people.pictures?.[from];
-		if (people.pictures !== undefined && picture !== undefined) {
-			people.pictures[to] ??= picture;
-			delete people.pictures[from];
-		}
+		await moveProfile(tx, from, to);
 		await handOverSpend(tx, from, to, monthOf(at, config.timeZone), conversations);
 		// And their account in Cliquet, whose login and address never change there, with their list of apps and those
 		// they hid.

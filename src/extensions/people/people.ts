@@ -9,10 +9,11 @@
 // prompt and tools reach is its audience's: its owner's things and the family's while it is private, the family's
 // alone once it is shared, since then everyone reads what the model writes there.
 
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { type FileStore, FileTooLarge } from "../../shared/file-store.ts";
 import { fileType, isInlineImage } from "../../shared/file-type.ts";
+import { plain } from "../../shared/stored.ts";
 import { upTo, visibleLine } from "../../shared/text.ts";
 
 /** Longest name a person gives themselves. */
@@ -54,6 +55,16 @@ export const People = defineDoc<PeopleData>({
 	checkpointWhen: () => true,
 });
 
+/** What people are called, and their pictures. */
+export async function readPeople(read: Pick<Harness, "snapshot">, context: Context): Promise<PeopleData> {
+	return (await read.snapshot(People, context)) ?? People.definition.initial();
+}
+
+/** What people are called, and their pictures, inside a commit, before its first table write. */
+export async function peopleIn(tx: Tx): Promise<PeopleData> {
+	return plain<PeopleData>(await tx.doc(People));
+}
+
 /**
  * The name an address stands for until its person gives one: what comes before `@`, up to a `.`, `+` or `_`,
  * capitalized. Access's one-time PIN knows only the address.
@@ -69,14 +80,30 @@ export function nameOf(people: PeopleData | undefined, email: string): string {
 	return people?.names[email] ?? people?.left?.[email] ?? addressName(email);
 }
 
+/** What says what each person is called (`nameOf`). */
+export async function readNames(read: Pick<Harness, "snapshot">, context: Context): Promise<(email: string) => string> {
+	const people = await readPeople(read, context);
+	return (email) => nameOf(people, email);
+}
+
+/** The address of everyone who gave themselves a name. */
+export function named(people: PeopleData): string[] {
+	return Object.keys(people.names);
+}
+
 /** Person `email`'s profile picture, by its hash, or `undefined` while they have none. */
 export function pictureOf(people: PeopleData | undefined, email: string): string | undefined {
 	return people?.pictures?.[email];
 }
 
+/** Everyone's profile pictures, by their hash. */
+export function pictures(people: PeopleData | undefined): string[] {
+	return Object.values(people?.pictures ?? {});
+}
+
 /** Whether `sha` is someone's profile picture: those are everyone's to see, like the names. */
 export function isPicture(people: PeopleData | undefined, sha: string): boolean {
-	return Object.values(people?.pictures ?? {}).includes(sha);
+	return pictures(people).includes(sha);
 }
 
 /** A name as it is kept: one line, its spaces collapsed, nothing a reader cannot see, at most NAME_MAX characters. */
@@ -114,6 +141,43 @@ export async function forgetProfile(tx: Tx, person: string): Promise<void> {
 	}
 	if (doc.pictures?.[person] !== undefined) {
 		delete doc.pictures[person];
+	}
+}
+
+/**
+ * Inside a commit, before its first table write: the address of everyone who gave themselves a name or a picture, which
+ * `forgetProfile` takes out.
+ */
+export async function peopleWithProfile(tx: Tx): Promise<string[]> {
+	const { names, pictures } = await tx.doc(People);
+	return [...Object.keys(names), ...Object.keys(pictures ?? {})];
+}
+
+/** The owner's address of record, which their things are under; `undefined` until a start writes it down. */
+export async function recordedOwner(read: Pick<Harness, "snapshot">, context: Context): Promise<string | undefined> {
+	return (await read.snapshot(People, context))?.owner;
+}
+
+/** Inside a commit, before its first table write: write down that the owner's things are under `owner` from now on. */
+export async function recordOwner(tx: Tx, owner: string): Promise<void> {
+	(await tx.doc(People)).owner = owner;
+}
+
+/**
+ * Inside a commit, before its first table write: the name and the picture of the person at `from` are those of `to`,
+ * unless `to` has their own.
+ */
+export async function moveProfile(tx: Tx, from: string, to: string): Promise<void> {
+	const people = await tx.doc(People);
+	const name = people.names[from];
+	if (name !== undefined) {
+		people.names[to] ??= name;
+		delete people.names[from];
+	}
+	const picture = people.pictures?.[from];
+	if (people.pictures !== undefined && picture !== undefined) {
+		people.pictures[to] ??= picture;
+		delete people.pictures[from];
 	}
 }
 

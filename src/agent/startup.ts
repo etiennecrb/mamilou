@@ -12,7 +12,7 @@ import { Thread } from "../extensions/conversations/threads.ts";
 import type { jobClocks } from "../extensions/jobs/clocks.ts";
 import { emptyLibrary, holdsOtherProject, Library, libraryShas } from "../extensions/library/library.ts";
 import { readNotes } from "../extensions/notes/notes.ts";
-import { People } from "../extensions/people/people.ts";
+import { pictures, readPeople } from "../extensions/people/people.ts";
 import { type Sandbox, type SandboxOptions, sandboxForgotten } from "../extensions/sandbox/sandbox.ts";
 import { openDockerSandbox } from "../extensions/sandbox/sandbox-docker.ts";
 import { openSpriteSandbox } from "../extensions/sandbox/sandbox-sprite.ts";
@@ -159,7 +159,7 @@ export async function sweepFiles({ harness, store, listed, renderers }: FilesAtS
 		}
 	}
 	// The people's pictures.
-	for (const sha of Object.values((await harness.snapshot(People, context))?.pictures ?? {})) {
+	for (const sha of pictures(await readPeople(harness, context))) {
 		kept.add(sha);
 	}
 	store

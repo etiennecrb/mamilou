@@ -12,8 +12,8 @@ import { joinsTurn } from "../extensions/conversations/own-turn.ts";
 import { changedNotes } from "../extensions/notes/note-changed.ts";
 import { NOTE_EDIT_TOOL } from "../extensions/notes/note-model.ts";
 import { NotesSeen, notesChangedBy, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
-import { nameOf, People, pictureOf } from "../extensions/people/people.ts";
-import { Removals } from "../extensions/people/removals.ts";
+import { nameOf, pictureOf, readPeople } from "../extensions/people/people.ts";
+import { readRemovals } from "../extensions/people/removals.ts";
 import {
 	NOTHING_TO_REPORT_TOOL,
 	offerRunTools,
@@ -50,7 +50,7 @@ export const ownTurn: JoinsTurn = (tx, id) => joinsTurn(tx, id, messages);
 /** What people are called and their pictures, as `harness` has them. */
 export const peopleOf = (harness: Pick<Harness, "snapshot">): ConversationsNeeds["people"] => {
 	return async () => {
-		const people = await harness.snapshot(People, context);
+		const people = await readPeople(harness, context);
 		return (person) => ({ name: nameOf(people, person), picture: pictureOf(people, person) });
 	};
 };
@@ -150,7 +150,7 @@ export function conversationsNeeds({
 		stepLabel,
 		changesElsewhere: (name) => stepLabel(name) === undefined || CHANGING_TOOLS.has(name),
 		handOver: fileHandOver,
-		leaving: async (person) => (await harness.snapshot(Removals, context))?.people[person] !== undefined,
+		leaving: async (person) => (await readRemovals(harness, context))[person] !== undefined,
 		limits: { refusalIn: costs.refusalIn, recorded: costs.flush },
 		chargeTitle: (conversation) => costs.charge("title", { conversation }),
 		chargeRecap: (conversation, entry) => costs.charge("recap", { conversation, entry }),
