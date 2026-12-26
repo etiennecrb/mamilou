@@ -1,7 +1,7 @@
 // What an extension says it needs of the app, its exported type named `…Needs`, read from the source with TypeScript as
 // in `ties.ts`: whether the compiler checks all of it where the app gives it.
 import { relative, resolve, sep } from "node:path";
-import { type Node, SyntaxKind } from "typescript/unstable/ast";
+import { type Node, SyntaxKind } from "typescript/ast";
 import {
 	isAsExpression,
 	isIdentifier,
@@ -10,8 +10,8 @@ import {
 	isPropertySignatureDeclaration,
 	isTypeAliasDeclaration,
 	isTypeReferenceNode,
-} from "typescript/unstable/ast/is";
-import { API } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
 
 /** Names of types that make what they are given optional, or check nothing. */
 const LOOSE = new Set(["Partial", "Function"]);
@@ -51,7 +51,7 @@ export function looseNeeds(root: string): string[] {
 	const said = new Map<string, string>();
 	const api = new API({ cwd: root });
 	try {
-		const project = api.updateSnapshot({ openProjects: [config] }).getProject(config);
+		const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config);
 		if (project === undefined) {
 			throw new Error(`no project at ${config}`);
 		}
