@@ -146,6 +146,14 @@ export async function seeNote(tx: Tx, id: ConversationId, note: Pick<Note, "id" 
 }
 
 /**
+ * Inside a commit, forget what conversation `id` saw of the notes, which is then read again from its history
+ * (`note-changed.ts`).
+ */
+export async function forgetSeen(tx: Tx, id: ConversationId): Promise<void> {
+	await tx.retireDoc(NotesSeen, id);
+}
+
+/**
  * The notes `audience` sees: a person's own and the family's, or the family's alone. What it does not see stays
  * where it is, untouched, when an edit made through this view is written back.
  */
@@ -490,6 +498,27 @@ export async function eraseNotesOf(tx: Tx, leaver: string): Promise<number[]> {
 	return [...gone];
 }
 
+/**
+ * Inside a commit, before its first table write: the notes and projects of the person at `from` are those of `to`.
+ * Returns how many.
+ */
+export async function moveNotes(tx: Tx, from: string, to: string): Promise<number> {
+	const doc = await tx.doc(Notes);
+	let moved = 0;
+	for (const [index, note] of doc.notes.entries()) {
+		if (note.owner === from) {
+			doc.notes[index] = { ...plain(note), owner: to };
+			moved += 1;
+		}
+	}
+	return moved;
+}
+
+/** Inside a commit, before its first table write: the owner of each note and project that is a person's. */
+export async function peopleWithNotes(tx: Tx): Promise<string[]> {
+	return (await tx.doc(Notes)).notes.flatMap(({ owner }) => (owner === undefined ? [] : [owner]));
+}
+
 /** The notes whose TRASH_DAYS in the trash are over at `now`. */
 export function expiredTrash(data: NotesData, now: number): number[] {
 	return data.notes
@@ -559,6 +588,11 @@ export async function wholeNotes(storage: Storage, context: Context): Promise<(t
 /** The notes as they are now, outside any commit. */
 export async function readNotes(harness: Pick<Harness, "snapshot">, context: Context): Promise<NotesData> {
 	return (await harness.snapshot(Notes, context)) ?? initialNotes();
+}
+
+/** The notes as a commit reads them, before its first table write. */
+export async function notesIn(tx: Tx): Promise<NotesData> {
+	return plain<NotesData>(await tx.doc(Notes));
 }
 
 /** A note's versions, oldest first. */

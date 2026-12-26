@@ -17,7 +17,7 @@ import {
 	editsIn,
 	eraseNotesOf,
 	expiredTrash,
-	Notes,
+	notesIn,
 	projectNote,
 	purgeNotes,
 	shareFromChip,
@@ -77,7 +77,7 @@ export async function removeNotesOf(tx: Tx, leaver: string): Promise<number[]> {
 
 /** Erase the notes that have been in the trash TRASH_DAYS, inside the commit of its nightly job (`clocks.ts`). */
 export async function emptyTrash(tx: Tx, at: number): Promise<void> {
-	const expired = expiredTrash(await tx.doc(Notes), at);
+	const expired = expiredTrash(await notesIn(tx), at);
 	if (expired.length > 0) {
 		await purgeWhole(tx, expired);
 	}

@@ -18,7 +18,7 @@ import * as library from "../extensions/library/library.ts";
 import type { LibraryNeeds } from "../extensions/library/library-needs.ts";
 import * as libraryTools from "../extensions/library/library-tools.ts";
 import type { NotesData } from "../extensions/notes/note-model.ts";
-import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
+import { notesFor, notesIn, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import type { Charge } from "../shared/complete.ts";
 import type { Language } from "../shared/language.ts";
 
@@ -51,7 +51,7 @@ const stored = {
 	},
 	async filledBy(tx, id) {
 		const { audience, project } = await placeIn(tx, id);
-		return project === undefined ? undefined : projectNote(notesFor(await tx.doc(Notes), audience), project)?.id;
+		return project === undefined ? undefined : projectNote(notesFor(await notesIn(tx), audience), project)?.id;
 	},
 	projectOf: async (tx, id) => (await placeIn(tx, id)).project,
 	familyLibrary: async (read, context) => familyNote(await readNotes(read, context)),

@@ -19,7 +19,7 @@ import type { Conversations } from "../extensions/conversations/conversations.ts
 import { TITLE_TIMEOUT_MS } from "../extensions/conversations/messaging.ts";
 import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
 import { threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
-import { Notes, notesOf } from "../extensions/notes/notes.ts";
+import { notesIn, notesOf } from "../extensions/notes/notes.ts";
 import { nameOf, type PeopleData, peopleIn } from "../extensions/people/people.ts";
 import { beginRemoval, endRemoval, readRemovals, removalsIn } from "../extensions/people/removals.ts";
 import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
@@ -222,7 +222,7 @@ export function removals(deps: RemovalDeps) {
 			async (tx) => ({
 				name: nameOf(people, email),
 				conversations: (await threadsOf(tx, email)).threads,
-				...notesOf(await tx.doc(Notes), email),
+				...notesOf(await notesIn(tx), email),
 				routines: await routinesOf(tx, email),
 				apps: theirApps,
 			}),

@@ -11,7 +11,7 @@ import type { ConversationsNeeds } from "../extensions/conversations/conversatio
 import { joinsTurn } from "../extensions/conversations/own-turn.ts";
 import { changedNotes } from "../extensions/notes/note-changed.ts";
 import { NOTE_EDIT_TOOL } from "../extensions/notes/note-model.ts";
-import { NotesSeen, notesChangedBy, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
+import { forgetSeen, notesChangedBy, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { nameOf, pictureOf, readPeople } from "../extensions/people/people.ts";
 import { readRemovals } from "../extensions/people/removals.ts";
 import {
@@ -140,9 +140,7 @@ export function conversationsNeeds({
 			},
 			copySpend: carrySpend,
 			forgetAllowed: forgetAllowances,
-			forgetNotes: async (tx, id) => {
-				await tx.retireDoc(NotesSeen, id);
-			},
+			forgetNotes: forgetSeen,
 			inherit: connectors.inherit,
 			endRun: (tx, id) => offerRunTools(tx, id, false),
 		},
