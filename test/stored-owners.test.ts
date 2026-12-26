@@ -545,6 +545,29 @@ test("an answer that waits in a queue becomes one of the same kind, whole or in 
 	assert.ok(!lines.some((line) => line.includes("was cut off")));
 });
 
+test("a queue whose answers were all taken up stays as it is, row by row", async (t) => {
+	const queue = "(SELECT id FROM documents WHERE kind = 'pi.inbox' AND owner_id = 807)";
+	const taken = {
+		items: [{ id: 9001, mode: "followUp", content: "Yes.", entry: { kind: "library.grant", data: {} } }],
+	};
+	const path = databaseOf(
+		t,
+		`${OWNERS}
+			UPDATE document_revisions SET content = '${JSON.stringify(taken)}' WHERE document_id = ${queue};
+			INSERT INTO document_revisions SELECT ${queue}, 9000, 'delta', 1, '${JSON.stringify([["p", ["items"], 0, 1, []]])}';
+			UPDATE durable_metadata SET next_seq = 9001;`,
+	);
+	const kept = () => {
+		const { documents = [], document_revisions = [] } = rowsOf(path);
+		const id = documents.find((row) => row.kind === "pi.inbox" && row.owner_id === 807)?.id;
+		return document_revisions.filter((row) => row.document_id === id);
+	};
+	const before = kept();
+	assert.equal(before.length, 2);
+	await moveToOwners(path);
+	assert.deepEqual(kept(), before);
+});
+
 for (const [what, id, change] of [
 	["a call it doesn't name", 303, "json_remove(record, '$.data.call')"],
 	["no event", 303, "json_remove(record, '$.data.events')"],
@@ -622,6 +645,11 @@ for (const [what, sql, said] of [
 			INSERT INTO document_revisions VALUES (9000, 1, 'base', 1, '{"tools":{},"reviews":{},"people":{}}');
 			UPDATE durable_metadata SET next_id = '9001';`,
 		/it already holds approvals\.modes, beside what they come from/,
+	],
+	[
+		"a queue that can't be read",
+		changing("pi.inbox", `'{"waiting":[{"entry":{"kind":"library.grant"}}]}'`),
+		/\(pi\.inbox\) can't be read/,
 	],
 	[
 		"a failure once the rest is written",
