@@ -19,6 +19,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
+import { runTask } from "../src/agent/conversations-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import {
 	changeThread,
@@ -299,7 +300,7 @@ test("a purge takes an erased conversation, who asked and what out of every fini
 	);
 	await deleting(harness, earlier);
 	await harness.close(context);
-	assert.deepEqual(await purgeDeleted(path), [earlier]);
+	assert.deepEqual(await purgeDeleted(path, runTask), [earlier]);
 
 	// They end after it, one when the app starts again; one is still under way at the next purge, which erases `doomed`.
 	// An older version of the app took the conversation, and no more, out of the last.
@@ -338,7 +339,7 @@ test("a purge takes an erased conversation, who asked and what out of every fini
 		[5, "terminal", undefined],
 	]);
 
-	assert.deepEqual(await purgeDeleted(path), [doomed]);
+	assert.deepEqual(await purgeDeleted(path, runTask), [doomed]);
 	assert.deepEqual(
 		tasks(),
 		[

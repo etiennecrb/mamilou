@@ -22,12 +22,12 @@ import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";
 import type { Charger } from "../usage/charging.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
-import { addUploads, BadFile, Files, type StoredFile, type Upload } from "./files.ts";
+import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { inputOf, summaryOf } from "./message-kinds.ts";
 import { MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
 import { recaps } from "./recap.ts";
-import { chatSource, storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
+import { storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
 import { byOf, lastMessageAt, sentBefore } from "./transcript.ts";
 import { LimitReached, type WithholdingDeps, withholdIn, withholding } from "./withholding.ts";
@@ -52,7 +52,7 @@ function shownChange(change: NoteChange): NoteChangeShown {
 export type OutgoingMessage = { text: string; files: readonly { sha: string; name: string }[] };
 
 /** What the messenger works with: the open Harness and stored files, the model, and what the agent knows of a chat. */
-type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls"> & {
+type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls" | "keepInProject"> & {
 	harness: Harness;
 	store: FileStore;
 	/** The Harness clock. */
@@ -77,17 +77,6 @@ type MessengerDeps = Pick<ConversationsNeeds, "messages" | "calls"> & {
 	cards: Parameters<typeof answerWatch>[0]["cards"];
 	/** The first question a turn waits on, for the same (`answer-watch.ts`). */
 	questionWaiting: Parameters<typeof answerWatch>[0]["questionWaiting"];
-	/**
-	 * Inside the commit that lists `files` in conversation `id`, keep them for its project's other conversations too,
-	 * described in `language`; nothing for a conversation in no project.
-	 */
-	collect(
-		tx: Tx,
-		id: ConversationId,
-		files: readonly StoredFile[],
-		by: Awaited<ReturnType<typeof chatSource>>,
-		language: Language,
-	): Promise<unknown>;
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
@@ -273,9 +262,7 @@ export function messenger(deps: MessengerDeps) {
 						doc.files = list;
 						// In a project, its library keeps them for the project's other conversations.
 						if (computer) {
-							// Without the conversation once it was deleted, as when this commits just after the deletion.
-							const by = await chatSource(tx, conversation.id, { at: now(), person });
-							await deps.collect(tx, conversation.id, added, by, language);
+							await deps.keepInProject(tx, conversation.id, added, { at: now(), person }, language);
 						}
 						return added;
 					}, context);

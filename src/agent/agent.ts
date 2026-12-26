@@ -55,7 +55,14 @@ import { messenger, type OutgoingMessage } from "../extensions/conversations/mes
 import { type ModelPicker, modelChoices } from "../extensions/conversations/model-choice.ts";
 import { type NewChat, newChats } from "../extensions/conversations/new-chats.ts";
 import { threadActions } from "../extensions/conversations/thread-actions.ts";
-import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../extensions/conversations/threads.ts";
+import {
+	audienceOf,
+	openDatabase,
+	purgeDeleted,
+	setFirstOwner,
+	Thread,
+	threadOwner,
+} from "../extensions/conversations/threads.ts";
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
 import { uploads } from "../extensions/conversations/uploads.ts";
 import { jobClocks } from "../extensions/jobs/clocks.ts";
@@ -93,11 +100,12 @@ import { toolLabelKey } from "./built-in-connectors.ts";
 import { cliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-modes.ts";
 import { connectorsNeeds } from "./connectors-needs.ts";
+import { keepInProject, runTask } from "./conversations-needs.ts";
 import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
-import { collectIntoProject, dropOtherProjects, libraryNeeds } from "./library-needs.ts";
+import { dropOtherProjects, libraryNeeds } from "./library-needs.ts";
 import { calls, messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
@@ -158,11 +166,14 @@ export async function openAgent(
 	mkdirSync(config.dataDir, { recursive: true });
 	const store = openFileStore(config.filesDir);
 
-	// First of all: the purge finds the deleted conversations by a stored name, and would find none under an older one.
+	// Whose the conversations from before people are, which decides who reads them: said before any is read.
+	setFirstOwner(config.ownerEmail);
+	// First of what is stored: the purge finds the deleted conversations by a stored name, and would find none under an
+	// older one.
 	await renameStored(config.databasePath);
 	await moveToOwners(config.databasePath);
 	// Deleted threads are erased now, before the Harness opens and caches anything (see threads.ts).
-	const purged = await purgeDeleted(config.databasePath);
+	const purged = await purgeDeleted(config.databasePath, runTask);
 	if (purged.length > 0) {
 		console.log(`erased ${purged.length} deleted conversation(s): ${purged.join(", ")}`);
 	}
@@ -605,6 +616,7 @@ export async function openAgent(
 	const messaging = messenger({
 		messages,
 		calls,
+		keepInProject,
 		harness,
 		store,
 		now,
@@ -620,7 +632,6 @@ export async function openAgent(
 		notifications,
 		cards,
 		questionWaiting,
-		collect: collectIntoProject,
 		conversations: {
 			threadOf,
 			titleOf,

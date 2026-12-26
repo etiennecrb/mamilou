@@ -12,11 +12,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { CURRENT_SQLITE_SCHEMA_VERSION, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { config } from "../../config.ts";
 import { everyItem } from "../../shared/scan.ts";
-import { type Source, unnamed } from "../notes/note-model.ts";
-import { type Audience, FAMILY } from "../people/people.ts";
-import { ROUTINE_RUN_TASK } from "../routines/routines.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 
 /**
  * Whether a thread is there, deleted for everyone until its data is purged, or the app's own, which nobody reads: the
@@ -49,6 +46,25 @@ export type ThreadState = {
 	quiet?: boolean;
 };
 
+/** Whose the threads that name nobody are, once the app said it. */
+let firstOwner: ConversationsNeeds["owner"] | undefined;
+
+/**
+ * Have the threads that name nobody be `owner`'s, by address: the app says it before it opens anything stored, as a
+ * document's migration is given only what is stored.
+ */
+export function setFirstOwner(owner: ConversationsNeeds["owner"]): void {
+	firstOwner = owner;
+}
+
+/** Whom `setFirstOwner` named. It throws without one: whose a thread is decides who reads it, so nobody is assumed. */
+function ownerOfUnnamed(): string {
+	if (firstOwner === undefined) {
+		throw new Error("whose the threads that name nobody are was not said");
+	}
+	return firstOwner;
+}
+
 /** What the sidebar's thread menu can do to a thread, short of renaming or deleting it. */
 export const THREAD_CHANGES = ["pin", "unpin", "archive", "unarchive"] as const;
 export type ThreadChange = (typeof THREAD_CHANGES)[number];
@@ -61,7 +77,7 @@ type ThreadV2 = { pinned: boolean; visibility: "visible" | "archived" | "deleted
  * version 2 one without its project.
  */
 export function threadFromV2(old: ThreadV2): ThreadState {
-	const owner = config.ownerEmail;
+	const owner = ownerOfUnnamed();
 	const thread: ThreadState = {
 		pinnedBy: old.pinned ? [owner] : [],
 		archivedBy: old.visibility === "archived" ? [owner] : [],
@@ -170,12 +186,15 @@ export function latestVersion<T extends { record: { id: ConversationId }; last: 
 
 /** Whose a thread is: the person who started it, or the owner for one from before people. */
 export function threadOwner(state: ThreadState): string {
-	return state.owner ?? config.ownerEmail;
+	return state.owner ?? ownerOfUnnamed();
 }
+
+/** Whom a conversation speaks for: one person, by address, or the family. */
+type Audience = { person: string } | { family: true };
 
 /** Who a thread's prompt and tools speak for: its owner while it is private, the family once it is shared. */
 export function audienceOf(state: ThreadState): Audience {
-	return state.shared === true ? FAMILY : { person: threadOwner(state) };
+	return state.shared === true ? { family: true } : { person: threadOwner(state) };
 }
 
 /** Whether `person` reads a thread: their own, or a shared one, unless it is deleted or the app's own. */
@@ -404,21 +423,6 @@ export async function isForgotten(tx: Tx, id: ConversationId): Promise<boolean> 
 }
 
 /**
- * Who writes from conversation `conversation`, inside the commit that writes, before its first table write: without
- * the conversation once it is forgotten (`isForgotten`), so a note or a library file that commits after its deletion
- * never names it.
- */
-export async function chatSource(
-	tx: Tx,
-	conversation: ConversationId,
-	source: Omit<Source, "by" | "conversation">,
-): Promise<Source> {
-	const { at, ...rest } = source;
-	const by: Source = { by: "chat", at, conversation, ...rest };
-	return (await isForgotten(tx, conversation)) ? unnamed(by) : by;
-}
-
-/**
  * The app's database at `path`, with `secure_delete` on before Pi Durable uses it, and Pi Durable's storage over it:
  * what SQLite drops, the revisions a document's base replaces and the rows the purge erases, is overwritten in the file
  * rather than left readable in its free pages. The pragma holds for this connection, the only one that writes.
@@ -475,7 +479,7 @@ const PURGE_SCHEMA_VERSION = 3;
  * startup, before the Harness opens: then nothing is cached, nothing runs, and this process is the only one on the
  * file.
  *
- * A run's task, which lives in the app's own conversation (`clocks.ts`), stays, but once it is over and its
+ * A run's task (`runTask`), which lives in the app's own conversation (`clocks.ts`), stays, but once it is over and its
  * conversation erased it keeps nothing that names the conversation or a person, or says what was asked: a run under way
  * still needs that, and nothing reads the input of one that is over. One that ended after its conversation was erased,
  * as when the app stopped mid-run, or that an older version of the app only took the conversation out of, loses the
@@ -486,7 +490,7 @@ const PURGE_SCHEMA_VERSION = 3;
  * minted twice, so a deleted thread's URL does not open another conversation; the one exception is the root's id, 1,
  * when every conversation is gone and the next start creates an empty root again. Returns the ids that were erased.
  */
-export async function purgeDeleted(path: string): Promise<ConversationId[]> {
+export async function purgeDeleted(path: string, runTask: ConversationsNeeds["runTask"]): Promise<ConversationId[]> {
 	const context = BACKGROUND_CONTEXT;
 	const { db, storage } = await openDatabase(path);
 	try {
@@ -518,6 +522,7 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 			return [];
 		}
 
+		const inInput = (field: string) => `'$.input.${field}'`;
 		const purged = await db.transaction(async (tx) => {
 			await tx.exec("CREATE TEMP TABLE doomed (id INTEGER PRIMARY KEY)");
 			for (const id of deleted) {
@@ -541,11 +546,10 @@ export async function purgeDeleted(path: string): Promise<ConversationId[]> {
 				DELETE FROM submissions WHERE conversation_id IN (SELECT id FROM doomed);
 				DELETE FROM tasks WHERE id IN (SELECT id FROM doomed_tasks);
 				DELETE FROM conversations WHERE id IN (SELECT id FROM doomed);
-				UPDATE tasks SET record = json_remove(record, '$.input.conversation', '$.input.title', '$.input.prompt',
-						'$.input.by', '$.input.changedBy', '$.input.owner')
-					WHERE kind = '${ROUTINE_RUN_TASK}' AND status = 'terminal'
+				UPDATE tasks SET record = json_remove(record, ${runTask.erased.map(inInput).join(", ")})
+					WHERE kind = '${runTask.kind}' AND status = 'terminal'
 						AND NOT EXISTS (
-							SELECT 1 FROM conversations WHERE id = json_extract(tasks.record, '$.input.conversation'));
+							SELECT 1 FROM conversations WHERE id = json_extract(tasks.record, ${inInput(runTask.conversation)}));
 			`);
 			const rows = await tx.all<{ id: number }>("SELECT id FROM doomed ORDER BY id");
 			await tx.exec("DROP TABLE doomed; DROP TABLE doomed_tasks; DROP TABLE doomed_documents");
