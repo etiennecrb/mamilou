@@ -6,7 +6,7 @@
 // notes as it goes with `note_edit`, which shows in the transcript as a step, and people read and correct them on the
 // Notes page.
 //
-// A note is a person's or the family's (`people.ts`). Family is the family's, and so are the family's projects and the
+// A note is a person's or the family's (`note-readers.ts`). Family is the family's, and so are the family's projects and the
 // notes shared conversations start; a note a private conversation starts is its owner's. A conversation's prompt and
 // tools see only the notes of its audience: its owner's and the family's while it is private, the family's once it is
 // shared (`notesFor`). Only the person who owns a note gives it to the family, on its page or from its chip under the
@@ -41,7 +41,6 @@ import { changed, markErased, plain, wholeOnErasure } from "../../shared/stored.
 import { upTo, visibleLine } from "../../shared/text.ts";
 import { DAY_MS } from "../../shared/zone.ts";
 import { isForgotten, Thread } from "../conversations/threads.ts";
-import { type Audience, reaches } from "../people/people.ts";
 import type { Seen } from "./note-changes.ts";
 import { applyEdit, type EditResult, type NoteEdit, touched } from "./note-edit.ts";
 import { linkedConversations, unlinked } from "./note-links.ts";
@@ -64,6 +63,7 @@ import {
 	type Version,
 } from "./note-model.ts";
 import { NoteError, nameTaken } from "./note-names.ts";
+import { type Audience, reaches } from "./note-readers.ts";
 
 /** How many past versions of a note are kept. */
 const VERSIONS_MAX = 20;

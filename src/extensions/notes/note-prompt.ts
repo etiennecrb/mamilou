@@ -1,9 +1,9 @@
 // What the notes say in a prompt: how to keep them, Family whole, the index, a project; and a note as `note_open`
 // returns it.
 
-import { type Audience, FAMILY } from "../people/people.ts";
 import { type Note, type NotesData, notePath, SPECIAL_LIMITS, SPECIAL_TITLES, type SpecialNote } from "./note-model.ts";
 import { indexed } from "./note-names.ts";
+import { type Audience, FAMILY } from "./note-readers.ts";
 
 /**
  * How to keep notes. A smaller model read a remark about the person as small talk, and one that did mean to save wrote

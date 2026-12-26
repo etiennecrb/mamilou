@@ -148,11 +148,9 @@
     "notes/notes",
     "questions/ask"
   ],
-  "notes/note-changes": ["people/people"],
-  "notes/note-edit": ["people/people"],
   "notes/note-migrations": ["config", "people/people"],
   "notes/note-model": ["conversation_search"],
-  "notes/note-prompt": ["conversation_search", "people/people", "schedule_propose"],
+  "notes/note-prompt": ["conversation_search", "schedule_propose"],
   "notes/note-tools": ["conversations/threads", "people/people"],
   "notes/notebook": [
     "conversations/conversations",
@@ -161,10 +159,9 @@
     "conversations/transcript",
     "library/library",
     "library/library-tools",
-    "people/people",
     "routines/routine-changes"
   ],
-  "notes/notes": ["conversations/threads", "people/people"],
+  "notes/notes": ["conversations/threads"],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",

@@ -127,7 +127,7 @@ test("a note changed since a conversation saw it says who changed it and which l
 		known: true,
 	});
 	assert.equal(
-		changeText(change, { names: { "marie@localhost": "Marie" } }),
+		changeText(change, () => "Marie"),
 		`- Films (#${note.id}), changed by Marie and in conversation /c/9: ticked "Dune"; unticked "Heat"; added "- [ ] Paddington".`,
 	);
 
@@ -141,7 +141,7 @@ test("a note changed since a conversation saw it says who changed it and which l
 	const unknown = changeSince(note, [], { revision: 1, at: 150 }, 7);
 	assert.equal(unknown?.known, false);
 	assert.equal(
-		changeText(unknown ?? (undefined as never), undefined),
+		changeText(unknown ?? (undefined as never), () => assert.fail("nobody is named")),
 		`- Films (#${note.id}), changed in conversation /c/9.`,
 	);
 	assert.equal(changeSince(note, versions, { revision: -1, at: 150 }, 7)?.known, false);

@@ -156,7 +156,7 @@ export function framing({ harness, store, now, timeZone, computer, threadOf }: F
 		];
 		const { changes, saw } = await notesChanged(conversation);
 		const people = await harness.snapshot(People, context);
-		lines.push(...changesText(changes, people));
+		lines.push(...changesText(changes, (email) => nameOf(people, email)));
 		if (replaces !== undefined && replaces.length > 0) {
 			lines.push(replacesLine(replaces));
 		}
