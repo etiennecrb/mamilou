@@ -45,8 +45,8 @@ export async function tidySummary(
 	return sentenceOf(answer);
 }
 
-/** What tidying the summaries needs. */
-export type SummaryNeeds = {
+/** What tidying the summaries works with. */
+type SummaryDeps = {
 	harness: Harness;
 	models: Models;
 	model: Model<Api>;
@@ -60,7 +60,7 @@ export type SummaryNeeds = {
  * Tidies the summary the person wrote for project `id`: its spelling fixed, or its few words made a sentence. Not
  * awaited; a failure leaves theirs.
  */
-export function summaryTidier({ harness, models, model, signal, charge }: SummaryNeeds): (id: number) => void {
+export function summaryTidier({ harness, models, model, signal, charge }: SummaryDeps): (id: number) => void {
 	return (id) => {
 		void (async () => {
 			const note = projectNote(await readNotes(harness, BACKGROUND_CONTEXT), id);

@@ -13,7 +13,6 @@ import {
 	SignInsDoc,
 } from "../extensions/connectors/connector-model.ts";
 import { forEachThread } from "../extensions/conversations/threads.ts";
-import { removeNotesOf } from "../extensions/notes/notebook.ts";
 import { Notes } from "../extensions/notes/notes.ts";
 import { forgetDevices, Push } from "../extensions/notifications/push.ts";
 import { forgetProfile, People } from "../extensions/people/people.ts";
@@ -22,6 +21,7 @@ import { foldSpend } from "../extensions/usage/usage.ts";
 import { UsageLimits } from "../extensions/usage/usage-limits.ts";
 import { UsageMonth } from "../extensions/usage/usage-model.ts";
 import { removeThreadsOf } from "./forget.ts";
+import { removeNotesOf } from "./notebook.ts";
 
 /** What the commit that removes a person leaves to do (`removePerson`). */
 export type LeftToDo = {

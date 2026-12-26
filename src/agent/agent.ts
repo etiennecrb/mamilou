@@ -54,7 +54,6 @@ import { jobClocks } from "../extensions/jobs/clocks.ts";
 import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
 import type { Source } from "../extensions/notes/note-model.ts";
-import { emptyTrash, notebook } from "../extensions/notes/notebook.ts";
 import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
@@ -92,7 +91,7 @@ import {
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
-import { notesNeeds } from "./notes-needs.ts";
+import { emptyTrash, notebook } from "./notebook.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
@@ -684,7 +683,6 @@ export async function openAgent(
 		computer,
 		ownThread,
 		readThread,
-		hasPage: notesNeeds.hasPage,
 		tidyProject: summaryTidier({
 			harness,
 			models,
