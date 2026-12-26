@@ -33,6 +33,9 @@ type ChangesDeps = Pick<CalendarNeeds, "timeZone"> & { client: () => CalendarCli
 /** What a call writes once allowed: the events of `proposal` the person picked, by their place on the card. */
 export type AllowedChange = { proposal: Proposal; picked: number[] };
 
+/** Why a change of a calendar that went is not made, in words the model and the person can act on. */
+export const NOT_CONNECTED = "the family calendar is not connected any more";
+
 /** The calendar as it is connected, or an error the model reads. */
 export function connected(client: ChangesDeps["client"]): CalendarClient {
 	const calendar = client();

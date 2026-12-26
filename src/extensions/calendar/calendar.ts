@@ -15,7 +15,7 @@ import {
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { upTo, visibleLine } from "../../shared/text.ts";
 import { localDay } from "../../shared/zone.ts";
-import { type AllowedChange, changeText, connected, writeProposal } from "./calendar-changes.ts";
+import { type AllowedChange, changeText, connected, NOT_CONNECTED, writeProposal } from "./calendar-changes.ts";
 import {
 	addDays,
 	CalendarInputError,
@@ -34,6 +34,7 @@ import {
 	CREATE_MAX,
 	type Decided,
 	type EventView,
+	proposedEvents,
 } from "./calendar-model.ts";
 import type { CalendarNeeds } from "./calendar-needs.ts";
 import type { CalendarClient, GoogleEvent } from "./google-calendar.ts";
@@ -112,6 +113,9 @@ function eventLine(event: GoogleEvent): string {
 /** What the model reads when nobody allowed its call. */
 const NOT_ALLOWED = "Nobody approved this change, so the calendar was left as it is.";
 
+/** What the model reads when the calendar went between the card and the yes. */
+const DISCONNECTED = `The person approved your proposal, but ${NOT_CONNECTED}: nothing was changed.`;
+
 /** The rules of the calendar tools, with the zone the family's times are in. */
 function guide(timeZone: string): string {
 	return [
@@ -139,7 +143,16 @@ export function calendarExtension({ client, timeZone, allowed }: CalendarDeps): 
 			return { output: [{ type: "text", text: NOT_ALLOWED }], isError: true };
 		}
 		const { proposal, picked } = yes.runs as AllowedChange;
-		const decided = await writeProposal(connected(client), proposal, new Set(picked), timeZone, (soFar) =>
+		const calendar = client();
+		if (calendar === undefined) {
+			const decided = proposedEvents(proposal).map(
+				({ title }, index): Decided =>
+					picked.includes(index) ? { title, result: "failed", error: NOT_CONNECTED } : { title, result: "refused" },
+			);
+			await api.details({ decided }, context);
+			return { output: [{ type: "text", text: DISCONNECTED }], isError: true, details: { decided } };
+		}
+		const decided = await writeProposal(calendar, proposal, new Set(picked), timeZone, (soFar) =>
 			api.details({ decided: soFar }, context),
 		);
 		return { output: [{ type: "text", text: changeText(proposal.action, decided) }], details: { decided } };
