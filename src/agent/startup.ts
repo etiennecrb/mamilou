@@ -6,9 +6,9 @@ import { type ConversationId, type Harness, LiveDoc, type TaskRecord, type Tx } 
 import type { SandboxConfig } from "../config.ts";
 import type { Connectors } from "../extensions/connectors/connectors.ts";
 import type { Conversations } from "../extensions/conversations/conversations.ts";
-import { Files } from "../extensions/conversations/files.ts";
+import { listedFiles } from "../extensions/conversations/files.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
-import { Thread } from "../extensions/conversations/threads.ts";
+import { threadState } from "../extensions/conversations/threads.ts";
 import type { jobClocks } from "../extensions/jobs/clocks.ts";
 import { emptyLibrary, holdsOtherProject, Library, libraryShas } from "../extensions/library/library.ts";
 import { readNotes } from "../extensions/notes/notes.ts";
@@ -122,8 +122,8 @@ export async function readyConversations(deps: ConversationsAtStart): Promise<Se
 			await connectors.sync(id);
 		}
 		// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
-		const files = (await harness.snapshot(Files, id, context))?.files ?? [];
-		const project = (await harness.snapshot(Thread, id, context))?.project;
+		const files = await listedFiles(harness, id, context);
+		const { project } = await threadState(harness, id, context);
 		if (holdsOtherProject(givenAmong(files), project)) {
 			await harness.commit((tx) => dropOtherProjects(tx, id, project), context);
 		}

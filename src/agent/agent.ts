@@ -56,10 +56,10 @@ import { recaps } from "../extensions/conversations/recap.ts";
 import { threadActions } from "../extensions/conversations/thread-actions.ts";
 import {
 	audienceOf,
+	markAppsOwn,
 	openDatabase,
 	purgeDeleted,
 	setFirstOwner,
-	Thread,
 	threadOwner,
 } from "../extensions/conversations/threads.ts";
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
@@ -208,9 +208,7 @@ export async function openAgent(
 				},
 			},
 		],
-		claim: async (tx, id) => {
-			(await tx.doc(Thread, id)).visibility = "app";
-		},
+		claim: markAppsOwn,
 	});
 	// What the routines ask of the rest (`routines-needs.ts`), most of it open only after the Harness is.
 	const forRoutines = routinesNeeds({

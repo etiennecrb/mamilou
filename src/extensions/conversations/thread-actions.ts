@@ -7,7 +7,7 @@ import type { Conversations } from "./conversations.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { Forks, MadeVersion } from "./forks.ts";
 import type { Messenger } from "./messaging.ts";
-import { changeThread, Thread, type ThreadChange, Title, versionsOf } from "./threads.ts";
+import { changeThread, setTitle, Thread, type ThreadChange, versionsOf } from "./threads.ts";
 import { titleFrom } from "./title.ts";
 import { LimitReached } from "./withholding.ts";
 
@@ -109,7 +109,7 @@ export function threadActions(deps: ThreadActionsDeps) {
 			}
 			await harness.commit(async (tx) => {
 				for (const version of await versionsOf(tx, id)) {
-					(await tx.doc(Title, version)).title = name;
+					await setTitle(tx, version, name);
 				}
 			}, context);
 		},

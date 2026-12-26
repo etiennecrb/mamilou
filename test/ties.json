@@ -1,8 +1,7 @@
 {
-  "agent/agent": ["connectors.credentials", "conversations.access"],
+  "agent/agent": ["connectors.credentials"],
   "agent/answer-watch": ["notifications.devices"],
   "agent/connector-modes": ["approvals.modes", "connectors.catalog"],
-  "agent/connectors-needs": ["conversations.access"],
   "agent/conversations-needs": ["notes.seen"],
   "agent/forget": ["library.files", "notes.notebook", "notes.versions", "routines.definitions", "routines.latest-runs"],
   "agent/hand-over": ["notes.notebook", "notifications.devices", "routines.definitions"],
@@ -18,14 +17,13 @@
     "usage.limits",
     "usage.month"
   ],
-  "agent/library-needs": ["conversations.access", "conversations.files", "notes.notebook"],
-  "agent/notebook": ["conversations.access", "conversations.files", "notes.notebook"],
-  "agent/notes-needs": ["conversations.access"],
+  "agent/library-needs": ["notes.notebook"],
+  "agent/notebook": ["notes.notebook"],
   "agent/open-cards": ["approvals.waiting", "questions.pending"],
-  "agent/panel": ["approvals.allowances", "conversations.files"],
+  "agent/panel": ["approvals.allowances"],
   "agent/removal": ["cliquet-apps.accounts", "notes.notebook"],
-  "agent/routines-needs": ["conversations.access", "conversations.title", "notes.notebook", "notifications.devices"],
-  "agent/startup": ["conversations.access", "conversations.files", "library.files"],
+  "agent/routines-needs": ["notes.notebook", "notifications.devices"],
+  "agent/startup": ["library.files"],
   "agent/subscriptions": [
     "approvals.allowances",
     "approvals.modes",
@@ -48,5 +46,5 @@
     "routines.definitions",
     "routines.latest-runs"
   ],
-  "agent/usage-needs": ["conversations.access", "notifications.devices"]
+  "agent/usage-needs": ["notifications.devices"]
 }

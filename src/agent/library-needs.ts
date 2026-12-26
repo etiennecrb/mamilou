@@ -5,8 +5,14 @@ import type { ConversationId, Tx } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { allowed } from "../extensions/approvals/gate.ts";
 import type { Connectors } from "../extensions/connectors/connectors.ts";
-import { BadFile, Files, type RemovedFile, type StoredFile, workspacePath } from "../extensions/conversations/files.ts";
-import { audienceOf, readable, Thread, threadState } from "../extensions/conversations/threads.ts";
+import {
+	BadFile,
+	dropFiles,
+	listedFiles,
+	listLibraryFiles,
+	type StoredFile,
+} from "../extensions/conversations/files.ts";
+import { placeIn, placeOf, readable, threadState } from "../extensions/conversations/threads.ts";
 import type { uploads } from "../extensions/conversations/uploads.ts";
 import * as library from "../extensions/library/library.ts";
 import type { LibraryNeeds } from "../extensions/library/library-needs.ts";
@@ -35,62 +41,36 @@ export const givenAmong = (files: readonly StoredFile[]): library.GivenFile[] =>
 /** What the library is given that is there before the Harness is. */
 const stored = {
 	async librariesOf(read, id, context) {
-		const thread = await threadState(read, id, context);
-		const notes = notesFor(await readNotes(read, context), audienceOf(thread));
-		const project = projectNote(notes, thread.project);
+		const place = await placeOf(read, id, context);
+		const notes = notesFor(await readNotes(read, context), place.audience);
+		const project = projectNote(notes, place.project);
 		return {
 			family: familyNote(notes),
 			project: project === undefined ? undefined : { note: project.id, title: project.title },
 		};
 	},
 	async filledBy(tx, id) {
-		const thread = await tx.doc(Thread, id);
-		return thread.project === undefined
-			? undefined
-			: projectNote(notesFor(await tx.doc(Notes), audienceOf(thread)), thread.project)?.id;
+		const { audience, project } = await placeIn(tx, id);
+		return project === undefined ? undefined : projectNote(notesFor(await tx.doc(Notes), audience), project)?.id;
 	},
-	projectOf: async (tx, id) => (await tx.doc(Thread, id)).project,
+	projectOf: async (tx, id) => (await placeIn(tx, id)).project,
 	familyLibrary: async (read, context) => familyNote(await readNotes(read, context)),
 	async readsLibrary(read, person, note, context) {
 		return librariesIn(notesFor(await readNotes(read, context), { person })).includes(note);
 	},
 	libraries: async (read, context) => (await readNotes(read, context)).notes.map((note) => note.id),
-	filesOf: async (read, id, context) => givenAmong((await read.snapshot(Files, id, context))?.files ?? []),
-	async listFiles(tx, id, files) {
-		const doc = await tx.doc(Files, id);
-		const next = doc.files.map((file) => ({ ...file }));
-		for (const given of files) {
-			const index = next.findIndex(
-				({ origin, library }) =>
-					origin === "library" && library?.note === given.library.note && library.file === given.library.file,
-			);
-			next.splice(index === -1 ? next.length : index, 1, given);
-		}
-		doc.files = next;
-	},
-	async dropFiles(tx, id, leaves) {
-		const doc = await tx.doc(Files, id);
-		const isLeaving = (file: StoredFile) => {
+	filesOf: async (read, id, context) => givenAmong(await listedFiles(read, id, context)),
+	listFiles: listLibraryFiles,
+	dropFiles: (tx, id, leaves) =>
+		dropFiles(tx, id, (file) => {
 			const given = givenFile(file);
 			return given !== undefined && leaves(given);
-		};
-		const leaving = doc.files.filter(isLeaving);
-		if (leaving.length === 0) {
-			return;
-		}
-		// Out of the workspace too before the next command, as a file the person deleted.
-		const removed = leaving.map((file): RemovedFile => {
-			const path = workspacePath(file);
-			return { sha: file.sha, name: file.name, origin: file.origin, ...(path === undefined ? {} : { path }) };
-		});
-		doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), ...removed];
-		doc.files = doc.files.filter((file) => !isLeaving(file)).map((file) => ({ ...file }));
-	},
+		}),
 	async fileIn(read, person, id, { sha, name }, context) {
 		if (!readable(await threadState(read, id, context), person)) {
 			return undefined;
 		}
-		return (await read.snapshot(Files, id, context))?.files.find((file) => file.sha === sha && file.name === name);
+		return (await listedFiles(read, id, context)).find((file) => file.sha === sha && file.name === name);
 	},
 	allowed,
 } satisfies Partial<LibraryNeeds>;

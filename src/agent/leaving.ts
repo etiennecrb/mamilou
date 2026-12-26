@@ -2,7 +2,7 @@
 // which is the administrator's from then on. What goes of each thing is said where that thing is kept; this puts it
 // together, and lists whom something is kept for. When the commit runs, and what follows it, is `removal.ts`'s.
 
-import { type ConversationId, InboxDoc, LiveDoc, type Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, Tx } from "@earendil-works/pi-durable";
 import { forgetModesOf, Modes } from "../extensions/approvals/modes.ts";
 import { removeAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
@@ -13,7 +13,7 @@ import {
 	forgetConnectionsOf,
 	SignInsDoc,
 } from "../extensions/connectors/connector-model.ts";
-import { forEachThread } from "../extensions/conversations/threads.ts";
+import { deletedGoingOn, peopleWithThreads } from "../extensions/conversations/thread-owners.ts";
 import { Notes } from "../extensions/notes/notes.ts";
 import { forgetDevices, Push } from "../extensions/notifications/push.ts";
 import { forgetProfile, peopleWithProfile } from "../extensions/people/people.ts";
@@ -57,17 +57,9 @@ export async function removePerson(tx: Tx, leaver: string, heir: string, months:
 	const forgotten = await forgetConnectionsOf(tx, leaver);
 	await forgetModesOf(tx, leaver);
 	await removeAppsPerson(tx, leaver);
-	// Those deleted before, too: a restart resumes the run of one that a branch keeps from being erased.
-	const deleted = new Set(threads.stopped);
+	// Those deleted before, too.
+	const deleted = new Set([...threads.stopped, ...(await deletedGoingOn(tx, leaver))]);
 	const kept = new Set(threads.kept);
-	await forEachThread(tx, async (thread, id) => {
-		if (thread.owner === leaver && !kept.has(id)) {
-			const waiting = (await tx.doc(InboxDoc, id)).items.some((item) => item.mode !== "write");
-			if (waiting || (await tx.doc(LiveDoc, id)).run !== undefined) {
-				deleted.add(id);
-			}
-		}
-	});
 	const staying = [...new Set([...threads.running, ...running])].filter((id) => kept.has(id));
 	const going = deleted.size + staying.length > 0;
 	return { going, clocks, deleted: [...deleted], staying, kept: threads.kept, forgotten };
@@ -101,11 +93,7 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 	for (const month of months) {
 		addAll(Object.keys((await tx.doc(UsageMonth, month, null)).people));
 	}
-	await forEachThread(tx, ({ owner, visibility, pinnedBy, archivedBy }) => {
-		if (visibility !== "deleted" && visibility !== "tombstone") {
-			addAll([owner, ...pinnedBy, ...archivedBy]);
-		}
-	});
+	addAll(await peopleWithThreads(tx));
 	addAll((await tx.doc(Notes)).notes.map((note) => note.owner));
 	for (const { owner, changedBy, muted } of (await tx.doc(Routines)).routines) {
 		addAll([owner ?? changedBy, ...(muted ?? [])]);
