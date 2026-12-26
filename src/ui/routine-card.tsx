@@ -7,8 +7,8 @@ import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
 import {
 	actionOf,
-	type RoutineDecisionData,
 	type RoutineMessageData,
+	type RoutineOutcome,
 	type RoutineProposal,
 } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
@@ -23,7 +23,7 @@ import { ruleWords, whenWords } from "./routine-words.ts";
 type RoutineDraw = {
 	/** Where a decision goes, while the card takes one. */
 	post?: string;
-	answer?: RoutineDecisionData;
+	answer?: RoutineOutcome;
 	/** Whether the conversation used web tools before the proposal: what it read there may be what asks. */
 	web: boolean;
 	/** The time now, from which an open card counts the next runs. */
@@ -272,7 +272,7 @@ const APPROVE: Record<NonNullable<RoutineProposal["action"]>, MessageKey> = {
 };
 
 /** Whether a decision did what its card proposed: approved, and made. */
-function routineDecisionDone(data: RoutineDecisionData): boolean {
+function routineDecisionDone(data: RoutineOutcome): boolean {
 	return data.approved && data.missed === undefined && data.routine !== undefined;
 }
 
@@ -283,7 +283,7 @@ const DECISIONS: Record<NonNullable<RoutineProposal["action"]>, [MessageKey, Mes
 };
 
 /** The person's decision on a proposed routine, in their bubble. */
-export function routineDecisionLine(data: RoutineDecisionData, language: Language): string {
+export function routineDecisionLine(data: RoutineOutcome, language: Language): string {
 	if (data.approved && data.missed !== undefined) {
 		return t(language, "routineMissed", { title: data.title });
 	}

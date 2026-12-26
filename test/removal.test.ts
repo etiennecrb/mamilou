@@ -17,6 +17,7 @@ import { lastAnswer } from "./answers.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { ENDPOINT, KEYS, pushService } from "./push-service.ts";
 import { runTasks, storedRevisions } from "./revisions.ts";
+import { approveRoutine } from "./routine-card.ts";
 
 /** The administrator, and Léo, whom FAMILY lets in: both stay. Each other person of these tests is made up in one. */
 const OWNER = "me@localhost";
@@ -146,7 +147,7 @@ async function approvedRoutine(agent: Agent, person: string, prompt: string, fam
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
+	await approveRoutine(me, conversation, call.id, family === undefined ? {} : { family });
 	await conversation.waitForIdle(context);
 	const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
 	assert.ok(made, "the routine is written");

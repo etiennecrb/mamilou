@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { CALENDAR_PROPOSAL_TOOLS, CREATE_MAX } from "../../extensions/calendar/calendar-model.ts";
 import { LIBRARY_REQUEST_TOOL } from "../../extensions/library/library.ts";
 import { QUESTIONS_MAX, type Reply } from "../../extensions/questions/ask.ts";
+import { ROUTINE_PROPOSAL_TOOLS } from "../../extensions/routines/routines.ts";
 import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
 
 /** The call a card's form answers: a provider's own call ID, only ever compared with the ones stored. */
@@ -37,7 +38,7 @@ function readAnswer(form: Record<string, unknown>): { call: string; reply: Reply
 }
 
 /**
- * What the person answers in a turn, which becomes their next message: a question's card, a request to read the
+ * What the person answers in a turn, which the call that asked waits for: a question's card, a request to read the
  * library, a held step, a change to the calendar, a routine. And the chips under an answer, for the notes it changed.
  */
 export function cardRoutes(app: Hono<Env>): void {
@@ -134,8 +135,8 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// A decision on a proposed routine: approved, for the person or the family, on an entry of MODELS, or not. The app
-	// writes the routine itself, as the card showed it, never the model. A card no longer open is a conflict, as for a
+	// A decision on a proposed routine: approved, for the person or the family, on an entry of MODELS, or not. The
+	// call that waits then writes the routine as the card showed it, never what the model says next. A card no longer open is a conflict, as for a
 	// question. The entry is the one the card showed or the person chose, empty to follow `default`; a card without one
 	// takes the conversation's.
 	app.post(
@@ -149,14 +150,13 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const family = form.family === undefined ? undefined : form.family === "1";
 			const entry = form.entry === undefined ? undefined : field(form, "entry") || null;
-			const result = await me(c).decideRoutine(
-				conversation,
-				call,
-				decision === "approve",
-				family,
-				languageOf(c),
-				entry,
-			);
+			const choice = {
+				language: languageOf(c),
+				...(family === undefined ? {} : { family }),
+				...(entry === undefined ? {} : { entry }),
+			};
+			const answer = decision === "approve" ? "once" : "refuse";
+			const result = await me(c).approve(conversation, call, ROUTINE_PROPOSAL_TOOLS, answer, choice);
 			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
 		}),
 	);

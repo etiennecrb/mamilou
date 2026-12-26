@@ -52,8 +52,11 @@ type AppExtensionsDeps = {
 		connectors(): boolean;
 		/** Whether the family's apps service answers, and its tools are installed. */
 		appsInstalled(): boolean;
-		/** Whether a conversation waits on the person's answer to a card (`answer-watch.ts`). */
+		/** Whether a conversation waits on the person's answer to a card (`open-cards.ts`). */
 		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
+		/** Who said yes to a routine's call, and what it then does; and doing it (`routine-changes.ts`). */
+		allowed: Parameters<typeof routinesExtension>[0]["allowed"];
+		carryOut: Parameters<typeof routinesExtension>[0]["carryOut"];
 		/** What loading a skill brings to its conversation (`apps-making.ts`). */
 		brings: SkillsNeeds["brings"];
 		/** What the search of past conversations reads. */
@@ -90,7 +93,14 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	const notes = install(notesExtension(notesNeeds));
 	const search = install(conversationSearchExtension(later.search));
 	const routines = install(
-		routinesExtension({ timeZone, now, waitsOnAnswer: later.waitsOnAnswer, tasks: routineTasks }),
+		routinesExtension({
+			timeZone,
+			now,
+			waitsOnAnswer: later.waitsOnAnswer,
+			tasks: routineTasks,
+			allowed: later.allowed,
+			carryOut: later.carryOut,
+		}),
 	);
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
 	const limits = install(limitsExtension(usage));

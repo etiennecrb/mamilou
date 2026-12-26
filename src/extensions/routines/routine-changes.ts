@@ -1,28 +1,24 @@
-// What a person does with the routines (`routines.ts`): their decision on a routine's card, and what they change on
-// the Scheduled page.
+// What changes the routines (`routines.ts`): a proposal the person approved on its card, and what they change themselves
+// on the Scheduled page.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, ConversationId, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
-import type { Messenger } from "../conversations/messaging.ts";
 import type { modelChoices } from "../conversations/model-choice.ts";
 import { isForgotten, readable, Thread, type ThreadState } from "../conversations/threads.ts";
-import { oneDecisionAtATime, openProposals, sentBefore } from "../conversations/transcript.ts";
 import type { NotesData } from "../notes/note-model.ts";
 import { projectNote, readNotes } from "../notes/notes.ts";
 import type { routineClocks } from "./routine-clock.ts";
-import { routineDecisionText } from "./routine-prompt.ts";
 import { nextDue, RoutineError } from "./routine-rules.ts";
+import type { RoutineChoice } from "./routine-tools.ts";
 import {
 	actionOf,
 	addRoutine,
+	type CarriedOut,
 	checkedFields,
 	currentRuns,
 	type DroppedRoutines,
-	ROUTINE_DECISION,
-	ROUTINE_PROPOSAL_TOOLS,
 	type Routine,
-	type RoutineDecisionData,
 	type RoutineFields,
 	type RoutineProposal,
 	RoutineRuns,
@@ -30,7 +26,6 @@ import {
 	type Run,
 	reachable,
 	readRoutines,
-	routineProposalOf,
 	running,
 } from "./routines.ts";
 
@@ -50,7 +45,9 @@ type RoutineChangesDeps = {
 	models: Pick<ReturnType<typeof modelChoices>, "check" | "pickedIn">;
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
-	} & Pick<Messenger, "waitsOnAnswer" | "sendDecision" | "withheld">;
+		/** Whether a conversation waits on the person's answer to a card. */
+		waitsOnAnswer(id: ConversationId): Promise<boolean>;
+	};
 };
 
 /**
@@ -78,135 +75,93 @@ export async function giveRoutinesOf(tx: Tx, project: number): Promise<void> {
 	}
 }
 
+/** Whether `routine` stands as `proposal` would have it. */
+const isAs = (routine: Routine, { title, prompt, rule }: RoutineProposal) =>
+	JSON.stringify([routine.title, routine.prompt, routine.rule]) === JSON.stringify([title, prompt, rule]);
+
 export function routineChanges(deps: RoutineChangesDeps) {
 	const { harness, clock: Clock, now, timeZone, models } = deps;
-	const { threadOf, waitsOnAnswer, sendDecision, withheld } = deps.conversations;
-	/** A routine card's decision, one at a time. */
-	const onlyOnce = oneDecisionAtATime();
+	const { threadOf, waitsOnAnswer } = deps.conversations;
 
 	/**
-	 * Decide on a proposed routine. Approved, the app makes the card's change itself: a new routine is theirs or the
+	 * Make the change `proposal` says, as `person` approved it on the card of call `call`: a new routine is theirs or the
 	 * family's as they chose on the card, or its project's, with its clock armed, and on the entry of MODELS the card
-	 * posted (`entry`): a name, `null` to follow `default`, or, from a card that offered none, the one picked for the
-	 * conversation now. A change or a deletion applies only to the routine as the card showed it (its version), one they
-	 * reach, and keeps its entry. Then their decision is their next message, which the model reads as text. Only an open
-	 * card takes one, once: the request ID is the call's, and a new routine keeps the call it came from. A name that is
-	 * no entry, unless it is the conversation's own that MODELS no longer has, is refused with UnknownEntry, the card
-	 * left open.
+	 * posted (`choice.entry`): a name, `null` to follow `default`, or, from a card that offered none, the one picked for
+	 * the conversation now. A change or a deletion applies only to the routine as the card showed it (its version), one
+	 * they reach, and keeps its entry. Done again, as after a crash, it finds what it made or changed.
 	 */
-	async function decideRoutine(
-		conversation: Conversation,
-		call: string,
-		approved: boolean,
-		family: boolean | undefined,
-		language: Language,
-		person: string,
-		entry?: string | null,
-	): Promise<"sent" | "closed"> {
-		const requestId = `routine:${call}`;
-		if (await sentBefore(harness, conversation.id, requestId)) {
-			return "sent";
-		}
-		return onlyOnce(call, async () => {
-			const open = await openProposals(conversation, ROUTINE_PROPOSAL_TOOLS);
-			const proposal = routineProposalOf(open.find((candidate) => candidate.call === call)?.details);
-			if (proposal === undefined) {
-				return "closed";
-			}
-			// Nothing changes while a limit keeps the decision from the model: the card waits for it to be raised.
-			if (await withheld(conversation, person, requestId)) {
-				return "sent";
-			}
-			const action = actionOf(proposal);
-			// A project's routine is its project's, which may have been given since its card was shown: the card offers no
-			// choice then.
-			const project = projectNote(await readNotes(harness, context), proposal.project?.id);
-			const whose = project === undefined ? (family ?? proposal.family) : project.owner === undefined;
-			const making = approved && action === "create";
-			const routine = making
-				? await makeProposed(conversation, call, proposal, { family: whose, entry }, language, person)
-				: proposal.id;
-			const changed = approved && !making ? await changeProposed(proposal, language, person) : {};
-			const data: RoutineDecisionData = {
-				call,
-				action,
-				approved,
-				title: proposal.title,
-				by: person,
-				...(making ? { family: whose } : {}),
-				...(routine === undefined ? {} : { routine }),
-				...changed,
-			};
-			return sendDecision(conversation, person, language, {
-				requestId,
-				text: routineDecisionText(data, proposal, now(), timeZone),
-				entry: { kind: ROUTINE_DECISION, data },
-			});
-		});
+	async function carryOut(
+		proposal: RoutineProposal,
+		choice: RoutineChoice,
+		card: { conversation: ConversationId; call: string; person: string },
+	): Promise<CarriedOut> {
+		return actionOf(proposal) === "create"
+			? makeProposed(proposal, choice, card)
+			: changeProposed(proposal, choice.language, card.person);
 	}
 
-	/**
-	 * Make the new routine `proposal` says, inside one commit: the family's or `person`'s, on the entry of MODELS its
-	 * card posted, its clock armed. Its id; `undefined` when its time passed since the card was shown.
-	 */
+	/** Make the new routine `proposal` says, inside one commit; nothing when its time passed since the card was shown. */
 	async function makeProposed(
-		conversation: Conversation,
-		call: string,
 		proposal: RoutineProposal,
-		{ family, entry }: { family: boolean; entry: string | null | undefined },
-		language: Language,
-		person: string,
-	): Promise<number | undefined> {
-		return harness.commit(async (tx) => {
-			const picked = await models.pickedIn(tx, conversation.id);
-			if (typeof entry === "string" && entry !== picked) {
-				models.check(entry);
-			}
+		choice: RoutineChoice,
+		{ conversation, call, person }: { conversation: ConversationId; call: string; person: string },
+	): Promise<CarriedOut> {
+		// A project's routine is its project's, which may have been given since its card was shown: the card offers no
+		// choice then.
+		const project = projectNote(await readNotes(harness, context), proposal.project?.id);
+		const family = project === undefined ? (choice.family ?? proposal.family) : project.owner === undefined;
+		const { entry, language } = choice;
+		const routine = await harness.commit(async (tx) => {
 			const fields = {
 				...proposal,
 				family,
 				project: proposal.project?.id,
-				entry: entry === undefined ? picked : (entry ?? undefined),
+				entry: entry === undefined ? await models.pickedIn(tx, conversation) : (entry ?? undefined),
 			};
-			if (nextDue(fields.rule, now(), timeZone) === undefined) {
+			// One made just after its conversation was deleted doesn't name it (`isForgotten`).
+			const from = (await isForgotten(tx, conversation)) ? undefined : conversation;
+			const doc = await tx.doc(Routines);
+			// One this call made already stays made, though its only time has passed since.
+			const kept = doc.routines.some((made) => made.call === call && made.from === from);
+			if (!kept && nextDue(fields.rule, now(), timeZone) === undefined) {
 				return undefined;
 			}
-			// A decision that commits just after its conversation was deleted doesn't name it (`isForgotten`).
-			const from = (await isForgotten(tx, conversation.id)) ? undefined : conversation.id;
-			const doc = await tx.doc(Routines);
 			const made = addRoutine(doc, fields, person, now(), { from, call, language });
 			if (made.clock === undefined) {
 				await Clock.arm(tx, made);
 			}
 			return made.id;
 		}, context);
+		return { family, ...(routine === undefined ? {} : { routine }) };
 	}
 
-	/**
-	 * Make the change or the deletion `proposal` says, inside one commit, to the routine as its card showed it. What the
-	 * decision tells of it: that the routine is paused, or why nothing was done (`missed`).
-	 */
+	/** Make the change or the deletion `proposal` says, inside one commit, to the routine as its card showed it. */
 	async function changeProposed(
 		proposal: RoutineProposal,
-		language: Language,
+		language: Language | undefined,
 		person: string,
-	): Promise<Pick<RoutineDecisionData, "paused" | "missed">> {
-		type Applied = Pick<RoutineDecisionData, "paused" | "missed"> & { clock?: number };
-		const { clock, ...told } = await harness.commit(async (tx): Promise<Applied> => {
-			const found = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === proposal.id);
+	): Promise<CarriedOut> {
+		const { id } = proposal;
+		if (id === undefined) {
+			return { missed: "gone" };
+		}
+		const { clock, ...told } = await harness.commit(async (tx): Promise<CarriedOut & { clock?: number }> => {
+			const found = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === id);
 			if (found === undefined || !reachable(found, person) || found.archived === true) {
-				return { missed: "gone" };
+				return { routine: id, missed: "gone" };
 			}
+			const paused = found.paused === true ? { paused: true as const } : {};
 			if (found.changedAt !== proposal.version) {
-				return { missed: "stale" };
+				const done = actionOf(proposal) === "update" && found.changedBy === person && isAs(found, proposal);
+				return { routine: id, ...(done ? paused : { missed: "stale" }) };
 			}
 			if (actionOf(proposal) === "delete") {
-				return { clock: await dropRoutine(tx, found.id) };
+				return { routine: id, clock: await dropRoutine(tx, id) };
 			}
-			const old = rewrite(found, proposal, person, language) ? await Clock.arm(tx, found) : undefined;
-			return { clock: old, ...(found.paused === true ? { paused: true } : {}) };
+			const rearm = rewrite(found, proposal, person, language);
+			return { routine: id, clock: rearm ? await Clock.arm(tx, found) : undefined, ...paused };
 		}, context);
-		await stopClock(clock, proposal.id);
+		await stopClock(clock, id);
 		return told;
 	}
 
@@ -252,7 +207,7 @@ export function routineChanges(deps: RoutineChangesDeps) {
 		routine: Routine,
 		fields: Pick<Routine, "title" | "prompt" | "rule">,
 		person: string,
-		language: Language,
+		language: Language | undefined,
 	): boolean {
 		const rearm = JSON.stringify(routine.rule) !== JSON.stringify(fields.rule);
 		routine.title = fields.title;
@@ -260,7 +215,9 @@ export function routineChanges(deps: RoutineChangesDeps) {
 		routine.rule = fields.rule;
 		routine.changedBy = person;
 		routine.changedAt = now();
-		routine.language = language;
+		if (language !== undefined) {
+			routine.language = language;
+		}
 		return rearm;
 	}
 
@@ -283,7 +240,7 @@ export function routineChanges(deps: RoutineChangesDeps) {
 	}
 
 	return {
-		decide: decideRoutine,
+		carryOut,
 		/**
 		 * Stop the clocks of the routines a commit dropped (`removeFromRoutines`), once it is stored, as deleting one
 		 * does: a person's removal calls it (`removal.ts`). It never throws: a clock left asleep stops itself when it wakes.

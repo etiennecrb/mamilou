@@ -2,7 +2,7 @@
 // writes a routine whose clock opens a run at its time, in a conversation of its own that tells its person; a run with
 // nothing to report tells nobody and stays out of the list; a clock that wakes too late skips its run and says so; a
 // family routine tells everyone who did not mute it; a run whose conversation is deleted keeps its line, naming it
-// nowhere, as does a routine approved after its card's conversation was deleted; and the notes' trash is emptied at
+// nowhere, as does a routine whose conversation is deleted as its card is approved; and the notes' trash is emptied at
 // night. The push service is a stand-in that keeps what it is sent; the device's keys are RFC 8291's example, whose
 // private key decrypts it (`push-service.ts`).
 import "./instance.ts";
@@ -28,6 +28,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { fakeClock } from "./fake-clock.ts";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { naming, runTasks, storedRevisions } from "./revisions.ts";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 process.env.TZ = "Europe/Paris";
@@ -39,6 +40,7 @@ const { openAgent } = await import("../src/agent/agent.ts");
 const {
 	addRoutine,
 	NOTHING_TO_REPORT_TOOL,
+	ROUTINE_PROPOSAL_TOOLS,
 	RUN_TOOLS,
 	removeFromRoutines,
 	SCHEDULE_OPEN_TOOL,
@@ -53,9 +55,7 @@ const { routineChanges } = await import("../src/extensions/routines/routine-chan
 const { buildModels } = await import("../src/agent/build-models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 const { instantAt, nextDue, ruleOf, RoutineError } = await import("../src/extensions/routines/routine-rules.ts");
-const { routinesPrompt, routineText, routineDecisionText } = await import(
-	"../src/extensions/routines/routine-prompt.ts"
-);
+const { routinesPrompt, routineText, outcomeText } = await import("../src/extensions/routines/routine-prompt.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { Thread } = await import("../src/extensions/conversations/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
@@ -382,7 +382,7 @@ async function approvedRoutine(
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
+	await approveRoutine(me, conversation, call.id, family === undefined ? {} : { family });
 	await until(async () => (await me.list("en")).find((chat) => chat.id === id)?.running === false, "the decision read");
 	// Known by the conversation of its card: another test's may ask the same.
 	const made = (await me.routines.list()).find((item) => item.routine.from === id);
@@ -736,7 +736,7 @@ test("a start that erases a run's conversation leaves nothing naming it: not its
 	assert.ok(!readFileSync(path).includes(prompt), "nor does anything else in the file");
 });
 
-test("approving a routine card in a conversation that was already deleted creates a routine that never names it", async () => {
+test("a routine card in a conversation that was already deleted takes no answer, and makes no routine", async () => {
 	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
 	const agent = await openAgent(clock);
 	const prompt = "Tell me the date, decided after the deletion";
@@ -747,20 +747,34 @@ test("approving a routine card in a conversation that was already deleted create
 		const { conversation, call } = await cardOf(agent, id, "schedule_propose");
 		// The card was open in a tab when the conversation was deleted in another; its decision comes after.
 		await me.remove(conversation);
-		assert.equal(await me.decideRoutine(conversation, call.id, true, undefined, "en"), "sent");
-		await conversation.abort(BACKGROUND_CONTEXT);
-		const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
-		assert.ok(made, "the routine is written");
-		assert.equal(made.routine.from, undefined);
-		assert.equal(made.routine.call, call.id, "it still keeps the card it was decided on");
+		const answer = await me.approve(conversation, call.id, ROUTINE_PROPOSAL_TOOLS, "once");
+		assert.equal(answer, "closed");
+		assert.ok(!(await me.routines.list()).some((item) => item.routine.prompt === prompt), "nothing is scheduled");
 	} finally {
 		await agent.close();
 	}
 	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
-	assert.ok(
-		storedRevisions(path, ["routines.definitions"]).some((revision) => revision.content.includes(prompt)),
-		"the routine is stored",
-	);
+	assert.deepEqual(naming(path, [id ?? 0], ["routines.definitions"]), []);
+});
+
+test("a routine whose conversation is deleted as its call makes it never names it", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const agent = await openAgent(clock);
+	let id: ConversationId | undefined;
+	try {
+		const me = agent.as(OWNER);
+		const prompt = "Tell me the date, deleted as it is decided";
+		id = await me.start({ text: `schedule: ${prompt}`, files: [] }, "routine-as-deleted", "en");
+		const { conversation, call } = await cardOf(agent, id, "schedule_propose");
+		assert.equal(await me.approve(conversation, call.id, ROUTINE_PROPOSAL_TOOLS, "once"), "sent");
+		// The call goes on meanwhile: it may have made the routine by then, or not.
+		await me.remove(conversation);
+		const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
+		assert.equal(made?.routine.from, undefined);
+	} finally {
+		await agent.close();
+	}
+	const path = join(process.env.DATA_DIR ?? "", "app.sqlite");
 	assert.deepEqual(naming(path, [id ?? 0], ["routines.definitions"]), []);
 });
 
@@ -1061,13 +1075,14 @@ test("the card's decision and the page's changes go through their routes, a refu
 		assert.equal((await app.fetch(post(`/c/${chat}/schedule`, { call: "nope", decision: "approve" }))).status, 409);
 		const decided = await app.fetch(post(`/c/${chat}/schedule`, { call: call.id, decision: "approve", family: "1" }));
 		assert.equal(decided.status, 204);
-		const made = (await me.routines.list()).find((item) => item.routine.prompt === "routes, What time is it?");
-		assert.equal(made?.routine.owner, undefined, "the family's, as chosen on the card");
-		const id = made?.routine.id;
 		await until(
 			async () => (await me.list("en")).find((listed) => listed.id === chat)?.running === false,
 			"the decision read",
 		);
+		const made = (await me.routines.list()).find((item) => item.routine.prompt === "routes, What time is it?");
+		assert.ok(made);
+		assert.equal(made.routine.owner, undefined, "the family's, as chosen on the card");
+		const id = made.routine.id;
 
 		const page = await app.fetch(new Request("http://localhost/scheduled"));
 		assert.equal(page.status, 200);
@@ -1212,10 +1227,11 @@ async function idle(agent: Agent, id: number) {
 test("the model reads when a routine it changed next runs, or why no run is to come", () => {
 	const rule = ruleOf({ repeat: "once", date: "2027-01-12", time: "08:00" });
 	const proposal = { action: "update" as const, title: "Bins", prompt: "Take them out", rule, family: false };
-	const decided = { call: "c1", action: "update" as const, approved: true, title: "Bins", routine: 4 };
-	const said = (data: typeof decided & { paused?: true }, now: string) =>
-		routineDecisionText(data, proposal, Date.parse(now), TZ);
-	const changed = 'I approved the change: the schedule #4 "Bins" now runs once, on Tuesday 2027-01-12 at 08:00';
+	const said = (done: { routine: number; paused?: true }, now: string) =>
+		outcomeText(proposal, done, Date.parse(now), TZ);
+	const decided = { routine: 4 };
+	const changed =
+		'The person approved the change: the schedule #4 "Bins" now runs once, on Tuesday 2027-01-12 at 08:00';
 	assert.equal(said(decided, "2027-01-11T09:00:00Z"), `${changed}, next on Tuesday 2027-01-12 08:00.`);
 	assert.equal(said(decided, "2027-01-12T09:00:00Z"), `${changed}, but that time has passed: no run is to come.`);
 	assert.equal(
@@ -1236,7 +1252,7 @@ test("Mamilou changes a routine on a card, or deletes one, and only as the card 
 		const chat = await me.start({ text: "change the schedule", files: [] }, "routine-change", "en");
 		const change = await cardOf(agent, chat, "schedule_propose");
 		assert.equal(change.call.arguments.schedule, id, "the one its index lists");
-		assert.equal(await me.decideRoutine(change.conversation, change.call.id, true, undefined, "en"), "sent");
+		await approveRoutine(me, change.conversation, change.call.id);
 		const item = await itemOf(agent, id);
 		assert.deepEqual(item?.routine.rule, { repeat: "daily", time: "08:00", until: "2099-12-31" });
 		assert.equal(item?.next, Date.parse("2027-01-17T07:00:00Z"), "today at 08:00, on a new clock");
@@ -1252,10 +1268,8 @@ test("Mamilou changes a routine on a card, or deletes one, and only as the card 
 		await me.routines.pause(id, true);
 		await me.send(change.conversation, { text: "change the schedule", files: [] }, "routine-change-paused", "en");
 		const paused = await cardOf(agent, chat, "schedule_propose", change.call.id);
-		assert.equal(await me.decideRoutine(paused.conversation, paused.call.id, true, undefined, "en"), "sent");
+		assert.match(await approveRoutine(me, paused.conversation, paused.call.id), /but it is paused/);
 		await idle(agent, chat);
-		const { items } = await paused.conversation.entries({}, 5, undefined, BACKGROUND_CONTEXT);
-		assert.match(JSON.stringify(items.find((entry) => entry.kind === "routines.decision")?.model), /but it is paused/);
 		await me.routines.pause(id, false);
 
 		// The same change again changes nothing, so it is no card; a card shown before the routine changed elsewhere
@@ -1268,17 +1282,16 @@ test("Mamilou changes a routine on a card, or deletes one, and only as the card 
 			{ title: "Renamed", prompt: "What time is it?", rule: ruleOf({ repeat: "daily", time: "09:30" }), family: false },
 			"en",
 		);
-		assert.equal(await me.decideRoutine(stale.conversation, stale.call.id, true, undefined, "en"), "sent");
+		const missed = await approveRoutine(me, stale.conversation, stale.call.id);
+		assert.match(missed, /changed since their card was shown, so it was left as it is/);
 		assert.equal((await itemOf(agent, id))?.routine.rule.time, "09:30", "left as it is");
-		const missed = (await stale.conversation.entries({}, 5, undefined, BACKGROUND_CONTEXT)).items.find(
-			(entry) => entry.kind === "routines.decision",
-		);
-		assert.equal((missed?.data as { missed?: string } | undefined)?.missed, "stale");
+		const page = await (await createApp(agent).fetch(new Request(`http://localhost/c/${chat}`))).text();
+		assert.match(page, />Changed meanwhile, so left as it is: Back</, "and the page says so");
 		await idle(agent, chat);
 
 		await me.send(change.conversation, { text: "delete the schedule", files: [] }, "routine-delete", "en");
 		const deletion = await cardOf(agent, chat, "schedule_delete");
-		assert.equal(await me.decideRoutine(deletion.conversation, deletion.call.id, true, undefined, "en"), "sent");
+		await approveRoutine(me, deletion.conversation, deletion.call.id);
 		assert.equal(await itemOf(agent, id), undefined);
 		await idle(agent, chat);
 	} finally {

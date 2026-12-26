@@ -8,7 +8,6 @@ import type { NotesData } from "../notes/note-model.ts";
 import { notesChangedBy, projectNote } from "../notes/notes.ts";
 import { nameOf, People, pictureOf } from "../people/people.ts";
 import type { Conversations } from "./conversations.ts";
-import type { Messenger } from "./messaging.ts";
 import { Fork, latestVersion, readable, type ThreadState, threadOwner, versionRoot } from "./threads.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -46,9 +45,8 @@ export type ChatSummary = {
 type ChatListDeps = {
 	harness: Harness;
 	conversations: Pick<Conversations, "allConversations" | "threadOf" | "openingOf" | "titleOf" | "lastMessageOf">;
-	waitsOnAnswer: Messenger["waitsOnAnswer"];
 	/** Whether conversation `id`'s turn is at rest on its cards: it waits then, and nothing runs. */
-	rests: (id: ConversationId) => Promise<boolean>;
+	waitsOnAnswer: (id: ConversationId) => Promise<boolean>;
 };
 
 /** A version of a thread, and when someone last wrote in it. */
@@ -60,7 +58,7 @@ type Version = { record: ConversationRecord; thread: ThreadState; last: number }
  */
 type Threads = { versions: Map<ConversationId, Version[]>; parents: Map<ConversationId, ConversationId> };
 
-export function chatList({ harness, conversations, waitsOnAnswer, rests }: ChatListDeps) {
+export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps) {
 	const { allConversations, threadOf, openingOf, titleOf, lastMessageOf } = conversations;
 
 	async function threadsOf(person: string): Promise<Threads> {
@@ -122,7 +120,8 @@ export function chatList({ harness, conversations, waitsOnAnswer, rests }: ChatL
 				const { id } = record;
 				const owner = threadOwner(thread);
 				const archived = thread.archivedBy.includes(person);
-				const running = (await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await rests(id));
+				const waiting = await waitsOnAnswer(id);
+				const running = !waiting && (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
 				const row: ChatSummary = {
 					id,
 					title: await named(id),
@@ -133,7 +132,7 @@ export function chatList({ harness, conversations, waitsOnAnswer, rests }: ChatL
 					shared: thread.shared === true,
 					lastMessageAt: latest.last,
 					running,
-					waiting: !running && (await waitsOnAnswer(id)),
+					waiting,
 					notes: (changedBy.get(id) ?? []).map((note) =>
 						note.special === undefined ? note.title : t(language, "noteFamily"),
 					),

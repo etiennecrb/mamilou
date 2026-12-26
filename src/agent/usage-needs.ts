@@ -3,10 +3,9 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { EntryRecord, Harness } from "@earendil-works/pi-durable";
-import { callStates, firstMessage, isCard } from "../extensions/conversations/steps.ts";
+import { failedCalls, firstMessage } from "../extensions/conversations/steps.ts";
 import { startedBy, Thread, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { noteCeiling, withdrawQueued } from "../extensions/conversations/withholding.ts";
-import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
 import { NOTHING_TO_REPORT_TOOL } from "../extensions/routines/routines.ts";
@@ -15,22 +14,14 @@ import type { UsageNeeds } from "../extensions/usage/usage-needs.ts";
 const context = BACKGROUND_CONTEXT;
 
 /**
- * Whether round `entries`, an answer and its calls' results, ends the run: every call shows a card or is
- * `nothing_to_report`, as the tools that end a turn do (`cardResult`). A call that failed ends nothing, nor one that
- * waited in its turn for the person (`calls.asked`), nor a request for library files, which does or is answered at once.
+ * Whether round `entries`, an answer and its calls' results, ends the run: every call is `nothing_to_report`, the one
+ * tool that ends a turn. A call that failed ends nothing.
  */
 function endsRun(entries: readonly EntryRecord[]): boolean {
-	const calls = callStates(entries);
+	const failed = failedCalls(entries);
 	const parts = (entries[0] === undefined ? undefined : firstMessage(entries[0], "assistant"))?.content ?? [];
 	const round = parts.filter((part) => part.type === "toolCall");
-	const ends = (part: (typeof round)[number]) => {
-		const { id, name } = part;
-		if (name === NOTHING_TO_REPORT_TOOL) {
-			return !calls.failed.has(id);
-		}
-		return name !== LIBRARY_REQUEST_TOOL && !calls.asked.has(id) && isCard(part, calls);
-	};
-	return round.length > 0 && round.every(ends);
+	return round.length > 0 && round.every(({ id, name }) => name === NOTHING_TO_REPORT_TOOL && !failed.has(id));
 }
 
 type UsageNeedsDeps = {

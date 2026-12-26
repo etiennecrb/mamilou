@@ -58,7 +58,7 @@ type RoutineRunsDeps = {
 		untilRest(id: ConversationId, signal: AbortSignal): Promise<"rests">;
 		/** The first question conversation `id`'s turn waits on, when it asked one: a card to allow a call has none. */
 		questionWaiting(id: ConversationId): Promise<string | undefined>;
-	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "keptFromModel">;
+	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "keptFromModel">;
 };
 
 /** A run's work, which the clocks reach. */
@@ -67,17 +67,8 @@ export function routineRuns(
 ): Pick<RoutineClockNeeds, "conversationFor" | "run" | "settle" | "notify"> {
 	const { harness, now, timeZone, models, connectors } = deps;
 	const { readers, deliver } = deps.notifications;
-	const {
-		threadOf,
-		peopleNow,
-		limitAfter,
-		untilRest,
-		explainUnanswered,
-		recapTurn,
-		waitsOnAnswer,
-		questionWaiting,
-		keptFromModel,
-	} = deps.conversations;
+	const { threadOf, peopleNow, limitAfter, untilRest, explainUnanswered, recapTurn, questionWaiting, keptFromModel } =
+		deps.conversations;
 
 	/** The routine `input` is a run of, as it is now; none once it was deleted. */
 	const routineOf = async (input: RunInput): Promise<Routine | undefined> =>
@@ -212,9 +203,6 @@ export function routineRuns(
 		const quiet = await reasonOf(conversation, from, to, NOTHING_TO_REPORT_TOOL);
 		if (quiet !== undefined) {
 			return { state: "quiet", text: quiet, ...pausing };
-		}
-		if (await waitsOnAnswer(conversation.id)) {
-			return { ...(await waiting(conversation)), ...pausing };
 		}
 		return { state: "answered", ...(end.line === undefined ? {} : { text: end.line }), ...pausing };
 	}

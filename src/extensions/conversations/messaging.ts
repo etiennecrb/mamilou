@@ -21,7 +21,6 @@ import type { Language } from "../../shared/language.ts";
 import { collectIntoProject } from "../library/library-tools.ts";
 import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";
-import { Asking } from "../questions/ask.ts";
 import type { Charger } from "../usage/charging.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
@@ -200,28 +199,19 @@ export function messenger(deps: MessengerDeps) {
 		}
 	}
 
-	/** Whether conversation `id` is kept as waiting on a question: read before `place`'s commit, as a snapshot is. */
-	async function isAsking(id: ConversationId): Promise<boolean> {
-		return ((await harness.snapshot(Asking, id, context))?.call ?? "") !== "";
-	}
-
 	/**
 	 * Inside a commit, before its first table write, place input `requestId` in conversation `conversation`: what the
-	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told,
-	 * and the question the conversation waited on is closed: one its own turn asks comes after. A conversation that is
-	 * not `asking` is not written to, since a commit that opens a document stores it. The cards the turn under way waits
-	 * on close too (`cards`), and the input goes to that turn, which reads it once their calls ended.
+	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told.
+	 * The cards the turn under way waits on close (`cards`), and the input goes to that turn, which reads it once their
+	 * calls ended.
 	 */
 	async function place(
 		tx: Tx,
 		conversation: Conversation,
 		{ content, saw }: Framing,
-		{ asking, cards, ...input }: { requestId: string; entry: InputEntry; asking: boolean; cards?: { close(): void } },
+		{ cards, ...input }: { requestId: string; entry: InputEntry; cards?: { close(): void } },
 	): Promise<SubmissionId> {
 		await saw(tx);
-		if (asking) {
-			(await tx.doc(Asking, conversation.id)).call = "";
-		}
 		const sent = { type: "input", content, ...input } as const;
 		if (cards === undefined) {
 			return conversation.admit(tx, sent);
@@ -291,7 +281,6 @@ export function messenger(deps: MessengerDeps) {
 		// The limits count every response stored so far.
 		await limits.recorded();
 		await judgeLeftovers(conversation);
-		const asking = await isAsking(conversation.id);
 		// All of it in one commit, so that the message, the model it goes out on, what it says of both and what the
 		// conversation keeps of it agree, or nothing is stored. A message a limit keeps from the model is stored in that
 		// commit too, with its notice, and goes no further. Sent while a run goes on, it is queued, and judged when that
@@ -326,7 +315,7 @@ export function messenger(deps: MessengerDeps) {
 			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };
 			// One a limit keeps from the model closes nothing: it waits for the run's end, which judges it.
 			const closing = limit === undefined ? cards : undefined;
-			return place(tx, conversation, framing, { requestId, entry, asking, cards: closing });
+			return place(tx, conversation, framing, { requestId, entry, cards: closing });
 		}, context);
 		await cardsClosed(conversation.id);
 		if (admitted === undefined) {
@@ -340,9 +329,10 @@ export function messenger(deps: MessengerDeps) {
 	}
 
 	/**
-	 * Send the person's decision on a card as their next message: `text` for the model, framed with what changed in the
-	 * notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a retry; `fromApp`, for
-	 * a screen's message, which is never named as the person's in a shared conversation. Its answer is watched.
+	 * Send what the person did elsewhere, as in an app's screen, as their next message: `text` for the model, framed with
+	 * what changed in the notes meanwhile; `entry`, what the transcript shows; `requestId`, what finds it again on a
+	 * retry; `fromApp`, for a screen's message, which is never named as the person's in a shared conversation. Its answer
+	 * is watched.
 	 */
 	async function sendDecision(
 		conversation: Conversation,
@@ -354,9 +344,8 @@ export function messenger(deps: MessengerDeps) {
 		await judgeLeftovers(conversation);
 		const framing = await framed(conversation, person, decision.text, undefined, decision.fromApp !== true);
 		const { requestId, text, entry } = decision;
-		const input = { requestId, entry, asking: await isAsking(conversation.id) };
 		const admitted = await harness.commit(
-			async (tx) => place(tx, conversation, framing, { ...input, cards: await openCards(tx, conversation.id) }),
+			async (tx) => place(tx, conversation, framing, { requestId, entry, cards: await openCards(tx, conversation.id) }),
 			context,
 		);
 		await cardsClosed(conversation.id);

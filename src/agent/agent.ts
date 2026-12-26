@@ -18,14 +18,7 @@ import type { ApprovalAnswer } from "../extensions/approvals/cards.ts";
 import { decisions } from "../extensions/approvals/decisions.ts";
 import { allowed } from "../extensions/approvals/gate.ts";
 import { screen } from "../extensions/approvals/guard.ts";
-import {
-	allowTool,
-	approvalExtension,
-	CLOSED_TOOLS,
-	modeIn,
-	ownModes,
-	takeBack,
-} from "../extensions/approvals/modes.ts";
+import { allowTool, approvalExtension, modeIn, ownModes, takeBack } from "../extensions/approvals/modes.ts";
 import { calendarExtension } from "../extensions/calendar/calendar.ts";
 import { calendarApprovals } from "../extensions/calendar/calendar-changes.ts";
 import { googleCalendar } from "../extensions/calendar/google-calendar.ts";
@@ -78,6 +71,7 @@ import { routineChanges } from "../extensions/routines/routine-changes.ts";
 import { routineClocks } from "../extensions/routines/routine-clock.ts";
 import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
 import { routineRuns } from "../extensions/routines/routine-runs.ts";
+import { routineApprovals } from "../extensions/routines/routine-tools.ts";
 import { type Sandbox, sandboxState } from "../extensions/sandbox/sandbox.ts";
 import { loadSkills, offeredSkills } from "../extensions/skills/skills.ts";
 import { budgetAlerts } from "../extensions/usage/budget-alerts.ts";
@@ -234,7 +228,9 @@ export async function openAgent(
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
-			waitsOnAnswer: (id) => waitsOnAnswer(id),
+			waitsOnAnswer: (id) => cards.rests(id),
+			allowed,
+			carryOut: (proposal, choice, card) => routines.carryOut(proposal, choice, card),
 			brings: (skill, api) => brings(skill, api),
 			search: () => ({ harness, lastMessageOf, timeZone: config.timeZone }),
 		},
@@ -273,7 +269,15 @@ export async function openAgent(
 	}
 	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
 	const calendar = { client: () => host.calendar(), timeZone: config.timeZone };
-	const rules: ApprovalsNeeds["rules"] = { ...calendarApprovals(calendar), ...libraryApprovals(() => harness) };
+	const rules: ApprovalsNeeds["rules"] = {
+		...calendarApprovals(calendar),
+		...libraryApprovals(() => harness),
+		...routineApprovals({
+			read: () => harness,
+			timeZone: config.timeZone,
+			entries: () => ({ check: choices.check, missingIn: async (id) => (await choices.picker(id)).missing }),
+		}),
+	};
 	const host = connectorHost({
 		registry,
 		head,
@@ -543,7 +547,7 @@ export async function openAgent(
 		ownModes: ownModes({ harness, context }),
 		signIns: signing,
 		host,
-		alwaysAsks: (tool) => Object.hasOwn(rules, tool) || CLOSED_TOOLS.has(tool),
+		alwaysAsks: (tool) => Object.hasOwn(rules, tool),
 	});
 
 	// The files sent ahead of their message (`uploads.ts`).
@@ -561,7 +565,6 @@ export async function openAgent(
 		limitOn,
 		framedAnswer,
 		steer,
-		waitsOnAnswer,
 		watchAnswered,
 		watchResumed,
 		explainUnanswered,
@@ -636,19 +639,18 @@ export async function openAgent(
 			untilRest: cards.untilRest,
 			explainUnanswered,
 			recapTurn,
-			waitsOnAnswer,
 			questionWaiting,
 			keptFromModel,
 		},
 	});
-	// The decision on a routine's card, and what a person changes on the Scheduled page (`routine-changes.ts`).
+	// What an approved call does to the routines, and what a person changes on the Scheduled page (`routine-changes.ts`).
 	const routines = routineChanges({
 		harness,
 		clock: Clock,
 		now,
 		timeZone: config.timeZone,
 		models: choices,
-		conversations: { threadOf, waitsOnAnswer, sendDecision, withheld },
+		conversations: { threadOf, waitsOnAnswer: cards.rests },
 	});
 
 	/** Those the owner's page lists whatever they did: the owner and, with FAMILY, those it names. */
@@ -719,7 +721,7 @@ export async function openAgent(
 	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
 	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
-	const chats = chatList({ harness, conversations: reads, rests: cards.rests, waitsOnAnswer });
+	const chats = chatList({ harness, conversations: reads, waitsOnAnswer: cards.rests });
 	// Library files described in the background (`describing.ts`). Its notes each have a library.
 	const descriptions = describer({
 		harness,
@@ -926,18 +928,6 @@ export async function openAgent(
 				await readThread(id, person);
 				await harness.commit((tx) => takeBack(tx, id, tool), context);
 			},
-			/**
-			 * Decide on a proposed routine's card: a new one for them or the family, on the entry of MODELS the card
-			 * posted, `null` to follow `default`, the conversation's without one (UnknownEntry for a name that is none).
-			 */
-			decideRoutine: (
-				conversation: Conversation,
-				call: string,
-				approved: boolean,
-				family: boolean | undefined,
-				language: Language,
-				entry?: string | null,
-			) => routines.decide(conversation, call, approved, family, language, person, entry),
 			/** What the chips of an answer do with the note it changed (`notebook.ts`). */
 			...theirNotes.chips,
 			/**

@@ -1,5 +1,5 @@
-// What a conversation's transcript says, read from its latest entries: when someone last wrote, the cards still open,
-// and how a turn ended. Reads only, for the sidebar's marks, the notifications and the routines' runs. Also the whole
+// What a conversation's transcript says, read from its latest entries: when someone last wrote, and how a
+// turn ended. Reads only, for the sidebar's marks, the notifications and the routines' runs. Also the whole
 // transcript the page draws, with what a compaction took out of the model's view.
 
 import { type Context, BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -172,25 +172,6 @@ export async function sentBefore(harness: Harness, conversation: ConversationId,
 }
 
 /**
- * One decision per card at a time, by its call: a second tap while the first is being written answers as sent at
- * once, and the first one's message follows.
- */
-export function oneDecisionAtATime() {
-	const deciding = new Set<string>();
-	return async <T>(call: string, decide: () => Promise<T>): Promise<T | "sent"> => {
-		if (deciding.has(call)) {
-			return "sent";
-		}
-		deciding.add(call);
-		try {
-			return await decide();
-		} finally {
-			deciding.delete(call);
-		}
-	};
-}
-
-/**
  * The request IDs a conversation's messages were sent with, which the page finds the message it shows as pending by:
  * by the entry each became, and by the submission of each still queued.
  */
@@ -282,61 +263,6 @@ export function toolResultIn(
 		},
 		most,
 	);
-}
-
-/**
- * A card's call while it is open: what the model asked of its tool, and what the result that shows the card carries.
- */
-type OpenCall = Pick<ToolCall, "arguments"> & { details: unknown };
-
-/**
- * Call `call` of `tool`, a card's (a question, a request to read the library), while it is open: its card was shown,
- * and the person has sent nothing since. The transcript is read from its end, so this stops at the person's last
- * message.
- */
-export async function openCall(conversation: Conversation, call: string, tool: string): Promise<OpenCall | undefined> {
-	let shown: { details: unknown } | undefined;
-	for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
-		if (isMessageEntry(entry)) {
-			return undefined;
-		}
-		const result = firstMessage(entry, "toolResult");
-		if (result?.toolCallId === call && !result.isError) {
-			shown = { details: result.details };
-		}
-		const asked = callIn(entry, call);
-		if (asked !== undefined) {
-			return shown !== undefined && asked.name === tool ? { arguments: asked.arguments, ...shown } : undefined;
-		}
-	}
-	return undefined;
-}
-
-/**
- * The proposals of `tools` whose cards are open, latest first: changes to the calendar or routines, shown since the
- * person's last message, each with what its result carries.
- */
-export async function openProposals(
-	conversation: Conversation,
-	tools: ReadonlySet<string>,
-): Promise<{ call: string; details: unknown }[]> {
-	const shown = new Map<string, unknown>();
-	const open: { call: string; details: unknown }[] = [];
-	for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
-		if (isMessageEntry(entry)) {
-			break;
-		}
-		const result = firstMessage(entry, "toolResult");
-		if (result !== undefined && !result.isError) {
-			shown.set(result.toolCallId, result.details);
-		}
-		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-			if (part.type === "toolCall" && tools.has(part.name) && shown.has(part.id)) {
-				open.push({ call: part.id, details: shown.get(part.id) });
-			}
-		}
-	}
-	return open;
 }
 
 /** The entries of one turn of `conversation`, from its message (`from`) to its answer (`to`), oldest first. */

@@ -171,7 +171,7 @@ function drawOf(props: EntriesProps, calls: CallStates): Draw {
 			now: props.now ?? Date.now(),
 			models: props.model,
 			waiting: waitingDetails(view),
-			waits: openCardsIn(keptIn(view)),
+			open: openCardsIn(keptIn(view)),
 		}),
 		mapsKey: props.mapsKey,
 		notes: props.notes,

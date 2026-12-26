@@ -34,6 +34,7 @@ import { approvalLine } from "../src/ui/approval.tsx";
 import { ConnectorsView } from "../src/ui/connectors.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";
 import { appsOver, conversationsOf, family, LEO, loginOf, OWNER, openApps, upgrade, ZOE } from "./apps-fixture.ts";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 test("the family's apps' tools start in the service's modes: only what uses an app or builds one goes, and a tool it adds never does", async () => {
@@ -748,7 +749,7 @@ test("a shared conversation's program acts as whoever started the turn, limited 
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideRoutine(card, call.id, true, false, "en"), "sent");
+		await approveRoutine(me, card, call.id, { family: false });
 		await until(
 			async () => (await me.routines.list()).some((item) => item.routine.prompt === "add milk to the shopping app"),
 			"the routine",
@@ -795,7 +796,7 @@ test("a routine's run that loads the creating-apps skill is told to make no app,
 			.flatMap((message) => (message.role === "assistant" ? message.content : []))
 			.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 		assert.ok(call?.type === "toolCall");
-		assert.equal(await me.decideRoutine(card, call.id, true, false, "en"), "sent");
+		await approveRoutine(me, card, call.id, { family: false });
 		const made = async () =>
 			(await me.routines.list()).find((item) => item.routine.prompt === "use the creating-apps skill");
 		await until(async () => (await made()) !== undefined, "the routine");

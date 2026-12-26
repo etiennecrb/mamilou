@@ -17,6 +17,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { LimitsChange } from "../src/extensions/usage/usage-limits.ts";
 import { fakeClock } from "./fake-clock.ts";
+import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
 
 process.env.TZ = "Europe/Paris";
@@ -193,13 +194,14 @@ async function approvedRoutine(agent: Agent, prompt: string, family?: boolean): 
 	const me = agent.as(OWNER);
 	const id = await me.start({ text: `schedule: ${prompt}`, files: [] }, `routine-${prompt}`, "en");
 	await until(async () => (await me.list("en")).find((listed) => listed.id === id)?.waiting === true, "the card");
-	const conversation = await idle(agent, id);
+	const conversation = await me.get(id);
+	assert.ok(conversation);
 	const call = (await entriesOf(conversation))
 		.flatMap((entry) => entry.model ?? [])
 		.flatMap((message) => (message.role === "assistant" ? message.content : []))
 		.find((part) => part.type === "toolCall" && part.name === "schedule_propose");
 	assert.ok(call?.type === "toolCall");
-	assert.equal(await me.decideRoutine(conversation, call.id, true, family, "en"), "sent");
+	await approveRoutine(me, conversation, call.id, family === undefined ? {} : { family });
 	await idle(agent, id);
 	const made = (await me.routines.list()).find((item) => item.routine.prompt === prompt);
 	assert.ok(made, "the routine is written");

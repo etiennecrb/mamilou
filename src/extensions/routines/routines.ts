@@ -1,7 +1,7 @@
 // Routines: prompts that run at a set time with nobody watching, a person's or, without `owner`, the family's,
-// as a note is. The model only proposes one, or a change to one (`schedule_propose`), or deleting one
-// (`schedule_delete`): a card shows the person the whole prompt, the rule in words and the first run, and their
-// approval makes the app write it (`decideRoutine` in `routine-changes.ts`), as for the calendar. The model sees the
+// as a note is. The model makes one, or changes one (`schedule_propose`), or deletes one (`schedule_delete`), only as
+// the person approved it: the call waits on a card that shows them the whole prompt, the rule in words and the first
+// run, and then writes what it showed (`carryOut` in `routine-changes.ts`), as for the calendar. The model sees the
 // routines its conversation's readers reach in its prompt, by id. Each routine's clock is a Pi Durable task that
 // sleeps until it is due (`routine-clock.ts`); each run is a new conversation, whose first message is a `routines.message`
 // entry, and which alone offers `nothing_to_report` and `schedule_pause`, which pauses its own routine once its job is
@@ -34,7 +34,10 @@ export const ROUTINE_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([SCHEDULE_PRO
 
 /** A run's first message: what its routine asks, sent by no one. */
 export const ROUTINE_MESSAGE = "routines.message";
-/** A message that decides on a proposed routine: approved or not, and the routine it made. */
+/**
+ * A decision on a proposed routine as the message it was before its call waited for it: approved or not, and the
+ * routine it made. Only transcripts from then have it.
+ */
 export const ROUTINE_DECISION = "routines.decision";
 /**
  * How the request ID of a run's first message starts: a retry of the run finds the message by it, and a restart tells
@@ -105,7 +108,7 @@ export type Routine = {
 	changedBy: string;
 	changedAt: number;
 	clock?: number;
-	/** The conversation it was proposed in, and the card's call: a decision posted again finds it. */
+	/** The conversation it was proposed in, and the call that made it: made again after a crash, it finds it. */
 	from?: ConversationId;
 	call?: string;
 	/** The language of the page it was set up or last changed on: a run's notices are in it. */
@@ -192,7 +195,7 @@ export const RoutineRuns = defineDocFamily<{ runs: Run[] } & Erasable, null>({
 
 /**
  * Forget conversations `ids` in the routines and their runs (`forgetConversations` in `forget.ts`). A routine no
- * longer names the conversation it was proposed in (`from`): a deleted conversation posts no decision again, so nothing
+ * longer names the conversation it was proposed in (`from`): no call of a deleted conversation runs again, so nothing
  * matches it any more. A run keeps its line, and its conversation is no longer named, so the Scheduled page shows it
  * without a link. Each document this changes is stored whole, so no older revision names them either.
  */
@@ -410,7 +413,15 @@ export type RoutineProposal = {
 	next?: number;
 };
 
-export type RoutineDetails = { routine: RoutineProposal };
+/**
+ * What became of a proposal once approved: the routine it made, changed or deleted, none when its time passed since the
+ * card was shown; whose a new one is; whether the one changed is `paused`; and why nothing was done (`missed`): the
+ * routine changed since the card was shown (`stale`), or is gone.
+ */
+export type CarriedOut = { routine?: number; family?: boolean; paused?: true; missed?: "stale" | "gone" };
+
+/** What a call that proposes keeps for its card, and what became of it once approved. */
+export type RoutineDetails = { routine: RoutineProposal; decided?: CarriedOut };
 
 /** What a proposal does. */
 export const actionOf = (proposal: RoutineProposal) => proposal.action ?? "create";
@@ -439,22 +450,26 @@ export function routineProposalOf(details: unknown): RoutineProposal | undefined
 		: undefined;
 }
 
+/** A decision on a proposed routine: what the card did, whether the person approved it, and what became of it. */
+export type RoutineOutcome = CarriedOut & { action?: RoutineProposal["action"]; approved: boolean; title: string };
+
+/** What a `routines.decision` entry keeps: the call it decides on, what became of it, and by whom (`by`, an address). */
+export type RoutineDecisionData = RoutineOutcome & { call: string; by?: string };
+
 /**
- * A decision on a proposed routine: what the card did, whether the person approved it, whose they made a new one,
- * the routine it is about, whether it was `paused` when they approved changing it, and when an approved change or
- * deletion could not be made: the routine changed since the card was shown (`stale`), or is gone.
+ * What became of the proposal whose card kept `details`, `approved` or not; `over` once its call is. A call still under
+ * way does what it was approved for. `undefined` for details that are no proposal's.
  */
-export type RoutineDecisionData = {
-	call: string;
-	action?: "create" | "update" | "delete";
-	approved: boolean;
-	title: string;
-	family?: boolean;
-	routine?: number;
-	paused?: true;
-	missed?: "stale" | "gone";
-	by?: string;
-};
+export function routineOutcomeOf(details: unknown, approved: boolean, over: boolean): RoutineOutcome | undefined {
+	const proposal = routineProposalOf(details);
+	if (proposal === undefined) {
+		return undefined;
+	}
+	const { decided } = details as RoutineDetails;
+	const outcome = { action: actionOf(proposal), approved, title: proposal.title };
+	const underWay = over ? {} : { routine: proposal.id ?? 0 };
+	return approved ? { ...outcome, ...(decided ?? underWay) } : outcome;
+}
 
 /**
  * A run's first message: its routine, by id and as it was then, when it was due, whose it is, and who asked for it

@@ -1,13 +1,14 @@
-// What the model reads of the routines: a rule in words, the index in its prompt, one whole, a run's message and the
-// person's decision on a card.
+// What the model reads of the routines: a rule in words, the index in its prompt, one whole, a run's message and
+// what became of a proposal the person approved.
 
 import { withContext } from "../../shared/text.ts";
 import { localDay } from "../../shared/zone.ts";
 import { type Audience, reaches } from "../people/people.ts";
 import { localTime, nextDue, type Rule, weekdayOf } from "./routine-rules.ts";
 import {
+	actionOf,
+	type CarriedOut,
 	type Routine,
-	type RoutineDecisionData,
 	type RoutineMessageData,
 	type RoutineProposal,
 	type RoutinesData,
@@ -136,47 +137,35 @@ export function routineMessageText(
 	return withContext(lines, data.prompt);
 }
 
-/** What the model reads of the person's decision on a proposed routine. */
-export function routineDecisionText(
-	data: RoutineDecisionData,
-	proposal: RoutineProposal,
-	now: number,
-	timeZone: string,
-): string {
-	const named = `${data.routine === undefined ? "" : `#${data.routine} `}${JSON.stringify(data.title)}`;
-	const action = data.action ?? "create";
-	if (!data.approved) {
-		return {
-			create: `I did not approve the schedule ${named}: nothing is scheduled.`,
-			update: `I did not approve the change to the schedule ${named}: it stays as it was.`,
-			delete: `I did not approve deleting the schedule ${named}: it stays.`,
-		}[action];
+/** What the model reads of a proposal the person approved, once it was carried out. */
+export function outcomeText(proposal: RoutineProposal, done: CarriedOut, now: number, timeZone: string): string {
+	const named = `${done.routine === undefined ? "" : `#${done.routine} `}${JSON.stringify(proposal.title)}`;
+	const action = actionOf(proposal);
+	if (done.missed === "stale") {
+		return `The person approved, but the schedule ${named} changed since their card was shown, so it was left as it is: read it again in your index before proposing anything.`;
 	}
-	if (data.missed === "stale") {
-		return `I approved, but the schedule ${named} changed since your card was shown, so it was left as it is: read it again in your index before proposing anything.`;
-	}
-	if (data.missed === "gone") {
-		return `I approved, but the schedule ${named} is no longer there: nothing was changed.`;
+	if (done.missed === "gone") {
+		return `The person approved, but the schedule ${named} is no longer there: nothing was changed.`;
 	}
 	if (action === "delete") {
-		return `I approved deleting the schedule ${named}: it is deleted, and the conversations of its runs stay.`;
+		return `The person approved deleting the schedule ${named}: it is deleted, and the conversations of its runs stay.`;
 	}
-	if (data.routine === undefined) {
-		return `I approved the schedule ${named}, but its time has passed: nothing is scheduled.`;
+	if (done.routine === undefined) {
+		return `The person approved the schedule ${named}, but its time has passed: nothing is scheduled.`;
 	}
 	const next = nextDue(proposal.rule, now, timeZone);
 	let coming =
 		next === undefined ? "but that time has passed: no run is to come" : `next on ${whenText(next, timeZone)}`;
-	if (data.paused === true) {
+	if (done.paused === true) {
 		coming = "but it is paused: it runs no more until someone resumes it on its page";
 	}
 	const runs = `runs ${ruleText(proposal.rule)}, ${coming}`;
 	if (action === "update") {
-		return `I approved the change: the schedule ${named} now ${runs}.`;
+		return `The person approved the change: the schedule ${named} now ${runs}.`;
 	}
-	const whose = data.family === true ? "the family's" : "mine";
+	const whose = done.family === true ? "the family's" : "their own";
 	return [
-		`I approved the schedule ${named}: it is ${whose}, and ${runs}.`,
+		`The person approved the schedule ${named}: it is ${whose}, and ${runs}.`,
 		"Each run is a new conversation; the Scheduled page lists it, where it can be paused, run now, changed, archived or deleted.",
 	].join(" ");
 }

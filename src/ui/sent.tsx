@@ -20,8 +20,10 @@ import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
+	ROUTINE_PROPOSAL_TOOLS,
 	type RoutineDecisionData,
 	type RoutineMessageData,
+	routineOutcomeOf,
 } from "../extensions/routines/routines.ts";
 import type { Language } from "../shared/language.ts";
 import { withoutContext } from "../shared/text.ts";
@@ -81,6 +83,12 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 				: undefined;
 			if (changes !== undefined) {
 				return said(data.by, calendarLine(changes, language));
+			}
+			const routine = ROUTINE_PROPOSAL_TOOLS.has(data.tool)
+				? routineOutcomeOf(details, data.answer !== "refuse", over)
+				: undefined;
+			if (routine !== undefined) {
+				return said(data.by, routineDecisionLine(routine, language));
 			}
 			const files = data.tool === LIBRARY_REQUEST_TOOL ? grantedOf(details, data.choice) : undefined;
 			if (files !== undefined) {

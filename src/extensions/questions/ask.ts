@@ -2,16 +2,7 @@
 // Pi Durable, in a turn still under way, so nothing runs in between and a restart loses nothing, and the answer
 // (`replies.ts`) is its own result. Writing back in one's own words closes the card, and the turn reads that instead.
 
-import type { Context } from "@earendil-works/chord/context";
-import {
-	defineDoc,
-	defineExtension,
-	defineSignal,
-	defineTool,
-	type Extension,
-	type ToolExecutionApi,
-	type Tx,
-} from "@earendil-works/pi-durable";
+import { defineDoc, defineExtension, defineSignal, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { keepWaiting, type WaitingCall } from "../../shared/waiting-calls.ts";
 
@@ -50,17 +41,17 @@ export type Reply = { picked: readonly (readonly number[])[]; texts: readonly st
 type AskedQuestion = WaitingCall & { questions: Question[] };
 
 /**
- * The questions of the turn under way, by their call's id: those that wait take an answer. `call` is the card another
- * tool's call shows (`waitOnCard`), until the person writes again; it is then empty.
+ * The questions of the turn under way, by their call's id: those that wait take an answer. Conversations from before
+ * calls waited also hold a `call`, the card their turn had ended on: nothing reads it any more.
  */
-export const Asking = defineDoc<{ call: string; calls?: Record<string, AskedQuestion> }>({
+export const Asking = defineDoc<{ calls?: Record<string, AskedQuestion> }>({
 	kind: "questions.pending",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
 	// The questions of a fork's source wait there, for the answers given there.
 	fork: "initial",
-	initial: () => ({ call: "" }),
+	initial: () => ({}),
 	// A few bytes: store every change whole, as `conversations.title` does.
 	checkpointWhen: () => true,
 });
@@ -75,32 +66,6 @@ type QuestionDetails = { asked: Record<string, string> };
 export const WROTE_BACK = "The person wrote back instead of answering: read their message.";
 const WRITTEN_MEANWHILE =
 	"The person wrote again meanwhile, so they were not asked: their message comes next. Ask again after it if you still need to.";
-
-type CardCall = Pick<ToolExecutionApi, "conversationId" | "callId">;
-
-/** Inside `tx`: the conversation waits on call `api.callId`'s card now, as on a question. */
-export async function waitOnCard(tx: Tx, api: CardCall): Promise<void> {
-	(await tx.doc(Asking, api.conversationId)).call = api.callId;
-}
-
-/**
- * What a card's call returns: `text` for the model, `details` for the card, and the end of the run, with no further
- * request, once every call of the round asks for it.
- */
-export function cardResult<Details>(text: string, details: Details) {
-	return { output: [{ type: "text" as const, text }], details, control: { terminate: true } };
-}
-
-/** Shows call `api.callId`'s card, which the conversation then waits on, and ends the turn (`cardResult`). */
-export async function showCard<Details>(
-	api: CardCall & Pick<ToolExecutionApi, "commit">,
-	text: string,
-	details: Details,
-	context: Context,
-) {
-	await api.commit((tx) => waitOnCard(tx, api), context);
-	return cardResult(text, details);
-}
 
 const askTool = defineTool({
 	name: ASK_TOOL,
