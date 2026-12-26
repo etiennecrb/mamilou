@@ -4,9 +4,10 @@
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { ConversationId, ConversationView, EntryRecord, InboxState, LiveState } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import { isBusy, waitingDetails } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
-import { callStates, retriedErrors } from "../extensions/conversations/steps.ts";
+import { MESSAGE, type MessageData, startsTurn } from "../extensions/conversations/message-model.ts";
+import { callStates, retriedErrors, toolCalls } from "../extensions/conversations/steps.ts";
 import { inboxOf, type RequestIds } from "../extensions/conversations/transcript.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import { t } from "../i18n.ts";
@@ -27,9 +28,9 @@ import {
 	itemsOf,
 	newTurn,
 	pagesOf,
-	toolCalls,
 	toolResults,
 	trailingSteps,
+	turnUnder,
 } from "./turn.tsx";
 
 /** A message in the queue: the entry it will be placed as, and what the model reads of it. */
@@ -156,16 +157,10 @@ function PendingLine({
 	);
 }
 
-/** The last turn's entries: those after the person's last message. */
-function lastTurnEntries(entries: readonly EntryRecord[]): EntryRecord[] {
-	const turn: EntryRecord[] = [];
-	for (const entry of entries.toReversed()) {
-		if (isMessageEntry(entry)) {
-			break;
-		}
-		turn.unshift(entry);
-	}
-	return turn;
+/** The last turn's entries: those after the person's last message, or their answer to a card, which goes `under`. */
+function lastTurnEntries(entries: readonly EntryRecord[]): { under?: EntryRecord; entries: readonly EntryRecord[] } {
+	const at = entries.findLastIndex(startsTurn);
+	return at === -1 ? { entries } : { under: entries[at], entries: entries.slice(at + 1) };
 }
 
 type LiveProps = {
@@ -188,14 +183,15 @@ type LiveProps = {
 export function Live(props: LiveProps) {
 	const { view, language, labels } = props;
 	const live = (view.docs["pi.live"] ?? {}) as LiveState;
-	const busy = live.run !== undefined;
+	const busy = isBusy(view);
 	const partial = live.generation?.message as AssistantMessage | undefined;
 	const compacting = (live.compactions ?? []).length > 0;
 	// The committed steps the transcript leaves to this part while the run goes on, then the response being written.
-	const entries = busy ? lastTurnEntries(view.entries) : [];
-	const turn = newTurn();
+	const { under, entries } = busy ? lastTurnEntries(view.entries) : { under: undefined, entries: [] };
 	const hidden = retriedErrors(entries);
-	const calls = callStates(entries);
+	const calls = callStates(entries, waitingDetails(view));
+	const ran = under === undefined || !calls.asked.size ? undefined : turnUnder(under, toolCalls(view.entries), calls);
+	const turn = ran ?? newTurn();
 	for (const entry of entries) {
 		if (!hidden.has(entry)) {
 			addToTurn(turn, entry, language, calls);

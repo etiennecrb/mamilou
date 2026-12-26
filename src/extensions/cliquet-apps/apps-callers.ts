@@ -29,7 +29,7 @@ const familyAppsUnread = (app: string) =>
  * app the family has not (`noApp`), or one it cannot be told now whether the family has (`unread`), which a later try
  * may find.
  */
-type AppsRefusal = { refused: string; why: "barred" | "noApp" | "unread" };
+export type AppsRefusal = { refused: string; why: "barred" | "noApp" | "unread" };
 
 /** The family's app, `family/<name>`, whose draft builder call `tool` with `args` works on, if it names one. */
 function familyDraftNamed(tool: string, args: unknown): string | undefined {
@@ -99,11 +99,22 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 	 */
 	function callerOf(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
 		const call = objectOf(args);
-		const caller = (call === undefined ? undefined : decided.get(call)) ?? decide(id, tool, args);
+		return (call === undefined ? undefined : decided.get(call)) ?? callerNow(id, tool, args);
+	}
+
+	/** The same, decided again: whom the call would act as now, whatever was decided for it before. */
+	function callerNow(id: ConversationId, tool: string, args: unknown): Promise<AppsCaller | AppsRefusal> {
+		const caller = decide(id, tool, args);
+		goesAs(args, caller);
+		return caller;
+	}
+
+	/** Keep `caller` as whom the call under way with `args` acts as, for every `callerOf` after. */
+	function goesAs(args: unknown, caller: Promise<AppsCaller | AppsRefusal>): void {
+		const call = objectOf(args);
 		if (call !== undefined) {
 			decided.set(call, caller);
 		}
-		return caller;
 	}
 
 	/**
@@ -138,7 +149,7 @@ export function appsCallers({ conversations, lists, accounts }: AppsCallersDeps)
 		return { person: viewer, scope: shared ? "family" : "own" };
 	}
 
-	return { mayBuild, callerOf, screenCaller };
+	return { mayBuild, callerOf, callerNow, goesAs, screenCaller };
 }
 
 export type AppsCallers = ReturnType<typeof appsCallers>;

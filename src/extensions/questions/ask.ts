@@ -13,7 +13,6 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
-import type { MessageKey } from "../../i18n.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
 export const ASK_TOOL = "ask_user";
@@ -32,33 +31,6 @@ export const GRANT = "library.grant";
  * open (`gone`), and by whom (`by`, an address).
  */
 export type GrantData = { call: string; allowed: string[]; refused: string[]; gone?: string[]; by?: string };
-
-/** Auto mode asked about a call, with the guard's reason when it gave one. */
-export type AutoAsked = { reason?: string };
-
-/** The result's details of a call held for the person's approval, which the transcript draws as a card. */
-export type ApprovalDetails = { approval: true; auto?: AutoAsked; because?: MessageKey };
-
-/** Whether a result's details say its call waits for the person's approval. */
-export function isApprovalRequest(details: unknown): boolean {
-	return (details as Partial<ApprovalDetails> | undefined)?.approval === true;
-}
-
-/** The person's answer on an approval card, as their next message. */
-export const APPROVAL = "approvals.decision";
-
-/** How the person answered: this call once, the tool for the rest of the conversation, or not. */
-export type ApprovalAnswer = "once" | "always" | "refuse";
-
-/** The line that says what an answer was, in the bubble of who gave it and in the notification's preview. */
-export const APPROVAL_LINES = {
-	once: "approvalLineOnce",
-	always: "approvalLineAlways",
-	refuse: "approvalLineRefused",
-} as const satisfies Record<ApprovalAnswer, MessageKey>;
-
-/** The answer to a call held for approval, by whom (`by`, an address): the transcript shows it in their bubble. */
-export type ApprovalData = { call: string; tool: string; answer: ApprovalAnswer; by: string };
 
 /** How many questions one call asks at most, and how many options a question has. */
 export const QUESTIONS_MAX = 4;

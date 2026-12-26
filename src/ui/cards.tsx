@@ -4,12 +4,22 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import type { ApprovalDetails } from "../extensions/approvals/cards.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../extensions/calendar/calendar-model.ts";
 import { isMessageEntry } from "../extensions/conversations/message-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
-import { type CallStates, type Card, cardOf, firstMessage, isCard, isHeld } from "../extensions/conversations/steps.ts";
+import {
+	type CallStates,
+	type Card,
+	cardOf,
+	firstMessage,
+	isCard,
+	isHeld,
+	letRun,
+	toolCalls,
+} from "../extensions/conversations/steps.ts";
 import type { LibraryRequestDetails } from "../extensions/library/library.ts";
-import { ANSWER, type AnswerData, type ApprovalDetails, GRANT, type GrantData } from "../extensions/questions/ask.ts";
+import { ANSWER, type AnswerData, GRANT, type GrantData } from "../extensions/questions/ask.ts";
 import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
@@ -42,17 +52,25 @@ export type Cards = {
 	now: number;
 	/** The entries of MODELS, and the conversation's, which a new routine's card offers. */
 	models?: ModelPicker;
+	/** What the cards of calls with no result yet show, by the call (`waitingDetails`). */
+	waiting?: ReadonlyMap<string, unknown>;
 };
 
 /** The cards of a transcript, from its entries and what the page knows beside them. */
 export function cardsOf(
 	entries: readonly EntryRecord[],
 	calls: CallStates,
-	page: Pick<Cards, "conversation" | "files" | "timeZone" | "now" | "models">,
+	{
+		waits,
+		...page
+	}: Pick<Cards, "conversation" | "files" | "timeZone" | "now" | "models" | "waiting"> & {
+		/** Those that wait in their turn. */
+		waits: ReadonlySet<string>;
+	},
 ): Cards {
 	return {
 		...page,
-		open: openCards(entries, calls),
+		open: new Set([...openCards(entries, calls), ...waits]),
 		afterWeb: cardsAfterWeb(entries, calls),
 		answers: byCall<AnswerData>(entries, ANSWER),
 		grants: byCall<GrantData>(entries, GRANT),
@@ -70,7 +88,7 @@ function byCall<Data extends { call: string }>(entries: readonly EntryRecord[], 
 /** One card, or `null` for a proposal whose result is not in: it shows the change as the tool checked it. */
 export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards }): Child {
 	const { language, labels, cards } = draw;
-	const details = draw.results.get(call.id)?.details;
+	const details = draw.results.get(call.id)?.details ?? cards?.waiting?.get(call.id);
 	const web = cards?.afterWeb.has(call.id) ?? false;
 	// Where its answer goes, while it takes one.
 	const post = (path: string) => (cards?.open.has(call.id) === true ? `/c/${cards.conversation}/${path}` : undefined);
@@ -143,12 +161,14 @@ const STEERED: ReadonlySet<Card["kind"]> = new Set(["grant", "calendar", "routin
 
 /**
  * The requests to read the library and the proposals made after the conversation called an MCP server's tool, by call
- * id. A call held for approval did not run, so it called nothing.
+ * id. A call that asked the person called nothing until they allowed it.
  */
 function cardsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
 	const after = new Set<string>();
 	let web = false;
+	const made = toolCalls(entries);
 	for (const entry of entries) {
+		web ||= letRun(entry, made, calls)?.name.startsWith(OUTSIDE_TOOLS) === true;
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
 			const card = cardOf(part, calls);
 			if (web && card !== undefined && STEERED.has(card.kind)) {
@@ -163,9 +183,10 @@ function cardsAfterWeb(entries: readonly EntryRecord[], calls: CallStates): Set<
 }
 
 /**
- * The cards that still take an answer, by call id: those shown since the person's last message, their call answered
- * without error. Writing something else instead closes them, as an answer does. The server asks the same of storage
- * before it takes an answer (`openCall` and `openProposals`, transcript.ts).
+ * The cards that end their turn and still take an answer, by call id: those shown since the person's last message, their
+ * call answered without error. Writing something else instead closes them, as an answer does. The server asks the same
+ * of storage before it takes an answer (`openCall` and `openProposals`, transcript.ts). One held for approval waits in
+ * its turn instead, or was asked before calls did, and takes none.
  */
 function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<string> {
 	const open = new Set<string>();
@@ -179,7 +200,8 @@ function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<stri
 			shown.add(result.toolCallId);
 		}
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-			if (isCard(part, calls) && shown.has(part.id)) {
+			const waited = part.type === "toolCall" && (calls.held.has(part.id) || calls.asked?.has(part.id));
+			if (!waited && isCard(part, calls) && shown.has(part.id)) {
 				open.add(part.id);
 			}
 		}

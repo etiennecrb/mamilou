@@ -5,15 +5,14 @@
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AgentDoc, createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
+import { AgentDoc, createRegistry, defineExtension, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { obj, str } from "@earendil-works/pi-schema";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_APPS_ENDPOINT, fauxApps } from "../src/agent/dev-apps.ts";
 import { SKILLS_DIR } from "../src/agent/skills-dir.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
-import { allow, approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
+import { modeIn } from "../src/extensions/approvals/modes.ts";
 import { appCallLabel, appName } from "../src/extensions/cliquet-apps/apps-model.ts";
 import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import {
@@ -585,78 +584,6 @@ test("publishing a family app from a private conversation asks first, listed as 
 			undefined,
 			"one the family's list says it has not is refused, so it asks nobody",
 		);
-	} finally {
-		await harness.close(context);
-	}
-});
-
-test("a call whose condition says why asks first whatever its mode, and its card allows that call only, as whom it acts then", async () => {
-	const ran: string[] = [];
-	let actsAs = "own zoe";
-	const publish = defineTool({
-		name: "mcp__builder__publish",
-		description: "Publish.",
-		parameters: obj({ app: str() }, { open: true }),
-		execute: async (args) => {
-			ran.push(args.app);
-			return { output: [{ type: "text", text: `published ${args.app}` }] };
-		},
-	});
-	const registry = createRegistry();
-	registry.install(defineExtension({ name: "mcp-builder", tools: [publish] }));
-	const harness = await Harness.open(new MemoryStorage(), { models: buildModels().models, registry }, context);
-	try {
-		const id = await harness.commit(
-			async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
-			context,
-		);
-		const wraps = approvalExtension(
-			[publish],
-			async () => undefined,
-			() => "always",
-			() => ({
-				because: async (args) =>
-					(args as { app: string }).app === "shopping" ? ("approvalBecauseNewVersion" as const) : undefined,
-				actsAs: async () => actsAs,
-			}),
-		).wraps;
-		const wrap = wraps?.[0];
-		assert.ok(wrap !== undefined && "tool" in wrap);
-		const wrapped = wrap.wrap(publish);
-		const api = (callId: string) =>
-			({
-				conversationId: id,
-				callId,
-				commit: (fn: Parameters<typeof harness.commit>[0], ctx: typeof context) => harness.commit(fn, ctx),
-			}) as never;
-		const run = async (callId: string, app: string) =>
-			(await wrapped.execute({ app }, api(callId), context)) as { output?: { text: string }[]; details?: unknown };
-		assert.equal((await run("c1", "chores")).output?.[0]?.text, "published chores", "a new app goes");
-		const held = await run("c2", "shopping");
-		assert.deepEqual(held.details, { approval: true, because: "approvalBecauseNewVersion" });
-		assert.match(held.output?.[0]?.text ?? "", /why/);
-		assert.equal(
-			(await harness.snapshot(Allowed, id, context))?.held?.c2?.auto,
-			true,
-			"its card allows that call only, never the tool for the rest of the conversation",
-		);
-		assert.deepEqual(ran, ["chores"]);
-
-		const yes = (callId: string) => harness.commit((tx) => allow(tx, id, callId, "once", { by: ZOE, at: 0 }), context);
-		assert.equal(await yes("c2"), true);
-		actsAs = "family";
-		assert.deepEqual((await run("c3", "shopping")).details, held.details, "made as someone else, it asks again");
-		actsAs = "own zoe";
-		assert.equal((await run("c4", "shopping")).output?.[0]?.text, "published shopping", "as Zoe, it goes");
-		assert.deepEqual((await run("c5", "shopping")).details, held.details, "once");
-		// One held before the app kept whom it would act as.
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Allowed, id);
-			delete doc.held?.c5?.as;
-		}, context);
-		assert.equal(await yes("c5"), true);
-		assert.equal((await run("c6", "shopping")).output?.[0]?.text, "published shopping");
-		assert.deepEqual(ran, ["chores", "shopping", "shopping"]);
 	} finally {
 		await harness.close(context);
 	}

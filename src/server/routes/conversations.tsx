@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { context } from "../../agent/agent.ts";
+import { withAsked } from "../../agent/open-cards.ts";
 import type { ChatSummary } from "../../extensions/conversations/chat-list.ts";
 import { THREAD_CHANGES } from "../../extensions/conversations/threads.ts";
 import { viewState, wholeView } from "../../extensions/conversations/transcript.ts";
@@ -45,8 +46,9 @@ export function conversationRoutes(app: Hono<Env>): void {
 		onConversation(async (c, conversation) => {
 			const view = await viewState(conversation, context);
 			try {
-				const whole = await wholeView(conversation, view.value);
-				const forks = await me(c).forkMarks(conversation.id);
+				const my = me(c);
+				const whole = withAsked(await wholeView(conversation, view.value), await my.asked(conversation.id));
+				const forks = await my.forkMarks(conversation.id);
 				return await renderPage(c, { id: conversation.id, view: { ...whole, forks } });
 			} finally {
 				view.dispose();
@@ -68,6 +70,7 @@ export function conversationRoutes(app: Hono<Env>): void {
 				authors: () => authorsOf(my, conversation.id),
 				versions: (entries) => versionsOf(my, entries),
 				forks: () => my.forkMarks(conversation.id),
+				asked: () => my.asked(conversation.id),
 				requests: () => my.requestIds(conversation.id),
 				model: () => my.model.of(conversation.id),
 				spend: async () => {

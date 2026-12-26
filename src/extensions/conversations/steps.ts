@@ -9,10 +9,10 @@ import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../images/commons.ts";
 import { LIBRARY_REQUEST_TOOL } from "../library/library.ts";
 import { MAP_TOOL } from "../maps/map.ts";
 import { SHOW_NOTE_TOOL } from "../notes/excerpt.ts";
-import { ASK_TOOL, isApprovalRequest } from "../questions/ask.ts";
+import { ASK_TOOL } from "../questions/ask.ts";
 import { ROUTINE_PROPOSAL_TOOLS } from "../routines/routines.ts";
 import { ARTIFACT_TOOL } from "./files.ts";
-import { isMessageEntry } from "./message-model.ts";
+import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
 
 /** A note for the reader, never sent to the model: for example why a message got no answer. */
 export const NOTICE = "conversations.notice";
@@ -108,10 +108,24 @@ export function retriedErrors(entries: readonly EntryRecord[]): Set<EntryRecord>
 }
 
 /**
- * What the transcript says of its tool calls, by id: those whose result is an error, those held for approval, and those
- * that showed a screen (an MCP server's, `mcp.ts`), which the answer offers to open again.
+ * What the transcript says of its tool calls, by id: those whose result is an error; those that asked the person and
+ * show as a card where the call is, however they ended (`asked`), those among them whose card is of the call itself
+ * (`held`); and those that showed a screen (an MCP server's, `mcp.ts`), which the answer offers to open again.
  */
-export type CallStates = { failed: ReadonlySet<string>; held: ReadonlySet<string>; screens?: ReadonlySet<string> };
+export type CallStates = {
+	failed: ReadonlySet<string>;
+	held: ReadonlySet<string>;
+	asked?: ReadonlySet<string>;
+	screens?: ReadonlySet<string>;
+};
+
+/** What the details of a call that asked say of its card, whether kept while it waits or with its result. */
+type CardDetails = {
+	/** The card is of the call itself: its tool and what it would send. */
+	approval?: unknown;
+	/** The call waited in its turn, which went on once answered; without it, its answer is a message of its own. */
+	asked?: unknown;
+};
 
 /** Whether a result's details say its call showed a screen. */
 function showedScreen(details: unknown): boolean {
@@ -119,28 +133,48 @@ function showedScreen(details: unknown): boolean {
 }
 
 /**
- * The tool calls that failed, and those held for the person's approval (`modes.ts`): their result says they did not
- * run yet, and the transcript draws each as a card where its call is.
+ * What the transcript says of its calls (`CallStates`), and `waiting`, the details of those that wait for an answer or
+ * run on one, which have no result yet, by id.
  */
-export function callStates(entries: readonly EntryRecord[]): {
-	failed: Set<string>;
-	held: Set<string>;
-	screens: Set<string>;
-} {
-	const failed = new Set<string>();
-	const held = new Set<string>();
-	const screens = new Set<string>();
+export function callStates(
+	entries: readonly EntryRecord[],
+	waiting: ReadonlyMap<string, unknown> = new Map(),
+): { [state in keyof CallStates]-?: Set<string> } {
+	const states = {
+		failed: new Set<string>(),
+		held: new Set<string>(),
+		asked: new Set<string>(),
+		screens: new Set<string>(),
+	};
+	const card = (id: string, details: unknown, waited: boolean): boolean => {
+		const { approval, asked } = (details ?? {}) as CardDetails;
+		if (waited || asked !== undefined) {
+			states.asked.add(id);
+		}
+		if (approval === true) {
+			states.held.add(id);
+		}
+		return approval === true;
+	};
+	for (const [id, details] of waiting) {
+		card(id, details, true);
+	}
 	for (const entry of entries) {
 		const result = firstMessage(entry, "toolResult");
-		if (result?.isError) {
-			failed.add(result.toolCallId);
-		} else if (result !== undefined && isApprovalRequest(result.details)) {
-			held.add(result.toolCallId);
-		} else if (result !== undefined && showedScreen(result.details)) {
-			screens.add(result.toolCallId);
+		if (result === undefined) {
+			continue;
+		}
+		const { toolCallId: id, details } = result;
+		if (result.isError) {
+			states.failed.add(id);
+		}
+		// One that let its call run is a card, and what the call showed is drawn under its answer (`ranCall`).
+		const held = card(id, details, false);
+		if (!result.isError && (!held || states.asked.has(id)) && showedScreen(details)) {
+			states.screens.add(id);
 		}
 	}
-	return { failed, held, screens };
+	return states;
 }
 
 /** The ids of the tool calls whose result is an error. */
@@ -153,36 +187,39 @@ export function isHeld(part: Part, calls: CallStates): part is ToolCall {
 	return part.type === "toolCall" && calls.held.has(part.id);
 }
 
+/** Whether call `id` failed without having asked anyone: a step like any other, so the failure shows. */
+const failedUnasked = (id: string, { failed, asked }: CallStates) => failed.has(id) && asked?.has(id) !== true;
+
 /**
  * Whether a part is a question to the person: a call of the ask tool, which shows as a card in its turn. One that
- * failed (`failed`, by call id), its arguments refused, is a step like any other call, so the failure shows.
+ * failed, its arguments refused, is a step like any other call, so the failure shows.
  */
-function isQuestion(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && part.name === ASK_TOOL && !failed.has(part.id);
+function isQuestion(part: Part, calls: CallStates): part is ToolCall {
+	return part.type === "toolCall" && part.name === ASK_TOOL && !failedUnasked(part.id, calls);
 }
 
 /**
  * Whether a part asks the person to let the conversation read library files: a call of the request tool, which shows
  * as a card in its turn. One that failed is a step like any other call, so the failure shows.
  */
-export function isGrantRequest(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && part.name === LIBRARY_REQUEST_TOOL && !failed.has(part.id);
+function isGrantRequest(part: Part, calls: CallStates): part is ToolCall {
+	return part.type === "toolCall" && part.name === LIBRARY_REQUEST_TOOL && !failedUnasked(part.id, calls);
 }
 
 /**
  * Whether a part proposes a change to the family calendar: a call that shows as a card the person approves or not. One
  * that failed is a step like any other call, so the failure shows.
  */
-export function isCalendarProposal(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && CALENDAR_PROPOSAL_TOOLS.has(part.name) && !failed.has(part.id);
+function isCalendarProposal(part: Part, calls: CallStates): part is ToolCall {
+	return part.type === "toolCall" && CALENDAR_PROPOSAL_TOOLS.has(part.name) && !failedUnasked(part.id, calls);
 }
 
 /**
  * Whether a part proposes a routine, a change to one or deleting one: a call that shows as a card the person
  * approves or not. One that failed is a step like any other call, so the failure shows.
  */
-export function isRoutineProposal(part: Part, failed: ReadonlySet<string>): part is ToolCall {
-	return part.type === "toolCall" && ROUTINE_PROPOSAL_TOOLS.has(part.name) && !failed.has(part.id);
+function isRoutineProposal(part: Part, calls: CallStates): part is ToolCall {
+	return part.type === "toolCall" && ROUTINE_PROPOSAL_TOOLS.has(part.name) && !failedUnasked(part.id, calls);
 }
 
 /**
@@ -214,6 +251,23 @@ export function isScreen(part: Part, calls: CallStates): part is ToolCall {
 	return part.type === "toolCall" && calls.screens?.has(part.id) === true;
 }
 
+/** The model's tool calls by id, so a card's answer names the step as its card did, from the call's arguments. */
+export function toolCalls(entries: readonly EntryRecord[]): Map<string, ToolCall> {
+	const calls = new Map<string, ToolCall>();
+	for (const entry of entries) {
+		for (const message of entry.model ?? []) {
+			if (message.role === "assistant") {
+				for (const part of message.content) {
+					if (part.type === "toolCall") {
+						calls.set(part.id, part);
+					}
+				}
+			}
+		}
+	}
+	return calls;
+}
+
 /**
  * A call that shows as a card the person answers in its turn: one held for approval, a question, a request to read the
  * library, or a proposed change to the calendar or to a routine.
@@ -225,16 +279,16 @@ export function cardOf(part: Part, calls: CallStates): Card | undefined {
 	if (isHeld(part, calls)) {
 		return { kind: "approval", call: part };
 	}
-	if (isQuestion(part, calls.failed)) {
+	if (isQuestion(part, calls)) {
 		return { kind: "question", call: part };
 	}
-	if (isGrantRequest(part, calls.failed)) {
+	if (isGrantRequest(part, calls)) {
 		return { kind: "grant", call: part };
 	}
-	if (isCalendarProposal(part, calls.failed)) {
+	if (isCalendarProposal(part, calls)) {
 		return { kind: "calendar", call: part };
 	}
-	return isRoutineProposal(part, calls.failed) ? { kind: "routine", call: part } : undefined;
+	return isRoutineProposal(part, calls) ? { kind: "routine", call: part } : undefined;
 }
 
 /** Whether a part is a card the person answers in its turn (`cardOf`). */
@@ -254,13 +308,40 @@ export function isStep(part: Part, calls: CallStates): part is ThinkingContent |
 }
 
 /**
+ * `calls` as they are for call `id` where it ran, under the answer that let it: the card above it aside, it is a step or
+ * shows something, as a call that asked nobody.
+ */
+export function ranCall(id: string, calls: CallStates): CallStates {
+	const without = (all: ReadonlySet<string> | undefined) => new Set([...(all ?? [])].filter((other) => other !== id));
+	return { ...calls, held: without(calls.held), asked: without(calls.asked) };
+}
+
+/**
+ * The call that entry `entry` let run, among `made`, the turn's calls so far by id: one whose card was of the call
+ * itself, which the person allowed. It shows under their answer.
+ */
+export function letRun(
+	entry: EntryRecord,
+	made: ReadonlyMap<string, ToolCall>,
+	calls: CallStates,
+): ToolCall | undefined {
+	const given = cardAnswerOf(entry);
+	return given === undefined || given.answer === "refuse" || !calls.held.has(given.call)
+		? undefined
+		: made.get(given.call);
+}
+
+/** The id of the step call `id` is, wherever it shows. */
+export const callStepId = (id: string) => `tool-${id}`;
+
+/**
  * A step's id, which is also its element's on the page. It is the same in the streaming partial and the committed
  * answer (a tool call's own id; for thinking, the request's start time and the part's position), so a block the
  * reader opened stays open across both.
  */
 export function stepId(message: AssistantMessage, index: number): string {
 	const part = message.content[index];
-	return part?.type === "toolCall" ? `tool-${part.id}` : `thinking-${message.timestamp}-${index}`;
+	return part?.type === "toolCall" ? callStepId(part.id) : `thinking-${message.timestamp}-${index}`;
 }
 
 /**

@@ -11,11 +11,10 @@ import {
 } from "@earendil-works/pi-durable";
 import type { subscriptions } from "../../agent/subscriptions.ts";
 import { entriesOf, entryOf } from "../../shared/scan.ts";
-import { isMessageEntry } from "./message-model.ts";
+import { isMessageEntry, withheldAt } from "./message-model.ts";
 import { openingTitle } from "./said.ts";
 import { firstMessage } from "./steps.ts";
 import { allRecords, payerOf, readable, storedTitle, type ThreadState, threadOwner, threadState } from "./threads.ts";
-import { withheldAt } from "./withholding.ts";
 
 const context = BACKGROUND_CONTEXT;
 

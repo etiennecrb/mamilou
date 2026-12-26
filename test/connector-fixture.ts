@@ -18,7 +18,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { modeIn } from "../src/extensions/approvals/modes.ts";
+import { approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
 import { catalog } from "../src/extensions/connectors/catalog.ts";
 import { Catalog, type CatalogEntry, CatalogError } from "../src/extensions/connectors/catalog-model.ts";
 import { connectorHost } from "../src/extensions/connectors/connector-host.ts";
@@ -32,6 +32,7 @@ import { connectors } from "../src/extensions/connectors/connectors.ts";
 import { signIns } from "../src/extensions/connectors/signin.ts";
 import { mcpToolName } from "../src/shared/mcp-names.ts";
 import { sealer } from "../src/shared/seal.ts";
+import { gatedCalls } from "./gated-calls.ts";
 
 /** The app's address, where a sign-in comes back. */
 export const APP = "http://127.0.0.1:8765";
@@ -106,12 +107,22 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 		now: reach.now,
 		fetchFor: () => reach.signInFetch,
 	});
+	const calling = gatedCalls(() => harness);
 	const host = connectorHost({
 		registry,
 		head: [],
 		tail: [],
 		extras: {},
-		guard: async () => undefined,
+		approvals: (tools, state) =>
+			approvalExtension({
+				tools,
+				catalog: state,
+				rules: {},
+				asksWhen: () => undefined,
+				personOf,
+				judge: async () => undefined,
+				asked: calling.asked,
+			}),
 		sealer: seal,
 		fetchFor: reach.fetchFor,
 		signIns: () => signing,

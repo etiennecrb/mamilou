@@ -2,9 +2,10 @@
 // conversation keeps of it, and who hears of it.
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import type { Conversation, ConversationId, EntryId, Harness, Tx } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, EntryId, Harness, Submission, Tx } from "@earendil-works/pi-durable";
 import { sentLine } from "../../agent/tools.ts";
 import { type MessageKey, t } from "../../i18n.ts";
+import { firstEntry } from "../../shared/scan.ts";
 import { oneLine, PREVIEW_MAX, visible } from "../../shared/text.ts";
 import type { Connectors } from "../connectors/connectors.ts";
 import type { Messenger } from "../conversations/messaging.ts";
@@ -51,6 +52,10 @@ type RoutineRunsDeps = {
 		 * there. `undefined` for none.
 		 */
 		limitAfter: (conversation: Conversation, from: EntryId, context: Context) => Promise<Limit | undefined>;
+		/**
+		 * Settles, as "rests", once conversation `id`'s turn waits on its cards alone; never, once `signal` is aborted.
+		 */
+		untilRest(id: ConversationId, signal: AbortSignal): Promise<"rests">;
 	} & Pick<Messenger, "explainUnanswered" | "recapTurn" | "waitsOnAnswer" | "questionWaiting" | "keptFromModel">;
 };
 
@@ -64,6 +69,7 @@ export function routineRuns(
 		threadOf,
 		peopleNow,
 		limitAfter,
+		untilRest,
 		explainUnanswered,
 		recapTurn,
 		waitsOnAnswer,
@@ -149,7 +155,15 @@ export function routineRuns(
 		if (submission === undefined) {
 			return { state: "stopped" };
 		}
-		const settled = await submission.wait(runContext);
+		// A run ends on its card, whoever answers it and when: the turn goes on from there as any other does.
+		const ended = new AbortController();
+		const settled = await Promise.race([
+			submission.wait(runContext),
+			untilRest(input.conversation, ended.signal),
+		]).finally(() => ended.abort());
+		if (settled === "rests") {
+			return waitingIn(conversation, submission);
+		}
 		await explainUnanswered(conversation, settled, input.title, language);
 		if (settled.status === "unanswered" || settled.type !== "input") {
 			return settled.status === "unanswered" && settled.reason === "aborted"
@@ -163,6 +177,23 @@ export function routineRuns(
 		}
 		await recapTurn(conversation, settled.entry, settled.answer, language);
 		return answeredAs(conversation, settled.entry, settled.answer);
+	}
+
+	/** How the run that `submission` started in `conversation` went, once it waits on a card there. */
+	async function waitingIn(conversation: Conversation, submission: Submission): Promise<RunOutcome> {
+		const from = (await submission.status(context)).entry;
+		const to = (await firstEntry(conversation, {}, context))?.id;
+		const paused =
+			from === undefined || to === undefined ? undefined : await reasonOf(conversation, from, to, SCHEDULE_PAUSE_TOOL);
+		return { ...(await waiting(conversation)), ...(paused === undefined ? {} : { paused }) };
+	}
+
+	/** A run that waits for an answer in `conversation`, with the question it asked, if it asked one. */
+	async function waiting(conversation: Conversation): Promise<RunOutcome> {
+		// The model's words, read in other conversations as a run's line: one line, nothing a reader cannot see.
+		const asked = await questionWaiting(conversation);
+		const question = asked === undefined ? "" : oneLine(visible(asked), PREVIEW_MAX);
+		return { state: "waiting", ...(question === "" ? {} : { text: question }) };
 	}
 
 	/** How the run that message `from` started in `conversation` went, once it is answered, in `to`. */
@@ -181,10 +212,7 @@ export function routineRuns(
 			return { state: "quiet", text: quiet, ...pausing };
 		}
 		if (await waitsOnAnswer(conversation.id)) {
-			// The model's words, read in other conversations as a run's line: one line, nothing a reader cannot see.
-			const asked = await questionWaiting(conversation);
-			const question = asked === undefined ? "" : oneLine(visible(asked), PREVIEW_MAX);
-			return { state: "waiting", ...(question === "" ? {} : { text: question }), ...pausing };
+			return { ...(await waiting(conversation)), ...pausing };
 		}
 		return { state: "answered", ...(end.line === undefined ? {} : { text: end.line }), ...pausing };
 	}

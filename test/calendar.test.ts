@@ -95,10 +95,11 @@ const { CalendarInputError, changesOf, instantOf, writeOf } = await import(
 const { calendarExtension } = await import("../src/extensions/calendar/calendar.ts");
 const { decisionText, writeProposal } = await import("../src/extensions/calendar/calendar-decisions.ts");
 const { CalendarError, googleCalendar } = await import("../src/extensions/calendar/google-calendar.ts");
-const { isCalendarProposal, isStep } = await import("../src/extensions/conversations/steps.ts");
+const { cardOf, isStep } = await import("../src/extensions/conversations/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { CalendarCard, calendarLine } = await import("../src/ui/calendar.tsx");
-const { Entries, isBusy } = await import("../src/ui/chat.tsx");
+const { isBusy } = await import("../src/agent/open-cards.ts");
+const { Entries } = await import("../src/ui/chat.tsx");
 
 const html = async (node: unknown) => String(await (node as { toString(): string | Promise<string> }).toString());
 const text = (result: { output?: unknown }) => JSON.stringify(result.output);
@@ -621,9 +622,9 @@ test("the model reads what became of each event, and which other cards of the tu
 
 test("a proposal is a card, not a step, unless its call failed; a listing is a step", () => {
 	const call = (name: string): ToolCall => ({ type: "toolCall", id: "c1", name, arguments: {} });
-	assert.ok(isCalendarProposal(call(CALENDAR_UPDATE_TOOL), new Set()));
+	assert.equal(cardOf(call(CALENDAR_UPDATE_TOOL), { failed: new Set(), held: new Set() })?.kind, "calendar");
 	assert.ok(!isStep(call(CALENDAR_UPDATE_TOOL), { failed: new Set(), held: new Set() }));
-	assert.ok(!isCalendarProposal(call(CALENDAR_UPDATE_TOOL), new Set(["c1"])));
+	assert.equal(cardOf(call(CALENDAR_UPDATE_TOOL), { failed: new Set(["c1"]), held: new Set() }), undefined);
 	assert.ok(isStep(call(CALENDAR_UPDATE_TOOL), { failed: new Set(["c1"]), held: new Set() }));
 	assert.ok(isStep(call(CALENDAR_LIST_TOOL), { failed: new Set(), held: new Set() }));
 });

@@ -2,6 +2,7 @@
 // and the composer, with its panel beside them.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
+import { isBusy } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { ConnectorSwitch } from "../extensions/connectors/connector-model.ts";
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
@@ -13,7 +14,7 @@ import type { ConversationCost } from "../extensions/usage/usage.ts";
 import { assistantName, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { AnswerMenu } from "./answer-toolbar.tsx";
-import { Entries, isBusy } from "./chat.tsx";
+import { Entries } from "./chat.tsx";
 import { Composer, type Menus, SpendWarning } from "./composer.tsx";
 import { ArrowDownIcon, FolderIcon, GitBranchIcon, UsersIcon } from "./icons.tsx";
 import { Live } from "./live.tsx";

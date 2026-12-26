@@ -2,10 +2,7 @@
 // other entries stand for the person's message. The interface reads this module, so it reaches no configuration.
 
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { CALENDAR_ANSWER } from "../calendar/calendar-model.ts";
 import { SCREEN_MESSAGE } from "../cliquet-apps/apps-model.ts";
-import { ANSWER, APPROVAL, GRANT } from "../questions/ask.ts";
-import { ROUTINE_DECISION, ROUTINE_MESSAGE } from "../routines/routines.ts";
 import type { StoredFile } from "./files.ts";
 
 /**
@@ -40,21 +37,46 @@ export type ModelSwitch = { entry: string; by?: string };
  */
 export type NoteChangeShown = { id: number; title: string; ticked: number; unticked: number; lines: number };
 
+/** When a limit kept entry `entry` from the model (`withheldEntry`, `withholding.ts`); `undefined` for any other. */
+export function withheldAt(entry: Pick<EntryRecord, "data">): number | undefined {
+	const at = (entry.data as { withheld?: unknown } | undefined)?.withheld;
+	return typeof at === "number" ? at : undefined;
+}
+
 /**
- * Whether an entry is a message from the person, with files or without, or their answer to a question card, to a
- * request to read the library's files, to a proposed change to the calendar, to a proposed routine or to a call held
- * for approval; or a routine's message, or a screen's, which stand for the person's.
+ * Whether an entry is a message from the person, or one that stands for theirs: what they typed, their answer to a card
+ * from before the cards waited in their turn, a routine's message, a screen's. Whatever its kind, it is what the model
+ * reads as the person's, or would have but for a limit; Pi Durable's own entries aside, but for its plain message.
  */
-export function isMessageEntry(entry: Pick<EntryRecord, "kind">): boolean {
+export function isMessageEntry(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {
 	return (
 		entry.kind === "pi.user" ||
-		entry.kind === MESSAGE ||
-		entry.kind === ANSWER ||
-		entry.kind === GRANT ||
-		entry.kind === APPROVAL ||
-		entry.kind === CALENDAR_ANSWER ||
-		entry.kind === ROUTINE_MESSAGE ||
-		entry.kind === ROUTINE_DECISION ||
-		entry.kind === SCREEN_MESSAGE
+		(!entry.kind.startsWith("pi.") &&
+			(entry.model?.some((message) => message.role === "user") === true || withheldAt(entry) !== undefined))
 	);
+}
+
+/** Whether an entry is a person's answer to a card as a message of its own, from before the cards waited in their turn. */
+export function decidesCard(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {
+	const { call } = (entry.data ?? {}) as { call?: unknown };
+	return isMessageEntry(entry) && entry.kind !== SCREEN_MESSAGE && typeof call === "string";
+}
+
+/** How a person answered the card of call `call`, while its turn waited: the line of the transcript says it. */
+export type CardAnswer = { call: string; by: string; answer?: string };
+
+/**
+ * The answer an entry says was given to a card that waited in its turn, which goes on under it: what the page draws as
+ * the person's, and the model never reads.
+ */
+export function cardAnswerOf(entry: Pick<EntryRecord, "kind" | "data" | "model">): CardAnswer | undefined {
+	const data = (entry.data ?? {}) as Partial<CardAnswer>;
+	return typeof data.call === "string" && typeof data.by === "string" && !isMessageEntry(entry)
+		? (data as CardAnswer)
+		: undefined;
+}
+
+/** Whether a turn of the page starts under an entry: a person's message, or their answer to a card. */
+export function startsTurn(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {
+	return isMessageEntry(entry) || cardAnswerOf(entry) !== undefined;
 }

@@ -2,7 +2,7 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../extensions/questions/ask.ts";
+import type { ApprovalAnswer, ApprovalData, AutoAsked } from "../extensions/approvals/cards.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { upTo, withHiddenShown } from "../shared/text.ts";
@@ -69,13 +69,25 @@ function ToolLine({ call, label, class: kind }: { call: ToolCall; label: string;
 	);
 }
 
+/** The line that says what an answer was. */
+const APPROVAL_LINES = {
+	once: "approvalLineOnce",
+	always: "approvalLineAlways",
+	refuse: "approvalLineRefused",
+} as const satisfies Record<ApprovalAnswer, MessageKey>;
+
 /** The line that says what an answer was, in the bubble of who gave it, naming the step from the call's `args`. */
-export function approvalLine(data: ApprovalData, language: Language, labels?: ToolLabels, args?: unknown): string {
+export function approvalLine(
+	data: Pick<ApprovalData, "tool" | "answer">,
+	language: Language,
+	labels?: ToolLabels,
+	args?: unknown,
+): string {
 	return t(language, APPROVAL_LINES[data.answer], { tool: toolLabel(language, data.tool, labels, args) });
 }
 
 /**
- * The card of a call held for the person's approval (`modes.ts`): the step it would take, what it would send, as text,
+ * The card of a call held for the person's approval (`gate.ts`): the step it would take, what it would send, as text,
  * and three answers while it is open, two when auto mode asked. Closed, it keeps the call; the answer is in the bubble
  * of who gave it.
  */

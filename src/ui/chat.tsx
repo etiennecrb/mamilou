@@ -1,14 +1,21 @@
 // The committed transcript: the person's messages, the dividers and the assistant's turns, in order.
 
-import type { ConversationView, EntryRecord, LiveState } from "@earendil-works/pi-durable";
+import type { ConversationView, EntryRecord } from "@earendil-works/pi-durable";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import { isBusy, keptIn, openCardsIn, waitingDetails } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { PageView } from "../extensions/conversations/fork-model.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
+import { cardAnswerOf, MESSAGE, type MessageData, startsTurn } from "../extensions/conversations/message-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import { RECAP, type RecapData } from "../extensions/conversations/recap.ts";
-import { type CallStates, callStates, firstMessage, retriedErrors } from "../extensions/conversations/steps.ts";
+import {
+	type CallStates,
+	callStates,
+	firstMessage,
+	retriedErrors,
+	toolCalls,
+} from "../extensions/conversations/steps.ts";
 import type { RequestIds } from "../extensions/conversations/transcript.ts";
 import type { LibraryData } from "../extensions/library/library.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
@@ -30,9 +37,9 @@ import {
 	newTurn,
 	pagesOf,
 	type Turn,
-	toolCalls,
 	toolResults,
 	trailingSteps,
+	turnUnder,
 } from "./turn.tsx";
 
 type EntriesProps = {
@@ -76,7 +83,7 @@ export type TranscriptBlock = { id: string; etag: string; html: string; place: s
  */
 export function transcriptBlocks(props: EntriesProps, last = Number.POSITIVE_INFINITY): TranscriptBlock[] {
 	const { view, timeZone } = props;
-	const calls = callStates(view.entries);
+	const calls = callStates(view.entries, waitingDetails(view));
 	const draw = drawOf(props, calls);
 	const blocks = blocksOf(props, draw, calls);
 	const page = `/c/${view.conversation.id}`;
@@ -163,6 +170,8 @@ function drawOf(props: EntriesProps, calls: CallStates): Draw {
 			timeZone: props.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
 			now: props.now ?? Date.now(),
 			models: props.model,
+			waiting: waitingDetails(view),
+			waits: openCardsIn(keptIn(view)),
 		}),
 		mapsKey: props.mapsKey,
 		notes: props.notes,
@@ -223,10 +232,13 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 			cut = { id: dividerId(entry), at: blocks.length, turn, items: turn?.items.length ?? 0 };
 			continue;
 		}
-		if (isMessageEntry(entry)) {
-			turn = undefined;
-			messageAt = firstMessage(entry, "user")?.timestamp;
+		if (startsTurn(entry)) {
+			messageAt = firstMessage(entry, "user")?.timestamp ?? answeredAt(entry);
 			blocks.push(...messageNodes(entry, props, draw, sent));
+			turn = turnUnder(entry, sent.asked, calls, messageAt);
+			if (turn !== undefined) {
+				blocks.push({ id: `turn-${entry.id}`, kind: "turn", turn });
+			}
 		} else if (entry.kind === "pi.reset") {
 			turn = undefined;
 			blocks.push({ id: dividerId(entry), kind: "divider", node: <Divider label={t(language, "newTopic")} /> });
@@ -245,6 +257,12 @@ function blocksOf(props: EntriesProps, draw: Draw, calls: CallStates): Block[] {
 	// A run goes on with the turn the cut was in.
 	summarized(isBusy(view) && turn !== undefined && turn === cut?.turn);
 	return blocks;
+}
+
+/** When a card was answered, as the line that says so keeps it. */
+function answeredAt(entry: EntryRecord): number | undefined {
+	const { at } = (entry.data ?? {}) as { at?: unknown };
+	return cardAnswerOf(entry) !== undefined && typeof at === "number" ? at : undefined;
 }
 
 /** The id of the divider that `entry` is, or that shows above it. */
@@ -361,15 +379,12 @@ function drawTurn(
 	);
 }
 
-/** Whether a run is going, which shows the Stop button. */
-export function isBusy(view: ConversationView): boolean {
-	return (view.docs["pi.live"] as LiveState | undefined)?.run !== undefined;
-}
-
 /**
  * Signature of the transcript, to send it again only when it changed: when an entry is added, and when a run starts
- * or ends, which moves the running turn's trailing steps between the transcript and the live part.
+ * or ends, which moves the running turn's trailing steps between the transcript and the live part, and when a card of
+ * its turn opens or closes.
  */
 export function entriesKey(view: ConversationView): string {
-	return `${view.entries.length}:${view.entries.at(-1)?.id ?? ""}:${isBusy(view) ? "busy" : "idle"}`;
+	const open = [...openCardsIn(keptIn(view))].join(",");
+	return `${view.entries.length}:${view.entries.at(-1)?.id ?? ""}:${isBusy(view) ? "busy" : "idle"}:${open}`;
 }

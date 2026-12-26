@@ -20,7 +20,7 @@ import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
 import type { Messenger } from "../src/extensions/conversations/messaging.ts";
-import { isGrantRequest, isStep } from "../src/extensions/conversations/steps.ts";
+import { cardOf, isStep } from "../src/extensions/conversations/steps.ts";
 import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
 import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
 import { librarian } from "../src/extensions/library/librarian.ts";
@@ -150,7 +150,7 @@ test("the index lists the family's files and the project's, and is absent with n
 
 test("a request to read the library is a card, never a step, and asks only for the family's files", () => {
 	const call = { type: "toolCall" as const, id: "call-1", name: LIBRARY_REQUEST_TOOL, arguments: {} };
-	assert.ok(isGrantRequest(call, new Set()));
+	assert.equal(cardOf(call, { failed: new Set(), held: new Set() })?.kind, "grant");
 	assert.ok(!isStep(call, { failed: new Set(), held: new Set() }));
 	assert.ok(
 		isStep(call, { failed: new Set(["call-1"]), held: new Set() }),

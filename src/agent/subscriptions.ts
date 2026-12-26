@@ -10,6 +10,7 @@ import {
 	LiveDoc,
 	type LiveState,
 } from "@earendil-works/pi-durable";
+import { AskedCalls } from "../extensions/approvals/cards.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
 import { Catalog } from "../extensions/connectors/catalog-model.ts";
 import type { ConnectorHost } from "../extensions/connectors/connector-host.ts";
@@ -33,6 +34,7 @@ const CHROME_KINDS: ReadonlySet<string> = new Set([
 	Title.definition.kind,
 	Thread.definition.kind,
 	Asking.definition.kind,
+	AskedCalls.definition.kind,
 	Notes.definition.kind,
 	Library.definition.kind,
 	AgentDoc.definition.kind,

@@ -54,7 +54,7 @@ import {
 import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
 import { nameOf, People } from "../people/people.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
+import { isMessageEntry, MESSAGE, type MessageData, withheldAt } from "./message-model.ts";
 import { openingTitle, textOfUserEntry } from "./said.ts";
 import { firstMessage } from "./steps.ts";
 import {
@@ -69,7 +69,6 @@ import {
 	threadState,
 	versionRoot,
 } from "./threads.ts";
-import { withheldAt } from "./withholding.ts";
 
 /** The search of what people wrote in past conversations, by the name the model calls it by. */
 export const CONVERSATION_SEARCH_TOOL = "conversation_search";

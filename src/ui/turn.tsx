@@ -8,14 +8,17 @@ import { artifactOf, assetOf, assetsOf } from "../extensions/conversations/files
 import {
 	type CallStates,
 	type Card,
+	callStepId,
 	cardOf,
 	firstMessage,
 	isScreen,
 	isShown,
 	isStep,
+	letRun,
 	NOTICE,
 	type NoticeData,
 	noticeKey,
+	ranCall,
 	runsOf,
 	stepId,
 } from "../extensions/conversations/steps.ts";
@@ -117,6 +120,29 @@ function NoticeAlert({ notice, language }: { notice: NoticeData; language: Langu
 	);
 }
 
+/** One part of a response as an item of its turn, or none for one that shows nothing; `id` is its step's. */
+function itemOf(
+	part: AssistantMessage["content"][number],
+	id: string,
+	calls: CallStates,
+	streaming: boolean,
+): Exclude<Item, { kind: "alert" }>[] {
+	const card = cardOf(part, calls);
+	if (card !== undefined) {
+		return [card];
+	}
+	if (isShown(part, calls.failed)) {
+		return [{ kind: "shown", call: part }];
+	}
+	if (isScreen(part, calls)) {
+		return [{ kind: "screen", call: part }];
+	}
+	if (isStep(part, calls)) {
+		return [{ kind: "step", id, part, streaming }];
+	}
+	return part.type === "text" && part.text.trim() !== "" ? [{ kind: "text", text: part.text }] : [];
+}
+
 /**
  * A response as the items of its turn, then the alert that says it stopped or failed. `calls` says which of its calls
  * failed, are held for approval or showed a screen. `streaming` marks the partial being written, whose last part is the
@@ -125,19 +151,8 @@ function NoticeAlert({ notice, language }: { notice: NoticeData; language: Langu
 export function itemsOf(message: AssistantMessage, language: Language, calls: CallStates, streaming = false): Item[] {
 	const items: Item[] = [];
 	for (const [index, part] of message.content.entries()) {
-		const card = cardOf(part, calls);
-		if (card !== undefined) {
-			items.push(card);
-		} else if (isShown(part, calls.failed)) {
-			items.push({ kind: "shown", call: part });
-		} else if (isScreen(part, calls)) {
-			items.push({ kind: "screen", call: part });
-		} else if (isStep(part, calls)) {
-			const last = index === message.content.length - 1;
-			items.push({ kind: "step", id: stepId(message, index), part, streaming: streaming && last });
-		} else if (part.type === "text" && part.text.trim() !== "") {
-			items.push({ kind: "text", text: part.text });
-		}
+		const last = index === message.content.length - 1;
+		items.push(...itemOf(part, stepId(message, index), calls, streaming && last));
 	}
 	if (message.stopReason === "error" || message.stopReason === "aborted") {
 		items.push({
@@ -271,23 +286,6 @@ export function Divider({ label }: { label: string }) {
 	);
 }
 
-/** The model's tool calls by id, so a card's answer names the step as its card did, from the call's arguments. */
-export function toolCalls(entries: readonly EntryRecord[]): Map<string, ToolCall> {
-	const calls = new Map<string, ToolCall>();
-	for (const entry of entries) {
-		for (const message of entry.model ?? []) {
-			if (message.role === "assistant") {
-				for (const part of message.content) {
-					if (part.type === "toolCall") {
-						calls.set(part.id, part);
-					}
-				}
-			}
-		}
-	}
-	return calls;
-}
-
 /** What the calls answered, by call id. */
 export function toolResults(entries: readonly EntryRecord[], language: Language): Map<string, ToolResult> {
 	const results = new Map<string, ToolResult>();
@@ -305,7 +303,7 @@ export function toolResults(entries: readonly EntryRecord[], language: Language)
 	return results;
 }
 
-/** One turn: the answers since the person's last message, as items, with what its toolbar and its sources need. */
+/** One turn: the answers since the person's last message or answer to a card, as items, with what its toolbar and its sources need. */
 export type Turn = {
 	/** When the person's message that opened it was taken up; a turn after a divider has none. */
 	since?: number;
@@ -344,10 +342,33 @@ export function addToTurn(turn: Turn, entry: EntryRecord, language: Language, ca
 		if (part.type === "text" && part.text.trim() !== "") {
 			turn.text.push(part.text);
 		}
-		if (part.type === "toolCall" && part.name.startsWith(WEB_TOOLS)) {
+		// One the person was asked about brings its pages where it runs, under their answer (`turnUnder`).
+		if (part.type === "toolCall" && part.name.startsWith(WEB_TOOLS) && !calls.held.has(part.id)) {
 			turn.web.push(part);
 		}
 	}
+}
+
+/**
+ * The turn that goes on under entry `entry`, the person's answer to a card, taken up `since`: it starts with the call
+ * the answer let run, among `made`. `undefined` when it let none run that shows there.
+ */
+export function turnUnder(
+	entry: EntryRecord,
+	made: ReadonlyMap<string, ToolCall>,
+	calls: CallStates,
+	since?: number,
+): Turn | undefined {
+	const call = letRun(entry, made, calls);
+	if (call === undefined) {
+		return undefined;
+	}
+	const turn = newTurn(since);
+	turn.items.push(...itemOf(call, callStepId(call.id), ranCall(call.id, calls), false));
+	if (call.name.startsWith(WEB_TOOLS)) {
+		turn.web.push(call);
+	}
+	return turn;
 }
 
 /**

@@ -291,10 +291,8 @@ test("an app built in a shared conversation is the family's, in the family's gro
 		await leo.send(conversation, { text: "build the groceries app", files: [] }, "family-change", "en");
 		const card = await buildCard(leo, shared);
 		assert.ok(card, "a new version of an app that holds data asks first");
-		assert.equal(await leo.approve(conversation, card, BUILD, "once", "en"), "sent");
+		assert.equal(await leo.approve(conversation, card, BUILD, "once"), "sent");
 		await conversation.waitForIdle(context);
-		// Allowed once, the next call publishes: the development model makes it when asked again.
-		await say(leo, shared, "build the groceries app", "family-change-again");
 		await until(() => whoChanged("family/groceries").length === 3, "the new version");
 		assert.deepEqual(whoChanged("family/groceries")[0], ["family", "embed: Mamilou"], "a new version, the family's");
 	} finally {
@@ -317,10 +315,8 @@ test("a person who may build changes one of the family's apps from a private con
 		const card = await buildCard(zoe, own);
 		assert.ok(card, "a new version of the family's app that holds data asks first");
 		assert.equal(whoChanged("family/shopping").length, 1, "nothing published before she allowed it");
-		assert.equal(await zoe.approve(conversation, card, BUILD, "once", "en"), "sent");
+		assert.equal(await zoe.approve(conversation, card, BUILD, "once"), "sent");
 		await conversation.waitForIdle(context);
-		// Allowed once, the next call publishes: the development model makes it when asked again.
-		await say(zoe, own, "build the family/shopping app", "private-family-change-again");
 		await until(() => whoChanged("family/shopping").length === 2, "the new version");
 		assert.deepEqual(
 			whoChanged("family/shopping")[0],
@@ -379,11 +375,14 @@ test("a yes about a person's own app never publishes the family's of the same na
 		await zoe.share(second, true);
 		const conversation = await zoe.get(second);
 		assert.ok(conversation);
-		assert.equal(await zoe.approve(conversation, card, BUILD, "once", "en"), "sent");
+		assert.equal(await zoe.approve(conversation, card, BUILD, "once"), "sent");
 		await conversation.waitForIdle(context);
-		await say(zoe, second, "build the shopping app", "yes-build-again");
-		assert.deepEqual(published(), [1, 0], "the same call would now make the family's: the yes was not for it");
-		assert.equal((await zoe.list("en")).find((chat) => chat.id === second)?.waiting, true, "so it asks again");
+		assert.deepEqual(published(), [1, 0], "the call would now make the family's: the yes was not for it");
+		assert.match(await buildAnswer(zoe, second), /It would no longer act as the person's card said/);
+		await zoe.send(conversation, { text: "build the shopping app", files: [] }, "yes-build-again", "en");
+		const again = await buildCard(zoe, second);
+		assert.ok(again !== undefined && again !== card, "made again, it asks again");
+		assert.deepEqual(published(), [1, 0]);
 	} finally {
 		await agent.close();
 	}

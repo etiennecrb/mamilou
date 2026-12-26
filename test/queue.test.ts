@@ -4,18 +4,13 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Conversation, InboxState } from "@earendil-works/pi-durable";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { CURRENT_TIME_TOOL } from "../src/agent/tools.ts";
 import { isMessageEntry } from "../src/extensions/conversations/message-model.ts";
-import { NOTICE, type NoticeData } from "../src/extensions/conversations/steps.ts";
+import { NOTICE } from "../src/extensions/conversations/steps.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
-import { t } from "../src/i18n.ts";
 import { Entries } from "../src/ui/chat.tsx";
 import { Live } from "../src/ui/live.tsx";
-import { scriptedModels } from "./scripted-model.ts";
-import { until } from "./until.ts";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */
 const OWNER = "me@localhost";
@@ -106,38 +101,6 @@ test("Send now on a message that a failed run left waiting sends it once, the fa
 		assert.equal(entries.at(-1)?.kind, "pi.assistant", "and answered");
 		assert.ok(!entries.some((entry) => entry.kind === NOTICE), "a notice repeats the failed answer's error");
 		assert.deepEqual(await inboxOf(conversation), []);
-	} finally {
-		await conversation?.abort(context);
-		await agent.close();
-	}
-});
-
-test("a card's answer that waits is quoted as the page words it when a Stop withdraws it", async () => {
-	// A round that holds a call for approval and reads the clock: the run goes on, so the card's answer waits.
-	const held = fauxToolCall("note_edit", { note: "Shopping list", append: "- [ ] milk" }, { id: "held-1" });
-	const round = [held, fauxToolCall(CURRENT_TIME_TOOL, {}, { id: "clock-1" })];
-	const answers = { "add milk": fauxAssistantMessage(round, { stopReason: "toolUse" }) };
-	const agent = await openAgent(undefined, scriptedModels(answers));
-	const me = agent.as(OWNER);
-	let conversation: Conversation | undefined;
-	try {
-		await me.catalog?.setMode("note_edit", "ask");
-		const id = await me.start({ text: "add milk", files: [] }, "queue-approval", "fr");
-		conversation = await me.get(id);
-		assert.ok(conversation);
-		const ofKind = async (kind: string) =>
-			((await conversation?.entries({}, 100, undefined, context))?.items ?? []).filter((entry) => entry.kind === kind);
-		await until(async () => (await ofKind("pi.tool-result")).length === 2, "both results");
-		assert.equal(await me.approve(conversation, "held-1", "note_edit", "once", "fr"), "sent");
-		const [waiting] = await inboxOf(conversation);
-		assert.equal(waiting?.mode, "followUp", "it waits for the answer under way");
-
-		assert.equal(await me.steer(conversation, waiting.id, "fr"), "steered");
-		await conversation.abort(context);
-		await until(async () => (await ofKind(NOTICE)).length > 0, "the notice");
-		const [notice] = await ofKind(NOTICE);
-		const preview = "Autorisé une fois : Mise à jour des notes";
-		assert.equal((notice?.data as NoticeData | undefined)?.text, t("fr", "noticeAborted", { preview }));
 	} finally {
 		await conversation?.abort(context);
 		await agent.close();

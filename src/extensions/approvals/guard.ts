@@ -18,6 +18,7 @@ import { textOfUserEntry } from "../conversations/said.ts";
 import { firstMessage } from "../conversations/steps.ts";
 import { ROUTINE_MESSAGE, type RoutineMessageData } from "../routines/routines.ts";
 import type { Charger } from "../usage/charging.ts";
+import type { JudgedCall, Verdict } from "./approvals-needs.ts";
 
 /** How long the judge may take before the call waits on a card instead. */
 const GUARD_TIMEOUT_MS = 10_000;
@@ -48,9 +49,6 @@ export const GUARD_PROMPT = [
 	"",
 	'Answer with one line of JSON only: {"decision": "allow" | "block" | "ask", "reason": "<one sentence>"}.',
 ].join("\n");
-
-/** The guard's verdict on a call, with the reason it gave, when it gave one. */
-export type Verdict = { decision: "allow" | "block" | "ask"; reason?: string };
 
 /** What the judge reads of a call: the person's own words, in order, and the call itself. */
 export type GuardInput = { messages: readonly string[]; tool: string; arguments: unknown };
@@ -238,23 +236,6 @@ async function readFor(harness: Harness, id: ConversationId, context: Context) {
 }
 
 /**
- * A call auto mode screens: in which conversation, of which tool, with which arguments, and the names its schema
- * declares for them, since many a schema lets others through.
- */
-export type GuardCall = {
-	conversationId: ConversationId;
-	tool: string;
-	arguments: unknown;
-	declared: readonly string[];
-};
-
-/**
- * Auto mode's screen of a call, under the call's own context, which stopping the turn aborts: its verdict, or
- * `undefined` for none, which holds the call on a card.
- */
-export type Guard = (call: GuardCall, context: Context) => Promise<Verdict | undefined>;
-
-/**
  * What the guard works with: the Harness, the models and the judge's model, the app's closing signal, and the ledger's
  * charge, which bills a judgement to its conversation.
  */
@@ -264,7 +245,7 @@ type GuardDeps = { harness: Harness; models: Models; model: Model<Api>; closing:
  * Auto mode's screen of `call`: allowed without a request when it only sends addresses a search listed, otherwise as
  * the judge says, from the person's own words; `undefined` when it gave no verdict.
  */
-export async function screen(deps: GuardDeps, call: GuardCall, context: Context): Promise<Verdict | undefined> {
+export async function screen(deps: GuardDeps, call: JudgedCall, context: Context): Promise<Verdict | undefined> {
 	const { messages, found } = await readFor(deps.harness, call.conversationId, context);
 	if (onlyFoundAddresses(call.arguments, found, call.declared)) {
 		return { decision: "allow" };
