@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { contentText, type JsonObject } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import type { Extension, Storage } from "@earendil-works/pi-durable";
+import type { Extension, HarnessOptions, Storage } from "@earendil-works/pi-durable";
 import type { Rule } from "../src/extensions/approvals/approvals-needs.ts";
 import { AskedCalls } from "../src/extensions/approvals/cards.ts";
 import { type Decisions, decisions } from "../src/extensions/approvals/decisions.ts";
@@ -17,7 +17,14 @@ import { until } from "./until.ts";
 export async function asking(
 	extensions: readonly Extension[],
 	rules: Readonly<Record<string, Rule>>,
-	{ storage, gate = true }: { storage?: Storage; gate?: boolean } = {},
+	{
+		gate = true,
+		...options
+	}: Pick<HarnessOptions, "now" | "setTimer"> & {
+		/** What an earlier one stored, to go on from as after a restart. */
+		storage?: Storage;
+		gate?: boolean;
+	} = {},
 ) {
 	let cards: Decisions;
 	const approvals = approvalGate({
@@ -30,10 +37,7 @@ export async function asking(
 		judge: async () => undefined,
 		asked: (call) => cards.asked(call),
 	});
-	const app = await alone(
-		gate ? [...extensions, approvals] : [...extensions],
-		storage === undefined ? {} : { storage },
-	);
+	const app = await alone(gate ? [...extensions, approvals] : [...extensions], options);
 	cards = decisions({
 		harness: app.harness,
 		now: () => 7,
