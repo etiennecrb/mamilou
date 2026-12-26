@@ -20,7 +20,8 @@ import { ClockIcon, MapPinIcon } from "./icons.tsx";
 type CalendarDraw = {
 	/** Where a decision goes, while the card takes one. */
 	post?: string;
-	answer?: CalendarAnswerData;
+	/** What became of it, once decided. */
+	answer?: Pick<CalendarAnswerData, "events">;
 	/** Whether the conversation used web tools before the proposal: what it read there may be what asks. */
 	web: boolean;
 };
@@ -280,9 +281,10 @@ const DONE: Record<Proposal["action"], MessageKey> = {
 };
 
 /**
- * The person's decision on a card, in their bubble: what was written, refused, refused by Google or maybe not saved.
+ * The person's decision on a card, in their bubble: what is being written, was written, refused, refused by Google or
+ * maybe not saved.
  */
-export function calendarLine(data: CalendarAnswerData, language: Language): string {
+export function calendarLine(data: Pick<CalendarAnswerData, "action" | "events">, language: Language): string {
 	const titles = (result: CalendarAnswerData["events"][number]["result"]) =>
 		data.events
 			.filter((event) => event.result === result)
@@ -290,6 +292,7 @@ export function calendarLine(data: CalendarAnswerData, language: Language): stri
 			.join(", ");
 	const lines: [MessageKey, string][] = [
 		[DONE[data.action], titles("done")],
+		["calendarWriting", titles("writing")],
 		["calendarRefused", titles("refused")],
 		["calendarFailed", titles("failed")],
 		["calendarUnknown", titles("unknown")],

@@ -36,14 +36,14 @@ export function decisions({ harness, now, rules, withheld, allowTool, answered }
 	}
 
 	/**
-	 * Answer the card of call `call` of `tool` in `conversation`, as `person`, with what they picked on it (`choice`).
+	 * Answer the card of call `call`, of `tools` or one of them, in `conversation`, as `person`, with what they picked on it (`choice`).
 	 * Only an open card takes an answer, once: a second one changes nothing, and one that comes too late is `closed`. It
 	 * throws what its rule throws for a choice that is none, and the card stays open.
 	 */
 	async function decide(
 		conversation: Conversation,
 		call: string,
-		tool: string,
+		tools: string | ReadonlySet<string>,
 		said: ApprovalAnswer,
 		choice: JsonValue | undefined,
 		person: string,
@@ -51,12 +51,17 @@ export function decisions({ harness, now, rules, withheld, allowTool, answered }
 		const { id } = conversation;
 		const state = (await harness.snapshot(AskedCalls, id, context))?.calls ?? {};
 		const record = Object.hasOwn(state, call) ? state[call] : undefined;
-		if (record === undefined || record.tool !== tool || record.answer === WROTE) {
+		if (
+			record === undefined ||
+			!(typeof tools === "string" ? tools === record.tool : tools.has(record.tool)) ||
+			record.answer === WROTE
+		) {
 			return "closed";
 		}
 		if (record.answer !== undefined) {
 			return "sent";
 		}
+		const { tool } = record;
 		if (!(await open(id)).has(call)) {
 			return "closed";
 		}

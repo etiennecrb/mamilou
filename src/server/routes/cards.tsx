@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { CREATE_MAX } from "../../extensions/calendar/calendar-model.ts";
+import { CALENDAR_PROPOSAL_TOOLS, CREATE_MAX } from "../../extensions/calendar/calendar-model.ts";
 import { QUESTIONS_MAX, type Reply } from "../../extensions/questions/ask.ts";
 import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
 
@@ -109,8 +109,8 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// A decision on a proposed change to the calendar: the events ticked, approved or not. The app writes the change
-	// itself, as the card showed it, never the model. A card no longer open is a conflict, as for a question.
+	// A decision on a proposed change to the calendar: the events ticked, approved or not. The call that waits then writes
+	// those of the card, never what the model says next. A card no longer open is a conflict, as for a question.
 	app.post(
 		"/c/:id/calendar",
 		onConversation(async (c, conversation) => {
@@ -126,8 +126,8 @@ export function cardRoutes(app: Hono<Env>): void {
 			) {
 				return c.text("Bad decision", 400);
 			}
-			const picked = decision === "approve" ? picks.map(Number) : [];
-			const result = await me(c).decideCalendar(conversation, call, picked, languageOf(c));
+			const answer = decision === "approve" ? "once" : "refuse";
+			const result = await me(c).approve(conversation, call, CALENDAR_PROPOSAL_TOOLS, answer, picks.map(Number));
 			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
 		}),
 	);

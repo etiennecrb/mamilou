@@ -4,8 +4,14 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
-import type { ApprovalDetails } from "../extensions/approvals/cards.ts";
-import { CALENDAR_ANSWER, type CalendarAnswerData, proposalOf } from "../extensions/calendar/calendar-model.ts";
+import { ANSWERED, type AnsweredData, type ApprovalDetails } from "../extensions/approvals/cards.ts";
+import {
+	CALENDAR_ANSWER,
+	type CalendarAnswerData,
+	outcomeOf,
+	pickedOf,
+	proposalOf,
+} from "../extensions/calendar/calendar-model.ts";
 import { isMessageEntry } from "../extensions/conversations/message-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import {
@@ -39,7 +45,9 @@ export type Cards = {
 	open: ReadonlySet<string>;
 	/** Those asked after the conversation used a web tool: what it read there may be what asks. */
 	afterWeb: ReadonlySet<string>;
-	/** The person's answers to questions, to requests to read the library and to proposals. */
+	/** The person's answers to the calls that waited for one to go. */
+	allowed: ReadonlyMap<string, AnsweredData>;
+	/** Their answers to questions, to requests to read the library and to proposals, those from before they waited too. */
 	answers: ReadonlyMap<string, AnswerData>;
 	grants: ReadonlyMap<string, GrantData>;
 	calendar: ReadonlyMap<string, CalendarAnswerData>;
@@ -71,6 +79,7 @@ export function cardsOf(
 		...page,
 		open: new Set([...openCards(entries, calls), ...waits]),
 		afterWeb: cardsAfterWeb(entries, calls),
+		allowed: byCall<AnsweredData>(entries, ANSWERED),
 		answers: new Map([...byCall<AnswerData>(entries, ANSWER), ...byCall<AnswerData>(entries, REPLIED)]),
 		grants: byCall<GrantData>(entries, GRANT),
 		calendar: byCall<CalendarAnswerData>(entries, CALENDAR_ANSWER),
@@ -84,10 +93,20 @@ function byCall<Data extends { call: string }>(entries: readonly EntryRecord[], 
 	return new Map(answers.map((data) => [data.call, data]));
 }
 
+/** What a call that asks keeps of its card, `details`, and whether the call is over. */
+export type CardState = { details: unknown; over: boolean };
+
+/** The state of call `id`'s card: with its result, or while it waits for an answer or runs on one. */
+export function cardState(id: string, draw: Pick<StepDraw, "results"> & { cards?: Cards }): CardState {
+	const result = draw.results.get(id);
+	return { details: result?.details ?? draw.cards?.waiting?.get(id), over: result !== undefined };
+}
+
 /** One card, or `null` for a proposal whose result is not in: it shows the change as the tool checked it. */
 export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards }): Child {
 	const { language, labels, cards } = draw;
-	const details = draw.results.get(call.id)?.details ?? cards?.waiting?.get(call.id);
+	const { details, over } = cardState(call.id, draw);
+	const allowed = cards?.allowed.get(call.id);
 	const web = cards?.afterWeb.has(call.id) ?? false;
 	// Where its answer goes, while it takes one.
 	const post = (path: string) => (cards?.open.has(call.id) === true ? `/c/${cards.conversation}/${path}` : undefined);
@@ -122,11 +141,14 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "calendar": {
 			const proposal = proposalOf(details);
+			const answer =
+				cards?.calendar.get(call.id) ??
+				(allowed === undefined ? undefined : outcomeOf(details, pickedOf(allowed.choice), over));
 			return proposal === undefined ? null : (
 				<CalendarCard
 					call={call}
 					proposal={proposal}
-					draw={{ post: post("calendar"), answer: cards?.calendar.get(call.id), web }}
+					draw={{ post: post("calendar"), answer, web }}
 					language={language}
 				/>
 			);
@@ -200,9 +222,10 @@ function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<stri
 		}
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
 			const waited = part.type === "toolCall" && (calls.held.has(part.id) || calls.asked?.has(part.id));
-			// A question of before takes no answer any more: nothing waits for it.
+			// Of those from before calls waited, a question and a change to the calendar take no answer any more: nothing waits
+			// for it.
 			const kind = waited ? undefined : cardOf(part, calls)?.kind;
-			if (part.type === "toolCall" && kind !== undefined && kind !== "question" && shown.has(part.id)) {
+			if (part.type === "toolCall" && (kind === "grant" || kind === "routine") && shown.has(part.id)) {
 				open.add(part.id);
 			}
 		}

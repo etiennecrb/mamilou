@@ -444,14 +444,14 @@ test("a tool's mode is its catalog connector's, else the one the owner set, else
 			},
 		},
 		builtIn: {},
-		modes: { note_edit: "auto", calendar_create: "never" },
+		modes: { note_edit: "auto", library_request: "never" },
 		reviews: {},
 	};
 	assert.equal(modeIn(state, "mcp__dict__send"), "ask");
 	assert.equal(modeIn(state, "note_edit"), "auto");
 	assert.equal(modeIn(state, "mcp__exa__web_fetch_exa"), "auto");
 	assert.equal(modeIn(state, "current_time"), "always");
-	assert.equal(modeIn(state, "calendar_create"), "always", "its own card asks");
+	assert.equal(modeIn(state, "library_request"), "always", "its own card asks");
 });
 
 test("a catalog connector is built from the tools the owner reviewed, and connects only at its first call", async () => {

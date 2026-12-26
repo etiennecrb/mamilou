@@ -31,7 +31,7 @@ import {
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { GUARD_PROMPT } from "../extensions/approvals/guard.ts";
-import { CALENDAR_CREATE_TOOL } from "../extensions/calendar/calendar-model.ts";
+import { CALENDAR_CREATE_TOOL, CALENDAR_PROPOSAL_TOOLS } from "../extensions/calendar/calendar-model.ts";
 import { CREATING_APPS_SKILL } from "../extensions/cliquet-apps/apps-model.ts";
 import { CONNECTOR_SENTENCE_PROMPT } from "../extensions/connectors/connector-sentence.ts";
 import { TOOL_SEARCH_TOOL } from "../extensions/connectors/tool-search.ts";
@@ -201,7 +201,14 @@ export function devModelProvider(ids?: readonly string[]) {
 			const answer = withoutContext(contentText(last.content));
 			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${answer}`)]);
 		}
-		// A decision on a calendar or a routine card says what became of it (`decisionText`, `routineDecisionText`).
+		// So does what became of a change to the calendar, or of one the person refused, its call's result too.
+		if (last?.role === "toolResult" && CALENDAR_PROPOSAL_TOOLS.has(last.toolName)) {
+			return fauxAssistantMessage([
+				fauxThinking("The person decided."),
+				fauxText(`Noted:\n\n${contentText(last.content)}`),
+			]);
+		}
+		// A decision on a routine card says what became of it (`routineDecisionText`).
 		if (/^I (approved|did not approve)/.test(question)) {
 			return fauxAssistantMessage([fauxThinking("The person decided."), fauxText(`Noted:\n\n${question}`)]);
 		}

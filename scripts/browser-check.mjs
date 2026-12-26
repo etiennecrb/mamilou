@@ -267,12 +267,27 @@ async function overflowingEntries() {
 			},
 		}),
 		message(`Read ${LONG_URL}`),
-		assistant([call("held", "mcp__exa__web_fetch_exa", { urls: [LONG_URL], note: LONG_WORD })], "toolUse"),
-		result("held", "mcp__exa__web_fetch_exa", { approval: true }),
-		assistant([call("add", "calendar_create", {})], "toolUse"),
-		result("add", "calendar_create", { proposal: { action: "create", events: [event("Swimming", LONG_URL)] } }),
+		assistant(
+			[
+				call("held", "mcp__exa__web_fetch_exa", { urls: [LONG_URL], note: LONG_WORD }),
+				call("add", "calendar_create", {}),
+			],
+			"toolUse",
+		),
 	];
-	const view = { conversation: { id: 1 }, entries, docs: {} };
+	// The last two wait for the person's answer, so their cards are open.
+	const cards = {
+		held: { approval: true },
+		add: { proposal: { action: "create", events: [event("Swimming", LONG_URL)] } },
+	};
+	const waiting = Object.entries(cards).map(([callId, details], task) => ({ callId, task, details }));
+	const docs = {
+		"pi.live": { run: {}, tools: waiting.map(({ callId, task }) => ({ callId, taskId: task, status: "sleeping" })) },
+		"approvals.waiting": {
+			calls: Object.fromEntries(waiting.map(({ callId, task, details }) => [callId, { task, details }])),
+		},
+	};
+	const view = { conversation: { id: 1 }, entries, docs };
 	return String(await Entries({ view, language: "en" }).toString());
 }
 

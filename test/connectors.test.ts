@@ -89,7 +89,11 @@ test("a selection change removes a default extension when off and adds another w
 });
 
 test("the list names each connector's extensions as the app installs them", async () => {
-	const calendar = calendarExtension({} as never, { timeZone: "UTC" });
+	const calendar = calendarExtension({
+		client: () => undefined,
+		timeZone: "UTC",
+		allowed: async () => undefined,
+	});
 	assert.deepEqual(connectorExtensions("web"), [mcpExtensionName("exa")]);
 	assert.deepEqual(connectorExtensions("maps"), [mcpExtensionName("maps"), mapExtension().name]);
 	assert.deepEqual(connectorExtensions("calendar"), [calendar.name]);

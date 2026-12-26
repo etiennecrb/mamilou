@@ -3,6 +3,7 @@
 
 import { mkdirSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
 	type Conversation,
 	type ConversationId,
@@ -15,10 +16,18 @@ import { config, serviceAccountKeyOf } from "../config.ts";
 import type { ApprovalsNeeds } from "../extensions/approvals/approvals-needs.ts";
 import type { ApprovalAnswer } from "../extensions/approvals/cards.ts";
 import { decisions } from "../extensions/approvals/decisions.ts";
+import { allowed } from "../extensions/approvals/gate.ts";
 import { screen } from "../extensions/approvals/guard.ts";
-import { allowTool, approvalExtension, modeIn, ownModes, takeBack } from "../extensions/approvals/modes.ts";
+import {
+	allowTool,
+	approvalExtension,
+	CLOSED_TOOLS,
+	modeIn,
+	ownModes,
+	takeBack,
+} from "../extensions/approvals/modes.ts";
 import { calendarExtension } from "../extensions/calendar/calendar.ts";
-import { calendarDecisions } from "../extensions/calendar/calendar-decisions.ts";
+import { calendarApprovals } from "../extensions/calendar/calendar-changes.ts";
 import { googleCalendar } from "../extensions/calendar/google-calendar.ts";
 import { type FamilyApps, familyApps } from "../extensions/cliquet-apps/apps.ts";
 import { makingApps } from "../extensions/cliquet-apps/apps-making.ts";
@@ -262,7 +271,8 @@ export async function openAgent(
 		return "person" in audience ? audience.person : undefined;
 	}
 	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
-	const rules: ApprovalsNeeds["rules"] = {};
+	const calendar = { client: () => host.calendar(), timeZone: config.timeZone };
+	const rules: ApprovalsNeeds["rules"] = { ...calendarApprovals(calendar) };
 	const host = connectorHost({
 		registry,
 		head,
@@ -297,7 +307,7 @@ export async function openAgent(
 		// The family calendar needs a service account's key, and is reached without MCP (`google-calendar.ts`).
 		calendar: (key) => {
 			const client = googleCalendar({ key, calendarId: key.calendarId, timeZone: config.timeZone });
-			return { client, extension: calendarExtension(client, { timeZone: config.timeZone }) };
+			return { client, extension: calendarExtension({ ...calendar, allowed }) };
 		},
 		labels: naming.labels,
 		name: naming.name,
@@ -532,6 +542,7 @@ export async function openAgent(
 		ownModes: ownModes({ harness, context }),
 		signIns: signing,
 		host,
+		alwaysAsks: (tool) => Object.hasOwn(rules, tool) || CLOSED_TOOLS.has(tool),
 	});
 
 	// The files sent ahead of their message (`uploads.ts`).
@@ -607,14 +618,6 @@ export async function openAgent(
 		connectors: keeper,
 		setAccess: libraries.setAccess,
 		sendMessage,
-	});
-	// What a person decides on a calendar card, written by the app (`calendar-decisions.ts`).
-	const calendarCards = calendarDecisions({
-		harness,
-		calendar: () => host.calendar(),
-		timeZone: config.timeZone,
-		sendDecision,
-		withheld,
 	});
 	// The routines' runs, which the clocks reach (`routine-runs.ts`): made before `startClocks` and `resume()` can
 	// wake one.
@@ -904,11 +907,16 @@ export async function openAgent(
 			grant: (conversation: Conversation, call: string, paths: readonly string[], allow: boolean, language: Language) =>
 				libraries.grant(conversation, call, paths, allow, language, person),
 			/**
-			 * Answer the card of a call of `tool` held for approval in a conversation they write in: allow it once, allow the
-			 * tool for the rest of the conversation, or refuse.
+			 * Answer the card of a call of `tools`, or of one of them, that waits in a conversation they write in: allow it once, with
+			 * what they picked on the card (`choice`), allow the tool for the rest of the conversation, or refuse.
 			 */
-			approve: (conversation: Conversation, call: string, tool: string, answer: ApprovalAnswer) =>
-				approving.decide(conversation, call, tool, answer, undefined, person),
+			approve: (
+				conversation: Conversation,
+				call: string,
+				tools: string | ReadonlySet<string>,
+				answer: ApprovalAnswer,
+				choice?: JsonValue,
+			) => approving.decide(conversation, call, tools, answer, choice, person),
 			/** What the calls that asked in conversation `id`, which they read, keep of their cards (`withAsked`). */
 			async asked(id: ConversationId) {
 				await readThread(id, person);
@@ -919,8 +927,6 @@ export async function openAgent(
 				await readThread(id, person);
 				await harness.commit((tx) => takeBack(tx, id, tool), context);
 			},
-			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
-				calendarCards.decide(conversation, call, picked, language, person),
 			/**
 			 * Decide on a proposed routine's card: a new one for them or the family, on the entry of MODELS the card
 			 * posted, `null` to follow `default`, the conversation's without one (UnknownEntry for a name that is none).

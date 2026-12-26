@@ -223,7 +223,7 @@ export async function readCatalog(read: Pick<Harness, "snapshot">, context: Cont
 	return (await read.snapshot(Catalog, context)) ?? Catalog.definition.initial();
 }
 
-/** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none (CLOSED_TOOLS). */
+/** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none, each of its calls asking. */
 export type ToolRow = { name: string; mode: Mode; closed: boolean };
 
 /** A built-in connector as the owner's page shows it, with where its key comes from when it takes one. */

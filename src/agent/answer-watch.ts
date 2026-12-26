@@ -14,7 +14,6 @@ import {
 	type SubmissionId,
 	type SubmissionRecord,
 } from "@earendil-works/pi-durable";
-import { CALENDAR_PROPOSAL_TOOLS } from "../extensions/calendar/calendar-model.ts";
 import { cardAnswerOf, isMessageEntry, withheldAt } from "../extensions/conversations/message-model.ts";
 import type { recaps } from "../extensions/conversations/recap.ts";
 import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
@@ -38,9 +37,6 @@ const UNANSWERED: Partial<Record<string, MessageKey>> = {
 	no_model: "noticeNoModel",
 	model_error: "noticeModelError",
 };
-
-/** The tools whose calls show as a card the person approves or not: changes to the calendar, and routines. */
-const PROPOSAL_TOOLS: ReadonlySet<string> = new Set([...CALENDAR_PROPOSAL_TOOLS, ...ROUTINE_PROPOSAL_TOOLS]);
 
 /** The request ID of the steer a queued follow-up is sent again as: one per follow-up, so a retried POST finds it. */
 export const steerRequest = (id: SubmissionId) => `steer:${id}`;
@@ -91,7 +87,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		}
 		return (
 			(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) !== undefined ||
-			(await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
+			(await openProposals(conversation, ROUTINE_PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
 		);
 	}
 
