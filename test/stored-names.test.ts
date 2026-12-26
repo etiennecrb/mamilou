@@ -240,7 +240,7 @@ test("every new name of the table is one the code stores something under", () =>
 	const missing = (given: string[], code: ReadonlyMap<string, unknown>) => given.filter((name) => !code.has(name));
 	assert.deepEqual(missing(Object.values(documents), names.documents), []);
 	// What older versions wrote there, which the code still reads: the answers that were messages of their own.
-	const read = ["approvals.decision"];
+	const read = ["approvals.decision", "questions.answer"];
 	assert.deepEqual(missing(Object.values(entries), names.messages).sort(), read);
 	assert.deepEqual(missing(Object.values(tasks), names.tasks), []);
 	assert.deepEqual(missing([...Object.values(extensions), ...listed], names.extensions), []);

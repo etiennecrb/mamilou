@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import { createRegistry, type Extension, Harness, type HarnessOptions } from "@earendil-works/pi-durable";
+import { createRegistry, type Extension, Harness, type HarnessOptions, type Storage } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
 /** `provider`, each of whose answers costs `dollars`. */
@@ -37,8 +37,13 @@ export async function alone(
 	extensions: readonly Extension[],
 	{
 		cost = 0,
+		storage = new MemoryStorage(),
 		...options
-	}: Pick<HarnessOptions, "env" | "now" | "setTimer" | "conversationCreated"> & { cost?: number } = {},
+	}: Pick<HarnessOptions, "env" | "now" | "setTimer" | "conversationCreated"> & {
+		cost?: number;
+		/** What an earlier one stored, to go on from as after a restart. */
+		storage?: Storage;
+	} = {},
 ) {
 	const faux = fauxProvider();
 	const models = createModels();
@@ -47,7 +52,6 @@ export async function alone(
 	for (const extension of extensions) {
 		registry.install(extension);
 	}
-	const storage = new MemoryStorage();
 	const harness = await Harness.open(
 		storage,
 		{ models, registry, settings: { extensions: [...extensions] }, ...options },
@@ -64,6 +68,8 @@ export async function alone(
 		harness,
 		storage,
 		send,
+		/** What the model says next, for a turn under way. */
+		answers: (answers: Parameters<typeof faux.setResponses>[0]) => faux.setResponses(answers),
 		/** The one conversation, whose agent has the extensions. */
 		root,
 		/** What the model reads of a message, its instructions included. */

@@ -13,13 +13,12 @@ import {
 	type Card,
 	cardOf,
 	firstMessage,
-	isCard,
 	isHeld,
 	letRun,
 	toolCalls,
 } from "../extensions/conversations/steps.ts";
 import type { LibraryRequestDetails } from "../extensions/library/library.ts";
-import { ANSWER, type AnswerData, GRANT, type GrantData } from "../extensions/questions/ask.ts";
+import { ANSWER, type AnswerData, GRANT, type GrantData, REPLIED } from "../extensions/questions/ask.ts";
 import { ROUTINE_DECISION, type RoutineDecisionData, routineProposalOf } from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
@@ -72,7 +71,7 @@ export function cardsOf(
 		...page,
 		open: new Set([...openCards(entries, calls), ...waits]),
 		afterWeb: cardsAfterWeb(entries, calls),
-		answers: byCall<AnswerData>(entries, ANSWER),
+		answers: new Map([...byCall<AnswerData>(entries, ANSWER), ...byCall<AnswerData>(entries, REPLIED)]),
 		grants: byCall<GrantData>(entries, GRANT),
 		calendar: byCall<CalendarAnswerData>(entries, CALENDAR_ANSWER),
 		routines: byCall<RoutineDecisionData>(entries, ROUTINE_DECISION),
@@ -201,7 +200,9 @@ function openCards(entries: readonly EntryRecord[], calls: CallStates): Set<stri
 		}
 		for (const part of firstMessage(entry, "assistant")?.content ?? []) {
 			const waited = part.type === "toolCall" && (calls.held.has(part.id) || calls.asked?.has(part.id));
-			if (!waited && isCard(part, calls) && shown.has(part.id)) {
+			// A question of before takes no answer any more: nothing waits for it.
+			const kind = waited ? undefined : cardOf(part, calls)?.kind;
+			if (part.type === "toolCall" && kind !== undefined && kind !== "question" && shown.has(part.id)) {
 				open.add(part.id);
 			}
 		}

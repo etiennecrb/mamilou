@@ -40,8 +40,8 @@ function readAnswer(form: Record<string, unknown>): { call: string; reply: Reply
  * library, a held step, a change to the calendar, a routine. And the chips under an answer, for the notes it changed.
  */
 export function cardRoutes(app: Hono<Env>): void {
-	// An answer to a question card, which becomes the person's next message. A question no longer open (answered
-	// elsewhere, or followed by another message) is a conflict; the card the stream sends meanwhile says it is closed.
+	// An answer to a question card, which the call that asked waits for. A question no longer open (its turn stopped, or
+	// followed by another message) is a conflict; the card the stream sends meanwhile says it is closed.
 	app.post(
 		"/c/:id/answers",
 		onConversation(async (c, conversation) => {
@@ -49,7 +49,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			if (answer === undefined) {
 				return c.text("Bad answer", 400);
 			}
-			const result = await me(c).answer(conversation, answer.call, answer.reply, languageOf(c));
+			const result = await me(c).answer(conversation, answer.call, answer.reply);
 			if (result === "closed") {
 				return c.text("Question closed", 409);
 			}

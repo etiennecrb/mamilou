@@ -50,7 +50,7 @@ export type ForkMakingDeps = {
 	/** Inside the fork commit, give the fork its parent's extensions as they are now (`connectors.ts`). */
 	inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void>;
 	/** What the calls that wait for an answer in conversation `id` show on their cards, by the call. */
-	waitingCalls: (id: ConversationId) => Promise<Readonly<Record<string, { details: JsonObject }>>>;
+	waitingCalls: (id: ConversationId) => Promise<ReadonlyMap<string, JsonObject>>;
 };
 
 /** What a fork's model reads of a call that waited for the person where the fork starts. */
@@ -175,7 +175,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 			toolCallId: id,
 			toolName: name,
 			content: [{ type: "text", text: CUT }],
-			details: { ...waiting[id]?.details, asked: {} },
+			details: { ...waiting.get(id), asked: {} },
 			isError: true,
 			timestamp: deps.now(),
 		}));

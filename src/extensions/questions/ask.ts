@@ -1,23 +1,32 @@
-// Questions the assistant puts to the person. `ask_user` shows them as a card of options and ends the turn; the
-// person's answer is their next message, a `questions.answer` entry that the model reads as text. Nothing waits in
-// between: the conversation is idle while a question is open, a restart loses nothing, and writing back in one's own
-// words answers it too.
+// Questions the assistant puts to the person. `ask_user` shows them as a card of options and waits: the call sleeps on
+// Pi Durable, in a turn still under way, so nothing runs in between and a restart loses nothing, and the answer
+// (`replies.ts`) is its own result. Writing back in one's own words closes the card, and the turn reads that instead.
 
 import type { Context } from "@earendil-works/chord/context";
 import {
 	defineDoc,
 	defineExtension,
+	defineSignal,
 	defineTool,
 	type Extension,
 	type ToolExecutionApi,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
+import { keepWaiting, type WaitingCall } from "../../shared/waiting-calls.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
 export const ASK_TOOL = "ask_user";
 
-/** A message that answers a question card, with what was picked and typed for each question. */
+/**
+ * The line of the transcript that says what a person answered. The model never reads it: the call's result says it.
+ */
+export const REPLIED = "questions.reply";
+
+/**
+ * An answer as the message it was before a question waited for it: its turn had ended, and the model read the answer
+ * as text. Only transcripts from then have it.
+ */
 export const ANSWER = "questions.answer";
 
 /**
@@ -43,27 +52,41 @@ export type Question = { question: string; options: Option[]; multiSelect: boole
 /** One question's answer: the labels of the options picked, in the card's order, and the words typed. */
 type Answer = { question: string; picked: string[]; text: string };
 
-/** An answer to a question card, and who gave it (`by`, an address; the owner's when absent). */
-export type AnswerData = { call: string; answers: Answer[]; by?: string };
+/** An answer to a question card, and who gave it (`by`, an address; the owner's when absent), and when. */
+export type AnswerData = { call: string; answers: Answer[]; by?: string; at?: number };
 
 /** What a card's form posts: for each question by its position, the positions of the options picked, and the text. */
 export type Reply = { picked: readonly (readonly number[])[]; texts: readonly string[] };
 
+/** A question that waits for its answer, or did, as its conversation keeps it. */
+type AskedQuestion = WaitingCall & { questions: Question[] };
+
 /**
- * The question a conversation waits on: its latest `ask_user` call, until the person writes again (`call` is then
- * empty). The sidebar marks a thread by it, checked against the transcript, which the card reads alone.
+ * The questions of the turn under way, by their call's id: those that wait take an answer. `call` is the card another
+ * tool's call shows (`waitOnCard`), until the person writes again; it is then empty.
  */
-export const Asking = defineDoc<{ call: string }>({
+export const Asking = defineDoc<{ call: string; calls?: Record<string, AskedQuestion> }>({
 	kind: "questions.pending",
 	version: 1,
 	scope: "conversation",
 	history: "latest",
-	// A fork starts from an earlier entry, where the question may not be asked yet.
+	// The questions of a fork's source wait there, for the answers given there.
 	fork: "initial",
 	initial: () => ({ call: "" }),
 	// A few bytes: store every change whole, as `conversations.title` does.
 	checkpointWhen: () => true,
 });
+
+/** What the model reads of the person's answer, and who gave it: nobody (`by` empty) when they wrote back instead. */
+export const Replied = defineSignal({ name: "questions.replied", version: 1, schema: obj({ text: str(), by: str() }) });
+
+/** What a question's result says of its card: who answered it, nobody when they wrote back or the turn was stopped. */
+type QuestionDetails = { asked: Record<string, string> };
+
+/** What the model reads when the person wrote rather than answer. */
+export const WROTE_BACK = "The person wrote back instead of answering: read their message.";
+const WRITTEN_MEANWHILE =
+	"The person wrote again meanwhile, so they were not asked: their message comes next. Ask again after it if you still need to.";
 
 type CardCall = Pick<ToolExecutionApi, "conversationId" | "callId">;
 
@@ -95,7 +118,8 @@ const askTool = defineTool({
 	name: ASK_TOOL,
 	description: [
 		"Ask the person to choose before you go on: one to four questions, each with two to four options, shown as a card",
-		"where they tap an answer or type their own. This ends your turn, and their answer comes as their next message.",
+		"where they tap an answer or type their own. The call waits for their answer, however long it takes, and gives it",
+		"to you; they may write a message instead, which you then read.",
 		"Use it when their choice changes what you do next and you can name the likely answers; ask an open question in",
 		"words instead. Put every question in one call, after any text you write first, and do not repeat the options in",
 		"your text.",
@@ -131,8 +155,25 @@ const askTool = defineTool({
 	callers: ["model"],
 	// It only shows what the call holds: running it again shows the same card.
 	replay: "safe",
-	execute: (_args, api, context) =>
-		showCard(api, "The person sees your questions. Their answer comes as their next message.", undefined, context),
+	async execute(args, api, context) {
+		const { conversationId: id, callId } = api;
+		const said = (text: string, by = "") => {
+			const details: QuestionDetails = { asked: by === "" ? {} : { by } };
+			return { output: [{ type: "text" as const, text }], details };
+		};
+		const reply = await api.readSignal(Replied, callId, context);
+		if (reply?.kind === "value") {
+			return said(reply.value.text, reply.value.by);
+		}
+		// For a stop, whose result takes the details the call had.
+		await api.details({ asked: {} } satisfies QuestionDetails, context);
+		const asked = { task: api.taskId, questions: questionsOf(args) };
+		const kept = await api.commit(async (tx) => keepWaiting(tx, id, await tx.doc(Asking, id), callId, asked), context);
+		if (kept !== "open") {
+			return said(kept === "written" ? WRITTEN_MEANWHILE : WROTE_BACK);
+		}
+		return { kind: "sleep" as const, signals: [Replied.key(callId)] };
+	},
 });
 
 /** `ask_user`: every conversation has it. */

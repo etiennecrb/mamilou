@@ -2,7 +2,8 @@
 // answered. The interface reads this module, so it reaches no configuration.
 
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineDoc, type JsonObject, type LiveState, type TaskId } from "@earendil-works/pi-durable";
+import { defineDoc, type JsonObject, type TaskId } from "@earendil-works/pi-durable";
+import type { WROTE } from "../../shared/waiting-calls.ts";
 
 /** How a person answers: this call once, the tool for the rest of the conversation, or not. */
 export type ApprovalAnswer = "once" | "always" | "refuse";
@@ -58,8 +59,8 @@ export type AskedCall = {
 	runs?: JsonValue;
 	/** Whether its card allows that call only, never the tool for the rest of the conversation. */
 	once?: true;
-	/** How it was answered, which closes its card; `none` when the person wrote back instead. */
-	answer?: ApprovalAnswer | "none";
+	/** How it was answered, which closes its card; `WROTE` when the person wrote back instead. */
+	answer?: ApprovalAnswer | typeof WROTE;
 };
 
 /**
@@ -76,20 +77,3 @@ export const AskedCalls = defineDoc<{ calls: Record<string, AskedCall> }>({
 	initial: () => ({ calls: {} }),
 	checkpointWhen: () => true,
 });
-
-export type AskedState = { readonly calls: Readonly<Record<string, AskedCall>> };
-
-/** The calls that wait for an answer now, by their id: asked, not answered, and still going on in their turn. */
-export function openCalls(asked: AskedState | undefined, live: LiveState | undefined): Map<string, AskedCall> {
-	const open = new Map<string, AskedCall>();
-	if (asked === undefined || live?.run === undefined) {
-		return open;
-	}
-	for (const { callId, status, taskId } of live.tools ?? []) {
-		const call = Object.hasOwn(asked.calls, callId) ? asked.calls[callId] : undefined;
-		if (call !== undefined && call.answer === undefined && call.task === taskId && status !== "done") {
-			open.set(callId, call);
-		}
-	}
-	return open;
-}

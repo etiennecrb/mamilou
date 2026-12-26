@@ -136,6 +136,12 @@ export function framing({ harness, store, now, timeZone, computer, threadOf }: F
 		return { changes, saw };
 	}
 
+	/** What says before `person`'s words in `conversation` that they are theirs: their name, when it is shared. */
+	async function nameIn(conversation: Conversation, person: string): Promise<string> {
+		const shared = (await threadOf(conversation.id)).shared === true;
+		return shared ? `${nameOf(await harness.snapshot(People, context), person)}: ` : "";
+	}
+
 	/**
 	 * What the model reads of `person`'s input `content` in `conversation`: a <context> block first, which says when it
 	 * was sent (`sentLine`), the conversation's page and the notes changed meanwhile, then, in a shared conversation,
@@ -160,11 +166,19 @@ export function framing({ harness, store, now, timeZone, computer, threadOf }: F
 		if (replaces !== undefined && replaces.length > 0) {
 			lines.push(replacesLine(replaces));
 		}
-		const shared = (await threadOf(conversation.id)).shared === true;
 		// A message of a screen's is the app's, never put in the person's mouth.
-		const name = shared && named ? `${nameOf(people, person)}: ` : "";
+		const name = named ? await nameIn(conversation, person) : "";
 		return { content: withContext(lines, `${name}${content}`), changes, saw };
 	}
 
-	return { contentOf, framed };
+	/**
+	 * What the model reads of `person`'s answer `content` to a call of its that waited in `conversation`, however long:
+	 * when they gave it and, in a shared conversation, their name, as before a message (`framed`).
+	 */
+	async function framedAnswer(conversation: Conversation, person: string, content: string): Promise<string> {
+		const lines = [sentLine(now(), await lastMessageAt(conversation), timeZone)];
+		return withContext(lines, `${await nameIn(conversation, person)}${content}`);
+	}
+
+	return { contentOf, framed, framedAnswer };
 }

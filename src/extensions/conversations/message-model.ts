@@ -63,7 +63,7 @@ export function decidesCard(entry: Pick<EntryRecord, "kind" | "data" | "model">)
 }
 
 /** How a person answered the card of call `call`, while its turn waited: the line of the transcript says it. */
-export type CardAnswer = { call: string; by: string; answer?: string };
+export type CardAnswer = { call: string; by: string; answer?: string; at?: number };
 
 /**
  * The answer an entry says was given to a card that waited in its turn, which goes on under it: what the page draws as
@@ -79,4 +79,11 @@ export function cardAnswerOf(entry: Pick<EntryRecord, "kind" | "data" | "model">
 /** Whether a turn of the page starts under an entry: a person's message, or their answer to a card. */
 export function startsTurn(entry: Pick<EntryRecord, "kind" | "data" | "model">): boolean {
 	return isMessageEntry(entry) || cardAnswerOf(entry) !== undefined;
+}
+
+/** When a person wrote entry `entry`, a message or an answer to a card; `undefined` for any other, or one that is not dated. */
+export function writtenAt(entry: Pick<EntryRecord, "kind" | "data" | "model">): number | undefined {
+	return isMessageEntry(entry)
+		? (entry.model?.find((message) => message.role === "user")?.timestamp ?? withheldAt(entry))
+		: cardAnswerOf(entry)?.at;
 }

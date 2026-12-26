@@ -196,9 +196,10 @@ export function devModelProvider(ids?: readonly string[]) {
 			}
 			return fauxAssistantMessage(JSON.stringify(labels));
 		}
-		// An answer to a question card quotes each question (`answerText`).
-		if (question.startsWith("> ")) {
-			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${question}`)]);
+		// An answer to a question card, its call's result, quotes each question (`answerText`).
+		if (last?.role === "toolResult" && last.toolName === ASK_TOOL) {
+			const answer = withoutContext(contentText(last.content));
+			return fauxAssistantMessage([fauxThinking("The person answered."), fauxText(`Noted:\n\n${answer}`)]);
 		}
 		// A decision on a calendar or a routine card says what became of it (`decisionText`, `routineDecisionText`).
 		if (/^I (approved|did not approve)/.test(question)) {
