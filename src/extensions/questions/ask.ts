@@ -1,10 +1,18 @@
 // Questions the assistant puts to the person. `ask_user` shows them as a card of options and waits: the call sleeps on
 // Pi Durable, in a turn still under way, so nothing runs in between and a restart loses nothing, and the answer
-// (`replies.ts`) is its own result. Writing back in one's own words closes the card, and the turn reads that instead.
+// (`replies.ts`) is its own result. Writing back in one's own words closes the card, and the turn reads that instead,
+// or ends there when it is another person's, whose message starts a run of its own.
 
-import { defineDoc, defineExtension, defineSignal, defineTool, type Extension } from "@earendil-works/pi-durable";
+import {
+	defineDoc,
+	defineExtension,
+	defineSignal,
+	defineTask,
+	defineTool,
+	type Extension,
+} from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
-import { keepWaiting, type WaitingCall } from "../../shared/waiting-calls.ts";
+import { endingTurn, keepWaiting, turnEnd, type WaitingCall } from "../../shared/waiting-calls.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
 export const ASK_TOOL = "ask_user";
@@ -64,8 +72,16 @@ type QuestionDetails = { asked: Record<string, string> };
 
 /** What the model reads when the person wrote rather than answer. */
 export const WROTE_BACK = "The person wrote back instead of answering: read their message.";
+/** The same when the turn does not read what was written, which is another person's. */
+export const WROTE_APART = "Someone wrote instead of answering: their message comes after this turn.";
 const WRITTEN_MEANWHILE =
 	"The person wrote again meanwhile, so they were not asked: their message comes next. Ask again after it if you still need to.";
+
+/** What the model reads of a question nobody answered, by what became of its card. */
+const UNANSWERED = { written: WRITTEN_MEANWHILE, closed: WROTE_BACK, apart: WROTE_APART };
+
+/** Ends a turn whose questions a message that is not its own closed. */
+const TurnEnd = defineTask({ name: "questions.turn-end", ...turnEnd });
 
 const askTool = defineTool({
 	name: ASK_TOOL,
@@ -123,7 +139,7 @@ const askTool = defineTool({
 		const asked = { task: api.taskId, questions: questionsOf(args) };
 		const kept = await api.commit(async (tx) => keepWaiting(tx, id, await tx.doc(Asking, id), callId, asked), context);
 		if (kept !== "open") {
-			return said(kept === "written" ? WRITTEN_MEANWHILE : WROTE_BACK);
+			return said(UNANSWERED[kept]);
 		}
 		return { kind: "sleep" as const, signals: [Replied.key(callId)] };
 	},
@@ -131,7 +147,12 @@ const askTool = defineTool({
 
 /** `ask_user`: every conversation has it. */
 export function questionsExtension(): Extension {
-	return defineExtension({ name: "questions", tools: [askTool] });
+	return defineExtension({
+		name: "questions",
+		tools: [askTool],
+		tasks: [TurnEnd],
+		hooks: [endingTurn(TurnEnd, (api, context) => api.snapshot(Asking, api.conversationId, context))],
+	});
 }
 
 const text = (value: unknown): string | undefined =>

@@ -576,6 +576,9 @@ test("a run that asked says so on its line until its question is answered, on th
 		await me.send(conversation, { text: "The kitchen", files: [] }, "which-room", "en");
 		const [answered] = await runsOf(agent, id);
 		assert.deepEqual({ state: answered?.state, text: answered?.text }, { state: "answered", text: undefined });
+		await conversation.waitForIdle(BACKGROUND_CONTEXT);
+		const went = JSON.stringify((await conversation.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items);
+		assert.match(went, /The person wrote back instead of answering/, "the run is theirs: it reads their message");
 
 		const chat = await me.get(await me.start({ text: "How did it go?", files: [] }, "how-did-it-go", "en"));
 		assert.ok(chat);
@@ -584,6 +587,39 @@ test("a run that asked says so on its line until its question is answered, on th
 		await chat.waitForIdle(BACKGROUND_CONTEXT);
 		const read = JSON.stringify((await chat.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items);
 		assert.match(read, /Latest runs:\\n- Tuesday 2027-01-12 06:00 answered, run now by me@localhost/);
+	} finally {
+		await agent.close();
+	}
+});
+
+test("whoever writes instead of answering a run of the family's has a turn of their own, and the run ends there", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const agent = await openAgent(clock);
+	try {
+		const id = await approvedRoutine(agent, "ask me which room, for the family", true);
+		await devices(agent);
+		await agent.as(OWNER).routines.runNow(id);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "waiting", "the question");
+		assert.deepEqual(await toldOnce(1), ["mine"]);
+		const at = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+		const you = agent.as(OTHER);
+		const run = await you.get(at);
+		assert.ok(run);
+		await you.send(run, { text: "What is this?", files: [] }, "family-run", "en");
+		await run.waitForIdle(BACKGROUND_CONTEXT);
+		const { items } = await run.entries({ order: "ascending" }, 50, undefined, BACKGROUND_CONTEXT);
+		assert.deepEqual(
+			items.filter(({ kind }) => /^pi\.(assistant|tool-result)$|message$/.test(kind)).map(({ kind }) => kind),
+			["routines.message", "pi.assistant", "pi.tool-result", "conversations.message", "pi.assistant"],
+			"the run asks nothing more of the model",
+		);
+		assert.match(JSON.stringify(items), /Someone wrote instead of answering/);
+		assert.deepEqual(
+			await toldOnce(2),
+			["mine", "yours"],
+			"the end of the run is told no more, that of the message is",
+		);
+		assert.equal((await runsOf(agent, id))[0]?.state, "answered", "its line waits for nobody");
 	} finally {
 		await agent.close();
 	}

@@ -7,11 +7,13 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { contentText } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
-import type { Conversation } from "@earendil-works/pi-durable";
+import type { Conversation, InboxState, LiveState } from "@earendil-works/pi-durable";
 import { type Agent, context, openAgent } from "../src/agent/agent.ts";
 import { isBusy, withAsked } from "../src/agent/open-cards.ts";
 import { ANSWERED, type AnsweredData } from "../src/extensions/approvals/cards.ts";
-import { viewState } from "../src/extensions/conversations/transcript.ts";
+import { RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
+import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
+import { byOf, viewState } from "../src/extensions/conversations/transcript.ts";
 import { Entries } from "../src/ui/chat.tsx";
 import { decrypt, ENDPOINT, KEYS } from "./push-service.ts";
 import { scriptedModels } from "./scripted-model.ts";
@@ -24,8 +26,14 @@ const EDIT = "note_edit";
 /** What the push service was sent, by the device. */
 const pushed: { device: string; urgency: string | null; body: string }[] = [];
 const realFetch = globalThis.fetch;
+/** What a search for pictures waits for, in a round that goes on beside its card. */
+let searching = Promise.resolve();
 globalThis.fetch = async (input, init) => {
 	const device = String(input);
+	if (device.startsWith("https://commons.wikimedia.org/")) {
+		await searching;
+		return Response.json({});
+	}
 	if (!device.startsWith(ENDPOINT)) {
 		return realFetch(input, init);
 	}
@@ -47,13 +55,20 @@ const writes = (id: string, note: string, line: string) =>
 
 type Me = ReturnType<Agent["as"]>;
 
+/** The requests of the conversations' turns to the model since `asking` opened its app. */
+let requests = 0;
+
 /** The app with the notes' changes on Ask, whose model answers a message with the round `rounds` has for it. */
 async function asking(
 	rounds: Parameters<typeof scriptedModels>[0],
 	use: (agent: Agent, me: Me) => Promise<void>,
 ): Promise<void> {
 	pushed.length = 0;
-	const agent = await openAgent(undefined, scriptedModels(rounds));
+	requests = 0;
+	const heard = (instructions: string) => {
+		requests += [TITLE_PROMPT, RECAP_PROMPT].includes(instructions) ? 0 : 1;
+	};
+	const agent = await openAgent(undefined, scriptedModels(rounds, heard));
 	try {
 		const me = agent.as(OWNER);
 		await me.catalog?.setMode(EDIT, "ask");
@@ -180,6 +195,119 @@ test("writing back closes the card: nothing runs, and the model reads the messag
 		assert.match(html, /id="approval-milk" data-state="closed"/);
 		assert.match(html, /You said: <em>hello there/, "the dev model answered it");
 	});
+});
+
+/** The conversation of a card of `me`'s, shared, as ZOE reads it, both with a device. */
+async function sharedCard(agent: Agent, me: Me, text: string) {
+	const zoe = agent.as(ZOE);
+	await me.push.add({ endpoint: `${ENDPOINT}owner`, ...KEYS }, "en", "https://mamilou.example");
+	await zoe.push.add({ endpoint: `${ENDPOINT}zoe`, ...KEYS }, "en", "https://mamilou.example");
+	const conversation = await started(me, text);
+	await me.share(conversation.id, true);
+	const theirs = await zoe.get(conversation.id);
+	assert.ok(theirs);
+	return { zoe, conversation, theirs };
+}
+
+/** Who wrote the message that the turn under way in `conversation` answers. */
+async function turnOf(conversation: Conversation): Promise<string | undefined> {
+	const state = await viewState(conversation, context);
+	try {
+		const first = (state.value.docs["pi.live"] as LiveState | undefined)?.run?.first;
+		return byOf((await entriesOf(conversation)).find(({ id }) => id === first));
+	} finally {
+		state.dispose();
+	}
+}
+
+test("another person's message ends a turn at rest, with no other request, and has a turn of its own", async () => {
+	const milk = fauxAssistantMessage(
+		[
+			fauxToolCall("current_time", {}, { id: "now" }),
+			fauxToolCall(EDIT, { note: "Shopping", append: "- [ ] milk" }, { id: "milk" }),
+		],
+		{ stopReason: "toolUse" },
+	);
+	await asking({ "add milk": milk, "Zoe: add soap": writes("soap", "Shopping", "soap") }, async (agent, me) => {
+		const { zoe, conversation, theirs } = await sharedCard(agent, me, "add milk");
+		assert.equal(await turnOf(conversation), OWNER);
+		await until(() => pushed.length === 1, "the notification of the card");
+		assert.equal(requests, 1);
+
+		await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-apart", "en");
+		await until(async () => (await results(conversation)).milk !== undefined, "the end of the call");
+		await until(async () => (await listed(me, conversation.id)).waiting, "the card of the other turn");
+		assert.match((await results(conversation)).milk ?? "", /^Someone wrote instead of answering/);
+		assert.equal(requests, 2, "the message's own, and none for the turn it ended");
+		assert.equal(await turnOf(conversation), ZOE, "it acts as its writer, and is theirs to pay");
+		const { html, busy } = await page(me, conversation);
+		assert.match(html, /id="approval-milk" data-state="closed"/);
+		assert.ok(html.indexOf('id="approval-milk"') < html.indexOf("add soap"), "the message is in its place");
+		assert.ok(html.indexOf("add soap") < html.indexOf('id="approval-soap"'));
+		assert.doesNotMatch(html, /queued/i);
+		assert.equal(busy, false);
+		assert.equal(await me.approve(conversation, "milk", EDIT, "once"), "closed");
+
+		await until(() => pushed.length === 2, "the notification of the other card");
+		assert.equal(await zoe.approve(theirs, "soap", EDIT, "once"), "sent");
+		await conversation.waitForIdle(context);
+		await until(() => pushed.length === 3, "the end of the other turn");
+		await sleep(200);
+		assert.deepEqual(
+			pushed.map(({ device }) => device),
+			["owner", "zoe", "zoe"],
+			"each is told of their own turn",
+		);
+	});
+});
+
+test("a queued message a limit kept is judged when another's ends the turn, and one moved up at rest has its own", async () => {
+	const MAX = "max@family";
+	const both = (id: string) =>
+		fauxAssistantMessage(
+			[
+				fauxToolCall("find_images", { query: "milk" }, { id: `find-${id}` }),
+				fauxToolCall(EDIT, { note: "Shopping", append: `- [ ] ${id}` }, { id }),
+			],
+			{ stopReason: "toolUse" },
+		);
+	for (const movedUp of [false, true]) {
+		const held = Promise.withResolvers<void>();
+		searching = held.promise;
+		const second = writes("soap", "Shopping", "soap");
+		const rounds = { "add milk": both("milk"), "Zoe: add soap": second, "Max: add soap": second };
+		await asking(rounds, async (agent, me) => {
+			await agent.as(ZOE).setName("Zoe");
+			await agent.as(MAX).setName("Max");
+			const id = await me.start({ text: "add milk", files: [] }, `approvals-judged-${movedUp}`, "en");
+			const conversation = await me.get(id);
+			assert.ok(conversation);
+			await until(async () => (await me.asked(id))["approvals.waiting"]?.calls?.milk !== undefined, "the card");
+			await me.share(id, true);
+			const [theirs, other] = await Promise.all([ZOE, MAX].map((person) => agent.as(person).get(id)));
+			assert.ok(theirs && other);
+			await me.usage?.setLimits({ personCaps: { [ZOE]: 0 } });
+			await agent.as(ZOE).send(theirs, { text: "add soap", files: [] }, `approvals-capped-${movedUp}`, "en");
+			assert.equal((await results(conversation)).milk, undefined, "it closes nothing");
+			held.resolve();
+			await until(async () => (await listed(me, id)).waiting, "the turn at rest");
+			if (movedUp) {
+				await me.usage?.setLimits({ personCaps: { [ZOE]: null } });
+				const state = await viewState(conversation, context);
+				const [queued] = (state.value.docs["pi.inbox"] as InboxState | undefined)?.items ?? [];
+				state.dispose();
+				assert.ok(queued);
+				assert.equal(await me.steer(conversation, queued.id, "en"), "steered");
+			} else {
+				await agent.as(MAX).send(other, { text: "add soap", files: [] }, "approvals-max", "en");
+			}
+			await until(async () => (await me.asked(id))["approvals.waiting"]?.calls?.soap !== undefined, "the next card");
+			assert.equal(await turnOf(conversation), movedUp ? ZOE : MAX);
+			assert.equal(requests, 2);
+			await me.usage?.setLimits({ personCaps: { [ZOE]: null } });
+			await conversation.abort(context);
+		});
+	}
 });
 
 test("a stop closes the card, and so does the deletion of its conversation", async () => {

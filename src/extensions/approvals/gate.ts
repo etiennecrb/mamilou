@@ -15,6 +15,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import {
 	defineExtension,
 	defineSignal,
+	defineTask,
 	type Extension,
 	type HookApi,
 	hook,
@@ -26,9 +27,10 @@ import {
 	ToolTask,
 	wrapTool,
 } from "@earendil-works/pi-durable";
-import { obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
+import { bool, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
+import { endingTurn, type Keeping, turnEnd } from "../../shared/waiting-calls.ts";
 import type { ApprovalsNeeds, Asking, AskWhen, Mode, Prepared, Rule } from "./approvals-needs.ts";
-import type { ApprovalAnswer, ApprovalDetails, AskedMark } from "./cards.ts";
+import { type ApprovalAnswer, type ApprovalDetails, AskedCalls, type AskedMark } from "./cards.ts";
 
 /** The modes from the loosest to the strictest. */
 const STRICTNESS: readonly Mode[] = ["always", "auto", "ask", "never"];
@@ -56,7 +58,7 @@ export type GateDeps = Pick<ApprovalsNeeds, "tools" | "rules" | "asksWhen" | "ju
 	 * Keeps the call's card and shows it, once however often it is told, and says it is `open`. `written` when a message
 	 * waits already in the conversation: the card is then not kept, and the person is not asked.
 	 */
-	asked: (call: Asking, context: Context) => Promise<"open" | "written" | "closed">;
+	asked: (call: Asking, context: Context) => Promise<Keeping>;
 };
 
 /** The person's answer to a call that waits, by the call's id: what they said, or nobody (`by` empty) when they wrote back instead. */
@@ -67,6 +69,8 @@ export const Decision = defineSignal({
 		answer: oneOf(["once", "always", "refuse"]),
 		/** Who answered; empty when the call was refused for another reason than an answer. */
 		by: str(),
+		/** Whether the message written instead is read after the turn, not in it. */
+		apart: opt(bool()),
 		choice: opt(unknown()),
 	}),
 });
@@ -83,10 +87,15 @@ const PASSED = "approvals.passed";
 const SAID = "approvals.said";
 const OUTCOME = "approvals.outcome";
 
+/** Ends a turn whose cards a message that is not its own closed. */
+const TurnEnd = defineTask({ name: "approvals.turn-end", ...turnEnd });
+
 const REFUSED = "The person refused this call, so it did not run. Do not make it again unless they ask.";
 const NOTHING_PICKED = "The person allowed none of it, so it did not run. Do not make it again unless they ask.";
 /** What the model reads when the person wrote rather than answer. */
 const WROTE_BACK = "The person wrote back instead of answering, so this did not run: read their message.";
+/** The same when the turn does not read the message, which is another person's. */
+const WROTE_APART = "Someone wrote instead of answering, so this did not run: their message comes after this turn.";
 const WRITTEN_MEANWHILE =
 	"The person wrote again meanwhile, so they were not asked and this did not run: their message comes next. Make the call again after it if it is still wanted.";
 const TURNED_OFF =
@@ -229,7 +238,7 @@ export function approvalGate(needs: GateDeps): Extension {
 	async function answered(
 		{ rule, when }: Pick<Gated, "rule" | "when">,
 		asked: Asked,
-		given: { answer: ApprovalAnswer; by: string; choice?: unknown },
+		given: { answer: ApprovalAnswer; by: string; choice?: unknown; apart?: boolean },
 		call: ToolHookCall,
 		api: HookApi,
 		context: Context,
@@ -238,7 +247,8 @@ export function approvalGate(needs: GateDeps): Extension {
 		const outcome: Record<string, string> = by === "" ? {} : { answer, by };
 		if (answer === "refuse") {
 			await api.memo(OUTCOME, outcome, context);
-			return saying(by === "" ? WROTE_BACK : REFUSED, true, api, context);
+			const wrote = given.apart === true ? WROTE_APART : WROTE_BACK;
+			return saying(by === "" ? wrote : REFUSED, true, api, context);
 		}
 		// The yes was to the call as its card said: as someone else, it is another call.
 		const as = await when?.actsAs(call.arguments, api.conversationId);
@@ -310,8 +320,8 @@ export function approvalGate(needs: GateDeps): Extension {
 		if (kept === "written") {
 			return saying(WRITTEN_MEANWHILE, true, api, context);
 		}
-		if (kept === "closed") {
-			return answered(tool, asked, { answer: "refuse", by: "" }, call, api, context);
+		if (kept !== "open") {
+			return answered(tool, asked, { answer: "refuse", by: "", apart: kept === "apart" }, call, api, context);
 		}
 		return { sleep: { signals: [Decision.key(call.id)] } };
 	}
@@ -351,7 +361,9 @@ export function approvalGate(needs: GateDeps): Extension {
 
 	return defineExtension({
 		name: "approvals",
+		tasks: [TurnEnd],
 		hooks: [
+			endingTurn(TurnEnd, (api, context) => api.snapshot(AskedCalls, api.conversationId, context)),
 			hook(ToolTask, {
 				// A call another tool makes reaches no card: a tool the gate holds takes the model's calls only.
 				beforeTool: (call, api, context) => (call.parent === undefined ? pass(call, api, context) : undefined),

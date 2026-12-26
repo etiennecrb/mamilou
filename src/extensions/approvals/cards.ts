@@ -2,8 +2,8 @@
 // answered. The interface reads this module, so it reaches no configuration.
 
 import type { JsonValue } from "@earendil-works/chord/json";
-import { defineDoc, type JsonObject, type TaskId } from "@earendil-works/pi-durable";
-import type { WROTE } from "../../shared/waiting-calls.ts";
+import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
+import type { WaitingCall, WROTE } from "../../shared/waiting-calls.ts";
 
 /** How a person answers: this call once, the tool for the rest of the conversation, or not. */
 export type ApprovalAnswer = "once" | "always" | "refuse";
@@ -59,9 +59,7 @@ export type ApprovalDetails = { approval: true; auto?: AutoAsked; because?: stri
 export type AskedMark = { asked: { answer?: ApprovalAnswer; by?: string } };
 
 /** A call that waits for the person, or was answered, as its conversation keeps it for its card. */
-export type AskedCall = {
-	/** The call's task, which the answer goes to. */
-	task: TaskId;
+export type AskedCall = WaitingCall & {
 	tool: string;
 	/** What its card shows. */
 	details: JsonObject;

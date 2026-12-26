@@ -32,7 +32,7 @@ test("an answer is charged to who asked, the owner hears of the budget, and the 
 		startedBy: () => ({ person: LEA }),
 		ownerOf: async () => OWNER,
 		ownerNow: async () => OWNER,
-		endsRun: () => false,
+		endsRun: async () => false,
 		withdrawQueued: async () => {},
 		noteCeiling: async (_tx, _id, owner) => {
 			stopped.push(owner);

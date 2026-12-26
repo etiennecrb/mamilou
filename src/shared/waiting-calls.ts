@@ -4,13 +4,24 @@
 // A message written back closes them in the commit that sends it. Their tasks are told just after: Pi Durable reads
 // what is stored before a commit's first write, for a signal as for a message with a request ID, so one commit cannot
 // hold both. A call that was never told, the app having stopped in between, is told at the next start.
+//
+// The turn then reads the message, unless it is another person's, which starts a run of its own (`apart`): a turn that
+// has nothing left to do ends there, before another request to the model (`endsTurn`).
 
+import type { Context } from "@earendil-works/chord/context";
 import type { Draft } from "@earendil-works/chord/delta";
 import {
+	type AfterToolsDecision,
 	type ConversationId,
+	GenerationTask,
+	type HookApi,
+	hook,
+	hookTask,
 	InboxDoc,
 	LiveDoc,
 	type LiveState,
+	type Task,
+	type TaskDefinition,
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-durable";
@@ -19,48 +30,89 @@ import { plain } from "./stored.ts";
 /** How a call was answered when the person wrote back instead. */
 export const WROTE = "none";
 
-/** A call that waits for a person, or did: its task, which the answer goes to, and once it closed, how. */
-export type WaitingCall = { task: TaskId; answer?: string };
+/**
+ * What becomes of a turn whose cards a message closed without being read in it: it `goesOn` with another call of the
+ * round, or it `ends` there. The message comes next either way.
+ */
+export type Apart = "goesOn" | "ends";
+
+/**
+ * A call that waits for a person, or did: its task, which the answer goes to, and once it closed, how, and what becomes
+ * of its turn when the message that closed it is read `apart`.
+ */
+export type WaitingCall = { task: TaskId; answer?: string; apart?: Apart };
 
 /** The calls a conversation keeps, by their id. */
 type Calls<Call extends WaitingCall> = Readonly<Record<string, Call>>;
+
+/** The calls of `live`'s round that `calls` keeps, by their id, and whether each still goes on. */
+function keptOf<Call extends WaitingCall>(calls: Calls<Call> | undefined, live: LiveState | undefined) {
+	return (live?.tools ?? []).flatMap(({ callId, status, taskId }) => {
+		const call = calls !== undefined && Object.hasOwn(calls, callId) ? calls[callId] : undefined;
+		return call !== undefined && call.task === taskId
+			? [{ id: callId, call, goesOn: live?.run !== undefined && status !== "done" }]
+			: [];
+	});
+}
 
 /** The calls that wait for an answer now, by their id: not answered, and still going on in their turn. */
 export function openCalls<Call extends WaitingCall>(
 	calls: Calls<Call> | undefined,
 	live: LiveState | undefined,
 ): Map<string, Call> {
-	const open = new Map<string, Call>();
-	if (calls === undefined || live?.run === undefined) {
-		return open;
-	}
-	for (const { callId, status, taskId } of live.tools ?? []) {
-		const call = Object.hasOwn(calls, callId) ? calls[callId] : undefined;
-		if (call !== undefined && call.answer === undefined && call.task === taskId && status !== "done") {
-			open.set(callId, call);
-		}
-	}
-	return open;
+	const open = keptOf(calls, live).filter(({ call, goesOn }) => goesOn && call.answer === undefined);
+	return new Map(open.map(({ id, call }) => [id, call]));
 }
 
-/** The tasks of the calls a message closed (`closing`) that still go on, by the call's id: they are to be told. */
+/** The calls a message closed (`closing`) that still go on, by their id: they are to be told. */
 export function closedCalls<Call extends WaitingCall>(
 	calls: Calls<Call> | undefined,
 	live: LiveState | undefined,
-): [string, TaskId][] {
-	const slots = (live?.run === undefined ? undefined : live.tools) ?? [];
-	return slots.flatMap(({ callId, status, taskId }) => {
-		const call = calls !== undefined && Object.hasOwn(calls, callId) ? calls[callId] : undefined;
-		return call?.answer === WROTE && call.task === taskId && status !== "done"
-			? [[callId, call.task] satisfies [string, TaskId]]
-			: [];
-	});
+): [string, Call][] {
+	const closed = keptOf(calls, live).filter(({ call, goesOn }) => goesOn && call.answer === WROTE);
+	return closed.map(({ id, call }) => [id, call]);
 }
+
+/** Whether the turn whose round is `live` ends with it: a message read apart closed a card of it, when nothing else went on. */
+export const endsTurn = (calls: Calls<WaitingCall> | undefined, live: LiveState | undefined): boolean =>
+	keptOf(calls, live).some(({ call }) => call.apart === "ends");
+
+type TurnEnd = TaskDefinition<null, { phase: "end" }, AfterToolsDecision, object>;
+
+/** The task that ends such a turn after its round, whatever its other calls gave: all but its name. */
+export const turnEnd: Omit<TurnEnd, "name"> = {
+	version: 1,
+	initial: () => ({ phase: "end" }),
+	phases: {
+		end: (_task, runtime, context) =>
+			runtime.commit(
+				() => ({ status: "terminal", outcome: { status: "completed", result: { terminate: true } } }),
+				context,
+			),
+	},
+	abort: (_task, runtime, context) =>
+		runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
+};
+
+/** The hook that has `task`, a `turnEnd`, end such a turn, `kept` reading the calls of a conversation. */
+export const endingTurn = (
+	task: Task<null, { phase: "end" }, AfterToolsDecision, object>,
+	kept: (api: HookApi, context: Context) => Promise<{ readonly calls?: Calls<WaitingCall> } | undefined>,
+) =>
+	hook(GenerationTask, {
+		async afterTools(_answer, _results, api, context) {
+			const live = await api.snapshot(LiveDoc, api.conversationId, context);
+			return endsTurn((await kept(api, context))?.calls, live) ? { tasks: [hookTask(task, null)] } : undefined;
+		},
+	});
+
+/** What became of the card of a call that would ask (`keepWaiting`). */
+export type Keeping = "open" | "written" | "closed" | "apart";
 
 /**
  * Inside `tx`, keep call `call` of conversation `id` in `doc` as `record` says, once however often it is told, and say
- * it is `open`, or `closed` by a message since. `written` when a message waits already: it was written without seeing
- * the card, so the call is not kept and nobody is asked.
+ * it is `open`, or `closed` by a message since, `apart` for one the turn does not read. `written` when a message waits
+ * already: it was written without seeing the card, so the call is not kept and nobody is asked.
  */
 export async function keepWaiting<Call extends WaitingCall>(
 	tx: Tx,
@@ -68,12 +120,15 @@ export async function keepWaiting<Call extends WaitingCall>(
 	doc: Draft<{ calls?: Record<string, Call> }>,
 	call: string,
 	record: Call,
-): Promise<"open" | "written" | "closed"> {
+): Promise<Keeping> {
 	const [live, inbox] = await Promise.all([tx.doc(LiveDoc, id), tx.doc(InboxDoc, id)]);
 	const calls = plain(doc.calls ?? {}) as Record<string, Call>;
 	const kept = Object.hasOwn(calls, call) ? calls[call] : undefined;
 	if (kept?.task === record.task) {
-		return kept.answer === WROTE ? "closed" : "open";
+		if (kept.answer !== WROTE) {
+			return "open";
+		}
+		return kept.apart === undefined ? "closed" : "apart";
 	}
 	if (inbox.items.some((item) => item.mode !== "write")) {
 		return "written";
@@ -87,22 +142,23 @@ export async function keepWaiting<Call extends WaitingCall>(
 
 /**
  * Inside `tx`, the calls kept in `doc` that wait in conversation `id`, for a message written back: `close` closes them
- * with it. Their tasks are told after the commit (`closedCalls`).
+ * with it, saying what becomes of the turn when it does not read it. Their tasks are told after the commit
+ * (`closedCalls`).
  */
 export async function closing(
 	tx: Tx,
 	id: ConversationId,
 	doc: Draft<{ calls?: Record<string, WaitingCall> }>,
-): Promise<{ waiting: string[]; close(): void }> {
+): Promise<{ waiting: string[]; close(apart?: Apart): void }> {
 	const live = await tx.doc(LiveDoc, id);
 	const waiting = [...openCalls(plain(doc.calls ?? {}) as Calls<WaitingCall>, live as LiveState).keys()];
 	return {
 		waiting,
-		close() {
+		close(apart) {
 			for (const call of waiting) {
 				const kept = doc.calls?.[call];
 				if (kept !== undefined) {
-					kept.answer = WROTE;
+					Object.assign(kept, { answer: WROTE, ...(apart === undefined ? {} : { apart }) });
 				}
 			}
 		},

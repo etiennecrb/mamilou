@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { type Conversation, type ConversationId, type Harness, LiveDoc, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
-import { closedCalls, closing, keepWaiting, openCalls, WROTE } from "../../shared/waiting-calls.ts";
+import { closedCalls, closing, type Keeping, keepWaiting, openCalls, WROTE } from "../../shared/waiting-calls.ts";
 import { allowTool } from "./allowances.ts";
 import type { ApprovalsNeeds, Asking } from "./approvals-needs.ts";
 import { ANSWERED, type AnsweredData, type ApprovalAnswer, type AskedCall, AskedCalls } from "./cards.ts";
@@ -31,7 +31,7 @@ export function decisions({ harness, now, rules, withheld, answered }: Decisions
 	}
 
 	/** Keep the card of `call`, unless it is kept already or a message waits (`GateDeps`). */
-	async function asked(call: Asking): Promise<"open" | "written" | "closed"> {
+	async function asked(call: Asking): Promise<Keeping> {
 		const { conversation: id, call: callId, ...record } = call;
 		return harness.commit(async (tx) => keepWaiting(tx, id, await tx.doc(AskedCalls, id), callId, record), context);
 	}
@@ -124,7 +124,12 @@ export function decisions({ harness, now, rules, withheld, answered }: Decisions
 		if (closed.length > 0) {
 			const wrote = { answer: "refuse", by: "" } as const;
 			await harness.commit(
-				(tx) => Promise.all(closed.map(([call, task]) => tx.signal(task, Decision, call, wrote))),
+				(tx) =>
+					Promise.all(
+						closed.map(([call, { task, apart }]) =>
+							tx.signal(task, Decision, call, { ...wrote, apart: apart !== undefined }),
+						),
+					),
 				context,
 			);
 		}

@@ -306,11 +306,15 @@ test("a wrong call is refused before anybody is asked, and a no reaches the mode
 	});
 });
 
-/** Writes `text` back instead of an answer, as the app does: the open cards close in the commit of the message. */
-async function writeBack(it: Garden, text: string) {
+/**
+ * Writes `text` back instead of an answer, as the app does: the open cards close in the commit of the message, which the
+ * turn reads, or which starts a run of its own when it is to be read `apart`.
+ */
+async function writeBack(it: Garden, text: string, apart?: "goesOn" | "ends") {
 	const reply = await it.harness.commit(async (tx) => {
-		(await it.cards.closing(tx, it.conversation.id))?.close();
-		const input = { type: "input", content: text, requestId: `back:${text}`, whenBusy: "steer" } as const;
+		(await it.cards.closing(tx, it.conversation.id)).close(apart);
+		const whenBusy = apart === undefined ? "steer" : "followUp";
+		const input = { type: "input", content: text, requestId: `back:${text}`, whenBusy } as const;
 		return it.conversation.admit(tx, input);
 	}, context);
 	return it.harness.submission(reply, context);
@@ -344,6 +348,53 @@ test("an app stopped just after a message closed a card ends its call when it st
 		await idle(it);
 		assert.deepEqual([it.did, it.read.length], [[], 2]);
 		assert.match((await textsOf(it))[0] ?? "", /^The person wrote back/);
+	});
+});
+
+/** The messages the model read last of request `index`, up to the person's, as their text. */
+const readAt = (it: Garden, index: number) => {
+	const last = it.read[index]?.findLast((message) => message.role === "user");
+	return last?.role === "user" ? contentText(last.content) : undefined;
+};
+
+test("a message read apart ends the turn at rest with no other request, a call that is done beside, and comes next", async () => {
+	for (const restarts of [false, true]) {
+		await garden([calls(["roses"], ["peas"]), DONE], {}, async (it) => {
+			const asked = await ask(it, 2);
+			assert.equal(await it.cards.decide(it.conversation, "water-1", "water", "once", undefined, ANN), "sent");
+			await until(async () => (await results(it)).length === 1, "the call allowed");
+			await writeBack(it, "Never mind", "ends");
+			await (restarts ? it.restart() : it.cards.wake(it.conversation.id));
+			await idle(it);
+			assert.deepEqual(it.did, [`${ANN}: peas`]);
+			assert.equal(it.read.length, 2, "the turn's one request, then the message's own");
+			assert.equal(readAt(it, 1), "Never mind");
+			const texts = Object.fromEntries((await results(it)).map(({ call, text }) => [call, text]));
+			assert.match(texts["water-0"] ?? "", /^Someone wrote instead of answering.*comes after this turn\.$/);
+			if (!restarts) {
+				const settled = await asked.wait(context);
+				const [calling] = (await entriesOf(it)).filter(({ kind }) => kind === "pi.assistant");
+				assert.equal(settled.type === "input" && settled.status === "done" && settled.answer, calling?.id);
+			}
+		});
+	}
+});
+
+test("a message read apart waits for the end of a turn that goes on with another call", async () => {
+	const release = Promise.withResolvers<void>();
+	await garden([calls(["roses"], ["peas"]), DONE, DONE], { hold: release.promise }, async (it) => {
+		await ask(it, 2);
+		await it.cards.decide(it.conversation, "water-1", "water", "once", undefined, ANN);
+		await until(() => it.did.length === 1, "the call allowed");
+		await writeBack(it, "Never mind", "goesOn");
+		await it.cards.wake(it.conversation.id);
+		release.resolve();
+		await idle(it);
+		assert.deepEqual(
+			[0, 1, 2].map((index) => readAt(it, index)),
+			["Water the garden", "Water the garden", "Never mind"],
+		);
+		assert.ok((await textsOf(it)).some((text) => text.startsWith("Someone wrote instead of answering")));
 	});
 });
 

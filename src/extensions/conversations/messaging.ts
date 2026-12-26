@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { FileStore } from "../../shared/file-store.ts";
 import type { Language } from "../../shared/language.ts";
+import { plain } from "../../shared/stored.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
@@ -37,6 +38,9 @@ export const steerRequest = (id: SubmissionId) => `steer:${id}`;
 
 /** A message from the composer: its text, and its files, by hash and the name each was picked under. */
 export type OutgoingMessage = { text: string; files: readonly { sha: string; name: string }[] };
+
+/** The cards a turn waits on, for an input written instead of an answer: how they close, and how it is then admitted. */
+type ClosingCards = { close(): void; whenBusy: "steer" | "followUp" };
 
 /** What the messenger works with: the open Harness and stored files, the model, and what the agent knows of a chat. */
 type MessengerDeps = Pick<
@@ -150,14 +154,14 @@ export function messenger(deps: MessengerDeps) {
 	/**
 	 * Inside a commit, before its first table write, place input `requestId` in conversation `conversation`: what the
 	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told.
-	 * The cards the turn under way waits on close (`cards`), and the input goes to that turn, which reads it once their
-	 * calls ended.
+	 * The cards the turn under way waits on close (`cards`): that turn reads the input once their calls ended, or the
+	 * input starts a run of its own after it (`openCards`).
 	 */
 	async function place(
 		tx: Tx,
 		conversation: Conversation,
 		{ content, saw }: Framing,
-		{ cards, ...input }: { requestId: string; entry: InputEntry; cards?: { close(): void } },
+		{ cards, ...input }: { requestId: string; entry: InputEntry; cards?: ClosingCards },
 	): Promise<SubmissionId> {
 		await saw(tx);
 		const sent = { type: "input", content, ...input } as const;
@@ -165,7 +169,29 @@ export function messenger(deps: MessengerDeps) {
 			return conversation.admit(tx, sent);
 		}
 		cards.close();
-		return conversation.admit(tx, { ...sent, whenBusy: "steer" });
+		return conversation.admit(tx, { ...sent, whenBusy: cards.whenBusy });
+	}
+
+	/**
+	 * Inside a commit, before its first table write, the cards the turn under way in conversation `id` waits on, for
+	 * input `entry`, written instead of an answer. The turn reads it (`steer`) when it is of the person that turn is for.
+	 * Another's must not run with that person's rights, nor on their budget: it starts a run of its own next
+	 * (`followUp`), as does anyone's in the family's own run. `undefined` when no card is open.
+	 */
+	async function openCards(
+		tx: Tx,
+		id: ConversationId,
+		entry: InputEntry | undefined,
+	): Promise<(ClosingCards & { rests: boolean }) | undefined> {
+		const cards = await deps.cards.open(tx, id);
+		if (cards === undefined) {
+			return undefined;
+		}
+		const first = (await tx.doc(LiveDoc, id)).run?.first;
+		const whose = threadOwner(await tx.doc(Thread, id));
+		const started = first === undefined ? undefined : await tx.entry(first);
+		const apart = payerOf(started, whose) !== payerOf(entry, whose);
+		return { rests: cards.rests, close: () => cards.close(apart), whenBusy: apart ? "followUp" : "steer" };
 	}
 
 	/** Submission `id` of conversation `conversation`, which a commit has just admitted. */
@@ -243,7 +269,7 @@ export function messenger(deps: MessengerDeps) {
 				}
 			}
 			// A turn at rest on its cards is judged as one that ended: none of its steps goes on.
-			const cards = await deps.cards.open(tx, conversation.id);
+			const cards = await openCards(tx, conversation.id, { kind: MESSAGE, data });
 			const idle = cards?.rests === true || (await tx.doc(LiveDoc, conversation.id)).run === undefined;
 			const limit = idle || cards !== undefined ? await limits.refusalIn(tx, conversation.id, person) : undefined;
 			if (limit !== undefined && idle) {
@@ -292,7 +318,7 @@ export function messenger(deps: MessengerDeps) {
 		const { requestId, text, entry } = decision;
 		const admitted = await harness.commit(
 			async (tx) =>
-				place(tx, conversation, framing, { requestId, entry, cards: await deps.cards.open(tx, conversation.id) }),
+				place(tx, conversation, framing, { requestId, entry, cards: await openCards(tx, conversation.id, entry) }),
 			context,
 		);
 		await deps.cards.closed(conversation.id);
@@ -308,7 +334,8 @@ export function messenger(deps: MessengerDeps) {
 	 * left it queued, it starts one at once. The withdrawn follow-up gets no notice (`explainUnanswered`). "gone" when
 	 * the message is no longer a queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to
 	 * `person`, who pressed) while a limit keeps its writer's from the model: it stays queued, for the run's end to judge
-	 * (`withdrawQueued`).
+	 * (`withdrawQueued`). In a turn that waits on cards, it is what its writer writes instead of an answer, whoever moved
+	 * it up: one that starts a run of its own (`openCards`) stays a follow-up, the first of the queue.
 	 */
 	async function steer(
 		conversation: Conversation,
@@ -337,12 +364,16 @@ export function messenger(deps: MessengerDeps) {
 			}
 			// Out of the queue before the steer goes in: with no run under way, the queue is what the steer's run takes up.
 			items.splice(index, 1);
-			// Read now, it is what the person writes instead of answering the cards the turn waits on.
-			(await deps.cards.open(tx, conversation.id))?.close();
+			const cards = await openCards(tx, conversation.id, entry);
+			cards?.close();
+			const whenBusy = cards?.whenBusy ?? "steer";
 			const again = { type: "input", content, requestId, ...(entry === undefined ? {} : { entry }) } as const;
-			const steer = await conversation.admit(tx, { ...again, whenBusy: "steer" });
+			const moved = await conversation.admit(tx, { ...again, whenBusy });
+			if (whenBusy === "followUp") {
+				items.unshift(...plain(items.splice(-1)));
+			}
 			tx.settleSubmission(id, { status: "unanswered", reason: "aborted" });
-			return steer;
+			return moved;
 		}, context);
 		await deps.cards.closed(conversation.id);
 		if (admitted === undefined) {
