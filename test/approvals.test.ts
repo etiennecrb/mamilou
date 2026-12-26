@@ -5,13 +5,14 @@ import "./instance.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { contentText } from "@earendil-works/pi-ai";
+import { type AssistantMessage, contentText } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Conversation, InboxState, LiveState } from "@earendil-works/pi-durable";
 import { type Agent, context, openAgent } from "../src/agent/agent.ts";
 import { isBusy, withAsked } from "../src/agent/open-cards.ts";
 import { ANSWERED, type AnsweredData } from "../src/extensions/approvals/cards.ts";
 import { RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
+import { NOTICE } from "../src/extensions/conversations/steps.ts";
 import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
 import { byOf, viewState } from "../src/extensions/conversations/transcript.ts";
 import { Entries } from "../src/ui/chat.tsx";
@@ -30,6 +31,8 @@ const pushed: { device: string; urgency: string | null; body: string }[] = [];
 const realFetch = globalThis.fetch;
 /** What a search for pictures waits for, in a round that goes on beside its card. */
 let searching = Promise.resolve();
+/** What each notification waits for before it is sent. */
+let pushing = Promise.resolve();
 globalThis.fetch = async (input, init) => {
 	const device = String(input);
 	if (device.startsWith("https://commons.wikimedia.org/")) {
@@ -43,6 +46,7 @@ globalThis.fetch = async (input, init) => {
 	if (!device.startsWith(ENDPOINT)) {
 		return realFetch(input, init);
 	}
+	await pushing;
 	const { notification } = decrypt(Buffer.from(init?.body as Uint8Array));
 	pushed.push({
 		device: device.slice(ENDPOINT.length),
@@ -63,6 +67,8 @@ type Me = ReturnType<Agent["as"]>;
 
 /** The requests of the conversations' turns to the model since `asking` opened its app. */
 let requests = 0;
+/** The recaps asked for since then: the text of each request. */
+const recaps: string[] = [];
 
 /** The app with the notes' changes on Ask, whose model answers a message with the round `rounds` has for it. */
 async function asking(
@@ -71,7 +77,11 @@ async function asking(
 ): Promise<void> {
 	pushed.length = 0;
 	requests = 0;
-	const heard = (instructions: string) => {
+	recaps.length = 0;
+	const heard = (instructions: string, text: string) => {
+		if (instructions === RECAP_PROMPT) {
+			recaps.push(text);
+		}
 		requests += [TITLE_PROMPT, RECAP_PROMPT].includes(instructions) ? 0 : 1;
 	};
 	const agent = await openAgent(undefined, scriptedModels(rounds, heard));
@@ -368,6 +378,7 @@ test("a turn asks on while another person's message waits for it to end, and not
 				assert.match(bread, /^The person wrote again meanwhile/);
 				assert.match(room, /^The person wrote again meanwhile/);
 				assert.deepEqual(await asked(), []);
+				await conversation.abort(context);
 				return;
 			}
 			await until(async () => (await listed(me, conversation.id)).waiting, "the cards of the next round");
@@ -434,6 +445,145 @@ test("Send now never puts another person's message in a turn at work: it has its
 		assert.equal(kinds[kinds.lastIndexOf("conversations.message") - 1], "pi.assistant", "after the answer");
 		// At rest, the one left behind can end the turn, whoever's it is.
 		assert.match((await waitingFor(me, conversation)).html, /\/queue\/\d+\/steer/);
+		await conversation.abort(context);
+	});
+});
+
+/** An answer the provider fails to give, and that is not asked for again. */
+const fails = fauxAssistantMessage("", { stopReason: "error", errorMessage: "Told to fail." });
+
+test("another person's message has its turn once the one it waited for fails, which each hears of, and not once stopped", async () => {
+	const milk = fauxToolCall(EDIT, { note: "Shopping", append: "- [ ] milk" }, { id: "milk" });
+	for (const closes of [true, false]) {
+		const held = Promise.withResolvers<void>();
+		searching = held.promise;
+		const first = fauxAssistantMessage(closes ? [search, milk] : [search], { stopReason: "toolUse" });
+		const rounds = { "add milk": [first, fails], "Zoe: add soap": writes("soap", "Shopping", "soap") };
+		await asking(rounds, async (agent, me) => {
+			const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+			await me.push.add({ endpoint: `${ENDPOINT}owner`, ...KEYS }, "en", "https://mamilou.example");
+			await zoe.push.add({ endpoint: `${ENDPOINT}zoe`, ...KEYS }, "fr", "https://mamilou.example");
+			if (closes) {
+				await until(
+					async () => (await me.asked(conversation.id))["approvals.waiting"]?.calls?.milk !== undefined,
+					"it",
+				);
+			} else {
+				await me.send(conversation, { text: "and bread", files: [] }, "approvals-own", "en");
+			}
+			await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-left", "fr");
+			held.resolve();
+			await until(async () => (await listed(me, conversation.id)).waiting, "the card of the other turn");
+			assert.equal(await turnOf(conversation), ZOE);
+			await until(() => pushed.length === 2, "the notifications");
+			await sleep(200);
+			assert.deepEqual(
+				pushed.map(({ device, body }) => [device, body]),
+				[
+					["owner", "Something went wrong, try again later."],
+					["zoe", "Attend ta réponse"],
+				],
+			);
+			const { items } = await waitingFor(me, conversation);
+			assert.deepEqual(
+				items.map((item) => (item.mode === "write" ? undefined : byOf(item.entry))),
+				closes ? [] : [OWNER],
+				"their own starts nothing by itself",
+			);
+			const entries = await entriesOf(conversation);
+			assert.ok(!entries.some(({ kind }) => kind === NOTICE), "the failed answer says it, and nothing else does");
+			assert.equal(requests, 3);
+			assert.equal(await me.approve(conversation, "soap", EDIT, "refuse"), "sent");
+			await conversation.waitForIdle(context);
+			assert.deepEqual((await waitingFor(me, conversation)).items, [], "and goes after the next turn");
+			const read = (await entriesOf(conversation)).filter(({ model }) => model?.some(({ role }) => role === "user"));
+			assert.deepEqual(read.map(byOf), closes ? [OWNER, ZOE] : [OWNER, ZOE, OWNER]);
+		});
+	}
+
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	await asking({ "add milk": fauxAssistantMessage([search], { stopReason: "toolUse" }) }, async (agent, me) => {
+		const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+		await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-stopped", "en");
+		await conversation.abort(context);
+		await conversation.waitForIdle(context);
+		await until(async () => (await entriesOf(conversation)).some(({ kind }) => kind === NOTICE), "why it is gone");
+		assert.deepEqual((await waitingFor(me, conversation)).items, []);
+		assert.equal(requests, 1, "a stop withdraws it");
+	});
+});
+
+test("a message that has its turn after a failed one is recapped in the language it was sent in, not its writer's device's", async () => {
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	const looks = fauxAssistantMessage([search], { stopReason: "toolUse" });
+	const twice = fauxAssistantMessage([search, { ...search, id: "again" }], { stopReason: "toolUse" });
+	await asking({ "add milk": [looks, fails], "Zoe: add soap": twice }, async (agent, me) => {
+		const { zoe, theirs } = await atWork(agent, me, "add milk");
+		await zoe.push.add({ endpoint: `${ENDPOINT}zoe`, ...KEYS }, "en", "https://mamilou.example");
+		await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-recap", "fr");
+		held.resolve();
+		await until(() => recaps.length > 0, "the recap");
+		assert.match(recaps[0] ?? "", /^Language: French/);
+	});
+});
+
+test("another person's message left by a turn that failed just before a restart has its turn after it", async () => {
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	const told = Promise.withResolvers<void>();
+	const looks = fauxAssistantMessage([search], { stopReason: "toolUse" });
+	let id: Conversation["id"] | undefined;
+	try {
+		await asking({ "add milk": [looks, fails] }, async (agent, me) => {
+			const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+			id = conversation.id;
+			await me.push.add({ endpoint: `${ENDPOINT}owner`, ...KEYS }, "en", "https://mamilou.example");
+			pushing = told.promise;
+			await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-restart", "en");
+			held.resolve();
+			await conversation.waitForIdle(context);
+			await sleep(200);
+			assert.equal((await waitingFor(me, conversation)).items.length, 1, "it goes once the failure was told");
+		});
+	} finally {
+		pushing = Promise.resolve();
+		told.resolve();
+	}
+	await asking({ "Zoe: add soap": writes("soap", "Shopping", "soap") }, async (_agent, me) => {
+		assert.ok(id !== undefined);
+		const conversation = await me.get(id);
+		assert.ok(conversation);
+		await until(async () => (await me.asked(conversation.id))["approvals.waiting"]?.calls?.soap !== undefined, "it");
+		assert.equal(await turnOf(conversation), ZOE);
+		assert.equal(requests, 1);
+		await conversation.abort(context);
+	});
+});
+
+test("a turn a restart carries on, and that fails then, tells its writer before another person's message has its turn", async () => {
+	const never = new Promise<AssistantMessage>(() => {});
+	let id: Conversation["id"] | undefined;
+	await asking({ "add milk": never }, async (agent, me) => {
+		const { zoe, conversation, theirs } = await atWork(agent, me, "add milk");
+		id = conversation.id;
+		await me.push.add({ endpoint: `${ENDPOINT}owner`, ...KEYS }, "en", "https://mamilou.example");
+		await zoe.send(theirs, { text: "add soap", files: [] }, "approvals-carried", "en");
+	});
+	const rounds = { "add milk": fails, "Me: add milk": fails, "Zoe: add soap": writes("soap", "Shopping", "soap") };
+	await asking(rounds, async (_agent, me) => {
+		assert.ok(id !== undefined);
+		const conversation = await me.get(id);
+		assert.ok(conversation);
+		await until(async () => (await me.asked(conversation.id))["approvals.waiting"]?.calls?.soap !== undefined, "it");
+		assert.equal(await turnOf(conversation), ZOE);
+		await sleep(200);
+		assert.deepEqual(
+			pushed.filter(({ device }) => device === "owner").map(({ body }) => body),
+			["Something went wrong, try again later."],
+		);
+		assert.ok(!(await entriesOf(conversation)).some(({ kind }) => kind === NOTICE));
 		await conversation.abort(context);
 	});
 });

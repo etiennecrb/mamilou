@@ -681,6 +681,39 @@ async function toldOnce(count: number): Promise<string[]> {
 	return pushed.map(({ device }) => device).toSorted();
 }
 
+test("a run of the family's that fails leaves whoever wrote in it meanwhile a turn of their own", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	const looks = fauxAssistantMessage([fauxToolCall("find_images", { query: "fair" }, { id: "find" })], {
+		stopReason: "toolUse",
+	});
+	const fails = fauxAssistantMessage("", { stopReason: "error", errorMessage: "Told to fail." });
+	const agent = await openAgent(clock, scriptedModels({ "Is the fair open?": [looks, fails] }));
+	try {
+		const id = await approvedRoutine(agent, "Is the fair open?", true);
+		await devices(agent);
+		await agent.as(OWNER).routines.runNow(id);
+		const at = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+		const you = agent.as(OTHER);
+		const run = await you.get(at);
+		assert.ok(run);
+		await until(async () => (await run.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items.length > 2, "its round");
+		await you.send(run, { text: "What is this?", files: [] }, "family-failed", "en");
+		held.resolve();
+		assert.deepEqual(await toldOnce(2), ["mine", "yours"], "the failure, and the answer");
+		const { items } = await run.entries({ order: "ascending" }, 50, undefined, BACKGROUND_CONTEXT);
+		assert.deepEqual(
+			items.filter(({ kind }) => /^pi\.assistant$|message$|notice$/.test(kind)).map(({ kind }) => kind),
+			["routines.message", "pi.assistant", "pi.assistant", "conversations.message", "pi.assistant"],
+		);
+		assert.equal((await runsOf(agent, id))[0]?.state, "failed");
+	} finally {
+		searching = undefined;
+		await agent.close();
+	}
+});
+
 test("a run whose question is answered while it still works tells its person once, and is recapped once", async () => {
 	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
 	const held = Promise.withResolvers<void>();

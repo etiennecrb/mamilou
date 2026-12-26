@@ -178,9 +178,9 @@ type WithholdingDeps = Pick<ConversationsNeeds, "messages" | "limits" | "owner">
 
 export function withholding({ harness, now, limits, owner, messages }: WithholdingDeps) {
 	/**
-	 * Before an input goes to conversation `conversation`: the inputs a failed run left queued there, which its run would
-	 * place first, are judged as a run's end judges them (`withdrawLeftovers`), so a capped person's never reaches the
-	 * model. Nothing to do, and no commit, for a conversation with nothing queued.
+	 * Before an input goes to conversation `conversation`, a queued one included: the inputs a failed run left there, which
+	 * its run would place first, or its end next, are judged as a run's end judges them (`withdrawLeftovers`), so a capped
+	 * person's never reaches the model. Nothing to do, and no commit, for a conversation with nothing queued.
 	 */
 	async function judgeLeftovers(conversation: Conversation): Promise<void> {
 		const items = (await harness.snapshot(InboxDoc, conversation.id, context))?.items ?? [];

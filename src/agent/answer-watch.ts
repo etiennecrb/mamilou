@@ -28,7 +28,7 @@ import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { offersRunTools, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
-import { entriesOf, entryOf, firstEntry } from "../shared/scan.ts";
+import { entriesOf, entryOf } from "../shared/scan.ts";
 import { oneLine, PREVIEW_MAX } from "../shared/text.ts";
 import { messages } from "./messages.ts";
 import type { OpenCards } from "./open-cards.ts";
@@ -61,11 +61,46 @@ type AnswerWatchDeps = {
 export function answerWatch(deps: AnswerWatchDeps) {
 	const { harness, owner, threadOf, titleOf, recapTurn, logFailure, cards } = deps;
 	const { readers, notify } = deps.notifications;
-	// Submissions whose outcome is being watched, so a retried POST does not watch (and report, and recap) twice.
-	const watched = new Set<SubmissionId>();
+	// Submissions whose outcome is being watched, so a retried POST does not watch (and report, and recap) twice, with
+	// the language it was sent in, when it was sent from a page.
+	const watched = new Map<SubmissionId, Language | undefined>();
 	// Those whose outcome someone who answered a card hears too, by submission and person.
 	const heard = new Set<string>();
+	// What each watch still has to say, by its submission.
+	const telling = new Map<SubmissionId, Set<Promise<void>>>();
 	cards.onRest((id) => void notifyRest(id));
+
+	/** Once submission `submission` ends, have `tell` say so; `over` runs last, whether it did or failed. */
+	function onEnd(
+		submission: Submission,
+		tell: (settled: SettledSubmissionRecord) => Promise<void>,
+		over: () => void,
+	): void {
+		const { id } = submission;
+		const others = telling.get(id) ?? new Set();
+		telling.set(id, others);
+		const told = submission
+			.wait(context)
+			.then(tell)
+			.catch((error) => logFailure("waiting for an answer failed", error))
+			.finally(() => {
+				over();
+				others.delete(told);
+				if (others.size === 0) {
+					telling.delete(id);
+				}
+			});
+		others.add(told);
+	}
+
+	/** Settles once all there is to say of how submissions `ids` ended was said. */
+	async function reported(ids: readonly SubmissionId[]): Promise<void> {
+		await Promise.all(ids.flatMap((id) => [...(telling.get(id) ?? [])]));
+	}
+
+	/** The language `person` waits for submission `id` in: that of the page they sent it from, else of their device. */
+	const languageFor = async (id: SubmissionId, person: string): Promise<Language> =>
+		watched.get(id) ?? (await languageOf(person));
 
 	/**
 	 * Once a message is answered, tell `person`, who sent it, and recap the turn; if it gets no answer, say why, and tell
@@ -81,12 +116,12 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (watched.has(submission.id)) {
 			return;
 		}
-		watched.add(submission.id);
-		void submission
-			.wait(context)
-			.then((settled) => report(conversation, settled, text, language, person))
-			.catch((error) => logFailure("waiting for an answer failed", error))
-			.finally(() => watched.delete(submission.id));
+		watched.set(submission.id, language);
+		onEnd(
+			submission,
+			(settled) => report(conversation, settled, text, language, person),
+			() => watched.delete(submission.id),
+		);
 	}
 
 	/** Say how message `text` of `person` ended, as `settled`, and recap its turn (`watchAnswer`). */
@@ -197,11 +232,11 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		// The first to answer a card of a run has it recapped, as a message's writer has theirs.
 		const reports = isRun && !watched.has(submission.id);
 		if (reports) {
-			watched.add(submission.id);
+			watched.set(submission.id, undefined);
 		}
-		void submission
-			.wait(context)
-			.then(async (settled) => {
+		onEnd(
+			submission,
+			async (settled) => {
 				if (isRun && offersRunTools(await harness.snapshot(AgentDoc, conversation.id, context))) {
 					return;
 				}
@@ -212,14 +247,14 @@ export function answerWatch(deps: AnswerWatchDeps) {
 				const answer = settled.type === "input" && settled.status === "done" ? settled.answer : undefined;
 				const stopped = answer === undefined ? undefined : await limitAfter(conversation, answer, context);
 				await notifyTurn(conversation, settled, person, stopped);
-			})
-			.catch((error) => logFailure("waiting for an answer failed", error))
-			.finally(() => {
+			},
+			() => {
 				heard.delete(key);
 				if (reports) {
 					watched.delete(submission.id);
 				}
-			});
+			},
+		);
 	}
 
 	/**
@@ -288,12 +323,14 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			);
 			return steered === undefined ? t(language, "noticeAborted", { preview: oneLine(text, PREVIEW_MAX) }) : undefined;
 		}
-		if (settled.reason === "model_error") {
-			// Usually the failed answer is already in the transcript with its error; don't repeat it.
-			const last = await firstEntry(conversation, {}, context);
-			const answer = last?.kind === "pi.assistant" ? firstMessage(last, "assistant") : undefined;
-			if (answer?.stopReason === "error") {
-				return undefined;
+		if (settled.reason === "model_error" && settled.entry !== undefined) {
+			// Usually the failed answer is already in the transcript with its error; don't repeat it. Another person's run may
+			// have started since.
+			const after = { order: "ascending", minEntryId: settled.entry } as const;
+			for await (const entry of entriesOf(conversation, after, context)) {
+				if (firstMessage(entry, "assistant")?.stopReason === "error") {
+					return undefined;
+				}
 			}
 		}
 		console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
@@ -406,5 +443,5 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		return false;
 	}
 
-	return { watchAnswer, watchAnswered, watchResumed, explainUnanswered };
+	return { watchAnswer, watchAnswered, watchResumed, explainUnanswered, reported, languageFor };
 }
