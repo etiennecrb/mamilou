@@ -2,8 +2,10 @@
 // and a result held to its size.
 
 import { RE2JS } from "re2js";
-import { NoteError, quote } from "../extensions/notes/note-names.ts";
-import { unaccented } from "./text.ts";
+import { quote, unaccented } from "./text.ts";
+
+/** A pattern that cannot be searched, and why, in words the model reads. */
+export class PatternError extends Error {}
 
 /** A search's pattern, in characters, at most. */
 export const PATTERN_MAX = 500;
@@ -52,22 +54,22 @@ function patternFault(pattern: string, error: unknown): string {
  */
 export function searchPattern(pattern: string, fixed: boolean, caseSensitive: boolean, accents = true): RE2JS {
 	if (pattern === "") {
-		throw new NoteError("Give a pattern: the text, or the regular expression, to find.");
+		throw new PatternError("Give a pattern: the text, or the regular expression, to find.");
 	}
 	if (pattern.length > PATTERN_MAX) {
-		throw new NoteError(`A pattern is ${PATTERN_MAX} characters at most: yours has ${pattern.length}.`);
+		throw new PatternError(`A pattern is ${PATTERN_MAX} characters at most: yours has ${pattern.length}.`);
 	}
 	let compiled: RE2JS;
 	try {
 		const source = accents ? pattern : unaccented(pattern);
 		compiled = RE2JS.compile(fixed ? RE2JS.quote(source) : source, caseSensitive ? 0 : RE2JS.CASE_INSENSITIVE);
 	} catch (error) {
-		throw new NoteError(
+		throw new PatternError(
 			`The pattern ${quote(pattern)} cannot be searched: ${patternFault(pattern, error)}. The syntax is RE2's, as ripgrep's; give fixed for plain text.`,
 		);
 	}
 	if (compiled.programSize() > PATTERN_STEPS_MAX) {
-		throw new NoteError(
+		throw new PatternError(
 			`The pattern ${quote(pattern)} is too complex to search: its repeats make ${compiled.programSize()} steps, over ${PATTERN_STEPS_MAX}. Use + or * rather than large counts.`,
 		);
 	}

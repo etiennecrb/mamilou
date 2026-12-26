@@ -2,7 +2,8 @@ import type { Child } from "hono/jsx";
 import { type ConnectorSwitch, connectorCopy } from "../extensions/connectors/connector-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import type { ConversationCost } from "../extensions/usage/usage.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import {
 	ArrowUpIcon,
 	CheckIcon,

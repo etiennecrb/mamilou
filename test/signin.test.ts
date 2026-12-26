@@ -15,6 +15,7 @@ import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durabl
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_SIGN_IN_ADDRESS, devMcpConnection, devSignInFetch } from "../src/agent/dev-mcp.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { personalKeyPurpose, signInPurpose } from "../src/extensions/connectors/catalog-keys.ts";
@@ -28,7 +29,6 @@ import {
 import { signIns } from "../src/extensions/connectors/signin.ts";
 import { openDatabase } from "../src/extensions/conversations/threads.ts";
 import { personalMcpServer } from "../src/shared/mcp.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { sealer } from "../src/shared/seal.ts";
 import { notWhole, storedRevisions } from "./revisions.ts";
 

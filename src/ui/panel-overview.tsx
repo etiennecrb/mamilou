@@ -18,8 +18,9 @@ import {
 	notePath,
 } from "../extensions/notes/note-model.ts";
 import { type PlanStep, planOf } from "../extensions/plan/plan.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { isInlineImage } from "../shared/file-type.ts";
+import type { Language } from "../shared/language.ts";
 import { WEB_TOOLS, type WebSource, webSourcesOf } from "../shared/web.ts";
 import { extensionOf, FileTypeIcon, fileLink, fileUrl, formatBytes } from "./file-link.tsx";
 import {

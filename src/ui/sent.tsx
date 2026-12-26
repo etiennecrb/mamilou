@@ -22,7 +22,7 @@ import {
 	type RoutineDecisionData,
 	type RoutineMessageData,
 } from "../extensions/routines/routines.ts";
-import type { Language } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { withoutContext } from "../shared/text.ts";
 import { approvalLine } from "./approval.tsx";
 import { ScreenMessageBubble } from "./apps.tsx";

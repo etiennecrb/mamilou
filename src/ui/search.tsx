@@ -1,7 +1,8 @@
 // The global search: its dialog, which every page has, and the results its input fetches (`/search`) as the person
 // types, which app/search.js moves through with the arrows and opens.
 import type { SearchGroup, SearchIconName, SearchResult, SearchResults } from "../agent/search.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { dayOf } from "./dates.ts";
 import { Dialog } from "./dialog.tsx";
 import {

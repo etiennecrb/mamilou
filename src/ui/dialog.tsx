@@ -1,7 +1,8 @@
 // The dialog every confirmation and form opens in: Basecoat's, on a native <dialog> that app/dialogs.js opens and
 // closes.
 import type { Child } from "hono/jsx";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { XIcon } from "./icons.tsx";
 
 /**

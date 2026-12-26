@@ -23,7 +23,8 @@ import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../extensions/images/commons.
 import { MAP_TOOL, mapOf } from "../extensions/maps/map.ts";
 import { excerptDetailsOf, SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { WEB_TOOLS } from "../shared/web.ts";
 import { Activity, type StepDraw, type StepItem, type ToolResult } from "./activity.tsx";
 import type { Answer } from "./answer-toolbar.tsx";

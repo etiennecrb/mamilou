@@ -2,7 +2,8 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, type ConversationRecord, type Harness, LiveDoc } from "@earendil-works/pi-durable";
-import { type Language, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import type { NotesData } from "../notes/note-model.ts";
 import { notesChangedBy, projectNote } from "../notes/notes.ts";
 import { nameOf, People, pictureOf } from "../people/people.ts";

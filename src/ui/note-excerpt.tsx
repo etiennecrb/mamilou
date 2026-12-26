@@ -3,7 +3,8 @@
 import type { Child } from "hono/jsx";
 import { type ExcerptDetails, excerptOf, excerptText, withoutTitle } from "../extensions/notes/excerpt.ts";
 import { type NotesData, notePath } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { NotebookIcon } from "./icons.tsx";
 import { markdown } from "./markdown.ts";
 import { noteTitle } from "./note.tsx";

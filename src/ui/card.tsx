@@ -2,7 +2,8 @@
 // that asks them to allow or refuse something, and the record a closed one keeps.
 
 import type { Child } from "hono/jsx";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { CheckIcon } from "./icons.tsx";
 
 /**

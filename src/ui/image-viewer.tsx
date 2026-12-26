@@ -1,6 +1,7 @@
 // The page's one image viewer (app/viewer.js).
 
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FileIcon, ShareIcon, XIcon } from "./icons.tsx";
 
 /**

@@ -11,6 +11,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, defineDoc, defineDocFamily, Harness, type JsonObject } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { applyEdit, type NoteEdit } from "../src/extensions/notes/note-edit.ts";
 import { noteFromV1 } from "../src/extensions/notes/note-migrations.ts";
@@ -38,7 +39,6 @@ import {
 import { type Audience, FAMILY } from "../src/extensions/people/people.ts";
 import { peoplePrompt } from "../src/extensions/people/people-prompt.ts";
 import { SCHEDULE_PROPOSE_TOOL } from "../src/extensions/routines/routines.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { visible, visibleLine } from "../src/shared/text.ts";
 import { chat, DAY_MS, films, filmsOf, ME, notesAfter, OWNER, page, withHarness } from "./notes-fixture.ts";
 

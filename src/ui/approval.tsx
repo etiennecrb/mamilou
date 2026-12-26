@@ -3,7 +3,8 @@
 import type { ToolCall } from "@earendil-works/pi-ai";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { APPROVAL_LINES, type ApprovalData, type AutoAsked } from "../extensions/questions/ask.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { upTo, withHiddenShown } from "../shared/text.ts";
 import { OpenCard } from "./card.tsx";
 import { Fold } from "./fold.tsx";

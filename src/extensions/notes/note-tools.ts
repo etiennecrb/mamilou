@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { arr, bool, int, obj, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { plain } from "../../shared/stored.ts";
+import { quote } from "../../shared/text.ts";
 import { audienceOf, chatSource, Thread, threadState } from "../conversations/threads.ts";
 import { type Audience, People } from "../people/people.ts";
 import { type Anchors, type ExcerptDetails, excerptText, locateExcerpt, type Miss, SHOW_NOTE_TOOL } from "./excerpt.ts";
@@ -31,7 +32,7 @@ import {
 	type NoteState,
 	type NotesData,
 } from "./note-model.ts";
-import { NoteError, noteOf, numberOf, quote } from "./note-names.ts";
+import { NoteError, noteOf, numberOf } from "./note-names.ts";
 import { notesPrompt, noteText, projectPrompt } from "./note-prompt.ts";
 import { NOTE_SEARCH_PARAMETERS, searchNotes } from "./note-search.ts";
 import { editNotes, Notes, NotesSeen, notesFor, projectNote, readNotes, readVersions, seeNote } from "./notes.ts";

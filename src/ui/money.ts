@@ -1,7 +1,8 @@
 // How the interface writes what the family's usage costs: in US dollars, the currency of the models' catalog and of
 // the provider's console, to the cent, in the reader's language ("$4.20", "4,20 $"). Never tokens.
 
-import { type Language, locale, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import { type Language, locale } from "../shared/language.ts";
 
 /** An amount in dollars, to the cent: "$4.20", or in French "4,20 $". */
 export function moneyOf(amount: number, language: Language): string {

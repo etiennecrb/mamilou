@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_PANEL_HTML, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
 import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
 import { AppsDoc, SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
@@ -15,7 +16,6 @@ import { isPanelTool } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { createApp } from "../src/server/app.tsx";
 import { APP_PAGE_TYPE } from "../src/shared/mcp-connection.ts";
 import { keptScreenOf } from "../src/shared/mcp-screens.ts";
-import { buildModels } from "../src/shared/models.ts";
 
 const OWNER = "me@localhost";
 

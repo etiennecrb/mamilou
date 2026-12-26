@@ -8,7 +8,6 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { CREATE_MAX } from "../src/extensions/calendar/calendar-model.ts";
-import { FILE_MAX } from "../src/extensions/conversations/files.ts";
 import { SPECIAL_LIMITS, TRASH_DAYS } from "../src/extensions/notes/note-model.ts";
 import { LATE_MS } from "../src/extensions/routines/routines.ts";
 import {
@@ -21,6 +20,7 @@ import {
 	skillsExtension,
 } from "../src/extensions/skills/skills.ts";
 import { assistantName, messages, setAssistantName } from "../src/i18n.ts";
+import { FILE_MAX } from "../src/shared/file-size.ts";
 
 /** A skills folder holding `files`, by path from the folder. */
 async function skillsDir(files: Record<string, string | Uint8Array>): Promise<string> {

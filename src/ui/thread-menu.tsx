@@ -1,7 +1,8 @@
 // A conversation's menu, as its row in the sidebar and its own page's header have it.
 
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,

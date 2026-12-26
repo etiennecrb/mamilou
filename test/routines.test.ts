@@ -48,7 +48,7 @@ const {
 } = await import("../src/extensions/routines/routines.ts");
 const { clocks } = await import("../src/extensions/jobs/clocks.ts");
 const { routineChanges } = await import("../src/extensions/routines/routine-changes.ts");
-const { buildModels } = await import("../src/shared/models.ts");
+const { buildModels } = await import("../src/agent/build-models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 const { instantAt, nextDue, ruleOf, RoutineError } = await import("../src/extensions/routines/routine-rules.ts");
 const { routinesPrompt, routineText, routineDecisionText } = await import(

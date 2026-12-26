@@ -3,7 +3,7 @@
 // with what belonged to it: a project's library and its conversations' place in it.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { type Conversations, NotYours } from "../conversations/conversations.ts";
 import { Files } from "../conversations/files.ts";
 import { forEachThread, Thread, versionsOf } from "../conversations/threads.ts";
@@ -99,7 +99,7 @@ type NotebookDeps = {
 	ownThread: Conversations["ownThread"];
 	/** The same, for what everyone who reads it does. */
 	readThread: Conversations["readThread"];
-	/** Tidies a project's summary in the background (`describe.ts`). */
+	/** Tidies a project's summary in the background (`project-summary.ts`). */
 	tidyProject(note: number): void;
 };
 

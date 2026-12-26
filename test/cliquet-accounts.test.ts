@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_CLIQUET_URL, devCliquet, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import { cliquetAccounts } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
@@ -17,7 +18,6 @@ import { CliquetPeople, moveCliquetPerson } from "../src/extensions/cliquet-apps
 import { tokenPurpose } from "../src/extensions/cliquet-apps/cliquet-tokens.ts";
 import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
 import { bearerConnection } from "../src/shared/mcp-auth.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
 
 /**

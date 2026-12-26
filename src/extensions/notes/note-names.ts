@@ -1,15 +1,13 @@
 // How a note is named and found: its number, its title and other names, what a name may be, and the error that says
 // which note was meant or why an edit cannot be made.
 
-import { visibleLine } from "../../shared/text.ts";
+import { quote, visibleLine } from "../../shared/text.ts";
 import { NOTE_STATES, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData } from "./note-model.ts";
 
 export const ALIASES_MAX = 6;
 
 /** An edit that cannot be made, and why, in words shown as they are: to the model, or on the page. */
 export class NoteError extends Error {}
-
-export const quote = (text: string) => `"${text}"`;
 
 /** A note named by its number, `#12` or `12`. */
 export function numberOf(ref: string): number | undefined {

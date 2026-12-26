@@ -3,7 +3,8 @@
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import { REPEATS, type Rule, WEEKDAYS } from "../extensions/routines/routine-rules.ts";
 import { PROMPT_MAX, type Routine, TITLE_MAX } from "../extensions/routines/routines.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { localDay } from "../shared/zone.ts";
 import { weekdayName } from "./dates.ts";
 import { EditFooter, ErrorAlert, Field } from "./form.tsx";

@@ -26,7 +26,7 @@ const { NotYours } = await import("../src/extensions/conversations/conversations
 const { openFileStore } = await import("../src/shared/file-store.ts");
 const { removeThreadsOf } = await import("../src/agent/forget.ts");
 const { MESSAGE } = await import("../src/extensions/conversations/message-model.ts");
-const { buildModels } = await import("../src/shared/models.ts");
+const { buildModels } = await import("../src/agent/build-models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import(
 	"../src/extensions/people/people.ts"
 );

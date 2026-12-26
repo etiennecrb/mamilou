@@ -8,8 +8,9 @@ import {
 	KEY_MAX,
 	KEY_PREFIX_MAX,
 } from "../extensions/connectors/catalog-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import { ADDRESS_MAX } from "../shared/address.ts";
+import type { Language } from "../shared/language.ts";
 import { ErrorAlert, Field } from "./form.tsx";
 
 /** A connector's name and sentence, as the owner writes them. */

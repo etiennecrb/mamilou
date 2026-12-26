@@ -3,7 +3,8 @@
 // call's name in the transcript. The interface reads this module, so it reaches no configuration.
 
 import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
-import { type Language, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { APP_DESCRIBE_TOOL, APP_SHOW_TOOL, APPS_LIST_TOOL } from "./apps-service.ts";
 
 /** The skill that makes an app, which brings the builder's tools into its conversation (`skills/creating-apps`). */

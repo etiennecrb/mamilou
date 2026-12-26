@@ -25,7 +25,8 @@ import {
 } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, defineExtension, type Extension, type Harness, type Tx } from "@earendil-works/pi-durable";
-import { assistantName, type Language, t } from "../../i18n.ts";
+import { assistantName, t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { cut, visibleLine } from "../../shared/text.ts";
 
 /** The app's P-256 key pair, as a JWK's coordinates and private scalar, base64url. */

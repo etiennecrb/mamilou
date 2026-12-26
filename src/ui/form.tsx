@@ -2,7 +2,8 @@
 // Save and Cancel of a form sent in place of what it edits, and the pencil that asks for one.
 
 import type { Child } from "hono/jsx";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { PencilIcon } from "./icons.tsx";
 
 /** Why a change was refused, in the form it was typed in or at the top of the page it was made on. */

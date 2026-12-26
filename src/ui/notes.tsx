@@ -3,7 +3,8 @@
 
 import type { Child } from "hono/jsx";
 import { type Note, type NotesData, notePath, TRASH_DAYS } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { dayOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { buildModels } from "../src/agent/build-models.ts";
 import { forgetConversations } from "../src/agent/forget.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { openDatabase } from "../src/extensions/conversations/threads.ts";
@@ -19,7 +20,6 @@ import { initialNotes, type Source } from "../src/extensions/notes/note-model.ts
 import { removeNotesOf } from "../src/extensions/notes/notebook.ts";
 import { editNotes, Notes, notesFor, notesOf, readNotes, readVersions } from "../src/extensions/notes/notes.ts";
 import { type Audience, FAMILY } from "../src/extensions/people/people.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { notWhole, storedRevisions } from "./revisions.ts";
 
 /** The administrator, who stays; Marie, who leaves; Léa, who stays. */

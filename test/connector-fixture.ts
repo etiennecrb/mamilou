@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { modeIn } from "../src/extensions/approvals/modes.ts";
 import { catalog } from "../src/extensions/connectors/catalog.ts";
@@ -30,7 +31,6 @@ import {
 import { connectors } from "../src/extensions/connectors/connectors.ts";
 import { signIns } from "../src/extensions/connectors/signin.ts";
 import { mcpToolName } from "../src/shared/mcp-names.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { sealer } from "../src/shared/seal.ts";
 
 /** The app's address, where a sign-in comes back. */

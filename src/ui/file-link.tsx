@@ -2,9 +2,11 @@
 // what a click on it does.
 
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { MEGABYTE_FROM, type StoredFile } from "../extensions/conversations/files.ts";
-import { type Language, t } from "../i18n.ts";
+import type { StoredFile } from "../extensions/conversations/files.ts";
+import { t } from "../i18n.ts";
+import { MEGABYTE_FROM } from "../shared/file-size.ts";
 import { isInlineImage, isText } from "../shared/file-type.ts";
+import type { Language } from "../shared/language.ts";
 import {
 	FileArchiveIcon,
 	FileAudioIcon,

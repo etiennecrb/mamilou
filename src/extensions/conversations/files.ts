@@ -23,9 +23,6 @@ import { fileType } from "../../shared/file-type.ts";
  */
 export class BadFile extends Error {}
 
-/** Largest file a person can attach, or the assistant can hand over. */
-export const FILE_MAX = 25_000_000;
-
 /** Where a conversation's attachments are in its workspace, relative to its directory. */
 export const ATTACHMENTS_DIR = "attachments";
 /** Where a conversation's assets are in its workspace, relative to its directory. */
@@ -211,20 +208,6 @@ export async function keepAsset(
 		}
 		return asset;
 	}, context);
-}
-
-/** The size from which one written with a decimal reads in MB: just below, it would round to "1000.0 kB". */
-export const MEGABYTE_FROM = 999_950;
-
-/** A size as the model reads it, in English: "512 bytes", "1.2 kB", "3.4 MB". */
-export function formatSize(bytes: number): string {
-	if (bytes < 1000) {
-		return `${bytes} bytes`;
-	}
-	if (bytes < MEGABYTE_FROM) {
-		return `${(bytes / 1000).toFixed(1)} kB`;
-	}
-	return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
 
 /** The tool that hands a workspace file to the person. Its results carry the file in their details, for the card. */

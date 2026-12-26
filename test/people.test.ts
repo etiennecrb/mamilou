@@ -13,6 +13,7 @@ import { contentText } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { handOver } from "../src/agent/hand-over.ts";
 import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
 import { CliquetPeople } from "../src/extensions/cliquet-apps/cliquet-people.ts";
@@ -25,7 +26,6 @@ import { Notes } from "../src/extensions/notes/notes.ts";
 import { Push } from "../src/extensions/notifications/push.ts";
 import { People } from "../src/extensions/people/people.ts";
 import { createApp } from "../src/server/app.tsx";
-import { buildModels } from "../src/shared/models.ts";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 type Me = ReturnType<Agent["as"]>;

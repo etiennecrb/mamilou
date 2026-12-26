@@ -9,10 +9,12 @@ import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/e
 import { devModelProvider } from "../src/agent/dev-model.ts";
 import { TOOL_LABEL_PROMPT } from "../src/agent/tool-labels.ts";
 import { GUARD_PROMPT } from "../src/extensions/approvals/guard.ts";
+import { CONNECTOR_SENTENCE_PROMPT } from "../src/extensions/connectors/connector-sentence.ts";
 import { RECAP_PROMPT } from "../src/extensions/conversations/recap.ts";
 import { TITLE_PROMPT } from "../src/extensions/conversations/title.ts";
+import { FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
+import { SUMMARY_PROMPT } from "../src/extensions/notes/project-summary.ts";
 import type { OneShotKind } from "../src/extensions/usage/usage-model.ts";
-import { CONNECTOR_SENTENCE_PROMPT, FILE_DESCRIPTION_PROMPT, SUMMARY_PROMPT } from "../src/shared/describe.ts";
 import { type BuiltModels, entriesOf } from "../src/shared/models.ts";
 
 /** What each answer costs, in dollars, by the dev model's name: sums of these are exact in binary. */

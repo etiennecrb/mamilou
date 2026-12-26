@@ -24,7 +24,7 @@
     "schedule_propose"
   ],
   "calendar/calendar": ["questions/ask"],
-  "calendar/calendar-decisions": ["conversations/messaging", "conversations/transcript", "i18n"],
+  "calendar/calendar-decisions": ["conversations/messaging", "conversations/transcript"],
   "cliquet-apps/apps": ["conversations/conversations"],
   "cliquet-apps/apps-callers": ["conversations/conversations"],
   "cliquet-apps/apps-calls": ["approvals/modes", "i18n"],
@@ -102,7 +102,6 @@
   ],
   "conversations/messaging": [
     "agent/answer-watch",
-    "i18n",
     "library/library-tools",
     "notes/note-changes",
     "notifications/push",
@@ -112,8 +111,8 @@
     "usage/charging",
     "usage/withholding"
   ],
-  "conversations/new-chats": ["connectors/connectors", "i18n", "library/librarian", "notes/notes"],
-  "conversations/recap": ["agent/tools", "i18n", "usage/charging"],
+  "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
+  "conversations/recap": ["agent/tools", "usage/charging"],
   "conversations/said": [
     "calendar/calendar-model",
     "cliquet-apps/apps-model",
@@ -133,7 +132,7 @@
     "routines/routines",
     "usage/usage-limits"
   ],
-  "conversations/thread-actions": ["agent/forget", "i18n", "library/library", "notes/notes", "usage/caps"],
+  "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes", "usage/caps"],
   "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
   "conversations/transcript": ["notifications/push"],
   "images/commons": ["conversations/files"],
@@ -152,16 +151,14 @@
     "conversations/messaging",
     "conversations/threads",
     "conversations/transcript",
-    "i18n",
     "notes/note-model",
     "notes/notes",
     "questions/ask"
   ],
-  "library/library": ["conversations/files", "i18n", "notes/note-model"],
+  "library/library": ["conversations/files", "notes/note-model"],
   "library/library-tools": [
     "conversations/files",
     "conversations/threads",
-    "i18n",
     "notes/note-model",
     "notes/notes",
     "questions/ask"
@@ -177,7 +174,6 @@
     "conversations/files",
     "conversations/threads",
     "conversations/transcript",
-    "i18n",
     "library/library",
     "library/library-tools",
     "people/people",
@@ -193,7 +189,6 @@
     "conversations/model-choice",
     "conversations/threads",
     "conversations/transcript",
-    "i18n",
     "jobs/clocks",
     "notes/note-model",
     "notes/notes"
@@ -215,14 +210,9 @@
     "usage/usage-limits"
   ],
   "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people", "questions/ask"],
-  "routines/routines": ["i18n", "usage/usage-limits"],
+  "routines/routines": ["usage/usage-limits"],
   "sandbox/placing": ["conversations/files"],
   "sandbox/workspace": ["conversations/files", "conversations/threads", "library/library-tools"],
-  "shared/describe": ["i18n", "library/library", "notes/notes", "sandbox/python", "sandbox/sandbox", "usage/charging"],
-  "shared/file-store": ["conversations/files"],
-  "shared/grep": ["notes/note-names"],
-  "shared/models": ["agent/dev-model", "config"],
-  "shared/voice": ["config", "usage/usage-limits", "usage/usage-model"],
   "skills/skills": ["cliquet-apps/apps-service", "i18n", "sandbox/sandbox"],
   "usage/budget-alerts": ["i18n", "notifications/push"],
   "usage/caps": [

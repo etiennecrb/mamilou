@@ -3,7 +3,8 @@
 
 import MarkdownIt, { type Token } from "markdown-it";
 import { isChecklistLine } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { addressKey } from "../shared/web.ts";
 import { CheckIcon, CopyIcon } from "./icons.tsx";
 

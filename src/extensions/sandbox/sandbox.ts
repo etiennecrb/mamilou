@@ -13,7 +13,7 @@ import { type ConversationId, defineDoc, type EnvTarget, type Harness, type Tx }
 import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-works/pi-durable/env";
 import { RemoteError } from "@earendil-works/pi-env";
 import { DaemonConnection, type DaemonProcess } from "@flydotio/pi-durable-sprites";
-import { runPython } from "./python.ts";
+import { runPython } from "../../shared/python.ts";
 
 /** Where the setup puts the skills (`skills.ts`): root-owned, readable by every conversation. */
 export const SANDBOX_SKILLS_DIR = "/opt/mamilou/skills";
@@ -173,7 +173,7 @@ export type Sandbox = {
 	env(target: EnvTarget): ExecutionEnv;
 	/**
 	 * The environment of conversation 0, which no conversation is (their IDs start at 1): its own user and directory,
-	 * like any conversation's, where the app reads a library's file to describe it (`describe.ts`). `scripts/sprite.sh
+	 * like any conversation's, where the app reads a library's file to describe it (`describing.ts`). `scripts/sprite.sh
 	 * check` runs as it too, so each job works in a temporary directory of its own.
 	 */
 	worker(): ExecutionEnv;

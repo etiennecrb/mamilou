@@ -1,7 +1,7 @@
 // How the interface writes dates and times, on every page alike: in the reader's language, English the British way
 // (13 Nov 2026), on a 24-hour clock.
 
-import { type Language, locale } from "../i18n.ts";
+import { type Language, locale } from "../shared/language.ts";
 
 // A formatter takes far longer to make than to use, and a long conversation's page writes hundreds of times: each is made
 // once.

@@ -15,11 +15,13 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
 import type { Messenger } from "../src/extensions/conversations/messaging.ts";
 import { isGrantRequest, isStep } from "../src/extensions/conversations/steps.ts";
 import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
+import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
 import { librarian } from "../src/extensions/library/librarian.ts";
 import {
 	addToLibrary,
@@ -44,9 +46,8 @@ import { collectIntoProject, librariesOf, libraryExtension } from "../src/extens
 import type { Source } from "../src/extensions/notes/note-model.ts";
 import { notesExtension } from "../src/extensions/notes/note-tools.ts";
 import { editNotes } from "../src/extensions/notes/notes.ts";
+import { tidySummary } from "../src/extensions/notes/project-summary.ts";
 import { ASK_TOOL, Asking, type GrantData } from "../src/extensions/questions/ask.ts";
-import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT, tidySummary } from "../src/shared/describe.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { DocumentsView } from "../src/ui/documents.tsx";
 import { MessageFiles } from "../src/ui/files.tsx";

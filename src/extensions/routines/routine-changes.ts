@@ -3,7 +3,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Harness, TaskId, Tx } from "@earendil-works/pi-durable";
-import type { Language } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import type { Messenger } from "../conversations/messaging.ts";
 import type { modelChoices } from "../conversations/model-choice.ts";
 import { isForgotten, readable, Thread, type ThreadState } from "../conversations/threads.ts";

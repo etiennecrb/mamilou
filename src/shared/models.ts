@@ -2,12 +2,8 @@
 // need.
 
 import type { Api, AuthContext, Model, Models, Provider } from "@earendil-works/pi-ai";
-import type { CreateModelsOptions } from "@earendil-works/pi-ai/models";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { MODEL_THINKING_LEVELS, type ModelThinkingLevel } from "@earendil-works/pi-ai/providers/model-schema";
 import type { AgentState } from "@earendil-works/pi-durable";
-import { devModelProvider } from "../agent/dev-model.ts";
-import { config, type ModelsSetting } from "../config.ts";
 
 /** A MODELS entry: its name, its model in the catalog, and its thinking level. */
 export type ModelEntry = { entry: string; model: Model<Api>; thinking: ModelThinkingLevel };
@@ -24,8 +20,16 @@ type Resolved = { entries: ReadonlyMap<string, ModelEntry>; roles: Roles };
 /** The model catalog, every MODELS entry in it, and the entry of each role. */
 export type BuiltModels = { models: Models } & Resolved;
 
+/** The models as they are set: each by its name, and the name of each role's. */
+type ModelsSetting = {
+	models: Readonly<Record<string, { model: string; thinking: string }>>;
+	default: string;
+	guard: string;
+	light: string;
+};
+
 /** The provider of "provider/modelId" (the model ID may itself contain slashes). */
-function providerOf(value: string): string {
+export function providerOf(value: string): string {
 	return value.slice(0, Math.max(value.indexOf("/"), 0));
 }
 
@@ -88,29 +92,6 @@ export function agentOf(entry: ModelEntry): Required<Pick<AgentState, "model" | 
 /** Whether `model` is the faux one: local development and tests. With the default's, the faux servers answer too. */
 export function isFaux(model: Model<Api>): boolean {
 	return model.provider === "faux";
-}
-
-/**
- * The catalog of every built-in provider, each reading its own key from the environment when a model is called, and
- * every MODELS entry in it, with the faux model under each `faux/<id>` an entry names. Any entry may answer a
- * conversation, and the faux guard allows nearly every call, so it is refused beside any real entry. Synchronous, so a
- * mistake in MODELS stops the start, rather than every answer; `checkKeys` checks the keys. `options` gives tests an
- * environment of their own.
- */
-export function buildModels(setting: ModelsSetting = config.models, options?: CreateModelsOptions): BuiltModels {
-	const models = builtinModels(options);
-	const faux = Object.values(setting.models)
-		.filter((entry) => providerOf(entry.model) === "faux")
-		.map((entry) => entry.model.slice("faux/".length));
-	if (faux.length > 0) {
-		models.setProvider(devModelProvider([...new Set(faux)]));
-	}
-	const resolved = entriesOf(models, setting);
-	const { guard } = resolved.roles;
-	if (isFaux(guard.model) && [...resolved.entries.values()].some((entry) => !isFaux(entry.model))) {
-		throw new Error(`MODELS "guard" names "${guard.entry}", the faux model, which judges no real conversation`);
-	}
-	return { models, ...resolved };
 }
 
 /**

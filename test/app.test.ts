@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress, gunzipSync } from "node:zlib";
 import type { Agent } from "../src/agent/agent.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
-import { FILE_MAX, type StoredFile } from "../src/extensions/conversations/files.ts";
+import type { StoredFile } from "../src/extensions/conversations/files.ts";
 import { ForkError } from "../src/extensions/conversations/fork-model.ts";
 import { UnknownEntry } from "../src/extensions/conversations/model-choice.ts";
 import { addToLibrary, emptyLibrary } from "../src/extensions/library/library.ts";
@@ -19,6 +19,7 @@ import { initialNotes } from "../src/extensions/notes/note-model.ts";
 import { LimitReached } from "../src/extensions/usage/caps.ts";
 import { createApp } from "../src/server/app.tsx";
 import { assetVersion, PUBLIC_DIR } from "../src/server/assets.ts";
+import { FILE_MAX } from "../src/shared/file-size.ts";
 import { PREVIEW_BYTES } from "../src/ui/preview.tsx";
 
 /**

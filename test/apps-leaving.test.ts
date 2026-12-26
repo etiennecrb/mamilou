@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
+import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
 import { removeAppsPerson } from "../src/extensions/cliquet-apps/apps-lists.ts";
@@ -27,7 +28,6 @@ import {
 import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
 import { CliquetPeople } from "../src/extensions/cliquet-apps/cliquet-people.ts";
 import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
 import { conversationsOf } from "./apps-fixture.ts";
 

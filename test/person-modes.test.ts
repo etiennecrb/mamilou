@@ -37,7 +37,7 @@ const { connectedIn, Connections, personalKeyIn, SignInsDoc, forgetPersonalKey }
 	"../src/extensions/connectors/connector-model.ts"
 );
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
-const { buildModels } = await import("../src/shared/models.ts");
+const { buildModels } = await import("../src/agent/build-models.ts");
 const { allow, modeIn, OwnModeError, ownModes } = await import("../src/extensions/approvals/modes.ts");
 const { sealer } = await import("../src/shared/seal.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");

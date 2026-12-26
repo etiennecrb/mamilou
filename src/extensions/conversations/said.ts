@@ -3,7 +3,8 @@
 
 import { contentText } from "@earendil-works/pi-ai";
 import type { EntryRecord, InboxItem, InputEntry, UserInput } from "@earendil-works/pi-durable";
-import { type Language, t } from "../../i18n.ts";
+import { t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import { withoutContext } from "../../shared/text.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../cliquet-apps/apps-model.ts";

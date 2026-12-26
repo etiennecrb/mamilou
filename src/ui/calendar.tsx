@@ -9,7 +9,8 @@ import {
 	type Proposal,
 	proposedEvents,
 } from "../extensions/calendar/calendar-model.ts";
-import { type Language, type MessageKey, t } from "../i18n.ts";
+import { type MessageKey, t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { DAY } from "../shared/zone.ts";
 import { ChangeRecord, DecisionCard } from "./card.tsx";
 import { dateFormat, wallDay } from "./dates.ts";

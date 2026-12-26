@@ -15,8 +15,9 @@ import {
 	shownAround,
 	shownLine,
 } from "../../shared/grep.ts";
+import { quote } from "../../shared/text.ts";
 import { NOTE_STATES, type Note, type NoteState, type NotesData } from "./note-model.ts";
-import { NoteError, noteOf, quote } from "./note-names.ts";
+import { NoteError, noteOf } from "./note-names.ts";
 
 /**
  * How long a search may run, on the Harness's clock, checked between lines: one line alone can take a few hundred

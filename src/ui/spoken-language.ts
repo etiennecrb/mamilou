@@ -1,6 +1,6 @@
 // Which language an answer is written in, for the voice that reads it aloud: a conversation stores none, and an answer
 // may be in English on a French page, or the other way round.
-import type { Language } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 
 // Common words of each language that are not also words of the other ("a", "on", "or", "me", "son", "plus", "pour",
 // "comment" are both). Short answers count too: "Oui, merci." is French.

@@ -2,7 +2,8 @@
 // places the call named and the browser key. The page's CSP allows this one frame, and Google's scripts run inside it.
 
 import type { MapView } from "../extensions/maps/map.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 
 const EMBED_URL = "https://www.google.com/maps/embed/v1/";
 

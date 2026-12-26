@@ -18,6 +18,7 @@ import {
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import {
 	changeThread,
@@ -27,7 +28,6 @@ import {
 	threadFromV2,
 } from "../src/extensions/conversations/threads.ts";
 import { ROUTINE_RUN_TASK } from "../src/extensions/routines/routines.ts";
-import { buildModels } from "../src/shared/models.ts";
 import { runTasks } from "./revisions.ts";
 
 /** Every request in these tests is the owner's, as without Cloudflare Access. */

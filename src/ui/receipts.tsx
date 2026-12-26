@@ -12,7 +12,8 @@ import {
 	notePath,
 	type Version,
 } from "../extensions/notes/note-model.ts";
-import { type Language, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
+import type { Language } from "../shared/language.ts";
 import { NotebookIcon, UsersIcon } from "./icons.tsx";
 import { noteTitle } from "./note.tsx";
 import type { Draw, Item } from "./turn.tsx";
