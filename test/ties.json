@@ -1,9 +1,7 @@
 {
-  "agent/open-cards": ["approvals.waiting", "questions.pending"],
   "agent/subscriptions": [
     "approvals.allowances",
     "approvals.modes",
-    "approvals.waiting",
     "calendar.account",
     "cliquet-apps.lists",
     "connectors.catalog",
@@ -18,7 +16,6 @@
     "notes.notebook",
     "notes.versions",
     "people.profiles",
-    "questions.pending",
     "routines.definitions",
     "routines.latest-runs"
   ]

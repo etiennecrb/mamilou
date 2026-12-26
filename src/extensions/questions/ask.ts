@@ -12,7 +12,14 @@ import {
 	type Extension,
 } from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
-import { endingTurn, type JoinsTurn, keepWaiting, turnEnd, type WaitingCall } from "../../shared/waiting-calls.ts";
+import {
+	endingTurn,
+	type JoinsTurn,
+	keepWaiting,
+	turnEnd,
+	type WaitingCall,
+	waitingCalls,
+} from "../../shared/waiting-calls.ts";
 import type { QuestionsNeeds } from "./replies.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
@@ -64,6 +71,9 @@ export const Asking = defineDoc<{ calls?: Record<string, AskedQuestion> }>({
 	// A few bytes: store every change whole, as `conversations.title` does.
 	checkpointWhen: () => true,
 });
+
+/** Those questions, for the app, which tells the calls of every extension that asks together. */
+export const questionCalls = waitingCalls(Asking);
 
 /** What the model reads of the person's answer, and who gave it: nobody (`by` empty) when they wrote back instead. */
 export const Replied = defineSignal({ name: "questions.replied", version: 1, schema: obj({ text: str(), by: str() }) });
@@ -158,7 +168,7 @@ export function questionsExtension({ joinsTurn }: Pick<QuestionsNeeds, "joinsTur
 		name: "questions",
 		tools: [askTool(joinsTurn)],
 		tasks: [TurnEnd],
-		hooks: [endingTurn(TurnEnd, (api, context) => api.snapshot(Asking, api.conversationId, context))],
+		hooks: [endingTurn(TurnEnd, questionCalls)],
 	});
 }
 

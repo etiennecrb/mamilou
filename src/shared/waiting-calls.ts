@@ -12,13 +12,15 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Draft } from "@earendil-works/chord/delta";
 import {
 	type AfterToolsDecision,
+	type ConversationDocToken,
 	type ConversationId,
+	type DocumentReader,
 	GenerationTask,
-	type HookApi,
 	hook,
 	hookTask,
 	InboxDoc,
 	type InputEntry,
+	type JsonObject,
 	LiveDoc,
 	type LiveState,
 	type Task,
@@ -45,6 +47,26 @@ export type WaitingCall = { task: TaskId; answer?: string; apart?: Apart };
 
 /** The calls a conversation keeps, by their id. */
 type Calls<Call extends WaitingCall> = Readonly<Record<string, Call>>;
+
+/** What a conversation keeps of the calls of one extension that asks. */
+export type KeptCalls = { readonly calls?: Calls<WaitingCall> };
+
+/** The calls an extension that asks keeps, as it gives them to the app (`waitingCalls`). */
+export type WaitingCalls = {
+	/** The kind of the document each conversation keeps them in, which a commit names when it changes them. */
+	keptIn: string;
+	/** Those of conversation `id`, as `reader` has them: `undefined` when it never kept any. */
+	read(reader: Pick<DocumentReader, "snapshot">, id: ConversationId, context: Context): Promise<KeptCalls | undefined>;
+	/** Those a commit stored, from the `value` it says a document of that kind has now. */
+	of(value: unknown): KeptCalls;
+};
+
+/** The calls that `doc` keeps, for the app. */
+export const waitingCalls = <State extends JsonObject & KeptCalls>(doc: ConversationDocToken<State>): WaitingCalls => ({
+	keptIn: doc.definition.kind,
+	read: (reader, id, context) => reader.snapshot(doc, id, context),
+	of: (value) => (value ?? {}) as KeptCalls,
+});
 
 /** The calls of `live`'s round that `calls` keeps, by their id, and whether each still goes on. */
 function keptOf<Call extends WaitingCall>(calls: Calls<Call> | undefined, live: LiveState | undefined) {
@@ -95,15 +117,14 @@ export const turnEnd: Omit<TurnEnd, "name"> = {
 		runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
 };
 
-/** The hook that has `task`, a `turnEnd`, end such a turn, `kept` reading the calls of a conversation. */
-export const endingTurn = (
-	task: Task<null, { phase: "end" }, AfterToolsDecision, object>,
-	kept: (api: HookApi, context: Context) => Promise<{ readonly calls?: Calls<WaitingCall> } | undefined>,
-) =>
+/** The hook that has `task`, a `turnEnd`, end such a turn, whose calls `kept` has. */
+export const endingTurn = (task: Task<null, { phase: "end" }, AfterToolsDecision, object>, kept: WaitingCalls) =>
 	hook(GenerationTask, {
 		async afterTools(_answer, _results, api, context) {
 			const live = await api.snapshot(LiveDoc, api.conversationId, context);
-			return endsTurn((await kept(api, context))?.calls, live) ? { tasks: [hookTask(task, null)] } : undefined;
+			return endsTurn((await kept.read(api, api.conversationId, context))?.calls, live)
+				? { tasks: [hookTask(task, null)] }
+				: undefined;
 		},
 	});
 
