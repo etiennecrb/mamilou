@@ -8,6 +8,7 @@ import type { config } from "../config.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
 import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
+import { audienceOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { commonsExtension } from "../extensions/images/commons.ts";
 import { libraryExtension } from "../extensions/library/library-tools.ts";
 import { mapExtension } from "../extensions/maps/map.ts";
@@ -68,7 +69,14 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	const assistant = install(assistantExtension({ timeZone, computer, connectors: later.connectors }));
 	const questions = install(questionsExtension());
 	const plan = install(planExtension());
-	const people = install(peopleExtension());
+	const people = install(
+		peopleExtension({
+			conversationFor: async (read, id, context) => {
+				const thread = await threadState(read, id, context);
+				return { audience: audienceOf(thread), owner: threadOwner(thread) };
+			},
+		}),
+	);
 	// Notes and routines need nothing but their documents, so every conversation has them, with or without a sandbox.
 	const notes = install(notesExtension());
 	const search = install(conversationSearchExtension(later.search));

@@ -1,8 +1,27 @@
 // What the prompt says of the people: whom the assistant is talking with, and who else reads the conversation.
 
-import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
-import { audienceOf, threadOwner, threadState } from "../conversations/threads.ts";
+import type { Context } from "@earendil-works/chord/context";
+import {
+	type ConversationId,
+	type DocumentReader,
+	defineExtension,
+	type Extension,
+	section,
+} from "@earendil-works/pi-durable";
 import { type Audience, nameOf, People, type PeopleData } from "./people.ts";
+
+/** What the people need of the app. */
+export type PeopleNeeds = {
+	/**
+	 * Who conversation `id` is for, as `read` has it: whoever reads it (`audience`), its owner alone or the family, and
+	 * its owner, by their address. What the model writes there is read by no one else.
+	 */
+	conversationFor: (
+		read: DocumentReader,
+		id: ConversationId,
+		context: Context,
+	) => Promise<{ audience: Audience; owner: string }>;
+};
 
 /**
  * The `people` section: who the model is talking with. A private conversation is its owner's; a shared one is the
@@ -19,14 +38,14 @@ export function peoplePrompt(audience: Audience, owner: string, people: PeopleDa
 	].join(" ");
 }
 
-/** The `people` section, which every conversation has: it needs nothing but their names. */
-export function peopleExtension(): Extension {
+/** The `people` section, which every conversation has. */
+export function peopleExtension({ conversationFor }: PeopleNeeds): Extension {
 	return defineExtension({
 		name: "people",
 		sections: [
 			section("people", async (input, context) => {
-				const thread = await threadState(input.read, input.conversationId, context);
-				return peoplePrompt(audienceOf(thread), threadOwner(thread), await input.read.snapshot(People, context));
+				const { audience, owner } = await conversationFor(input.read, input.conversationId, context);
+				return peoplePrompt(audience, owner, await input.read.snapshot(People, context));
 			}),
 		],
 	});
