@@ -21,7 +21,7 @@ import {
 	deletionOf,
 	forEachThread,
 	markDeleted,
-	type ThreadState,
+	payerOf,
 	threadOwner,
 	threadsOf,
 } from "../extensions/conversations/threads.ts";
@@ -29,7 +29,6 @@ import { forgetInLibraries, Library } from "../extensions/library/library.ts";
 import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
 import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/routines.ts";
 import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
-import { payerOf } from "../extensions/usage/caps.ts";
 import { everyItem } from "../shared/scan.ts";
 import { markErased } from "../shared/stored.ts";
 
@@ -70,16 +69,15 @@ export async function deleteThreads(tx: Tx, ids: readonly ConversationId[]): Pro
  * waiting for its turn (`payerOf`). A routine's run and an input that names nobody fall back on the owner.
  */
 async function goingOn(tx: Tx, id: ConversationId): Promise<((owner: string) => string | undefined)[]> {
-	const as = (owner: string): ThreadState => ({ owner, pinnedBy: [], archivedBy: [], visibility: "visible" });
 	const whose: ((owner: string) => string | undefined)[] = [];
 	const run = (await tx.doc(LiveDoc, id)).run;
 	if (run !== undefined) {
 		const first = run.first === undefined ? undefined : await tx.entry(run.first);
-		whose.push((owner) => payerOf(first, as(owner)) ?? owner);
+		whose.push((owner) => payerOf(first, owner) ?? owner);
 	}
 	for (const item of (await tx.doc(InboxDoc, id)).items) {
 		if (item.mode !== "write") {
-			whose.push((owner) => payerOf(item.entry, as(owner)));
+			whose.push((owner) => payerOf(item.entry, owner));
 		}
 	}
 	return whose;

@@ -17,15 +17,14 @@ import { CALENDAR_PROPOSAL_TOOLS } from "../extensions/calendar/calendar-model.t
 import { Allowed } from "../extensions/connectors/connector-model.ts";
 import type { recaps } from "../extensions/conversations/recap.ts";
 import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
-import { firstMessage, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
+import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
 import { readable, type ThreadState, threadOwner } from "../extensions/conversations/threads.ts";
 import { byOf, openCall, openProposals, turnEnd } from "../extensions/conversations/transcript.ts";
+import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts";
 import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { ASK_TOOL, Asking, questionsOf } from "../extensions/questions/ask.ts";
 import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
-import { isLimit, limitAfter } from "../extensions/usage/caps.ts";
-import type { Limit } from "../extensions/usage/usage-limits.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { entryOf, firstEntry } from "../shared/scan.ts";
@@ -202,7 +201,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		text: string,
 		language: Language,
 	): Promise<void> {
-		// A limit's notice is written with the input it kept from the model (`caps.ts`).
+		// A limit's notice is written with the input it kept from the model (`withholding.ts`).
 		if (settled.status !== "unanswered" || isLimit(settled.reason)) {
 			return;
 		}

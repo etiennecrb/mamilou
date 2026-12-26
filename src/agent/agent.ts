@@ -49,6 +49,7 @@ import { threadActions } from "../extensions/conversations/thread-actions.ts";
 import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../extensions/conversations/threads.ts";
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
 import { uploads } from "../extensions/conversations/uploads.ts";
+import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { jobClocks } from "../extensions/jobs/clocks.ts";
 import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
@@ -214,6 +215,7 @@ export async function openAgent(
 		familyApps: cliquet !== undefined,
 		skills: offered,
 		routineTasks: Clock.tasks,
+		usage: forUsage,
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
@@ -362,7 +364,6 @@ export async function openAgent(
 		storage,
 		context,
 		now,
-		ownerOf: async (tx, id) => threadOwner(await tx.doc(Thread, id)),
 	});
 	// The entry of MODELS each conversation answers with, `default` unless someone picked another (`model-choice.ts`).
 	const choices = modelChoices({ harness, context, built });
@@ -579,6 +580,7 @@ export async function openAgent(
 		conversations: {
 			threadOf,
 			peopleNow,
+			limitAfter,
 			explainUnanswered,
 			recapTurn,
 			waitsOnAnswer,

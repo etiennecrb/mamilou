@@ -16,7 +16,8 @@ import { config } from "../../config.ts";
 import { everyItem } from "../../shared/scan.ts";
 import { type Source, unnamed } from "../notes/note-model.ts";
 import { type Audience, FAMILY } from "../people/people.ts";
-import { ROUTINE_RUN_TASK } from "../routines/routines.ts";
+import { ROUTINE_MESSAGE, ROUTINE_RUN_TASK, type RoutineMessageData } from "../routines/routines.ts";
+import { byOf } from "./transcript.ts";
 
 /**
  * Whether a thread is there, deleted for everyone until its data is purged, or the app's own, which nobody reads: the
@@ -171,6 +172,35 @@ export function latestVersion<T extends { record: { id: ConversationId }; last: 
 /** Whose a thread is: the person who started it, or the owner for one from before people. */
 export function threadOwner(state: ThreadState): string {
 	return state.owner ?? config.ownerEmail;
+}
+
+/**
+ * Who has the run that input `entry` starts, as the entry says: the person who wrote it or, for a routine's, the
+ * conversation's owner or the family, whoever pressed "Run now". `undefined` when it names nobody.
+ */
+export function startedBy(
+	entry: Readonly<{ kind: string; data?: unknown }> | undefined,
+): { person: string } | { routine: "owner" | "family" } | undefined {
+	if (entry?.kind === ROUTINE_MESSAGE) {
+		return { routine: (entry.data as RoutineMessageData).family ? "family" : "owner" };
+	}
+	const person = byOf(entry);
+	return person === undefined ? undefined : { person };
+}
+
+/**
+ * Who pays the run input `entry` starts in a conversation of `owner`'s: whoever `startedBy` says, `undefined` for the
+ * family, and `owner` when it names nobody.
+ */
+export function payerOf(
+	entry: Readonly<{ kind: string; data?: unknown }> | undefined,
+	owner: string,
+): string | undefined {
+	const started = startedBy(entry);
+	if (started !== undefined && "routine" in started) {
+		return started.routine === "family" ? undefined : owner;
+	}
+	return started?.person ?? owner;
 }
 
 /** Who a thread's prompt and tools speak for: its owner while it is private, the family once it is shared. */

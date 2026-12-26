@@ -77,8 +77,8 @@
   "connectors/signin": ["i18n"],
   "conversations/artifacts": ["sandbox/sandbox"],
   "conversations/chat-list": ["i18n", "notes/note-model", "notes/notes", "people/people"],
-  "conversations/conversation-search": ["agent/tools", "i18n", "notes/note-model", "people/people", "usage/caps"],
-  "conversations/conversations": ["agent/subscriptions", "usage/caps"],
+  "conversations/conversation-search": ["agent/tools", "i18n", "notes/note-model", "people/people"],
+  "conversations/conversations": ["agent/subscriptions"],
   "conversations/files": ["create_artifact"],
   "conversations/fork-making": ["connectors/connector-model", "notes/notes", "routines/routines", "usage/usage-model"],
   "conversations/forks": [
@@ -105,9 +105,7 @@
     "notifications/push",
     "questions.answer",
     "questions/ask",
-    "usage/caps",
-    "usage/charging",
-    "usage/withholding"
+    "usage/charging"
   ],
   "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
   "conversations/recap": ["agent/tools", "usage/charging"],
@@ -127,10 +125,9 @@
     "maps/map",
     "notes/excerpt",
     "questions/ask",
-    "routines/routines",
-    "usage/usage-limits"
+    "routines/routines"
   ],
-  "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes", "usage/caps"],
+  "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes"],
   "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
   "library/librarian": [
     "connectors/connector-model",
@@ -189,21 +186,8 @@
     "notes/notes",
     "notifications/push",
     "people/people",
-    "usage/caps",
     "usage/usage-limits"
   ],
   "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people", "questions/ask"],
-  "routines/routines": ["usage/usage-limits"],
-  "usage/caps": [
-    "conversations.notice",
-    "conversations/message-model",
-    "conversations/steps",
-    "conversations/threads",
-    "conversations/transcript",
-    "i18n",
-    "library/library",
-    "routines/routines"
-  ],
-  "usage/charging": ["routines/routines"],
-  "usage/withholding": ["conversations.notice", "conversations/steps", "conversations/threads"]
+  "routines/routines": ["usage/usage-limits"]
 }
