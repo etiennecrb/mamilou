@@ -3,7 +3,7 @@
 // text for the model. And what ties the app to what an extension stores: the documents it reaches, whatever the way,
 // and their names.
 import { dirname, relative, resolve, sep } from "node:path";
-import { type Identifier, type Node, SyntaxKind } from "typescript/unstable/ast";
+import { type Identifier, type Node, SyntaxKind } from "typescript/ast";
 import {
 	isCallExpression,
 	isExportDeclaration,
@@ -17,8 +17,8 @@ import {
 	isStringLiteral,
 	isTemplateLiteralToken,
 	isVariableDeclaration,
-} from "typescript/unstable/ast/is";
-import { API, type Checker, type Symbol as Named, type NodeHandle, SymbolFlags } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { API, type Checker, type Symbol as Named, type NodeHandle, SymbolFlags } from "typescript/sync";
 import { HISTORY, namesIn, propertiesOf } from "./names.ts";
 
 /**
@@ -148,7 +148,7 @@ export function tiesIn(root: string): Ties {
 	const written: { module: string; name: Identifier }[] = [];
 	const api = new API({ cwd: root });
 	try {
-		const project = api.updateSnapshot({ openProjects: [config] }).getProject(config);
+		const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config);
 		if (project === undefined) {
 			throw new Error(`no project at ${config}`);
 		}

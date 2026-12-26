@@ -2,7 +2,7 @@
 // messages and the tasks that must be named after one (`ARCHITECTURE.md`, under Durability). TypeScript follows a name
 // to the constant that holds it, wherever that is. Its API is marked unstable: its version is pinned, as every one is.
 import { join, relative, resolve, sep } from "node:path";
-import type { Expression, Node, ObjectLiteralExpression } from "typescript/unstable/ast";
+import type { Expression, Node, ObjectLiteralExpression } from "typescript/ast";
 import {
 	isCallExpression,
 	isIdentifier,
@@ -10,8 +10,8 @@ import {
 	isPropertyAccessExpression,
 	isPropertyAssignment,
 	isShorthandPropertyAssignment,
-} from "typescript/unstable/ast/is";
-import { API, type Type } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { API, type Type } from "typescript/sync";
 
 /** Each name of a sort, with the places in the source that give it. */
 type Places = Map<string, string[]>;
@@ -66,7 +66,7 @@ export function namesIn(root: string): Names {
 	const config = resolve(root, "tsconfig.json");
 	const api = new API({ cwd: root });
 	try {
-		const project = api.updateSnapshot({ openProjects: [config] }).getProject(config);
+		const project = api.createSnapshot({ openProjects: [config] }).getConfiguredProject(config);
 		if (project === undefined) {
 			throw new Error(`no project at ${config}`);
 		}
