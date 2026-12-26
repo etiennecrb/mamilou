@@ -34,7 +34,7 @@ async function start(
 	const Clock = routineClocks({ timeZone, now: clock.now, home: jobs.home }, () => ({
 		conversationFor: async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id,
 		run: async () => ({ state: "answered" }),
-		settle: async (_tx, _input, outcome) => outcome.text,
+		settle: async (_tx, _input, { text }) => (text === undefined ? {} : { text }),
 		notify: async () => {},
 		...work,
 	}));

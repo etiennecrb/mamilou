@@ -3,6 +3,7 @@
 
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryId, Harness, Submission, Tx } from "@earendil-works/pi-durable";
+import type { Language } from "../../shared/language.ts";
 import { firstEntry } from "../../shared/scan.ts";
 import { oneLine, PREVIEW_MAX, visible } from "../../shared/text.ts";
 import type { RunInput, RunOutcome, RunWork } from "./routine-clock.ts";
@@ -37,6 +38,8 @@ type RunNeeds = Pick<
 	| "keptFromModel"
 	| "limitAfter"
 	| "untilRest"
+	| "stillRests"
+	| "answeredIn"
 	| "explainUnanswered"
 	| "recapTurn"
 	| "questionWaiting"
@@ -184,12 +187,16 @@ export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
 	 * from the model by a monthly cap, the family's or a person's, so that it holds only its message, it stays out of the
 	 * lists, reached from its line, unless someone wrote in it meanwhile. One stopped at its conversation's ceiling did
 	 * work, and stays in them. One deleted meanwhile, erased by a start since, keeps nothing. A run that said its job is
-	 * done pauses its own routine, with its reason; its clock, no longer named, stops when it wakes. Returns what the
-	 * run's line says of it.
+	 * done pauses its own routine, with its reason; its clock, no longer named, stops when it wakes. One whose card
+	 * someone answered before this commit has not ended, and is changed nothing of: whoever answers finds the run's tools
+	 * withdrawn once its end was told at rest, and else leaves the telling to it. Returns what the run's line says of it.
 	 */
-	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<string | undefined> {
+	async function settleRun(tx: Tx, input: RunInput, outcome: RunOutcome): Promise<{ text?: string } | "goesOn"> {
 		if ((await tx.conversation(input.conversation)) === undefined) {
-			return undefined;
+			return {};
+		}
+		if (outcome.state === "waiting" && !(await needs.stillRests(tx, input.conversation))) {
+			return "goesOn";
 		}
 		const routine = (await tx.doc(Routines)).routines.find((candidate) => candidate.id === input.routine);
 		// Others read a routine given away meanwhile: not what this run said in its owner's conversation (`giveToFamily`).
@@ -206,7 +213,7 @@ export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
 		if (outcome.state === "quiet" || capped) {
 			await needs.hideRun(tx, input.conversation);
 		}
-		return told ? outcome.text : undefined;
+		return told && outcome.text !== undefined ? { text: outcome.text } : {};
 	}
 
 	/** What a failed run's notification says: that it failed, or the limit that kept it from the model or stopped it. */
@@ -217,20 +224,31 @@ export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
 		return limit === "ceiling" ? "ceiling" : "capped";
 	}
 
+	/** What a run's notification says: its line, or why it failed. */
+	function bodyOf({ state, text, limit }: RunOutcome, language: Language): string {
+		if (state === "failed") {
+			return texts[language][failedKey(limit)];
+		}
+		return text || texts[language][state === "waiting" ? "waiting" : "answered"];
+	}
+
 	/**
 	 * Tell whom a run concerns how it went, on their devices, each in its language. Someone's run now tells them alone; a
 	 * person's routine tells them; the family's tells everyone who did not mute it, everyone when a card waits for an
-	 * answer, and only who last changed it when it failed. Nothing for a run with nothing to report, or stopped, nor for
-	 * one a page of theirs shows.
+	 * answer, and only who last changed it when it failed. Whoever answered a card of it waits for it too, even with
+	 * nothing to report. Nothing for a run stopped, nor for one a page of theirs shows.
 	 */
 	async function notifyRun(input: RunInput, outcome: RunOutcome): Promise<void> {
 		const { state } = outcome;
-		if (state !== "answered" && state !== "waiting" && state !== "failed") {
+		if (state === "stopped") {
 			return;
 		}
 		try {
-			const routine = await routineOf(input);
+			const [routine, answered] = await Promise.all([routineOf(input), needs.answeredIn(input.conversation)]);
 			const told = (person: string): boolean => {
+				if (state === "quiet" || answered.has(person)) {
+					return answered.has(person);
+				}
 				if (input.by !== undefined) {
 					return person === input.by;
 				}
@@ -244,7 +262,7 @@ export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
 			};
 			await needs.notify(input.conversation, told, (language) => ({
 				title: input.title,
-				body: state === "failed" ? texts[language][failedKey(outcome.limit)] : (outcome.text ?? texts[language][state]),
+				body: bodyOf(outcome, language),
 				urgent: state === "waiting",
 			}));
 		} catch (error) {

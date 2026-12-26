@@ -59,7 +59,7 @@ type AnswerWatchDeps = {
 export function answerWatch(deps: AnswerWatchDeps) {
 	const { harness, owner, threadOf, titleOf, recapTurn, logFailure, cards } = deps;
 	const { readers, notify } = deps.notifications;
-	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
+	// Submissions whose outcome is being watched, so a retried POST does not watch (and report, and recap) twice.
 	const watched = new Set<SubmissionId>();
 	// Those whose outcome someone who answered a card hears too, by submission and person.
 	const heard = new Set<string>();
@@ -82,18 +82,27 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		watched.add(submission.id);
 		void submission
 			.wait(context)
-			.then(async (settled) => {
-				await explainUnanswered(conversation, settled, text, language);
-				// A run stopped at its conversation's ceiling says so: the recap, another request there, waits for it raised.
-				const done = settled.type === "input" && settled.status === "done" ? settled : undefined;
-				const stopped = done === undefined ? undefined : await limitAfter(conversation, done.answer, context);
-				await notifyTurn(conversation, settled, person, stopped);
-				if (done !== undefined && stopped === undefined) {
-					await recapTurn(conversation, done.entry, done.answer, language);
-				}
-			})
+			.then((settled) => report(conversation, settled, text, language, person))
 			.catch((error) => logFailure("waiting for an answer failed", error))
 			.finally(() => watched.delete(submission.id));
+	}
+
+	/** Say how message `text` of `person` ended, as `settled`, and recap its turn (`watchAnswer`). */
+	async function report(
+		conversation: Conversation,
+		settled: SettledSubmissionRecord,
+		text: string,
+		language: Language,
+		person: string,
+	): Promise<void> {
+		await explainUnanswered(conversation, settled, text, language);
+		// A run stopped at its conversation's ceiling says so: the recap, another request there, waits for it raised.
+		const done = settled.type === "input" && settled.status === "done" ? settled : undefined;
+		const stopped = done === undefined ? undefined : await limitAfter(conversation, done.answer, context);
+		await notifyTurn(conversation, settled, person, stopped);
+		if (done !== undefined && stopped === undefined) {
+			await recapTurn(conversation, done.entry, done.answer, language);
+		}
 	}
 
 	/**
@@ -164,8 +173,8 @@ export function answerWatch(deps: AnswerWatchDeps) {
 
 	/**
 	 * Once the turn that `person` answered a card of in `conversation` ends, tell them, as the one who wrote is told:
-	 * they wait for it too. A routine's run told how it went when it came to rest on its card, so what follows is
-	 * watched for them as an answer to a message of theirs is, its recap included.
+	 * they wait for it too. A routine's run says so itself, to them too (`notifyRun` in `routine-runs.ts`), until it
+	 * comes to rest on its cards: its end is told then, so what follows is reported here, once, its recap included.
 	 */
 	async function watchAnswered(conversation: Conversation, person: string): Promise<void> {
 		const run = (await harness.snapshot(LiveDoc, conversation.id, context))?.run;
@@ -175,24 +184,40 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (submission === undefined || record === undefined) {
 			return;
 		}
-		if (record.requestId?.startsWith(RUN_REQUEST) === true && !watched.has(submission.id)) {
-			watchAnswer(conversation, submission, "", await languageOf(person), person);
-			return;
-		}
+		const isRun = record.requestId?.startsWith(RUN_REQUEST) === true;
 		const key = `${submission.id} ${person}`;
-		if (heard.has(key) || (await turnPeople(conversation))?.wrote.has(person) !== false) {
+		// Whoever wrote what the turn answers is watched for as its writer; nobody is, for a routine's own message.
+		const told = !isRun && (await turnPeople(conversation))?.wrote.has(person) !== false;
+		if (told || heard.has(key)) {
 			return;
 		}
 		heard.add(key);
+		// The first to answer a card of a run has it recapped, as a message's writer has theirs.
+		const reports = isRun && !watched.has(submission.id);
+		if (reports) {
+			watched.add(submission.id);
+		}
 		void submission
 			.wait(context)
 			.then(async (settled) => {
+				if (isRun && offersRunTools(await harness.snapshot(AgentDoc, conversation.id, context))) {
+					return;
+				}
+				if (reports) {
+					await report(conversation, settled, "", await languageOf(person), person);
+					return;
+				}
 				const answer = settled.type === "input" && settled.status === "done" ? settled.answer : undefined;
 				const stopped = answer === undefined ? undefined : await limitAfter(conversation, answer, context);
 				await notifyTurn(conversation, settled, person, stopped);
 			})
 			.catch((error) => logFailure("waiting for an answer failed", error))
-			.finally(() => heard.delete(key));
+			.finally(() => {
+				heard.delete(key);
+				if (reports) {
+					watched.delete(submission.id);
+				}
+			});
 	}
 
 	/**

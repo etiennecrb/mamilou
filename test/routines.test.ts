@@ -16,6 +16,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import {
 	AgentDoc,
+	type Conversation,
 	type ConversationId,
 	createRegistry,
 	defineExtension,
@@ -56,6 +57,8 @@ const { buildModels } = await import("../src/agent/build-models.ts");
 const { FAUX_MODELS } = await import("../src/config.ts");
 const { instantAt, nextDue, ruleOf, RoutineError } = await import("../src/extensions/routines/routine-rules.ts");
 const { routinesPrompt, routineText, outcomeText } = await import("../src/extensions/routines/routine-prompt.ts");
+const { ASK_TOOL } = await import("../src/extensions/questions/ask.ts");
+const { RECAP_PROMPT } = await import("../src/extensions/conversations/recap.ts");
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { Thread } = await import("../src/extensions/conversations/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
@@ -341,7 +344,17 @@ test("the sidebar links the Scheduled page, and a run's row starts with a clock"
 /** The push service: whose device each message went to, its urgency and what it says. */
 const pushed: { device: string; urgency: string | null; title: string; body: string; tag: string }[] = [];
 const realFetch = globalThis.fetch;
+/** What a search for pictures waits for, when a test holds one back. */
+let searching: Promise<void> | undefined;
 globalThis.fetch = async (input, init) => {
+	if (searching !== undefined && String(input).startsWith("https://commons.wikimedia.org/")) {
+		// A search stops with its call, as when the app closes.
+		const stopped = new Promise<never>((_resolve, reject) => {
+			init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+		});
+		await Promise.race([searching, stopped]);
+		return Response.json({});
+	}
 	if (!String(input).startsWith(ENDPOINT)) {
 		return realFetch(input, init);
 	}
@@ -571,6 +584,192 @@ test("a run that asked says so on its line until its question is answered, on th
 		await chat.waitForIdle(BACKGROUND_CONTEXT);
 		const read = JSON.stringify((await chat.entries({}, 50, undefined, BACKGROUND_CONTEXT)).items);
 		assert.match(read, /Latest runs:\\n- Tuesday 2027-01-12 06:00 answered, run now by me@localhost/);
+	} finally {
+		await agent.close();
+	}
+});
+
+/** A round that asks a question, and beside it searches for pictures twice, which a test holds back (`searching`). */
+const asksAtWork = () =>
+	fauxAssistantMessage(
+		[
+			roomQuestion("room"),
+			fauxToolCall("find_images", { query: "market" }, { id: "find-1" }),
+			fauxToolCall("find_images", { query: "square" }, { id: "find-2" }),
+		],
+		{ stopReason: "toolUse" },
+	);
+
+/** A question to the person, as the call `id`. */
+const roomQuestion = (id: string) =>
+	fauxToolCall(
+		ASK_TOOL,
+		{ questions: [{ question: "Which room?", options: [{ label: "Kitchen" }, { label: "Attic" }] }] },
+		{ id },
+	);
+
+/** Gives `agent`'s owner a device, and OTHER one, named "mine" and "yours", and forgets what was pushed before. */
+async function devices(agent: Agent) {
+	for (const [person, name] of [
+		[OWNER, "mine"],
+		[OTHER, "yours"],
+	] as const) {
+		assert.ok(await agent.as(person).push.add({ endpoint: `${ENDPOINT}${name}`, ...KEYS }, "en", "https://x.example"));
+	}
+	pushed.length = 0;
+}
+
+/** Starts a run of routine `id` now, whose first question `person` answers once it is asked. */
+async function answeredRun(agent: Agent, id: number, person: string): Promise<Conversation> {
+	await agent.as(OWNER).routines.runNow(id);
+	const at = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+	await answerIn(agent, at, "room", person);
+	const run = await agent.as(OWNER).get(at);
+	assert.ok(run);
+	return run;
+}
+
+/** Answers question `call` of conversation `at` as `person`, once it is asked. */
+async function answerIn(agent: Agent, at: ConversationId, call: string, person: string): Promise<void> {
+	const theirs = agent.as(person);
+	const conversation = await theirs.get(at);
+	assert.ok(conversation);
+	await until(async () => (await theirs.asked(at))["questions.pending"]?.calls?.[call] !== undefined, "the question");
+	assert.equal(await theirs.answer(conversation, call, { picked: [[0]], texts: [] }), "sent");
+}
+
+/** The devices told so far, once `count` are, and no other after a moment. */
+async function toldOnce(count: number): Promise<string[]> {
+	await until(() => pushed.length >= count, "the notifications");
+	await sleep(200);
+	return pushed.map(({ device }) => device).toSorted();
+}
+
+test("a run whose question is answered while it still works tells its person once, and is recapped once", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	let recaps = 0;
+	const agent = await openAgent(
+		clock,
+		scriptedModels({ "Is it market day?": asksAtWork() }, (instructions) => {
+			recaps += instructions === RECAP_PROMPT ? 1 : 0;
+		}),
+	);
+	try {
+		const id = await approvedRoutine(agent, "Is it market day?");
+		await devices(agent);
+		recaps = 0;
+		const run = await answeredRun(agent, id, OWNER);
+		assert.equal((await runsOf(agent, id))[0]?.state, "running");
+		held.resolve();
+		await run.waitForIdle(BACKGROUND_CONTEXT);
+		assert.deepEqual(await toldOnce(1), ["mine"]);
+		assert.equal((await runsOf(agent, id))[0]?.state, "answered");
+		assert.equal(recaps, 1);
+	} finally {
+		searching = undefined;
+		await agent.close();
+	}
+});
+
+test("a run answered while it still works, then cut short by a restart, tells its person once", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	const held = Promise.withResolvers<void>();
+	searching = held.promise;
+	const agent = await openAgent(clock, scriptedModels({ "Is the fair on?": asksAtWork() }));
+	let id = 0;
+	try {
+		id = await approvedRoutine(agent, "Is the fair on?");
+		await devices(agent);
+		await answeredRun(agent, id, OWNER);
+	} finally {
+		await agent.close();
+	}
+	assert.equal(pushed.length, 0);
+	let recaps = 0;
+	const restarted = await openAgent(
+		clock,
+		scriptedModels({}, (instructions) => {
+			recaps += instructions === RECAP_PROMPT ? 1 : 0;
+		}),
+	);
+	try {
+		held.resolve();
+		await until(async () => (await runsOf(restarted, id))[0]?.state === "answered", "the run's end");
+		assert.deepEqual(await toldOnce(1), ["mine"]);
+		assert.equal(recaps, 1);
+	} finally {
+		searching = undefined;
+		await restarted.close();
+	}
+});
+
+test("whoever answers a run that still works hears how it ends once, muted, not concerned, or with nothing to report", async () => {
+	const clock = fakeClock(Date.parse("2027-01-14T05:00:00Z"));
+	const agent = await openAgent(
+		clock,
+		scriptedModels({ "Where is the fair?": asksAtWork(), "say nothing of the fair": asksAtWork() }),
+	);
+	try {
+		const fair = await approvedRoutine(agent, "Where is the fair?", true);
+		const quiet = await approvedRoutine(agent, "say nothing of the fair", true);
+		await devices(agent);
+		await agent.as(OTHER).routines.mute(fair, true);
+		for (const [id, state, told] of [
+			// Run now, it concerns the owner alone, and the one who answered.
+			[fair, "answered", ["mine", "yours"]],
+			[quiet, "quiet", ["yours"]],
+		] as const) {
+			pushed.length = 0;
+			const held = Promise.withResolvers<void>();
+			searching = held.promise;
+			const run = await answeredRun(agent, id, OTHER);
+			held.resolve();
+			await run.waitForIdle(BACKGROUND_CONTEXT);
+			await until(async () => (await runsOf(agent, id))[0]?.state === state, "the run's end");
+			assert.deepEqual(await toldOnce(told.length), told);
+		}
+	} finally {
+		searching = undefined;
+		await agent.close();
+	}
+});
+
+test("a run at rest on two questions tells whoever answers them once how it ends, and is recapped once", async () => {
+	const clock = fakeClock(Date.parse("2027-01-12T05:00:00Z"));
+	let recaps = 0;
+	const agent = await openAgent(
+		clock,
+		scriptedModels(
+			{
+				"Which market?": fauxAssistantMessage(
+					[
+						...["now-1", "now-2"].map((call) => fauxToolCall("current_time", {}, { id: call })),
+						roomQuestion("room"),
+						roomQuestion("other"),
+					],
+					{ stopReason: "toolUse" },
+				),
+			},
+			(instructions) => {
+				recaps += instructions === RECAP_PROMPT ? 1 : 0;
+			},
+		),
+	);
+	try {
+		const id = await approvedRoutine(agent, "Which market?", true);
+		await devices(agent);
+		await agent.as(OWNER).routines.runNow(id);
+		await until(async () => (await runsOf(agent, id))[0]?.state === "waiting", "the questions");
+		assert.deepEqual(await toldOnce(1), ["mine"], "it waits");
+		pushed.length = 0;
+		recaps = 0;
+		const at = (await runsOf(agent, id))[0]?.conversation as ConversationId;
+		await answerIn(agent, at, "room", OTHER);
+		await answerIn(agent, at, "other", OTHER);
+		assert.deepEqual(await toldOnce(1), ["yours"]);
+		assert.equal(recaps, 1);
 	} finally {
 		await agent.close();
 	}
