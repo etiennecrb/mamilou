@@ -6,19 +6,20 @@ import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import { type FileStore, isSha } from "../../shared/file-store.ts";
 import { artifactPath } from "./artifacts.ts";
 import type { Conversations } from "./conversations.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Files, type RemovedFile, type StoredFile, workspacePath } from "./files.ts";
 import { readable } from "./threads.ts";
 import { wholeView } from "./transcript.ts";
 
 const context = BACKGROUND_CONTEXT;
 
-type ConversationFilesDeps = {
+type ConversationFilesDeps = Pick<ConversationsNeeds, "handOver"> & {
 	harness: Harness;
 	store: FileStore;
 	threadOf: Conversations["threadOf"];
 };
 
-export function conversationFiles({ harness, store, threadOf }: ConversationFilesDeps) {
+export function conversationFiles({ harness, store, threadOf, handOver }: ConversationFilesDeps) {
 	return (person: string) => ({
 		/**
 		 * A file a conversation they read lists, by its hash, the one of that `name` when several have the same bytes;
@@ -51,7 +52,7 @@ export function conversationFiles({ harness, store, threadOf }: ConversationFile
 				if (file === undefined || file.origin === "library") {
 					return false;
 				}
-				const path = file.origin === "artifact" ? artifactPath(entries, file) : workspacePath(file);
+				const path = file.origin === "artifact" ? artifactPath(entries, file, handOver) : workspacePath(file);
 				const removed: RemovedFile = { sha, name, origin: file.origin, ...(path === undefined ? {} : { path }) };
 				doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), removed];
 				doc.files = doc.files

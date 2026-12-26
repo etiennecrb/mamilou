@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config } from "../config.ts";
-import { copyAllowances, forgetAllowances, takeBack } from "../extensions/approvals/allowances.ts";
+import { takeBack } from "../extensions/approvals/allowances.ts";
 import type { ApprovalsNeeds } from "../extensions/approvals/approvals-needs.ts";
 import type { ApprovalAnswer } from "../extensions/approvals/cards.ts";
 import { decisions } from "../extensions/approvals/decisions.ts";
@@ -23,7 +23,6 @@ import { approvalExtension, ownersModes, ownModes } from "../extensions/approval
 import { calendarAccount } from "../extensions/calendar/calendar-account.ts";
 import { calendarApprovals } from "../extensions/calendar/calendar-changes.ts";
 import { type FamilyApps, familyApps } from "../extensions/cliquet-apps/apps.ts";
-import { copyBuilder } from "../extensions/cliquet-apps/apps-builder.ts";
 import { appsListing } from "../extensions/cliquet-apps/apps-listing.ts";
 import { makingApps } from "../extensions/cliquet-apps/apps-making.ts";
 import { flatView } from "../extensions/cliquet-apps/apps-model.ts";
@@ -36,7 +35,6 @@ import { connectorHost } from "../extensions/connectors/connector-host.ts";
 import {
 	builtInServer,
 	connectedIn,
-	copySwitches,
 	forgetPersonalKey,
 	personalKeyIn,
 	SignInsDoc,
@@ -97,7 +95,6 @@ import { sealer } from "../shared/seal.ts";
 import { type Voices, voices } from "../shared/voice.ts";
 import { answerWatch } from "./answer-watch.ts";
 import { buildModels } from "./build-models.ts";
-import { toolLabelKey } from "./built-in-connectors.ts";
 import { cliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-modes.ts";
 import { connectorsNeeds } from "./connectors-needs.ts";
@@ -109,7 +106,7 @@ import { handOver } from "./hand-over.ts";
 import { libraryNeeds } from "./library-needs.ts";
 import { messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
-import { detailsOf, openCards } from "./open-cards.ts";
+import { openCards } from "./open-cards.ts";
 import { type PanelContext, panels } from "./panel.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { routinesNeeds } from "./routines-needs.ts";
@@ -501,30 +498,17 @@ export async function openAgent(
 		catalog: () => host.state(),
 	});
 	// What the conversations ask of the rest (`conversations-needs.ts`).
-	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs, connectors: keeper });
+	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs, connectors: keeper, cards });
 	// The forks of conversations: branches, and the versions of a thread (`forks.ts`).
 	const forks = forkings({
-		messages,
+		...forChats,
 		harness,
 		context,
 		now,
 		configureModel: choices.forkIn,
 		threadOf,
-		rests: cards.rests,
-		waitingCalls: async (id) => detailsOf(await cards.asked(id)),
 		records: allConversations,
 		lastMessageOf,
-		inherit: keeper.inherit,
-		toolLabelKey,
-		// What a conversation was given beside its messages, each kept by its own extension: a branch has the switches and
-		// the apps' builder of its source, as Pi Durable forks them, but asks again for the tools allowed there; a version
-		// has all of it.
-		branched: forgetAllowances,
-		copied: async (tx, from, to) => {
-			await copySwitches(tx, from, to);
-			await copyAllowances(tx, from, to);
-			await copyBuilder(tx, from, to);
-		},
 	});
 	// The accounts in the deployment's own Cliquet (`cliquet-accounts.ts`), each made at its first need.
 	if (cliquet !== undefined) {
@@ -659,10 +643,7 @@ export async function openAgent(
 			titleOf,
 			describeUpload,
 			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
-			beforeMessage: keeper.sync,
 			switchModel: choices.switchIn,
-			openCards: cards.closing,
-			cardsClosed: cards.wake,
 		},
 	});
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
@@ -771,9 +752,9 @@ export async function openAgent(
 		sendMessage,
 	});
 	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
-	const filesOf = conversationFiles({ harness, store, threadOf });
+	const filesOf = conversationFiles({ ...forChats, harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
-	const chats = chatList({ ...forChats, harness, conversations: reads, waitsOnAnswer: cards.rests });
+	const chats = chatList({ ...forChats, harness, conversations: reads });
 	// Library files described in the background (`describing.ts`).
 	const descriptions = describer({ harness, store, models, model: light, signal: closing.signal }, forLibrary);
 	// What a person does with notes and projects on the pages (`notebook.ts`).

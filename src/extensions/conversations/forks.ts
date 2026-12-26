@@ -5,9 +5,7 @@
 // `fork-making.ts` makes the fork.
 
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
-import { type MessageKey, t } from "../../i18n.ts";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
-import { offersRunTools } from "../routines/routines.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
@@ -17,23 +15,10 @@ import { firstMessage } from "./steps.ts";
 import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
 
-/**
- * The app's tools that change something beyond their conversation: an answer that called one is not asked again, which
- * would do it twice. The app's other tools, and the built-in connectors', read, wait for a person's yes, after which
- * `retryable` asks nothing again, or write in the conversation's own workspace, of which a version gets nothing the
- * answers it replaces made; any other tool, an added connector's, counts as a change, since nothing says it is not one.
- */
-const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_pause"]);
-
 /** What the forks are given: what makes them (`fork-making.ts`), and what their versions are read from. */
 type ForkDeps = ForkMakingDeps &
 	ThreadVersionsDeps &
-	Pick<ConversationsNeeds, "messages"> & {
-		/** Whether conversation `id`'s turn is at rest on its cards: it may be forked then, as when it is over. */
-		rests: (id: ConversationId) => Promise<boolean>;
-		/** The app's own copy of tool `name`, its code; `undefined` for a tool it has none for. */
-		toolLabelKey: (name: string) => MessageKey | undefined;
-	};
+	Pick<ConversationsNeeds, "messages" | "offersRunTools" | "stepLabel" | "changesElsewhere">;
 
 /**
  * A version made of a thread, and the message to send in it: its text, its files, and what the answers it replaces did
@@ -51,19 +36,19 @@ const retryRequest = (id: ConversationId, entry: EntryId) => `retry:${id}:${entr
 
 /** The forks of conversations: making them, and what the reader may fork. */
 export function forkings(deps: ForkDeps) {
-	const { harness, context, toolLabelKey } = deps;
+	const { harness, context } = deps;
 	const { forkIn, madeAlready } = forkMaking(deps);
 	const { threadRoot, versionsBeside } = threadVersions(deps);
 
-	/** Whether an answer is being written in conversation `id`. */
+	/** Whether an answer is being written in conversation `id`: at rest on its cards, it may be forked, as when it is over. */
 	const answering = async (id: ConversationId) =>
-		(await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await deps.rests(id));
+		(await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await deps.cards.rests(id));
 
 	/** Whether a routine's run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
 	async function inRun(id: ConversationId): Promise<boolean> {
 		// Of a routine's conversation only: another tool search than the app's may load a run's tools anywhere.
 		const { routine } = await deps.threadOf(id);
-		return routine !== undefined && offersRunTools(await harness.snapshot(AgentDoc, id, context));
+		return routine !== undefined && deps.offersRunTools(await harness.snapshot(AgentDoc, id, context));
 	}
 
 	const busy = async (id: ConversationId) => (await answering(id)) || (await inRun(id));
@@ -107,24 +92,20 @@ export function forkings(deps: ForkDeps) {
 			if (result === undefined || result.isError) {
 				continue;
 			}
-			const key = toolLabelKey(result.toolName);
-			steps.add(key === undefined ? "Using a connector's tool" : t("en", key));
+			steps.add(deps.stepLabel(result.toolName) ?? "Using a connector's tool");
 		}
 		return [...steps];
 	}
 
 	/**
 	 * The last message of `conversation`, when `person` may ask it again: it is theirs, and nothing after it changed
-	 * anything beyond the conversation (`CHANGING_TOOLS`). `undefined` otherwise, or when what comes last is not a
+	 * anything beyond the conversation (`changesElsewhere`). `undefined` otherwise, or when what comes last is not a
 	 * message of theirs (a card's answer, a routine's prompt).
 	 */
 	async function retryable(conversation: Conversation, person: string): Promise<EntryId | undefined> {
 		for await (const entry of entriesOf(conversation, { order: "descending" }, context)) {
 			const result = firstMessage(entry, "toolResult");
-			if (
-				result !== undefined &&
-				(toolLabelKey(result.toolName) === undefined || CHANGING_TOOLS.has(result.toolName))
-			) {
+			if (result !== undefined && deps.changesElsewhere(result.toolName)) {
 				return undefined;
 			}
 			// A card answered since: asked again, the call it let run would run twice.
