@@ -203,7 +203,8 @@ export async function requestIdsOf(storage: Storage, id: ConversationId): Promis
 		context,
 	);
 	for (const { type, id: submission, entry, requestId } of page.items) {
-		// A message a limit kept from the model is written, not sent (`caps.ts`), with the request ID it was sent with.
+		// A message a limit kept from the model is written, not sent (`withholding.ts`), with the request ID it was sent
+		// with.
 		if (requestId === undefined || (type !== "input" && (type !== "write" || entry === undefined))) {
 			continue;
 		}
