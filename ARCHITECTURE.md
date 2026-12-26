@@ -45,6 +45,7 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 ## The code and this repository
 
 - **Layers are one-way.** The server may import the agent and the UI; the agent knows nothing of HTTP; the UI reads only the agent's model and gets configuration as props. No module imports itself through others. A test follows every import.
+- **An extension stands alone,** so that it can become a package, and another assistant can be built from it. It imports no other extension and nothing of the app, types included, and names none of their tools, messages or documents: it says what it needs, and the app gives it. It may import Pi Durable, packages and `src/shared/`, which knows no extension. That isn't so everywhere yet: a test refuses a new tie, and `test/ties.json` has those still to cut.
 - **Configuration is the environment.** The image carries no configuration and no secret, so one image serves every deployment.
 - **A deployment lives in a repository of its own,** with its settings and its secrets. Nothing deploys from this public repository.
 - **Security and data guarantees are held by tests,** not by documents.
