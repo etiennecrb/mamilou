@@ -115,10 +115,10 @@ The commands can also run [away from this machine](advanced.md#commands-elsewher
 
 Each tool has a [mode](connectors.md#what-each-tool-may-do), which the administrator sets. **Always** lets each call go, and **Never** leaves the tool out. Between the two:
 
-- **Ask** waits on a card that shows what would be sent. Mamilou takes the answer from the card, never from the model.
+- **Ask** waits on a card that shows what would be sent. Mamilou takes the answer from the card, never from the model, and then sends what the card showed.
 - **Auto** asks the [`guard`](models.md#the-models-line) model, which reads only what people wrote and the call, never the pages or the files that the conversation brought in. When it doesn't answer, a person is asked: the call never goes by default.
 
-The built-in tools start on **Always**, apart from the one that opens a web page, on **Auto**. Three things have no mode, and always wait on a card of their own: a change to the calendar, a stored document to read, and a scheduled task to set up or delete.
+The built-in tools start on **Always**, apart from the one that opens a web page, on **Auto**. Three things have no mode, and always wait on a card of their own: a change to the calendar, a stored document to read, and a scheduled task to set up, change or delete. Once a person says yes, Mamilou does what the card showed, less what they left out. A new message closes the card, as a no does.
 
 On a connector that each person connects, each person can make a tool stricter for themselves, from **Always** to **Auto**, **Ask** and **Never**. The stricter of the two modes applies, and it is read at each call. Their **Never** refuses the call, and leaves the tool out of their conversations from their next message. Their modes stay when they disconnect, and go when the administrator removes the connector or the person. The modes of a family connector and of the built-in tools are the administrator's alone.
 

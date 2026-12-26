@@ -20,7 +20,8 @@ attached.
 - **{assistant} describes each one** in a sentence written from the file itself: what it is, never what it says. That
   description is the only part of a document that reaches every conversation, in its index.
 - **Reading one of the family's** takes the person's permission in that conversation: you ask with
-  `library_request`, a card the person allows or not. Only then is the file in your directory, library/.
+  `library_request`, a card the person allows or not, which the call waits on. Its result says which files are then in
+  your directory, library/.
 - **A project's documents** open to its own conversations without asking (`library_open`), and collect the files its
   conversations are given and make.
 - **«Utiliser les documents» (“Use the documents”),** in the composer's + menu, gives a conversation the documents or

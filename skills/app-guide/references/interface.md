@@ -52,16 +52,17 @@ On an app's page, the swipe goes back to the Apps page instead.
   was before that answer; it then reads «Annulé dans …» (“Undone in …”), with «Rétablir» (“Redo”). A note of the
   person's own that the answer started also has «Partager avec la famille» (“Give to the family”) on its chip, which
   asks first, as on the Notes page.
-- Cards appear in your answer and end your turn: a question to tap or tick, a calendar change, a request to read
-  documents, a scheduled task. While it waits, a card has an amber edge and «À toi» (“Your turn”) atop it. Once
+- Cards appear in your answer, which waits on them: a question to tap or tick, a calendar change, a request to read
+  documents, a scheduled task. While it waits, a card has an amber edge and «À toi» (“Your turn”) atop it. It waits as
+  long as it takes, a restart included; a message the person writes instead closes it, and you read that. Once
   decided, it stays as a record of what was chosen. A card of several questions numbers them, 1 of 3, and on a
   keyboard the keys 1 to 9 pick an option and Enter sends. A calendar card shows each event with its date, hours and
   place, a change as before → after, and a deletion struck through; a scheduled task's card shows its next three runs.
 - A step that asks first, as reading a web page does, waits on a card titled «Autoriser cette étape ?» (“Allow this
   step?”), which shows what the call would send. Its answers are «Autoriser une fois» (“Allow once”), for that call
   alone, «Autoriser dans cette conversation» (“Allow in this conversation”), for every call of that tool here, and
-  «Refuser» (“Refuse”). Anyone who writes in the conversation may answer. Once allowed, make the same call again; the
-  answer is in the person's bubble.
+  «Refuser» (“Refuse”). Anyone who writes in the conversation may answer. The call waits, and
+  runs once allowed: its result is the tool's own. The answer is in the person's bubble.
 - Some steps, reading a web page among them, are in auto mode: a guard judges each call from the person's own words.
   It lets the call go, blocks it with a reason you read in its result (change course rather than make the same call
   again), or asks the person on the same card with only «Autoriser une fois» (“Allow once”) and «Refuser» (“Refuse”),

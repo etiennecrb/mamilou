@@ -62,8 +62,9 @@ export function cardRoutes(app: Hono<Env>): void {
 		}),
 	);
 
-	// An answer to a request to read the library: the files ticked, allowed or not. The call that waits then
-	// lists those of the card for the conversation, never what the model says next. A request no longer open is a conflict, as for a question.
+	// An answer to a request to read the library: the files ticked, allowed or not. The call that waits then lists
+	// those of the card for the conversation, never what the model says next. A request no longer open is a conflict, as
+	// for a question.
 	app.post(
 		"/c/:id/grants",
 		onConversation(async (c, conversation) => {
@@ -136,9 +137,9 @@ export function cardRoutes(app: Hono<Env>): void {
 	);
 
 	// A decision on a proposed routine: approved, for the person or the family, on an entry of MODELS, or not. The
-	// call that waits then writes the routine as the card showed it, never what the model says next. A card no longer open is a conflict, as for a
-	// question. The entry is the one the card showed or the person chose, empty to follow `default`; a card without one
-	// takes the conversation's.
+	// call that waits then writes the routine as the card showed it, never what the model says next. A card no longer
+	// open is a conflict, as for a question. The entry is the one the card showed or the person chose, empty to follow
+	// `default`; a card without one takes the conversation's.
 	app.post(
 		"/c/:id/schedule",
 		onConversation(async (c, conversation) => {
