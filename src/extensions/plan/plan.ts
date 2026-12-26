@@ -6,7 +6,6 @@
 import { defineExtension, defineTool, type EntryRecord, type Extension } from "@earendil-works/pi-durable";
 import { arr, obj, str, unsafe } from "@earendil-works/pi-schema";
 import { oneLine } from "../../shared/text.ts";
-import { firstMessage } from "../conversations/steps.ts";
 
 export const PLAN_TOOL = "update_plan";
 
@@ -88,7 +87,7 @@ export function stepsOf(args: unknown): PlanStep[] {
  */
 export function planOf(entries: readonly EntryRecord[], failed: ReadonlySet<string>): PlanStep[] | undefined {
 	for (const entry of entries.toReversed()) {
-		const message = firstMessage(entry, "assistant");
+		const message = entry.model?.find((candidate) => candidate.role === "assistant");
 		for (const part of (message?.content ?? []).toReversed()) {
 			if (part.type === "toolCall" && part.name === PLAN_TOOL && !failed.has(part.id)) {
 				const steps = stepsOf(part.arguments);

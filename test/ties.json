@@ -182,7 +182,6 @@
   "notes/notes": ["conversations/threads", "people/people"],
   "notifications/push": ["i18n"],
   "people/people-prompt": ["conversations/threads"],
-  "plan/plan": ["conversations/steps"],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",
