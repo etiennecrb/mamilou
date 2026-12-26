@@ -1,0 +1,196 @@
+// The conversations on Pi Durable, with none of the app, as another assistant would put them together: a message one
+// person sends, read back by the search in the conversations its reader sees, a branch of it, and a kind of message
+// only this test knows.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { type Conversation, defineEntry, UserEntry } from "@earendil-works/pi-durable";
+import {
+	CONVERSATION_SEARCH_TOOL,
+	conversationSearchExtension,
+} from "../src/extensions/conversations/conversation-search.ts";
+import { conversations, NotYours } from "../src/extensions/conversations/conversations.ts";
+import type { ConversationsNeeds } from "../src/extensions/conversations/conversations-needs.ts";
+import { forkings } from "../src/extensions/conversations/forks.ts";
+import { messageKinds } from "../src/extensions/conversations/message-kinds.ts";
+import { messenger } from "../src/extensions/conversations/messaging.ts";
+import { callKinds } from "../src/extensions/conversations/steps.ts";
+import { setFirstOwner, Thread } from "../src/extensions/conversations/threads.ts";
+import { openFileStore } from "../src/shared/file-store.ts";
+import { alone, textOf } from "./alone-fixture.ts";
+import { until } from "./until.ts";
+
+const SAM = "sam@localhost";
+const MARIE = "marie@localhost";
+const NOW = Date.parse("2027-01-12T10:00:00Z");
+
+/** A message a letterbox put in the conversation: a kind no extension of Mamilou's has. */
+const Letter = defineEntry<{ from: string }>("test.letter");
+
+/** What an app gives the conversations that keeps nothing beside them; `done` says what it was asked to do. */
+function family() {
+	const done: string[] = [];
+	const inFork = (what: string) => async () => {
+		done.push(what);
+	};
+	const needs: ConversationsNeeds = {
+		messages: messageKinds([
+			{
+				kind: Letter.kind,
+				text: (data) => `A letter from ${(data as { from: string }).from}`,
+				quote: undefined,
+				answersCard: false,
+				runOf: () => "family",
+			},
+		]),
+		calls: callKinds({}, new Set()),
+		owner: SAM,
+		people: async () => (person) => ({ name: person === SAM ? "Sam" : "Marie", picture: undefined }),
+		untitled: () => "New conversation",
+		notesOf: async () => ({ project: () => undefined, changedIn: () => [] }),
+		familyProjects: async () => () => undefined,
+		leaveProject: async () => {},
+		deleteThreads: async () => [],
+		startConnectors: async () => {},
+		giveLibrary: async () => {},
+		syncConnectors: async () => {},
+		cards: {
+			rests: async () => false,
+			waiting: async () => new Map(),
+			open: async () => undefined,
+			closed: async () => {},
+		},
+		fork: {
+			copyGiven: inFork("given"),
+			copySpend: inFork("spend"),
+			forgetAllowed: inFork("allowed"),
+			forgetNotes: inFork("notes"),
+			inherit: inFork("inherit"),
+			endRun: inFork("run"),
+		},
+		offersRunTools: () => false,
+		stepLabel: () => undefined,
+		changesElsewhere: () => true,
+		handOver: { tool: "hand_over", dirOf: (id) => `/home/${id}` },
+		leaving: async () => false,
+		limits: { refusalIn: async () => undefined, recorded: async () => {} },
+		chargeTitle: () => () => {},
+		chargeRecap: () => () => {},
+		clockTool: "clock",
+		changedNotes: async () => ({ lines: ["The list changed."], shown: [], saw: async () => {} }),
+		watchAnswer: () => {},
+		runTask: { kind: "test.run", conversation: "conversation", erased: [] },
+		keepInProject: async () => {},
+	};
+	return { needs, done };
+}
+
+/** The conversations, the first of them Sam's, with the model that names them. */
+async function start() {
+	const { needs, done } = family();
+	const app = await alone(
+		[conversationSearchExtension(() => ({ ...needs, harness, lastMessageOf: chats.lastMessageOf, timeZone: "UTC" }))],
+		{ now: () => NOW },
+	);
+	const { harness } = app;
+	const onCommit = (advance: Parameters<Parameters<typeof conversations>[0]["onCommit"]>[0]) => {
+		const watch = harness.observeCommits({ advance, end: () => {} });
+		return () => watch.detach();
+	};
+	const chats = conversations({ ...needs, harness, now: () => NOW, onCommit });
+	const naming = fauxProvider();
+	naming.setResponses([fauxAssistantMessage("The garden shed")]);
+	const models = createModels();
+	models.setProvider(naming.provider);
+	const { sendMessage } = messenger({
+		...needs,
+		harness,
+		store: openFileStore("/nowhere"),
+		now: () => NOW,
+		timeZone: "UTC",
+		computer: false,
+		models,
+		model: naming.getModel(),
+		closing: new AbortController().signal,
+		logFailure: (what, error) => assert.fail(`${what}: ${error}`),
+		conversations: {
+			threadOf: chats.threadOf,
+			titleOf: chats.titleOf,
+			describeUpload: async () => assert.fail("no file was sent"),
+			refusalOf: async () => undefined,
+			switchModel: async () => undefined,
+		},
+	});
+	const forks = forkings({
+		...needs,
+		harness,
+		context,
+		now: () => NOW,
+		configureModel: async () => {},
+		threadOf: chats.threadOf,
+		records: chats.allConversations,
+		lastMessageOf: chats.lastMessageOf,
+	});
+	const own = (conversation: Conversation, owner: string, shared: boolean) =>
+		conversation.commit(async (tx) => {
+			Object.assign(await tx.doc(Thread, conversation.id), { owner, shared });
+		}, context);
+	return { ...app, chats, forks, done, own, sendMessage };
+}
+
+test("a thread that names nobody is read by nobody until the app says whose it is", async () => {
+	const { chats, root, close } = await start();
+	try {
+		await assert.rejects(chats.readThread(root.id, SAM), /whose the threads that name nobody are was not said/);
+		setFirstOwner(SAM);
+		await chats.readThread(root.id, SAM);
+		await assert.rejects(chats.readThread(root.id, MARIE), NotYours);
+	} finally {
+		await close();
+	}
+});
+
+test("a message is framed, named, branched, and found by the conversations whose reader sees it", async () => {
+	const { harness, root, chats, forks, done, own, sendMessage, answers, call, close } = await start();
+	try {
+		await own(root, SAM, false);
+		let read = "";
+		answers([
+			(transcript) => {
+				read = JSON.stringify(transcript.messages);
+				return fauxAssistantMessage("Green.");
+			},
+		]);
+		await sendMessage(root, { text: "Which paint for the shed?", files: [] }, "r1", "en", SAM);
+		await root.waitForIdle(context);
+		assert.match(read, /This conversation: \/c\/\d+\\nThe list changed\.\\n<\/context>\\nWhich paint for the shed\?/);
+		await until(async () => (await chats.titleOf(root.id)) === "The garden shed", "the title");
+
+		// Branched from its answer: each part another extension keeps is set right, in order.
+		const { items } = await root.entries({ order: "ascending" }, 50, undefined, context);
+		const answer = items.find(({ kind }) => kind === "pi.assistant");
+		assert.ok(answer);
+		assert.deepEqual(await forks.marks(root.id, MARIE), { branch: false, edit: true });
+		const branch = await forks.branch(root, answer.id);
+		assert.deepEqual(done, ["allowed", "notes", "inherit", "run"]);
+		assert.equal((await chats.readThread(branch, SAM)).owner, SAM);
+		await assert.rejects(chats.readThread(branch, MARIE), NotYours);
+
+		// A letter opens a conversation of Marie's, whose words Sam finds only once it is shared.
+		const theirs = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+		await own(theirs, MARIE, false);
+		await theirs.commit(async (tx) => {
+			const said = (content: string) => [{ role: "user" as const, content, timestamp: NOW }];
+			await tx.appendEntry(Letter, theirs.id, { data: { from: "Ann" }, model: said("Dear all, it is sold.") });
+			await tx.appendEntry(UserEntry, theirs.id, { model: said("The shed is sold!") });
+		}, context);
+		const search = async () => textOf((await call(CONVERSATION_SEARCH_TOOL, { pattern: "sold" })).result);
+		assert.equal(await search(), 'No message matches "sold".');
+		await own(theirs, MARIE, true);
+		assert.match(await search(), /# A letter from Ann \(\/c\/\d+\)\n- .*, Marie: The shed is sold!$/);
+	} finally {
+		await close();
+	}
+});
