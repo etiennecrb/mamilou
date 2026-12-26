@@ -6,7 +6,7 @@
 import { type ConversationId, defineDoc, type Tx } from "@earendil-works/pi-durable";
 import { mcpExtensionName } from "../../shared/mcp-names.ts";
 import { type Sealed, sameSealed } from "../../shared/seal.ts";
-import { plain } from "../../shared/stored.ts";
+import { filledKeys, plain } from "../../shared/stored.ts";
 import type { CatalogEntry, PersonalKey } from "./catalog-model.ts";
 import type { BuiltInConnector } from "./connectors-needs.ts";
 
@@ -160,6 +160,20 @@ export async function forgetConnectionsOf(tx: Tx, person: string): Promise<Recor
 		delete choices.people[person];
 	}
 	return forgotten;
+}
+
+/**
+ * Inside a commit, before its first table write: everyone `forgetConnectionsOf` takes out, by address, with a choice, a
+ * sign-in or a key, or a sign-in under way.
+ */
+export async function peopleWithConnections(tx: Tx): Promise<string[]> {
+	const signIns = await tx.doc(SignInsDoc);
+	const choices = await tx.doc(Connections);
+	return [
+		...filledKeys(signIns.people),
+		...Object.values(signIns.pending).map((pending) => pending.person),
+		...filledKeys(choices.people),
+	];
 }
 
 /**

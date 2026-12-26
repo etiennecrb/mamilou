@@ -1,18 +1,8 @@
 {
   "agent/agent": ["connectors.credentials"],
   "agent/connector-modes": ["approvals.modes", "connectors.catalog"],
-  "agent/leaving": [
-    "approvals.modes",
-    "cliquet-apps.accounts",
-    "cliquet-apps.lists",
-    "connectors.choices",
-    "connectors.credentials",
-    "usage.limits",
-    "usage.month"
-  ],
   "agent/open-cards": ["approvals.waiting", "questions.pending"],
   "agent/panel": ["approvals.allowances"],
-  "agent/removal": ["cliquet-apps.accounts"],
   "agent/subscriptions": [
     "approvals.allowances",
     "approvals.modes",
