@@ -8,7 +8,6 @@ import { type ConversationId, type Storage, type Tx, UsageDoc } from "@earendil-
 import { everyItem } from "../../shared/scan.ts";
 import { markErased } from "../../shared/stored.ts";
 import { localDay } from "../../shared/zone.ts";
-import { nameOf, People, type PeopleData } from "../people/people.ts";
 import { type ChargingDeps, charging } from "./charging.ts";
 import {
 	capReached,
@@ -35,6 +34,7 @@ import {
 	UsageDay,
 	UsageMonth,
 } from "./usage-model.ts";
+import type { PeopleNamed, UsageNeeds } from "./usage-needs.ts";
 
 /** A person's spend in a month as the owner's page lists them: their name, and their cap when they have one. */
 export type PersonSpend = { email: string; name: string; spent: number; cap?: number };
@@ -135,15 +135,15 @@ export async function foldSpend(
  */
 function listed(
 	totals: Readonly<MonthTotals>,
-	people: Readonly<PeopleData>,
+	named: readonly string[],
 	known: Iterable<string>,
 	caps: Readonly<Record<string, number>>,
 ): Set<string> {
-	return new Set([...Object.keys(totals.people), ...Object.keys(people.names), ...known, ...Object.keys(caps)]);
+	return new Set([...Object.keys(totals.people), ...named, ...known, ...Object.keys(caps)]);
 }
 
 /** What the ledger works with: what its charging does, and Pi Durable's storage, for the days and months it has. */
-type LedgerDeps = ChargingDeps & { storage: Storage };
+type LedgerDeps = ChargingDeps & Pick<UsageNeeds, "namedIn"> & { storage: Storage };
 
 /**
  * The ledger: the charging of every request (`charging.ts`), the reads of what was spent, and the owner's limits. Made
@@ -277,7 +277,7 @@ export function ledger(deps: LedgerDeps) {
 			return { spent: spend?.spent ?? 0, warnAt, ceiling };
 		},
 		/** Month `month`'s report, this month's by default; `people` names them. */
-		async report(people: PeopleData, month = monthOf(now(), timeZone)): Promise<UsageReport> {
+		async report(people: PeopleNamed, month = monthOf(now(), timeZone)): Promise<UsageReport> {
 			const [totals, set] = await Promise.all([totalsOf(month), limits()]);
 			return {
 				month,
@@ -311,7 +311,7 @@ export function ledger(deps: LedgerDeps) {
 				let asked = change;
 				if (change.personCaps !== undefined && known !== undefined) {
 					const totals = await tx.doc(UsageMonth, monthOf(now(), timeZone), null);
-					const shown = listed(totals, await tx.doc(People), known, data.personCaps);
+					const shown = listed(totals, await deps.namedIn(tx), known, data.personCaps);
 					const caps = Object.entries(change.personCaps).filter(([person]) => shown.has(person));
 					asked = { ...change, personCaps: Object.fromEntries(caps) };
 				}
@@ -321,11 +321,11 @@ export function ledger(deps: LedgerDeps) {
 		},
 		/**
 		 * Everyone the owner may cap, by name: whoever spent this month, the people who gave a name, those `known` lists
-		 * (the owner and FAMILY), and those with a cap; with this month's spend and their cap.
+		 * (the owner and those the sign-in names), and those with a cap; with this month's spend and their cap.
 		 */
-		async people(people: PeopleData, known: Iterable<string>): Promise<PersonSpend[]> {
+		async people(people: PeopleNamed, known: Iterable<string>): Promise<PersonSpend[]> {
 			const [totals, set] = await Promise.all([totalsOf(monthOf(now(), timeZone)), limits()]);
-			return [...listed(totals, people, known, set.personCaps)]
+			return [...listed(totals, people.named, known, set.personCaps)]
 				.map((email) => personSpend(people, set, email, spentBy(totals, email)))
 				.sort((a, b) => a.name.localeCompare(b.name) || a.email.localeCompare(b.email));
 		},
@@ -347,7 +347,7 @@ export function ledger(deps: LedgerDeps) {
 export type Ledger = ReturnType<typeof ledger>;
 
 /** Person `email`'s line on the owner's page. */
-function personSpend(people: PeopleData, limits: Limits, email: string, spent: number): PersonSpend {
+function personSpend(people: PeopleNamed, limits: Limits, email: string, spent: number): PersonSpend {
 	const cap = limits.personCaps[email];
-	return { email, name: nameOf(people, email), spent, ...(cap === undefined ? {} : { cap }) };
+	return { email, name: people.nameOf(email), spent, ...(cap === undefined ? {} : { cap }) };
 }

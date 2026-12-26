@@ -194,7 +194,6 @@
   ],
   "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people", "questions/ask"],
   "routines/routines": ["usage/usage-limits"],
-  "usage/budget-alerts": ["i18n", "notifications/push"],
   "usage/caps": [
     "conversations.notice",
     "conversations/message-model",
@@ -206,7 +205,5 @@
     "routines/routines"
   ],
   "usage/charging": ["routines/routines"],
-  "usage/usage": ["people/people"],
-  "usage/usage-page": ["cliquet-apps/cliquet-accounts", "people/people"],
   "usage/withholding": ["conversations.notice", "conversations/steps", "conversations/threads"]
 }

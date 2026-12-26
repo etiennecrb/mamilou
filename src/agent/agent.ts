@@ -98,6 +98,7 @@ import { openSandbox, readyConversations, startClocks, sweepFiles } from "./star
 import { renameStored } from "./stored-names.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { toolNamer } from "./tool-labels.ts";
+import { usageNeeds } from "./usage-needs.ts";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -197,6 +198,12 @@ export async function openAgent(
 		run: (input, runContext) => runs.run(input, runContext),
 		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
 		notify: (input, outcome) => runs.notify(input, outcome),
+	});
+	// What the ledger and its limits ask of the rest (`usage-needs.ts`), some of it open only after the Harness is.
+	const forUsage = usageNeeds({
+		owner: config.ownerEmail,
+		timeZone: config.timeZone,
+		later: { harness: () => harness, notifications: () => notifications },
 	});
 	// What a conversation can do besides its connectors (`extensions.ts`).
 	const { registry, head, tail, extras, library } = appExtensions({
@@ -350,11 +357,11 @@ export async function openAgent(
 	const { titleOf, lastMessageOf } = reads;
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
+		...forUsage,
 		harness,
 		storage,
 		context,
 		now,
-		timeZone: config.timeZone,
 		ownerOf: async (tx, id) => threadOwner(await tx.doc(Thread, id)),
 	});
 	// The entry of MODELS each conversation answers with, `default` unless someone picked another (`model-choice.ts`).
@@ -371,7 +378,7 @@ export async function openAgent(
 	const notifications = await notifier(harness, { contact: config.ownerEmail, now, assistantName }, context);
 	const { readers } = notifications;
 	// The owner's alerts at 80% and 100% of the month's budget (`budget-alerts.ts`).
-	const alerts = budgetAlerts({ harness, owner: config.ownerEmail, costs, notifications });
+	const alerts = budgetAlerts({ ...forUsage, costs });
 	/** Aborted when the app closes, so a title, recap or description request in flight does not outlive it. */
 	const closing = new AbortController();
 	// The connectors' switches: a person's choices and a conversation's own, which its agent follows from its next
@@ -683,8 +690,18 @@ export async function openAgent(
 		}),
 	});
 
-	// The usage page: what the family's usage costs and its limits (`usage-page.ts`).
-	const usage = usagePage({ costs, accounts, peopleNow, known: knownPeople });
+	// The usage page: what the family's usage costs and its limits (`usage-page.ts`), and who may build apps
+	// (`cliquet-accounts.ts`).
+	const usage = {
+		...usagePage({ ...forUsage, costs, known: knownPeople }),
+		/** Whether person `email` may build apps: everyone by default. */
+		mayBuild: async (email: string): Promise<boolean> => (await accounts?.mayBuild(email)) ?? false,
+		/**
+		 * Let person `email` build apps or not; rejects when Cliquet could not be told, the choice kept, which the
+		 * builder's tools follow at once.
+		 */
+		setMayBuild: async (email: string, allowed: boolean): Promise<void> => accounts?.setMayBuild(email, allowed),
+	};
 
 	/** The people's names, by address. */
 	async function peopleNow(): Promise<PeopleData> {

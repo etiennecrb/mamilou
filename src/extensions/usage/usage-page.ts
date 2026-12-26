@@ -1,25 +1,21 @@
-// The owner's usage page: what each month cost, with everyone named, the limits, and who may build apps
-// (`cliquet-accounts.ts`). Only the owner reaches it (`agent.as`).
+// The owner's usage page: what each month cost, with everyone named, and the limits. Only the owner reaches it
+// (`agent.as`).
 
-import type { CliquetAccounts } from "../cliquet-apps/cliquet-accounts.ts";
-import type { PeopleData } from "../people/people.ts";
 import type { Ledger, PersonSpend, UsageReport } from "./usage.ts";
 import type { Limits, LimitsChange } from "./usage-limits.ts";
+import type { UsageNeeds } from "./usage-needs.ts";
 
 /** What the page works with. */
-type UsagePageDeps = {
+type UsagePageDeps = Pick<UsageNeeds, "people"> & {
 	costs: Pick<Ledger, "report" | "months" | "limits" | "setLimits" | "people">;
-	/** The accounts in the deployment's own Cliquet, which say who may build apps; none without one. */
-	accounts: Pick<CliquetAccounts, "mayBuild" | "setMayBuild"> | undefined;
-	peopleNow(): Promise<PeopleData>;
-	/** Whom the owner may cap even before they spend: the owner and FAMILY, by address. */
+	/** Whom the owner may cap even before they spend, by address: themselves and those the sign-in names. */
 	known: readonly string[];
 };
 
-export function usagePage({ costs, accounts, peopleNow, known }: UsagePageDeps) {
+export function usagePage({ costs, people, known }: UsagePageDeps) {
 	return {
 		/** Month `month`'s totals, `YYYY-MM`, this month's by default, each person named. */
-		report: async (month?: string): Promise<UsageReport> => costs.report(await peopleNow(), month),
+		report: async (month?: string): Promise<UsageReport> => costs.report(await people(), month),
 		/** The months that have records, newest first. */
 		months: (): Promise<string[]> => costs.months(),
 		/** The limits, with their defaults applied. */
@@ -30,13 +26,6 @@ export function usagePage({ costs, accounts, peopleNow, known }: UsagePageDeps) 
 		 */
 		setLimits: (change: LimitsChange): Promise<Limits> => costs.setLimits(change, known),
 		/** Everyone the owner may cap, with this month's spend and their cap: whoever spent, the named people, `known`. */
-		people: async (): Promise<PersonSpend[]> => costs.people(await peopleNow(), known),
-		/** Whether person `email` may build apps: everyone by default. */
-		mayBuild: async (email: string): Promise<boolean> => (await accounts?.mayBuild(email)) ?? false,
-		/**
-		 * Let person `email` build apps or not; rejects when Cliquet could not be told, the choice kept, which the
-		 * builder's tools follow at once.
-		 */
-		setMayBuild: async (email: string, allowed: boolean): Promise<void> => accounts?.setMayBuild(email, allowed),
+		people: async (): Promise<PersonSpend[]> => costs.people(await people(), known),
 	};
 }
