@@ -532,14 +532,31 @@ test("a capped message queued behind a run that then asks is kept from the model
 	}
 });
 
-test("a capped message left queued by a run that failed is kept from the model when the next message goes", async () => {
+test("a capped message left queued by someone else's run that failed is kept from the model then", async () => {
 	const { agent } = await open("2029-04-10T09:00:00Z");
 	try {
 		const { mine, yours } = await sharedAtYourCap(agent, "hello");
 		await agent.as(OWNER).send(mine, { text: "please fail", files: [] }, "my-failure", "en");
 		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		await until(async () => limitNotices(await entriesOf(mine)).length === 1, "your notice");
 		await mine.waitForIdle(context);
+		assertWithheld(await entriesOf(mine), "me too", "person");
+		assert.equal((await taken(yours, "your-turn")).reason, "person");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a message left by its writer's own failed run is kept from the model at the next one, once they are capped", async () => {
+	const { agent } = await open("2029-05-08T09:00:00Z");
+	try {
+		const { mine, yours } = await sharedAtYourCap(agent, "hello");
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: null } });
+		await agent.as(OTHER).send(yours, { text: "please fail", files: [] }, "your-failure", "en");
+		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		await yours.waitForIdle(context);
 		assert.equal((await taken(yours, "your-turn")).status, "queued", "a failed run leaves it queued");
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: 0 } });
 		await agent.as(OWNER).send(mine, { text: "hello again", files: [] }, "my-next", "en");
 		await mine.waitForIdle(context);
 		const entries = await entriesOf(mine);
@@ -552,27 +569,27 @@ test("a capped message left queued by a run that failed is kept from the model w
 	}
 });
 
-test("Send now on a message a failed run left queued keeps the capped one before it from the model", async () => {
+test("a message another's failed run left goes on, and the capped one before it is kept from the model", async () => {
 	const failure = Promise.withResolvers<AssistantMessage>();
 	const agent = await openAgent(
-		fakeClock(Date.parse("2029-05-08T09:00:00Z")),
-		scriptedModels({ "Me: a doomed question": failure.promise }),
+		fakeClock(Date.parse("2029-06-12T09:00:00Z")),
+		scriptedModels({ "You: a doomed question": failure.promise }),
 	);
 	try {
 		const { mine, yours } = await sharedAtYourCap(agent, "hello");
-		await agent.as(OWNER).send(mine, { text: "a doomed question", files: [] }, "my-failure", "en");
+		await agent.as(OTHER).setName("You");
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: null } });
+		await agent.as(OTHER).send(yours, { text: "a doomed question", files: [] }, "your-failure", "en");
 		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
 		await agent.as(OWNER).send(mine, { text: "hello again", files: [] }, "my-next", "en");
+		await agent.as(OWNER).usage?.setLimits({ personCaps: { [OTHER]: 0 } });
 		failure.resolve(fauxAssistantMessage([], { stopReason: "error", errorMessage: "Doomed" }));
-		await mine.waitForIdle(context);
-		const next = await taken(mine, "my-next");
-		assert.equal(next.status, "queued", "a failed run leaves both queued");
-		assert.equal((await sendNow(agent, OWNER, mine.id, next.id)).status, 204);
+		const texts = async () => (await entriesOf(mine)).map(({ data }) => (data as { text?: unknown } | undefined)?.text);
+		await until(async () => (await texts()).includes("hello again"), "my message, sent by nobody");
 		await mine.waitForIdle(context);
 		const entries = await entriesOf(mine);
-		const sent = entries.findIndex((entry) => (entry.data as { text?: unknown } | undefined)?.text === "hello again");
-		assertWithheld(entries.slice(0, sent), "me too", "person");
-		assert.equal(entries.at(-1)?.kind, "pi.assistant", "the message sent now is answered");
+		assertWithheld(entries.slice(0, (await texts()).indexOf("hello again")), "me too", "person");
+		assert.equal(entries.at(-1)?.kind, "pi.assistant", "and it is answered");
 		assert.equal((await taken(yours, "your-turn")).reason, "person");
 	} finally {
 		await agent.close();

@@ -25,11 +25,12 @@ function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
 /**
  * The models for `openAgent`: a message is answered first with what `answers` holds under its text (after its writer's
  * name in a shared conversation, as the model reads it), all at once, and the next requests of its turn with the rest
- * when that is a list; then by the dev model, which answers every other message and request. `heard` is told each request's instructions, the title's and the recaps' included.
+ * when that is a list; then by the dev model, which answers every other message and request. `heard` is told each request's
+ * instructions, the title's and the recaps' included, and the last text it was given.
  */
 export function scriptedModels(
 	answers: Readonly<Record<string, Scripted | readonly Scripted[]>>,
-	heard: (instructions: string) => void = () => {},
+	heard: (instructions: string, text: string) => void = () => {},
 ): BuiltModels {
 	const dev = devModelProvider();
 	const left = new Map(Object.entries(answers).map(([text, given]) => [text, [given].flat()]));
@@ -38,12 +39,12 @@ export function scriptedModels(
 		...dev,
 		streamSimple: (model, transcript, options) => {
 			const [first] = transcript.messages;
-			heard(first?.role === "system" ? contentText(first.content) : "");
 			// The app may change its instructions after a message: they follow it.
 			const last = transcript.messages.findLast((message) => message.role !== "system");
 			const message = transcript.messages.findLast(({ role }) => role === "user");
 			const asked = message?.role === "user" ? contentText(message.content) : "";
 			const said = withoutContext(asked);
+			heard(first?.role === "system" ? contentText(first.content) : "", said);
 			// Only a message has a <context> block before it: the request for its conversation's title does not.
 			const goesOn = said !== asked && (last === message || begun.has(said));
 			const answer = goesOn ? left.get(said)?.shift() : undefined;

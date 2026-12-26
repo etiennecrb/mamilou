@@ -1,6 +1,6 @@
 // What a person's messages and decisions become: the input that goes to the model (`framing.ts`), unless a limit keeps
-// it (`withholding.ts`); the first message's title; a card's answer, and a queued message moved up. The app watches for
-// each answer (`watchAnswer`).
+// it (`withholding.ts`); the first message's title; a card's answer, and a queued message moved up, or left by a run
+// that failed. The app watches for each answer (`watchAnswer`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
@@ -405,6 +405,68 @@ export function messenger(deps: MessengerDeps) {
 		return "steered";
 	}
 
+	/**
+	 * Inside a commit, before its first table write, the first message that waited in conversation `id` for a run of its
+	 * own, and that the run before it, which failed, left there: one that is not of the person that run was for, and who
+	 * wrote it. `undefined` for none, and while a run goes on.
+	 */
+	async function leftApart(tx: Tx, id: ConversationId): Promise<{ id: SubmissionId; person: string } | undefined> {
+		const { run, runFailure } = await tx.doc(LiveDoc, id);
+		const { items } = await tx.doc(InboxDoc, id);
+		if (run !== undefined || runFailure === undefined || items.length === 0) {
+			return undefined;
+		}
+		const whose = threadOwner(await tx.doc(Thread, id));
+		const failed = runFailure.first === undefined ? undefined : await tx.entry(runFailure.first);
+		for (const item of items) {
+			if (item.mode !== "write" && !deps.messages.joins(item.entry, failed, whose)) {
+				return { id: item.id, person: byOf(item.entry) ?? whose };
+			}
+		}
+		return undefined;
+	}
+
+	/**
+	 * Start the run of the first message that waited in conversation `id` for another person's run to end, when that run
+	 * failed: Pi Durable starts the next one after an answer, and leaves the queue as it is after a failure. What the
+	 * person of the failed run wrote starts nothing by itself, since what failed may fail again: it goes after the next
+	 * run there. A message a limit keeps from the model goes no further (`judgeLeftovers`). `languageOf` says which language `person` sent a message
+	 * in. Nothing to do, however often it is asked, once a run goes on.
+	 */
+	async function startApart(
+		id: ConversationId,
+		languageOf: (submission: SubmissionId, person: string) => Promise<Language>,
+	): Promise<void> {
+		const left = () => harness.commit((tx) => leftApart(tx, id), context);
+		const conversation = await harness.conversation(id, context);
+		if (conversation === undefined || (await left()) === undefined) {
+			return;
+		}
+		await judgeLeftovers(conversation);
+		const next = await left();
+		if (next === undefined) {
+			return;
+		}
+		const language = await languageOf(next.id, next.person);
+		const sent = await harness.commit(async (tx) => {
+			// Sent meanwhile, by someone's tap or behind the next message.
+			if ((await leftApart(tx, id))?.id !== next.id) {
+				return undefined;
+			}
+			const { items } = await tx.doc(InboxDoc, id);
+			const index = items.findIndex((item) => item.id === next.id);
+			const item = plain(items[index]);
+			if (item === undefined || item.mode === "write") {
+				return undefined;
+			}
+			return { text: quoteOf(inputOf(item)), admitted: await sendAgain(tx, conversation, index, "followUp") };
+		}, context);
+		if (sent?.admitted !== undefined) {
+			const submission = await submissionOf(conversation, sent.admitted);
+			watchAnswer(conversation, submission, sent.text, language, next.person);
+		}
+	}
+
 	return {
 		sendMessage,
 		sendDecision,
@@ -413,5 +475,6 @@ export function messenger(deps: MessengerDeps) {
 		limitOn,
 		framedAnswer,
 		steer,
+		startApart,
 	};
 }

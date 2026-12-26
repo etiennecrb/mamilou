@@ -103,6 +103,7 @@ import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
+import { leftQueued } from "./left-queued.ts";
 import { libraryNeeds } from "./library-needs.ts";
 import { messages, typedIn } from "./messages.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
@@ -615,7 +616,7 @@ export async function openAgent(
 		closing: closing.signal,
 		logFailure,
 	});
-	const { watchAnswer, watchAnswered, watchResumed, explainUnanswered } = answerWatch({
+	const { watchAnswer, watchAnswered, watchResumed, explainUnanswered, reported, languageFor } = answerWatch({
 		cards,
 		questionWaiting,
 		harness,
@@ -627,7 +628,7 @@ export async function openAgent(
 		logFailure,
 	});
 	// What a person's messages and decisions become (`messaging.ts`).
-	const { sendMessage, sendDecision, withheld, keptFromModel, limitOn, framedAnswer, steer } = messenger({
+	const { sendMessage, sendDecision, withheld, keptFromModel, limitOn, framedAnswer, steer, startApart } = messenger({
 		...forChats,
 		watchAnswer,
 		harness,
@@ -646,6 +647,14 @@ export async function openAgent(
 			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
 			switchModel: choices.switchIn,
 		},
+	});
+	// What a run that fails leaves waiting for a run of its own (`left-queued.ts`).
+	const left = leftQueued({
+		harness,
+		onCommit: watched.onCommit,
+		reported,
+		start: (id) => startApart(id, languageFor),
+		logFailure,
 	});
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
 	// from would be, when the person reads it, else against this month's caps alone.
@@ -982,7 +991,10 @@ export async function openAgent(
 	await removing.finishInterrupted();
 
 	// Last, once everything the watches reach is set up.
-	void watchResumed().catch((error) => console.error("watching the answers a restart left failed", error));
+	void watchResumed()
+		.catch((error) => console.error("watching the answers a restart left failed", error))
+		.then(async () => left.resume(new Set((await harness.inspect(context)).submissions.map((s) => s.conversationId))))
+		.catch((error) => logFailure("starting what failed runs left waiting failed", error));
 
 	return {
 		/**

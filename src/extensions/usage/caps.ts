@@ -4,11 +4,11 @@
 //
 // An input is judged where it would start a run. Sent to an idle conversation, in the commit that would admit it, after
 // the responses stored so far are counted: whoever admits it asks (`refusalIn` in `usage.ts`). Sent to a busy one, it
-// is queued and judged here when that run ends, so its entry and its notice come after the run's, never between its steps: by an `onYield` hook that
-// sees the answer's cost before it is stored, and withdraws it before the final boundary places it; by an `afterTools`
-// hook when the round ends the run (`endsRun`); and, left queued by a run that failed, before the next input would
-// place it, by whoever admits that one. A capped writer's queued message is not steered into a run, and its
-// Send now says why; a steer already in one goes with it: a cap never stops a run under way.
+// is queued and judged here when that run ends, so its entry and its notice come after the run's, never between its
+// steps: by an `onYield` hook that sees the answer's cost before it is stored, and withdraws it before the final
+// boundary places it; by an `afterTools` hook when the round ends the run (`endsRun`); and, left queued by a run that
+// failed, before anything there starts another, by whoever starts it. A capped writer's queued message is not steered
+// into a run, and its Send now says why; a steer already in one goes with it: a cap never stops a run under way.
 //
 // A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
 // a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
