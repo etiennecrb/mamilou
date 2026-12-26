@@ -2370,6 +2370,11 @@ async function checkGoing({ context, engine, base, from, to, late, name, at, che
 	const undone = await page.evaluate(async (path) => {
 		const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 		document.querySelector(`#threads a[href="${path}"]`).click();
+		// The address changes a moment after the click, later on a busy machine: going back before that would go back from
+		// the page the reader is still on.
+		for (let tries = 0; tries < 200 && location.pathname !== path; tries++) {
+			await wait(5);
+		}
 		await wait(50);
 		history.back();
 		await wait(300);
@@ -4522,9 +4527,10 @@ async function sweep(
 						question.parentElement.prepend(grown);
 					}
 					// Back on the glide's first step, not after a count of frames: a busy machine draws fewer of them, and the
-					// glide, which goes by the clock, would be near its end.
+					// glide, which goes by the clock, would be near its end. It may be near it on its first step too, so by more
+					// than the half screen from the end under which the page offers no "Jump to latest".
 					if (!wentBack && scroller.scrollTop !== from) {
-						scroller.scrollTop -= 300;
+						scroller.scrollTop -= Math.ceil(scroller.clientHeight * 0.6);
 						wentBack = true;
 					}
 					// Where the reader sees the question, not how far the transcript is scrolled: that changes too, with
