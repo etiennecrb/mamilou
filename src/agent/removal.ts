@@ -20,13 +20,12 @@ import { TITLE_TIMEOUT_MS } from "../extensions/conversations/messaging.ts";
 import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
 import { threadOwner, threadsOf } from "../extensions/conversations/threads.ts";
 import { Notes, notesOf } from "../extensions/notes/notes.ts";
-import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
-import { Removals, type RemovalsData } from "../extensions/people/removals.ts";
+import { nameOf, type PeopleData, peopleIn } from "../extensions/people/people.ts";
+import { beginRemoval, endRemoval, readRemovals, removalsIn } from "../extensions/people/removals.ts";
 import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
 import { routinesOf } from "../extensions/routines/routines.ts";
 import type { Ledger } from "../extensions/usage/usage.ts";
 import { CONNECT_TIMEOUT_MS } from "../shared/mcp-connection.ts";
-import { plain } from "../shared/stored.ts";
 import { SPEECH_TIMEOUT_MS, TRANSCRIPTION_TIMEOUT_MS } from "../shared/voice.ts";
 import { keptFor, type LeftToDo, removePerson } from "./leaving.ts";
 import { messages } from "./messages.ts";
@@ -199,12 +198,12 @@ export function removals(deps: RemovalDeps) {
 			for (const email of known) {
 				found.add(email);
 			}
-			for (const email of [owner, FAMILY_ACCOUNT.email, ...Object.keys((await tx.doc(Removals)).people)]) {
+			for (const email of [owner, FAMILY_ACCOUNT.email, ...Object.keys(await removalsIn(tx))]) {
 				found.delete(email);
 			}
 			return [
 				[...found].filter((email) => accounts[email]?.account?.login !== FAMILY_ACCOUNT.login),
-				plain<PeopleData>(await tx.doc(People)),
+				await peopleIn(tx),
 			];
 		}, context);
 		return found
@@ -283,7 +282,7 @@ export function removals(deps: RemovalDeps) {
 		const begun = now();
 		const months = await costs.months();
 		const left = await harness.commit(async (tx) => {
-			(await tx.doc(Removals)).people[email] = { at: begun };
+			await beginRemoval(tx, email, begun);
 			return removePerson(tx, email, owner, months);
 		}, context);
 		const first = { ...stopLeft(email, left), deleting: deleteAccount(email) };
@@ -364,23 +363,17 @@ export function removals(deps: RemovalDeps) {
 	 * administrator's now, or that FAMILY lets in again, loses nothing more.
 	 */
 	async function finishInterrupted(): Promise<void> {
-		for (const [leaver, { at }] of Object.entries((await harness.snapshot(Removals, context))?.people ?? {})) {
+		for (const [leaver, begun] of Object.entries(await readRemovals(harness, context))) {
 			if (closing.aborted) {
 				return;
 			}
 			if (known.includes(leaver)) {
-				await harness.commit(async (tx) => {
-					delete (await tx.doc(Removals)).people[leaver];
-				}, context);
+				await harness.commit((tx) => endRemoval(tx, leaver), context);
 			} else if (!underWay.has(leaver)) {
-				finishLater(leaver, at);
+				finishLater(leaver, begun);
 			}
 		}
 	}
-
-	/** Whether the removal of `leaver` begun at `begun` is not over, as `doc` says. */
-	const goesOn = (doc: Readonly<RemovalsData> | undefined, leaver: string, begun: number) =>
-		doc?.people[leaver]?.at === begun;
 
 	/**
 	 * Take `leaver` out again, with what was made as them since, while their removal begun at `begun` is not over; and
@@ -394,13 +387,12 @@ export function removals(deps: RemovalDeps) {
 	): Promise<LeftToDo | undefined> {
 		const months = await costs.months();
 		return harness.commit(async (tx) => {
-			const doc = await tx.doc(Removals);
-			if (!goesOn(doc, leaver, begun)) {
+			if ((await removalsIn(tx))[leaver] !== begun) {
 				return undefined;
 			}
 			const left = await removePerson(tx, leaver, owner, months);
 			if (ends(left)) {
-				delete doc.people[leaver];
+				await endRemoval(tx, leaver);
 			}
 			return left;
 		}, context);
@@ -412,7 +404,7 @@ export function removals(deps: RemovalDeps) {
 	 * again, with what it made as them meanwhile, until nothing of theirs goes on, and once more LATE_MS later. Until
 	 * that last time whatever is made under their address goes, were it by them, still signed in; from then on the
 	 * address is a new person's, whose things nothing here touches. Their account in Cliquet is deleted meanwhile.
-	 * So each time it first reads that this removal is not over (`goesOn`), and stops if it is. When the app closes it
+	 * So each time it first reads that this removal is not over, and stops if it is. When the app closes it
 	 * stops where it is, and the next start finishes it.
 	 */
 	async function finishRemoval(leaver: string, begun: number, first?: FirstLeft): Promise<void> {
@@ -425,7 +417,7 @@ export function removals(deps: RemovalDeps) {
 				if (out !== undefined) {
 					revoking.push(out.revoked);
 					await settles(out.stopped);
-					if (closing.aborted || !goesOn(await harness.snapshot(Removals, context), leaver, begun)) {
+					if (closing.aborted || (await readRemovals(harness, context))[leaver] !== begun) {
 						return;
 					}
 					await costs.foldLate(leaver, owner, out.kept);

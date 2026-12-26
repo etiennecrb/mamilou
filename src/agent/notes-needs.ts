@@ -5,7 +5,7 @@ import { config } from "../config.ts";
 import { CONVERSATION_SEARCH_TOOL } from "../extensions/conversations/conversation-search.ts";
 import { audienceOf, isForgotten, Thread, type ThreadState, threadState } from "../extensions/conversations/threads.ts";
 import type { NotesNeeds } from "../extensions/notes/notes-needs.ts";
-import { addressName, nameOf, People } from "../extensions/people/people.ts";
+import { addressName, readNames } from "../extensions/people/people.ts";
 import { SCHEDULE_PROPOSE_TOOL } from "../extensions/routines/routines.ts";
 
 /**
@@ -21,8 +21,5 @@ export const notesNeeds: NotesNeeds = {
 	placeIn: async (tx, id) => placeOf(await tx.doc(Thread, id)),
 	isForgotten,
 	hasPage: async (tx, id) => !(await isForgotten(tx, id)) && (await tx.doc(Thread, id)).visibility === "visible",
-	names: async (read, context) => {
-		const people = await read.snapshot(People, context);
-		return (person) => nameOf(people, person);
-	},
+	names: readNames,
 };

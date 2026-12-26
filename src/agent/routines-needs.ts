@@ -13,7 +13,7 @@ import { reasonOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { Notes, notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
-import { nameOf, People } from "../extensions/people/people.ts";
+import { readNames } from "../extensions/people/people.ts";
 import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
 import { entriesOf } from "../shared/scan.ts";
 import { sentLine } from "../shared/zone.ts";
@@ -68,10 +68,7 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 			const note = projectNote(await readNotes(read, context), id);
 			return note === undefined ? undefined : note.owner === undefined;
 		},
-		async names(read, context) {
-			const people = (await read.snapshot(People, context)) ?? People.definition.initial();
-			return (person) => nameOf(people, person);
-		},
+		names: readNames,
 		checkEntry: (name) => later.models().check(name),
 		pickedEntry: (tx, id) => later.models().pickedIn(tx, id),
 		missingEntry: async (id) => (await later.models().picker(id)).missing,

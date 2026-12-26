@@ -16,7 +16,7 @@ import {
 import { forEachThread } from "../extensions/conversations/threads.ts";
 import { Notes } from "../extensions/notes/notes.ts";
 import { forgetDevices, Push } from "../extensions/notifications/push.ts";
-import { forgetProfile, People } from "../extensions/people/people.ts";
+import { forgetProfile, peopleWithProfile } from "../extensions/people/people.ts";
 import { type DroppedRoutines, Routines, removeFromRoutines } from "../extensions/routines/routines.ts";
 import { foldSpend } from "../extensions/usage/usage.ts";
 import { UsageLimits } from "../extensions/usage/usage-limits.ts";
@@ -96,8 +96,7 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 			}
 		}
 	};
-	const { names, pictures } = await tx.doc(People);
-	addAll([...Object.keys(names), ...Object.keys(pictures ?? {})]);
+	addAll(await peopleWithProfile(tx));
 	addAll(Object.keys((await tx.doc(UsageLimits)).personCaps));
 	for (const month of months) {
 		addAll(Object.keys((await tx.doc(UsageMonth, month, null)).people));
