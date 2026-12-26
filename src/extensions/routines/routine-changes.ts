@@ -8,9 +8,9 @@ import type { Messenger } from "../conversations/messaging.ts";
 import type { modelChoices } from "../conversations/model-choice.ts";
 import { isForgotten, readable, Thread, type ThreadState } from "../conversations/threads.ts";
 import { oneDecisionAtATime, openProposals, sentBefore } from "../conversations/transcript.ts";
-import type { clocks } from "../jobs/clocks.ts";
 import type { NotesData } from "../notes/note-model.ts";
 import { projectNote, readNotes } from "../notes/notes.ts";
+import type { routineClocks } from "./routine-clock.ts";
 import { routineDecisionText } from "./routine-prompt.ts";
 import { nextDue, RoutineError } from "./routine-rules.ts";
 import {
@@ -42,7 +42,7 @@ export type RoutineItem = { routine: Routine; runs: Run[]; next?: number };
 /** What these changes work with: the open Harness and its clocks, and what the agent knows of a conversation. */
 type RoutineChangesDeps = {
 	harness: Harness;
-	clock: ReturnType<typeof clocks>;
+	clock: ReturnType<typeof routineClocks>;
 	/** The Harness clock. */
 	now(): number;
 	timeZone: string;

@@ -49,7 +49,7 @@ import { threadActions } from "../extensions/conversations/thread-actions.ts";
 import { audienceOf, openDatabase, purgeDeleted, Thread, threadOwner } from "../extensions/conversations/threads.ts";
 import { type RequestIds, requestIdsOf } from "../extensions/conversations/transcript.ts";
 import { uploads } from "../extensions/conversations/uploads.ts";
-import { type ClockHost, clocks } from "../extensions/jobs/clocks.ts";
+import { jobClocks } from "../extensions/jobs/clocks.ts";
 import { describer } from "../extensions/library/describing.ts";
 import { librarian } from "../extensions/library/librarian.ts";
 import type { Source } from "../extensions/notes/note-model.ts";
@@ -61,7 +61,8 @@ import { isPicture, People, type PeopleData, profileOf } from "../extensions/peo
 import { Removals } from "../extensions/people/removals.ts";
 import type { ApprovalAnswer, Reply } from "../extensions/questions/ask.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
-import type { Rule } from "../extensions/routines/routine-rules.ts";
+import { routineClocks } from "../extensions/routines/routine-clock.ts";
+import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
 import { routineRuns } from "../extensions/routines/routine-runs.ts";
 import { type Sandbox, sandboxState } from "../extensions/sandbox/sandbox.ts";
 import { loadSkills, offeredSkills } from "../extensions/skills/skills.ts";
@@ -93,7 +94,7 @@ import { handOver } from "./hand-over.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
-import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
+import { openSandbox, readyConversations, startClocks, sweepFiles } from "./startup.ts";
 import { renameStored } from "./stored-names.ts";
 import { subscriptions } from "./subscriptions.ts";
 import { toolNamer } from "./tool-labels.ts";
@@ -107,7 +108,7 @@ const NIGHTLY: Rule = { repeat: "daily", time: "04:00" };
 
 export type Agent = Awaited<ReturnType<typeof openAgent>>;
 
-/** The clock a test runs the app on: the Harness's `now` and `setTimer`, which its clocks (`clocks.ts`) sleep on. */
+/** The clock a test runs the app on: the Harness's `now` and `setTimer`, which its clocks sleep on. */
 type AgentClock = { now: () => number; setTimer: SetTimer };
 
 /** A change made on a page, by `person`, at `at`. */
@@ -156,20 +157,18 @@ export async function openAgent(
 	// with a sandbox, which gets every skill's files (`skills.ts`).
 	const skills = await loadSkills(SKILLS_DIR);
 	const offered = offeredSkills(skills, computer);
-	// The clocks of the routines and of the app's own jobs: background tasks of the app's conversation (`clocks.ts`).
-	// What a run does (`runs`) is made once the Harness is open, before a clock can wake.
-	const Clock = clocks({
-		timeZone: config.timeZone,
-		now,
+	const nightly = (after: number) => nextDue(NIGHTLY, after, config.timeZone);
+	// The clocks of the app's own jobs: background tasks of a conversation of its own (`clocks.ts`).
+	const jobs = jobClocks({
 		jobs: [
-			{ name: "trash", rule: NIGHTLY, run: emptyTrash },
+			{ name: "trash", next: nightly, run: emptyTrash },
 			// The family's apps, each person's whose list is kept, and the service's tools, are read again at night, after
 			// the commit that arms the next sleep: a read reaches the apps service. Who may build is told again where
 			// Cliquet may not have it. And the removals interrupted are finished, for the same reason and with the accounts
 			// left to delete.
 			{
 				name: "apps",
-				rule: NIGHTLY,
+				next: nightly,
 				run: async () => {
 					setImmediate(() => {
 						void appsAgain();
@@ -184,11 +183,21 @@ export async function openAgent(
 				},
 			},
 		],
+		claim: async (tx, id) => {
+			(await tx.doc(Thread, id)).visibility = "app";
+		},
+	});
+	// The clocks of the routines, in the same conversation (`routine-clock.ts`). What a run does (`runs`) is made once the
+	// Harness is open, before a clock can wake.
+	const Clock = routineClocks({
+		timeZone: config.timeZone,
+		now,
+		home: jobs.home,
 		conversationFor: (tx, routine, by) => runs.conversationFor(tx, routine, by),
 		run: (input, runContext) => runs.run(input, runContext),
 		settle: (tx, input, outcome) => runs.settle(tx, input, outcome),
 		notify: (input, outcome) => runs.notify(input, outcome),
-	} satisfies ClockHost);
+	});
 	// What a conversation can do besides its connectors (`extensions.ts`).
 	const { registry, head, tail, extras, library } = appExtensions({
 		settings: config,
@@ -197,7 +206,7 @@ export async function openAgent(
 		computer,
 		familyApps: cliquet !== undefined,
 		skills: offered,
-		routineTasks: Clock.routineTasks,
+		routineTasks: Clock.tasks,
 		later: {
 			connectors: () => host.any(),
 			appsInstalled: () => host.appsService() !== undefined,
@@ -302,7 +311,7 @@ export async function openAgent(
 	// default list: a conversation adds it while it has such a connector on (`connectors.ts`).
 	registry.install(toolSearchExtension(() => host.state()));
 	// The app's own jobs: no conversation selects them, and Pi Durable runs a task without that.
-	registry.install(Clock.jobs);
+	registry.install(jobs.extension);
 
 	// Set right after the Harness opens, before `resume()` can run a tool call; it needs the database's owner ID.
 	let sandbox: Sandbox | undefined;
@@ -613,7 +622,7 @@ export async function openAgent(
 		await harness.root(context, { agent: choices.agentFor() });
 	}
 	// After the root, which a first run makes before any other conversation: then the app's own, and the clocks.
-	await Clock.startClocks(harness, context);
+	await startClocks(harness, jobs, Clock);
 
 	// Every conversation set right before its run goes on, then the stored files nothing lists removed (`startup.ts`).
 	const listed = await readyConversations({

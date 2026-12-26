@@ -3,7 +3,7 @@
 // (`schedule_delete`): a card shows the person the whole prompt, the rule in words and the first run, and their
 // approval makes the app write it (`decideRoutine` in `routine-changes.ts`), as for the calendar. The model sees the
 // routines its conversation's readers reach in its prompt, by id. Each routine's clock is a Pi Durable task that
-// sleeps until it is due (`clocks.ts`); each run is a new conversation, whose first message is a `routines.message`
+// sleeps until it is due (`routine-clock.ts`); each run is a new conversation, whose first message is a `routines.message`
 // entry, and which alone offers `nothing_to_report` and `schedule_pause`, which pauses its own routine once its job is
 // done.
 
@@ -177,7 +177,7 @@ export function currentRuns(
 	);
 }
 
-/** The kind of a run's task (`clocks.ts`), which the purge reads too (`purgeDeleted` in `threads.ts`). */
+/** The kind of a run's task (`routine-clock.ts`), which the purge reads too (`purgeDeleted` in `threads.ts`). */
 export const ROUTINE_RUN_TASK = "routines.run";
 
 /** A routine's latest runs, latest first, by the routine's id. */

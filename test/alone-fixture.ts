@@ -8,7 +8,10 @@ import { createRegistry, type Extension, Harness, type HarnessOptions } from "@e
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 
 /** Pi Durable with `extensions` alone, on memory. */
-export async function alone(extensions: readonly Extension[], options: Pick<HarnessOptions, "env" | "now"> = {}) {
+export async function alone(
+	extensions: readonly Extension[],
+	options: Pick<HarnessOptions, "env" | "now" | "setTimer"> = {},
+) {
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);

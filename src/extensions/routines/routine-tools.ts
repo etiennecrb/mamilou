@@ -197,7 +197,7 @@ type RoutinesOptions = {
 	now(): number;
 	/** Whether a conversation, a run's, waits on the person's answer to a card. */
 	waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
-	/** The tasks of the clocks and the runs (`clocks.ts`). */
+	/** The tasks of the clocks and the runs (`routine-clock.ts`). */
 	tasks: Extension["tasks"];
 };
 

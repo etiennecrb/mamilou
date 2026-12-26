@@ -39,7 +39,7 @@ type AppExtensionsDeps = {
 	familyApps: boolean;
 	/** The skills conversations are offered. */
 	skills: readonly Skill[];
-	/** The tasks of the routines' clocks and runs (`clocks.ts`). */
+	/** The tasks of the routines' clocks and runs (`routine-clock.ts`). */
 	routineTasks: Extension["tasks"];
 	/** What the extensions read once the Harness is open: when a prompt is built, or a tool runs. */
 	later: {
