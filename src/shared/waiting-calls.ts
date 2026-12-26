@@ -18,6 +18,7 @@ import {
 	hook,
 	hookTask,
 	InboxDoc,
+	type InputEntry,
 	LiveDoc,
 	type LiveState,
 	type Task,
@@ -106,13 +107,20 @@ export const endingTurn = (
 		},
 	});
 
+/**
+ * Inside a commit, before its first table write, which inputs conversation `id`'s turn under way may read: any other
+ * waits for a run of its own.
+ */
+export type JoinsTurn = (tx: Tx, id: ConversationId) => Promise<(entry: InputEntry | undefined) => boolean>;
+
 /** What became of the card of a call that would ask (`keepWaiting`). */
 export type Keeping = "open" | "written" | "closed" | "apart";
 
 /**
  * Inside `tx`, keep call `call` of conversation `id` in `doc` as `record` says, once however often it is told, and say
- * it is `open`, or `closed` by a message since, `apart` for one the turn does not read. `written` when a message waits
- * already: it was written without seeing the card, so the call is not kept and nobody is asked.
+ * it is `open`, or `closed` by a message since, `apart` for one the turn does not read. `written` when a message of the
+ * turn's own (`joinsTurn`) waits already: it was written without seeing the card, so the call is not kept and nobody is
+ * asked. One that starts a run of its own says nothing to this turn, which asks as if it was not there.
  */
 export async function keepWaiting<Call extends WaitingCall>(
 	tx: Tx,
@@ -120,6 +128,7 @@ export async function keepWaiting<Call extends WaitingCall>(
 	doc: Draft<{ calls?: Record<string, Call> }>,
 	call: string,
 	record: Call,
+	joinsTurn: JoinsTurn,
 ): Promise<Keeping> {
 	const [live, inbox] = await Promise.all([tx.doc(LiveDoc, id), tx.doc(InboxDoc, id)]);
 	const calls = plain(doc.calls ?? {}) as Record<string, Call>;
@@ -130,8 +139,12 @@ export async function keepWaiting<Call extends WaitingCall>(
 		}
 		return kept.apart === undefined ? "closed" : "apart";
 	}
-	if (inbox.items.some((item) => item.mode !== "write")) {
-		return "written";
+	const waiting = inbox.items.flatMap((item) => (item.mode === "write" ? [] : [item]));
+	if (waiting.length > 0) {
+		const joins = await joinsTurn(tx, id);
+		if (waiting.some(({ mode, entry }) => mode === "steer" || joins(entry))) {
+			return "written";
+		}
 	}
 	// Those of the turns before have ended: their results say what the pages need of them.
 	const slots = new Map((live.tools ?? []).map((slot) => [slot.callId, slot.taskId]));

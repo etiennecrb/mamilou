@@ -44,6 +44,7 @@ export async function asking(
 		rules,
 		withheld: async () => false,
 		answered: () => {},
+		joinsTurn: async () => () => true,
 	});
 	return {
 		...app,

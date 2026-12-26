@@ -56,7 +56,7 @@ export type GateDeps = Pick<ApprovalsNeeds, "tools" | "rules" | "asksWhen" | "ju
 	allowedHere: (api: HookApi, name: string, context: Context) => Promise<boolean>;
 	/**
 	 * Keeps the call's card and shows it, once however often it is told, and says it is `open`. `written` when a message
-	 * waits already in the conversation: the card is then not kept, and the person is not asked.
+	 * for the turn waits already in the conversation: the card is then not kept, and the person is not asked.
 	 */
 	asked: (call: Asking, context: Context) => Promise<Keeping>;
 };

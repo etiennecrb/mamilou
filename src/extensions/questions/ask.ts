@@ -12,7 +12,8 @@ import {
 	type Extension,
 } from "@earendil-works/pi-durable";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
-import { endingTurn, keepWaiting, turnEnd, type WaitingCall } from "../../shared/waiting-calls.ts";
+import { endingTurn, type JoinsTurn, keepWaiting, turnEnd, type WaitingCall } from "../../shared/waiting-calls.ts";
+import type { QuestionsNeeds } from "./replies.ts";
 
 /** The tool that asks the person. Its calls show as a card in the turn, never folded into its steps. */
 export const ASK_TOOL = "ask_user";
@@ -83,73 +84,79 @@ const UNANSWERED = { written: WRITTEN_MEANWHILE, closed: WROTE_BACK, apart: WROT
 /** Ends a turn whose questions a message that is not its own closed. */
 const TurnEnd = defineTask({ name: "questions.turn-end", ...turnEnd });
 
-const askTool = defineTool({
-	name: ASK_TOOL,
-	description: [
-		"Ask the person to choose before you go on: one to four questions, each with two to four options, shown as a card",
-		"where they tap an answer or type their own. The call waits for their answer, however long it takes, and gives it",
-		"to you; they may write a message instead, which you then read.",
-		"Use it when their choice changes what you do next and you can name the likely answers; ask an open question in",
-		"words instead. Put every question in one call, after any text you write first, and do not repeat the options in",
-		"your text.",
-	].join(" "),
-	parameters: obj(
-		{
-			questions: arr(
-				obj(
-					{
-						question: str({ description: "The question, complete, ending with a question mark." }),
-						options: arr(
-							obj(
-								{
-									label: str({ description: "What the person taps: a few words." }),
-									description: opt(
-										str({ description: "One short line on what this choice means, when the label is not enough." }),
-									),
-								},
-								{ open: true },
+/** `ask_user`, whose card is not shown while a message its turn reads waits (`joinsTurn`). */
+function askTool(joinsTurn: JoinsTurn) {
+	return defineTool({
+		name: ASK_TOOL,
+		description: [
+			"Ask the person to choose before you go on: one to four questions, each with two to four options, shown as a card",
+			"where they tap an answer or type their own. The call waits for their answer, however long it takes, and gives it",
+			"to you; they may write a message instead, which you then read.",
+			"Use it when their choice changes what you do next and you can name the likely answers; ask an open question in",
+			"words instead. Put every question in one call, after any text you write first, and do not repeat the options in",
+			"your text.",
+		].join(" "),
+		parameters: obj(
+			{
+				questions: arr(
+					obj(
+						{
+							question: str({ description: "The question, complete, ending with a question mark." }),
+							options: arr(
+								obj(
+									{
+										label: str({ description: "What the person taps: a few words." }),
+										description: opt(
+											str({ description: "One short line on what this choice means, when the label is not enough." }),
+										),
+									},
+									{ open: true },
+								),
+								{ minItems: OPTIONS_MIN, maxItems: OPTIONS_MAX },
 							),
-							{ minItems: OPTIONS_MIN, maxItems: OPTIONS_MAX },
-						),
-						multiSelect: opt(bool({ description: "Let the person pick several options. One only when absent." })),
-					},
-					{ open: true },
+							multiSelect: opt(bool({ description: "Let the person pick several options. One only when absent." })),
+						},
+						{ open: true },
+					),
+					{ minItems: 1, maxItems: QUESTIONS_MAX },
 				),
-				{ minItems: 1, maxItems: QUESTIONS_MAX },
-			),
+			},
+			{ open: true },
+		),
+		// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
+		callers: ["model"],
+		// It only shows what the call holds: running it again shows the same card.
+		replay: "safe",
+		async execute(args, api, context) {
+			const { conversationId: id, callId } = api;
+			const said = (text: string, by = "") => {
+				const details: QuestionDetails = { asked: by === "" ? {} : { by } };
+				return { output: [{ type: "text" as const, text }], details };
+			};
+			const reply = await api.readSignal(Replied, callId, context);
+			if (reply?.kind === "value") {
+				return said(reply.value.text, reply.value.by);
+			}
+			// For a stop, whose result takes the details the call had.
+			await api.details({ asked: {} } satisfies QuestionDetails, context);
+			const asked = { task: api.taskId, questions: questionsOf(args) };
+			const kept = await api.commit(
+				async (tx) => keepWaiting(tx, id, await tx.doc(Asking, id), callId, asked, joinsTurn),
+				context,
+			);
+			if (kept !== "open") {
+				return said(UNANSWERED[kept]);
+			}
+			return { kind: "sleep" as const, signals: [Replied.key(callId)] };
 		},
-		{ open: true },
-	),
-	// Only the model's calls reach the transcript, where the card is: a script's call would ask nobody.
-	callers: ["model"],
-	// It only shows what the call holds: running it again shows the same card.
-	replay: "safe",
-	async execute(args, api, context) {
-		const { conversationId: id, callId } = api;
-		const said = (text: string, by = "") => {
-			const details: QuestionDetails = { asked: by === "" ? {} : { by } };
-			return { output: [{ type: "text" as const, text }], details };
-		};
-		const reply = await api.readSignal(Replied, callId, context);
-		if (reply?.kind === "value") {
-			return said(reply.value.text, reply.value.by);
-		}
-		// For a stop, whose result takes the details the call had.
-		await api.details({ asked: {} } satisfies QuestionDetails, context);
-		const asked = { task: api.taskId, questions: questionsOf(args) };
-		const kept = await api.commit(async (tx) => keepWaiting(tx, id, await tx.doc(Asking, id), callId, asked), context);
-		if (kept !== "open") {
-			return said(UNANSWERED[kept]);
-		}
-		return { kind: "sleep" as const, signals: [Replied.key(callId)] };
-	},
-});
+	});
+}
 
 /** `ask_user`: every conversation has it. */
-export function questionsExtension(): Extension {
+export function questionsExtension({ joinsTurn }: Pick<QuestionsNeeds, "joinsTurn">): Extension {
 	return defineExtension({
 		name: "questions",
-		tools: [askTool],
+		tools: [askTool(joinsTurn)],
 		tasks: [TurnEnd],
 		hooks: [endingTurn(TurnEnd, (api, context) => api.snapshot(Asking, api.conversationId, context))],
 	});

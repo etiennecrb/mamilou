@@ -98,7 +98,7 @@ import { buildModels } from "./build-models.ts";
 import { cliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-modes.ts";
 import { connectorsNeeds } from "./connectors-needs.ts";
-import { conversationsNeeds, runTask } from "./conversations-needs.ts";
+import { conversationsNeeds, ownTurn, runTask } from "./conversations-needs.ts";
 import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
@@ -450,6 +450,7 @@ export async function openAgent(
 		rules,
 		withheld: (conversation, person, call) => withheld(conversation, person, `approval:${call}`),
 		answered,
+		joinsTurn: ownTurn,
 	});
 	const replies = questionReplies({
 		harness,

@@ -24,15 +24,16 @@ function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
 
 /**
  * The models for `openAgent`: a message is answered first with what `answers` holds under its text (after its writer's
- * name in a shared conversation, as the model reads it), all at once, then by the dev model, which answers every other
- * message and request. `heard` is told each request's instructions, the title's and the recaps' included.
+ * name in a shared conversation, as the model reads it), all at once, and the next requests of its turn with the rest
+ * when that is a list; then by the dev model, which answers every other message and request. `heard` is told each request's instructions, the title's and the recaps' included.
  */
 export function scriptedModels(
-	answers: Readonly<Record<string, Scripted>>,
+	answers: Readonly<Record<string, Scripted | readonly Scripted[]>>,
 	heard: (instructions: string) => void = () => {},
 ): BuiltModels {
 	const dev = devModelProvider();
-	const left = new Map(Object.entries(answers));
+	const left = new Map(Object.entries(answers).map(([text, given]) => [text, [given].flat()]));
+	const begun = new Set<string>();
 	const scripted: Provider = {
 		...dev,
 		streamSimple: (model, transcript, options) => {
@@ -40,14 +41,16 @@ export function scriptedModels(
 			heard(first?.role === "system" ? contentText(first.content) : "");
 			// The app may change its instructions after a message: they follow it.
 			const last = transcript.messages.findLast((message) => message.role !== "system");
-			const asked = last?.role === "user" ? contentText(last.content) : "";
+			const message = transcript.messages.findLast(({ role }) => role === "user");
+			const asked = message?.role === "user" ? contentText(message.content) : "";
 			const said = withoutContext(asked);
 			// Only a message has a <context> block before it: the request for its conversation's title does not.
-			const answer = said === asked ? undefined : left.get(said);
+			const goesOn = said !== asked && (last === message || begun.has(said));
+			const answer = goesOn ? left.get(said)?.shift() : undefined;
 			if (answer === undefined) {
 				return dev.streamSimple(model, transcript, options);
 			}
-			left.delete(said);
+			begun.add(said);
 			const stream = createAssistantMessageEventStream();
 			void (async () => {
 				const given = await Promise.race([abortedBy(options?.signal), answer]);

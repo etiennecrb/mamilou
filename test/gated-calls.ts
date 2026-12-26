@@ -55,6 +55,7 @@ export function gatedCalls(harness: () => Harness, extensions: () => Extension[]
 			rules: {},
 			withheld: async () => false,
 			answered: () => {},
+			joinsTurn: async () => () => true,
 		});
 		return made;
 	};

@@ -77,6 +77,18 @@ export function messageKinds(kinds: readonly MessageKind[]) {
 		return person === undefined ? undefined : { person };
 	}
 
+	/**
+	 * Who pays the run input `entry` starts in a conversation of `owner`'s: whoever `startedBy` says, `undefined` for
+	 * the family, and `owner` when it names nobody.
+	 */
+	function payerOf(entry: Started | undefined, owner: string): string | undefined {
+		const started = startedBy(entry);
+		if (started !== undefined && "routine" in started) {
+			return started.routine === "family" ? undefined : owner;
+		}
+		return started?.person ?? owner;
+	}
+
 	return {
 		textOf,
 		startedBy,
@@ -99,16 +111,12 @@ export function messageKinds(kinds: readonly MessageKind[]) {
 			const { call } = (entry.data ?? {}) as { call?: unknown };
 			return isMessageEntry(entry) && known.get(entry.kind)?.answersCard !== false && typeof call === "string";
 		},
+		payerOf,
 		/**
-		 * Who pays the run input `entry` starts in a conversation of `owner`'s: whoever `startedBy` says, `undefined` for
-		 * the family, and `owner` when it names nobody.
+		 * Whether input `entry` may be read in the run `first` started, in a conversation of `owner`'s: one of the person
+		 * that run is for. Another's must not run with their rights, nor on their budget, nor anyone's in the family's own.
 		 */
-		payerOf(entry: Started | undefined, owner: string): string | undefined {
-			const started = startedBy(entry);
-			if (started !== undefined && "routine" in started) {
-				return started.routine === "family" ? undefined : owner;
-			}
-			return started?.person ?? owner;
-		},
+		joins: (entry: Started | undefined, first: Started | undefined, owner: string): boolean =>
+			payerOf(entry, owner) === payerOf(first, owner),
 	};
 }

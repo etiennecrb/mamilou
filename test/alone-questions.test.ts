@@ -27,7 +27,9 @@ const asking = [
 
 /** The questions alone in `folder`, and who was told of an answer. */
 async function questions(folder: string, needs: Partial<QuestionsNeeds> = {}) {
-	const app = await alone([questionsExtension()], { storage: await openNodeSqliteStorage(join(folder, "db.sqlite")) });
+	const app = await alone([questionsExtension({ joinsTurn: async () => () => true })], {
+		storage: await openNodeSqliteStorage(join(folder, "db.sqlite")),
+	});
 	const told: string[] = [];
 	const replies = questionReplies({
 		harness: app.harness,

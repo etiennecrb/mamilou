@@ -508,18 +508,21 @@ test("a capped message written while someone else's run goes on comes after that
 	}
 });
 
-test("a capped message queued behind a run that then asks is kept from the model at its end, and the run asks nobody", async () => {
+test("a capped message queued behind a run that then asks is kept from the model at its end, once answered", async () => {
 	const { agent, priced } = await open("2029-03-06T09:00:00Z");
 	try {
 		const { mine, yours } = await sharedAtYourCap(agent, "hello");
 		const before = priced.length;
 		await agent.as(OWNER).send(mine, { text: "ask me where to start", files: [] }, "my-question", "en");
 		await agent.as(OTHER).send(yours, { text: "me too", files: [] }, "your-turn", "en");
+		const me = agent.as(OWNER);
+		await until(async () => (await me.list("en")).some(({ id, waiting }) => id === mine.id && waiting), "the card");
+		assert.equal(limitNotices(await entriesOf(mine)).length, 0);
+		assert.equal(await me.answer(mine, await askedCall(mine), { picked: [[1]], texts: [] }), "sent");
 		await until(async () => limitNotices(await entriesOf(mine)).length === 1, "your notice");
 		await mine.waitForIdle(context);
 		const entries = await entriesOf(mine);
 		assertWithheld(entries, "me too", "person");
-		assert.match(JSON.stringify(entries.at(-3)?.model), /so they were not asked/, "after the run's answer");
 		const way = await taken(yours, "your-turn");
 		assert.deepEqual({ type: way.type, reason: way.reason }, { type: "input", reason: "person" });
 		await agent.usageRecorded();
