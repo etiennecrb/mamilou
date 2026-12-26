@@ -92,6 +92,8 @@ type MessengerDeps = {
 	/** Aborted when the app closes, so a title or recap request in flight does not outlive it. */
 	closing: AbortSignal;
 	notifications: Pick<Awaited<ReturnType<typeof notifier>>, "readers" | "notify">;
+	/** Whether a turn is at rest on its cards, for who waits on it (`answer-watch.ts`). */
+	cards: Parameters<typeof answerWatch>[0]["cards"];
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
@@ -111,6 +113,13 @@ type MessengerDeps = {
 		 * whether the conversation already has messages.
 		 */
 		switchModel(tx: Tx, id: ConversationId, earlier: boolean): Promise<ModelSwitch | undefined>;
+		/**
+		 * Inside a commit, the cards the turn under way in conversation `id` waits on: how to close them, for the input
+		 * that commit admits, and whether nothing else of that turn goes on. `undefined` when none is open.
+		 */
+		openCards(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(): void } | undefined>;
+		/** Told after a commit that closed cards of conversation `id`: their calls end, and the turn reads the input. */
+		cardsClosed(id: ConversationId): Promise<void>;
 	};
 };
 
@@ -119,7 +128,8 @@ export type Messenger = ReturnType<typeof messenger>;
 
 export function messenger(deps: MessengerDeps) {
 	const { harness, store, now, timeZone, computer, models, model, closing, charge, limits, owner, leaving } = deps;
-	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel } = deps.conversations;
+	const { threadOf, titleOf, describeUpload, refusalOf, beforeMessage, switchModel, openCards, cardsClosed } =
+		deps.conversations;
 	const { contentOf, framed } = framing({ harness, store, now, timeZone, computer, threadOf });
 	const { judgeLeftovers, limitOn, withheld, keptFromModel } = withholding({ harness, now, limits, owner });
 	const { recapTurn } = recaps({
@@ -134,6 +144,7 @@ export function messenger(deps: MessengerDeps) {
 		logFailure,
 	});
 	const { watchAnswer, ...watch } = answerWatch({
+		cards: deps.cards,
 		harness,
 		owner,
 		notifications: deps.notifications,
@@ -204,19 +215,25 @@ export function messenger(deps: MessengerDeps) {
 	 * Inside a commit, before its first table write, place input `requestId` in conversation `conversation`: what the
 	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told,
 	 * and the question the conversation waited on is closed: one its own turn asks comes after. A conversation that is
-	 * not `asking` is not written to, since a commit that opens a document stores it.
+	 * not `asking` is not written to, since a commit that opens a document stores it. The cards the turn under way waits
+	 * on close too (`cards`), and the input goes to that turn, which reads it once their calls ended.
 	 */
 	async function place(
 		tx: Tx,
 		conversation: Conversation,
 		{ content, saw }: Framing,
-		{ asking, ...input }: { requestId: string; entry: InputEntry; asking: boolean },
+		{ asking, cards, ...input }: { requestId: string; entry: InputEntry; asking: boolean; cards?: { close(): void } },
 	): Promise<SubmissionId> {
 		await saw(tx);
 		if (asking) {
 			(await tx.doc(Asking, conversation.id)).call = "";
 		}
-		return conversation.admit(tx, { type: "input", content, ...input });
+		const sent = { type: "input", content, ...input } as const;
+		if (cards === undefined) {
+			return conversation.admit(tx, sent);
+		}
+		cards.close();
+		return conversation.admit(tx, { ...sent, whenBusy: "steer" });
 	}
 
 	/** Submission `id` of conversation `conversation`, which a commit has just admitted. */
@@ -296,9 +313,11 @@ export function messenger(deps: MessengerDeps) {
 					(await tx.doc(Thread, version)).quiet = false;
 				}
 			}
-			const idle = (await tx.doc(LiveDoc, conversation.id)).run === undefined;
-			const limit = idle ? await limits.refusalIn(tx, conversation.id, person) : undefined;
-			if (limit !== undefined) {
+			// A turn at rest on its cards is judged as one that ended: none of its steps goes on.
+			const cards = await openCards(tx, conversation.id);
+			const idle = cards?.rests === true || (await tx.doc(LiveDoc, conversation.id)).run === undefined;
+			const limit = idle || cards !== undefined ? await limits.refusalIn(tx, conversation.id, person) : undefined;
+			if (limit !== undefined && idle) {
 				await withholdIn(
 					tx,
 					conversation,
@@ -311,8 +330,11 @@ export function messenger(deps: MessengerDeps) {
 			}
 			const model = await switchModel(tx, conversation.id, earlier);
 			const entry = { kind: MESSAGE, data: { ...data, ...(model === undefined ? {} : { model }) } };
-			return place(tx, conversation, framing, { requestId, entry, asking });
+			// One a limit keeps from the model closes nothing: it waits for the run's end, which judges it.
+			const closing = limit === undefined ? cards : undefined;
+			return place(tx, conversation, framing, { requestId, entry, asking, cards: closing });
 		}, context);
+		await cardsClosed(conversation.id);
 		if (admitted === undefined) {
 			return;
 		}
@@ -339,7 +361,11 @@ export function messenger(deps: MessengerDeps) {
 		const framing = await framed(conversation, person, decision.text, undefined, decision.fromApp !== true);
 		const { requestId, text, entry } = decision;
 		const input = { requestId, entry, asking: await isAsking(conversation.id) };
-		const admitted = await harness.commit((tx) => place(tx, conversation, framing, input), context);
+		const admitted = await harness.commit(
+			async (tx) => place(tx, conversation, framing, { ...input, cards: await openCards(tx, conversation.id) }),
+			context,
+		);
+		await cardsClosed(conversation.id);
 		const submission = await submissionOf(conversation, admitted);
 		watchAnswer(conversation, submission, quoteOf({ entry, content: text }, language), language, person);
 		return "sent";

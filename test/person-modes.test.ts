@@ -9,17 +9,11 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import {
-	AgentDoc,
-	type ConversationId,
-	createRegistry,
-	Harness,
-	type ToolExecutionApi,
-	type ToolRegistration,
-} from "@earendil-works/pi-durable";
+import { AgentDoc, type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { GuardCall, Verdict } from "../src/extensions/approvals/guard.ts";
+import type { JudgedCall, Verdict } from "../src/extensions/approvals/approvals-needs.ts";
 import type { CatalogEntry, Mode } from "../src/extensions/connectors/catalog-model.ts";
+import type { Called } from "./gated-calls.ts";
 import { until } from "./until.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
@@ -27,7 +21,7 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
-const { isApprovalRequest } = await import("../src/extensions/questions/ask.ts");
+const { callingModels, gatedCalls } = await import("./gated-calls.ts");
 const { Catalog } = await import("../src/extensions/connectors/catalog-model.ts");
 const { catalog } = await import("../src/extensions/connectors/catalog.ts");
 const { keyPurpose } = await import("../src/extensions/connectors/catalog-keys.ts");
@@ -37,10 +31,8 @@ const { connectedIn, Connections, personalKeyIn, SignInsDoc, forgetPersonalKey }
 	"../src/extensions/connectors/connector-model.ts"
 );
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
-const { buildModels } = await import("../src/agent/build-models.ts");
-const { allow, modeIn, OwnModeError, ownModes } = await import("../src/extensions/approvals/modes.ts");
+const { approvalExtension, modeIn, OwnModeError, ownModes } = await import("../src/extensions/approvals/modes.ts");
 const { sealer } = await import("../src/shared/seal.ts");
-const { FAUX_MODELS } = await import("../src/config.ts");
 
 const OWNER = "me@localhost";
 const ANN = "ann@family";
@@ -80,19 +72,18 @@ function entry(id: string, rest: Partial<CatalogEntry>): CatalogEntry {
 /** Whose a conversation is: Ann's, Bob's, or shared with the family. */
 type Whose = "ann" | "bob" | "shared";
 
-/** What a call of a tool gave: its text, whether it failed, and whether it waits on a card. */
-type Called = { text: string; isError: boolean; card: boolean };
-
 type Fixture = {
 	harness: Harness;
 	owned: ReturnType<typeof catalog>;
 	/** What each person sees and sets of their own modes. */
 	modesOf: ReturnType<typeof ownModes>;
 	/** The calls the guard judged, and the verdict it gives. */
-	judged: GuardCall[];
+	judged: JudgedCall[];
 	verdict: { now: Verdict | undefined };
-	/** Call tool `name` in `whose` conversation, as the approvals wrap it, as the model's call `callId`. */
+	/** Have the model call tool `name` in `whose` conversation, as its call `callId`. */
 	call(whose: Whose, name?: string, callId?: string): Promise<Called>;
+	/** Ann allows her call `callId` of the look-up, and every next one of her conversation. */
+	allowHers(callId: string): Promise<Called>;
 	/** The requests the faux server heard since the last call of `fresh`. */
 	fresh(): number;
 	/** The tools `whose` conversation leaves out of what it offers the model, once its connectors were synced. */
@@ -108,11 +99,7 @@ type Fixture = {
  */
 async function withModes(use: (fixture: Fixture) => Promise<void>) {
 	const registry = createRegistry();
-	const harness = await Harness.open(
-		new MemoryStorage(),
-		{ models: buildModels(FAUX_MODELS).models, registry },
-		context,
-	);
+	const harness = await Harness.open(new MemoryStorage(), { models: callingModels(), registry }, context);
 	const open = () =>
 		harness.commit(async (tx) => (await tx.createConversation({ ownership: { kind: "ownerless" } })).id, context);
 	const conversations: Record<Whose, ConversationId> = { ann: await open(), bob: await open(), shared: await open() };
@@ -127,17 +114,30 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 	const server = devKeyFetch(() => {
 		heard += 1;
 	});
-	const judged: GuardCall[] = [];
+	const judged: JudgedCall[] = [];
 	const verdict: { now: Verdict | undefined } = { now: undefined };
+	const calling = gatedCalls(
+		() => harness,
+		() => ["mcp-dict", "mcp-fam", "approvals"].flatMap((name) => registry.snapshot().extension(name) ?? []),
+	);
 	const host = connectorHost({
 		registry,
 		head: [],
 		tail: [],
 		extras: {},
-		guard: async (call) => {
-			judged.push(call);
-			return verdict.now;
-		},
+		approvals: (tools, state) =>
+			approvalExtension({
+				tools,
+				catalog: state,
+				rules: {},
+				asksWhen: () => undefined,
+				personOf,
+				judge: async (call) => {
+					judged.push(call);
+					return verdict.now;
+				},
+				asked: calling.asked,
+			}),
 		sealer: seal,
 		fetchFor: (address) => (address === DEV_KEY_ADDRESS ? server : undefined),
 		signIns: () => {
@@ -187,7 +187,6 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		isShared: async (_tx, id) => id === conversations.shared,
 		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 	});
-	let calls = 0;
 	const fixture: Fixture = {
 		harness,
 		owned,
@@ -195,30 +194,8 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		judged,
 		verdict,
 		conversations,
-		async call(whose, name = LOOKUP, callId = `call-${++calls}`) {
-			const snapshot = registry.snapshot();
-			const extension = name.startsWith("mcp__fam__") ? "mcp-fam" : "mcp-dict";
-			const registered = snapshot.extension(extension)?.tools?.find((listed) => listed.name === name);
-			assert.ok(registered, `${name} is installed`);
-			const wrap = snapshot.extension("approvals")?.wraps?.find((listed) => "tool" in listed && listed.tool === name);
-			const tool: ToolRegistration = wrap !== undefined && "tool" in wrap ? wrap.wrap(registered) : registered;
-			const api = {
-				conversationId: conversations[whose],
-				callId,
-				commit: (fn: Parameters<Harness["commit"]>[0], ctx: typeof context) => harness.commit(fn, ctx),
-			} as unknown as ToolExecutionApi;
-			// biome-ignore lint/suspicious/noExplicitAny: a test calls the registration as the Harness does.
-			const result = (await tool.execute({ word: "cat" } as any, api, context)) as {
-				output: { text?: string }[];
-				isError?: boolean;
-				details?: unknown;
-			};
-			return {
-				text: result.output.map((part) => part.text ?? "").join(""),
-				isError: result.isError === true,
-				card: isApprovalRequest(result.details),
-			};
-		},
+		call: (whose, name = LOOKUP, callId) => calling.call(conversations[whose], name, { word: "cat" }, callId),
+		allowHers: (callId) => calling.answer(conversations.ann, callId, LOOKUP, "always"),
 		fresh() {
 			const count = heard;
 			heard = 0;
@@ -256,20 +233,15 @@ test("a person's Ask on a tool the owner set Always holds their call on a card, 
 		await fixture.modesOf(ANN).setMode("dict", LOOKUP, "ask");
 		const held = await fixture.call("ann", LOOKUP, "a1");
 		assert.ok(held.card, "a card in Ann's conversation");
-		assert.match(held.text, /asks the person first/);
 		assert.equal(fixture.fresh(), 0, "nothing reached the server");
 
 		const bob = await fixture.call("bob");
-		assert.deepEqual(bob, { text: 'Faux lookup_word: {"word":"cat"}', isError: false, card: false });
+		assert.deepEqual(bob, { text: 'Faux lookup_word: {"word":"cat"}', isError: false, card: undefined });
 		assert.ok(fixture.fresh() > 0);
 
 		// Allowed for the rest of the conversation, as an owner's Ask is: her next calls go.
-		await fixture.harness.commit(
-			(tx) => allow(tx, fixture.conversations.ann, "a1", "always", { by: ANN, at: 1 }),
-			context,
-		);
-		assert.equal((await fixture.call("ann")).isError, false);
-		assert.equal((await fixture.call("ann")).card, false);
+		assert.equal((await fixture.allowHers("a1")).text, bob.text);
+		assert.deepEqual(await fixture.call("ann"), bob);
 	});
 });
 
@@ -278,10 +250,7 @@ test("a person's Never refuses their call with a sentence the model reads, and l
 		// Allowed in her conversation before she turned it off: off wins.
 		await fixture.modesOf(ANN).setMode("dict", LOOKUP, "ask");
 		await fixture.call("ann", LOOKUP, "a1");
-		await fixture.harness.commit(
-			(tx) => allow(tx, fixture.conversations.ann, "a1", "always", { by: ANN, at: 1 }),
-			context,
-		);
+		await fixture.allowHers("a1");
 		await fixture.modesOf(ANN).setMode("dict", LOOKUP, "never");
 		fixture.fresh();
 		const refused = await fixture.call("ann");
@@ -336,7 +305,7 @@ test("the stricter of the owner's mode and the person's applies, whichever of th
 		await fixture.owned.update("dict", { modes: { lookup_word: "always" } });
 		assert.equal((await fixture.call("ann")).isError, false);
 		assert.equal(fixture.judged.length, 2, "her Auto again");
-		assert.equal((await fixture.call("bob")).card, false);
+		assert.equal((await fixture.call("bob")).card, undefined);
 	});
 });
 

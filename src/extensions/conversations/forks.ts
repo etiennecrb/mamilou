@@ -7,23 +7,15 @@
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
 import { t } from "../../i18n.ts";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
-import { CALENDAR_ANSWER } from "../calendar/calendar-model.ts";
 import { toolLabelKey } from "../connectors/connector-model.ts";
-import { ANSWER, APPROVAL, GRANT } from "../questions/ask.ts";
-import { offersRunTools, ROUTINE_DECISION } from "../routines/routines.ts";
+import { offersRunTools } from "../routines/routines.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
 import { ForkError, type ForkMarks } from "./fork-model.ts";
-import { isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
+import { cardAnswerOf, decidesCard, isMessageEntry, MESSAGE, type MessageData } from "./message-model.ts";
 import { firstMessage } from "./steps.ts";
 import { type ThreadVersionsDeps, threadVersions } from "./thread-versions.ts";
 import { Fork, threadOwner } from "./threads.ts";
-
-/**
- * The entries that decide on a card: an answer to a question, a library grant, a connector's approval, a calendar or
- * routine decision. Each is a message that closes the cards before it.
- */
-const DECISIONS: ReadonlySet<string> = new Set([ANSWER, GRANT, APPROVAL, CALENDAR_ANSWER, ROUTINE_DECISION]);
 
 /**
  * The app's tools that change something beyond their conversation: an answer that called one is not asked again,
@@ -34,7 +26,11 @@ const DECISIONS: ReadonlySet<string> = new Set([ANSWER, GRANT, APPROVAL, CALENDA
 const CHANGING_TOOLS = new Set(["note_edit", "nothing_to_report", "schedule_pause"]);
 
 /** What the forks are given: what makes them (`fork-making.ts`), and what their versions are read from. */
-type ForkDeps = ForkMakingDeps & ThreadVersionsDeps;
+type ForkDeps = ForkMakingDeps &
+	ThreadVersionsDeps & {
+		/** Whether conversation `id`'s turn is at rest on its cards: it may be forked then, as when it is over. */
+		rests: (id: ConversationId) => Promise<boolean>;
+	};
 
 /**
  * A version made of a thread, and the message to send in it: its text, its files, and what the answers it replaces did
@@ -57,7 +53,8 @@ export function forkings(deps: ForkDeps) {
 	const { threadRoot, versionsBeside } = threadVersions(deps);
 
 	/** Whether an answer is being written in conversation `id`. */
-	const answering = async (id: ConversationId) => (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
+	const answering = async (id: ConversationId) =>
+		(await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await deps.rests(id));
 
 	/** Whether a routine's run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
 	async function inRun(id: ConversationId): Promise<boolean> {
@@ -71,37 +68,27 @@ export function forkings(deps: ForkDeps) {
 	/**
 	 * The entry a branch from answer `entry` of `conversation` starts after: the last one before the next message, so
 	 * what was written about that answer (its recap) comes along, or that message when it is the decision on the
-	 * answer's cards (`DECISIONS`): a card decided there is decided in the branch too, never acted on twice. The answer
-	 * to the decision stays behind. Refused for an entry that is not an answer there.
+	 * answer's cards (`decidesCard`): a card decided there is decided in the branch too, never acted on twice. The
+	 * answer to the decision stays behind, and so does what the answer's turn went on with once its cards were answered,
+	 * but what their calls did. Refused for an entry that is not an answer there.
 	 */
 	async function branchPoint(conversation: Conversation, entry: EntryId): Promise<EntryId> {
 		if ((await entryOf(conversation, entry, context))?.kind !== "pi.assistant") {
 			throw new ForkError(`entry ${entry} is not an answer of conversation ${conversation.id}`);
 		}
 		let at = entry;
+		let answered = false;
 		for await (const later of entriesOf(conversation, { order: "ascending", minEntryId: entry }, context)) {
 			if (isMessageEntry(later)) {
-				return DECISIONS.has(later.kind) ? later.id : at;
+				return decidesCard(later) ? later.id : at;
 			}
+			if (answered && later.kind === "pi.assistant") {
+				return at;
+			}
+			answered ||= cardAnswerOf(later) !== undefined;
 			at = later.id;
 		}
 		return at;
-	}
-
-	/** The calls of `conversation` made since its last message up to entry `at`, whose cards are open there. */
-	async function openAt(conversation: Conversation, at: EntryId): Promise<Set<string>> {
-		const calls = new Set<string>();
-		for await (const entry of entriesOf(conversation, { order: "descending", maxEntryId: at }, context)) {
-			if (isMessageEntry(entry)) {
-				break;
-			}
-			for (const part of firstMessage(entry, "assistant")?.content ?? []) {
-				if (part.type === "toolCall") {
-					calls.add(part.id);
-				}
-			}
-		}
-		return calls;
 	}
 
 	/**
@@ -135,6 +122,10 @@ export function forkings(deps: ForkDeps) {
 				result !== undefined &&
 				(toolLabelKey(result.toolName) === undefined || CHANGING_TOOLS.has(result.toolName))
 			) {
+				return undefined;
+			}
+			// A card answered since: asked again, the call it let run would run twice.
+			if (cardAnswerOf(entry) !== undefined) {
 				return undefined;
 			}
 			if (isMessageEntry(entry)) {
@@ -246,12 +237,7 @@ export function forkings(deps: ForkDeps) {
 				throw new ForkError(`conversation ${conversation.id} is busy`);
 			}
 			const at = await branchPoint(conversation, entry);
-			return forkIn(
-				conversation.id,
-				at,
-				{ kind: "branch", request: `branch:${conversation.id}:${entry}` },
-				await openAt(conversation, at),
-			);
+			return forkIn(conversation.id, at, { kind: "branch", request: `branch:${conversation.id}:${entry}` });
 		},
 		/** What `person` may fork in conversation `id`, which they read, and the versions beside its messages. */
 		async marks(id: ConversationId, person: string): Promise<ForkMarks> {

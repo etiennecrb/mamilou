@@ -3,20 +3,20 @@
 // said so, the lists are read again after a publish or a deletion, and a call of a tool that is gone, or that got no
 // answer, says so.
 
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { JSON_RPC_ERROR_CODES } from "@earendil-works/pi-mcp";
 import { APPS_SERVICE, type MessageKey } from "../../i18n.ts";
 import type { McpHooks } from "../../shared/mcp.ts";
 import type { McpFailure } from "../../shared/mcp-failures.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
-import type { AskWhen } from "../approvals/modes.ts";
-import type { AppsCallers } from "./apps-callers.ts";
+import type { AppsCallers, AppsRefusal } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { FAMILY_LOGIN, ownerPart, stringArgument } from "./apps-model.ts";
 import { type AppsReach, remembered, sameApp } from "./apps-reach.ts";
 import { APP_BUILD_TOOL, APP_DELETE_TOOL, FAMILY_APPS, isPanelTool } from "./apps-service.ts";
 import type { AppsSharing } from "./apps-sharing.ts";
-import { type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
+import { type AppsCaller, type CliquetAccounts, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
 
 /**
  * Whether a `build_app` program may publish the app: it names `publish` at all, as `builder.publish(…)` does, or a
@@ -89,8 +89,8 @@ type AppsCallsDeps = {
 	sharing: Pick<AppsSharing, "noteMade" | "sharedApps">;
 	/** The accounts in the deployment's Cliquet, and who shares what the assistant makes for them; none without one. */
 	accounts: Pick<CliquetAccounts, "loginOf" | "sharesMade"> | undefined;
-	/** Whom a call acts as, or why nobody may make it. */
-	callerOf: AppsCallers["callerOf"];
+	/** Whom a call acts as, or why nobody may make it: as decided for it, decided again, and kept for it. */
+	callers: Pick<AppsCallers, "callerOf" | "callerNow" | "goesAs">;
 	/** The Harness clock. */
 	now(): number;
 	/**
@@ -100,8 +100,27 @@ type AppsCallsDeps = {
 	follow(): Promise<void>;
 };
 
+/** Whom a call acts as, as plain data: a caller, or why nobody may make it. */
+type ActsAs = AppsCaller | AppsRefusal;
+
+/** When a call asks a person first, whatever its tool's mode says, and whom it acts as. */
+export type AsksFirst = {
+	/** The code of the reason its card gives; `undefined` for a call that goes as its mode says. */
+	because: (args: unknown, id: ConversationId, context: Context) => Promise<MessageKey | undefined>;
+	/** Whom the call would act as now, as plain data that whoever asks gives back below. */
+	actsAs: (args: unknown, id: ConversationId) => Promise<ActsAs>;
+	/** Whether two of those are one: a yes lets the call go as whom it was asked about alone. */
+	same: (asked: unknown, now: unknown) => boolean;
+	/** Told just before the call runs with `args`: it acts as `as`, what `actsAs` said when it was let go. */
+	goesAs: (args: unknown, as: unknown) => void;
+};
+
+/** Whose token a call goes with, as a key: the family's account's for one refused. */
+const keyOf = (caller: ActsAs) => callerKey("refused" in caller ? FAMILY_CALLER : caller);
+
 export function appsCalls(deps: AppsCallsDeps) {
-	const { lists, reach, sharing, accounts, callerOf } = deps;
+	const { lists, reach, sharing, accounts } = deps;
+	const { callerOf, callerNow, goesAs } = deps.callers;
 	const { refresh, refreshBoth, forget } = lists;
 
 	/** The service's tools and the apps read again, after a call named a tool the service no longer has. */
@@ -149,11 +168,16 @@ export function appsCalls(deps: AppsCallsDeps) {
 		}
 	}
 
-	/** Whom a `build_app` would act as, as a key: the family's account for one refused now, which names a family app. */
-	async function buildsAs(args: unknown, id: ConversationId): Promise<string> {
-		const caller = await callerOf(id, APP_BUILD_TOOL, args);
-		return callerKey("refused" in caller ? FAMILY_CALLER : caller);
-	}
+	/**
+	 * How a publish asks: whom it acts as is what `callerOf` says, a refusal included, so that a yes never lets one go
+	 * that nobody may make. One refused now counts as the family's account's for the yes, since it names a family app.
+	 */
+	const publishing: AsksFirst = {
+		because: newVersion,
+		actsAs: (args, id) => callerNow(id, APP_BUILD_TOOL, args),
+		same: (asked, now) => keyOf(asked as ActsAs) === keyOf(now as ActsAs),
+		goesAs: (args, as) => goesAs(args, Promise.resolve(as as ActsAs)),
+	};
 
 	/**
 	 * The calls under way that publish an app first for person `person`, who shares what the assistant makes for them, by
@@ -250,11 +274,11 @@ export function appsCalls(deps: AppsCallsDeps) {
 			};
 		},
 		/**
-		 * When a call of tool `name` asks first whatever its mode (`modes.ts`): a `build_app` that publishes a new version
+		 * When a call of tool `name` asks first whatever its mode (`gate.ts`): a `build_app` that publishes a new version
 		 * of an app that holds data.
 		 */
-		asksWhen(name: string): AskWhen | undefined {
-			return name === mcpToolName(FAMILY_APPS, APP_BUILD_TOOL) ? { because: newVersion, actsAs: buildsAs } : undefined;
+		asksWhen(name: string): AsksFirst | undefined {
+			return name === mcpToolName(FAMILY_APPS, APP_BUILD_TOOL) ? publishing : undefined;
 		},
 	};
 }

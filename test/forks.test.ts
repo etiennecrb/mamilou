@@ -365,12 +365,6 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		const opening = await entriesOf(source);
 		const first = opening.filter((entry) => entry.kind === "pi.assistant").at(-1);
 		assert.ok(first);
-		// A call of the answer branched from, whose card is still open where the branch starts.
-		const open = opening
-			.flatMap((entry) => entry.model ?? [])
-			.flatMap((message) => (message.role === "assistant" ? message.content : []))
-			.find((part) => part.type === "toolCall");
-		assert.ok(open?.type === "toolCall");
 		await my.send(source, { text: "and the rest", files: [later] }, "branch-source-2", "en");
 		const answers = opening.filter((entry) => entry.kind === "pi.assistant").length + 1;
 		await answered(source, answers);
@@ -380,10 +374,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		await source.commit(async (tx) => {
 			const allowed = await tx.doc(Allowed, id);
 			allowed.tools = { lookup_word: allowance };
-			allowed.held = {
-				"1": { tool: "lookup_word", arguments: "{}" },
-				[open.id]: { tool: "lookup_word", arguments: "{}" },
-			};
+			allowed.held = { "1": { tool: "lookup_word", arguments: "{}" } };
 			(await tx.doc(NotesSeen, id)).notes = { "1": { revision: 1 } as never };
 		}, context);
 
@@ -423,8 +414,8 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		assert.equal(kept.allowed.tools, undefined, "tools allowed for the rest of the source stay there");
 		assert.deepEqual(
 			kept.allowed.held,
-			{ [open.id]: { tool: "lookup_word", arguments: "{}" } },
-			"of the calls held for approval, only those whose cards it shows stay held, so they can be allowed there",
+			undefined,
+			"nor are the calls held before a call waited in its turn, which nothing answers any more",
 		);
 		const all = await read(source, async (tx) => plain((await tx.doc(Files, id)).files.map((file) => file.name)));
 		assert.deepEqual(all.sort(), ["early.txt", "later.txt"]);

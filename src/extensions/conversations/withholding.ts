@@ -13,7 +13,6 @@ import {
 	type ConversationId,
 	type EntryDraft,
 	type EntryId,
-	type EntryRecord,
 	type Harness,
 	InboxDoc,
 	type InputEntry,
@@ -58,12 +57,6 @@ function withheldEntry(entry: Readonly<InputEntry>, at: number): EntryDraft {
 	const data = entry.data;
 	const own = typeof data === "object" && data !== null && !Array.isArray(data) ? data : {};
 	return { kind: entry.kind, data: { ...own, withheld: at } };
-}
-
-/** When a limit kept entry `entry` from the model (`withheldEntry`); `undefined` for any other. */
-export function withheldAt(entry: Pick<EntryRecord, "data">): number | undefined {
-	const at = (entry.data as { withheld?: unknown } | undefined)?.withheld;
-	return typeof at === "number" ? at : undefined;
 }
 
 /**

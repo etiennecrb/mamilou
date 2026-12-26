@@ -3,6 +3,7 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
+	AgentDoc,
 	type Conversation,
 	type ConversationId,
 	type Harness,
@@ -14,7 +15,7 @@ import {
 	type SubmissionRecord,
 } from "@earendil-works/pi-durable";
 import { CALENDAR_PROPOSAL_TOOLS } from "../extensions/calendar/calendar-model.ts";
-import { Allowed } from "../extensions/connectors/connector-model.ts";
+import { cardAnswerOf, isMessageEntry, withheldAt } from "../extensions/conversations/message-model.ts";
 import type { recaps } from "../extensions/conversations/recap.ts";
 import { type Input, inputOf, quoteOf } from "../extensions/conversations/said.ts";
 import { firstMessage, type Limit, NOTICE, type NoticeData, noticeKey } from "../extensions/conversations/steps.ts";
@@ -24,11 +25,12 @@ import { isLimit, limitAfter } from "../extensions/conversations/withholding.ts"
 import { LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { type notifier, Push } from "../extensions/notifications/push.ts";
 import { ASK_TOOL, Asking, questionsOf } from "../extensions/questions/ask.ts";
-import { ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
+import { offersRunTools, ROUTINE_PROPOSAL_TOOLS, RUN_REQUEST } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
-import { entryOf, firstEntry } from "../shared/scan.ts";
+import { entriesOf, entryOf, firstEntry } from "../shared/scan.ts";
 import { oneLine, PREVIEW_MAX } from "../shared/text.ts";
+import type { OpenCards } from "./open-cards.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -53,22 +55,30 @@ type AnswerWatchDeps = {
 	/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
 	titleOf(id: ConversationId): Promise<string | undefined>;
 	recapTurn: ReturnType<typeof recaps>["recapTurn"];
+	/** Whether conversation `id`'s turn is at rest on its cards, and hearing when one comes to be. */
+	cards: Pick<OpenCards, "rests" | "onRest">;
 	/** Logs what failed, but for what closing the app cut short. */
 	logFailure(what: string, error: unknown): void;
 };
 
 export function answerWatch(deps: AnswerWatchDeps) {
-	const { harness, owner, threadOf, titleOf, recapTurn, logFailure } = deps;
+	const { harness, owner, threadOf, titleOf, recapTurn, logFailure, cards } = deps;
 	const { readers, notify } = deps.notifications;
 	// Submissions whose outcome is being watched, so a retried POST does not watch (and report) twice.
 	const watched = new Set<SubmissionId>();
+	// Those whose outcome someone who answered a card hears too, by submission and person.
+	const heard = new Set<string>();
+	cards.onRest((id) => void notifyRest(id));
 
 	/**
-	 * Whether a conversation waits on the person's answer: the question it records (`questions.pending`) is still open in
-	 * the transcript. That check catches a message that was queued while the question was being asked, and so cleared the
-	 * record before it was written. A conversation that records none is not read.
+	 * Whether a conversation waits on the person's answer: its turn is at rest on its cards, or the question it records
+	 * (`questions.pending`) is still open in the transcript. That check catches a message that was queued while the
+	 * question was being asked, and so cleared the record before it was written.
 	 */
 	async function waitsOnAnswer(id: ConversationId): Promise<boolean> {
+		if (await cards.rests(id)) {
+			return true;
+		}
 		const call = (await harness.snapshot(Asking, id, context))?.call ?? "";
 		if (call === "") {
 			return false;
@@ -77,13 +87,9 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		if (conversation === undefined) {
 			return false;
 		}
-		// A call held for approval: its tool is the one the app recorded when it held it (`modes.ts`).
-		const held = (await harness.snapshot(Allowed, id, context))?.held?.[call]?.tool;
 		return (
-			((await openCall(conversation, call, ASK_TOOL)) ??
-				(await openCall(conversation, call, LIBRARY_REQUEST_TOOL)) ??
-				(held === undefined ? undefined : await openCall(conversation, call, held))) !== undefined ||
-			(await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
+			((await openCall(conversation, call, ASK_TOOL)) ?? (await openCall(conversation, call, LIBRARY_REQUEST_TOOL))) !==
+				undefined || (await openProposals(conversation, PROPOSAL_TOOLS)).some((proposal) => proposal.call === call)
 		);
 	}
 
@@ -126,9 +132,13 @@ export function answerWatch(deps: AnswerWatchDeps) {
 	 */
 	async function watchResumed(): Promise<void> {
 		const { submissions } = await harness.inspect(context);
-		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+		const going = new Set<ConversationId>();
 		for (const record of submissions) {
-			if (record.type !== "input" || record.requestId?.startsWith(RUN_REQUEST) === true) {
+			if (record.type !== "input") {
+				continue;
+			}
+			going.add(record.conversationId);
+			if (record.requestId?.startsWith(RUN_REQUEST) === true) {
 				continue;
 			}
 			const conversation = await harness.conversation(record.conversationId, context);
@@ -138,8 +148,109 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			}
 			const input = await resumedInput(conversation, record);
 			const person = byOf(input.entry) ?? threadOwner(await threadOf(conversation.id));
-			const language = devices.find((device) => device.person === person)?.language ?? "en";
+			const language = await languageOf(person);
 			watchAnswer(conversation, submission, quoteOf(input, language), language, person);
+		}
+		for (const id of going) {
+			const conversation = await harness.conversation(id, context);
+			if (conversation !== undefined) {
+				for (const person of (await turnPeople(conversation))?.answered ?? []) {
+					await watchAnswered(conversation, person);
+				}
+			}
+		}
+	}
+
+	/** The language `person` reads on their device, English without one: for what they wait for with no page asking. */
+	async function languageOf(person: string): Promise<Language> {
+		const devices = (await harness.snapshot(Push, context))?.devices ?? [];
+		return devices.find((device) => device.person === person)?.language ?? "en";
+	}
+
+	/**
+	 * Who the turn under way in `conversation` is for: those who wrote what it answers, and those who `answered` its
+	 * cards. `undefined` with no turn under way.
+	 */
+	async function turnPeople(conversation: Conversation) {
+		const first = (await harness.snapshot(LiveDoc, conversation.id, context))?.run?.first;
+		if (first === undefined) {
+			return undefined;
+		}
+		const wrote = new Set<string>();
+		const answered = new Set<string>();
+		for await (const entry of entriesOf(conversation, { order: "ascending", minEntryId: first }, context)) {
+			if (isMessageEntry(entry) && withheldAt(entry) === undefined) {
+				wrote.add(byOf(entry) ?? threadOwner(await threadOf(conversation.id)));
+			}
+			const answer = cardAnswerOf(entry);
+			if (answer !== undefined) {
+				answered.add(answer.by);
+			}
+		}
+		return { wrote, answered };
+	}
+
+	/**
+	 * Once the turn that `person` answered a card of in `conversation` ends, tell them, as the one who wrote is told:
+	 * they wait for it too. A routine's run told how it went when it came to rest on its card, so what follows is
+	 * watched for them as an answer to a message of theirs is, its recap included.
+	 */
+	async function watchAnswered(conversation: Conversation, person: string): Promise<void> {
+		const run = (await harness.snapshot(LiveDoc, conversation.id, context))?.run;
+		const [id] = run?.inputs ?? [];
+		const submission = id === undefined ? undefined : await harness.submission(id, context);
+		const record = await submission?.status(context);
+		if (submission === undefined || record === undefined) {
+			return;
+		}
+		if (record.requestId?.startsWith(RUN_REQUEST) === true && !watched.has(submission.id)) {
+			watchAnswer(conversation, submission, "", await languageOf(person), person);
+			return;
+		}
+		const key = `${submission.id} ${person}`;
+		if (heard.has(key) || (await turnPeople(conversation))?.wrote.has(person) !== false) {
+			return;
+		}
+		heard.add(key);
+		void submission
+			.wait(context)
+			.then(async (settled) => {
+				const answer = settled.type === "input" && settled.status === "done" ? settled.answer : undefined;
+				const stopped = answer === undefined ? undefined : await limitAfter(conversation, answer, context);
+				await notifyTurn(conversation, settled, person, stopped);
+			})
+			.catch((error) => logFailure("waiting for an answer failed", error))
+			.finally(() => heard.delete(key));
+	}
+
+	/**
+	 * Tell those a turn is for that it is at rest on its cards, as its end would have: but for a routine's run still
+	 * under way, which ends there and tells so itself (`notifyRun` in `routine-runs.ts`).
+	 */
+	async function notifyRest(id: ConversationId): Promise<void> {
+		try {
+			const thread = await threadOf(id);
+			if (thread.routine !== undefined && offersRunTools(await harness.snapshot(AgentDoc, id, context))) {
+				return;
+			}
+			const conversation = await harness.conversation(id, context);
+			const people = conversation === undefined ? undefined : await turnPeople(conversation);
+			if (conversation === undefined || people === undefined) {
+				return;
+			}
+			const named = await titleOf(id);
+			const question = await questionWaiting(conversation);
+			for (const person of new Set([...people.wrote, ...people.answered])) {
+				if (!readers.reads(person, id) && readable(thread, person)) {
+					await notify(person, id, (language) => ({
+						title: named ?? t(language, "newConversation"),
+						body: question ?? t(language, "threadWaiting"),
+						urgency: "high",
+					}));
+				}
+			}
+		} catch (error) {
+			logFailure(`notifying about conversation ${id} failed`, error);
 		}
 	}
 
@@ -291,5 +402,5 @@ export function answerWatch(deps: AnswerWatchDeps) {
 		return asked === undefined ? undefined : questionsOf(asked.arguments)[0]?.question;
 	}
 
-	return { watchAnswer, watchResumed, waitsOnAnswer, questionWaiting, explainUnanswered };
+	return { watchAnswer, watchAnswered, watchResumed, waitsOnAnswer, questionWaiting, explainUnanswered };
 }

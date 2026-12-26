@@ -11,7 +11,16 @@
 // (`placing.ts`): what its transcript shows as a card, and none of the other working files.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, EntryId, EntryRecord, Harness, Tx } from "@earendil-works/pi-durable";
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import {
+	type ConversationId,
+	type EntryId,
+	type EntryRecord,
+	type Harness,
+	type JsonObject,
+	ToolResultEntry,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import { entriesOf } from "../../shared/scan.ts";
 import { plain } from "../../shared/stored.ts";
 import { Allowed } from "../connectors/connector-model.ts";
@@ -23,12 +32,15 @@ import { Files, type HandedOver, stillListed } from "./files.ts";
 import { ForkError } from "./fork-model.ts";
 import { MESSAGE, type MessageData } from "./message-model.ts";
 import { ModelChoice } from "./model-choice.ts";
+import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 
 /** What making a fork works with: the open Harness, and how the fork gets its model and its extensions. */
 export type ForkMakingDeps = {
 	harness: Harness;
 	context: Context;
+	/** The Harness clock. */
+	now: () => number;
 	/**
 	 * Inside the fork commit, set the fork's model to its entry of MODELS (`model-choice.ts`): Pi Durable gives it the
 	 * agent its parent had where it starts, but the entry as it is now. A fork at an entry (`at`) gives the entry the
@@ -37,7 +49,12 @@ export type ForkMakingDeps = {
 	configureModel(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void>;
 	/** Inside the fork commit, give the fork its parent's extensions as they are now (`connectors.ts`). */
 	inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void>;
+	/** What the calls that wait for an answer in conversation `id` show on their cards, by the call. */
+	waitingCalls: (id: ConversationId) => Promise<Readonly<Record<string, { details: JsonObject }>>>;
 };
+
+/** What a fork's model reads of a call that waited for the person where the fork starts. */
+const CUT = "This conversation was branched off before the person answered, so this did not run here.";
 
 export function forkMaking(deps: ForkMakingDeps) {
 	const { harness, context } = deps;
@@ -62,9 +79,10 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 * before it to fork at, is a new conversation that takes what a fork would. What the fork keeps of its source:
 	 *
 	 * - its thread, but a branch is starred and archived by nobody, and is no routine's run;
-	 * - its connectors' switches, but of the calls held for approval only those still open where it starts (`open`),
-	 *   whose cards it shows, and for a branch none of the tools allowed for the rest of the conversation: they were
+	 * - its connectors' switches, and for a branch none of the tools allowed for the rest of the conversation: they were
 	 *   allowed there;
+	 * - the cards that wait where it starts, closed: their calls wait in the source, for the answers given there, and
+	 *   the fork's end without one (`cutCalls`);
 	 * - of its files, the library's and those its history up to `at` names; and to put back in its workspace, which
 	 *   starts empty, those that history handed over (`historyOf`), but the ones deleted since;
 	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
@@ -76,11 +94,11 @@ export function forkMaking(deps: ForkMakingDeps) {
 		source: ConversationId,
 		at: EntryId | undefined,
 		fork: Required<Pick<ForkState, "kind" | "request">> & Pick<ForkState, "of">,
-		open: ReadonlySet<string> = new Set(),
 	): Promise<ConversationId> {
 		// Read before the commit, through the fork-aware history: what a fork's own entries leave out is its parent's.
 		const history = at === undefined ? undefined : await historyOf(source, at);
 		const named = history?.text ?? "";
+		const cut = history === undefined ? [] : await cutCalls(source, history.entries);
 		return harness.commit(async (tx) => {
 			// The forks already made from where this one comes from: a version's thread, or a branch's source.
 			const from = await tx.doc(Fork, versionRoot(fork, source));
@@ -109,12 +127,8 @@ export function forkMaking(deps: ForkMakingDeps) {
 				delete thread.quiet;
 			}
 			const allowed = await tx.doc(Allowed, id);
-			const held = Object.entries(allowed.held ?? {}).filter(([call]) => open.has(call));
-			if (held.length === 0) {
-				delete allowed.held;
-			} else {
-				allowed.held = Object.fromEntries(held.map(([call, kept]) => [call, { ...kept }]));
-			}
+			// Kept for the calls that asked before a call waited in its turn: nothing answers them any more.
+			delete allowed.held;
 			delete allowed.calls;
 			if (fork.kind === "branch") {
 				delete allowed.tools;
@@ -135,8 +149,36 @@ export function forkMaking(deps: ForkMakingDeps) {
 			await deps.inherit(tx, source, id);
 			await offerRunTools(tx, id, false);
 			await deps.configureModel(tx, id, history);
+			for (const message of cut) {
+				await tx.appendEntry(ToolResultEntry, id, { model: [message], data: { diagnostics: [] } });
+			}
 			return id;
 		}, context);
+	}
+
+	/**
+	 * What ends, in a fork that starts at the last of `entries`, the calls that had no result there: they wait in its
+	 * source, conversation `source`. Each keeps what its card shows, answered by nobody.
+	 */
+	async function cutCalls(source: ConversationId, entries: readonly EntryRecord[]): Promise<ToolResultMessage[]> {
+		const last = entries.findLastIndex((entry) => firstMessage(entry, "assistant") !== undefined);
+		const answer = entries[last];
+		const made = answer === undefined ? [] : (firstMessage(answer, "assistant")?.content ?? []);
+		const ended = new Set(entries.slice(last + 1).map((entry) => firstMessage(entry, "toolResult")?.toolCallId));
+		const cut = made.filter((part) => part.type === "toolCall").filter((call) => !ended.has(call.id));
+		if (cut.length === 0) {
+			return [];
+		}
+		const waiting = await deps.waitingCalls(source);
+		return cut.map(({ id, name }) => ({
+			role: "toolResult",
+			toolCallId: id,
+			toolName: name,
+			content: [{ type: "text", text: CUT }],
+			details: { ...waiting[id]?.details, asked: {} },
+			isError: true,
+			timestamp: deps.now(),
+		}));
 	}
 
 	/**
@@ -167,7 +209,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 	async function historyOf(
 		source: ConversationId,
 		at: EntryId,
-	): Promise<{ text: string; switched: string | undefined; handedOver: HandedOver[] }> {
+	): Promise<{ entries: EntryRecord[]; text: string; switched: string | undefined; handedOver: HandedOver[] }> {
 		const conversation = await harness.conversation(source, context);
 		if (conversation === undefined) {
 			throw new ForkError(`conversation ${source} is unknown`);
@@ -196,7 +238,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 			}
 			last.set(inside, { sha: file.sha, name: file.name, path: inside });
 		}
-		return { text: parts.join("\n"), switched, handedOver: [...last.values()] };
+		return { entries, text: parts.join("\n"), switched, handedOver: [...last.values()] };
 	}
 
 	return { forkIn, madeAlready };

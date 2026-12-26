@@ -14,11 +14,7 @@
     "cliquet-apps/apps-service",
     "connectors/catalog-model",
     "connectors/connector-model",
-    "conversations/messaging",
-    "conversations/transcript",
-    "i18n",
     "library_request",
-    "questions/ask",
     "schedule_delete",
     "schedule_propose"
   ],
@@ -26,7 +22,7 @@
   "calendar/calendar-decisions": ["conversations/messaging", "conversations/transcript"],
   "cliquet-apps/apps": ["conversations/conversations"],
   "cliquet-apps/apps-callers": ["conversations/conversations"],
-  "cliquet-apps/apps-calls": ["approvals/modes", "i18n"],
+  "cliquet-apps/apps-calls": ["i18n"],
   "cliquet-apps/apps-listing": ["connectors/catalog-listing", "connectors/catalog-model"],
   "cliquet-apps/apps-making": [
     "approvals/modes",
@@ -56,8 +52,6 @@
   "connectors/catalog-model": ["cliquet-apps/apps-service"],
   "connectors/connector-host": [
     "agent/tool-labels",
-    "approvals/guard",
-    "approvals/modes",
     "calendar/google-calendar",
     "cliquet-apps/apps-listing",
     "cliquet-apps/apps-service",
@@ -82,22 +76,15 @@
   "conversations/files": ["create_artifact"],
   "conversations/fork-making": ["connectors/connector-model", "notes/notes", "routines/routines", "usage/usage-model"],
   "conversations/forks": [
-    "calendar/calendar-model",
     "connectors/connector-model",
     "i18n",
     "note_edit",
     "nothing_to_report",
-    "questions/ask",
     "routines/routines",
     "schedule_pause"
   ],
   "conversations/framing": ["agent/tools", "notes/note-changes", "notes/note-model", "notes/notes", "people/people"],
-  "conversations/message-model": [
-    "calendar/calendar-model",
-    "cliquet-apps/apps-model",
-    "questions/ask",
-    "routines/routines"
-  ],
+  "conversations/message-model": ["cliquet-apps/apps-model"],
   "conversations/messaging": [
     "agent/answer-watch",
     "library/library-tools",
@@ -109,14 +96,7 @@
   ],
   "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
   "conversations/recap": ["agent/tools", "usage/charging"],
-  "conversations/said": [
-    "calendar/calendar-model",
-    "cliquet-apps/apps-model",
-    "connectors/connector-model",
-    "i18n",
-    "questions/ask",
-    "routines/routines"
-  ],
+  "conversations/said": ["calendar/calendar-model", "cliquet-apps/apps-model", "questions/ask", "routines/routines"],
   "conversations/steps": [
     "calendar/calendar-model",
     "i18n",
@@ -148,7 +128,7 @@
     "notes/notes",
     "questions/ask"
   ],
-  "questions/ask": ["approvals.decision", "i18n", "library.grant"],
+  "questions/ask": ["library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",
     "conversations/model-choice",

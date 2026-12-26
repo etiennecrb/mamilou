@@ -21,7 +21,7 @@
 // reached, and with which key, is `connector-access.ts`'s.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { Extension, Harness, Registry } from "@earendil-works/pi-durable";
+import type { Extension, Harness, Registry, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ToolLabels } from "../../agent/tool-labels.ts";
 import { config, serviceAccountKeyOf } from "../../config.ts";
 import {
@@ -35,14 +35,12 @@ import {
 } from "../../shared/mcp.ts";
 import type { McpServerOptions } from "../../shared/mcp-connection.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
-import type { Guard } from "../approvals/guard.ts";
-import { type AskWhen, approvalExtension, modeIn } from "../approvals/modes.ts";
 import type { CalendarClient } from "../calendar/google-calendar.ts";
 import { appsListing, type FamilyAppsReach } from "../cliquet-apps/apps-listing.ts";
 import { FAMILY_APPS } from "../cliquet-apps/apps-service.ts";
 import { RUN_TOOLS } from "../routines/routines.ts";
 import { type ReadAs, toolOf } from "./catalog-listing.ts";
-import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
+import { Catalog, type CatalogEntry, type CatalogState } from "./catalog-model.ts";
 import { type AccessDeps, connectorAccess } from "./connector-access.ts";
 import { BUILT_IN_CONNECTORS, type BuiltInConnector, isPersonal, takesKey } from "./connector-model.ts";
 
@@ -57,14 +55,16 @@ type HostDeps = AccessDeps & {
 	tail: readonly Extension[];
 	/** The extensions that go with built-in connector `id` without a key of their own, such as `show_map`. */
 	extras: Readonly<Record<string, readonly Extension[]>>;
-	guard: Guard;
+	/**
+	 * The extension that holds the calls of `tools` as their modes say, with the catalog `state` applied now: the last of
+	 * the default list, made and installed again whenever either changes.
+	 */
+	approvals(tools: readonly ToolRegistration[], state: CatalogState | undefined): Extension;
 	/** The family calendar's client for `key`, and its extension. */
 	calendar(key: CalendarKey): { client: CalendarClient; extension: Extension };
 	/** The interface's names for the tools; the host writes a catalog tool's, and asks the model for a built-in one's. */
 	labels: ToolLabels;
 	name(tools: readonly { name: string; description: string }[]): void;
-	/** When a call of tool `name` asks first whatever its mode, as the family's apps say (`apps-calls.ts`). */
-	asksWhen?(name: string): AskWhen | undefined;
 	/** What the family's apps add around the model's calls of their service (`apps-calls.ts`). */
 	appsHooks?(): McpHooks;
 	/** The deployment's own Cliquet, when it has one: the family's apps service is reached through it. */
@@ -144,19 +144,7 @@ export function connectorHost(deps: HostDeps) {
 		// catalog connector's.
 		const apart = [...builtIn.values()].flatMap(({ server }) => apartOf(server));
 		const catalogExtensions = [...added.values()].flatMap(({ server }) => server.extensions);
-		const approvals = approvalExtension(
-			toolsOf([...extensions, ...apart, ...catalogExtensions]),
-			deps.guard,
-			(name) => modeIn(state, name),
-			(name) => deps.asksWhen?.(name),
-			{
-				connectorOf: (name) => {
-					const entry = catalogToolOf(state, name)?.entry;
-					return entry !== undefined && isPersonal(entry) ? entry.id : undefined;
-				},
-				personOf: deps.personOf,
-			},
-		);
+		const approvals = deps.approvals(toolsOf([...extensions, ...apart, ...catalogExtensions]), state);
 		registry.install(approvals);
 		listed = [...extensions, approvals];
 	}

@@ -91,3 +91,12 @@ export const toolResult = (toolCallId: string, toolName: string, details?: unkno
 		},
 	],
 });
+
+/** The documents of a conversation at rest on the card of call `id` of tool `tool`, which shows `details`. */
+export const waiting = (id: string, tool: string, details: unknown) => ({
+	"pi.live": {
+		run: { taskId: 1, inputs: [], turns: 1 },
+		tools: [{ callId: id, name: tool, status: "sleeping", taskId: 2 }],
+	},
+	"approvals.waiting": { calls: { [id]: { task: 2, tool, details } } },
+});

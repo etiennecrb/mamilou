@@ -12,8 +12,11 @@ import {
 } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { config, serviceAccountKeyOf } from "../config.ts";
+import type { ApprovalsNeeds } from "../extensions/approvals/approvals-needs.ts";
+import type { ApprovalAnswer } from "../extensions/approvals/cards.ts";
+import { decisions } from "../extensions/approvals/decisions.ts";
 import { screen } from "../extensions/approvals/guard.ts";
-import { approvals, modeIn, ownModes } from "../extensions/approvals/modes.ts";
+import { allowTool, approvalExtension, modeIn, ownModes, takeBack } from "../extensions/approvals/modes.ts";
 import { calendarExtension } from "../extensions/calendar/calendar.ts";
 import { calendarDecisions } from "../extensions/calendar/calendar-decisions.ts";
 import { googleCalendar } from "../extensions/calendar/google-calendar.ts";
@@ -59,7 +62,7 @@ import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
 import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
 import { Removals } from "../extensions/people/removals.ts";
-import type { ApprovalAnswer, Reply } from "../extensions/questions/ask.ts";
+import type { Reply } from "../extensions/questions/ask.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
 import { routineClocks } from "../extensions/routines/routine-clock.ts";
 import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
@@ -92,6 +95,7 @@ import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
+import { openCards } from "./open-cards.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { SKILLS_DIR } from "./skills-dir.ts";
@@ -251,17 +255,33 @@ export async function openAgent(
 		await accounts?.retell();
 		await apps.refresh();
 	}
+	/** Nobody signs in for another person: a shared conversation's calls carry no one's sign-in, key or modes. */
+	async function actingPerson(id: ConversationId): Promise<string | undefined> {
+		const audience = audienceOf(await threadOf(id));
+		return "person" in audience ? audience.person : undefined;
+	}
+	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
+	const rules: ApprovalsNeeds["rules"] = {};
 	const host = connectorHost({
 		registry,
 		head,
 		tail,
 		extras,
-		guard: (call, callContext) =>
-			screen(
-				{ harness, models, model: roles.guard.model, closing: closing.signal, charge: costs.charge },
-				call,
-				callContext,
-			),
+		approvals: (tools, catalog) =>
+			approvalExtension({
+				tools,
+				catalog,
+				rules,
+				asksWhen: (name) => apps?.asksWhen(name),
+				personOf: actingPerson,
+				judge: (call, callContext) =>
+					screen(
+						{ harness, models, model: roles.guard.model, closing: closing.signal, charge: costs.charge },
+						call,
+						callContext,
+					),
+				asked: (call) => approving.asked(call),
+			}),
 		...(seal === undefined ? {} : { sealer: seal }),
 		// With the faux model, the faux addresses reach the faux MCP servers (`dev-mcp.ts`), never the network: the ones
 		// that take each person's sign-in or key through a `fetch` of their own, which hears the headers.
@@ -301,7 +321,6 @@ export async function openAgent(
 				}),
 		// The family's apps exist once the Harness is open, before the catalog is first applied.
 		appsHooks: () => apps.hooks(),
-		asksWhen: (name) => apps?.asksWhen(name),
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
@@ -309,11 +328,7 @@ export async function openAgent(
 			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		// Nobody signs in for another person: a shared conversation's calls carry no one's sign-in or key.
-		personOf: async (id) => {
-			const audience = audienceOf(await threadOf(id));
-			return "person" in audience ? audience.person : undefined;
-		},
+		personOf: actingPerson,
 	});
 
 	// The search of the added connectors' tools, which are in no request until found (`tool-search.ts`). Outside the
@@ -357,6 +372,22 @@ export async function openAgent(
 	const reads = conversations({ harness, now, onCommit: watched.onCommit });
 	const { allConversations, threadOf, ownThread, readThread, readableConversation } = reads;
 	const { titleOf, lastMessageOf } = reads;
+	// The cards the turns under way wait on (`open-cards.ts`).
+	const cards = openCards(harness, watched.onCommit);
+	// What a person decides on them (`decisions.ts`): made before a resumed run can ask, and before the messenger, which
+	// it tells and which closes them.
+	const approving = decisions({
+		harness,
+		now,
+		rules,
+		withheld: (conversation, person, call) => withheld(conversation, person, `approval:${call}`),
+		allowTool: (tx, id, tool, person) => allowTool(tx, id, tool, { by: person, at: now() }),
+		answered: (conversation, person) => {
+			watchAnswered(conversation, person).catch((error) =>
+				console.error(`watching the turn of conversation ${conversation.id} for who answered failed`, error),
+			);
+		},
+	});
 	// What every model request costs, watched from now on, before any run resumes (`usage.ts`).
 	const costs = ledger({
 		...forUsage,
@@ -401,8 +432,11 @@ export async function openAgent(
 	const forks = forkings({
 		harness,
 		context,
+		now,
 		configureModel: choices.forkIn,
 		threadOf,
+		rests: cards.rests,
+		waitingCalls: async (id) => (await cards.asked(id))?.calls ?? {},
 		records: allConversations,
 		lastMessageOf,
 		inherit: keeper.inherit,
@@ -505,6 +539,7 @@ export async function openAgent(
 		steer,
 		waitsOnAnswer,
 		questionWaiting,
+		watchAnswered,
 		watchResumed,
 		explainUnanswered,
 		recapTurn,
@@ -522,6 +557,7 @@ export async function openAgent(
 		leaving: async (person) => (await harness.snapshot(Removals, context))?.people[person] !== undefined,
 		closing: closing.signal,
 		notifications,
+		cards,
 		conversations: {
 			threadOf,
 			titleOf,
@@ -529,6 +565,8 @@ export async function openAgent(
 			refusalOf: async (file, id) => refusalOf(file, (await choices.next(id)).model),
 			beforeMessage: keeper.sync,
 			switchModel: choices.switchIn,
+			openCards: approving.closing,
+			cardsClosed: approving.wake,
 		},
 	});
 	// Dictation and the cloud voice (`voice.ts`): judged and charged as a message in the conversation they are asked
@@ -541,8 +579,6 @@ export async function openAgent(
 			conversation === undefined ? costs.capFor(person) : limitOn(conversation, () => person),
 		charge: costs.chargeService,
 	});
-	// What a person answers on the cards of calls held for approval (`modes.ts`).
-	const approving = approvals({ harness, context, now, sendDecision, withheld });
 	// What a person does with the libraries, and the files they allow a conversation (`librarian.ts`).
 	const libraries = librarian({
 		harness,
@@ -581,6 +617,7 @@ export async function openAgent(
 			threadOf,
 			peopleNow,
 			limitAfter,
+			untilRest: cards.untilRest,
 			explainUnanswered,
 			recapTurn,
 			waitsOnAnswer,
@@ -645,7 +682,8 @@ export async function openAgent(
 	await alerts.catchUp();
 	await sweepFiles({ harness, store, listed, renderers: await apps.renderers() });
 
-	// Continue any run a previous process (a restart, a crash) left unfinished.
+	// Continue any run a previous process (a restart, a crash) left unfinished, the cards it showed already known.
+	await cards.resume((await harness.inspect(context)).submissions.map((submission) => submission.conversationId));
 	harness.resume();
 
 	/** What each conversation says, read once for the search (`search.ts`). */
@@ -665,7 +703,7 @@ export async function openAgent(
 	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
 	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
-	const chats = chatList({ harness, conversations: reads, waitsOnAnswer });
+	const chats = chatList({ harness, conversations: reads, rests: cards.rests, waitsOnAnswer });
 	// Library files described in the background (`describing.ts`). Its notes each have a library.
 	const descriptions = describer({
 		harness,
@@ -857,12 +895,17 @@ export async function openAgent(
 			 * Answer the card of a call of `tool` held for approval in a conversation they write in: allow it once, allow the
 			 * tool for the rest of the conversation, or refuse.
 			 */
-			approve: (conversation: Conversation, call: string, tool: string, answer: ApprovalAnswer, language: Language) =>
-				approving.decide(conversation, call, tool, answer, language, person),
+			approve: (conversation: Conversation, call: string, tool: string, answer: ApprovalAnswer) =>
+				approving.decide(conversation, call, tool, answer, undefined, person),
+			/** What the calls that asked in conversation `id`, which they read, keep of their cards (`withAsked`). */
+			async asked(id: ConversationId) {
+				await readThread(id, person);
+				return cards.asked(id);
+			},
 			/** Take back a tool allowed for the rest of conversation `id`, which they read: its next call asks again. */
 			async revoke(id: ConversationId, tool: string): Promise<void> {
 				await readThread(id, person);
-				await approving.revoke(id, tool);
+				await harness.commit((tx) => takeBack(tx, id, tool), context);
 			},
 			decideCalendar: (conversation: Conversation, call: string, picked: readonly number[], language: Language) =>
 				calendarCards.decide(conversation, call, picked, language, person),

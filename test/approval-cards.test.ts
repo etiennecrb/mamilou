@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Entries } from "../src/ui/chat.tsx";
-import { calls, html, nextId, toolResult, user, view } from "./render-fixture.ts";
+import { calls, html, nextId, toolResult, user, view, waiting } from "./render-fixture.ts";
 
 test("a call held for approval is a card with what it would send, and once answered, a line in its writer's bubble", async () => {
 	const fetch = {
@@ -11,9 +11,9 @@ test("a call held for approval is a card with what it would send, and once answe
 		name: "mcp__exa__web_fetch_exa",
 		arguments: { url: "https://shop.example/a?b=c" },
 	};
-	const held = toolResult("held", "mcp__exa__web_fetch_exa", { approval: true });
-	const entries = [user("Read this page"), calls([{ type: "text", text: "Let me read it." }, fetch]), held];
-	const open = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language: "en" }));
+	const entries = [user("Read this page"), calls([{ type: "text", text: "Let me read it." }, fetch])];
+	const docs = waiting("held", fetch.name, { approval: true });
+	const open = await html(Entries({ view: { ...view(entries, docs), conversation: { id: 3 } }, language: "en" }));
 	assert.match(open, /<div class="ask approval" id="approval-held">/);
 	assert.match(open, /hx-post="\/c\/3\/approvals"/);
 	assert.match(open, /name="tool" value="mcp__exa__web_fetch_exa"/);
@@ -28,6 +28,24 @@ test("a call held for approval is a card with what it would send, and once answe
 	assert.match(open, /Allow this step\?/);
 	assert.ok(!open.includes('id="tool-held"'), "the held call is a card, not a step");
 
+	// Answered in its turn: the line is no message, and the step that ran follows it.
+	const said = {
+		id: nextId(),
+		kind: "approvals.answer",
+		data: { call: "held", tool: fetch.name, answer: "once", by: "ann@family", at: 1 },
+	};
+	const ran = toolResult("held", fetch.name, { approval: true, asked: { answer: "once", by: "ann@family" } });
+	const gone = await html(
+		Entries({ view: { ...view([...entries, said, ran]), conversation: { id: 3 } }, language: "en" }),
+	);
+	assert.match(gone, /id="approval-held" data-state="closed">/);
+	assert.match(gone, /Allowed once: /);
+	assert.ok(gone.indexOf("Allowed once: ") < gone.indexOf('id="steps-tool-held"'), "the step, under the answer");
+
+	// One held before calls waited in their turn: its answer is a message, and with none it takes no answer now.
+	const held = toolResult("held", fetch.name, { approval: true });
+	const old = await html(Entries({ view: { ...view([...entries, held]), conversation: { id: 3 } }, language: "en" }));
+	assert.match(old, /id="approval-held" data-state="closed">/);
 	const answered = {
 		id: nextId(),
 		kind: "approvals.decision",
@@ -35,7 +53,7 @@ test("a call held for approval is a card with what it would send, and once answe
 		model: [{ role: "user", content: "I allowed this call once.", timestamp: 0 }],
 	};
 	const closed = await html(
-		Entries({ view: { ...view([...entries, answered]), conversation: { id: 3 } }, language: "fr" }),
+		Entries({ view: { ...view([...entries, held, answered]), conversation: { id: 3 } }, language: "fr" }),
 	);
 	assert.match(closed, /<div class="ask approval" id="approval-held" data-state="closed">/);
 	assert.doesNotMatch(closed, /hx-post="\/c\/3\/approvals"/, "answered, it takes no other answer");
@@ -50,13 +68,10 @@ test("an approval card shows its tool's icon and name, and its arguments as text
 		name: "mcp__mail__send_message",
 		arguments: { to: "marie@example.com", body: long, options: { cc: ["paul@example.com"], urgent: false }, count: 2 },
 	};
-	const entries = [
-		user("Write to Marie"),
-		calls([send]),
-		toolResult("mail", "mcp__mail__send_message", { approval: true }),
-	];
+	const entries = [user("Write to Marie"), calls([send])];
+	const docs = waiting("mail", send.name, { approval: true });
 	for (const language of ["en", "fr"] as const) {
-		const open = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language }));
+		const open = await html(Entries({ view: { ...view(entries, docs), conversation: { id: 3 } }, language }));
 		// Its step, after the plug of a tool of no known kind.
 		assert.match(open, /<p class="ask-label approval-tool"><svg[^>]*>.*?<\/svg><span>mail · send_message<\/span><\/p>/);
 		assert.match(open, /<dt>to<\/dt><dd><span>marie@example\.com<\/span><\/dd>/, "a short string as it is");
@@ -85,7 +100,7 @@ test("an approval card shows its tool's icon and name, and its arguments as text
 	const web = await html(
 		Entries({
 			view: {
-				...view([user("Read"), calls([fetch]), toolResult("held", "mcp__exa__web_fetch_exa", { approval: true })]),
+				...view([user("Read"), calls([fetch])], waiting("held", fetch.name, { approval: true })),
 				conversation: { id: 3 },
 			},
 			language: "en",
@@ -107,8 +122,9 @@ test("a call held for approval shows the characters a reader cannot see, as what
 			"na\u200bme": "Marie ❤️ 👨‍👩‍👧\nLéa\r\nPaul",
 		},
 	};
-	const entries = [user("The weather"), calls([held]), toolResult("held", held.name, { approval: true })];
-	const out = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language: "en" }));
+	const entries = [user("The weather"), calls([held])];
+	const docs = waiting("held", held.name, { approval: true });
+	const out = await html(Entries({ view: { ...view(entries, docs), conversation: { id: 3 } }, language: "en" }));
 	assert.match(out, /<span>https:\/\/weather\.example\/lyon\\u\{e0069\}\\u\{e0062\}\\u\{e0061\}\\u\{e006e\}<\/span>/);
 	assert.match(out, /<span>see \\u\{202e\}gnp\.exe<\/span>/);
 	assert.match(out, /\[&quot;a\\u\{200b\}b&quot;\]/);
@@ -138,9 +154,23 @@ test("a web call held for approval never ran, so a later request to read the lib
 	const out = await html(Entries({ view: { ...view(entries), conversation: { id: 3 } }, language: "en" }));
 	assert.match(out, /id="grant-ask"/);
 	assert.doesNotMatch(out, /grant-web/);
-	const ran = entries.map((entry) => (entry === entries[2] ? toolResult("held", "mcp__exa__web_fetch_exa") : entry));
-	const after = await html(Entries({ view: { ...view(ran), conversation: { id: 3 } }, language: "en" }));
-	assert.match(after, /grant-web/, "once it ran, the request comes after the web");
+	const marked = async (...held: unknown[]) => {
+		const [first, call, , ...rest] = entries;
+		const all = [first, call, ...held, ...rest];
+		return (await html(Entries({ view: { ...view(all), conversation: { id: 3 } }, language: "en" }))).includes(
+			"grant-web",
+		);
+	};
+	assert.ok(await marked(toolResult("held", fetch.name)), "once it ran, the request comes after the web");
+	const line = (answer: string) => ({
+		id: nextId(),
+		kind: "approvals.answer",
+		data: { call: "held", tool: fetch.name, answer, by: "ann@family", at: 1 },
+	});
+	const result = (answer: string, isError = false) =>
+		toolResult("held", fetch.name, { approval: true, asked: { answer, by: "ann@family" } }, isError);
+	assert.ok(await marked(line("once"), result("once")), "or once it was allowed on its card");
+	assert.ok(!(await marked(line("refuse"), result("refuse", true))), "but not refused");
 });
 
 test("a call auto mode asks about shows the guard's reason and allows that call only, in both languages", async () => {
@@ -150,15 +180,11 @@ test("a call auto mode asks about shows the guard's reason and allows that call 
 		name: "mcp__exa__web_fetch_exa",
 		arguments: { url: "https://c.example" },
 	};
-	const entries = (details: unknown) => [
-		user("Read this page"),
-		calls([fetch]),
-		toolResult("auto", "mcp__exa__web_fetch_exa", details),
-	];
+	const entries = [user("Read this page"), calls([fetch])];
 	const asked = await html(
 		Entries({
 			view: {
-				...view(entries({ approval: true, auto: { reason: "Only you know this shop" } })),
+				...view(entries, waiting("auto", fetch.name, { approval: true, auto: { reason: "Only you know this shop" } })),
 				conversation: { id: 3 },
 			},
 			language: "en",
@@ -169,7 +195,13 @@ test("a call auto mode asks about shows the guard's reason and allows that call 
 	assert.match(asked, /value="once"/);
 	assert.match(asked, /value="refuse"/);
 	const unjudged = await html(
-		Entries({ view: { ...view(entries({ approval: true, auto: {} })), conversation: { id: 3 } }, language: "fr" }),
+		Entries({
+			view: {
+				...view(entries, waiting("auto", fetch.name, { approval: true, auto: {} })),
+				conversation: { id: 3 },
+			},
+			language: "fr",
+		}),
 	);
 	assert.match(unjudged, /Le mode auto n’a pas pu juger cette étape, alors il te demande\./);
 });

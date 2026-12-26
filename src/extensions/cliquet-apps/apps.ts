@@ -89,9 +89,10 @@ export function familyApps(deps: AppsDeps) {
 	const reach = appsReach(() => deps.service());
 	const sharing = appsSharing({ harness, context, reach, accounts });
 	const lists = appsLists({ harness, context, reach, sharing, accounts, now });
-	const { mayBuild, callerOf, screenCaller } = appsCallers({ conversations: deps.conversations, lists, accounts });
+	const callers = appsCallers({ conversations: deps.conversations, lists, accounts });
+	const { mayBuild, callerOf, screenCaller } = callers;
 	const screens = appsScreens({ lists, reach, screenCaller, store: deps.store, now });
-	const calls = appsCalls({ lists, reach, sharing, accounts, callerOf, now, follow: deps.follow });
+	const calls = appsCalls({ lists, reach, sharing, accounts, callers, now, follow: deps.follow });
 	const { refresh, refreshPerson } = lists;
 	const { groupRole, ownApp, sharedApps, shareRow } = sharing;
 

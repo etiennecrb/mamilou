@@ -47,6 +47,8 @@ type ChatListDeps = {
 	harness: Harness;
 	conversations: Pick<Conversations, "allConversations" | "threadOf" | "openingOf" | "titleOf" | "lastMessageOf">;
 	waitsOnAnswer: Messenger["waitsOnAnswer"];
+	/** Whether conversation `id`'s turn is at rest on its cards: it waits then, and nothing runs. */
+	rests: (id: ConversationId) => Promise<boolean>;
 };
 
 /** A version of a thread, and when someone last wrote in it. */
@@ -58,7 +60,7 @@ type Version = { record: ConversationRecord; thread: ThreadState; last: number }
  */
 type Threads = { versions: Map<ConversationId, Version[]>; parents: Map<ConversationId, ConversationId> };
 
-export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps) {
+export function chatList({ harness, conversations, waitsOnAnswer, rests }: ChatListDeps) {
 	const { allConversations, threadOf, openingOf, titleOf, lastMessageOf } = conversations;
 
 	async function threadsOf(person: string): Promise<Threads> {
@@ -120,7 +122,7 @@ export function chatList({ harness, conversations, waitsOnAnswer }: ChatListDeps
 				const { id } = record;
 				const owner = threadOwner(thread);
 				const archived = thread.archivedBy.includes(person);
-				const running = (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
+				const running = (await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await rests(id));
 				const row: ChatSummary = {
 					id,
 					title: await named(id),

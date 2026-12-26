@@ -1,16 +1,17 @@
 // The recap of a turn's steps: once it is answered, one phrase from the model names each group of them.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type Api, contentText, type Model, type Models } from "@earendil-works/pi-ai";
+import { type Api, contentText, type Model, type Models, type ToolCall } from "@earendil-works/pi-ai";
 import type { Conversation, ConversationId, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { CURRENT_TIME_TOOL } from "../../agent/tools.ts";
 import { type Charge, completeText } from "../../shared/complete.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { cleanAnswer, oneLine } from "../../shared/text.ts";
 import type { Charger } from "../usage/charging.ts";
-import { isMessageEntry } from "./message-model.ts";
+import { cardAnswerOf, isMessageEntry } from "./message-model.ts";
 import {
 	callStates,
+	callStepId,
 	firstMessage,
 	GROUP_MIN,
 	groupId,
@@ -18,7 +19,9 @@ import {
 	isScreen,
 	isShown,
 	isStep,
+	letRun,
 	NOTICE,
+	ranCall,
 	retriedErrors,
 	stepId,
 } from "./steps.ts";
@@ -129,7 +132,8 @@ type NamedStep = { id: string; step: StepSummary };
 
 /**
  * The groups of steps of a turn, in order, as the transcript draws them (`steps.ts`): a text, a question, a map, a
- * file, a screen's chip, a response that stopped or failed, and a notice end a group. One is empty where two ends meet.
+ * file, a screen's chip, a response that stopped or failed, a notice, and the answer to a card, which the call it let run
+ * goes under, end a group. One is empty where two ends meet.
  */
 function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
 	const hidden = retriedErrors(entries);
@@ -143,20 +147,31 @@ function stepGroups(entries: readonly EntryRecord[]): NamedStep[][] {
 	}
 	const groups: NamedStep[][] = [[]];
 	const end = () => groups.push([]);
+	const made = new Map<string, ToolCall>();
+	const called = (part: ToolCall): StepSummary => ({
+		kind: "tool",
+		name: part.name,
+		args: JSON.stringify(part.arguments),
+		result: results.get(part.id),
+	});
 	for (const entry of entries) {
-		if (entry.kind === NOTICE) {
+		if (entry.kind === NOTICE || cardAnswerOf(entry) !== undefined) {
 			end();
+			const ran = letRun(entry, made, calls);
+			if (ran !== undefined && isStep(ran, ranCall(ran.id, calls))) {
+				groups.at(-1)?.push({ id: callStepId(ran.id), step: called(ran) });
+			}
 		}
 		const message = hidden.has(entry) ? undefined : firstMessage(entry, "assistant");
 		if (message === undefined) {
 			continue;
 		}
 		for (const [index, part] of message.content.entries()) {
+			if (part.type === "toolCall") {
+				made.set(part.id, part);
+			}
 			if (isStep(part, calls)) {
-				const step: StepSummary =
-					part.type === "thinking"
-						? { kind: "thinking" }
-						: { kind: "tool", name: part.name, args: JSON.stringify(part.arguments), result: results.get(part.id) };
+				const step: StepSummary = part.type === "thinking" ? { kind: "thinking" } : called(part);
 				groups.at(-1)?.push({ id: stepId(message, index), step });
 			} else if (
 				(part.type === "text" && part.text.trim() !== "") ||

@@ -7,8 +7,10 @@ import type { Context } from "hono";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
 import { parseAccept } from "hono/utils/accept";
 import { context } from "../agent/agent.ts";
+import { isBusy, withAsked } from "../agent/open-cards.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { config } from "../config.ts";
+import type { AskedState } from "../extensions/approvals/cards.ts";
 import { NotYours } from "../extensions/conversations/conversations.ts";
 import type { ForkMarks } from "../extensions/conversations/fork-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
@@ -19,7 +21,7 @@ import { shownNotes } from "../extensions/notes/excerpt.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
 import { editsIn } from "../extensions/notes/notes.ts";
 import type { Language } from "../shared/language.ts";
-import { entriesKey, isBusy, type TranscriptBlock, transcriptBlocks, transcriptOf } from "../ui/chat.tsx";
+import { entriesKey, type TranscriptBlock, transcriptBlocks, transcriptOf } from "../ui/chat.tsx";
 import { Live } from "../ui/live.tsx";
 import type { Authors } from "../ui/message.tsx";
 import { PanelBody, PanelCount, panelOf } from "../ui/panel-overview.tsx";
@@ -268,6 +270,8 @@ export type ChromeSource = {
 	versions(entries: ConversationView["entries"]): Promise<NoteVersions>;
 	/** What the reader may fork in the conversation, for the transcript's buttons. */
 	forks(): Promise<ForkMarks>;
+	/** What the calls that asked the person keep, which the transcript draws their cards from. */
+	asked(): Promise<AskedState | undefined>;
 	/** The request IDs of the latest messages, which the page finds the one it shows as pending by. */
 	requests(): Promise<RequestIds>;
 	/** The entries of MODELS, and the one the conversation answers with, which a new routine's card offers. */
@@ -331,6 +335,12 @@ export function streamConversation(
 		if (stream.aborted) {
 			return;
 		}
+		// The whole transcript, with what the calls that asked keep for their cards: read after the view it goes with, whose
+		// next change sends it again.
+		const viewNow = async () => {
+			const whole = await wholeView(conversation, view.value);
+			return withAsked(whole, await chrome.asked());
+		};
 		const sendPart = partSender(stream, shown);
 		const sendTranscript = transcriptSender(stream, shown);
 		let lastEntries = "";
@@ -403,7 +413,7 @@ export function streamConversation(
 			await sendPart("thread-actions", actions);
 			await sendPart("composer", await chrome.composer());
 			await sendPart("spend", await chrome.spend());
-			const value = await wholeView(conversation, view.value);
+			const value = await viewNow();
 			const removed = (await chrome.panel()).removed.join("\n");
 			const excerpts = shownKey(value, await chrome.notes());
 			forks = await chrome.forks();
@@ -464,7 +474,7 @@ export function streamConversation(
 			const live = Live({ view: value, language, labels, requests: await requestsNow(value, false), ...drawn });
 			await sendPart("live", await live.toString());
 		};
-		const sendWhole = async () => send(await wholeView(conversation, view.value));
+		const sendWhole = async () => send(await viewNow());
 		frames.cleanup(view.subscribe(frames.coalesce(sendWhole)));
 		// A title lands while the answer is streaming, so the chrome is sent on its own, not with the transcript.
 		frames.cleanup(chrome.subscribe(frames.coalesce(sendChrome)));

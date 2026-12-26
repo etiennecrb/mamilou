@@ -5,17 +5,11 @@ import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import type { ToolLabels } from "../agent/tool-labels.ts";
+import { ANSWERED, type AnsweredData, APPROVAL, type ApprovalData } from "../extensions/approvals/cards.ts";
 import { CALENDAR_ANSWER, type CalendarAnswerData } from "../extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
 import { nameOf } from "../extensions/people/people.ts";
-import {
-	ANSWER,
-	type AnswerData,
-	APPROVAL,
-	type ApprovalData,
-	GRANT,
-	type GrantData,
-} from "../extensions/questions/ask.ts";
+import { ANSWER, type AnswerData, GRANT, type GrantData } from "../extensions/questions/ask.ts";
 import {
 	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
@@ -67,6 +61,10 @@ export function sentBubble(entry: Pick<EntryRecord, "kind" | "data">, draw: Sent
 		case ANSWER: {
 			const data = entry.data as AnswerData;
 			return <OwnBubble answer={data} author={authorName(authors, data.by)} queued={queued} language={language} />;
+		}
+		case ANSWERED: {
+			const data = entry.data as AnsweredData;
+			return said(data.by, approvalLine(data, language, draw.labels, draw.asked.get(data.call)?.arguments));
 		}
 		case APPROVAL: {
 			const data = entry.data as ApprovalData;

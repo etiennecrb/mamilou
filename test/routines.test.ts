@@ -59,7 +59,7 @@ const { routinesPrompt, routineText, routineDecisionText } = await import(
 const { DEV_SIGN_IN_ADDRESS } = await import("../src/agent/dev-mcp.ts");
 const { Thread } = await import("../src/extensions/conversations/threads.ts");
 const { scriptedModels } = await import("./scripted-model.ts");
-const { isRoutineProposal, isStep } = await import("../src/extensions/conversations/steps.ts");
+const { cardOf: cardIn, isStep } = await import("../src/extensions/conversations/steps.ts");
 const { createApp } = await import("../src/server/app.tsx");
 const { RoutineCard, RoutineBubble, routineDecisionLine } = await import("../src/ui/routine-card.tsx");
 const { ruleWords } = await import("../src/ui/routine-words.ts");
@@ -136,7 +136,7 @@ const proposal = {
 };
 
 test("a proposed routine is a card, not a step, unless its call failed", () => {
-	assert.ok(isRoutineProposal(proposeCall("p1"), new Set()));
+	assert.equal(cardIn(proposeCall("p1"), { failed: new Set(), held: new Set() })?.kind, "routine");
 	assert.ok(!isStep(proposeCall("p1"), { failed: new Set(), held: new Set() }));
 	assert.ok(isStep(proposeCall("p1"), { failed: new Set(["p1"]), held: new Set() }));
 });

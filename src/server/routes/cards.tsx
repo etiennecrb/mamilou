@@ -95,7 +95,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			if (call === undefined || tool === "" || (answer !== "once" && answer !== "always" && answer !== "refuse")) {
 				return c.text("Bad answer", 400);
 			}
-			const result = await me(c).approve(conversation, call, tool, answer, languageOf(c));
+			const result = await me(c).approve(conversation, call, tool, answer);
 			return result === "closed" ? c.text("Card closed", 409) : c.body(null, 204);
 		}),
 	);
