@@ -208,9 +208,13 @@ async function withZoe(family: Family) {
 	await apps.refresh();
 }
 
+/** What is stored as text, but for what a sealed value holds: random letters, which spell any short name some day. */
+const textOf = (stored: object) =>
+	JSON.stringify(stored, (_key, value) => (typeof value?.iv === "string" ? "sealed" : value));
+
 /** The documents as text, but for the old ids of the apps the family kept, which lead to their new ones. */
 const without = ({ apps, ...docs }: Awaited<ReturnType<Family["docs"]>>) =>
-	JSON.stringify({ ...docs, apps: { ...apps, moved: undefined, hidden: undefined } });
+	textOf({ ...docs, apps: { ...apps, moved: undefined, hidden: undefined } });
 
 test("removing a person moves the apps the family had to its account, with their data, and deletes theirs with their private apps", async () => {
 	const family = await setUp();
@@ -1091,7 +1095,7 @@ test("an account being made when its person is removed is not kept, and is delet
 			"Cliquet had it with her address, so it is hers to delete",
 		);
 		assert.equal(await cliquet.getPerson("zoe"), undefined);
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/);
+		assert.doesNotMatch(textOf(await docs()), /zoe/);
 	} finally {
 		await harness.close(context);
 	}
@@ -1115,9 +1119,9 @@ test("a token being minted when its person is removed is not kept", async () => 
 		await leaving;
 
 		assert.equal(await cliquet.getPerson("zoe"), undefined);
-		assert.doesNotMatch(JSON.stringify(await docs()), /zoe/, "no token of hers is kept");
+		assert.doesNotMatch(textOf(await docs()), /zoe/, "no token of hers is kept");
 		await assert.rejects(accounts.secret(account, "family"), /./, "and none is minted for the login that went");
-		assert.doesNotMatch(JSON.stringify(await docs()), /"zoe"/);
+		assert.doesNotMatch(textOf(await docs()), /"zoe"/);
 	} finally {
 		await harness.close(context);
 	}
