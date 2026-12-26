@@ -63,6 +63,7 @@ bash -c 'set -m; dir=$(mktemp -d /tmp/mamilou-agent.XXXXXX); DATA_DIR=$dir PORT=
 
 - Strict TypeScript, Biome only, with the rules `biome.json` adds. `noUncheckedIndexedAccess` is on. Export only what another module uses.
 - The skills' Python follows `ruff.toml`, and the shell scripts ShellCheck. A disabled check says why, on the line before.
+- An extension in `src/extensions/` imports no other and nothing of the app, and `src/shared/` knows none: pass what it needs to it. `test/ties.test.ts` refuses a new tie. When you cut one, take it out of `test/ties.json`, which only gets shorter.
 - Exact dependency versions, `package-lock.json` committed. `@earendil-works/*` and the Sprites packages are pinned on purpose: read their changelogs before a bump, and their `README.md` and `.d.ts` files before using an API, since they are newer than your training. A Pi Durable upgrade may migrate the database forward only: tell the user to copy `./data` first.
 - A new environment variable goes in `src/config.ts`; `process.env` is read nowhere else. One that `compose.yaml` passes on from `.env` also goes in `.env.example` and in a table of `website/docs/settings.md`, any other in the last table of `website/docs/advanced.md`. Tests check both.
 - All interface text goes through `src/i18n.ts`, in English and in French with **tu**. The assistant's name is `{assistant}` in the copy and `assistantName()` in code, never written in.
