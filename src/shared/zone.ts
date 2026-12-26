@@ -62,6 +62,34 @@ export function offsetAt(ms: number, timeZone: string): number {
 	return wall - Math.floor(ms / 1000) * 1000;
 }
 
+/** A time as the model reads it, in `timeZone`: "Sunday 1 November 2026 at 11:10". */
+export function timeText(at: number, timeZone: string): string {
+	return new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone }).format(at);
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * When a message was sent, as the model reads it before the message: its time, and after an hour or more, how long
+ * after the conversation's `previous` message, saying so when the day has turned. A conversation can last days, and a
+ * model that read the time once takes it for the time ever after.
+ */
+export function sentLine(at: number, previous: number | undefined, timeZone: string): string {
+	const sent = `Sent ${timeText(at, timeZone)}`;
+	if (previous === undefined || at - previous < HOUR_MS) {
+		return `${sent}.`;
+	}
+	const hours = Math.round((at - previous) / HOUR_MS);
+	const days = dayNumber(at, timeZone) - dayNumber(previous, timeZone);
+	const after = hours === 1 ? "1 hour" : `${hours} hours`;
+	if (days >= 2) {
+		return `${sent}: ${days} days after the previous message.`;
+	}
+	return days === 1
+		? `${sent}: the next day, ${after} after the previous message.`
+		: `${sent}: ${after} after the previous message.`;
+}
+
 /**
  * The instant the clocks of `timeZone` show `wall` (that local time, as the milliseconds of the same wall clock in
  * UTC): the first, when they show it twice; the first that exists after it, when they skip it.

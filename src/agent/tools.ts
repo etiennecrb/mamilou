@@ -10,41 +10,13 @@ import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
 import { PLAN_TOOL } from "../extensions/plan/plan.ts";
 import { ASK_TOOL } from "../extensions/questions/ask.ts";
 import { assistantName, SOFTWARE_NAME } from "../i18n.ts";
-import { dayNumber } from "../shared/zone.ts";
+import { timeText } from "../shared/zone.ts";
 import { extensionsOf, serverExtensionOf } from "./built-in-connectors.ts";
 
 // Tools run inside this process, next to your API keys and the database, so only add tools here
 // that cannot be steered into reading or leaking them. Shell and file tools run in the sandbox
 // instead (`read`, `write`, `edit`, `bash`: see sandbox.ts), never here.
 // A third-party web service arrives through MCP instead: see mcp.ts.
-
-/** A time as the model reads it, in `timeZone`: "Sunday 1 November 2026 at 11:10". */
-export function timeText(at: number, timeZone: string): string {
-	return new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone }).format(at);
-}
-
-const HOUR_MS = 60 * 60 * 1000;
-
-/**
- * When a message was sent, as the model reads it before the message: its time, and after an hour or more, how long
- * after the conversation's `previous` message, saying so when the day has turned. A conversation can last days, and a
- * model that read the time once takes it for the time ever after.
- */
-export function sentLine(at: number, previous: number | undefined, timeZone: string): string {
-	const sent = `Sent ${timeText(at, timeZone)}`;
-	if (previous === undefined || at - previous < HOUR_MS) {
-		return `${sent}.`;
-	}
-	const hours = Math.round((at - previous) / HOUR_MS);
-	const days = dayNumber(at, timeZone) - dayNumber(previous, timeZone);
-	const after = hours === 1 ? "1 hour" : `${hours} hours`;
-	if (days >= 2) {
-		return `${sent}: ${days} days after the previous message.`;
-	}
-	return days === 1
-		? `${sent}: the next day, ${after} after the previous message.`
-		: `${sent}: ${after} after the previous message.`;
-}
 
 /** The tool that reads the clock: the dev model calls it, and a recap leaves it out. */
 export const CURRENT_TIME_TOOL = "current_time";

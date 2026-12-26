@@ -3,12 +3,12 @@
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, Harness, Tx } from "@earendil-works/pi-durable";
-import { sentLine } from "../../agent/tools.ts";
 import { formatSize } from "../../shared/file-size.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { isText } from "../../shared/file-type.ts";
 import { entriesOf } from "../../shared/scan.ts";
 import { withContext } from "../../shared/text.ts";
+import { sentLine } from "../../shared/zone.ts";
 import { changeSince, changesText, type NoteChange, type Seen } from "../notes/note-changes.ts";
 import { NOTE_EDIT_TOOL, NOTE_OPEN_TOOL, type Note, type NoteDetails } from "../notes/note-model.ts";
 import { NotesSeen, notesFor, readNotes, readVersions } from "../notes/notes.ts";

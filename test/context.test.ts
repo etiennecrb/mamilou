@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import { context, openAgent } from "../src/agent/agent.ts";
-import { sentLine } from "../src/agent/tools.ts";
 import { MESSAGE } from "../src/extensions/conversations/message-model.ts";
 import { NOTICE } from "../src/extensions/conversations/steps.ts";
 import { lastMessageAt, viewState } from "../src/extensions/conversations/transcript.ts";
 import { changeSince, changeText } from "../src/extensions/notes/note-changes.ts";
 import { applyEdit } from "../src/extensions/notes/note-edit.ts";
 import { initialNotes, type Note, type Source, type Version } from "../src/extensions/notes/note-model.ts";
+import { sentLine } from "../src/shared/zone.ts";
 import { Entries } from "../src/ui/chat.tsx";
 
 const PARIS = "Europe/Paris";
