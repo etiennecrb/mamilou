@@ -43,7 +43,6 @@ export async function asking(
 		now: () => 7,
 		rules,
 		withheld: async () => false,
-		allowTool: async () => {},
 		answered: () => {},
 	});
 	return {

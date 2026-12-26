@@ -1,0 +1,1083 @@
+{
+  "shown": {
+    "alex@localhost": {
+      "settings": [
+        {
+          "connector": "web",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "maps",
+          "available": true,
+          "on": false
+        },
+        {
+          "connector": "calendar",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "family-apps",
+          "available": true,
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "available": true,
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "keywords",
+            "builtIn": false,
+            "label": "Key words",
+            "about": "Key words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": false,
+            "key": {
+              "header": "Authorization",
+              "prefix": "Bearer"
+            },
+            "connected": "key"
+          }
+        },
+        {
+          "connector": {
+            "id": "signedwords",
+            "builtIn": false,
+            "label": "Signed words",
+            "about": "Dev sentence: Signed words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": true,
+            "connected": "signIn"
+          }
+        }
+      ],
+      "draft": [
+        {
+          "connector": "maps",
+          "on": false
+        },
+        {
+          "connector": "family-apps",
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "keywords",
+            "builtIn": false,
+            "label": "Key words",
+            "about": "Key words, looked up and saved."
+          },
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "signedwords",
+            "builtIn": false,
+            "label": "Signed words",
+            "about": "Dev sentence: Signed words, looked up and saved."
+          },
+          "on": true
+        }
+      ],
+      "modes": {
+        "familywords": "Error: own mode: family",
+        "keywords": [
+          {
+            "name": "mcp__keywords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__keywords__save_word",
+            "label": "Save a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__keywords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "auto",
+            "own": "ask",
+            "applies": "ask"
+          }
+        ],
+        "signedwords": [
+          {
+            "name": "mcp__signedwords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__signedwords__save_word",
+            "label": "Save a word",
+            "owner": "auto",
+            "applies": "auto"
+          },
+          {
+            "name": "mcp__signedwords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "never",
+            "applies": "never"
+          }
+        ]
+      },
+      "conversations": {
+        "allowed": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "branch": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "version": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "anew": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "sams": "Error: conversation 120 is not one alex@localhost reads",
+        "made": "Error: conversation 153 is not one alex@localhost reads",
+        "madeBranch": "Error: conversation 181 is not one alex@localhost reads",
+        "shared": ["maps off", "family-apps on", "familywords on"]
+      },
+      "page": {
+        "sealing": true,
+        "builtIn": [
+          {
+            "connector": "web",
+            "available": false,
+            "on": true,
+            "keyed": true,
+            "key": "none",
+            "calendar": false,
+            "tools": [
+              {
+                "name": "mcp__exa__web_search_exa",
+                "mode": "auto",
+                "closed": false
+              },
+              {
+                "name": "mcp__exa__web_fetch_exa",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__exa__agent_run",
+                "mode": "always",
+                "closed": false
+              }
+            ]
+          },
+          {
+            "connector": "maps",
+            "available": true,
+            "on": false,
+            "keyed": true,
+            "key": "typed",
+            "calendar": false,
+            "tools": [
+              {
+                "name": "mcp__maps__search_places",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__maps__lookup_weather",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__maps__compute_routes",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__maps__search_along_route",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__maps__resolve_names",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__maps__resolve_maps_urls",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "show_map",
+                "mode": "always",
+                "closed": false
+              }
+            ]
+          },
+          {
+            "connector": "calendar",
+            "available": false,
+            "on": true,
+            "keyed": true,
+            "key": "none",
+            "calendar": true,
+            "tools": [
+              {
+                "name": "calendar_events",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "calendar_create",
+                "mode": "always",
+                "closed": true
+              },
+              {
+                "name": "calendar_update",
+                "mode": "always",
+                "closed": true
+              },
+              {
+                "name": "calendar_delete",
+                "mode": "always",
+                "closed": true
+              }
+            ]
+          },
+          {
+            "connector": "family-apps",
+            "available": true,
+            "on": true,
+            "keyed": false,
+            "key": "none",
+            "calendar": false,
+            "tools": [
+              {
+                "name": "mcp__family_apps__list_apps",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__describe_app",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__execute",
+                "mode": "ask",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__show_app",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__screen_call",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__ask_for_app_file",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__upload_app_file",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__accept_share",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__decline_share",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__leave_group",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__docs",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__build_app",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__delete_app",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__create_token",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__share_app",
+                "mode": "never",
+                "closed": false
+              },
+              {
+                "name": "mcp__family_apps__revoke_share",
+                "mode": "never",
+                "closed": false
+              }
+            ]
+          }
+        ],
+        "added": [
+          {
+            "id": "familywords",
+            "label": "Family words",
+            "sentence": "Family words, looked up and saved.",
+            "address": "https://faux.invalid/mcp",
+            "on": true,
+            "guidance": "The faux dictionary: use lookup_word for what a word means.",
+            "by": "alex@localhost",
+            "at": 1797238800272,
+            "header": "x-api-key",
+            "tools": [
+              {
+                "name": "mcp__familywords__lookup_word",
+                "mode": "ask",
+                "closed": false
+              },
+              {
+                "name": "mcp__familywords__save_word",
+                "mode": "ask",
+                "closed": false
+              },
+              {
+                "name": "mcp__familywords__send_postcard",
+                "mode": "ask",
+                "closed": false
+              }
+            ]
+          },
+          {
+            "id": "keywords",
+            "label": "Key words",
+            "sentence": "Key words, looked up and saved.",
+            "address": "https://faux.invalid/key",
+            "on": true,
+            "guidance": "The faux dictionary: use lookup_word for what a word means.",
+            "by": "alex@localhost",
+            "at": 1797238800432,
+            "personal": {
+              "signIn": false,
+              "key": {
+                "header": "Authorization",
+                "prefix": "Bearer"
+              }
+            },
+            "tools": [
+              {
+                "name": "mcp__keywords__lookup_word",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__keywords__save_word",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__keywords__send_postcard",
+                "mode": "auto",
+                "closed": false
+              }
+            ]
+          },
+          {
+            "id": "signedwords",
+            "label": "Signed words",
+            "sentence": "Dev sentence: Signed words, looked up and saved.",
+            "sentenceYours": "Signed words, looked up and saved.",
+            "address": "https://faux.invalid/signin",
+            "on": true,
+            "guidance": "The faux dictionary: use lookup_word for what a word means.",
+            "by": "alex@localhost",
+            "at": 1797238800612,
+            "personal": {
+              "signIn": true
+            },
+            "tools": [
+              {
+                "name": "mcp__signedwords__lookup_word",
+                "mode": "always",
+                "closed": false
+              },
+              {
+                "name": "mcp__signedwords__save_word",
+                "mode": "auto",
+                "closed": false
+              },
+              {
+                "name": "mcp__signedwords__send_postcard",
+                "mode": "never",
+                "closed": false
+              }
+            ]
+          }
+        ],
+        "own": [
+          {
+            "name": "current_time",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "ask_user",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "update_plan",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "note_open",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "note_search",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "note_edit",
+            "mode": "ask",
+            "closed": false
+          },
+          {
+            "name": "show_note",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "conversation_search",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "schedule_open",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "schedule_propose",
+            "mode": "always",
+            "closed": true
+          },
+          {
+            "name": "schedule_delete",
+            "mode": "always",
+            "closed": true
+          },
+          {
+            "name": "find_images",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "show_images",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "skill",
+            "mode": "always",
+            "closed": false
+          }
+        ]
+      },
+      "reviews": [
+        {
+          "id": "8e9d5355-d68b-42fe-93e0-54a897e224d7",
+          "connector": "newwords",
+          "label": "New words",
+          "sentence": "New words, looked up and saved.",
+          "tidied": "Dev sentence: New words, looked up and saved.",
+          "address": "https://faux.invalid/mcp",
+          "tools": [
+            {
+              "name": "lookup_word",
+              "title": "Look up a word",
+              "description": "Looks up a word in the faux dictionary and returns its meaning.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "word": {
+                    "type": "string"
+                  }
+                },
+                "required": ["word"]
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "idempotentHint": true
+              },
+              "mode": "always"
+            },
+            {
+              "name": "save_word",
+              "title": "Save a word",
+              "description": "Saves a word to the faux word list.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "word": {
+                    "type": "string"
+                  }
+                },
+                "required": ["word"]
+              },
+              "mode": "auto"
+            },
+            {
+              "name": "send_postcard",
+              "title": "Send a postcard",
+              "description": "Sends a postcard with a message to an address.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": ["to", "message"]
+              },
+              "annotations": {
+                "destructiveHint": true
+              },
+              "mode": "ask"
+            }
+          ],
+          "guidance": "The faux dictionary: use lookup_word for what a word means.",
+          "by": "alex@localhost",
+          "at": 1797238800920
+        },
+        {
+          "id": "dcd09af7-1fb1-4947-bc9d-711b833d49f2",
+          "connector": "familywords",
+          "again": true,
+          "label": "Family words",
+          "sentence": "Family words, looked up and saved.",
+          "address": "https://faux.invalid/mcp",
+          "key": {
+            "header": "x-api-key",
+            "sealed": {
+              "iv": "ne40m2wJ5LtE4Mrd",
+              "tag": "0ENUulSIHyEn7yu9v0TQUQ==",
+              "data": "by/h98T9QWS0Chr1egLGtRfo"
+            }
+          },
+          "tools": [
+            {
+              "name": "lookup_word",
+              "title": "Look up a word",
+              "description": "Looks up a word in the faux dictionary and returns its meaning.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "word": {
+                    "type": "string"
+                  }
+                },
+                "required": ["word"]
+              },
+              "annotations": {
+                "readOnlyHint": true,
+                "idempotentHint": true
+              },
+              "mode": "ask"
+            },
+            {
+              "name": "save_word",
+              "title": "Save a word",
+              "description": "Saves a word to the faux word list.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "word": {
+                    "type": "string"
+                  }
+                },
+                "required": ["word"]
+              },
+              "mode": "ask"
+            },
+            {
+              "name": "send_postcard",
+              "title": "Send a postcard",
+              "description": "Sends a postcard with a message to an address.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": ["to", "message"]
+              },
+              "annotations": {
+                "destructiveHint": true
+              },
+              "mode": "ask"
+            }
+          ],
+          "guidance": "The faux dictionary: use lookup_word for what a word means.",
+          "changes": {
+            "added": [],
+            "removed": [],
+            "changed": [],
+            "guidance": false
+          },
+          "by": "alex@localhost",
+          "at": 1797238800923
+        }
+      ]
+    },
+    "sam@localhost": {
+      "settings": [
+        {
+          "connector": "web",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "maps",
+          "available": true,
+          "on": false
+        },
+        {
+          "connector": "calendar",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "family-apps",
+          "available": true,
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "available": true,
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "keywords",
+            "builtIn": false,
+            "label": "Key words",
+            "about": "Key words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": false,
+            "key": {
+              "header": "Authorization",
+              "prefix": "Bearer"
+            },
+            "connected": "key"
+          }
+        },
+        {
+          "connector": {
+            "id": "signedwords",
+            "builtIn": false,
+            "label": "Signed words",
+            "about": "Dev sentence: Signed words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": true
+          }
+        }
+      ],
+      "draft": [
+        {
+          "connector": "maps",
+          "on": false
+        },
+        {
+          "connector": "family-apps",
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "keywords",
+            "builtIn": false,
+            "label": "Key words",
+            "about": "Key words, looked up and saved."
+          },
+          "on": true
+        }
+      ],
+      "modes": {
+        "familywords": "Error: own mode: family",
+        "keywords": [
+          {
+            "name": "mcp__keywords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "own": "never",
+            "applies": "never"
+          },
+          {
+            "name": "mcp__keywords__save_word",
+            "label": "Save a word",
+            "owner": "always",
+            "own": "ask",
+            "applies": "ask"
+          },
+          {
+            "name": "mcp__keywords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "auto",
+            "applies": "auto"
+          }
+        ],
+        "signedwords": [
+          {
+            "name": "mcp__signedwords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__signedwords__save_word",
+            "label": "Save a word",
+            "owner": "auto",
+            "applies": "auto"
+          },
+          {
+            "name": "mcp__signedwords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "never",
+            "applies": "never"
+          }
+        ]
+      },
+      "conversations": {
+        "allowed": "Error: conversation 1 is not one sam@localhost reads",
+        "branch": "Error: conversation 67 is not one sam@localhost reads",
+        "version": "Error: conversation 81 is not one sam@localhost reads",
+        "anew": "Error: conversation 101 is not one sam@localhost reads",
+        "sams": ["maps off", "family-apps on", "familywords on", "keywords on"],
+        "made": "Error: conversation 153 is not one sam@localhost reads",
+        "madeBranch": "Error: conversation 181 is not one sam@localhost reads",
+        "shared": ["maps off", "family-apps on", "familywords on"]
+      },
+      "reviews": [null, null]
+    },
+    "noa@localhost": {
+      "settings": [
+        {
+          "connector": "web",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "maps",
+          "available": true,
+          "on": false
+        },
+        {
+          "connector": "calendar",
+          "available": false,
+          "on": true
+        },
+        {
+          "connector": "family-apps",
+          "available": true,
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "available": true,
+          "on": false
+        },
+        {
+          "connector": {
+            "id": "keywords",
+            "builtIn": false,
+            "label": "Key words",
+            "about": "Key words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": false,
+            "key": {
+              "header": "Authorization",
+              "prefix": "Bearer"
+            }
+          }
+        },
+        {
+          "connector": {
+            "id": "signedwords",
+            "builtIn": false,
+            "label": "Signed words",
+            "about": "Dev sentence: Signed words, looked up and saved."
+          },
+          "available": true,
+          "on": true,
+          "personal": {
+            "signIn": true
+          }
+        }
+      ],
+      "draft": [
+        {
+          "connector": "maps",
+          "on": false
+        },
+        {
+          "connector": "family-apps",
+          "on": true
+        },
+        {
+          "connector": {
+            "id": "familywords",
+            "builtIn": false,
+            "label": "Family words",
+            "about": "Family words, looked up and saved."
+          },
+          "on": false
+        }
+      ],
+      "modes": {
+        "familywords": "Error: own mode: family",
+        "keywords": [
+          {
+            "name": "mcp__keywords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__keywords__save_word",
+            "label": "Save a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__keywords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "auto",
+            "applies": "auto"
+          }
+        ],
+        "signedwords": [
+          {
+            "name": "mcp__signedwords__lookup_word",
+            "label": "Look up a word",
+            "owner": "always",
+            "applies": "always"
+          },
+          {
+            "name": "mcp__signedwords__save_word",
+            "label": "Save a word",
+            "owner": "auto",
+            "applies": "auto"
+          },
+          {
+            "name": "mcp__signedwords__send_postcard",
+            "label": "Send a postcard",
+            "owner": "never",
+            "applies": "never"
+          }
+        ]
+      },
+      "conversations": {
+        "allowed": "Error: conversation 1 is not one noa@localhost reads",
+        "branch": "Error: conversation 67 is not one noa@localhost reads",
+        "version": "Error: conversation 81 is not one noa@localhost reads",
+        "anew": "Error: conversation 101 is not one noa@localhost reads",
+        "sams": "Error: conversation 120 is not one noa@localhost reads",
+        "made": ["maps off", "family-apps on", "familywords off"],
+        "madeBranch": ["maps off", "family-apps on", "familywords off"],
+        "shared": ["maps off", "family-apps on", "familywords on"]
+      },
+      "reviews": [null, null]
+    }
+  },
+  "given": {
+    "allowed": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__familywords__send_postcard": "Faux send_postcard: {\"to\":\"Noa\",\"message\":\"hi\"}",
+      "mcp__keywords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__keywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__keywords__send_postcard": "asks",
+      "mcp__signedwords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Give a place, or an origin and a destination.\n</harness>"
+    },
+    "branch": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "asks",
+      "mcp__familywords__send_postcard": "asks",
+      "mcp__keywords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__keywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__keywords__send_postcard": "asks",
+      "mcp__signedwords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Give a place, or an origin and a destination.\n</harness>"
+    },
+    "version": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__familywords__send_postcard": "Faux send_postcard: {\"to\":\"Noa\",\"message\":\"hi\"}",
+      "mcp__keywords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__keywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__keywords__send_postcard": "asks",
+      "mcp__signedwords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Give a place, or an origin and a destination.\n</harness>"
+    },
+    "anew": {
+      "tool_search": "Loaded 8 tools. They are available from your next call:\n- mcp__familywords__save_word: Saves a word to the faux word list.\n- mcp__keywords__save_word: Saves a word to the faux word list.\n- mcp__signedwords__save_word: Saves a word to the faux word list.\n- mcp__familywords__lookup_word: Looks up a word in the faux dictionary and returns its meaning.\n- mcp__keywords__lookup_word: Looks up a word in the faux dictionary and returns its meaning.\n- mcp__signedwords__lookup_word: Looks up a word in the faux dictionary and returns its meaning.\n- mcp__familywords__send_postcard: Sends a postcard with a message to an address.\n- mcp__keywords__send_postcard: Sends a postcard with a message to an address.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__familywords__send_postcard": "Faux send_postcard: {\"to\":\"Noa\",\"message\":\"hi\"}",
+      "mcp__keywords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__keywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__keywords__send_postcard": "asks",
+      "mcp__signedwords__lookup_word": "Faux lookup_word: {\"word\":\"cat\"}",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Give a place, or an origin and a destination.\n</harness>"
+    },
+    "sams": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "asks",
+      "mcp__familywords__send_postcard": "asks",
+      "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
+      "mcp__keywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__keywords__send_postcard": "Faux send_postcard: {\"to\":\"Noa\",\"message\":\"hi\"}",
+      "mcp__signedwords__lookup_word": "<harness>\n[error] Tool mcp__signedwords__lookup_word is not available\n</harness>",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Tool show_map is not available\n</harness>"
+    },
+    "made": {
+      "tool_search": "<harness>\n[error] Tool tool_search is not available\n</harness>",
+      "mcp__familywords__lookup_word": "<harness>\n[error] Tool mcp__familywords__lookup_word is not available\n</harness>",
+      "mcp__familywords__save_word": "<harness>\n[error] Tool mcp__familywords__save_word is not available\n</harness>",
+      "mcp__familywords__send_postcard": "<harness>\n[error] Tool mcp__familywords__send_postcard is not available\n</harness>",
+      "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
+      "mcp__keywords__save_word": "<harness>\n[error] Tool mcp__keywords__save_word is not available\n</harness>",
+      "mcp__keywords__send_postcard": "<harness>\n[error] Tool mcp__keywords__send_postcard is not available\n</harness>",
+      "mcp__signedwords__lookup_word": "<harness>\n[error] Tool mcp__signedwords__lookup_word is not available\n</harness>",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "The draft of diary is written and checked.",
+      "show_map": "<harness>\n[error] Tool show_map is not available\n</harness>"
+    },
+    "madeBranch": {
+      "tool_search": "<harness>\n[error] Tool tool_search is not available\n</harness>",
+      "mcp__familywords__lookup_word": "<harness>\n[error] Tool mcp__familywords__lookup_word is not available\n</harness>",
+      "mcp__familywords__save_word": "<harness>\n[error] Tool mcp__familywords__save_word is not available\n</harness>",
+      "mcp__familywords__send_postcard": "<harness>\n[error] Tool mcp__familywords__send_postcard is not available\n</harness>",
+      "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
+      "mcp__keywords__save_word": "<harness>\n[error] Tool mcp__keywords__save_word is not available\n</harness>",
+      "mcp__keywords__send_postcard": "<harness>\n[error] Tool mcp__keywords__send_postcard is not available\n</harness>",
+      "mcp__signedwords__lookup_word": "<harness>\n[error] Tool mcp__signedwords__lookup_word is not available\n</harness>",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "The draft of diary is written and checked.",
+      "show_map": "<harness>\n[error] Tool show_map is not available\n</harness>"
+    },
+    "shared": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__familywords__send_postcard": "asks",
+      "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
+      "mcp__keywords__save_word": "<harness>\n[error] Tool mcp__keywords__save_word is not available\n</harness>",
+      "mcp__keywords__send_postcard": "<harness>\n[error] Tool mcp__keywords__send_postcard is not available\n</harness>",
+      "mcp__signedwords__lookup_word": "<harness>\n[error] Tool mcp__signedwords__lookup_word is not available\n</harness>",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Tool show_map is not available\n</harness>"
+    }
+  }
+}

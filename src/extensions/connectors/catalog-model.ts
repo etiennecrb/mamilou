@@ -1,26 +1,20 @@
 // The connectors' catalog as the app keeps it: what the owner decided about each connector, on their page
-// (`/connectors`). The built-in connectors are in the code (`connector-model.ts`); here are their default, the key the
-// owner typed for one, and the modes the owner gave the tools that are not a catalog connector's. Beside them are the
-// connectors the owner added: a remote MCP server each, at a public https address (`address.ts`). Each is the family's,
-// with a key of the family's or none, or each person's (`isPersonal`), which each person connects with their own
-// sign-in (`signin.ts`), their own key, sent in the header the owner named after the word they named, or either way.
+// (`/connectors`). The built-in connectors are the app's list (`BuiltInConnector`); here are their default and the key
+// the owner typed for one. Beside them are the connectors the owner added: a remote MCP server each, at a public https
+// address (`address.ts`). Each is the family's, with a key of the family's or none, or each person's (`isPersonal`),
+// which each person connects with their own sign-in (`signin.ts`), their own key, sent in the header the owner named
+// after the word they named, or either way.
 //
 // The interface reads this module for its types and limits, so it reaches no configuration.
 
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-durable";
+import { defineDoc, type Harness } from "@earendil-works/pi-durable";
 import type { AddressProblem } from "../../shared/address.ts";
+import type { ListedTool } from "../../shared/mcp-listing.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import type { Sealed } from "../../shared/seal.ts";
 import { visibleLine } from "../../shared/text.ts";
-import { FAMILY_APPS, familyAppsMode, isBuilderTool, PANELS } from "../cliquet-apps/apps-service.ts";
 import type { ConnectorView, PersonalWays } from "./connector-model.ts";
-
-/** Who allows a tool's call (`modes.ts`): never offered, asked on a card, judged by the guard, or always allowed. */
-export type Mode = "never" | "ask" | "auto" | "always";
-
-/** The modes, in the order the page offers them. */
-export const MODES_LISTED: readonly Mode[] = ["always", "auto", "ask", "never"];
 
 /** Longest name of a connector. */
 export const CONNECTOR_LABEL_MAX = 40;
@@ -43,26 +37,8 @@ export function isConnectorId(id: string): boolean {
 	return CONNECTOR_ID.test(id);
 }
 
-/** A tool as the owner reviewed it, and its mode. */
-export type CatalogTool = {
-	/** Its name on the server, which the model's name is made from (`mcpToolName`). */
-	name: string;
-	title?: string;
-	description: string;
-	inputSchema: JsonObject;
-	annotations?: Hints;
-	/** The `ui://` page that draws the tool's screens, when it shows one (MCP Apps' `_meta.ui.resourceUri`). */
-	resourceUri?: string;
-	mode: Mode;
-};
-
-/** What the server says of a tool (MCP's annotations), as stored. */
-export type Hints = {
-	readOnlyHint?: boolean;
-	destructiveHint?: boolean;
-	idempotentHint?: boolean;
-	openWorldHint?: boolean;
-};
+/** A tool as the owner reviewed it. Who allows its calls is kept apart, by whoever keeps the modes. */
+export type CatalogTool = ListedTool;
 
 /** A key of the family's, sent in one header, sealed. */
 export type CatalogKey = { header: string; sealed: Sealed };
@@ -149,8 +125,6 @@ type BuiltInChoice = {
 export type CatalogState = {
 	entries: Record<string, CatalogEntry>;
 	builtIn: Record<string, BuiltInChoice>;
-	/** The modes the owner gave the tools that are not a catalog connector's, by the name the model calls them by. */
-	modes: Record<string, Mode>;
 	reviews: Record<string, Review>;
 	/**
 	 * The ids of the connectors removed, never given again: what a conversation allowed of one, its switches and its
@@ -160,61 +134,14 @@ export type CatalogState = {
 };
 
 /**
- * A catalog as version 1 stored it, when the owner marked an entry as the family's apps service, `appsService`, whose
- * tools followed what the service listed (`followed`), keeping the modes of those it dropped (`modesKept`).
+ * Changed only on the owner's page: every change is stored whole. The app converts the versions before 3, whose tools
+ * had their modes in them, before it opens the database.
  */
-type CatalogV1 = Omit<CatalogState, "entries"> & {
-	entries: Record<string, CatalogEntry & { followed?: unknown; modesKept?: Record<string, Mode> }>;
-	appsService?: string;
-};
-
-/**
- * A tool of the entry that was marked as the family's apps service, as the plain connector it becomes keeps it: the
- * builder's, deleting an app, and the panels' uploads go Never. Marked, the builder's came only to a conversation
- * making an app, and a publish over an app's data asked first; a plain connector's tools go to every conversation, and
- * only the built-in connector's publish asks. The owner may set them again on their page.
- */
-function unmarkedTool(tool: CatalogTool): CatalogTool {
-	const uploads = Object.values(PANELS).some((panel) => panel.calls === tool.name);
-	return isBuilderTool(tool.name) || uploads ? { ...tool, mode: "never" } : tool;
-}
-
-/**
- * A version 1 catalog as version 2: the entry marked as the family's apps service is a plain connector, with its id,
- * its builder's tools Never (`unmarkedTool`); and the modes the owner gave its tools, but those the service's table
- * gives them, go with the built-in connector's tools of the same name (`family-apps`), unless the owner set one of
- * those already.
- */
-function catalogToV2(value: JsonObject): CatalogState {
-	const { appsService, ...old } = value as unknown as CatalogV1;
-	const entries = Object.fromEntries(
-		Object.entries(old.entries).map(([id, { followed: _followed, modesKept: _kept, ...entry }]) => [
-			id,
-			id === appsService ? { ...entry, tools: entry.tools.map(unmarkedTool) } : entry,
-		]),
-	);
-	const marked = appsService === undefined ? undefined : old.entries[appsService];
-	const modes = { ...old.modes };
-	const owners: [string, Mode][] = [
-		...(marked?.tools ?? []).map((tool): [string, Mode] => [tool.name, tool.mode]),
-		...Object.entries(marked?.modesKept ?? {}),
-	];
-	for (const [tool, mode] of owners) {
-		const name = mcpToolName(FAMILY_APPS, tool);
-		if (mode !== familyAppsMode(name) && !Object.hasOwn(modes, name)) {
-			modes[name] = mode;
-		}
-	}
-	return { ...old, entries, modes };
-}
-
-/** Changed only on the owner's page: every change is stored whole. Version 2 ended marking an entry (`catalogToV2`). */
 export const Catalog = defineDoc<CatalogState>({
 	kind: "connectors.catalog",
-	version: 2,
+	version: 3,
 	scope: "session",
-	initial: () => ({ entries: {}, builtIn: {}, modes: {}, reviews: {} }),
-	migrate: (value, fromVersion) => (fromVersion >= 2 ? (value as unknown as CatalogState) : catalogToV2(value)),
+	initial: () => ({ entries: {}, builtIn: {}, reviews: {} }),
 	checkpointWhen: () => true,
 });
 
@@ -222,9 +149,6 @@ export const Catalog = defineDoc<CatalogState>({
 export async function readCatalog(read: Pick<Harness, "snapshot">, context: Context): Promise<CatalogState> {
 	return (await read.snapshot(Catalog, context)) ?? Catalog.definition.initial();
 }
-
-/** A tool as the owner's page lists it: its model-facing name, its mode, and whether it has none, each of its calls asking. */
-export type ToolRow = { name: string; mode: Mode; closed: boolean };
 
 /** A built-in connector as the owner's page shows it, with where its key comes from when it takes one. */
 export type BuiltInRow = {
@@ -237,7 +161,8 @@ export type BuiltInRow = {
 	/** Whether its key is a service account's JSON key, with a calendar ID beside it. */
 	calendar: boolean;
 	calendarId?: string;
-	tools: ToolRow[];
+	/** Its tools, by the name the model calls them by. */
+	tools: string[];
 };
 
 /** A connector the owner added, as their page shows it: never its key, only the header it goes in. */
@@ -246,11 +171,11 @@ export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "personal
 	header?: string;
 	/** For a connector each person's: how each connects it. Absent for the family's. */
 	personal?: PersonalWays;
-	tools: ToolRow[];
+	tools: string[];
 };
 
 /** The owner's page: whether keys can be typed, the built-in connectors, the ones added, the app's own tools. */
-export type CatalogPage = { sealing: boolean; builtIn: BuiltInRow[]; added: AddedRow[]; own: ToolRow[] };
+export type CatalogPage = { sealing: boolean; builtIn: BuiltInRow[]; added: AddedRow[]; own: string[] };
 
 /** Why the catalog refused something, as the owner's page says it (`catalog…` copy in `i18n.ts`). */
 export type CatalogProblem =

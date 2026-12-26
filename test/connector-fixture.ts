@@ -18,9 +18,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import { buildModels } from "../src/agent/build-models.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
-import { catalog } from "../src/extensions/connectors/catalog.ts";
-import { Catalog, type CatalogEntry, CatalogError } from "../src/extensions/connectors/catalog-model.ts";
+import { approvalExtension } from "../src/extensions/approvals/modes.ts";
+import { CatalogError } from "../src/extensions/connectors/catalog-model.ts";
 import { connectorHost } from "../src/extensions/connectors/connector-host.ts";
 import {
 	connectedIn,
@@ -32,6 +31,14 @@ import { connectors } from "../src/extensions/connectors/connectors.ts";
 import { signIns } from "../src/extensions/connectors/signin.ts";
 import { mcpToolName } from "../src/shared/mcp-names.ts";
 import { sealer } from "../src/shared/seal.ts";
+import {
+	addEntries,
+	connectorNeeds,
+	type EntryWithModes,
+	modesOf,
+	type OwnedCatalog,
+	ownedCatalog,
+} from "./catalog-fixture.ts";
 import { gatedCalls } from "./gated-calls.ts";
 
 /** The app's address, where a sign-in comes back. */
@@ -46,7 +53,7 @@ export type Whose = "ann" | "bob" | "shared";
 /** How the servers are reached, and the clock of the catalog and the sign-ins. */
 type Reach = {
 	/** The catalog's entries from the start. */
-	entries?: CatalogEntry[];
+	entries?: EntryWithModes[];
 	/** How requests to a catalog address leave instead of `publicFetch`. */
 	fetchFor(address: string): McpFetch | undefined;
 	/** How a sign-in's requests leave. */
@@ -62,7 +69,9 @@ export type Connectors = {
 	harness: Harness;
 	registry: Registry<ToolRegistration>;
 	host: ReturnType<typeof connectorHost>;
-	owned: ReturnType<typeof catalog>;
+	owned: OwnedCatalog;
+	/** Whether the owner lets the model call tool `name` (`offered` in `connectors-needs.ts`). */
+	offered(name: string): boolean;
 	signing: ReturnType<typeof signIns>;
 	keeper: ReturnType<typeof connectors>;
 	seal: ReturnType<typeof sealer>;
@@ -99,32 +108,38 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 	]);
 	const personOf = async (id: ConversationId) => people.get(id);
 	const seal = sealer(randomBytes(32));
+	const calling = gatedCalls(() => harness);
+	const modes = modesOf();
+	const needs = connectorNeeds(() => harness, modes, {
+		approvals: (tools, setByEach) =>
+			approvalExtension({
+				tools,
+				rules: {},
+				mode: modes.mode,
+				asksWhen: () => undefined,
+				personOf,
+				setByEach,
+				judge: async () => undefined,
+				asked: calling.asked,
+			}),
+		personOf,
+		isShared: async (_tx, id) => id === conversations.shared,
+		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
+		fetchFor: reach.fetchFor,
+		signInFetchFor: () => reach.signInFetch,
+	});
 	const signing = signIns({
+		...needs,
 		harness,
 		context,
 		sealer: seal,
 		...(reach.appUrl === undefined ? {} : { appUrl: reach.appUrl }),
 		now: reach.now,
-		fetchFor: () => reach.signInFetch,
 	});
-	const calling = gatedCalls(() => harness);
 	const host = connectorHost({
+		...needs,
 		registry,
-		head: [],
-		tail: [],
-		extras: {},
-		approvals: (tools, state) =>
-			approvalExtension({
-				tools,
-				catalog: state,
-				rules: {},
-				asksWhen: () => undefined,
-				personOf,
-				judge: async () => undefined,
-				asked: calling.asked,
-			}),
 		sealer: seal,
-		fetchFor: reach.fetchFor,
 		signIns: () => signing,
 		personalKeyOf: async (person, connector) =>
 			personalKeyIn(await harness.snapshot(SignInsDoc, context), person, connector),
@@ -133,41 +148,25 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 		...(reach.keyCheckMs === undefined ? {} : { keyCheckMs: reach.keyCheckMs }),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		personOf,
-		calendar: () => {
-			throw new Error("no calendar here");
-		},
-		labels: {},
-		name: () => undefined,
 	});
-	await harness.commit(async (tx) => {
-		const doc = await tx.doc(Catalog);
-		for (const listed of reach.entries ?? []) {
-			doc.entries[listed.id] = listed;
-		}
-	}, context);
+	await harness.commit((tx) => addEntries(tx, reach.entries ?? []), context);
 	await host.refresh(harness, context);
-	const owned = catalog({
+	const owned = ownedCatalog({
+		needs,
 		harness,
-		context,
 		sealer: seal,
 		now: reach.now,
 		read: (address, as, id) => host.read(address, as, id),
-		tidy: async () => undefined,
-		validKey: () => true,
 		signIn: () => signing.problem(),
 		changed: () => host.refresh(harness, context),
-		forgetSignIns: (tx, id) => signing.forget(tx, id),
 	});
 	const keeper = connectors({
+		...needs,
 		harness,
 		context,
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
-		mode: (name) => modeIn(host.state(), name),
-		isShared: async (_tx, id) => id === conversations.shared,
-		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 	});
 	try {
 		await use({
@@ -175,6 +174,7 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 			registry,
 			host,
 			owned,
+			offered: needs.offered,
 			signing,
 			keeper,
 			seal,

@@ -25,7 +25,7 @@
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
-import type { AuthProvider, McpFetch, UnauthorizedContext } from "@earendil-works/pi-mcp";
+import type { AuthProvider, UnauthorizedContext } from "@earendil-works/pi-mcp";
 import {
 	adaptOAuthProvider,
 	authorizeMcp,
@@ -36,13 +36,13 @@ import {
 	type OAuthClientInformationMixed,
 	parseWwwAuthenticate,
 } from "@earendil-works/pi-mcp/oauth";
-import { assistantName } from "../../i18n.ts";
 import { SignInHeldError } from "../../shared/mcp-auth.ts";
 import type { Sealed, Sealer } from "../../shared/seal.ts";
 import { plain } from "../../shared/stored.ts";
 import { signInPurpose } from "./catalog-keys.ts";
 import { Catalog, CatalogError, type CatalogProblem, type CatalogState, type SignInClient } from "./catalog-model.ts";
 import { type Connection, SignInsDoc } from "./connector-model.ts";
+import type { ConnectorsNeeds } from "./connectors-needs.ts";
 
 /** How long a sign-in under way may take before its state is refused. */
 const PENDING_MS = 10 * 60_000;
@@ -59,15 +59,13 @@ type SignInServer = { address: string; client: SignInClient };
 type Pending = Record<string, { person: string; connector: string; review?: string; verifier: Sealed; at: number }>;
 
 /** What the sign-in works with. */
-type SignInDeps = {
+type SignInDeps = Pick<ConnectorsNeeds, "clientName" | "signInFetchFor"> & {
 	harness: Harness;
 	context: Context;
 	sealer?: Sealer;
 	/** The app's own address (APP_URL), where the browser comes back. */
 	appUrl?: string;
 	now: () => number;
-	/** How requests to the server and its authorization server leave: `publicFetch`, or the faux server's. */
-	fetchFor(address: string): McpFetch;
 };
 
 /**
@@ -182,7 +180,7 @@ export function signIns(deps: SignInDeps) {
 		return new McpOAuthProvider({
 			serverUrl,
 			redirectUrl: back,
-			clientMetadata: { client_name: assistantName() },
+			clientMetadata: { client_name: deps.clientName() },
 			...(client.clientId === undefined ? {} : { clientId: client.clientId }),
 			...(secret === undefined ? {} : { clientSecret: secret }),
 			store,
@@ -338,7 +336,7 @@ export function signIns(deps: SignInDeps) {
 				...(clientId === undefined ? {} : { client_id: clientId }),
 				...(secret === undefined ? {} : { client_secret: secret }),
 			});
-			const response = await deps.fetchFor(state.serverUrl)(revocation, {
+			const response = await deps.signInFetchFor(state.serverUrl)(revocation, {
 				method: "POST",
 				headers: { "content-type": "application/x-www-form-urlencoded" },
 				body: body.toString(),
@@ -379,7 +377,7 @@ export function signIns(deps: SignInDeps) {
 				await authorizeMcp(provider, {
 					serverUrl: server.address,
 					skipRefresh: true,
-					fetch: deps.fetchFor(server.address),
+					fetch: deps.signInFetchFor(server.address),
 					signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
 				});
 			} catch (error) {
@@ -433,7 +431,7 @@ export function signIns(deps: SignInDeps) {
 					serverUrl: server.address,
 					authorizationCode: answer.code,
 					...(answer.iss === undefined ? {} : { iss: answer.iss }),
-					fetch: deps.fetchFor(server.address),
+					fetch: deps.signInFetchFor(server.address),
 					signal: AbortSignal.timeout(FLOW_TIMEOUT_MS),
 				});
 			} catch (error) {
@@ -471,19 +469,6 @@ export function signIns(deps: SignInDeps) {
 			return information === undefined
 				? undefined
 				: seal.seal(JSON.stringify(information), signInPurpose(target.connector));
-		},
-
-		/** Inside `tx`, forget everyone's sign-in to connector `id`, and the ones under way: it was removed. */
-		async forget(tx: Tx, id: string): Promise<void> {
-			const doc = await tx.doc(SignInsDoc);
-			for (const theirs of Object.values(doc.people)) {
-				delete theirs[id];
-			}
-			for (const [state, pending] of Object.entries(doc.pending)) {
-				if (pending.connector === id) {
-					delete doc.pending[state];
-				}
-			}
 		},
 
 		/**

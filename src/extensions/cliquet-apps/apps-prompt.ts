@@ -3,20 +3,20 @@
 // (`apps-lists.ts`). While the service's tools are not there, it says only that the apps can't be reached.
 
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
-import { APPS_SERVICE } from "../../i18n.ts";
-import { audienceOf, threadState } from "../conversations/threads.ts";
 import { type AppRow, AppsDoc, hiddenForAll, type KeptApps, viewFor } from "./apps-model.ts";
 import { APPS_EXTENSION } from "./apps-service.ts";
+import type { CliquetAppsNeeds } from "./cliquet-apps-needs.ts";
 import { CliquetPeople } from "./cliquet-people.ts";
 
 /**
  * Whose each app is, which the section gives first. Fixed, so the prompt's cache holds: what changes with the
  * conversation, and the lists, come last (`audiencePrompt`).
  */
-const WHOSE = [
-	`The apps are kept in a service named ${APPS_SERVICE}, which you reach with its tools: list_apps, describe_app, execute and show_app. Its tools and its instructions name it, but the family never sees that name: to them, and in all you say, it is "the apps", or "the app" for one. Never name ${APPS_SERVICE} to them.`,
-	`Each person in the family has their own account there, and the family has one too. An app made in a person's private conversation is theirs alone: no one else sees it, or its name, until they share it with the family on [the Apps page](/apps), unless they chose in Settings to share what you make for them, which shares it from its first publish. An app made in a shared conversation is the family's. The family's apps are everyone's: anyone in the family sees them and uses them.`,
-].join(" ");
+const whose = (service: string): string =>
+	[
+		`The apps are kept in a service named ${service}, which you reach with its tools: list_apps, describe_app, execute and show_app. Its tools and its instructions name it, but the family never sees that name: to them, and in all you say, it is "the apps", or "the app" for one. Never name ${service} to them.`,
+		`Each person in the family has their own account there, and the family has one too. An app made in a person's private conversation is theirs alone: no one else sees it, or its name, until they share it with the family on [the Apps page](/apps), unless they chose in Settings to share what you make for them, which shares it from its first publish. An app made in a shared conversation is the family's. The family's apps are everyone's: anyone in the family sees them and uses them.`,
+	].join(" ");
 
 /** How to use the apps, which the section gives after whose each is. Fixed, so the prompt's cache holds. */
 const USING = [
@@ -121,20 +121,25 @@ function audiencePrompt(kept: KeptApps | undefined, audience: AppsAudience): str
 
 /**
  * The `apps` section for `audience`: whose each app is, how to use them and when to make one, then what changes with
- * the conversation (`audiencePrompt`).
+ * the conversation (`audiencePrompt`). `service` is the name the model knows the service by.
  */
-export function appsPrompt(kept: KeptApps | undefined, audience: AppsAudience = FAMILY_APPS_AUDIENCE): string {
-	return [WHOSE, "", USING, "", NOTES_OR_APPS, "", audiencePrompt(kept, audience)].join("\n");
+export function appsPrompt(
+	service: string,
+	kept: KeptApps | undefined,
+	audience: AppsAudience = FAMILY_APPS_AUDIENCE,
+): string {
+	return [whose(service), "", USING, "", NOTES_OR_APPS, "", audiencePrompt(kept, audience)].join("\n");
 }
 
 /**
  * The `apps` section while the service's tools are not there, as when it could not be listed since the start: what to
  * do with what an app would keep, and never to name the service, with no rule about tools the model is not offered.
  */
-export const APPS_UNREACHABLE_PROMPT = [
-	`The family's apps are kept in a service named ${APPS_SERVICE}, which cannot be reached right now, so you have none of its tools. To the family, and in all you say, it is "the apps", or "the app" for one: never name ${APPS_SERVICE} to them.`,
-	"When someone asks for something an app would keep, say plainly that the apps can't be reached right now, so it is not in an app yet, and keep it in a note meanwhile: the topic's note, or a note of what waits for the apps. Make no app now. Once the apps answer again, this section says how to use them, and what waits in such a note moves into the app.",
-].join("\n\n");
+export const appsUnreachablePrompt = (service: string): string =>
+	[
+		`The family's apps are kept in a service named ${service}, which cannot be reached right now, so you have none of its tools. To the family, and in all you say, it is "the apps", or "the app" for one: never name ${service} to them.`,
+		"When someone asks for something an app would keep, say plainly that the apps can't be reached right now, so it is not in an app yet, and keep it in a note meanwhile: the topic's note, or a note of what waits for the apps. Make no app now. Once the apps answer again, this section says how to use them, and what waits in such a note moves into the app.",
+	].join("\n\n");
 
 /**
  * The extension of the `apps` section, which reads the lists as Mamilou last kept them, for the conversation's
@@ -142,25 +147,28 @@ export const APPS_UNREACHABLE_PROMPT = [
  * assistant makes for them; the family in a shared one, a routine's run included. While the service's tools are not
  * installed (`installed`), it says only that the apps can't be reached. It calls nothing.
  */
-export function appsExtension(installed: () => boolean = () => true): Extension {
+export function appsExtension({
+	serviceName,
+	conversationIn,
+	installed,
+}: Pick<CliquetAppsNeeds, "serviceName" | "conversationIn"> & { installed: () => boolean }): Extension {
 	return defineExtension({
 		name: APPS_EXTENSION,
 		sections: [
 			section("apps", async (input, context) => {
 				if (!installed()) {
-					return APPS_UNREACHABLE_PROMPT;
+					return appsUnreachablePrompt(serviceName);
 				}
-				const [thread, kept] = await Promise.all([
-					threadState(input.read, input.conversationId, context),
+				const [{ owner, shared }, kept] = await Promise.all([
+					conversationIn(input.read, input.conversationId, context),
 					input.read.snapshot(AppsDoc, context),
 				]);
-				const audience = audienceOf(thread);
-				if (!("person" in audience)) {
-					return appsPrompt(kept, FAMILY_APPS_AUDIENCE);
+				if (shared) {
+					return appsPrompt(serviceName, kept, FAMILY_APPS_AUDIENCE);
 				}
 				const people = await input.read.snapshot(CliquetPeople, context);
-				const sharesMade = people?.people[audience.person]?.sharesMade === true;
-				return appsPrompt(kept, { person: audience.person, sharesMade });
+				const sharesMade = people?.people[owner]?.sharesMade === true;
+				return appsPrompt(serviceName, kept, { person: owner, sharesMade });
 			}),
 		],
 	});

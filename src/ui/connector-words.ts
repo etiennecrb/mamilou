@@ -1,7 +1,8 @@
 // What the connectors' page, a server's review and Settings say of a connector: why something about it was refused, the
 // mode a tool is on, and how each person connects one that is each person's.
 
-import type { CatalogProblem, Mode } from "../extensions/connectors/catalog-model.ts";
+import type { Mode } from "../extensions/approvals/approvals-needs.ts";
+import type { CatalogProblem } from "../extensions/connectors/catalog-model.ts";
 import type { PersonalWays } from "../extensions/connectors/connector-model.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";

@@ -1,13 +1,16 @@
 // The connectors' catalog (`catalog-model.ts`), as the owner changes it: a connector they add, through a review
-// (`catalog-reviews.ts`), then its words, its default, its tools' modes and its key, until they remove it; a built-in
-// connector's default and key; and the modes of the tools that are no catalog connector's. The family's apps are a
-// built-in connector, whose tools follow the service (`apps-listing.ts`), never an entry here.
+// (`catalog-reviews.ts`), then its words, its default and its key, until they remove it; and a built-in connector's
+// default and key.
+//
+// A change that others keep something of, such as who allows a connector's tools, is made inside a commit the app
+// opens: it takes the commit, and says what it changed. The app has what changed installed after it.
 //
 // A typed key is sealed with CONNECTOR_KEY (`catalog-keys.ts`) here, and only `connector-access.ts` opens it, to read a
 // server for a review as to install it. A person's own key is sealed for them here too, once the server listed its
 // tools with it (`saveKey`), and kept as their connection (`keepPersonalKey`). The sealer and the server come in as
 // deps.
 
+import type { Tx } from "@earendil-works/pi-durable";
 import type { Sealed } from "../../shared/seal.ts";
 import { plain } from "../../shared/stored.ts";
 import { catalogSeals, checkedKey, HEADER_VALUE, keyPurpose, personalKeyPurpose } from "./catalog-keys.ts";
@@ -15,22 +18,20 @@ import { serverReader } from "./catalog-listing.ts";
 import {
 	CALENDAR_ID_MAX,
 	Catalog,
+	type CatalogEntry,
 	CatalogError,
 	checkedLabel,
 	checkedSentence,
 	entryOf,
 	KEY_MAX,
-	type Mode,
 	readCatalog,
 } from "./catalog-model.ts";
 import { type CatalogReviewsDeps, catalogReviews } from "./catalog-reviews.ts";
-import { BUILT_IN_CONNECTORS, isPersonal, keepPersonalKey, takesKey } from "./connector-model.ts";
+import { forgetSignIns, isPersonal, keepPersonalKey, takesKey } from "./connector-model.ts";
+import type { BuiltInConnector, ConnectorsNeeds } from "./connectors-needs.ts";
 
-/** What the catalog works with: what its reviews do, and how a built-in connector's key is checked. */
-type CatalogDeps = CatalogReviewsDeps & {
-	/** Whether `value` is a key built-in connector `id` takes: the family calendar's is a service account's JSON key. */
-	validKey(id: string, value: string): boolean;
-};
+/** What the catalog works with: what its reviews do, and what tells an account's key. */
+type CatalogDeps = CatalogReviewsDeps & Pick<ConnectorsNeeds, "isAccount">;
 
 /** The owner's catalog: what they add, review, change and remove. Only the owner reaches it (`agent.as`). */
 export function catalog(deps: CatalogDeps) {
@@ -38,23 +39,25 @@ export function catalog(deps: CatalogDeps) {
 	const readServer = serverReader(deps.read);
 	const { sealing, sealedKey } = catalogSeals(sealer);
 
-	/** The key the owner typed for built-in connector `id`, checked and sealed, with the calendar it opens. */
-	function builtInKey(id: string, typed: { value: string; calendarId?: string }): { key: Sealed; calendarId?: string } {
+	/** The key the owner typed for built-in connector `id`, checked and sealed, with the ID of what it opens. */
+	function builtInKey(
+		{ id, account }: BuiltInConnector,
+		typed: { value: string; calendarId?: string },
+	): { key: Sealed; calendarId?: string } {
 		const value = typed.value.trim();
 		const calendarId = typed.calendarId?.trim();
-		// The family calendar's key is a JSON file, sent in no header, and goes with the calendar it opens.
-		const isCalendar = id === "calendar";
-		const sendable = isCalendar ? value !== "" : HEADER_VALUE.test(value);
-		const calendarNamed =
-			calendarId === undefined ? !isCalendar : calendarId !== "" && calendarId.length <= CALENDAR_ID_MAX;
-		if (!sendable || value.length > KEY_MAX || !calendarNamed || !deps.validKey(id, value)) {
+		// An account's key is a JSON file, sent in no header, and goes with the ID of what it opens.
+		const usable = account === undefined ? HEADER_VALUE.test(value) : value !== "" && deps.isAccount(id, value);
+		const named =
+			calendarId === undefined ? account === undefined : calendarId !== "" && calendarId.length <= CALENDAR_ID_MAX;
+		if (!usable || value.length > KEY_MAX || !named) {
 			throw new CatalogError("badKey");
 		}
 		return { key: sealing().seal(value, keyPurpose(id)), ...(calendarId === undefined ? {} : { calendarId }) };
 	}
 
 	return {
-		/** The catalog as it is: the connectors added, the built-in ones' choices, the modes, the reviews waiting. */
+		/** The catalog as it is: the connectors added, the built-in ones' choices, the reviews waiting. */
 		state: () => readCatalog(harness, context),
 
 		/** Whether keys can be typed: CONNECTOR_KEY is set. */
@@ -88,19 +91,19 @@ export function catalog(deps: CatalogDeps) {
 		},
 
 		/**
-		 * Change connector `id` in place: its label, its sentence, its default, its tools' modes, or its key (`null`
-		 * drops it). A new address is a new connector, read and reviewed.
+		 * Inside `tx`, change connector `id` in place: its label, its sentence, its default, or its key (`null` drops it).
+		 * Returns it. A new address is a new connector, read and reviewed.
 		 */
 		async update(
+			tx: Tx,
 			id: string,
 			change: {
 				label?: string;
 				sentence?: string;
 				on?: boolean;
-				modes?: Readonly<Record<string, Mode>>;
 				key?: { header: string; value: string } | null;
 			},
-		): Promise<void> {
+		): Promise<CatalogEntry> {
 			const label = change.label === undefined ? undefined : checkedLabel(change.label);
 			const sentence = change.sentence === undefined ? undefined : checkedSentence(change.sentence);
 			// An empty key is a mistake, not a removal, which is its own button.
@@ -111,63 +114,58 @@ export function catalog(deps: CatalogDeps) {
 			if (key === undefined && change.key !== undefined) {
 				throw new CatalogError("badKey");
 			}
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(Catalog);
-				const entry = entryOf(doc, id);
-				if (entry === undefined) {
-					throw new CatalogError("gone");
-				}
-				// One each person's takes no key of the family's.
-				if (isPersonal(entry) && key !== undefined && key !== null) {
-					throw new CatalogError("badKey");
-				}
-				if (label !== undefined) {
-					entry.label = label;
-				}
-				if (sentence !== undefined && sentence !== entry.sentence) {
-					entry.sentence = sentence;
-					delete entry.sentenceYours;
-				}
-				if (change.on !== undefined) {
-					entry.on = change.on;
-				}
-				for (const tool of entry.tools) {
-					if (change.modes !== undefined && Object.hasOwn(change.modes, tool.name)) {
-						tool.mode = change.modes[tool.name] ?? tool.mode;
-					}
-				}
-				if (key === null) {
-					delete entry.key;
-				} else if (key !== undefined) {
-					entry.key = key;
-				}
-			}, context);
-			await deps.changed();
+			const entry = entryOf(await tx.doc(Catalog), id);
+			if (entry === undefined) {
+				throw new CatalogError("gone");
+			}
+			// One each person's takes no key of the family's.
+			if (isPersonal(entry) && key !== undefined && key !== null) {
+				throw new CatalogError("badKey");
+			}
+			if (label !== undefined) {
+				entry.label = label;
+			}
+			if (sentence !== undefined && sentence !== entry.sentence) {
+				entry.sentence = sentence;
+				delete entry.sentenceYours;
+			}
+			if (change.on !== undefined) {
+				entry.on = change.on;
+			}
+			if (key === null) {
+				delete entry.key;
+			} else if (key !== undefined) {
+				entry.key = key;
+			}
+			return plain(entry);
 		},
 
-		/** Remove connector `id`: its extension is uninstalled, and conversations stop being offered its tools. */
-		async remove(id: string): Promise<void> {
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(Catalog);
-				if (Object.hasOwn(doc.entries, id)) {
-					delete doc.entries[id];
-					doc.retired = [...(doc.retired ?? []), id];
-					// Everyone's sign-in to it goes with it.
-					await deps.forgetSignIns(tx, id);
-				}
-			}, context);
-			await deps.changed();
+		/**
+		 * Inside `tx`, remove connector `id`, with everyone's sign-in or key to it: once installed again, conversations
+		 * stop being offered its tools. Returns it, when it was there.
+		 */
+		async remove(tx: Tx, id: string): Promise<CatalogEntry | undefined> {
+			const doc = await tx.doc(Catalog);
+			const entry = entryOf(doc, id);
+			if (entry === undefined) {
+				return undefined;
+			}
+			const removed = plain(entry);
+			delete doc.entries[id];
+			doc.retired = [...(doc.retired ?? []), id];
+			await forgetSignIns(tx, id);
+			return removed;
 		},
 
 		/**
 		 * Change built-in connector `id`: its default, or the key typed in place of the deployment's (`null` drops it, and
-		 * the deployment's is used again), with the family calendar's ID.
+		 * the deployment's is used again), with an account's the ID of what it opens (`calendarId`).
 		 */
 		async builtIn(
 			id: string,
 			change: { on?: boolean; key?: { value: string; calendarId?: string } | null },
 		): Promise<void> {
-			const connector = BUILT_IN_CONNECTORS.find((listed) => listed.id === id);
+			const connector = deps.builtIn.find((listed) => listed.id === id);
 			if (connector === undefined) {
 				throw new CatalogError("gone");
 			}
@@ -175,7 +173,7 @@ export function catalog(deps: CatalogDeps) {
 			if (change.key !== undefined && change.key !== null && !takesKey(connector)) {
 				throw new CatalogError("badKey");
 			}
-			const typed = change.key === undefined || change.key === null ? {} : builtInKey(id, change.key);
+			const typed = change.key === undefined || change.key === null ? {} : builtInKey(connector, change.key);
 			await harness.commit(async (tx) => {
 				const doc = await tx.doc(Catalog);
 				const choice = plain(doc.builtIn[id] ?? {});
@@ -186,19 +184,6 @@ export function catalog(deps: CatalogDeps) {
 				}
 				doc.builtIn[id] = { ...choice, ...(change.on === undefined ? {} : { on: change.on }), ...typed };
 			}, context);
-			await deps.changed();
-		},
-
-		/**
-		 * The modes of tools that are not a catalog connector's, by name. Always is kept too: it overrides a tool that
-		 * starts on another mode, as Exa's page fetch does.
-		 */
-		async modes(change: Readonly<Record<string, Mode>>): Promise<void> {
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(Catalog);
-				doc.modes = { ...doc.modes, ...change };
-			}, context);
-			await deps.changed();
 		},
 	};
 }

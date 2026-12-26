@@ -11,8 +11,8 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { AgentDoc, type ConversationId, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { JudgedCall, Verdict } from "../src/extensions/approvals/approvals-needs.ts";
-import type { CatalogEntry, Mode } from "../src/extensions/connectors/catalog-model.ts";
+import type { JudgedCall, Mode, Verdict } from "../src/extensions/approvals/approvals-needs.ts";
+import type { EntryWithModes, OwnedCatalog } from "./catalog-fixture.ts";
 import type { Called } from "./gated-calls.ts";
 import { approveRoutine } from "./routine-card.ts";
 import { until } from "./until.ts";
@@ -23,16 +23,16 @@ process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { callingModels, gatedCalls } = await import("./gated-calls.ts");
-const { Catalog } = await import("../src/extensions/connectors/catalog-model.ts");
-const { catalog } = await import("../src/extensions/connectors/catalog.ts");
+const { settable } = await import("../src/agent/connector-modes.ts");
+const { addEntries, connectorNeeds, modesOf, ownedCatalog } = await import("./catalog-fixture.ts");
 const { keyPurpose } = await import("../src/extensions/connectors/catalog-keys.ts");
 const { connectorHost } = await import("../src/extensions/connectors/connector-host.ts");
 const { connectors } = await import("../src/extensions/connectors/connectors.ts");
-const { connectedIn, Connections, personalKeyIn, SignInsDoc, forgetPersonalKey } = await import(
+const { connectedIn, personalKeyIn, SignInsDoc, forgetPersonalKey } = await import(
 	"../src/extensions/connectors/connector-model.ts"
 );
 const { DEV_KEY_ADDRESS, DEV_KEY_HEADER, devKeyFetch } = await import("../src/agent/dev-mcp.ts");
-const { approvalExtension, modeIn, OwnModeError, ownModes } = await import("../src/extensions/approvals/modes.ts");
+const { approvalExtension, Modes, OwnModeError, ownModes } = await import("../src/extensions/approvals/modes.ts");
 const { sealer } = await import("../src/shared/seal.ts");
 
 const OWNER = "me@localhost";
@@ -44,7 +44,7 @@ const LOOKUP = "mcp__dict__lookup_word";
 const SAVE = "mcp__dict__save_word";
 
 /** The faux dictionary's tools as the owner reviewed them: a look-up on Always, a save on Ask. */
-const TOOLS: CatalogEntry["tools"] = [
+const TOOLS: EntryWithModes["tools"] = [
 	{
 		name: "lookup_word",
 		title: "Look up",
@@ -56,7 +56,7 @@ const TOOLS: CatalogEntry["tools"] = [
 ];
 
 /** A catalog entry at the faux key server, each person's or the family's as `rest` says. */
-function entry(id: string, rest: Partial<CatalogEntry>): CatalogEntry {
+function entry(id: string, rest: Partial<EntryWithModes>): EntryWithModes {
 	return {
 		id,
 		label: id,
@@ -75,7 +75,7 @@ type Whose = "ann" | "bob" | "shared";
 
 type Fixture = {
 	harness: Harness;
-	owned: ReturnType<typeof catalog>;
+	owned: OwnedCatalog;
 	/** What each person sees and sets of their own modes. */
 	modesOf: ReturnType<typeof ownModes>;
 	/** The calls the guard judged, and the verdict it gives. */
@@ -121,26 +121,31 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		() => harness,
 		() => ["mcp-dict", "mcp-fam", "approvals"].flatMap((name) => registry.snapshot().extension(name) ?? []),
 	);
-	const host = connectorHost({
-		registry,
-		head: [],
-		tail: [],
-		extras: {},
-		approvals: (tools, state) =>
+	const modes = modesOf();
+	const needs = connectorNeeds(() => harness, modes, {
+		approvals: (tools, setByEach) =>
 			approvalExtension({
 				tools,
-				catalog: state,
 				rules: {},
+				mode: modes.mode,
 				asksWhen: () => undefined,
 				personOf,
+				setByEach,
 				judge: async (call) => {
 					judged.push(call);
 					return verdict.now;
 				},
 				asked: calling.asked,
 			}),
-		sealer: seal,
+		personOf,
+		isShared: async (_tx, id) => id === conversations.shared,
+		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 		fetchFor: (address) => (address === DEV_KEY_ADDRESS ? server : undefined),
+	});
+	const host = connectorHost({
+		...needs,
+		registry,
+		sealer: seal,
 		signIns: () => {
 			throw new Error("nobody signs in here");
 		},
@@ -150,48 +155,40 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 			harness.commit((tx) => forgetPersonalKey(tx, person, connector, sealed), context),
 		isConnected: async (person, connector) =>
 			connectedIn(await harness.snapshot(SignInsDoc, context), person, connector),
-		personOf,
-		calendar: () => {
-			throw new Error("no calendar here");
-		},
-		labels: {},
-		name: () => undefined,
 	});
 	const sealed = seal.seal("Bearer family-key", keyPurpose("fam"));
-	await harness.commit(async (tx) => {
-		const doc = await tx.doc(Catalog);
-		doc.entries.dict = entry("dict", { personalKey: DEV_KEY_HEADER });
-		doc.entries.fam = entry("fam", { key: { header: DEV_KEY_HEADER.header, sealed } });
-	}, context);
-	await host.refresh(harness, context);
-	const owned = catalog({
-		harness,
+	await harness.commit(
+		(tx) =>
+			addEntries(tx, [
+				entry("dict", { personalKey: DEV_KEY_HEADER }),
+				entry("fam", { key: { header: DEV_KEY_HEADER.header, sealed } }),
+			]),
 		context,
+	);
+	await host.refresh(harness, context);
+	const owned = ownedCatalog({
+		needs,
+		harness,
 		sealer: seal,
 		now: () => 1_000,
 		read: (address, as, id) => host.read(address, as, id),
-		tidy: async () => undefined,
-		validKey: () => true,
 		signIn: () => "noAppUrl",
 		changed: () => host.refresh(harness, context),
-		forgetSignIns: async () => undefined,
 	});
 	await owned.saveKey(ANN, "dict", "ann-key");
 	await owned.saveKey(BOB, "dict", "bob-key");
 	const keeper = connectors({
+		...needs,
 		harness,
 		context,
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
-		mode: (name) => modeIn(host.state(), name),
-		isShared: async (_tx, id) => id === conversations.shared,
-		audienceOf: async (id) => ({ owner: (await personOf(id)) ?? ANN, shared: id === conversations.shared }),
 	});
 	const fixture: Fixture = {
 		harness,
 		owned,
-		modesOf: ownModes({ harness, context }),
+		modesOf: ownModes({ harness, context, settable }),
 		judged,
 		verdict,
 		conversations,
@@ -412,7 +409,7 @@ test("through the app, a person's own Ask shows the card in their conversation, 
 			(error) => error instanceof OwnModeError && error.problem === "gone",
 		);
 		const stored = await conversation.commit(
-			async (tx) => JSON.parse(JSON.stringify((await tx.doc(Connections)).modes)),
+			async (tx) => JSON.parse(JSON.stringify((await tx.doc(Modes)).people)),
 			context,
 		);
 		assert.deepEqual(stored, { [ANN]: {} }, "forgotten with the connector");

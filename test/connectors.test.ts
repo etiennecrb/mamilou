@@ -16,19 +16,16 @@ import {
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import type { Agent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
+import { extensionsOf, toolLabelKey } from "../src/agent/built-in-connectors.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { modeIn } from "../src/extensions/approvals/modes.ts";
 import { calendarExtension } from "../src/extensions/calendar/calendar.ts";
 import type { CatalogState } from "../src/extensions/connectors/catalog-model.ts";
 import {
-	Allowed,
-	BUILT_IN_CONNECTORS,
 	type ConnectorSetting,
-	connectorExtensions,
 	connectorOn,
 	SignInsDoc,
-	toolLabelKey,
+	Switches,
 } from "../src/extensions/connectors/connector-model.ts";
 import { connectors, reselect } from "../src/extensions/connectors/connectors.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
@@ -39,6 +36,7 @@ import { mcpExtensionName } from "../src/shared/mcp-names.ts";
 import { Composer } from "../src/ui/composer.tsx";
 import { SettingsDialog } from "../src/ui/settings.tsx";
 import { toolLabel } from "../src/ui/tool-name.ts";
+import { BUILT_IN } from "./catalog-fixture.ts";
 
 const html = async (node: { toString(): string | Promise<string> }) => String(await node.toString());
 
@@ -94,15 +92,15 @@ test("the list names each connector's extensions as the app installs them", asyn
 		timeZone: "UTC",
 		allowed: async () => undefined,
 	});
-	assert.deepEqual(connectorExtensions("web"), [mcpExtensionName("exa")]);
-	assert.deepEqual(connectorExtensions("maps"), [mcpExtensionName("maps"), mapExtension().name]);
-	assert.deepEqual(connectorExtensions("calendar"), [calendar.name]);
-	assert.deepEqual(connectorExtensions("nope"), []);
+	assert.deepEqual(extensionsOf("web"), [mcpExtensionName("exa")]);
+	assert.deepEqual(extensionsOf("maps"), [mcpExtensionName("maps"), mapExtension().name]);
+	assert.deepEqual(extensionsOf("calendar"), [calendar.name]);
+	assert.deepEqual(extensionsOf("nope"), []);
 });
 
 test("every built-in connector's tools keep the interface's copy in both languages", () => {
-	for (const connector of BUILT_IN_CONNECTORS) {
-		for (const tool of Object.keys(connector.tools)) {
+	for (const connector of BUILT_IN) {
+		for (const tool of connector.tools) {
 			assert.ok(toolLabelKey(tool) !== undefined, tool);
 		}
 	}
@@ -136,7 +134,9 @@ async function withConnectors(
 		context,
 		defaults: () => defaults,
 		catalog: () => catalogState,
-		mode: (name) => modeIn(catalogState, name),
+		builtIn: BUILT_IN,
+		offered: () => true,
+		turnedOff: async () => false,
 		isShared: async (_tx, id) => shared.has(id),
 		byName: (name) => registry.snapshot().extension(name),
 		// Conversations are Ann's unless `owners` says otherwise; another reader of one not `shared` is refused, as
@@ -188,7 +188,7 @@ test("a conversation follows its person's choice at its next message, unless it 
 		await ann.choose("maps", false);
 		await keeper.sync(id);
 		assert.deepEqual(await removed(harness, id), ["mcp-exa"], "a later choice does not undo the conversation's own");
-		assert.deepEqual(await harness.snapshot(Allowed, id, context), { connectors: { web: false, maps: true } });
+		assert.deepEqual(await harness.snapshot(Switches, id, context), { connectors: { web: false, maps: true } });
 
 		await keeper.sync(other);
 		assert.deepEqual(await removed(harness, other), ["maps", "mcp-maps"], "the others follow the choice");
@@ -214,7 +214,7 @@ test("a connector the owner added is added to a conversation while on, and start
 		by: "me@localhost",
 		at: 1,
 	};
-	const state: CatalogState = { entries: { dict: entry }, builtIn: { maps: { on: false } }, modes: {}, reviews: {} };
+	const state: CatalogState = { entries: { dict: entry }, builtIn: { maps: { on: false } }, reviews: {} };
 	await withConnectors(
 		new Map(),
 		async (harness, keeper) => {
@@ -258,7 +258,7 @@ test("a connector each person signs in to is in their private conversations once
 		by: "me@localhost",
 		at: 1,
 	};
-	const state: CatalogState = { entries: { app: entry }, builtIn: {}, modes: {}, reviews: {} };
+	const state: CatalogState = { entries: { app: entry }, builtIn: {}, reviews: {} };
 	await withConnectors(
 		new Map(),
 		async (harness, keeper) => {
@@ -349,7 +349,7 @@ test("a draft's switches that differ from the person's choices become the new co
 		await ann.choose("web", false);
 		const id = await conversation(harness);
 		await ann.start(id, { web: false, maps: false });
-		assert.deepEqual(await harness.snapshot(Allowed, id, context), { connectors: { maps: false } });
+		assert.deepEqual(await harness.snapshot(Switches, id, context), { connectors: { maps: false } });
 		await keeper.sync(id);
 		assert.deepEqual(await removed(harness, id), ["maps", "mcp-exa", "mcp-maps"]);
 		await ann.choose("web", true);
@@ -386,11 +386,11 @@ test("a connector that is not set up shows as unavailable and takes no choice or
 	);
 });
 
-const setting = (id: string, available: boolean, on: boolean): ConnectorSetting => {
-	const listed = BUILT_IN_CONNECTORS.find((built) => built.id === id);
-	assert.ok(listed !== undefined);
-	return { connector: { id, builtIn: true, label: listed.label, about: listed.about }, available, on };
-};
+const setting = (id: string, available: boolean, on: boolean): ConnectorSetting => ({
+	connector: { id, builtIn: true },
+	available,
+	on,
+});
 
 test("Settings lists the connectors, a switch for each, off and greyed out for one not set up, in both languages", async () => {
 	const viewer = {
@@ -449,15 +449,7 @@ test("the composer's + switches each connector, with the draft's sent with its f
 						connector: { id, builtIn: false as const, label: id, about: "." },
 						on: true,
 					})),
-					{
-						connector: {
-							id: "family-apps",
-							builtIn: true as const,
-							label: "connectorApps" as const,
-							about: "connectorAppsAbout" as const,
-						},
-						on: true,
-					},
+					{ connector: { id: "family-apps", builtIn: true as const }, on: true },
 				],
 			},
 		}),

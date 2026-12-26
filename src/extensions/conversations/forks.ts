@@ -5,9 +5,8 @@
 // `fork-making.ts` makes the fork.
 
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
-import { t } from "../../i18n.ts";
+import { type MessageKey, t } from "../../i18n.ts";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
-import { toolLabelKey } from "../connectors/connector-model.ts";
 import { offersRunTools } from "../routines/routines.ts";
 import { Files, removedKey } from "./files.ts";
 import { type ForkMakingDeps, forkMaking } from "./fork-making.ts";
@@ -30,6 +29,8 @@ type ForkDeps = ForkMakingDeps &
 	ThreadVersionsDeps & {
 		/** Whether conversation `id`'s turn is at rest on its cards: it may be forked then, as when it is over. */
 		rests: (id: ConversationId) => Promise<boolean>;
+		/** The app's own copy of tool `name`, its code; `undefined` for a tool it has none for. */
+		toolLabelKey: (name: string) => MessageKey | undefined;
 	};
 
 /**
@@ -48,7 +49,7 @@ const retryRequest = (id: ConversationId, entry: EntryId) => `retry:${id}:${entr
 
 /** The forks of conversations: making them, and what the reader may fork. */
 export function forkings(deps: ForkDeps) {
-	const { harness, context } = deps;
+	const { harness, context, toolLabelKey } = deps;
 	const { forkIn, madeAlready } = forkMaking(deps);
 	const { threadRoot, versionsBeside } = threadVersions(deps);
 

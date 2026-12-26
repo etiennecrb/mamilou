@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type { ModesPage, ReviewShown } from "../src/agent/connector-modes.ts";
 import type { OwnToolMode } from "../src/extensions/approvals/modes.ts";
-import type { AddedRow, Review } from "../src/extensions/connectors/catalog-model.ts";
 import type { ConnectorSetting } from "../src/extensions/connectors/connector-model.ts";
 import type { Language } from "../src/shared/language.ts";
 
@@ -54,7 +54,7 @@ async function post(person: string, path: string, body: Record<string, string>, 
 }
 
 /** The review the owner's add form opened, from where its answer sends the browser. */
-async function reviewOf(answer: Response): Promise<Review> {
+async function reviewOf(answer: Response): Promise<ReviewShown> {
 	assert.equal(answer.status, 204);
 	const next = answer.headers.get("hx-redirect") ?? "";
 	const id = /^\/connectors\/reviews\/([^/]+)$/.exec(next)?.[1];
@@ -189,7 +189,7 @@ test("each person's with no way to connect, or a key the server refused, comes b
 });
 
 /** An added connector's row on the owner's page, each person's as `rest` says. */
-const added = (id: string, rest: Partial<AddedRow>): AddedRow => ({
+const added = (id: string, rest: Partial<ModesPage["added"][number]>): ModesPage["added"][number] => ({
 	id,
 	label: id,
 	sentence: "Words.",

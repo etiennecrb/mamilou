@@ -3,6 +3,7 @@
 // together, and lists whom something is kept for. When the commit runs, and what follows it, is `removal.ts`'s.
 
 import { type ConversationId, InboxDoc, LiveDoc, type Tx } from "@earendil-works/pi-durable";
+import { forgetModesOf, Modes } from "../extensions/approvals/modes.ts";
 import { removeAppsPerson } from "../extensions/cliquet-apps/apps-lists.ts";
 import { AppsDoc } from "../extensions/cliquet-apps/apps-model.ts";
 import { CliquetPeople } from "../extensions/cliquet-apps/cliquet-people.ts";
@@ -54,6 +55,7 @@ export async function removePerson(tx: Tx, leaver: string, heir: string, months:
 	await forgetProfile(tx, leaver);
 	await forgetDevices(tx, leaver);
 	const forgotten = await forgetConnectionsOf(tx, leaver);
+	await forgetModesOf(tx, leaver);
 	await removeAppsPerson(tx, leaver);
 	// Those deleted before, too: a restart resumes the run of one that a branch keeps from being erased.
 	const deleted = new Set(threads.stopped);
@@ -112,9 +114,8 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 	const signIns = await tx.doc(SignInsDoc);
 	add(signIns.people);
 	addAll(Object.values(signIns.pending).map((pending) => pending.person));
-	const choices = await tx.doc(Connections);
-	add(choices.people);
-	add(choices.modes);
+	add((await tx.doc(Connections)).people);
+	add((await tx.doc(Modes)).people);
 	addAll((await tx.doc(Push)).devices.map((device) => device.person));
 	add((await tx.doc(CliquetPeople)).people);
 	const apps = await tx.doc(AppsDoc);

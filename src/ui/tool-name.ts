@@ -1,8 +1,8 @@
 import type { Child } from "hono/jsx";
+import { toolLabelKey } from "../agent/built-in-connectors.ts";
 import { humanizeToolName, type ToolLabels, toolId } from "../agent/tool-labels.ts";
 import { appCallLabel } from "../extensions/cliquet-apps/apps-model.ts";
 import { namedByArguments } from "../extensions/cliquet-apps/apps-service.ts";
-import { toolLabelKey } from "../extensions/connectors/connector-model.ts";
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import {
@@ -33,7 +33,9 @@ export function toolLabel(language: Language, name: string, labels?: ToolLabels,
 		return t(language, key);
 	}
 	const byArguments =
-		args !== undefined && namedByArguments(name) ? appCallLabel(toolId(name), args, language) : undefined;
+		args !== undefined && namedByArguments(name)
+			? appCallLabel(toolId(name), args, (step) => t(language, step))
+			: undefined;
 	return byArguments ?? labels?.[name]?.[language] ?? humanizeToolName(name);
 }
 

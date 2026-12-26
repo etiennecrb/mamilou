@@ -9,12 +9,14 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { contentText, type Message } from "@earendil-works/pi-ai";
 import { AgentDoc, CompactionEntry, type Conversation, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
-import type { CatalogEntry, Mode } from "../src/extensions/connectors/catalog-model.ts";
+import type { Mode } from "../src/extensions/approvals/approvals-needs.ts";
+import type { EntryWithModes } from "./catalog-fixture.ts";
 import type { Connectors } from "./connector-fixture.ts";
 
 // The app below runs with CONNECTOR_KEY and without APP_URL: each person types a key of their own.
 process.env.CONNECTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 
+const { settable } = await import("../src/agent/connector-modes.ts");
 const { openAgent } = await import("../src/agent/agent.ts");
 const { lastAnswer } = await import("./answers.ts");
 const { ANN, OWNER, withConnectors } = await import("./connector-fixture.ts");
@@ -419,7 +421,7 @@ test("a tool a search found stays offered when its person turns another one off 
 });
 
 /** A reviewed tool of the faux dictionary. */
-const reviewedTool = (name: string, mode: Mode, description = `Does ${name}.`): CatalogEntry["tools"][number] => ({
+const reviewedTool = (name: string, mode: Mode, description = `Does ${name}.`): EntryWithModes["tools"][number] => ({
 	name,
 	description,
 	inputSchema: { type: "object", properties: { word: { type: "string" } } },
@@ -427,7 +429,7 @@ const reviewedTool = (name: string, mode: Mode, description = `Does ${name}.`): 
 });
 
 /** A catalog entry at the faux key server with `tools`, each person's or the family's as `rest` says. */
-function entry(id: string, tools: CatalogEntry["tools"], rest: Partial<CatalogEntry>): CatalogEntry {
+function entry(id: string, tools: EntryWithModes["tools"], rest: Partial<EntryWithModes>): EntryWithModes {
 	return {
 		id,
 		label: id,
@@ -443,7 +445,7 @@ function entry(id: string, tools: CatalogEntry["tools"], rest: Partial<CatalogEn
 }
 
 /** The catalog with `entries` at the faux key server, the host and the connectors on a fresh Harness, for `use`. */
-async function withDictionary(entries: CatalogEntry[], use: (fixture: Connectors) => Promise<void>): Promise<void> {
+async function withDictionary(entries: EntryWithModes[], use: (fixture: Connectors) => Promise<void>): Promise<void> {
 	const server = devKeyFetch();
 	const reach = {
 		entries,
@@ -501,7 +503,7 @@ test("Pi Durable's own search would load a tool its person turned off and take i
 	];
 	const filterAfter = async (fixture: Connectors) => {
 		await fixture.owned.saveKey(ANN, "dict", "ann-key");
-		await ownModes({ harness: fixture.harness, context })(ANN).setMode("dict", lookup, "never");
+		await ownModes({ harness: fixture.harness, context, settable })(ANN).setMode("dict", lookup, "never");
 		await fixture.keeper.sync(fixture.conversations.ann);
 		const conversation = await annsConversation(fixture);
 		assert.deepEqual((await fixture.harness.snapshot(AgentDoc, conversation.id, context))?.modelTools, {
@@ -527,7 +529,7 @@ test("Pi Durable's own search would load a tool its person turned off and take i
 	});
 
 	await withDictionary([entry("dict", tools, { personalKey: DEV_KEY_HEADER })], async (fixture) => {
-		fixture.registry.install(toolSearchExtension(() => fixture.host.state()));
+		fixture.registry.install(toolSearchExtension(() => fixture.host.state(), fixture.offered));
 		const { filter, calls } = await filterAfter(fixture);
 		assert.deepEqual(filter, { remove: [lookup], add: [save] }, "still left out, and not loaded");
 		assert.deepEqual(names(calls), [TOOL_SEARCH_TOOL, lookup]);
@@ -541,13 +543,13 @@ test("a search gives as many tools as asked for, past the ones its person turned
 	const tools = Array.from({ length: 12 }, (_, i) => reviewedTool(`tool_${i}`, "always", "Does a thing."));
 	await withDictionary([entry("dict", tools, { personalKey: DEV_KEY_HEADER })], async (fixture) => {
 		await fixture.owned.saveKey(ANN, "dict", "ann-key");
-		const own = ownModes({ harness: fixture.harness, context })(ANN);
+		const own = ownModes({ harness: fixture.harness, context, settable })(ANN);
 		for (const hidden of [0, 1, 2]) {
 			await own.setMode("dict", `mcp__dict__tool_${hidden}`, "never");
 		}
 		await fixture.keeper.sync(fixture.conversations.ann);
 		const conversation = await annsConversation(fixture);
-		const search = toolSearchExtension(() => fixture.host.state()).tools?.[0];
+		const search = toolSearchExtension(() => fixture.host.state(), fixture.offered).tools?.[0];
 		assert.ok(search);
 		assert.equal(search.name, TOOL_SEARCH_TOOL);
 		assert.doesNotMatch(search.description, /BM25|MCP|deferred/, "in plain words");
@@ -605,7 +607,7 @@ test("the app's search never finds the tools of a routine's run, though they wai
 	await withDictionary([entry("dict", [reviewedTool("lookup_word", "always")], {})], async (fixture) => {
 		const conversation = await annsConversation(fixture);
 		const agent = await conversation.agent(context);
-		const search = toolSearchExtension(() => fixture.host.state()).tools?.[0];
+		const search = toolSearchExtension(() => fixture.host.state(), fixture.offered).tools?.[0];
 		assert.ok(search);
 		const api = {
 			conversationId: conversation.id,

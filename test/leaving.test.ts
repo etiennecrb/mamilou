@@ -29,6 +29,7 @@ const { buildModels } = await import("../src/agent/build-models.ts");
 const { forgetProfile, isPicture, nameOf, People, pictureOf, profileOf } = await import(
 	"../src/extensions/people/people.ts"
 );
+const { forgetModesOf, Modes } = await import("../src/extensions/approvals/modes.ts");
 const { forgetDevices, Push, withDevice } = await import("../src/extensions/notifications/push.ts");
 const { sandboxState } = await import("../src/extensions/sandbox/sandbox.ts");
 const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts");
@@ -163,6 +164,35 @@ test("a person who left has no device left, and a device someone else has turned
 
 		await harness.commit((tx) => forgetDevices(tx, MARIE), context);
 		assert.deepEqual(await devices(), kept, "again, nothing changes");
+	} finally {
+		await harness.close(context);
+	}
+});
+
+test("the modes a person set for themselves go with them, from every revision, and nobody else's do", async () => {
+	const { path, harness } = await bare("modes");
+	try {
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Modes);
+			doc.tools = { mcp__dict__lookup_word: "always" };
+			doc.people = {
+				[MARIE]: { dict: { mcp__dict__lookup_word: "never" } },
+				[LEA]: { dict: { mcp__dict__lookup_word: "ask" } },
+			};
+		}, context);
+		await harness.commit((tx) => forgetModesOf(tx, MARIE), context);
+		const kept = {
+			tools: { mcp__dict__lookup_word: "always" },
+			reviews: {},
+			people: { [LEA]: { dict: { mcp__dict__lookup_word: "ask" } } },
+		};
+		assert.deepEqual(await harness.snapshot(Modes, context), kept);
+		assert.ok(
+			storedRevisions(path, [Modes.definition.kind]).every((revision) => !revision.content.includes(MARIE)),
+			"no older revision keeps them",
+		);
+		await harness.commit((tx) => forgetModesOf(tx, MARIE), context);
+		assert.deepEqual(await harness.snapshot(Modes, context), kept, "again, nothing changes");
 	} finally {
 		await harness.close(context);
 	}

@@ -1,7 +1,7 @@
 // The tokens that act as the accounts of the deployment's own Cliquet (`cliquet-accounts.ts`). Each account has one of
 // each scope it uses: `own`, for everywhere it may go, and `family`, limited to the family's group, which a person's
 // calls in a shared conversation carry. Mamilou mints it through the embed API, and keeps its secret sealed with
-// CONNECTOR_KEY (`seal.ts`) in `connectors.credentials`, by login then scope, sealed for that pair alone, and sends it
+// CONNECTOR_KEY (`seal.ts`) in `cliquet-apps.tokens`, by login then scope, sealed for that pair alone, and sends it
 // nowhere but Cliquet's address: never to the model, a page or the log. It is minted again only when none is kept, or
 // when Cliquet refuses the one kept with a 401, as after a dev restart, when the faux Cliquet forgot everything: the
 // account and its place in the group are made again first. Without CONNECTOR_KEY, which only a dev instance runs
@@ -13,10 +13,10 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { Sealer } from "../../shared/seal.ts";
-import { SignInsDoc } from "../connectors/connector-model.ts";
 import type { CliquetEmbed } from "./cliquet.ts";
 import { type CliquetAccount, FAMILY_GROUP } from "./cliquet-login.ts";
 import { CliquetPeople, isLeavingLogin, stillLeaving } from "./cliquet-people.ts";
+import { CliquetTokens } from "./tokens-kept.ts";
 
 /** What a token reaches: `own`, everywhere the account does; `family`, only the apps of the family's group. */
 export type TokenScope = "own" | "family";
@@ -56,7 +56,7 @@ export function cliquetTokens({ harness, context, embed, sealer, putAccount, joi
 		if (inMemory !== undefined || sealer === undefined) {
 			return inMemory;
 		}
-		const sealed = (await harness.snapshot(SignInsDoc, context))?.cliquet?.[login]?.[scope];
+		const sealed = (await harness.snapshot(CliquetTokens, context))?.logins[login]?.[scope];
 		const opened = sealed === undefined ? undefined : sealer.open(sealed, tokenPurpose(login, scope));
 		if (sealed !== undefined && opened === undefined) {
 			console.error(`the Cliquet token kept for ${login} does not open with CONNECTOR_KEY; a new one is minted`);
@@ -89,8 +89,8 @@ export function cliquetTokens({ harness, context, embed, sealer, putAccount, joi
 				if (isLeavingLogin(await tx.doc(CliquetPeople), login)) {
 					throw stillLeaving();
 				}
-				const doc = await tx.doc(SignInsDoc);
-				doc.cliquet = { ...doc.cliquet, [login]: { ...doc.cliquet?.[login], [scope]: sealed } };
+				const doc = await tx.doc(CliquetTokens);
+				doc.logins = { ...doc.logins, [login]: { ...doc.logins[login], [scope]: sealed } };
 			}, context);
 		}
 		known.set(keyOf(login, scope), secret);

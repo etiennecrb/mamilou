@@ -4,8 +4,8 @@
 
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import type { McpDirect } from "../../shared/mcp.ts";
+import type { ListedTool } from "../../shared/mcp-listing.ts";
 import { cut, oneLine, visible } from "../../shared/text.ts";
-import type { CatalogEntry } from "../connectors/catalog-model.ts";
 import { type AppRow, namePart, objectOf, ownerPart } from "./apps-model.ts";
 import { APPS_LIST_TOOL } from "./apps-service.ts";
 import { type AppsCaller, callerKey, FAMILY_CALLER } from "./cliquet-accounts.ts";
@@ -134,7 +134,7 @@ export function remembered<T>(now: () => number, ttlMs: number, ask: () => Promi
 }
 
 /** The family's apps service as installed: how the app calls it itself, and its tools as last listed. */
-export type AppsInstalled = { direct: McpDirect; tools: CatalogEntry["tools"] };
+export type AppsInstalled = { direct: McpDirect; tools: ListedTool[] };
 
 /** The family's apps service asked as the app itself, as `service` has it installed at each call. */
 export function appsReach(service: () => AppsInstalled | undefined) {

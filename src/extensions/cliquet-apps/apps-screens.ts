@@ -4,8 +4,8 @@
 
 import type { CallToolResult } from "@earendil-works/pi-mcp";
 import type { FileStore } from "../../shared/file-store.ts";
+import { resourceUriOf } from "../../shared/mcp-listing.ts";
 import { loadsFromElsewhere } from "../../shared/screens.ts";
-import { resourceUriOf } from "../connectors/catalog-listing.ts";
 import type { AppsCallers } from "./apps-callers.ts";
 import type { AppsLists } from "./apps-lists.ts";
 import { appNow, objectOf, ownerPart, type ScreenCall, stringArgument } from "./apps-model.ts";

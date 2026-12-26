@@ -6,7 +6,6 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type {
 	Conversation,
 	ConversationId,
-	HookApi,
 	JsonObject,
 	TaskId,
 	ToolRegistration,
@@ -99,17 +98,26 @@ export type ApprovalsNeeds = {
 	tools: readonly ToolRegistration[];
 	/** How the tools that change something ask first, by the tool's name. */
 	rules: Readonly<Record<string, Rule>>;
-	/** Tool `name`'s mode, for everyone. A tool with a rule asks at least, whatever this says. */
-	mode: (name: string) => Mode;
+	/**
+	 * The mode tool `name` has while the owner set none: `never` for one whose mode is always set, as a reviewed
+	 * server's, so one that went missing lets nothing go. A tool with a rule asks at least, whatever this says.
+	 */
+	startOf: (name: string) => Mode;
 	/** When a call of tool `name` asks whatever its mode; `undefined` for a tool with no such condition. */
 	asksWhen: (name: string) => AskWhen | undefined;
+	/** Whom the calls of conversation `id` act as: `undefined` where they act as nobody, as in a shared one. */
+	personOf: (id: ConversationId) => Promise<string | undefined>;
 	/**
-	 * The mode of tool `name` for the person a conversation's calls act as, read at each call; it only makes the tool
-	 * stricter. `undefined` for a tool nobody sets for themselves.
+	 * What brings tool `name`, when it is a tool each person may set a stricter mode of for themselves: their modes are
+	 * kept by it. `undefined` for a tool whose mode is the owner's alone.
 	 */
-	ownMode: (name: string) => ((api: HookApi, context: Context) => Promise<Mode | undefined>) | undefined;
-	/** Whether a person allowed tool `name` for the rest of the call's conversation. */
-	allowedHere: (api: HookApi, name: string, context: Context) => Promise<boolean>;
+	setByEach: (name: string) => string | undefined;
+	/**
+	 * Inside a commit, the tools `group` brings that each person may set for themselves, by the name the model calls
+	 * them by and what they are called; `gone` when nothing is `group`, and `family` when its tools are the owner's
+	 * alone to set.
+	 */
+	settable: (tx: Tx, group: string) => Promise<readonly { name: string; label: string }[] | "gone" | "family">;
 	/** Judges a call on auto mode; without a verdict (`undefined`), the call asks. */
 	judge: (call: JudgedCall, context: Context) => Promise<Verdict | undefined>;
 	/**
@@ -117,8 +125,6 @@ export type ApprovalsNeeds = {
 	 * why. Asked before anything is written.
 	 */
 	withheld: (conversation: Conversation, person: string, call: string) => Promise<boolean>;
-	/** Inside a commit, allows tool `tool` for the rest of conversation `id`, as `person` said. */
-	allowTool: (tx: Tx, id: ConversationId, tool: string, person: string) => Promise<void>;
 	/** Told once `person` answered a card of `conversation`, whose turn goes on. */
 	answered: (conversation: Conversation, person: string) => void;
 };

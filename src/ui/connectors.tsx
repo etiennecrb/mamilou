@@ -5,18 +5,12 @@
 // already show what they say.
 
 import type { Child } from "hono/jsx";
+import { connectorCopy } from "../agent/built-in-connectors.ts";
+import type { ModesPage, ToolRow } from "../agent/connector-modes.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
-import {
-	type AddedRow,
-	type BuiltInRow,
-	CALENDAR_ID_MAX,
-	type CatalogPage,
-	KEY_MAX,
-	MODES_LISTED,
-	type Mode,
-	type ToolRow,
-} from "../extensions/connectors/catalog-model.ts";
-import { connectorCopy } from "../extensions/connectors/connector-model.ts";
+import type { Mode } from "../extensions/approvals/approvals-needs.ts";
+import { MODES_LISTED } from "../extensions/approvals/modes.ts";
+import { CALENDAR_ID_MAX, KEY_MAX } from "../extensions/connectors/catalog-model.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";
@@ -118,7 +112,7 @@ function DefaultSwitch({ id, post, on, language }: { id: string; post: string; o
 	);
 }
 
-const KEY_STATES: Record<Exclude<BuiltInRow["key"], "none">, MessageKey> = {
+const KEY_STATES: Record<Exclude<ModesPage["builtIn"][number]["key"], "none">, MessageKey> = {
 	typed: "catalogKeyTyped",
 	deployment: "catalogKeyDeployment",
 };
@@ -165,7 +159,7 @@ function BuiltInCard({
 	labels,
 	language,
 }: {
-	row: BuiltInRow;
+	row: ModesPage["builtIn"][number];
 	sealing: boolean;
 	labels?: ToolLabels;
 	language: Language;
@@ -240,7 +234,7 @@ function AddedCard({
 	labels,
 	language,
 }: {
-	row: AddedRow;
+	row: ModesPage["added"][number];
 	sealing: boolean;
 	labels?: ToolLabels;
 	language: Language;
@@ -313,7 +307,7 @@ function AddedCard({
 /**
  * Whose a connector is, on its card: the family's, with the key typed here when it has one, or each person's, and how.
  */
-function Whose({ row, language }: { row: AddedRow; language: Language }) {
+function Whose({ row, language }: { row: ModesPage["added"][number]; language: Language }) {
 	const { personal } = row;
 	let how: string | undefined;
 	if (personal !== undefined) {
@@ -342,7 +336,7 @@ export function ConnectorsView({
 	error,
 	add,
 }: {
-	page: CatalogPage;
+	page: ModesPage;
 	labels?: ToolLabels;
 	language: Language;
 	error?: string;

@@ -1,120 +1,191 @@
-// Modes: who allows a tool's call. Each tool has one, which the owner sets on the connectors' page (`catalog.ts`):
+// Modes: who allows a tool's call. Each tool has one, which the owner sets on the connectors' page:
 // - never: the model is not offered the tool at all (only other tools may call it);
 // - ask: a call waits on a card in the conversation, and runs once the person allows it;
 // - auto: the guard (`guard.ts`) judges each call: it goes, is blocked with a reason, or asks as Ask does;
 // - always: a call goes through.
 //
-// Where a tool starts, so only the exceptions are written down: a query to a fixed service, a note, the clock, the
-// sandbox (which has no network) are Always; a fetch of an address the model wrote is auto; an act in the world is Ask.
-// A catalog connector's tool starts as the owner confirmed it at the review, and one of the family's apps service as
-// its table says, Never for a tool it does not know (`apps-service.ts`). A tool that asks by a rule of its extension's
+// They are all kept here (`Modes`), whatever extension brings the tool: the one the owner set, those a review proposes
+// until the owner confirms it, and each person's own. The app says where a tool with none starts (`startOf`), and that
+// one whose mode should be here and is not is on Never. So is one whose stored word is no mode, and every tool before
+// the modes are read: what can't be read is stricter, never looser. A tool that asks by a rule of its extension's
 // (`Rule`), as a change to the calendar or a routine, has no mode of its own to set.
 //
-// A connector each person's (`isPersonal`) is the exception: each person may make each of its tools stricter for
-// themselves (`ownModes`), kept in `connectors.choices` (`connector-model.ts`), and the stricter of the owner's mode
-// and theirs applies, so the owner's stays the most anyone has. A family connector's and a built-in tool's are the
-// owner's alone.
+// Some tools each person may make stricter for themselves (`ownModes`), those of a connector each person's: the stricter
+// of the owner's mode and theirs applies, so the owner's stays the most anyone has. A family connector's and a built-in
+// tool's are the owner's alone.
 //
 // The gate (`gate.ts`) holds the calls, as the modes here say; its extension is installed again whenever the owner
-// changes a mode or the catalog changes. A person's own mode is read at each call, with the person the conversation
+// changes a mode or the tools change. A person's own mode is read at each call, with the person the conversation
 // acts as (its owner while private, as in their own routine's run): their Ask shows the card as the owner's does, their
 // Auto asks the guard, and their Never refuses the call, the tool besides left out of what their conversations offer
-// the model from their next message (`select` in `connectors.ts`).
+// the model from their next message.
 //
-// A tool allowed for the rest of a conversation is kept in its `connectors.allowed` (`connector-model.ts`), written by
-// the app from the card's POST (`decisions.ts`), never from the model.
+// A tool on Ask may be allowed for the rest of a conversation (`allowances.ts`). Never is absolute: a tool switched
+// to it is refused wherever it was allowed.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, Extension, Harness, Tx } from "@earendil-works/pi-durable";
-import { mcpToolName } from "../../shared/mcp-names.ts";
+import { defineDoc, type Extension, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { plain } from "../../shared/stored.ts";
-import { familyAppsMode } from "../cliquet-apps/apps-service.ts";
-import { Catalog, type CatalogState, catalogToolOf } from "../connectors/catalog-model.ts";
-import { type Allowance, Allowed, Connections, isPersonal, ownModeIn } from "../connectors/connector-model.ts";
-import type { Mode } from "./approvals-needs.ts";
+import { allowedHere } from "./allowances.ts";
+import type { ApprovalsNeeds, Mode } from "./approvals-needs.ts";
 import { approvalGate, type GateDeps, isLooser, stricter } from "./gate.ts";
 
-/** The tools whose mode starts as other than Always, by the name the model calls them by. */
-const MODES: ReadonlyMap<string, Mode> = new Map([
-	// It fetches whatever address the model wrote, which a page could have steered to carry the conversation out.
-	["mcp__exa__web_fetch_exa", "auto"],
-]);
+/** The modes, in the order the pages offer them. */
+export const MODES_LISTED: readonly Mode[] = ["always", "auto", "ask", "never"];
+
+/** Modes by the name the model calls each tool by. */
+export type ModesByTool = Record<string, Mode>;
 
 /**
- * Tool `name`'s mode before the owner changed it. The family's apps service's tools start as its table says, Never for
- * one it does not name (`apps-service.ts`).
+ * Every mode someone set, by the name the model calls the tool by:
+ * - `tools`, the owner's, for everyone;
+ * - `reviews`, the ones proposed for the tools of a server under review, by the review's id;
+ * - `people`, by person's address, then by what brings the tools (`setByEach`): the ones each set for themselves, which
+ *   only make the owner's stricter.
  */
-export function modeOf(name: string): Mode {
-	return MODES.get(name) ?? familyAppsMode(name) ?? "always";
-}
-
-/**
- * Tool `name`'s mode as the catalog `state` says: a catalog connector's tool as the owner confirmed it, another as the
- * owner set it, else as it starts.
- */
-export function modeIn(state: CatalogState | undefined, name: string): Mode {
-	const added = catalogToolOf(state, name);
-	if (added !== undefined) {
-		return added.tool.mode;
-	}
-	const set = state?.modes;
-	return set !== undefined && Object.hasOwn(set, name) ? (set[name] ?? "always") : modeOf(name);
-}
-
-/** What the modes work with, beside what the gate does. */
-export type ModesDeps = Pick<GateDeps, "tools" | "rules" | "asksWhen" | "judge" | "asked"> & {
-	/** The owner's catalog as it is applied now; `undefined` before it is read. */
-	catalog: CatalogState | undefined;
-	/** The person conversation `id`'s calls act as: its owner while it is private, nobody once it is shared. */
-	personOf: (id: ConversationId) => Promise<string | undefined>;
+type ModesData = {
+	tools: ModesByTool;
+	reviews: Record<string, ModesByTool>;
+	people: Record<string, Record<string, ModesByTool>>;
 };
 
+/** Changed only on the owner's page and in Settings: every change is stored whole. */
+export const Modes = defineDoc<ModesData>({
+	kind: "approvals.modes",
+	version: 1,
+	scope: "session",
+	initial: () => ({ tools: {}, reviews: {}, people: {} }),
+	checkpointWhen: () => true,
+});
+
+/** What `modes` says of tool `name`: `undefined` when it says nothing, Never when what it says is no mode. */
+function setIn(modes: Readonly<Record<string, Mode>> | undefined, name: string): Mode | undefined {
+	if (modes === undefined || !Object.hasOwn(modes, name)) {
+		return undefined;
+	}
+	const mode = modes[name];
+	return mode !== undefined && MODES_LISTED.includes(mode) ? mode : "never";
+}
+
+/** Tool `name`'s mode as the owner's `tools` say, else the one it starts in (`startOf`). */
+export const modeIn = (tools: ModesByTool | undefined, name: string, startOf: ApprovalsNeeds["startOf"]): Mode =>
+	setIn(tools, name) ?? startOf(name);
+
+/** The mode `person` set for themselves on tool `name`, which `group` brings, when they set one. */
+function ownModeIn(
+	data: Pick<ModesData, "people"> | undefined,
+	person: string,
+	group: string,
+	name: string,
+): Mode | undefined {
+	return setIn(data?.people[person]?.[group], name);
+}
+
 /**
- * The gate, as each tool's mode says (`approvalGate`): the code's, unless the catalog says otherwise, made stricter, on
- * a connector each person's, by the one the person a call acts as set for themselves. Installed after the tools' own
- * extensions, in the host's default list, and again whenever the owner changes a mode.
+ * The owner's modes as they are applied: read once the Harness is open (`read`), then again after each change. Before
+ * that, every tool is on Never.
  */
-export function approvalExtension({ catalog, personOf, ...needs }: ModesDeps): Extension {
+export function ownersModes({ startOf }: Pick<ApprovalsNeeds, "startOf">) {
+	let tools: ModesByTool | undefined;
+	return {
+		/** Tool `name`'s mode: the owner's, else where it starts. */
+		mode: (name: string): Mode => (tools === undefined ? "never" : modeIn(tools, name, startOf)),
+		/** Read the modes again; when they can't be, the ones read before stay. */
+		async read(harness: Pick<Harness, "snapshot">, context: Context): Promise<void> {
+			tools = plain((await harness.snapshot(Modes, context))?.tools ?? {});
+		},
+	};
+}
+
+/** What the extension works with, beside what the gate does. */
+export type ModesDeps = Pick<GateDeps, "tools" | "rules" | "mode" | "asksWhen" | "judge" | "asked"> &
+	Pick<ApprovalsNeeds, "personOf" | "setByEach">;
+
+/**
+ * The gate, as each tool's mode says (`approvalGate`): the owner's (`mode`), made stricter, on a tool each person may
+ * set for themselves, by the one the person a call acts as set. Installed after the tools' own extensions, in the
+ * host's default list, and again whenever the owner changes a mode.
+ */
+export function approvalExtension({ personOf, setByEach, ...needs }: ModesDeps): Extension {
 	return approvalGate({
 		...needs,
-		mode: (name) => modeIn(catalog, name),
 		ownMode: (name) => {
-			const entry = catalogToolOf(catalog, name)?.entry;
-			if (entry === undefined || !isPersonal(entry)) {
+			const group = setByEach(name);
+			if (group === undefined) {
 				return undefined;
 			}
 			return async (api, context) => {
 				const person = await personOf(api.conversationId);
-				return person === undefined
-					? undefined
-					: ownModeIn(await api.snapshot(Connections, context), person, entry.id, name);
+				return person === undefined ? undefined : ownModeIn(await api.snapshot(Modes, context), person, group, name);
 			};
 		},
-		allowedHere: async (api, name, context) =>
-			Object.hasOwn((await api.snapshot(Allowed, api.conversationId, context))?.tools ?? {}, name),
+		allowedHere,
 	});
 }
 
-/** Inside `tx`, allow tool `tool` for the rest of conversation `id`, as `allowance` says. */
-export async function allowTool(tx: Tx, id: ConversationId, tool: string, allowance: Allowance): Promise<void> {
-	const doc = await tx.doc(Allowed, id);
-	doc.tools = { ...plain(doc.tools ?? {}), [tool]: allowance };
+/** Inside `tx`, set the owner's modes of the tools `modes` names, whatever they were. */
+export async function setModes(tx: Tx, modes: Readonly<Record<string, Mode>>): Promise<void> {
+	const doc = await tx.doc(Modes);
+	doc.tools = { ...plain(doc.tools), ...modes };
 }
 
-/** Inside `tx`, take back tool `tool`, allowed for the rest of conversation `id`: its next call asks again. */
-export async function takeBack(tx: Tx, id: ConversationId, tool: string): Promise<void> {
-	const doc = await tx.doc(Allowed, id);
-	if (doc.tools !== undefined && Object.hasOwn(doc.tools, tool)) {
-		const { [tool]: _, ...others } = plain(doc.tools);
-		doc.tools = others;
+/** Inside `tx`, forget the owner's modes of the tools `names`, which are gone. */
+export async function forgetModes(tx: Tx, names: readonly string[]): Promise<void> {
+	const doc = await tx.doc(Modes);
+	for (const name of names) {
+		delete doc.tools[name];
 	}
 }
 
-/** A tool of a connector each person's as Settings lists it to one person. */
+/** Inside `tx`, propose `modes` for the tools of the server under review `review`, in place of any proposed before. */
+export async function proposeModes(tx: Tx, review: string, modes: Readonly<Record<string, Mode>>): Promise<void> {
+	(await tx.doc(Modes)).reviews[review] = { ...modes };
+}
+
+/** Inside `tx`, the modes proposed for review `review`, which is over: they are forgotten. */
+export async function takeProposed(tx: Tx, review: string): Promise<ModesByTool> {
+	const doc = await tx.doc(Modes);
+	const proposed = plain(doc.reviews[review] ?? {});
+	if (Object.hasOwn(doc.reviews, review)) {
+		delete doc.reviews[review];
+	}
+	return proposed;
+}
+
+/** Tool `name`'s mode in `modes`, which should say it: Never when it doesn't, or says no mode. */
+export const modeOrNever = (modes: ModesByTool | undefined, name: string): Mode => setIn(modes, name) ?? "never";
+
+/** Inside `tx`, forget the modes everyone set for themselves on the tools `group` brought: it is gone. */
+export async function forgetOwnModes(tx: Tx, group: string): Promise<void> {
+	const doc = await tx.doc(Modes);
+	for (const theirs of Object.values(doc.people)) {
+		if (Object.hasOwn(theirs, group)) {
+			delete theirs[group];
+		}
+	}
+}
+
+/** Inside the commit that removes `person`, who left the family: forget the modes they set for themselves. */
+export async function forgetModesOf(tx: Tx, person: string): Promise<void> {
+	const doc = await tx.doc(Modes);
+	if (Object.hasOwn(doc.people, person)) {
+		delete doc.people[person];
+	}
+}
+
+/**
+ * Inside `tx`, whether `person` turned tool `name`, which `group` brings, off for themselves: their conversations are
+ * then not offered it, besides its calls being refused.
+ */
+export async function turnedOff(tx: Tx, person: string, group: string, name: string): Promise<boolean> {
+	return ownModeIn(await tx.doc(Modes), person, group, name) === "never";
+}
+
+/** A tool each person may set for themselves, as Settings lists it to one person. */
 export type OwnToolMode = {
 	/** The name the model calls it by, which `setMode` takes. */
 	name: string;
-	/** Its title on its server, else its name there, as the owner reviewed it. */
+	/** What it is called. */
 	label: string;
 	/** The owner's mode: the most anyone has. */
 	owner: Mode;
@@ -125,8 +196,8 @@ export type OwnToolMode = {
 };
 
 /**
- * Why a person's own mode was refused: no such connector (`gone`), one that is the family's, whose modes are the
- * owner's alone (`family`), no such tool of it (`noTool`), or a mode looser than the owner's, or none (`looser`).
+ * Why a person's own mode was refused: nothing brings such tools (`gone`), they are the family's, whose modes are the
+ * owner's alone (`family`), no such tool there (`noTool`), or a mode looser than the owner's, or none (`looser`).
  */
 export type OwnModeProblem = "gone" | "family" | "noTool" | "looser";
 
@@ -137,67 +208,57 @@ export class OwnModeError extends Error {
 	}
 }
 
-/** Catalog connector `id` in `state`, each person's, or an OwnModeError. */
-function personalEntry(state: CatalogState | undefined, id: string) {
-	const entry = state === undefined || !Object.hasOwn(state.entries, id) ? undefined : state.entries[id];
-	if (entry === undefined) {
-		throw new OwnModeError("gone");
-	}
-	if (!isPersonal(entry)) {
-		throw new OwnModeError("family");
-	}
-	return entry;
-}
-
 /**
- * The modes each person sets for themselves on the tools of the connectors each person's, as stricter than the owner's
- * only, connected or not: kept when they disconnect, gone with the connector. The calls read them (`inMode`).
+ * The modes each person sets for themselves on the tools they may (`settable`), as stricter than the owner's only,
+ * connected or not: kept when they disconnect, gone with what brought the tools. The calls read them.
  */
-export function ownModes(deps: { harness: Harness; context: Context }) {
-	const { harness, context } = deps;
+export function ownModes({
+	harness,
+	context,
+	settable,
+}: { harness: Pick<Harness, "commit">; context: Context } & Pick<ApprovalsNeeds, "settable">) {
+	/** Inside `tx`, the tools `group` brings, or an OwnModeError. */
+	async function toolsOf(tx: Tx, group: string) {
+		const tools = await settable(tx, group);
+		if (typeof tools === "string") {
+			throw new OwnModeError(tools);
+		}
+		return tools;
+	}
+
 	return (person: string) => ({
-		/** Connector `id`'s tools, with the owner's mode, theirs and the one that applies; an OwnModeError otherwise. */
-		async modes(id: string): Promise<OwnToolMode[]> {
-			const [state, choices] = await Promise.all([
-				harness.snapshot(Catalog, context),
-				harness.snapshot(Connections, context),
-			]);
-			const entry = personalEntry(state, id);
-			return entry.tools.map((tool) => {
-				const name = mcpToolName(id, tool.name);
-				const own = ownModeIn(choices, person, id, name);
-				return {
-					name,
-					label: tool.title ?? tool.name,
-					owner: tool.mode,
-					...(own === undefined ? {} : { own }),
-					applies: stricter(tool.mode, own),
-				};
-			});
-		},
+		/** The tools `id` brings, with the owner's mode, theirs and the one that applies; an OwnModeError otherwise. */
+		modes: (id: string): Promise<OwnToolMode[]> =>
+			harness.commit(async (tx) => {
+				const tools = await toolsOf(tx, id);
+				const data = plain(await tx.doc(Modes));
+				return tools.map(({ name, label }) => {
+					const owner = modeOrNever(data.tools, name);
+					const own = ownModeIn(data, person, id, name);
+					return { name, label, owner, ...(own === undefined ? {} : { own }), applies: stricter(owner, own) };
+				});
+			}, context),
 		/**
-		 * Set their own mode on tool `tool` (the name the model calls it by) of connector `id`, from their next call;
+		 * Set their own mode on tool `tool` (the name the model calls it by), which `id` brings, from their next call;
 		 * `undefined` goes back to the owner's. An OwnModeError for one looser than the owner's now, or no such tool.
 		 */
 		async setMode(id: string, tool: string, mode: Mode | undefined): Promise<void> {
 			await harness.commit(async (tx) => {
-				const entry = personalEntry(await tx.doc(Catalog), id);
-				const owner = entry.tools.find((listed) => mcpToolName(id, listed.name) === tool)?.mode;
-				if (owner === undefined) {
+				if (!(await toolsOf(tx, id)).some(({ name }) => name === tool)) {
 					throw new OwnModeError("noTool");
 				}
+				const doc = await tx.doc(Modes);
 				// A word that is no mode ranks below every one.
-				if (mode !== undefined && isLooser(mode, owner)) {
+				if (mode !== undefined && isLooser(mode, modeOrNever(doc.tools, tool))) {
 					throw new OwnModeError("looser");
 				}
-				const doc = await tx.doc(Connections);
-				const theirs: Record<string, Mode> = { ...doc.modes?.[person]?.[id] };
+				const theirs: ModesByTool = { ...plain(doc.people[person]?.[id] ?? {}) };
 				if (mode === undefined) {
 					delete theirs[tool];
 				} else {
 					theirs[tool] = mode;
 				}
-				doc.modes = { ...doc.modes, [person]: { ...doc.modes?.[person], [id]: theirs } };
+				doc.people[person] = { ...plain(doc.people[person] ?? {}), [id]: theirs };
 			}, context);
 		},
 	});

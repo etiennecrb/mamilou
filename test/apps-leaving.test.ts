@@ -16,7 +16,6 @@ import { DEV_CLIQUET_URL, fauxCliquet } from "../src/agent/dev-apps.ts";
 import { familyApps } from "../src/extensions/cliquet-apps/apps.ts";
 import { removeAppsPerson } from "../src/extensions/cliquet-apps/apps-lists.ts";
 import { AppsDoc } from "../src/extensions/cliquet-apps/apps-model.ts";
-import { appsPrompt } from "../src/extensions/cliquet-apps/apps-prompt.ts";
 import { cliquetEmbed } from "../src/extensions/cliquet-apps/cliquet.ts";
 import {
 	type AppsCaller,
@@ -27,9 +26,11 @@ import {
 } from "../src/extensions/cliquet-apps/cliquet-accounts.ts";
 import { FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
 import { CliquetPeople } from "../src/extensions/cliquet-apps/cliquet-people.ts";
+import { CliquetTokens } from "../src/extensions/cliquet-apps/tokens-kept.ts";
 import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
+import { APPS_SERVICE } from "../src/i18n.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
-import { conversationsOf } from "./apps-fixture.ts";
+import { conversationsOf, promptOf } from "./apps-fixture.ts";
 
 /** Made-up people of the family. */
 const ZOE = "zoe@example.org";
@@ -37,7 +38,7 @@ const LEO = "leo@example.org";
 const MIA = "mia@example.org";
 
 /** What else the family's apps work with: each call is Léo's turn in a shared conversation, and no screen is drawn. */
-const AROUND = { conversations: conversationsOf(LEO), follow: async () => {}, store: {} as never };
+const AROUND = { serviceName: APPS_SERVICE, ...conversationsOf(LEO), follow: async () => {}, store: {} as never };
 
 /** Why nothing is made for a person removed, or acts as them, while their account waits to be deleted. */
 const REMOVED = /a person was removed, and their account in Cliquet is still to be deleted/;
@@ -190,6 +191,7 @@ async function setUp() {
 			people: await harness.snapshot(CliquetPeople, context),
 			apps: await harness.snapshot(AppsDoc, context),
 			signIns: await harness.snapshot(SignInsDoc, context),
+			tokens: await harness.snapshot(CliquetTokens, context),
 		}),
 	};
 }
@@ -289,7 +291,7 @@ test("removing a person moves the apps the family had to its account, with their
 		assert.deepEqual(kept.apps?.moved, { "zoe/recipes": { to: "family/recipes", aside: [] } });
 		assert.equal(kept.people?.deleting, undefined, "and nothing waits to be deleted");
 		assert.deepEqual(Object.keys(kept.people?.people ?? {}), [LEO]);
-		assert.deepEqual(Object.keys(kept.signIns?.cliquet ?? {}).sort(), ["family", "leo"], "her tokens are forgotten");
+		assert.deepEqual(Object.keys(kept.tokens?.logins ?? {}).sort(), ["family", "leo"], "her tokens are forgotten");
 		assert.deepEqual(await accounts.logins(), { leo: LEO });
 
 		// Run again, as after late effects: nothing more to do, and nothing changed there.
@@ -325,7 +327,7 @@ test("while Cliquet is down the account waits to be deleted: nothing acts as the
 		);
 		assert.deepEqual(Object.keys(waiting.people?.people ?? {}), [LEO], "and nothing else is kept of her");
 		assert.deepEqual(Object.keys(waiting.apps?.people ?? {}), [LEO]);
-		assert.deepEqual(Object.keys(waiting.signIns?.cliquet ?? {}).sort(), ["family", "leo"]);
+		assert.deepEqual(Object.keys(waiting.tokens?.logins ?? {}).sort(), ["family", "leo"]);
 		assert.deepEqual(
 			waiting.apps?.family.map((row) => row.app),
 			["family/shopping", "zoe/recipes"],
@@ -601,7 +603,7 @@ test("an app that moved is forgotten with its old id once it is deleted, from th
 				(await tx.doc(AppsDoc)).hiddenBefore = ["zoe/recipes"];
 			}, context);
 			await remove(ZOE);
-			assert.doesNotMatch(appsPrompt((await docs()).apps), /recipes/, "still out of shared conversations' prompts");
+			assert.doesNotMatch(promptOf((await docs()).apps), /recipes/, "still out of shared conversations' prompts");
 			await apps.hide(LEO, "zoe/recipes", false);
 			assert.deepEqual((await docs()).apps?.hidden[LEO], [], "shown again under the id an open page has");
 			await apps.hide(LEO, "zoe/recipes", true);
@@ -1036,6 +1038,7 @@ test("the family's account is never removed, nor deleted in Cliquet", async () =
 		);
 		assert.deepEqual((await docs()).apps, before.apps);
 		assert.deepEqual((await docs()).signIns, before.signIns);
+		assert.deepEqual((await docs()).tokens, before.tokens);
 
 		// And a mark for it, which nothing here writes, deletes nothing and bars no call as the family.
 		await harness.commit(async (tx) => {
@@ -1213,8 +1216,8 @@ test("a list or an account kept again for the leaver, as by a build from before,
 		// A build that knows no removal kept her again while her account waited: it found the account Cliquet still has.
 		await harness.commit(async (tx) => {
 			(await tx.doc(CliquetPeople)).people[ZOE] = { account: { login: "zoe", email: ZOE, made: true } };
-			const signIns = await tx.doc(SignInsDoc);
-			signIns.cliquet = { ...signIns.cliquet, zoe: {} };
+			const tokens = await tx.doc(CliquetTokens);
+			tokens.logins = { ...tokens.logins, zoe: {} };
 		}, context);
 		setDown(false);
 		await accounts.retell();
@@ -1254,7 +1257,7 @@ test("with the apps off the documents are cleaned all the same, and the account 
 		const waiting = await docs();
 		assert.deepEqual(waiting.people?.deleting, { zoe: { address: ZOE, email: ZOE, made: true } });
 		assert.deepEqual(Object.keys(waiting.apps?.people ?? {}), [LEO]);
-		assert.equal(waiting.signIns?.cliquet?.zoe, undefined);
+		assert.equal(waiting.tokens?.logins.zoe, undefined);
 
 		await accounts.retell();
 		assert.equal(await cliquet.getPerson("zoe"), undefined);

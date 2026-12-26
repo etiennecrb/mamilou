@@ -16,7 +16,7 @@ import { cliquetAccounts } from "../src/extensions/cliquet-apps/cliquet-accounts
 import { emailLogin, FAMILY_ACCOUNT, FAMILY_GROUP } from "../src/extensions/cliquet-apps/cliquet-login.ts";
 import { CliquetPeople, moveCliquetPerson } from "../src/extensions/cliquet-apps/cliquet-people.ts";
 import { tokenPurpose } from "../src/extensions/cliquet-apps/cliquet-tokens.ts";
-import { SignInsDoc } from "../src/extensions/connectors/connector-model.ts";
+import { CliquetTokens } from "../src/extensions/cliquet-apps/tokens-kept.ts";
 import { bearerConnection } from "../src/shared/mcp-auth.ts";
 import { SEAL_KEY_BYTES, sealer } from "../src/shared/seal.ts";
 
@@ -109,7 +109,7 @@ test("the family's account is made at the first need, its token minted once howe
 		const secrets = await Promise.all([1, 2, 3].map(() => accounts.secret(FAMILY_ACCOUNT, "own")));
 		assert.equal(new Set(secrets).size, 1, "every asker gets the same token");
 		assert.equal(mints(), 1, "minted once: a second mint would revoke the first");
-		const kept = (await harness.snapshot(SignInsDoc, context))?.cliquet?.family?.own;
+		const kept = (await harness.snapshot(CliquetTokens, context))?.logins.family?.own;
 		assert.ok(kept);
 		assert.doesNotMatch(JSON.stringify(kept), new RegExp(secrets[0] ?? "-"), "never in the clear");
 		assert.equal(seal.open(kept, tokenPurpose("family", "own")), secrets[0]);
@@ -146,7 +146,7 @@ test("without CONNECTOR_KEY the token is kept in memory alone", async () => {
 		const accounts = open();
 		const secret = await accounts.secret(FAMILY_ACCOUNT, "own");
 		assert.equal(await accounts.secret(FAMILY_ACCOUNT, "own"), secret);
-		assert.equal((await harness.snapshot(SignInsDoc, context))?.cliquet, undefined, "nothing stored");
+		assert.equal((await harness.snapshot(CliquetTokens, context))?.logins, undefined, "nothing stored");
 		assert.equal(mints(), 1);
 	} finally {
 		await harness.close(context);
@@ -366,7 +366,7 @@ test("a person whose account was deleted in Cliquet gets another at the call it 
 			["family", login],
 		);
 		assert.deepEqual(
-			Object.keys((await harness.snapshot(SignInsDoc, context))?.cliquet ?? {}),
+			Object.keys((await harness.snapshot(CliquetTokens, context))?.logins ?? {}),
 			[login],
 			"the tokens of the one deleted are forgotten",
 		);

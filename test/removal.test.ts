@@ -41,6 +41,8 @@ const { AppsDoc, objectOf } = await import("../src/extensions/cliquet-apps/apps-
 const { FAMILY_ACCOUNT } = await import("../src/extensions/cliquet-apps/cliquet-login.ts");
 const { costlyModels } = await import("./costly-model.ts");
 const { cliquetEmbed } = await import("../src/extensions/cliquet-apps/cliquet.ts");
+const { Modes } = await import("../src/extensions/approvals/modes.ts");
+const { CliquetTokens } = await import("../src/extensions/cliquet-apps/tokens-kept.ts");
 const { CliquetPeople } = await import("../src/extensions/cliquet-apps/cliquet-people.ts");
 const { Connections, SignInsDoc } = await import("../src/extensions/connectors/connector-model.ts");
 const { devCliquet, fauxApps } = await import("../src/agent/dev-apps.ts");
@@ -401,6 +403,8 @@ test("a person who left loses everything of theirs at once, the administrator ha
 			notes: (await tx.doc(Notes)).notes.map((note) => note.id),
 			routines: (await tx.doc(Routines)).routines.map((routine) => [routine.id, routine.changedBy]),
 			signIns: await tx.doc(SignInsDoc),
+			tokens: await tx.doc(CliquetTokens),
+			modes: await tx.doc(Modes),
 			connections: await tx.doc(Connections),
 			devices: (await tx.doc(Push)).devices.map((device) => device.person),
 			caps: (await tx.doc(UsageLimits)).personCaps,
@@ -419,8 +423,8 @@ test("a person who left loses everything of theirs at once, the administrator ha
 		assert.ok(!now.routines.some(([id]) => id === own));
 		assert.equal(now.signIns.people[ZOE], undefined);
 		assert.ok(!Object.values(now.signIns.pending).some((under) => under.person === ZOE));
-		assert.equal(now.signIns.cliquet?.[login], undefined);
-		assert.deepEqual([now.connections.people[ZOE], now.connections.modes?.[ZOE]], [undefined, undefined]);
+		assert.equal(now.tokens.logins[login], undefined);
+		assert.deepEqual([now.connections.people[ZOE], now.modes.people[ZOE]], [undefined, undefined]);
 		assert.ok(now.devices.includes(LEO) && !now.devices.includes(ZOE));
 		assert.deepEqual(now.caps, { [LEO]: 60 });
 		assert.ok(now.spent.includes(LEO));

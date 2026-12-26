@@ -29,7 +29,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { workspaceNeeds } from "../src/agent/workspace-files.ts";
-import { Allowed } from "../src/extensions/connectors/connector-model.ts";
+import { Allowances, allowTool } from "../src/extensions/approvals/allowances.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
 import { ARTIFACT_TOOL, Files } from "../src/extensions/conversations/files.ts";
 import { ForkError } from "../src/extensions/conversations/fork-model.ts";
@@ -372,9 +372,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		await my.share(id, true);
 		const allowance = { by: OWNER, at: 1 };
 		await source.commit(async (tx) => {
-			const allowed = await tx.doc(Allowed, id);
-			allowed.tools = { lookup_word: allowance };
-			allowed.held = { "1": { tool: "lookup_word", arguments: "{}" } };
+			await allowTool(tx, id, "lookup_word", allowance);
 			(await tx.doc(NotesSeen, id)).notes = { "1": { revision: 1 } as never };
 		}, context);
 
@@ -403,7 +401,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		const kept = await read(branched, async (tx) =>
 			plain({
 				thread: await tx.doc(Thread, made),
-				allowed: await tx.doc(Allowed, made),
+				allowed: await tx.doc(Allowances, made),
 				files: (await tx.doc(Files, made)).files.map((file) => file.name),
 				seen: (await tx.doc(NotesSeen, made)).notes,
 				fork: await tx.doc(Fork, made),
@@ -411,12 +409,7 @@ test("a branch from an answer is one thread for one answer, with what it keeps o
 		);
 		assert.deepEqual(kept.thread.pinnedBy, [], "a branch starts unstarred");
 		assert.equal(kept.thread.shared, true, "shared like its source");
-		assert.equal(kept.allowed.tools, undefined, "tools allowed for the rest of the source stay there");
-		assert.deepEqual(
-			kept.allowed.held,
-			undefined,
-			"nor are the calls held before a call waited in its turn, which nothing answers any more",
-		);
+		assert.deepEqual(kept.allowed.tools, {}, "tools allowed for the rest of the source stay there");
 		const all = await read(source, async (tx) => plain((await tx.doc(Files, id)).files.map((file) => file.name)));
 		assert.deepEqual(all.sort(), ["early.txt", "later.txt"]);
 		assert.deepEqual(kept.files, ["early.txt"], "only the files its history names");

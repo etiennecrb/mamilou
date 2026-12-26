@@ -16,7 +16,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { type ApprovalAnswer, type AskedCall, AskedCalls } from "../src/extensions/approvals/cards.ts";
 import { type Decisions, decisions } from "../src/extensions/approvals/decisions.ts";
-import { allowTool } from "../src/extensions/approvals/modes.ts";
 import { plain } from "../src/shared/stored.ts";
 
 /** What a call gave: its result, or the card it waits on, with what that shows. */
@@ -55,7 +54,6 @@ export function gatedCalls(harness: () => Harness, extensions: () => Extension[]
 			now: () => 1,
 			rules: {},
 			withheld: async () => false,
-			allowTool: (tx, id, tool, person) => allowTool(tx, id, tool, { by: person, at: 1 }),
 			answered: () => {},
 		});
 		return made;
