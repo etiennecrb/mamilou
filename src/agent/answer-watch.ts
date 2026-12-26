@@ -61,14 +61,15 @@ type AnswerWatchDeps = {
 
 /**
  * Whether a run that failed says so itself: its last answer in `entries`, those from its message on, is one that
- * failed. Not one tried again since, which the page doesn't show. A run started after it begins with a message.
+ * failed. Not one tried again since, which the page doesn't show, as after a compaction. A run started after it begins
+ * with a message.
  */
 export async function endsOnError(
 	entries: AsyncIterable<Pick<EntryRecord, "kind" | "model">> | Iterable<Pick<EntryRecord, "kind" | "model">>,
 ): Promise<boolean> {
 	let failed = false;
 	for await (const entry of entries) {
-		if (failed && entry.model?.some(({ role }) => role === "user")) {
+		if (failed && isMessageEntry(entry)) {
 			return true;
 		}
 		for (const message of entry.model ?? []) {
