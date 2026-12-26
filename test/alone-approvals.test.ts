@@ -58,6 +58,8 @@ type Setting = {
 	limited?: boolean;
 	allowedHere?: boolean;
 	verdict?: Awaited<ReturnType<ApprovalsNeeds["judge"]>>;
+	/** Whom the radio's calls act as, once they act as someone. */
+	actsAs?: string;
 	/** Holds the tool in the middle of its work. */
 	hold?: Promise<void>;
 };
@@ -147,7 +149,17 @@ async function garden(answers: AssistantMessage[], setting: Setting, use: (garde
 					tools: [watering, radio],
 					rules: { water },
 					mode: () => it.setting.mode ?? "always",
-					asksWhen: () => undefined,
+					asksWhen: (name) => {
+						const as = it.setting.actsAs;
+						return name !== "radio" || as === undefined
+							? undefined
+							: {
+									because: async () => undefined,
+									actsAs: async () => as,
+									same: (asked, now) => asked === now,
+									goesAs: (_args, now) => did.push(`as ${now}`),
+								};
+					},
 					ownMode: (name) => (name === "radio" ? async () => it.setting.own : undefined),
 					allowedHere: async () => it.setting.allowedHere === true,
 					judge: async () => it.setting.verdict,
@@ -479,6 +491,38 @@ test("a call that asked waits for its answer whatever its tool's mode becomes, a
 		assert.match((await textsOf(it))[1] ?? "", /^The person turned this tool off/);
 		assert.deepEqual(it.did, ["played jazz"]);
 	});
+});
+
+test("a tool turned off for everyone while its card is open stays off, whatever is answered", async () => {
+	await garden([calls("jazz"), DONE], { mode: "ask" }, async (it) => {
+		await ask(it);
+		it.setting.mode = "never";
+		it.reinstall();
+		await it.cards.decide(it.conversation, "radio-0", "radio", "once", undefined, ANN);
+		await idle(it);
+		assert.deepEqual(it.did, []);
+		assert.equal((await results(it))[0]?.error, true);
+	});
+});
+
+test("a yes lets a call go as whom its card was about alone", async () => {
+	const cases: [string, string | undefined, string | undefined, string[]][] = [
+		["the same", ANN, ANN, [`as ${ANN}`, "played jazz"]],
+		["someone else", ANN, BOB, []],
+		["someone, where the card said nobody", undefined, BOB, []],
+		["nobody, where the card said someone", ANN, undefined, []],
+	];
+	for (const [what, asked, now, did] of cases) {
+		const as = (actsAs: string | undefined) => (actsAs === undefined ? {} : { actsAs });
+		await garden([calls("jazz"), DONE], { mode: "ask", ...as(asked) }, async (it) => {
+			await ask(it);
+			it.setting = { mode: "ask", ...as(now) };
+			it.reinstall();
+			await it.cards.decide(it.conversation, "radio-0", "radio", "once", undefined, ANN);
+			await idle(it);
+			assert.deepEqual(it.did, did, what);
+		});
+	}
 });
 
 test("a fork made where a call waits reads that it did not complete, and holds no card", async () => {

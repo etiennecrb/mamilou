@@ -236,7 +236,9 @@ export function approvalGate(needs: GateDeps): Extension {
 		}
 		// The yes was to the call as its card said: as someone else, it is another call.
 		const as = await when?.actsAs(call.arguments, api.conversationId);
-		if (asked.as !== undefined && (as === undefined || when?.same(asked.as, as) !== true)) {
+		const asAsked = asked.as === undefined || as === undefined ? asked.as === as : when?.same(asked.as, as) === true;
+		// A rule's card shows what will be done, and names nobody.
+		if (rule === undefined && !asAsked) {
 			return saying(OTHER_NOW, true, api, context);
 		}
 		let runs: JsonValue | undefined;
