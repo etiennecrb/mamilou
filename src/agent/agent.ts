@@ -69,7 +69,7 @@ import { budgetAlerts } from "../extensions/usage/budget-alerts.ts";
 import { type ConversationCost, ledger } from "../extensions/usage/usage.ts";
 import { startSpend } from "../extensions/usage/usage-model.ts";
 import { usagePage } from "../extensions/usage/usage-page.ts";
-import { t } from "../i18n.ts";
+import { assistantName, t } from "../i18n.ts";
 import { publicFetch } from "../shared/address.ts";
 import { isSha, openFileStore } from "../shared/file-store.ts";
 import { fileType } from "../shared/file-type.ts";
@@ -358,7 +358,7 @@ export async function openAgent(
 	}
 	await handOver(harness, config.ownerEmail, now());
 	// Notifications to people's devices, which their pages showing a conversation hold back (`push.ts`).
-	const notifications = await notifier(harness, { contact: config.ownerEmail, now }, context);
+	const notifications = await notifier(harness, { contact: config.ownerEmail, now, assistantName }, context);
 	const { readers } = notifications;
 	// The owner's alerts at 80% and 100% of the month's budget (`budget-alerts.ts`).
 	const alerts = budgetAlerts({ harness, owner: config.ownerEmail, costs, notifications });

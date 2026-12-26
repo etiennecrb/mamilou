@@ -25,9 +25,9 @@ import {
 } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, defineExtension, type Extension, type Harness, type Tx } from "@earendil-works/pi-durable";
-import { assistantName, t } from "../../i18n.ts";
 import type { Language } from "../../shared/language.ts";
 import { cut, visibleLine } from "../../shared/text.ts";
+import { TEXTS } from "./texts.ts";
 
 /** The app's P-256 key pair, as a JWK's coordinates and private scalar, base64url. */
 type PushKey = { x: string; y: string; d: string };
@@ -260,12 +260,19 @@ export function encrypt(
  */
 type PushMessage = { title: string; body: string; path: string; tag: string; urgency: "normal" | "high" };
 
-/** The declarative message (`web_push: 8030`) for `device`, which Safari shows by itself and sw.js shows for Chrome. */
-export function payloadOf(message: PushMessage, device: Pick<Device, "language" | "origin">): string {
+/**
+ * The declarative message (`web_push: 8030`) for `device`, which Safari shows by itself and sw.js shows for Chrome;
+ * with `assistant`, what the assistant is called, for a title when it has none.
+ */
+export function payloadOf(
+	message: PushMessage,
+	device: Pick<Device, "language" | "origin">,
+	assistant: string,
+): string {
 	return JSON.stringify({
 		web_push: 8030,
 		notification: {
-			title: cut(visibleLine(message.title), TITLE_MAX) || assistantName(),
+			title: cut(visibleLine(message.title), TITLE_MAX) || assistant,
 			body: cut(visibleLine(message.body), BODY_MAX, true),
 			navigate: `${device.origin}${message.path}`,
 			tag: message.tag,
@@ -281,12 +288,14 @@ export function payloadOf(message: PushMessage, device: Pick<Device, "language" 
  */
 type Sent = "sent" | "gone" | "failed";
 
+/** Who sends: the key it signs with, whom a push service can reach about it, and what the assistant is called. */
+type Sender = { key: PushKey; contact: string; assistant: string };
+
 /**
- * Send `message` to `device`, signed with `key`. Only the push service's host goes to the log: an endpoint is a secret.
+ * Send `message` to `device`, from `sender`. Only the push service's host goes to the log: an endpoint is a secret.
  */
 export async function sendPush(
-	key: PushKey,
-	contact: string,
+	sender: Sender,
 	device: Device,
 	message: PushMessage,
 	fetcher: typeof fetch = fetch,
@@ -301,7 +310,7 @@ export async function sendPush(
 			redirect: "error",
 			signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
 			headers: {
-				Authorization: vapidAuthorization(key, device.endpoint, contact),
+				Authorization: vapidAuthorization(sender.key, device.endpoint, sender.contact),
 				"Content-Encoding": "aes128gcm",
 				"Content-Type": "application/octet-stream",
 				TTL: String(TTL_SECONDS),
@@ -309,7 +318,7 @@ export async function sendPush(
 				// refuses a conversation's tag there (BadWebPushTopic), though it is within RFC 8030's alphabet and length.
 				Urgency: message.urgency,
 			},
-			body: new Uint8Array(encrypt(Buffer.from(payloadOf(message, device)), device)),
+			body: new Uint8Array(encrypt(Buffer.from(payloadOf(message, device, sender.assistant)), device)),
 		});
 		if (response.ok) {
 			return "sent";
@@ -324,35 +333,6 @@ export async function sendPush(
 		console.error(`push to ${host} failed`, error);
 		return "failed";
 	}
-}
-
-/**
- * The first line of an answer, as a notification shows it: its first paragraph's text without the Markdown that marks
- * it up, past a code block; `undefined` when there is none.
- */
-export function firstLineOf(markdown: string): string | undefined {
-	let fenced = false;
-	for (const raw of markdown.split("\n")) {
-		const line = raw.trim();
-		if (/^(`{3,}|~{3,})/.test(line)) {
-			fenced = !fenced;
-			continue;
-		}
-		if (fenced || /^(\|.*|[-*_=\s]{3,}|<!--.*)$/.test(line)) {
-			continue;
-		}
-		const text = visibleLine(
-			line
-				.replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)+/, "")
-				.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-				.replace(/(\*\*|__|~~|`)/g, "")
-				.replace(/(^|\W)[*_](\S[^*_]*?)[*_](?=\W|$)/g, "$1$2"),
-		);
-		if (text !== "") {
-			return cut(text, BODY_MAX, true);
-		}
-	}
-	return undefined;
 }
 
 /** How long a page counts as showing its conversation after it last said so: it says so again every minute. */
@@ -397,12 +377,21 @@ export function presence() {
 	};
 }
 
+/** What the notifications need of the app. */
+export type NotificationsNeeds = {
+	/** The address a push service reaches whoever runs the app at (`vapidAuthorization`). */
+	contact: string;
+	/** The Harness clock. */
+	now: () => number;
+	/** What the family calls the assistant, asked at each send: a test notification names her. */
+	assistantName: () => string;
+};
+
 /**
  * The app's notifications: the key they are signed with, made at the first start and kept with the devices it signs
- * for, the pages that show a conversation now (`readers`), about which nobody is told, and the sends. `contact` is the
- * address a push service reaches whoever runs the app at (`vapidAuthorization`).
+ * for, the pages that show a conversation now (`readers`), about which nobody is told, and the sends.
  */
-export async function notifier(harness: Harness, options: { contact: string; now: () => number }, context: Context) {
+export async function notifier(harness: Harness, needs: NotificationsNeeds, context: Context) {
 	const key =
 		(await harness.snapshot(Push, context))?.key ??
 		(await harness.commit(async (tx) => {
@@ -417,9 +406,8 @@ export async function notifier(harness: Harness, options: { contact: string; now
 
 	/** Send each device its message, and drop those their push service no longer knows. What became of each. */
 	async function deliver(devices: readonly Device[], message: (language: Language) => PushMessage): Promise<Sent[]> {
-		const sent = await Promise.all(
-			devices.map((device) => sendPush(key, options.contact, device, message(device.language))),
-		);
+		const sender = { key, contact: needs.contact, assistant: needs.assistantName() };
+		const sent = await Promise.all(devices.map((device) => sendPush(sender, device, message(device.language))));
 		const gone = new Set(devices.filter((_, index) => sent[index] === "gone").map((device) => device.endpoint));
 		if (gone.size > 0) {
 			await harness.commit(async (tx) => {
@@ -467,7 +455,7 @@ export async function notifier(harness: Harness, options: { contact: string; now
 					if (subscription === undefined) {
 						return false;
 					}
-					const device: Device = { ...subscription, person, language, origin, at: options.now() };
+					const device: Device = { ...subscription, person, language, origin, at: needs.now() };
 					if (withDevice(await devicesNow(), device) === undefined) {
 						return true;
 					}
@@ -503,8 +491,8 @@ export async function notifier(harness: Harness, options: { contact: string; now
 						return undefined;
 					}
 					const [sent] = await deliver([device], (language) => ({
-						title: t(language, "pushTestTitle"),
-						body: t(language, "pushTestBody"),
+						title: TEXTS[language].testTitle,
+						body: TEXTS[language].testBody(needs.assistantName()),
 						path: "/",
 						tag: "test",
 						urgency: "normal",

@@ -133,7 +133,6 @@
   ],
   "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes", "usage/caps"],
   "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
-  "conversations/transcript": ["notifications/push"],
   "images/commons": ["conversations/files"],
   "jobs/clocks": [
     "conversations/threads",
@@ -179,7 +178,6 @@
     "routines/routine-changes"
   ],
   "notes/notes": ["conversations/threads", "people/people"],
-  "notifications/push": ["i18n"],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",
