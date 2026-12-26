@@ -36,7 +36,6 @@ import {
 } from "@earendil-works/pi-durable";
 import { bool, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
 import type { RE2JS } from "re2js";
-import { t } from "../../i18n.ts";
 import {
 	APART,
 	capped,
@@ -53,7 +52,6 @@ import {
 import { everyItem } from "../../shared/scan.ts";
 import { unaccented, visibleLine } from "../../shared/text.ts";
 import { timeText } from "../../shared/zone.ts";
-import { nameOf, People } from "../people/people.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { MessageKinds } from "./message-kinds.ts";
 import { isMessageEntry, MESSAGE, type MessageData, withheldAt } from "./message-model.ts";
@@ -200,7 +198,7 @@ function messageReader({ harness, messages }: Pick<ConversationSearchDeps, "harn
 type Reader = ReturnType<typeof messageReader>;
 
 /** What the search needs of the app once its Harness is open: the Harness, and when a conversation was written in. */
-type ConversationSearchDeps = Pick<ConversationsNeeds, "messages"> & {
+type ConversationSearchDeps = Pick<ConversationsNeeds, "messages" | "people" | "untitled"> & {
 	harness: Harness;
 	/** As the list sorts and picks a thread's row by it: any message, a card's answer or a run's prompt included. */
 	lastMessageOf(id: ConversationId): Promise<number | undefined>;
@@ -400,7 +398,7 @@ async function matchedLines(
 	// Archiving is one person's: a shared conversation speaks for no one's list.
 	const audience = audienceOf(searching);
 	const reader = "person" in audience ? audience.person : undefined;
-	const people = await deps.harness.snapshot(People, BACKGROUND_CONTEXT);
+	const profileOf = await deps.people();
 	const lines: ResultLine[] = [];
 	for (const [id, group] of Map.groupBy(hits, (hit) => hit.row.record.id)) {
 		const first = group[0];
@@ -410,7 +408,7 @@ async function matchedLines(
 		const { row, read } = first;
 		const title = (await storedTitle(deps.harness, id, BACKGROUND_CONTEXT)) ?? read.opening;
 		const archived = reader !== undefined && row.thread.archivedBy.includes(reader) ? ", archived" : "";
-		lines.push({ line: `# ${title ?? t("en", "newConversation")} (/c/${id}${archived})`, match: false });
+		lines.push({ line: `# ${title ?? deps.untitled("en")} (/c/${id}${archived})`, match: false });
 		const matched = new Set(group.map((hit) => hit.said.id));
 		const matching = read.said.flatMap((said, index) => (matched.has(said.id) ? [index] : []));
 		for (const index of shownAround(read.said.length, matching, args)) {
@@ -421,7 +419,7 @@ async function matchedLines(
 			}
 			const match = matched.has(said.id);
 			// A message without its writer is its own conversation's owner's, whichever branch it shows under.
-			const who = nameOf(people, said.by ?? threadOwner(await threads.thread(said.written)));
+			const who = profileOf(said.by ?? threadOwner(await threads.thread(said.written))).name;
 			const line = `${timeText(said.at, deps.timeZone)}, ${who}: ${shownText(said, match ? pattern : undefined)}`;
 			lines.push({ line: match ? `- ${line}` : `  ${line}`, match });
 		}
