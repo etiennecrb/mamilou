@@ -22,7 +22,7 @@ import {
 import { reasonOf, turnEnd } from "../extensions/conversations/transcript.ts";
 import { limitAfter } from "../extensions/conversations/withholding.ts";
 import { notesFor, notesIn, projectNote, readNotes } from "../extensions/notes/notes.ts";
-import { type notifier, Push } from "../extensions/notifications/push.ts";
+import type { notifier } from "../extensions/notifications/push.ts";
 import { readNames } from "../extensions/people/people.ts";
 import type { RoutinesNeeds } from "../extensions/routines/routines-needs.ts";
 import { entriesOf } from "../shared/scan.ts";
@@ -123,9 +123,8 @@ export function routinesNeeds({ timeZone, now, home, later }: RoutinesNeedsDeps)
 		async notify(id, told, notice) {
 			const { readers, deliver } = later.notifications();
 			const thread = await threadOf(id);
-			const devices = (await later.harness().snapshot(Push, context))?.devices ?? [];
 			await deliver(
-				devices.filter(({ person }) => readable(thread, person) && !readers.reads(person, id) && told(person)),
+				(person) => readable(thread, person) && !readers.reads(person, id) && told(person),
 				(language) => {
 					const { title, body, urgent } = notice(language);
 					return { title, body, urgency: urgent ? "high" : "normal", path: `/c/${id}`, tag: `c${id}` };

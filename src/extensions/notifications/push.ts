@@ -179,6 +179,31 @@ export async function forgetDevices(tx: Tx, person: string): Promise<void> {
 	}
 }
 
+/** Inside a commit, before its first table write: the devices of the person at `from` are those of `to`. */
+export async function moveDevices(tx: Tx, from: string, to: string): Promise<void> {
+	const doc = await tx.doc(Push);
+	if (doc.devices.some((device) => device.person === from)) {
+		doc.devices = doc.devices.map((device) => (device.person === from ? { ...device, person: to } : { ...device }));
+	}
+}
+
+/** Inside a commit, before its first table write: whose each device is. */
+export async function peopleWithDevices(tx: Tx): Promise<string[]> {
+	return (await tx.doc(Push)).devices.map((device) => device.person);
+}
+
+const devicesOf = async (read: Pick<Harness, "snapshot">, context: Context): Promise<readonly Device[]> =>
+	(await read.snapshot(Push, context))?.devices ?? [];
+
+/** The language `person` reads on their device; `undefined` when they have none. */
+export async function deviceLanguage(
+	read: Pick<Harness, "snapshot">,
+	person: string,
+	context: Context,
+): Promise<Language | undefined> {
+	return (await devicesOf(read, context)).find((device) => device.person === person)?.language;
+}
+
 /** A new key pair for the app. */
 export function newPushKey(): PushKey {
 	const jwk = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
@@ -402,10 +427,10 @@ export async function notifier(harness: Harness, needs: NotificationsNeeds, cont
 	const publicKey = publicKeyOf(key);
 	/** The conversations people's pages show now, about which they get no notification. */
 	const readers = presence();
-	const devicesNow = async () => (await harness.snapshot(Push, context))?.devices ?? [];
+	const devicesNow = () => devicesOf(harness, context);
 
 	/** Send each device its message, and drop those their push service no longer knows. What became of each. */
-	async function deliver(devices: readonly Device[], message: (language: Language) => PushMessage): Promise<Sent[]> {
+	async function send(devices: readonly Device[], message: (language: Language) => PushMessage): Promise<Sent[]> {
 		const sender = { key, contact: needs.contact, assistant: needs.assistantName() };
 		const sent = await Promise.all(devices.map((device) => sendPush(sender, device, message(device.language))));
 		const gone = new Set(devices.filter((_, index) => sent[index] === "gone").map((device) => device.endpoint));
@@ -416,6 +441,17 @@ export async function notifier(harness: Harness, needs: NotificationsNeeds, cont
 			}, context);
 		}
 		return sent;
+	}
+
+	/** Send its message to each device of the people `to` says, in its language. What became of each. */
+	async function deliver(
+		to: (person: string) => boolean,
+		message: (language: Language) => PushMessage,
+	): Promise<Sent[]> {
+		return send(
+			(await devicesNow()).filter(({ person }) => to(person)),
+			message,
+		);
 	}
 
 	return {
@@ -433,8 +469,10 @@ export async function notifier(harness: Harness, needs: NotificationsNeeds, cont
 			if (readers.reads(person, id)) {
 				return;
 			}
-			const devices = (await devicesNow()).filter((device) => device.person === person);
-			await deliver(devices, (language) => ({ ...message(language), path: `/c/${id}`, tag: `c${id}` }));
+			await deliver(
+				(whose) => whose === person,
+				(language) => ({ ...message(language), path: `/c/${id}`, tag: `c${id}` }),
+			);
 		},
 		/** What `person` does with their own devices, from Settings. */
 		of(person: string) {
@@ -490,7 +528,7 @@ export async function notifier(harness: Harness, needs: NotificationsNeeds, cont
 					if (device === undefined) {
 						return undefined;
 					}
-					const [sent] = await deliver([device], (language) => ({
+					const [sent] = await send([device], (language) => ({
 						title: TEXTS[language].testTitle,
 						body: TEXTS[language].testBody(needs.assistantName()),
 						path: "/",

@@ -15,7 +15,7 @@ import {
 } from "../extensions/connectors/connector-model.ts";
 import { deletedGoingOn, peopleWithThreads } from "../extensions/conversations/thread-owners.ts";
 import { peopleWithNotes } from "../extensions/notes/notes.ts";
-import { forgetDevices, Push } from "../extensions/notifications/push.ts";
+import { forgetDevices, peopleWithDevices } from "../extensions/notifications/push.ts";
 import { forgetProfile, peopleWithProfile } from "../extensions/people/people.ts";
 import { type DroppedRoutines, peopleWithRoutines, removeFromRoutines } from "../extensions/routines/routines.ts";
 import { foldSpend } from "../extensions/usage/usage.ts";
@@ -101,7 +101,7 @@ export async function keptFor(tx: Tx, months: readonly string[]): Promise<Set<st
 	addAll(Object.values(signIns.pending).map((pending) => pending.person));
 	add((await tx.doc(Connections)).people);
 	add((await tx.doc(Modes)).people);
-	addAll((await tx.doc(Push)).devices.map((device) => device.person));
+	addAll(await peopleWithDevices(tx));
 	add((await tx.doc(CliquetPeople)).people);
 	const apps = await tx.doc(AppsDoc);
 	add(apps.people);
