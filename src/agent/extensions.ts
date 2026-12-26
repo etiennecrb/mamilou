@@ -26,6 +26,7 @@ import { limitsExtension } from "../extensions/usage/caps.ts";
 import { withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
 import { assistantExtension } from "./tools.ts";
+import { workspaceNeeds } from "./workspace-files.ts";
 
 type AppExtensionsDeps = {
 	settings: Pick<typeof config, "timeZone" | "ownerEmail" | "googleMapsEmbedKey" | "wikimediaContact">;
@@ -122,7 +123,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		// processor: the app decodes no image, `read` gets them shrunk in the sandbox (`image-copy.ts`).
 		tail.push(install(createCodingTools()));
 		// `create_artifact` and the copying of attachments into the workspace go with them.
-		tail.push(install(workspaceExtension(store)));
+		tail.push(install(workspaceExtension(workspaceNeeds(store))));
 		// The libraries are read in the sandbox, so they exist only with one (`library.ts`); a chat started without the
 		// library removes this extension from its agent.
 		library = install(libraryExtension());

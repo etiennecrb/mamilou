@@ -28,6 +28,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { context, openAgent } from "../src/agent/agent.ts";
+import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { Allowed } from "../src/extensions/connectors/connector-model.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
 import { ARTIFACT_TOOL, Files } from "../src/extensions/conversations/files.ts";
@@ -628,7 +629,9 @@ test("a branch made after the assistant handed a file over finds that file in it
 			commit: (change: (tx: Tx) => Promise<unknown>) => branch.commit(change, context),
 		} as unknown as ToolExecutionApi;
 		const store = openFileStore(join(process.env.DATA_DIR ?? "", "files"));
-		const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
+		const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+			(candidate) => "tool" in candidate && candidate.tool === "bash",
+		);
 		assert.ok(wrap !== undefined && "tool" in wrap);
 		const seen: string[][] = [];
 		const bash = {

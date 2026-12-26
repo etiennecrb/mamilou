@@ -10,11 +10,8 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv, FileError } from "@earendil-works/pi-durable/env";
 import type { FileStore } from "../../shared/file-store.ts";
-import { Files, type RemovedFile, stillListed, workspacePath } from "../conversations/files.ts";
 import { remoteFields, untilStopped } from "./sandbox.ts";
-
-/** A stored file, and its path in a workspace, relative to it. */
-type StoredAt = { sha: string; path: string };
+import type { SandboxNeeds, StoredAt } from "./workspace.ts";
 
 /**
  * Why a file could not be put in the workspace, or taken out of it:
@@ -156,10 +153,10 @@ async function takeOut(env: ExecutionEnv, file: StoredAt, context: Context): Pro
 }
 
 /**
- * The files each conversation has in its workspace, in `store`: the function returned puts there, before a tool reads
- * it, what the conversation lists.
+ * The files each conversation has in its workspace, of those in `store`: the function returned puts there, before a tool
+ * reads it, what the conversation lists.
  */
-export function workspaceFiles(store: FileStore) {
+export function workspaceFiles({ store, filesOf, settled }: Pick<SandboxNeeds, "store" | "filesOf" | "settled">) {
 	// The attachments, assets and library files each conversation has in its workspace, as far as this process knows: the
 	// hash of the file last put at each path. After a restart a file is looked for once more, and copied only if it is
 	// missing: one the assistant edited stays edited. A library file is copied again then, and whenever its version
@@ -179,12 +176,12 @@ export function workspaceFiles(store: FileStore) {
 	async function clear(
 		env: ExecutionEnv,
 		id: ConversationId,
-		removed: readonly RemovedFile[],
+		removed: readonly StoredAt[],
 		context: Context,
 	): Promise<{ gone: Set<string>; failure: Failure | undefined }> {
 		const gone = new Set<string>();
 		for (const { sha, path } of removed) {
-			if (path === undefined || gone.has(path)) {
+			if (gone.has(path)) {
 				continue;
 			}
 			const failure = await asOwner(env, path, context, () => takeOut(env, { sha, path }, context));
@@ -249,7 +246,7 @@ export function workspaceFiles(store: FileStore) {
 		if (!up.ok) {
 			throw up.error;
 		}
-		const { files: listed = [], removed = [], restore = [] } = (await api.snapshot(Files, id, context)) ?? {};
+		const { files, removed, restore } = await filesOf(api, id, context);
 		const here = placed.get(id) ?? new Map<string, string>();
 		placed.set(id, here);
 
@@ -265,25 +262,13 @@ export function workspaceFiles(store: FileStore) {
 			cleared.failure === undefined
 				? await putAll(
 						id,
-						restore.filter((made) => stillListed(listed, made)),
+						restore.filter((made) => made.listed),
 						(made) => putIn(env, store, made, false, context),
 						(path) => `putting ${path} back in`,
 					)
 				: { left: restore, failure: cleared.failure };
 		if (cleared.gone.size > 0 || back.left.length < restore.length) {
-			await api.commit(async (tx) => {
-				const doc = await tx.doc(Files, id);
-				if (cleared.gone.size > 0) {
-					doc.removed = (doc.removed ?? []).map(({ path, ...file }) =>
-						path === undefined || cleared.gone.has(path) ? file : { ...file, path },
-					);
-				}
-				if (back.left.length === 0) {
-					delete doc.restore;
-				} else {
-					doc.restore = [...back.left];
-				}
-			}, context);
+			await api.commit((tx) => settled(tx, id, { gone: cleared.gone, left: back.left }), context);
 		}
 		if (back.failure !== undefined) {
 			throw back.failure.error;
@@ -292,13 +277,8 @@ export function workspaceFiles(store: FileStore) {
 		// Last, what the conversation lists: the last of two at one path, as a library's file and the one added there under
 		// its name once it was removed. A library's file is the library's copy, which the assistant leaves as it is:
 		// another version replaces it.
-		const wanted = new Map(listed.map((file) => [workspacePath(file), file]));
-		const missing: (StoredAt & { replace: boolean })[] = [];
-		for (const [path, { sha, origin }] of wanted) {
-			if (path !== undefined && here.get(path) !== sha) {
-				missing.push({ sha, path, replace: origin === "library" });
-			}
-		}
+		const wanted = new Map(files.map((file) => [file.path, file]));
+		const missing = [...wanted.values()].filter((file) => here.get(file.path) !== file.sha);
 		const copied = await putAll(
 			id,
 			missing,

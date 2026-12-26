@@ -204,8 +204,6 @@
   ],
   "routines/routine-tools": ["conversations/threads", "notes/notes", "people/people", "questions/ask"],
   "routines/routines": ["usage/usage-limits"],
-  "sandbox/placing": ["conversations/files"],
-  "sandbox/workspace": ["conversations/files", "conversations/threads", "library/library-tools"],
   "usage/budget-alerts": ["i18n", "notifications/push"],
   "usage/caps": [
     "conversations.notice",

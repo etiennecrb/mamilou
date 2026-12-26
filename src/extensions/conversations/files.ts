@@ -12,7 +12,13 @@
 // inherits them and a deleted thread's list goes with the rest of its data at the purge.
 
 import type { Context } from "@earendil-works/chord/context";
-import { defineDoc, type ToolExecutionApi } from "@earendil-works/pi-durable";
+import {
+	type ConversationId,
+	type DocumentReader,
+	defineDoc,
+	type ToolExecutionApi,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import { cleanName, freeName, isNumberOf } from "../../shared/file-names.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import { fileType } from "../../shared/file-type.ts";
@@ -208,6 +214,53 @@ export async function keepAsset(
 		}
 		return asset;
 	}, context);
+}
+
+/**
+ * What conversation `id`'s workspace is to hold, as `read` has it: the files listed there at their paths, a library's in
+ * the place of another version of it, those deleted to take out, and those of a fork's history to put back, each with
+ * whether the conversation still lists it.
+ */
+export async function filesToPlace(read: DocumentReader, id: ConversationId, context: Context) {
+	const { files = [], removed = [], restore = [] } = (await read.snapshot(Files, id, context)) ?? {};
+	return {
+		files: files.flatMap((file) => {
+			const path = workspacePath(file);
+			return path === undefined ? [] : [{ sha: file.sha, path, replace: file.origin === "library" }];
+		}),
+		removed: removed.flatMap(({ sha, path }) => (path === undefined ? [] : [{ sha, path }])),
+		restore: restore.map((made) => ({ ...made, listed: stillListed(files, made) })),
+	};
+}
+
+/**
+ * Record, inside a commit, what conversation `id`'s workspace had of `filesToPlace`: the deleted files at the paths in
+ * `gone` name them no more, so a later file there stays, and `left` is what is still to put back.
+ */
+export async function placedFiles(
+	tx: Tx,
+	id: ConversationId,
+	{ gone, left }: { gone: ReadonlySet<string>; left: readonly HandedOver[] },
+): Promise<void> {
+	const doc = await tx.doc(Files, id);
+	if (gone.size > 0) {
+		doc.removed = (doc.removed ?? []).map(({ path, ...file }) =>
+			path === undefined || gone.has(path) ? file : { ...file, path },
+		);
+	}
+	if (left.length === 0) {
+		delete doc.restore;
+	} else {
+		doc.restore = left.map(({ sha, name, path }) => ({ sha, name, path }));
+	}
+}
+
+/** List `artifact`, which the assistant handed over in conversation `id`, inside a commit: once, however often it is. */
+export async function listArtifact(tx: Tx, id: ConversationId, artifact: StoredFile): Promise<void> {
+	const doc = await tx.doc(Files, id);
+	if (!stillListed(doc.files, artifact)) {
+		doc.files = [...doc.files.map((file) => ({ ...file })), artifact];
+	}
 }
 
 /** The tool that hands a workspace file to the person. Its results carry the file in their details, for the card. */
